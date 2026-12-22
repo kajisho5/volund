@@ -8,7 +8,8 @@
 namespace volund::detail {
 
 namespace {
-constexpr double kArrived = 1e-6;      // ホスト値の差がこれより小さければ、着いたとみなす
+constexpr double kTiny = 1e-6;         // ホスト値の差がこれより小さければ、急な変化とはみなさない
+constexpr double kSameSlope = 0.1;     // 傾きの違いがこの割合までなら、1 本の線とみなす
 constexpr double kForever = 3600.0;    // これより長い残響は「ずっと続く」
 }  // namespace
 
@@ -47,6 +48,48 @@ void Engine::set(int i, double x) {
     touch(i);
 }
 
+// 同じ傾きが続いているあいだは 1 本の線とみなし、次の格子の頭までで、いちばん長い線を覚えておく
+void Engine::along(int i, double moved, double samples) {
+    Slot& s = slots_[static_cast<std::size_t>(i)];
+    if (moved == 0.0) return;
+    if (std::fabs(moved * s.length - s.moved * samples) <= kSameSlope * std::fabs(s.moved * samples)) {
+        s.moved += moved;
+        s.length += samples;
+    } else if (samples > s.length) {
+        s.moved = moved;
+        s.length = samples;
+    }
+    touch(i);
+}
+
+// 目標に向けて 1 格子ぶん進め、格子の終わりでの値を返す。
+// 線で送られてきた動きには、そのまま付いていく（遅れは 1 格子）。急に変わった分だけを、span 格子かけて直線でつなぐ
+double Engine::approach(Slot& s, double goal) {
+    double jump = goal - s.last;
+    s.last = goal;
+    if (s.span <= 0.0) return goal;
+    if (s.length > kGrid / 2 && s.moved * jump > 0.0 && s.rest * jump >= 0.0) {
+        // 全範囲を span 格子で動くより速い分は、線でもなめらかにする
+        const double most = std::min({std::fabs(jump), std::fabs(s.moved) / s.length * kGrid, 1.0 / s.span});
+        jump -= std::copysign(most, jump);
+    }
+    s.length = s.moved = 0.0;
+    if (std::fabs(jump) > kTiny) {
+        // つないでいる途中にまた変わったら、それぞれの残り時間を大きさで平均する。何回変わっても、遅れは span の半分になる
+        const double a = std::fabs(s.rest), b = std::fabs(jump);
+        s.left = s.rest * jump >= 0.0 ? (a * s.left + b * s.span) / (a + b) : s.span;
+        s.rest += jump;
+        s.pace = s.rest / s.left;
+    }
+    if (s.left > 1.0) {
+        s.left -= 1.0;
+        s.rest -= s.pace;
+    } else {
+        s.left = s.rest = 0.0;
+    }
+    return goal - s.rest;
+}
+
 // 格子の頭で 1 つ進める。次の格子でも見る必要があれば true
 bool Engine::step(Slot& s) {
     ParamBase& p = *s.p;
@@ -66,12 +109,10 @@ bool Engine::step(Slot& s) {
 
     double& x = Access::x(p);
     double from = Access::end(p);
-    if (x != goal) {
-        x += (goal - x) * s.pull;
-        if (std::fabs(goal - x) < kArrived) x = goal;
-    }
+    if (x != goal || s.last != goal) x = approach(s, goal);
+    s.length = 0.0;
     const double to = x == goal ? s.goal : toPlain(info, x), plain = s.goal;
-    if (s.pull >= 1.0) from = to;
+    if (s.span <= 0.0) from = to;
     changed = changed || static_cast<float>(from) != Access::now(p) || plain != Access::plain(p);
     Access::plain(p) = plain;
     Access::line(p, from, to);
@@ -79,7 +120,7 @@ bool Engine::step(Slot& s) {
     Access::offset(p) = 0;
     if (Access::leveled(p)) {
         const double gain = from == to && !changed ? s.gainEnd : plainToGain(info, to);
-        Access::gainLine(p, s.pull >= 1.0 ? gain : s.gainEnd, gain);
+        Access::gainLine(p, s.span <= 0.0 ? gain : s.gainEnd, gain);
         s.gainEnd = gain;
     }
     return changed || x != goal || from != to;
@@ -88,7 +129,8 @@ bool Engine::step(Slot& s) {
 void Engine::jumpSlot(Slot& s) {
     ParamBase& p = *s.p;
     const double goal = Access::goal(p), plain = s.goal = toPlain(*s.info, goal);
-    Access::x(p) = goal;
+    Access::x(p) = s.last = goal;
+    s.rest = s.left = s.length = 0.0;
     Access::plain(p) = Access::end(p) = plain;
     Access::index(p) = static_cast<int>(goal);
     if (Access::ranged(p)) Access::line(p, plain, plain);
@@ -167,8 +209,7 @@ bool Engine::nextWrite(int& param, double& hostValue) {
 void Engine::prepare(double rate, int channels, bool offline, const double* hostValues) {
     rate_ = rate;
     channels_ = channels;
-    for (Slot& s : slots_)
-        s.pull = s.info->smoothMs > 0.0f ? 1.0 - std::exp(-kGrid / (rate * s.info->smoothMs * 0.001)) : 1.0;
+    for (Slot& s : slots_) s.span = std::max(0.0, rate * static_cast<double>(s.info->smoothMs) * 0.001 / kGrid);
     transport_ = {};
     Access::transport(fx_) = {};
     jump(hostValues);

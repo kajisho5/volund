@@ -49,6 +49,7 @@ public:
     void begin();  // ブロックの最初に呼ぶ
     void end();    // ブロックの最後に呼ぶ
     void reset();
+    void along(int i, double moved, double samples);  // change() までの動きのうち、ホストが線で送ってきた区間
     void change(int i, double hostValue);
     void transport(const Transport& t) { engine_.transport(t); }
     std::uint32_t nextHead(std::uint32_t at, std::uint32_t time) const { return engine_.nextHead(at, time); }

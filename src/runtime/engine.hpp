@@ -30,6 +30,7 @@ public:
     // 音声スレッド
     void reset();
     void set(int param, double hostValue);     // 次の格子の頭から効く
+    void along(int param, double moved, double samples);  // set() までの動きのうち、ホストが線で送ってきた区間
     void jump(const double* hostValues);       // 読み込んだとき。次の格子の頭ですぐその値にする
     std::uint32_t nextHead(std::uint32_t at, std::uint32_t time) const;  // time 以降の、最初の格子の頭
     void run(const Io& io, std::uint32_t from, std::uint32_t to);
@@ -45,13 +46,20 @@ private:
     struct Slot {
         const ParamInfo* info = nullptr;
         ParamBase* p = nullptr;
-        double pull = 1.0;     // 1 格子で目標に近づく割合
+        double span = 0.0;     // 急な変化を、何格子かけてつなぐか。0 なら、すぐ動かす
+        double last = 0.0;     // 前の格子の頭での目標
+        double rest = 0.0;     // つないでいる途中の残り
+        double pace = 0.0;     // 残りを 1 格子で縮める量
+        double left = 0.0;     // あと何格子で着くか
+        double moved = 0.0;    // この格子でいちばん長い線が、動いた量
+        double length = 0.0;   // その長さ（サンプル）
         double gainEnd = 1.0;  // 格子の終わりのゲイン（dB のとき）
         double goal = 0.0;     // つまみが指している、人が読む値
         bool frame = false, moving = false, fresh = true;
     };
 
     void touch(int i);
+    static double approach(Slot& s, double goal);
     bool step(Slot& s);
     void jumpSlot(Slot& s);
     void advance();

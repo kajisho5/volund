@@ -41,7 +41,7 @@ struct Feed {
     IParamValueQueue* queue = nullptr;
     int param = 0, next = 0, count = 0;
     bool step = false;
-    double x1 = -1.0, y1 = 0.0, x2 = 0.0, y2 = 0.0;
+    double x1 = -1.0, y1 = 0.0, x2 = 0.0, y2 = 0.0, now = -1.0;
 
     bool read() {
         int32 offset = 0;
@@ -54,13 +54,23 @@ struct Feed {
             }
         return false;
     }
-    double at(double x) {
-        while (x2 <= x && read()) {}
-        if (x2 <= x) return y2;
-        return step ? y1 : y1 + (y2 - y1) * (x - x1) / (x2 - x1);  // x1 <= x < x2
+    double between(double x) const { return y1 + (y2 - y1) * (x - x1) / (x2 - x1); }  // x1 <= x < x2
+    // x まで進む。通った線は engine に伝える
+    void walk(double x, Instance& it) {
+        if (!step && x > now && x2 > x1) it.along(param, (y2 - y1) * (x - now) / (x2 - x1), x - now);
+        now = std::max(now, x);
     }
-    double last() {
-        while (read()) {}
+    double at(double x, Instance& it) {
+        while (x2 <= x) {
+            walk(x2, it);
+            if (!read()) return y2;
+        }
+        walk(x, it);
+        return step ? y1 : between(x);
+    }
+    double last(Instance& it) {
+        do walk(x2, it);
+        while (read());
         return y2;
     }
 };
@@ -172,7 +182,7 @@ public:
         if (frames > 0 && it_.active() && d.symbolicSampleSize == kSample32) run(d, frames);
         for (int k = 0; k < feedCount_; ++k) {
             Feed& f = feeds_[static_cast<std::size_t>(k)];
-            change(f, f.last());
+            change(f, f.last(it_));
         }
         it_.end();
         return kResultOk;
@@ -309,7 +319,7 @@ private:
             f.y2 = toNormal(it_.param(i), it_.heard(i));
             if (!f.read()) continue;
             if (feedCount_ < static_cast<int>(feeds_.size())) feeds_[static_cast<std::size_t>(feedCount_++)] = f;
-            else change(f, f.last());
+            else change(f, f.last(it_));
         }
     }
     void change(const Feed& f, double normal) { it_.change(f.param, fromNormal(it_.param(f.param), normal)); }
@@ -339,7 +349,7 @@ private:
             bool more = false;
             for (int k = 0; k < feedCount_; ++k) {
                 Feed& f = feeds_[static_cast<std::size_t>(k)];
-                change(f, f.at(head));
+                change(f, f.at(head, it_));
                 more = more || f.next < f.count || f.x2 > head;
             }
             if (!more) break;

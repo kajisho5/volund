@@ -126,6 +126,10 @@ void Instance::change(int i, double x) {
     engine_.set(i, x);
 }
 
+void Instance::along(int i, double moved, double samples) {
+    if (!param(i).restart) engine_.along(i, moved, samples);
+}
+
 bool Instance::nextWrite(int& i, double& x) {
     if (!engine_.nextWrite(i, x)) return false;
     values_[static_cast<std::size_t>(i)].store(x, std::memory_order_relaxed);
