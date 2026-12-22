@@ -52,7 +52,7 @@ private:
 struct FrameParams : ParamSetOf<5> {
     Choice<int> bypass{*this, 0};
     Range mix{*this, 1};
-    Range output{*this, 2};
+    Level output{*this, 2};
     Choice<int> autogain{*this, 3};
     Choice<int> delta{*this, 4};
 };

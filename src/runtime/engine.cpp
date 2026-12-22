@@ -23,7 +23,6 @@ Engine::Engine(const PluginInfo& info, EffectBase& fx) : fx_(fx) {
         s.info = &info.params[i];
         s.frame = s.info->slot < 0;
         s.p = s.frame ? frame_.bind(s.info->id) : Access::slot(set, s.info->slot);
-        s.db = isDb(*s.info) && s.info->curve != Curve::Step;
         Access::info(*s.p) = s.info;
         Access::goal(*s.p) = defaultHost(*s.info);
     }
@@ -57,7 +56,7 @@ bool Engine::step(Slot& s) {
     changed = s.fresh;
     s.fresh = false;
 
-    if (info.curve == Curve::Step) {
+    if (!Access::ranged(p)) {
         const int index = static_cast<int>(goal);
         changed = changed || index != Access::index(p);
         Access::x(p) = Access::plain(p) = goal;
@@ -73,12 +72,12 @@ bool Engine::step(Slot& s) {
     }
     const double to = x == goal ? s.goal : toPlain(info, x), plain = s.goal;
     if (s.pull >= 1.0) from = to;
-    changed = changed || static_cast<float>(from) != static_cast<const Range&>(p).now() || plain != Access::plain(p);
+    changed = changed || static_cast<float>(from) != Access::now(p) || plain != Access::plain(p);
     Access::plain(p) = plain;
     Access::line(p, from, to);
     Access::end(p) = to;
     Access::offset(p) = 0;
-    if (s.db) {
+    if (Access::leveled(p)) {
         const double gain = from == to && !changed ? s.gainEnd : plainToGain(info, to);
         Access::gainLine(p, s.pull >= 1.0 ? gain : s.gainEnd, gain);
         s.gainEnd = gain;
@@ -92,8 +91,8 @@ void Engine::jumpSlot(Slot& s) {
     Access::x(p) = goal;
     Access::plain(p) = Access::end(p) = plain;
     Access::index(p) = static_cast<int>(goal);
-    if (s.info->curve != Curve::Step) Access::line(p, plain, plain);
-    if (s.db) {
+    if (Access::ranged(p)) Access::line(p, plain, plain);
+    if (Access::leveled(p)) {
         s.gainEnd = plainToGain(*s.info, plain);
         Access::gainLine(p, s.gainEnd, s.gainEnd);
     }

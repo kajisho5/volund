@@ -10,7 +10,6 @@ double cleanHost(const ParamInfo& info, double x);      // 有限でなければ
 double toPlain(const ParamInfo& info, double x);
 double toHost(const ParamInfo& info, double plain);
 double defaultHost(const ParamInfo& info);
-bool isDb(const ParamInfo& info);
 bool isBypass(const ParamInfo& info);
 double plainToGain(const ParamInfo& info, double plain);  // fader の Off は 0
 

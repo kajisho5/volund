@@ -167,7 +167,6 @@ double toHost(const ParamInfo& info, double v) {
 
 double defaultHost(const ParamInfo& info) { return info.curve == Curve::Step ? info.def : toHost(info, info.def); }
 
-bool isDb(const ParamInfo& info) { return same(info.unit, "dB"); }
 bool isBypass(const ParamInfo& info) { return same(info.id, "volund.bypass"); }
 
 double plainToGain(const ParamInfo& info, double plain) {

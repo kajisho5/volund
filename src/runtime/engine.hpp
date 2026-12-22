@@ -48,7 +48,7 @@ private:
         double pull = 1.0;     // 1 格子で目標に近づく割合
         double gainEnd = 1.0;  // 格子の終わりのゲイン（dB のとき）
         double goal = 0.0;     // つまみが指している、人が読む値
-        bool db = false, frame = false, moving = false, fresh = true;
+        bool frame = false, moving = false, fresh = true;
     };
 
     void touch(int i);

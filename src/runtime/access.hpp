@@ -61,16 +61,18 @@ struct Access {
     static bool& changed(ParamBase& p) { return p.changed_; }
     static std::int32_t& index(ParamBase& p) { return p.index_; }
     static std::int32_t& offset(ParamBase& p) { return p.offset_; }
-    // 段階のないつまみは、必ず Range
+    static bool ranged(const ParamBase& p) { return p.line_ != nullptr; }       // 連続する値か
+    static bool leveled(const ParamBase& p) { return p.gainLine_ != nullptr; }  // 単位が dB か
+    static float now(const ParamBase& p) { return asFloat(p.line_[0]); }
+    static bool flat(const ParamBase& p) { return p.flat_; }
     static void line(ParamBase& p, double from, double to) {
         p.flat_ = from == to;
-        fill(static_cast<Range&>(p).values_, from, to);
+        fill(p.line_, from, to);
     }
-    static void gainLine(ParamBase& p, double from, double to) { fill(static_cast<Range&>(p).gains_, from, to); }
-    static bool flat(const ParamBase& p) { return p.flat_; }
+    static void gainLine(ParamBase& p, double from, double to) { fill(p.gainLine_, from, to); }
 
 private:
-    static void fill(std::uint32_t (&line)[kGrid], double from, double to) {
+    static void fill(std::uint32_t* line, double from, double to) {
         const float start = static_cast<float>(from), step = static_cast<float>((to - from) / kGrid);
         for (int i = 0; i < kGrid; ++i) line[i] = asBits(start + step * static_cast<float>(i));
     }

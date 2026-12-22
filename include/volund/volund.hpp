@@ -52,12 +52,14 @@ public:
     ParamBase& operator=(const ParamBase&) = delete;
 
 protected:
-    ParamBase(ParamSet& set, int slot);
+    ParamBase(ParamSet& set, int slot, std::uint32_t* values = nullptr, std::uint32_t* gains = nullptr);
     ~ParamBase() = default;
     void ask(double value) noexcept;
 
     friend struct Access;
     ParamSet* set_;
+    std::uint32_t* line_;      // 格子 1 つぶんの値の置き場（下の Range と Level が持つ）
+    std::uint32_t* gainLine_;  // 同じものをゲインに直した値の置き場
     const ParamInfo* info_ = nullptr;
     double x_ = 0.0;        // 今のホスト値（なめらかにつないだ途中）
     double goal_ = 0.0;     // つまみが指しているホスト値
@@ -71,23 +73,35 @@ protected:
 }  // namespace detail
 
 // 連続する値
-class Range final : public detail::ParamBase {
+class Range : public detail::ParamBase {
 public:
-    Range(ParamSet& set, int slot) : ParamBase(set, slot) {}
+    Range(ParamSet& set, int slot) : Range(set, slot, nullptr) {}
 
     // この区切りの i 番目の値。なめらかにつないだ途中の値
     float operator[](int i) const noexcept { return detail::asFloat(values_[offset_ + i]); }
-    // 同じ値をゲインに直したもの。単位が dB のパラメータだけで使う
-    float gain(int i) const noexcept { return detail::asFloat(gains_[offset_ + i]); }
     float now() const noexcept { return detail::asFloat(values_[0]); }      // この格子の頭での値
     float target() const noexcept { return static_cast<float>(plain_); }    // つまみが指している値
     bool changed() const noexcept { return changed_; }                      // 前の control() から変わったか
     // 製品が自分で値を決め、ホストに記録させる（学習ボタンなど）。次の格子から効く
     void write(float value) noexcept { ask(value); }
 
+protected:
+    Range(ParamSet& set, int slot, std::uint32_t* gains) : ParamBase(set, slot, values_, gains) {}
+
 private:
-    friend struct detail::Access;
-    std::uint32_t values_[kGrid] = {}, gains_[kGrid] = {};  // 格子 1 つぶん。つまみが動いたときだけ書き直す
+    std::uint32_t values_[kGrid] = {};  // 格子 1 つぶん。つまみが動いたときだけ書き直す
+};
+
+// 連続する値のうち、単位が dB のもの
+class Level final : public Range {
+public:
+    Level(ParamSet& set, int slot) : Range(set, slot, gains_) {}
+
+    // この区切りの i 番目の値を、ゲインに直したもの。volund::gain(p.drive[i]) より速い
+    float gain(int i) const noexcept { return detail::asFloat(gains_[offset_ + i]); }
+
+private:
+    std::uint32_t gains_[kGrid] = {};
 };
 
 // 段階のある値。格子の途中では変わらない
@@ -120,7 +134,10 @@ private:
 };
 
 namespace detail {
-inline ParamBase::ParamBase(ParamSet& set, int slot) : set_(&set) { set.slots_[slot] = this; }
+inline ParamBase::ParamBase(ParamSet& set, int slot, std::uint32_t* values, std::uint32_t* gains)
+    : set_(&set), line_(values), gainLine_(gains) {
+    set.slots_[slot] = this;
+}
 inline void ParamBase::ask(double value) noexcept {
     request_ = value;
     requested_ = set_->requested_ = true;

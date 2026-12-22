@@ -251,18 +251,18 @@ VOLUND_PLUGIN(FirstBlade)
 enum class Shape { Soft, Hard };
 
 struct Params : volund::detail::ParamSetOf<3> {
-    volund::Range drive{*this, 0};   // 製品のパラメータの中で何番目か。番号（volund.lock の n）ではない
+    volund::Level drive{*this, 0};   // 製品のパラメータの中で何番目か。番号（volund.lock の n）ではない
     volund::Range tone{*this, 1};
     volund::Choice<Shape> shape{*this, 2};
 };
 ```
 
-このあとに、番号・範囲・名前などの表が続く。
+単位が dB のものは `Level`、それ以外の連続する値は `Range`、段階のあるものは `Choice` になる。このあとに、番号・範囲・名前などの表が続く。
 
 | 書き方 | 返すもの |
 | --- | --- |
 | `p.drive[i]` | この区切りの i 番目の値。なめらかにつないだ途中の値。`i` は 0 から `frames - 1` まで |
-| `p.drive.gain(i)` | 同じ値をゲインに直したもの。`unit = "dB"` のパラメータだけで使う。`volund::gain(p.drive[i])` より速い |
+| `p.drive.gain(i)` | 同じ値をゲインに直したもの。`volund::gain(p.drive[i])` より速い。`unit = "dB"` のパラメータだけにある（ほかで使うとコンパイルエラー） |
 | `p.tone.now()` | この格子の頭での値（途中の値） |
 | `p.tone.target()` | つまみが指している値 |
 | `p.shape == Shape::Hard` | 段階の比較。格子の途中では変わらない |
