@@ -140,15 +140,18 @@ std::int64_t Engine::grid() const {
 
 // ---- 格子の頭 ---------------------------------------------------------------
 
-// 入力が何格子ぶん無音なら、計算を休んでよいか
-int Engine::restAfter() const {
-    const auto after = [this](double seconds) {
-        if (!(seconds < kForever)) return INT_MAX;
-        return static_cast<int>(std::ceil(seconds * rate_ / kGrid)) + (core_.latency() + kGrid - 1) / kGrid + 1;
-    };
-    if (state_ == State::Bypassed) return after(0.0);
-    const int kept = replay_ != nullptr ? replay_->restAfter() : 0;
-    return std::max(kept > 0 ? kept : after(std::fmax(0.0, core_.memory())), after(std::fmax(0.0, frame_.memory())));
+// 入力がこれだけ無音なら、残っている音はもうない
+bool Engine::quietFor(double seconds) const {
+    const double s = std::fmax(0.0, seconds);  // NaN も 0 にする
+    return s < kForever && quiet_ >= std::ceil(s * rate_ / kGrid) + (core_.latency() + kGrid - 1) / kGrid + 1;
+}
+
+bool Engine::canRest() const {
+    if (quiet_ == 0 || state_ == State::Silent) return false;
+    if (state_ == State::Bypassed) return quietFor(0.0);
+    if (!quietFor(frame_.memory())) return false;
+    const Replay::Rest rest = replay_ != nullptr ? replay_->rest() : Replay::Rest::Ask;
+    return rest == Replay::Rest::Ask ? quietFor(core_.memory()) : rest == Replay::Rest::Now;
 }
 
 void Engine::head() {
@@ -157,7 +160,7 @@ void Engine::head() {
     gridQuiet_ = true;
     core_.place(transport_);
     const State before = state_;
-    if (state_ != State::Silent && quiet_ > 0 && quiet_ >= restAfter()) state_ = State::Silent;
+    if (canRest()) state_ = State::Silent;
 
     const bool turned = shared_.advance(sharedInbox_.data(), sharedInbox_.size());
     sharedInbox_.clear();

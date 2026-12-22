@@ -69,7 +69,8 @@ private:
     void wake();
     std::uint32_t take(const float* const* from, int channels, std::uint32_t at, float* const* to, int frames);
     void piece(const Io& io, std::uint32_t at, int frames);
-    int restAfter() const;
+    bool quietFor(double seconds) const;
+    bool canRest() const;
     std::int64_t grid() const;
     void readTail();
     void settle();

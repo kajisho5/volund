@@ -34,8 +34,13 @@ public:
     void restart();                                              // 製品を reset() した。それより前の音は、もう関係ない
     void leave(bool rests);                                      // 計算を休むか、Bypass になった
     void stop();                                                 // もう使わない
-    // 入力が何格子ぶん無音なら、製品の計算を休んでよいか。0 なら、製品に聞いてよい
-    int restAfter() const { return !active_ || !usable_ ? 0 : source_ == Source::Old || fade_ > 0 ? kTooFar : need_ - extra_; }
+    enum class Rest { Ask, Wait, Now };
+    // 入力が無音のとき、計算を休んでよいか。Ask なら、製品の memory() で決める
+    Rest rest() const {
+        if (!active_) return Rest::Ask;
+        if (source_ == Source::Core) return fade_ > 0 ? Rest::Wait : Rest::Ask;
+        return source_ == Source::Tape && last_ && last_.trail().grid == kRest ? Rest::Now : Rest::Wait;  // 前に通ったとき、ここで休んだか
+    }
     double tail() const { return source_ == Source::Tape && slot_ ? slot_.tail() : core_.tail(); }
 
     // 試験と検査のため
@@ -60,7 +65,6 @@ private:
         std::int64_t grid() const { return reel->place * kReel + at; }
         int from() const { return reel->from[at]; }
         int to() const { return reel->to[at]; }
-        int need() const { return reel->need[at]; }
         double tail() const { return reel->tail[at]; }
     };
 
@@ -77,7 +81,6 @@ private:
     void makeRoom(int changes);
     int needed() const;
     void measure();
-    void remeasure();
     void learn(double secondsPerGrid);
     bool ready();
 
@@ -85,6 +88,7 @@ private:
     Slot find(const Trail& t) const;
     Slot exact(const Moment& m) const;
     Slot any(std::int64_t grid) const;
+    Slot longer(const Slot& s, int end) const;
     Slot store(const Moment& m, const Stamp& after, const float (*sound)[kGrid]);
     void write(const Slot& s, const Moment& m, const float (*sound)[kGrid]);
     Reel* blank(std::int64_t place);
@@ -133,7 +137,8 @@ private:
     int index_ = 0;
     std::uint64_t changed_ = 0;
     Chain chain_;
-    int need_ = 1;               // 何格子前までの音が、今の音に影響するか
+    int need_ = 0;               // 何格子前までの音を見るか
+    int recent_ = 0, calm_ = 0;  // need_ より短くて済むようになってからの、いちばん長い長さと、過ぎた格子の数
     bool usable_ = false;        // 追いつく計算が、約束の時間に収まるか
     bool begins_ = false, marked_ = false;  // 次に開く格子が、始まりになるか
     bool thin_ = true;           // 範囲が、まだ足りない
@@ -166,7 +171,7 @@ private:
     };
     Park park_;
     bool chasing_ = false, told_ = false, doubt_ = false;
-    bool short_ = false;         // 追いついている間に、必要な長さが伸びていた
+    bool short_ = false;         // 追いついている間に、見る長さが伸びた
     bool played_ = false;        // 間に鳴らす音を、もう出した
     std::int64_t at_ = 0, right_ = 0;  // 追いつきで次に計算する格子と、正しい音になる最初の格子
     int allow_ = 0, near_ = 1;

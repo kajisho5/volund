@@ -13,6 +13,7 @@ constexpr int kStrange = 4096;    // 指紋は同じなのに音が違う格子�
 constexpr double kLongest = 30.0;      // memory() がこの秒数より長い製品には使わない
 constexpr double kShare = 0.3;         // 追いつく計算に使ってよい、音の長さに対する割合
 constexpr double kFadeSeconds = 0.005;
+constexpr double kHoldSeconds = 10.0;  // 見る長さを短くするまでに待つ時間
 constexpr double kPromise = 0.020, kLongPromise = 0.200;  // 変えてから、新しい音に移り終わるまで。後のほうは memory() が 1 秒を超える製品
 constexpr float kSame = 1e-6f;   // 覚えた音と同じとみなす差（−120 dB）
 constexpr float kClose = 1e-5f;  // memory() の秒数が足りているとみなす差（−100 dB）
@@ -48,29 +49,35 @@ Replay::~Replay() {
     if (keeper_) keeper_->leave(supply_);
 }
 
-// 製品の今の設定で、何格子前まで覚えておけば、今の音を作り直せるか
+// 製品の今の設定で、何格子前まで見れば、今の音を作り直せるか
 int Replay::needed() const {
     const double seconds = core_.memory();
     if (!(seconds < kLongest)) return kTooFar;
     return static_cast<int>(std::ceil(std::max(0.0, seconds) * rate_ / kGrid)) + (core_.latency() + kGrid - 1) / kGrid + 1 + extra_;
 }
 
+// 製品の設定が変わったかもしれない。見る長さを決め直す。設定で短くなっても、しばらくは長いほうに合わせておく。
+// 長かったときの音がまだ残っているし、また長くなったとき、その間の古い音を読む製品もあるため（ディレイなど）
 void Replay::measure() {
-    need_ = needed();
+    const int now = needed();
+    if (now >= need_) {
+        if (now > need_ && !chain_.marked()) {  // 古い格子は、もう外してしまった
+            thin_ = short_ = true;
+            if (open_) moment(n_).whole = false;
+        }
+        need_ = now;
+        recent_ = calm_ = 0;
+    } else {
+        recent_ = std::max(recent_, now);
+        if (++calm_ > std::max(need_, static_cast<int>(kHoldSeconds * rate_ / kGrid))) {
+            need_ = recent_;
+            recent_ = calm_ = 0;
+        }
+    }
     usable_ = need_ < kTooFar;
     if (!usable_ || plan_.use == ReplayPlan::Use::Always) return;
-    const double promise = core_.memory() <= 1.0 ? kPromise : kLongPromise;
+    const double promise = need_ * kGrid <= rate_ * 1.0 ? kPromise : kLongPromise;
     usable_ = need_ * cost_ / kShare + kFadeSeconds <= promise;
-}
-
-// 閉じた格子の途中から、製品が計算を引き継いだ。必要な長さを、製品に聞き直す
-void Replay::remeasure() {
-    Moment& m = moment(n_);
-    measure();
-    if (!sealed_) return;
-    if (need_ > m.need) thin_ = true;  // 短く見積もって、古い格子を外しすぎた
-    m.need = need_;
-    trim();
 }
 
 // 1 格子の計算にかかった時間。ほかの仕事に割り込まれて長く見えることがあるので、短いほうを信じる
@@ -93,6 +100,7 @@ void Replay::restart() {
     park_ = {};
     begins_ = true;
     marked_ = core_.knobs.arrived();
+    need_ = 0;  // 前の音はもう関係ないので、今の設定の長さから始める
     measure();
     active_ = ready();
 }
@@ -249,8 +257,6 @@ void Replay::seal() {
     chain_.add(m.print);
     sealed_ = true;
     found_ = source_ == Source::Tape ? exact(m) : Slot{};
-    if (found_) need_ = found_.need();
-    m.need = need_;
     trim();
 }
 
@@ -292,6 +298,15 @@ Replay::Slot Replay::exact(const Moment& m) const {
         if (r.before[s.at] == m.before && r.print[s.at] == m.print) s.reel = &r;
     });
     return s;
+}
+
+// 前は途中で切れた格子を、今度は切れずに進んでいる。同じところから始まって、end まで音があるもの
+Replay::Slot Replay::longer(const Slot& s, int end) const {
+    Slot best;
+    cabinet_->each(s.reel->place, [&](Reel& r) {
+        if (r.before[s.at] == s.reel->before[s.at] && r.from[s.at] == s.from() && r.to[s.at] >= end && (!best || r.used > best.reel->used)) best = {&r, s.at};
+    });
+    return best;
 }
 
 Replay::Slot Replay::any(std::int64_t grid) const {
@@ -362,7 +377,6 @@ Replay::Slot Replay::store(const Moment& m, const Stamp& after, const float (*so
     s.reel->before[s.at] = m.before;
     s.reel->print[s.at] = m.print;
     s.reel->after[s.at] = after;
-    s.reel->need[s.at] = m.need;
     s.reel->tail[s.at] = static_cast<float>(core_.tail());
     s.lead(m.grid + 1, s.reel->id);
     s.reel->from[s.at] = m.from;
@@ -411,9 +425,7 @@ bool Replay::covered(const Slot& s) const {
     const Trail t = s.trail();
     if (t.grid == kRest || (s.reel->before[s.at] == park_.before && s.reel->print[s.at] == park_.print)) return true;
     if (s.to() == kGrid) return t.grid == s.grid() + 1 || find({s.grid() + 1, t.stamp, 0});
-    bool uncut = false;  // 切れずに進んだときの音も覚えているか
-    cabinet_->each(s.reel->place, [&](const Reel& r) { uncut = uncut || (r.before[s.at] == s.reel->before[s.at] && r.to[s.at] == kGrid); });
-    return uncut;
+    return static_cast<bool>(longer(s, kGrid));
 }
 
 // この先を、前に通った道に沿って少しずつ調べる。道が長く続いていると分かるまでは、計算をやめない
@@ -532,6 +544,8 @@ void Replay::process(float* const* out, int from, int frames, bool sideOn) {
     float* rest[kMaxChannels] = {out[0], channels_ > 1 ? out[1] : nullptr};
     if (source_ == Source::Tape) {
         // 格子の中身が全部そろっていれば、確かめてから返す。途中なら先に返し、そろったときに確かめる
+        if (!last && slot_ && slot_.to() < end)
+            if (const Slot s = longer(slot_, end)) slot_ = s;
         if (last ? follow() : slot_ && slot_.to() >= end) {
             play(last ? last_ : slot_, out, from, frames);
             return;
@@ -545,7 +559,6 @@ void Replay::process(float* const* out, int from, int frames, bool sideOn) {
             }
             from = to;
             resume();
-            remeasure();
         } else {
             stray();
             chase(false);
@@ -720,9 +733,8 @@ void Replay::again(std::int64_t n) {
     core_.control();
     float* out[kMaxChannels] = {fresh_[0] + m.from, fresh_[1] + m.from};
     compute(indexOf(n), out, m.from, m.to - m.from, m.sideOn);
-    const int need = needed();
-    if (need > m.need) short_ = true;
-    if (n < right_ || !m.whole || short_ || need != m.need || m.grid == kNowhere) return;
+    measure();
+    if (n < right_ || !m.whole || short_ || m.grid == kNowhere) return;
     if (const Slot s = exact(m)) doubt_ = doubt_ || !near(s, m, fresh_, kClose);
     else if (moment(n + 1).whole) store(m, moment(n + 1).before, fresh_);
 }
@@ -747,8 +759,7 @@ void Replay::arrive(int from) {
     source_ = Source::Core;
     chasing_ = false;
     told_ = true;
-    if (short_) thin_ = true;
-    remeasure();
+    measure();
     if (doubt_) {
         misled_ = true;
         stop();

@@ -25,7 +25,6 @@ struct Reel {
     std::uint64_t print[kReel];      // その格子に届いたものの指紋
     std::int64_t next[kReel];        // 前に通ったとき、次に行った格子
     std::uint32_t nextId[kReel];     // それを覚えた巻きの番号
-    std::int32_t need[kReel];        // そのとき、何格子前までの音が影響していたか
     float tail[kReel];               // そのときの tail()
     std::uint8_t from[kReel], to[kReel];  // 格子の中で、音が入っている範囲
     std::unique_ptr<float[]> sound;
@@ -57,7 +56,6 @@ struct Moment {
     std::int64_t grid;             // 曲の頭から数えた格子
     Transport transport;
     int changeCount;
-    int need;                      // 何格子前までの音を、before に入れていたか
     std::uint8_t from, to;         // 格子の中で、音が届いた範囲
     bool sideOn;
     bool whole;                    // before が、音の記憶の全部を表しているか
