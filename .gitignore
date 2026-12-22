@@ -1,0 +1,17 @@
+build/
+dist/
+__pycache__/
+*.pyc
+.DS_Store
+
+# 秘密
+.env
+.env.*
+!.env.example
+*.p8
+*.p12
+*.pem
+*.key
+
+# Avid の SDK は入れない
+[Aa][Aa][Xx]*[Ss][Dd][Kk]*/
