@@ -7,6 +7,7 @@ namespace volund::detail {
 
 double hostMax(const ParamInfo& info);                  // ホスト値の上限
 double cleanHost(const ParamInfo& info, double x);      // 有限でなければ既定値、範囲の外なら端
+double tidyHost(const ParamInfo& info, double x);       // 音と保存に使う値。人が読む値に直して戻しても、同じ数になる
 double toPlain(const ParamInfo& info, double x);
 double toHost(const ParamInfo& info, double plain);
 double defaultHost(const ParamInfo& info);

@@ -176,7 +176,7 @@ public:
         const NoDenormals guard;
         used_ = true;
         it_.begin();
-        if (d.processContext != nullptr) transport(*d.processContext);
+        if (d.processContext != nullptr && d.numSamples > 0) place(*d.processContext);
         takeQueues(d.inputParameterChanges);
         const auto frames = static_cast<std::uint32_t>(std::max(0, d.numSamples));
         if (frames > 0 && it_.active() && d.symbolicSampleSize == kSample32) run(d, frames);
@@ -290,8 +290,11 @@ private:
 
     // ---- 音 -----------------------------------------------------------------
 
-    void transport(const ProcessContext& c) {
-        Transport t;
+    void place(const ProcessContext& c) {
+        Place p;
+        p.known = true;
+        p.sample = c.projectTimeSamples;
+        Transport& t = p.transport;
         t.playing = (c.state & ProcessContext::kPlaying) != 0;
         if ((c.state & ProcessContext::kTempoValid) != 0) t.tempo = c.tempo;
         if ((c.state & ProcessContext::kProjectTimeMusicValid) != 0) t.beat = c.projectTimeMusic;
@@ -300,7 +303,7 @@ private:
             t.numerator = c.timeSigNumerator;
             t.denominator = c.timeSigDenominator;
         }
-        it_.transport(t);
+        it_.place(p);
     }
 
     void takeQueues(IParameterChanges* changes) {
@@ -340,7 +343,7 @@ private:
             io.outChannels = usable(d.outputs[0]);
         }
         std::uint32_t at = 0;
-        for (std::uint32_t head = it_.nextHead(0, 0); feedCount_ > 0 && head < frames; head += kGrid) {
+        for (std::uint32_t head = it_.nextHead(0, 0); feedCount_ > 0 && head < frames; head = it_.nextHead(at, head + 1)) {
             if (head > at) {
                 it_.run(io, at, head);
                 sendWrites(d.outputParameterChanges, at);

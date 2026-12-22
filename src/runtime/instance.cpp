@@ -7,6 +7,9 @@
 
 namespace volund::detail {
 
+// 音に出ない、計算の端数だけの差か
+static bool same(const ParamInfo& info, double a, double b) { return tidyHost(info, a) == tidyHost(info, b); }
+
 Instance::Instance(const Product& product, HostCalls& host)
     : info_(product.info), host_(host), fx_(product.create()), engine_(product.info, *fx_),
       values_(std::make_unique<std::atomic<double>[]>(static_cast<std::size_t>(product.info.paramCount))),
@@ -64,8 +67,8 @@ std::string Instance::report() {
 
 void Instance::show(int i, double x) {
     x = cleanHost(param(i), x);
-    const bool same = values_[static_cast<std::size_t>(i)].exchange(x, std::memory_order_relaxed) == x;
-    if (!same && active_ && param(i).restart && !restarting_.exchange(true, std::memory_order_relaxed)) host_.askRestart();
+    const double before = values_[static_cast<std::size_t>(i)].exchange(x, std::memory_order_relaxed);
+    if (param(i).restart && active_ && !same(param(i), before, x) && !restarting_.exchange(true, std::memory_order_relaxed)) host_.askRestart();
 }
 
 std::vector<unsigned char> Instance::save() const {
@@ -80,7 +83,8 @@ bool Instance::load(const unsigned char* data, std::size_t size) {
     bool restart = false;
     for (int i = 0; i < info_.paramCount; ++i) {
         const double x = values[static_cast<std::size_t>(i)];
-        if (values_[static_cast<std::size_t>(i)].exchange(x, std::memory_order_relaxed) != x && param(i).restart) restart = true;
+        const double before = values_[static_cast<std::size_t>(i)].exchange(x, std::memory_order_relaxed);
+        if (param(i).restart && !same(param(i), before, x)) restart = true;
     }
     loads_.fetch_add(1, std::memory_order_release);
     if (restart && active_ && !restarting_.exchange(true, std::memory_order_relaxed)) host_.askRestart();
@@ -132,6 +136,10 @@ void Instance::along(int i, double moved, double samples) {
 
 bool Instance::nextWrite(int& i, double& x) {
     if (!engine_.nextWrite(i, x)) return false;
+    if (param(i).restart) {
+        show(i, x);
+        return true;
+    }
     values_[static_cast<std::size_t>(i)].store(x, std::memory_order_relaxed);
     scratch_[static_cast<std::size_t>(i)] = x;
     return true;

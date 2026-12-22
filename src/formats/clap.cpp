@@ -7,6 +7,7 @@
 #include <clap/clap.h>
 #include <clapwrapper/auv2.h>
 #include <algorithm>
+#include <cmath>
 #include <cstring>
 
 namespace volund::detail {
@@ -56,6 +57,7 @@ private:
     bool activate(double rate) {
         const int before = it_.latency();
         if (!it_.activate(rate)) return false;
+        rate_ = rate;
         if (it_.latency() != before && hostLatency_ != nullptr) hostLatency_->changed(host_);
         return true;
     }
@@ -66,8 +68,10 @@ private:
 
     // ---- 音 -----------------------------------------------------------------
 
-    void transport(const clap_event_transport_t& t) {
-        Transport out;
+    // late は、知らせの時刻から何サンプル遅れて伝えるか
+    void place(const clap_event_transport_t& t, std::uint32_t late) {
+        Place p;
+        Transport& out = p.transport;
         out.playing = (t.flags & CLAP_TRANSPORT_IS_PLAYING) != 0;
         if ((t.flags & CLAP_TRANSPORT_HAS_TEMPO) != 0) out.tempo = t.tempo;
         if ((t.flags & CLAP_TRANSPORT_HAS_BEATS_TIMELINE) != 0) {
@@ -78,7 +82,12 @@ private:
             out.numerator = t.tsig_num;
             out.denominator = t.tsig_denom;
         }
-        it_.transport(out);
+        if ((t.flags & CLAP_TRANSPORT_HAS_SECONDS_TIMELINE) != 0) {
+            p.known = true;
+            p.sample = std::llround(static_cast<double>(t.song_pos_seconds) / CLAP_SECTIME_FACTOR * rate_) + late;
+        }
+        if (out.playing) out.beat += out.tempo / 60.0 * late / rate_;
+        it_.place(p);
     }
 
     void take(const clap_event_header_t& e) {
@@ -87,8 +96,6 @@ private:
             const auto& v = reinterpret_cast<const clap_event_param_value_t&>(e);
             const int i = it_.indexOf(v.param_id);
             if (i >= 0) it_.change(i, v.value);
-        } else if (e.type == CLAP_EVENT_TRANSPORT) {
-            transport(reinterpret_cast<const clap_event_transport_t&>(e));
         }
     }
 
@@ -117,7 +124,7 @@ private:
     clap_process_status process(const clap_process_t& b) {
         const NoDenormals guard;
         it_.begin();
-        if (b.transport != nullptr) transport(*b.transport);
+        if (b.transport != nullptr) place(*b.transport, 0);
 
         Io io;
         const auto usable = [](const clap_audio_buffer_t& a) { return a.data32 != nullptr ? static_cast<int>(a.channel_count) : 0; };
@@ -134,19 +141,22 @@ private:
             io.outChannels = usable(b.audio_outputs[0]);
         }
 
-        // つまみの変化は、その時刻以降の最初の格子で効かせる
+        // つまみの変化は、その時刻以降の最初の格子で効かせる。曲の位置は、その時刻ちょうどで変える
         std::uint32_t at = 0;
         const std::uint32_t count = b.in_events != nullptr ? b.in_events->size(b.in_events) : 0;
         for (std::uint32_t k = 0; k < count; ++k) {
             const clap_event_header_t* e = b.in_events->get(b.in_events, k);
             if (e == nullptr) continue;
-            const std::uint32_t to = std::min(b.frames_count, it_.nextHead(at, std::min(e->time, b.frames_count)));
+            const bool moves = e->space_id == CLAP_CORE_EVENT_SPACE_ID && e->type == CLAP_EVENT_TRANSPORT;
+            const std::uint32_t time = std::min(e->time, b.frames_count);
+            const std::uint32_t to = moves ? time : std::min(b.frames_count, it_.nextHead(at, time));
             if (to > at) {
                 it_.run(io, at, to);
                 sendWrites(b.out_events, at);
                 at = to;
             }
-            take(*e);
+            if (moves) place(reinterpret_cast<const clap_event_transport_t&>(*e), at - time);
+            else take(*e);
         }
         it_.run(io, at, b.frames_count);
         sendWrites(b.out_events, at < b.frames_count ? at : 0);
@@ -308,6 +318,7 @@ private:
     const clap_host_params_t* hostParams_ = nullptr;
     const clap_host_log_t* hostLog_ = nullptr;
     Instance it_;
+    double rate_ = 48000.0;
     std::uint32_t told_ = 0;
 };
 

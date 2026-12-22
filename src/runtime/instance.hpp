@@ -51,7 +51,7 @@ public:
     void reset();
     void along(int i, double moved, double samples);  // change() までの動きのうち、ホストが線で送ってきた区間
     void change(int i, double hostValue);
-    void transport(const Transport& t) { engine_.transport(t); }
+    void place(const Place& p) { engine_.place(p); }  // 次に run() する音の、曲の中の位置
     std::uint32_t nextHead(std::uint32_t at, std::uint32_t time) const { return engine_.nextHead(at, time); }
     void run(const Io& io, std::uint32_t from, std::uint32_t to) { engine_.run(io, from, to); }
     bool hasWrites() const { return engine_.hasWrites(); }

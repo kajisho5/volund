@@ -1,4 +1,5 @@
 #include "runtime/values.hpp"
+#include "runtime/text.hpp"
 #include <algorithm>
 #include <cmath>
 #include <cstring>
@@ -128,12 +129,24 @@ double cleanHost(const ParamInfo& info, double x) {
     return info.curve == Curve::Step ? std::round(x) : x;
 }
 
+// 0〜1 を 2^-40 の目盛りにそろえる
+static double tidy(double x) { return x + 6144.0 - 6144.0; }
+
+double tidyHost(const ParamInfo& info, double x) {
+    x = cleanHost(info, x);
+    return info.curve == Curve::Step ? x : tidy(x);
+}
+
+// 目盛りにそろえた分だけ 0 からずれた値を、ぴったり 0 に戻す。slope は、0 の所での曲線の傾き
+static double exactZero(double v, double slope) { return std::fabs(v) < slope * 4.6e-13 ? 0.0 : v; }
+
 double toPlain(const ParamInfo& info, double x) {
+    const double range = info.max - info.min;
     switch (info.curve) {
         case Curve::Step: return x;
-        case Curve::Lin: return x >= 1.0 ? info.max : info.min + x * (info.max - info.min);
+        case Curve::Lin: return x >= 1.0 ? info.max : exactZero(info.min + x * range, range);
         case Curve::Log: return x <= 0.0 ? info.min : x >= 1.0 ? info.max : info.min * std::pow(info.max / info.min, x);
-        case Curve::Skew: return x >= 1.0 ? info.max : info.min + (info.max - info.min) * std::pow(x, info.k);
+        case Curve::Skew: return x >= 1.0 ? info.max : x <= 0.0 ? info.min : exactZero(info.min + range * std::pow(x, info.k), -info.min * info.k / x);
         case Curve::SymLog: {
             const double u = 2.0 * x - 1.0;
             return std::copysign(info.max * (std::pow(1.0 + info.k, std::abs(u)) - 1.0) / info.k, u);
@@ -162,7 +175,7 @@ double toHost(const ParamInfo& info, double v) {
             x = v < -50.0 ? (v - kFaderOff) / 200.0 : v < -20.0 ? 0.25 + (v + 50.0) / 120.0 : v < 0.0 ? 0.5 + (v + 20.0) / 80.0 : 0.75 + v / 40.0;
             break;
     }
-    return std::clamp(x, 0.0, 1.0);
+    return tidy(std::clamp(x, 0.0, 1.0));
 }
 
 double defaultHost(const ParamInfo& info) { return info.curve == Curve::Step ? info.def : toHost(info, info.def); }
@@ -190,11 +203,12 @@ std::size_t formatValue(const ParamInfo& info, double x, char* out, std::size_t 
         const std::string first = once(info, toPlain(info, x), shown);
         s = once(info, shown, shown);
         if (s.empty()) s = first;
+        // 丸めると端と同じ表示になる値は、端の文字で出す（読み戻したときに、同じ文字になるように）
+        if (info.minLabel != nullptr && s == once(info, info.min, shown)) s = info.minLabel;
+        if (info.maxLabel != nullptr && s == once(info, info.max, shown)) s = info.maxLabel;
     }
-    const std::size_t n = std::min(s.size(), capacity - 1);
-    std::memcpy(out, s.data(), n);
-    out[n] = '\0';
-    return n;
+    copyText(out, capacity, s.c_str());
+    return std::strlen(out);
 }
 
 bool parseValue(const ParamInfo& info, const char* text, double& x) {

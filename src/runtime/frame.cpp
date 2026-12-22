@@ -14,7 +14,7 @@ constexpr double kBlockSeconds = 0.1, kBypassSeconds = 0.01;
 
 void Loudness::prepare(double rate) {
     {   // 頭の形の影響（高い音を持ち上げる）
-        const double k = std::tan(kPi * 1681.974450955533 / rate), q = 0.7071752369554196;
+        const double k = std::tan(kPi * std::min(1681.974450955533 / rate, 0.45)), q = 0.7071752369554196;
         const double vh = std::pow(10.0, 3.999843853973347 / 20.0), vb = std::pow(vh, 0.4996667741545416);
         const double a0 = 1.0 + k / q + k * k;
         shelf_ = {(vh + vb * k / q + k * k) / a0, 2.0 * (k * k - vh) / a0, (vh - vb * k / q + k * k) / a0,
@@ -187,8 +187,7 @@ void Frame::apply(float* const* wet, const float* const* dry, int channels, int 
             const float automatic = auto0_ + autoStep_ * static_cast<float>(k + i);
             const float full = w[i] * automatic;
             const float mixed = keep[i] >= 1.0f ? full : d[i] + keep[i] * (full - d[i]);
-            const float base = mixed - delta[i] * d[i];  // Delta は「変わった分だけ」
-            const float y = base * level[i];
+            const float y = mixed * level[i] - delta[i] * d[i];  // Delta は「変わった分だけ」
             w[i] = fade[i] <= 0.0f ? y : fade[i] >= 1.0f ? d[i] : y + fade[i] * (d[i] - y);
         }
     }
