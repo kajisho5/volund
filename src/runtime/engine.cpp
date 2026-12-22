@@ -1,0 +1,355 @@
+#include "runtime/engine.hpp"
+#include "runtime/samples.hpp"
+#include "runtime/values.hpp"
+#include <algorithm>
+#include <climits>
+#include <cmath>
+
+namespace volund::detail {
+
+namespace {
+constexpr double kArrived = 1e-6;      // ホスト値の差がこれより小さければ、着いたとみなす
+constexpr double kForever = 3600.0;    // これより長い残響は「ずっと続く」
+}  // namespace
+
+Engine::Engine(const PluginInfo& info, EffectBase& fx) : fx_(fx) {
+    const auto count = static_cast<std::size_t>(info.paramCount);
+    slots_.resize(count);
+    moving_.resize(count);
+    writes_.resize(count);
+    ParamSet& set = Access::params(fx);
+    for (std::size_t i = 0; i < count; ++i) {
+        Slot& s = slots_[i];
+        s.info = &info.params[i];
+        s.frame = s.info->slot < 0;
+        s.p = s.frame ? frame_.bind(s.info->id) : Access::slot(set, s.info->slot);
+        s.db = isDb(*s.info) && s.info->curve != Curve::Step;
+        Access::info(*s.p) = s.info;
+        Access::goal(*s.p) = defaultHost(*s.info);
+    }
+    jumpAll();
+}
+
+// ---- つまみ -----------------------------------------------------------------
+
+void Engine::touch(int i) {
+    Slot& s = slots_[static_cast<std::size_t>(i)];
+    if (s.moving) return;
+    s.moving = true;
+    moving_[static_cast<std::size_t>(movingCount_++)] = i;
+}
+
+void Engine::set(int i, double x) {
+    Slot& s = slots_[static_cast<std::size_t>(i)];
+    x = cleanHost(*s.info, x);
+    if (x == Access::goal(*s.p)) return;
+    Access::goal(*s.p) = x;
+    touch(i);
+}
+
+// 格子の頭で 1 つ進める。次の格子でも見る必要があれば true
+bool Engine::step(Slot& s) {
+    ParamBase& p = *s.p;
+    const ParamInfo& info = *s.info;
+    const double goal = Access::goal(p);
+    bool& changed = Access::changed(p);
+    changed = s.fresh;
+    s.fresh = false;
+
+    if (info.curve == Curve::Step) {
+        const int index = static_cast<int>(goal);
+        changed = changed || index != Access::index(p);
+        Access::x(p) = Access::plain(p) = goal;
+        Access::index(p) = index;
+        return changed;
+    }
+
+    double& x = Access::x(p);
+    double from = Access::end(p);
+    if (x != goal) {
+        x += (goal - x) * s.pull;
+        if (std::fabs(goal - x) < kArrived) x = goal;
+    }
+    const double to = toPlain(info, x), plain = x == goal ? to : toPlain(info, goal);
+    if (s.pull >= 1.0) from = to;
+    changed = changed || static_cast<float>(from) != Access::now(p) || plain != Access::plain(p);
+    Access::plain(p) = plain;
+    Access::line(p, from, to);
+    Access::end(p) = to;
+    Access::offset(p) = 0;
+    if (s.db) {
+        const double gain = from == to && !changed ? s.gainEnd : plainToGain(info, to);
+        Access::gainLine(p, s.pull >= 1.0 ? gain : s.gainEnd, gain);
+        s.gainEnd = gain;
+    }
+    return changed || x != goal || from != to;
+}
+
+void Engine::jumpSlot(Slot& s) {
+    ParamBase& p = *s.p;
+    const double goal = Access::goal(p), plain = toPlain(*s.info, goal);
+    Access::x(p) = goal;
+    Access::plain(p) = Access::end(p) = plain;
+    Access::index(p) = static_cast<int>(goal);
+    Access::line(p, plain, plain);
+    if (s.db) {
+        s.gainEnd = plainToGain(*s.info, plain);
+        Access::gainLine(p, s.gainEnd, s.gainEnd);
+    }
+    Access::changed(p) = s.fresh = true;
+}
+
+void Engine::advance() {
+    int kept = 0;
+    for (int m = 0; m < movingCount_; ++m) {
+        const int i = moving_[static_cast<std::size_t>(m)];
+        Slot& s = slots_[static_cast<std::size_t>(i)];
+        if (step(s)) moving_[static_cast<std::size_t>(kept++)] = i;
+        else s.moving = false;
+    }
+    movingCount_ = kept;
+}
+
+// 計算を休んでいる間は、なめらかにつながず、すぐ目標の値にする
+void Engine::settle() {
+    for (int m = 0; m < movingCount_; ++m) {
+        Slot& s = slots_[static_cast<std::size_t>(moving_[static_cast<std::size_t>(m)])];
+        jumpSlot(s);
+        s.moving = false;
+    }
+    movingCount_ = 0;
+}
+
+// 次の control() で、全部のつまみを「変わった」と知らせる
+void Engine::freshen() {
+    for (int i = 0; i < static_cast<int>(slots_.size()); ++i) {
+        slots_[static_cast<std::size_t>(i)].fresh = true;
+        Access::changed(*slots_[static_cast<std::size_t>(i)].p) = true;
+        touch(i);
+    }
+}
+
+void Engine::jumpAll() {
+    for (Slot& s : slots_) jumpSlot(s);
+    freshen();
+}
+
+void Engine::jump(const double* hostValues) {
+    for (std::size_t i = 0; i < slots_.size(); ++i) Access::goal(*slots_[i].p) = cleanHost(*slots_[i].info, hostValues[i]);
+    jumpAll();
+}
+
+void Engine::collectWrites() {
+    if (!Access::takeRequests(Access::params(fx_))) return;
+    for (std::size_t i = 0; i < slots_.size(); ++i) {
+        Slot& s = slots_[i];
+        if (s.frame || !Access::requested(*s.p)) continue;
+        Access::requested(*s.p) = false;
+        set(static_cast<int>(i), toHost(*s.info, Access::request(*s.p)));
+        bool waiting = false;
+        for (int w = writeRead_; w < writeCount_; ++w) waiting = waiting || writes_[static_cast<std::size_t>(w)] == static_cast<int>(i);
+        if (!waiting) writes_[static_cast<std::size_t>(writeCount_++)] = static_cast<int>(i);
+    }
+}
+
+bool Engine::nextWrite(int& param, double& hostValue) {
+    if (writeRead_ == writeCount_) {
+        writeRead_ = writeCount_ = 0;
+        return false;
+    }
+    param = writes_[static_cast<std::size_t>(writeRead_++)];
+    hostValue = Access::goal(*slots_[static_cast<std::size_t>(param)].p);
+    return true;
+}
+
+// ---- 始まり -----------------------------------------------------------------
+
+void Engine::prepare(double rate, int channels, bool offline, const double* hostValues) {
+    rate_ = rate;
+    channels_ = channels;
+    for (Slot& s : slots_)
+        s.pull = s.info->smoothMs > 0.0f ? 1.0 - std::exp(-kGrid / (rate * s.info->smoothMs * 0.001)) : 1.0;
+    transport_ = {};
+    Access::transport(fx_) = {};
+    jump(hostValues);
+
+    arena_.clear();
+    Setup setup;
+    setup.rate = rate;
+    setup.channels = channels;
+    setup.offline = offline;
+    Access::arena(setup, arena_);
+    Access::rate(fx_, static_cast<float>(rate));
+    fx_.prepare(setup);
+    latency_ = std::max(0, fx_.latency());
+    frame_.prepare(rate, channels, latency_);
+    reset();
+}
+
+void Engine::reset() {
+    jumpAll();
+    fx_.reset();
+    frame_.reset();
+    phase_ = quiet_ = 0;
+    gridQuiet_ = true;
+    state_ = frame_.resting() ? State::Bypassed : State::Running;
+    readTail();
+}
+
+void Engine::readTail() {
+    const double t = fx_.tail();
+    tail_.store(t >= 0.0 ? t : 0.0, std::memory_order_relaxed);  // NaN も 0 にする
+}
+
+// ホストが変な値を渡しても、製品には届けない
+void Engine::transport(const Transport& t) {
+    const auto finite = [](double v) { return std::isfinite(v) ? v : 0.0; };
+    const auto sane = [](int v) { return v >= 1 && v <= 64; };
+    transport_.playing = t.playing;
+    transport_.tempo = t.tempo >= 1.0 && t.tempo <= 1000.0 ? t.tempo : 0.0;
+    transport_.beat = finite(t.beat);
+    transport_.bar = finite(t.bar);
+    const bool meter = sane(t.numerator) && sane(t.denominator);
+    transport_.numerator = meter ? t.numerator : 4;
+    transport_.denominator = meter ? t.denominator : 4;
+}
+
+// ---- 休み -------------------------------------------------------------------
+
+// 入力が何格子ぶん無音なら、計算を休んでよいか
+int Engine::restAfter() const {
+    const double seconds = state_ == State::Bypassed ? 0.0 : fx_.memory();
+    if (!(seconds < kForever)) return INT_MAX;
+    return static_cast<int>(std::ceil(std::max(0.0, seconds) * rate_ / kGrid)) + (latency_ + kGrid - 1) / kGrid + 1;
+}
+
+// 音が戻った。休みに入った時点で音の記憶は −120 dB 以下なので、空の状態から始める。
+// 格子の途中なら、頭までさかのぼって無音を入れ、区切り方が違っても同じ音にする
+void Engine::wake() {
+    frame_.settle();
+    state_ = frame_.resting() ? State::Bypassed : State::Running;
+    if (state_ == State::Bypassed) return;
+    fx_.reset();
+    freshen();
+    begin();
+    if (phase_ == 0) return;
+    alignas(64) static constexpr float kZeros[kGrid] = {};
+    const float* in[kMaxChannels] = {kZeros, kZeros};
+    float* out[kMaxChannels] = {spare_[0], spare_[1]};
+    Block block{phase_, channels_, in, out, sideOn_ ? in : nullptr};
+    fx_.process(block);
+}
+
+// 計算している間の、格子の頭
+void Engine::begin() {
+    if (state_ == State::Bypassed && Access::goal(frame_.p.bypass) == 0.0) {
+        state_ = State::Running;
+        fx_.reset();
+        freshen();
+        frame_.woke();
+    }
+    const bool moved = movingCount_ > 0;
+    advance();
+    frame_.grid();
+    if (frame_.resting()) {
+        state_ = State::Bypassed;
+        return;
+    }
+    fx_.control();
+    if (moved) readTail();
+}
+
+void Engine::head() {
+    quiet_ = gridQuiet_ ? std::min(quiet_ + 1, INT_MAX - 1) : 0;
+    gridQuiet_ = true;
+    Transport& t = Access::transport(fx_) = transport_;
+    transport_.beat += t.playing ? t.tempo / 60.0 * kGrid / rate_ : 0.0;
+    if (state_ != State::Silent && quiet_ > 0 && quiet_ >= restAfter()) state_ = State::Silent;
+    if (state_ == State::Silent) settle();
+    else begin();
+}
+
+// ---- 音 ---------------------------------------------------------------------
+
+std::uint32_t Engine::nextHead(std::uint32_t at, std::uint32_t time) const {
+    const std::uint32_t first = at + static_cast<std::uint32_t>((kGrid - phase_) % kGrid);
+    return time <= first ? first : first + (time - first + kGrid - 1) / kGrid * kGrid;
+}
+
+void Engine::run(const Io& io, std::uint32_t from, std::uint32_t to) {
+    for (std::uint32_t at = from; at < to;) {
+        const int frames = static_cast<int>(std::min<std::uint32_t>(static_cast<std::uint32_t>(kGrid - phase_), to - at));
+        // 入力を写しながら、壊れた値と無音を調べる。写すので、ホストが入力と出力に同じ場所を渡してもよい
+        std::uint32_t peak = 0;
+        for (int c = 0; c < channels_; ++c) {
+            const float* x = c < io.inChannels ? io.in[c] : nullptr;
+            if (x == nullptr) {
+                silence(in_[c], frames);
+                continue;
+            }
+            const std::uint32_t p = copyPeak(x + at, in_[c], frames);
+            if (p >= kInfinityBits) removeBroken(in_[c], frames);
+            peak |= p;
+        }
+        sideOn_ = io.sideChannels > 0;
+        for (int c = 0; c < channels_ && sideOn_; ++c) {
+            const float* x = io.side[c < io.sideChannels ? c : io.sideChannels - 1];
+            if (x == nullptr) {
+                silence(side_[c], frames);
+                continue;
+            }
+            const std::uint32_t p = copyPeak(x + at, side_[c], frames);
+            if (p >= kInfinityBits) removeBroken(side_[c], frames);
+            peak |= p;
+        }
+
+        if (phase_ == 0) head();
+        if (peak != 0) {
+            gridQuiet_ = false;
+            if (state_ == State::Silent) wake();
+        }
+        piece(io, at, frames);
+        phase_ = (phase_ + frames) % kGrid;
+        at += static_cast<std::uint32_t>(frames);
+    }
+}
+
+void Engine::piece(const Io& io, std::uint32_t at, int frames) {
+    float* out[kMaxChannels];
+    for (int c = 0; c < kMaxChannels; ++c) out[c] = c < io.outChannels && io.out[c] != nullptr ? io.out[c] + at : spare_[c];
+    for (int c = channels_; c < io.outChannels; ++c)
+        if (io.out[c] != nullptr) silence(io.out[c] + at, frames);
+
+    if (state_ == State::Silent) {
+        for (int c = 0; c < channels_; ++c) silence(out[c], frames);
+        return;
+    }
+    sounded_ = true;
+    const float* in[kMaxChannels] = {in_[0], in_[1]};
+    const float* const* dry = frame_.dry(in, channels_, frames);
+    if (state_ == State::Bypassed) {
+        for (int c = 0; c < channels_; ++c) std::copy_n(dry[c], frames, out[c]);
+        return;
+    }
+
+    for (int m = 0; m < movingCount_; ++m)
+        Access::offset(*slots_[static_cast<std::size_t>(moving_[static_cast<std::size_t>(m)])].p) = phase_;
+    const float* side[kMaxChannels] = {side_[0], side_[1]};
+    Block block{frames, channels_, in, out, sideOn_ ? side : nullptr};
+    fx_.process(block);
+    collectWrites();
+
+    std::uint32_t peak = 0;
+    for (int c = 0; c < channels_; ++c) peak = std::max(peak, peakOf(out[c], frames));
+    if (peak < kInfinityBits) {
+        if (!frame_.apply(out, dry, channels_, phase_, frames)) return;
+        for (int c = 0; c < channels_; ++c) peak = std::max(peak, peakOf(out[c], frames));
+        if (peak < kInfinityBits) return;
+    }
+    // 製品が壊れた値を出した。この区切りを無音にし、記憶を消してやり直す
+    for (int c = 0; c < channels_; ++c) silence(out[c], frames);
+    fx_.reset();
+    faults_.fetch_add(1, std::memory_order_relaxed);
+}
+
+}  // namespace volund::detail

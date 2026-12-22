@@ -1,0 +1,136 @@
+#include "runtime/instance.hpp"
+#include "runtime/denormals.hpp"
+#include "runtime/state.hpp"
+#include "runtime/values.hpp"
+#include <algorithm>
+#include <cmath>
+
+namespace volund::detail {
+
+Instance::Instance(const Product& product, HostCalls& host)
+    : info_(product.info), host_(host), fx_(product.create()), engine_(product.info, *fx_),
+      values_(std::make_unique<std::atomic<double>[]>(static_cast<std::size_t>(product.info.paramCount))),
+      scratch_(static_cast<std::size_t>(product.info.paramCount)) {
+    std::uint32_t last = 0;
+    for (int i = 0; i < info_.paramCount; ++i) {
+        scratch_[static_cast<std::size_t>(i)] = defaultHost(param(i));
+        values_[static_cast<std::size_t>(i)].store(defaultHost(param(i)), std::memory_order_relaxed);
+        last = std::max(last, param(i).n);
+    }
+    indexOf_.assign(last + 1u, -1);
+    for (int i = 0; i < info_.paramCount; ++i) indexOf_[param(i).n] = i;
+    main_ = info_.stereo ? 2 : 1;
+    side_ = info_.sidechain ? main_ : 0;
+}
+
+// ---- メインスレッド ---------------------------------------------------------
+
+bool Instance::canLayout(int main, int side) const {
+    if (!((main == 1 && info_.mono) || (main == 2 && info_.stereo))) return false;
+    return info_.sidechain ? side == 1 || side == 2 : side == 0;
+}
+
+bool Instance::layout(int main, int side) {
+    if (active_ || !canLayout(main, side)) return false;
+    main_ = main;
+    side_ = side;
+    return true;
+}
+
+void Instance::offline(bool on) {
+    if (offline_ == on) return;
+    offline_ = on;
+    if (active_) host_.askRestart();
+}
+
+bool Instance::activate(double rate) {
+    if (!(rate >= 1000.0 && rate <= 1.0e7)) return false;
+    const NoDenormals guard;
+    rate_.store(rate, std::memory_order_relaxed);
+    seenLoads_ = loads_.load(std::memory_order_acquire);
+    for (int i = 0; i < info_.paramCount; ++i) scratch_[static_cast<std::size_t>(i)] = value(i);
+    engine_.prepare(rate, main_, offline_, scratch_.data());
+    active_ = true;
+    restarting_.store(false, std::memory_order_relaxed);
+    latency_.store(engine_.latency(), std::memory_order_relaxed);
+    return true;
+}
+
+std::string Instance::report() {
+    const std::uint32_t faults = engine_.takeFaults();
+    if (faults == 0) return {};
+    return std::string(info_.name) + ": 音の計算で壊れた値（NaN か ∞）が " + std::to_string(faults) + " 回出たので、その区切りを無音にした";
+}
+
+void Instance::show(int i, double x) {
+    x = cleanHost(param(i), x);
+    const bool same = values_[static_cast<std::size_t>(i)].exchange(x, std::memory_order_relaxed) == x;
+    if (!same && active_ && param(i).restart && !restarting_.exchange(true, std::memory_order_relaxed)) host_.askRestart();
+}
+
+std::vector<unsigned char> Instance::save() const {
+    std::vector<double> values(scratch_.size());
+    for (int i = 0; i < info_.paramCount; ++i) values[static_cast<std::size_t>(i)] = value(i);
+    return saveState(info_, values.data());
+}
+
+bool Instance::load(const unsigned char* data, std::size_t size) {
+    std::vector<double> values(scratch_.size());
+    if (!loadState(info_, data, size, values.data())) return false;
+    bool restart = false;
+    for (int i = 0; i < info_.paramCount; ++i) {
+        const double x = values[static_cast<std::size_t>(i)];
+        if (values_[static_cast<std::size_t>(i)].exchange(x, std::memory_order_relaxed) != x && param(i).restart) restart = true;
+    }
+    loads_.fetch_add(1, std::memory_order_release);
+    if (restart && active_ && !restarting_.exchange(true, std::memory_order_relaxed)) host_.askRestart();
+    return true;
+}
+
+std::uint32_t Instance::tail() const {
+    const double samples = std::ceil(engine_.tail() * rate_.load(std::memory_order_relaxed)) + latency();
+    return samples < 2147483647.0 ? static_cast<std::uint32_t>(samples) : 0xFFFFFFFFu;
+}
+
+// ---- 音声スレッド -----------------------------------------------------------
+
+// メインスレッドで読み込んだ設定を受け取る
+void Instance::begin() {
+    engine_.beginBlock();
+    const std::uint32_t now = loads_.load(std::memory_order_acquire);
+    if (now == seenLoads_) return;
+    seenLoads_ = now;
+    for (int i = 0; i < info_.paramCount; ++i)
+        if (!param(i).restart) scratch_[static_cast<std::size_t>(i)] = value(i);  // 作り直しが要る設定は、作り直すまで前のまま鳴らす
+    engine_.jump(scratch_.data());
+}
+
+void Instance::end() {
+    if (engine_.hasFaults()) host_.askMain();
+}
+
+void Instance::reset() {
+    const NoDenormals guard;
+    begin();
+    engine_.reset();
+}
+
+void Instance::change(int i, double x) {
+    x = cleanHost(param(i), x);
+    if (param(i).restart && active_) {
+        show(i, x);
+        return;
+    }
+    values_[static_cast<std::size_t>(i)].store(x, std::memory_order_relaxed);
+    scratch_[static_cast<std::size_t>(i)] = x;
+    engine_.set(i, x);
+}
+
+bool Instance::nextWrite(int& i, double& x) {
+    if (!engine_.nextWrite(i, x)) return false;
+    values_[static_cast<std::size_t>(i)].store(x, std::memory_order_relaxed);
+    scratch_[static_cast<std::size_t>(i)] = x;
+    return true;
+}
+
+}  // namespace volund::detail
