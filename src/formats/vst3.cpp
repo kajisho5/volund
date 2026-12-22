@@ -128,8 +128,10 @@ public:
         bus.flags = index == 0 ? BusInfo::kDefaultActive : 0;
         return kResultOk;
     }
-    tresult PLUGIN_API activateBus(MediaType type, BusDirection direction, int32 index, TBool) override {
-        return index >= 0 && index < getBusCount(type, direction) ? kResultOk : kInvalidArgument;
+    tresult PLUGIN_API activateBus(MediaType type, BusDirection direction, int32 index, TBool on) override {
+        if (index < 0 || index >= getBusCount(type, direction)) return kInvalidArgument;
+        if (index == 1) sideOn_ = on != 0;
+        return kResultOk;
     }
     tresult PLUGIN_API setBusArrangements(SpeakerArrangement* in, int32 ins, SpeakerArrangement* out, int32 outs) override {
         if (ins < 0 || outs < 0 || (ins > 0 && in == nullptr) || (outs > 0 && out == nullptr)) return kInvalidArgument;
@@ -179,7 +181,7 @@ public:
         if (d.processContext != nullptr && d.numSamples > 0) place(*d.processContext);
         takeQueues(d.inputParameterChanges);
         const auto frames = static_cast<std::uint32_t>(std::max(0, d.numSamples));
-        if (frames > 0 && it_.active() && d.symbolicSampleSize == kSample32) run(d, frames);
+        if (frames > 0 && d.symbolicSampleSize == kSample32) it_.active() ? run(d, frames) : hush(d, frames);
         for (int k = 0; k < feedCount_; ++k) {
             Feed& f = feeds_[static_cast<std::size_t>(k)];
             change(f, f.last(it_));
@@ -327,13 +329,22 @@ private:
     }
     void change(const Feed& f, double normal) { it_.change(f.param, fromNormal(it_.param(f.param), normal)); }
 
+    // 音を始められなかったのに呼ばれた。無音を出す
+    static void hush(ProcessData& d, std::uint32_t frames) {
+        for (int32 b = 0; d.outputs != nullptr && b < d.numOutputs; ++b) {
+            float** const to = d.outputs[b].channelBuffers32;
+            for (int32 c = 0; to != nullptr && c < d.outputs[b].numChannels; ++c)
+                if (to[c] != nullptr) std::fill_n(to[c], frames, 0.0f);
+        }
+    }
+
     void run(ProcessData& d, std::uint32_t frames) {
         Io io;
         const auto usable = [](const AudioBusBuffers& b) { return b.channelBuffers32 != nullptr ? static_cast<int>(b.numChannels) : 0; };
         if (d.numInputs > 0 && d.inputs != nullptr) {
             io.in = d.inputs[0].channelBuffers32;
             io.inChannels = usable(d.inputs[0]);
-            if (d.numInputs > 1 && it_.sideChannels() > 0) {
+            if (d.numInputs > 1 && sideOn_) {
                 io.side = d.inputs[1].channelBuffers32;
                 io.sideChannels = usable(d.inputs[1]);
             }
@@ -385,6 +396,7 @@ private:
     std::atomic<uint32> references_{1};
     std::atomic<bool> restart_{false}, report_{false};
     bool used_ = false;
+    bool sideOn_ = false;  // サイドチェーンがつながっているか
 };
 
 // ---- 入口 -------------------------------------------------------------------

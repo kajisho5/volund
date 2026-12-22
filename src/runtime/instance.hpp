@@ -36,7 +36,7 @@ public:
     bool activate(double rate);
     void deactivate() { active_ = false; }
     bool active() const { return active_; }
-    std::string report();  // 音の計算で起きた不具合の知らせ。なければ空
+    std::string report();  // 起きた不具合の知らせ。なければ空
     void show(int i, double hostValue);  // ホストが教えてくれた値を、表示と保存のために覚える。音には process() で届く
     std::vector<unsigned char> save() const;
     bool load(const unsigned char* data, std::size_t size);
@@ -68,6 +68,7 @@ private:
     Engine engine_;
     std::unique_ptr<std::atomic<double>[]> values_;  // ホスト値の最新
     std::vector<double> scratch_;                    // 音声スレッドが持つ写し
+    std::vector<double> incoming_;                   // 読み込まれた設定を写す場所
     std::vector<int> indexOf_;                       // 番号 → 何番目か
     std::atomic<std::uint32_t> loads_{0};
     std::atomic<bool> restarting_{false};
@@ -76,6 +77,7 @@ private:
     std::uint32_t seenLoads_ = 0;
     int main_ = 2, side_ = 0;
     bool active_ = false, offline_ = false;
+    std::string trouble_;  // 音を始められなかった理由
 };
 
 }  // namespace volund::detail

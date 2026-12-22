@@ -3,6 +3,7 @@
 #include "volund/volund.hpp"
 #include <cstdlib>
 #include <cstring>
+#include <new>
 #include <vector>
 
 namespace volund::detail {
@@ -20,9 +21,10 @@ public:
     Arena& operator=(const Arena&) = delete;
     ~Arena() { clear(); }
 
-    void* take(std::size_t bytes) {
-        void* raw = std::calloc(bytes + 64, 1);
-        if (raw == nullptr) return nullptr;
+    void* take(std::size_t count, std::size_t size) {
+        const std::size_t bytes = count * size;
+        void* raw = count <= (SIZE_MAX - 64) / size ? std::calloc(bytes + 64, 1) : nullptr;
+        if (raw == nullptr) throw std::bad_alloc();
         const auto address = reinterpret_cast<std::uintptr_t>(raw);
         auto* at = static_cast<unsigned char*>(raw) + (64 - address % 64) % 64;
         pieces_.push_back({raw, at, bytes});

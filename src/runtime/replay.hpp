@@ -73,7 +73,7 @@ private:
     int indexOf(std::int64_t n) const;
     const Change* changesOf(const Moment& m) const;
     int window() const { return static_cast<int>(n_ - oldest_) + 1; }
-    void open(int from, std::int64_t grid, const Transport& t);
+    void open(int from, std::int64_t grid, const Transport& t, int count);  // count は、輪に写すつまみの変化の数
     void seal();
     void drop();
     std::uint64_t printOf(const Moment& m, int index) const;

@@ -122,6 +122,7 @@ private:
     }
 
     clap_process_status process(const clap_process_t& b) {
+        if (!it_.active()) return CLAP_PROCESS_ERROR;
         const NoDenormals guard;
         it_.begin(b.frames_count);
         if (b.transport != nullptr) place(*b.transport, 0);

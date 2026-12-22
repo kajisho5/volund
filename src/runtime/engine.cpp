@@ -8,6 +8,7 @@ namespace volund::detail {
 
 namespace {
 constexpr double kForever = 3600.0;  // これより長い残響は「ずっと続く」
+constexpr std::int64_t kFarthest = std::int64_t{1} << 60;  // 曲の位置として、ありえない大きさ
 
 int inGrid(std::int64_t sample) {  // 曲の頭から数えた格子の、何番目か
     const auto r = static_cast<int>(sample % kGrid);
@@ -108,7 +109,7 @@ void Engine::place(const Place& p) {
     transport_.denominator = meter ? t.denominator : 4;
     beatsPerSample_ = t.playing ? transport_.tempo / 60.0 / rate_ : 0.0;
 
-    if (!t.playing || !p.known) {
+    if (!t.playing || !p.known || p.sample > kFarthest || p.sample < -kFarthest) {
         placed_ = false;
         trusted_ = true;
         return;

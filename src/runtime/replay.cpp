@@ -196,7 +196,7 @@ void Replay::makeRoom(int changes) {
     }
 }
 
-void Replay::open(int from, std::int64_t grid, const Transport& t) {
+void Replay::open(int from, std::int64_t grid, const Transport& t, int count) {
     if (begins_) {
         begins_ = false;
         oldest_ = n_;
@@ -209,7 +209,6 @@ void Replay::open(int from, std::int64_t grid, const Transport& t) {
         else chain_.start();
         thin_ = !marked_;
     }
-    const int count = core_.inbox.size();
     makeRoom(count);
 
     Moment& m = moment(n_);
@@ -228,7 +227,7 @@ void Replay::open(int from, std::int64_t grid, const Transport& t) {
         targets_ += printOfGoal(knob, c.goal) - printOfGoal(knob, goals_[knob]);
         goals_[knob] = c.goal;
     }
-    core_.inbox.clear();
+    if (count > 0) core_.inbox.clear();
     open_ = true;
     sealed_ = false;
     if (grid != kNowhere && placeOf(grid) != place_) visit(placeOf(grid));
@@ -459,7 +458,7 @@ bool Replay::head(int from, std::int64_t grid, const Transport& t) {
         measure();
         return moved;
     }
-    open(from, grid, t);
+    open(from, grid, t, core_.inbox.size());
     const Moment& m = moment(n_);
     if (source_ == Source::Core && leap(from)) source_ = Source::Tape;
     bool moved = false;
@@ -498,7 +497,7 @@ bool Replay::head(int from, std::int64_t grid, const Transport& t) {
 }
 
 void Replay::wake(int from, std::int64_t grid, const Transport& t, bool sideOn) {
-    if (active_) open(0, grid, t);
+    if (active_) open(0, grid, t, 0);  // この格子の間に届いたつまみの変化は、次の格子で効かせる
     core_.control();
     sideOn = sideOn && lanes_ > channels_;
     if (active_) {

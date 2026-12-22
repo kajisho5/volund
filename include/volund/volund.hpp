@@ -161,16 +161,17 @@ struct Setup {
     bool offline = false;  // 書き出し中
     bool live = false;     // 録音スイッチが入っている。latency() は 0 を返す
 
-    // 音の記憶の置き場。0 で始まり、触るまでメモリを使わない。次の prepare() まで使える
+    // 音の記憶の置き場。0 で始まり、触るまでメモリを使わない。次の prepare() まで使える。
+    // メモリが足りなければ std::bad_alloc を投げる（ホストには「始められない」と伝わる）
     template <class T>
     T* buffer(std::size_t count) const {
         static_assert(std::is_trivially_copyable_v<T> && alignof(T) <= 64, "数と、数だけの構造体に使う");
-        return static_cast<T*>(take(count * sizeof(T)));
+        return static_cast<T*>(take(count, sizeof(T)));
     }
 
 private:
     friend struct detail::Access;
-    void* take(std::size_t bytes) const;
+    void* take(std::size_t count, std::size_t size) const;
     detail::Arena* arena_ = nullptr;
 };
 

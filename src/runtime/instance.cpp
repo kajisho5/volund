@@ -4,8 +4,10 @@
 #include "runtime/values.hpp"
 #include <algorithm>
 #include <cmath>
+#include <exception>
 #include <map>
 #include <mutex>
+#include <utility>
 
 namespace volund::detail {
 
@@ -36,7 +38,7 @@ static double weigh(const Product& product, double rate, int channels, const dou
 Instance::Instance(const Product& product, HostCalls& host)
     : product_(product), info_(product.info), host_(host), fx_(product.create()), engine_(product.info, *fx_),
       values_(std::make_unique<std::atomic<double>[]>(static_cast<std::size_t>(product.info.paramCount))),
-      scratch_(static_cast<std::size_t>(product.info.paramCount)) {
+      scratch_(static_cast<std::size_t>(product.info.paramCount)), incoming_(scratch_.size()) {
     std::uint32_t last = 0;
     for (int i = 0; i < info_.paramCount; ++i) {
         scratch_[static_cast<std::size_t>(i)] = defaultHost(param(i));
@@ -75,10 +77,16 @@ bool Instance::activate(double rate) {
     rate_.store(rate, std::memory_order_relaxed);
     seenLoads_ = loads_.load(std::memory_order_acquire);
     for (int i = 0; i < info_.paramCount; ++i) scratch_[static_cast<std::size_t>(i)] = value(i);
-    ReplayPlan plan;
-    if (info_.replay && !offline_) plan.cost = weigh(product_, rate, main_, scratch_.data());
-    engine_.plan(plan);
-    engine_.prepare(rate, main_, offline_, scratch_.data());
+    try {
+        ReplayPlan plan;
+        if (info_.replay && !offline_) plan.cost = weigh(product_, rate, main_, scratch_.data());
+        engine_.plan(plan);
+        engine_.prepare(rate, main_, offline_, scratch_.data());
+    } catch (const std::exception& e) {  // メモリが足りないなど。例外をホストへ漏らさず、「始められない」と伝える
+        trouble_ = std::string(info_.name) + ": 音を始められなかった（" + e.what() + "）";
+        host_.askMain();
+        return false;
+    }
     active_ = true;
     restarting_.store(false, std::memory_order_relaxed);
     latency_.store(engine_.latency(), std::memory_order_relaxed);
@@ -86,6 +94,7 @@ bool Instance::activate(double rate) {
 }
 
 std::string Instance::report() {
+    if (!trouble_.empty()) return std::exchange(trouble_, {});
     const std::uint32_t faults = engine_.takeFaults();
     if (faults == 0) return {};
     return std::string(info_.name) + ": 音の計算で壊れた値（NaN か ∞）が " + std::to_string(faults) + " 回出たので、その区切りを無音にした";
@@ -98,18 +107,19 @@ void Instance::show(int i, double x) {
 }
 
 std::vector<unsigned char> Instance::save() const {
-    std::vector<double> values(scratch_.size());
+    std::vector<double> values(static_cast<std::size_t>(info_.paramCount));
     for (int i = 0; i < info_.paramCount; ++i) values[static_cast<std::size_t>(i)] = value(i);
     return saveState(info_, values.data());
 }
 
 bool Instance::load(const unsigned char* data, std::size_t size) {
-    std::vector<double> values(scratch_.size());
+    std::vector<double> values(static_cast<std::size_t>(info_.paramCount));
     if (!loadState(info_, data, size, values.data())) return false;
     bool restart = false;
+    loads_.fetch_add(1, std::memory_order_relaxed);  // 奇数の間は書いている途中
     for (int i = 0; i < info_.paramCount; ++i) {
         const double x = values[static_cast<std::size_t>(i)];
-        const double before = values_[static_cast<std::size_t>(i)].exchange(x, std::memory_order_relaxed);
+        const double before = values_[static_cast<std::size_t>(i)].exchange(x, std::memory_order_release);
         if (param(i).restart && !same(param(i), before, x)) restart = true;
     }
     loads_.fetch_add(1, std::memory_order_release);
@@ -124,14 +134,18 @@ std::uint32_t Instance::tail() const {
 
 // ---- 音声スレッド -----------------------------------------------------------
 
-// メインスレッドで読み込んだ設定を受け取る
+// メインスレッドで読み込んだ設定を受け取る。写している間に次の読み込みが始まったら、2 つの設定が混ざっているので使わず、次のブロックで受け取る
 void Instance::begin(std::uint32_t frames) {
     engine_.beginBlock(frames);
     const std::uint32_t now = loads_.load(std::memory_order_acquire);
-    if (now == seenLoads_) return;
+    if (now == seenLoads_ || now % 2 != 0) return;
+    for (int i = 0; i < info_.paramCount; ++i) {
+        const auto k = static_cast<std::size_t>(i);
+        incoming_[k] = param(i).restart ? scratch_[k] : values_[k].load(std::memory_order_acquire);  // 作り直しが要る設定は、作り直すまで前のまま鳴らす
+    }
+    if (loads_.load(std::memory_order_relaxed) != now) return;
     seenLoads_ = now;
-    for (int i = 0; i < info_.paramCount; ++i)
-        if (!param(i).restart) scratch_[static_cast<std::size_t>(i)] = value(i);  // 作り直しが要る設定は、作り直すまで前のまま鳴らす
+    scratch_.swap(incoming_);
     engine_.jump(scratch_.data());
 }
 
