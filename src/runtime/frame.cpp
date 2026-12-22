@@ -107,6 +107,7 @@ void Frame::reset() {
 
 void Frame::settle() {
     warm_ = 0;
+    busy_ = true;
     bypassFade_.jump(p.bypass != 0);
     deltaFade_.jump(hasDelta_ && p.delta != 0);
     resting_ = p.bypass != 0;
@@ -138,6 +139,7 @@ void Frame::grid() {
     plain_ = bypassFade_.is(0.0f) && (!hasAuto_ || (auto0_ == 1.0f && autoStep_ == 0.0f)) && (!hasDelta_ || deltaFade_.is(0.0f)) &&
              (!hasMix_ || (Access::flat(p.mix) && p.mix.now() == 100.0f)) &&
              (!hasOutput_ || (Access::flat(p.output) && p.output.now() == 0.0f));
+    busy_ = hasAuto_ || warm_ > 0 || !bypassFade_.still() || (hasDelta_ && !deltaFade_.still());
 }
 
 void Frame::updateAutoGain() {
@@ -149,8 +151,7 @@ void Frame::updateAutoGain() {
     autoDb_ += (goal - autoDb_) * (1.0 - std::exp(-kBlockSeconds / kAutoSeconds));
 }
 
-const float* const* Frame::dry(const float* const* in, int channels, int frames) {
-    if (latency_ == 0) return in;
+const float* const* Frame::delay(const float* const* in, int channels, int frames) {
     int at = ringAt_;
     for (int c = 0; c < channels; ++c) {
         at = ringAt_;
@@ -165,12 +166,12 @@ const float* const* Frame::dry(const float* const* in, int channels, int frames)
     return delayedPointers_;
 }
 
-bool Frame::apply(float* const* wet, const float* const* dry, int channels, int k, int frames) {
+void Frame::apply(float* const* wet, const float* const* dry, int channels, int k, int frames) {
     if (hasAuto_) {
         dryLoud_.add(dry, channels, frames);
         wetLoud_.add(wet, channels, frames);
     }
-    if (plain_) return false;
+    if (plain_) return;
 
     float level[kGrid], keep[kGrid], delta[kGrid], fade[kGrid];
     for (int i = 0; i < frames; ++i) {
@@ -191,7 +192,6 @@ bool Frame::apply(float* const* wet, const float* const* dry, int channels, int 
             w[i] = fade[i] <= 0.0f ? y : fade[i] >= 1.0f ? d[i] : y + fade[i] * (d[i] - y);
         }
     }
-    return true;
 }
 
 }  // namespace volund::detail

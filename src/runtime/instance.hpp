@@ -53,6 +53,7 @@ public:
     void transport(const Transport& t) { engine_.transport(t); }
     std::uint32_t nextHead(std::uint32_t at, std::uint32_t time) const { return engine_.nextHead(at, time); }
     void run(const Io& io, std::uint32_t from, std::uint32_t to) { engine_.run(io, from, to); }
+    bool hasWrites() const { return engine_.hasWrites(); }
     bool nextWrite(int& i, double& hostValue);
     bool resting() const { return engine_.resting(); }
     bool sounded() const { return engine_.sounded(); }

@@ -172,7 +172,7 @@ bool isBypass(const ParamInfo& info) { return same(info.id, "volund.bypass"); }
 
 double plainToGain(const ParamInfo& info, double plain) {
     if (info.curve == Curve::Fader && plain <= kFaderOff) return 0.0;
-    return std::pow(10.0, plain / 20.0);
+    return std::exp(plain * 0.11512925464970229);  // ln(10) / 20
 }
 
 std::size_t formatValue(const ParamInfo& info, double x, char* out, std::size_t capacity) {

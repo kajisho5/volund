@@ -21,6 +21,7 @@ public:
     void hold(float value) { start_ = end_ = value, step_ = 0.0f; }
     float at(int k) const { return start_ + step_ * static_cast<float>(k); }
     bool is(float value) const { return start_ == value && step_ == 0.0f; }
+    bool still() const { return step_ == 0.0f; }
 
 private:
     double speed_ = 1.0;
@@ -67,19 +68,22 @@ public:
     void settle();                                    // 切り替えの途中なら、すぐ終わらせる
 
     void grid();                                      // 格子の頭。パラメータを決めたあとに呼ぶ
+    bool busy() const { return busy_; }               // つまみが動いていなくても、次の格子の頭で grid() が要る
+    bool idle() const { return plain_ && !hasAuto_; }  // apply() しても何も変わらない
     bool resting() const { return resting_; }         // 完全に素通し。製品の処理を休んでよい
-    void woke() { warm_ = (latency_ + kGrid - 1) / kGrid; }
+    void woke() { warm_ = (latency_ + kGrid - 1) / kGrid, busy_ = true; }
 
     // 原音を、製品の遅延と同じだけ遅らせる。遅延がなければ、渡したものがそのまま返る
-    const float* const* dry(const float* const* in, int channels, int frames);
-    // k は、格子の何番目から始まるか。音を変えたら true
-    bool apply(float* const* wet, const float* const* dry, int channels, int k, int frames);
+    const float* const* dry(const float* const* in, int channels, int frames) { return latency_ == 0 ? in : delay(in, channels, frames); }
+    // k は、格子の何番目から始まるか
+    void apply(float* const* wet, const float* const* dry, int channels, int k, int frames);
 
 private:
     void updateAutoGain();
+    const float* const* delay(const float* const* in, int channels, int frames);
 
     bool hasMix_ = false, hasOutput_ = false, hasAuto_ = false, hasDelta_ = false;
-    bool resting_ = false, plain_ = true;
+    bool resting_ = false, plain_ = true, busy_ = true;
     int latency_ = 0, warm_ = 0, ringAt_ = 0, blockGrids_ = 150, gridsLeft_ = 150;
     std::vector<float> ring_[kMaxChannels];
     alignas(64) float delayed_[kMaxChannels][kGrid] = {};

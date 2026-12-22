@@ -352,6 +352,7 @@ private:
 
     // 製品が自分で決めた値を、ホストに伝える
     void sendWrites(IParameterChanges* out, std::uint32_t time) {
+        if (!it_.hasWrites()) return;
         int i = 0;
         double x = 0.0;
         while (it_.nextWrite(i, x)) {

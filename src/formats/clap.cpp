@@ -94,6 +94,7 @@ private:
 
     // 製品が自分で決めた値を、ホストに記録してもらう
     void sendWrites(const clap_output_events_t* out, std::uint32_t time) {
+        if (!it_.hasWrites()) return;
         int i = 0;
         double x = 0.0;
         while (it_.nextWrite(i, x)) {

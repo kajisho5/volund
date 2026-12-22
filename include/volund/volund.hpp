@@ -23,7 +23,7 @@ inline float asFloat(std::uint32_t bits) noexcept { return __builtin_bit_cast(fl
 inline std::uint32_t asBits(float value) noexcept { return __builtin_bit_cast(std::uint32_t, value); }
 }  // namespace detail
 
-// dB をゲインにする：10^(db / 20)。誤差は 1/100 万未満で、ループの中でまとめて計算できる
+// dB をゲインにする：10^(db / 20)。-120〜+60 dB で誤差は 1/100 万未満。ループの中でまとめて計算できる
 inline float gain(float db) noexcept {
     float x = db * 0.166096404744368f;
     x = x < -125.0f ? -125.0f : x;
@@ -64,11 +64,9 @@ protected:
     double plain_ = 0.0;    // 上を、人が読む単位に直した値
     double end_ = 0.0;      // この格子の終わりの値
     double request_ = 0.0;  // write() で頼まれた値
-    std::uint32_t start_ = 0, step_ = 0;    // 格子の頭の値と、1 サンプルごとの増え方
-    std::uint32_t gain0_ = 0, gainStep_ = 0;  // 同じものをゲインに直した値（単位が dB のとき）
-    std::int32_t index_ = 0;  // 段階の番号
-    std::int32_t offset_ = 0; // この区切りが、格子の何番目から始まるか
-    bool changed_ = true, requested_ = false;
+    std::int32_t index_ = 0;   // 段階の番号
+    std::int32_t offset_ = 0;  // この区切りが、格子の何番目から始まるか
+    bool changed_ = true, flat_ = true, requested_ = false;
 };
 }  // namespace detail
 
@@ -78,18 +76,18 @@ public:
     Range(ParamSet& set, int slot) : ParamBase(set, slot) {}
 
     // この区切りの i 番目の値。なめらかにつないだ途中の値
-    float operator[](int i) const noexcept {
-        return detail::asFloat(start_) + detail::asFloat(step_) * static_cast<float>(offset_ + i);
-    }
+    float operator[](int i) const noexcept { return detail::asFloat(values_[offset_ + i]); }
     // 同じ値をゲインに直したもの。単位が dB のパラメータだけで使う
-    float gain(int i) const noexcept {
-        return detail::asFloat(gain0_) + detail::asFloat(gainStep_) * static_cast<float>(offset_ + i);
-    }
-    float now() const noexcept { return detail::asFloat(start_); }          // この格子の頭での値
+    float gain(int i) const noexcept { return detail::asFloat(gains_[offset_ + i]); }
+    float now() const noexcept { return detail::asFloat(values_[0]); }      // この格子の頭での値
     float target() const noexcept { return static_cast<float>(plain_); }    // つまみが指している値
     bool changed() const noexcept { return changed_; }                      // 前の control() から変わったか
     // 製品が自分で値を決め、ホストに記録させる（学習ボタンなど）。次の格子から効く
     void write(float value) noexcept { ask(value); }
+
+private:
+    friend struct detail::Access;
+    std::uint32_t values_[kGrid] = {}, gains_[kGrid] = {};  // 格子 1 つぶん。つまみが動いたときだけ書き直す
 };
 
 // 段階のある値。格子の途中では変わらない

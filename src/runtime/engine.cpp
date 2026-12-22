@@ -44,6 +44,7 @@ void Engine::set(int i, double x) {
     x = cleanHost(*s.info, x);
     if (x == Access::goal(*s.p)) return;
     Access::goal(*s.p) = x;
+    s.goal = toPlain(*s.info, x);
     touch(i);
 }
 
@@ -70,9 +71,9 @@ bool Engine::step(Slot& s) {
         x += (goal - x) * s.pull;
         if (std::fabs(goal - x) < kArrived) x = goal;
     }
-    const double to = toPlain(info, x), plain = x == goal ? to : toPlain(info, goal);
+    const double to = x == goal ? s.goal : toPlain(info, x), plain = s.goal;
     if (s.pull >= 1.0) from = to;
-    changed = changed || static_cast<float>(from) != Access::now(p) || plain != Access::plain(p);
+    changed = changed || static_cast<float>(from) != static_cast<const Range&>(p).now() || plain != Access::plain(p);
     Access::plain(p) = plain;
     Access::line(p, from, to);
     Access::end(p) = to;
@@ -87,15 +88,16 @@ bool Engine::step(Slot& s) {
 
 void Engine::jumpSlot(Slot& s) {
     ParamBase& p = *s.p;
-    const double goal = Access::goal(p), plain = toPlain(*s.info, goal);
+    const double goal = Access::goal(p), plain = s.goal = toPlain(*s.info, goal);
     Access::x(p) = goal;
     Access::plain(p) = Access::end(p) = plain;
     Access::index(p) = static_cast<int>(goal);
-    Access::line(p, plain, plain);
+    if (s.info->curve != Curve::Step) Access::line(p, plain, plain);
     if (s.db) {
         s.gainEnd = plainToGain(*s.info, plain);
         Access::gainLine(p, s.gainEnd, s.gainEnd);
     }
+    Access::offset(p) = 0;
     Access::changed(p) = s.fresh = true;
 }
 
@@ -140,7 +142,6 @@ void Engine::jump(const double* hostValues) {
 }
 
 void Engine::collectWrites() {
-    if (!Access::takeRequests(Access::params(fx_))) return;
     for (std::size_t i = 0; i < slots_.size(); ++i) {
         Slot& s = slots_[i];
         if (s.frame || !Access::requested(*s.p)) continue;
@@ -250,7 +251,7 @@ void Engine::begin() {
     }
     const bool moved = movingCount_ > 0;
     advance();
-    frame_.grid();
+    if (moved || frame_.busy()) frame_.grid();
     if (frame_.resting()) {
         state_ = State::Bypassed;
         return;
@@ -276,35 +277,32 @@ std::uint32_t Engine::nextHead(std::uint32_t at, std::uint32_t time) const {
     return time <= first ? first : first + (time - first + kGrid - 1) / kGrid * kGrid;
 }
 
+// 入力を写しながら、壊れた値と無音を調べる。写すので、ホストが入力と出力に同じ場所を渡してもよい。
+// 足りないチャンネルには、最後のチャンネルを使う（モノのサイドチェーンなど）。無音なら 0 を返す
+std::uint32_t Engine::take(const float* const* from, int channels, std::uint32_t at, float (*to)[kGrid], int frames) {
+    std::uint32_t all = 0;
+    for (int c = 0; c < channels_; ++c) {
+        const float* x = channels > 0 ? from[std::min(c, channels - 1)] : nullptr;
+        if (x == nullptr) {
+            silence(to[c], frames);
+            continue;
+        }
+        const std::uint32_t bits = copyBits(x + at, to[c], frames);
+        if (bits >= kLoud) removeBroken(to[c], frames);
+        all |= bits;
+    }
+    return all;
+}
+
 void Engine::run(const Io& io, std::uint32_t from, std::uint32_t to) {
     for (std::uint32_t at = from; at < to;) {
         const int frames = static_cast<int>(std::min<std::uint32_t>(static_cast<std::uint32_t>(kGrid - phase_), to - at));
-        // 入力を写しながら、壊れた値と無音を調べる。写すので、ホストが入力と出力に同じ場所を渡してもよい
-        std::uint32_t peak = 0;
-        for (int c = 0; c < channels_; ++c) {
-            const float* x = c < io.inChannels ? io.in[c] : nullptr;
-            if (x == nullptr) {
-                silence(in_[c], frames);
-                continue;
-            }
-            const std::uint32_t p = copyPeak(x + at, in_[c], frames);
-            if (p >= kInfinityBits) removeBroken(in_[c], frames);
-            peak |= p;
-        }
+        std::uint32_t sound = take(io.in, io.inChannels, at, in_, frames);
         sideOn_ = io.sideChannels > 0;
-        for (int c = 0; c < channels_ && sideOn_; ++c) {
-            const float* x = io.side[c < io.sideChannels ? c : io.sideChannels - 1];
-            if (x == nullptr) {
-                silence(side_[c], frames);
-                continue;
-            }
-            const std::uint32_t p = copyPeak(x + at, side_[c], frames);
-            if (p >= kInfinityBits) removeBroken(side_[c], frames);
-            peak |= p;
-        }
+        if (sideOn_) sound |= take(io.side, io.sideChannels, at, side_, frames);
 
         if (phase_ == 0) head();
-        if (peak != 0) {
+        if (sound != 0) {
             gridQuiet_ = false;
             if (state_ == State::Silent) wake();
         }
@@ -337,14 +335,20 @@ void Engine::piece(const Io& io, std::uint32_t at, int frames) {
     const float* side[kMaxChannels] = {side_[0], side_[1]};
     Block block{frames, channels_, in, out, sideOn_ ? side : nullptr};
     fx_.process(block);
-    collectWrites();
+    if (Access::takeRequests(Access::params(fx_))) collectWrites();
 
-    std::uint32_t peak = 0;
-    for (int c = 0; c < channels_; ++c) peak = std::max(peak, peakOf(out[c], frames));
-    if (peak < kInfinityBits) {
-        if (!frame_.apply(out, dry, channels_, phase_, frames)) return;
-        for (int c = 0; c < channels_; ++c) peak = std::max(peak, peakOf(out[c], frames));
-        if (peak < kInfinityBits) return;
+    const auto fine = [&] {
+        std::uint32_t all = 0;
+        for (int c = 0; c < channels_; ++c) all |= bitsOf(out[c], frames);
+        if (all < kLoud) return true;
+        for (int c = 0; c < channels_; ++c)
+            if (hasBroken(out[c], frames)) return false;
+        return true;
+    };
+    if (fine()) {
+        if (frame_.idle()) return;
+        frame_.apply(out, dry, channels_, phase_, frames);
+        if (fine()) return;
     }
     // 製品が壊れた値を出した。この区切りを無音にし、記憶を消してやり直す
     for (int c = 0; c < channels_; ++c) silence(out[c], frames);

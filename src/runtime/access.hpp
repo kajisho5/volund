@@ -61,16 +61,19 @@ struct Access {
     static bool& changed(ParamBase& p) { return p.changed_; }
     static std::int32_t& index(ParamBase& p) { return p.index_; }
     static std::int32_t& offset(ParamBase& p) { return p.offset_; }
+    // 段階のないつまみは、必ず Range
     static void line(ParamBase& p, double from, double to) {
-        p.start_ = asBits(static_cast<float>(from));
-        p.step_ = asBits(static_cast<float>((to - from) / kGrid));
+        p.flat_ = from == to;
+        fill(static_cast<Range&>(p).values_, from, to);
     }
-    static void gainLine(ParamBase& p, double from, double to) {
-        p.gain0_ = asBits(static_cast<float>(from));
-        p.gainStep_ = asBits(static_cast<float>((to - from) / kGrid));
+    static void gainLine(ParamBase& p, double from, double to) { fill(static_cast<Range&>(p).gains_, from, to); }
+    static bool flat(const ParamBase& p) { return p.flat_; }
+
+private:
+    static void fill(std::uint32_t (&line)[kGrid], double from, double to) {
+        const float start = static_cast<float>(from), step = static_cast<float>((to - from) / kGrid);
+        for (int i = 0; i < kGrid; ++i) line[i] = asBits(start + step * static_cast<float>(i));
     }
-    static float now(const ParamBase& p) { return asFloat(p.start_); }
-    static bool flat(const ParamBase& p) { return p.step_ == 0; }
 };
 
 }  // namespace volund::detail

@@ -37,6 +37,7 @@ public:
     void beginBlock() { sounded_ = false; }
     bool resting() const { return state_ == State::Silent; }  // 今は計算を休んでいる
     bool sounded() const { return sounded_; }                 // beginBlock() のあと、無音でない音を出したかもしれない
+    bool hasWrites() const { return writeCount_ > 0; }
     bool nextWrite(int& param, double& hostValue);  // 製品が write() した値。なくなったら false
 
 private:
@@ -46,6 +47,7 @@ private:
         ParamBase* p = nullptr;
         double pull = 1.0;     // 1 格子で目標に近づく割合
         double gainEnd = 1.0;  // 格子の終わりのゲイン（dB のとき）
+        double goal = 0.0;     // つまみが指している、人が読む値
         bool db = false, frame = false, moving = false, fresh = true;
     };
 
@@ -59,6 +61,7 @@ private:
     void head();
     void begin();
     void wake();
+    std::uint32_t take(const float* const* from, int channels, std::uint32_t at, float (*to)[kGrid], int frames);
     void piece(const Io& io, std::uint32_t at, int frames);
     int restAfter() const;
     void collectWrites();
