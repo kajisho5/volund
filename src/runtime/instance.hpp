@@ -46,7 +46,7 @@ public:
     std::uint32_t tail() const;  // サンプル数。ずっと続くなら最大値
 
     // ---- 音声スレッド ----
-    void begin();  // ブロックの最初に呼ぶ
+    void begin(std::uint32_t frames);  // ブロックの最初に呼ぶ
     void end();    // ブロックの最後に呼ぶ
     void reset();
     void along(int i, double moved, double samples);  // change() までの動きのうち、ホストが線で送ってきた区間
@@ -61,6 +61,7 @@ public:
     double heard(int i) const { return scratch_[static_cast<std::size_t>(i)]; }  // 音声スレッドに届いている値
 
 private:
+    const Product& product_;
     const PluginInfo& info_;
     HostCalls& host_;
     std::unique_ptr<EffectBase> fx_;

@@ -2,6 +2,7 @@
 #pragma once
 #include "runtime/core.hpp"
 #include "runtime/frame.hpp"
+#include "runtime/replay.hpp"
 #include <atomic>
 #include <vector>
 
@@ -28,6 +29,11 @@ public:
     // メインスレッド。process() とは同時に呼ばれない
     void prepare(double rate, int channels, bool offline, const double* hostValues);
     int latency() const { return core_.latency(); }
+    void plan(const ReplayPlan& p) { plan_ = p; }  // 次の prepare() から効く
+    // 1 格子の計算にかかる秒数を、試しの音を通して量る。light の半分より短いと分かったら、そこでやめる。
+    // 学習した値などが変わってしまうことがあるので、このために作った 1 個でだけ呼ぶ
+    double weigh(double light) { return core_.weigh(light); }
+    const Replay* replay() const { return replay_.get(); }  // 使っていなければ nullptr
 
     // どのスレッドからでも
     double tail() const { return tail_.load(std::memory_order_relaxed); }  // 秒
@@ -36,13 +42,16 @@ public:
 
     // 音声スレッド
     void reset();
-    void set(int param, double hostValue) { home(param).knobs->set(home(param).at, hostValue); }  // 次の格子の頭から効く
-    void along(int param, double moved, double samples) { home(param).knobs->along(home(param).at, moved, samples); }  // set() までの動きのうち、ホストが線で送ってきた区間
+    void set(int param, double hostValue) { home(param).inbox->set(home(param).at, hostValue); }  // 次の格子の頭から効く
+    void along(int param, double moved, double samples) { home(param).inbox->along(home(param).at, moved, samples); }  // set() までの動きのうち、ホストが線で送ってきた区間
     void jump(const double* hostValues);  // 読み込んだとき。次の格子の頭で、つながずにその値にする
     void place(const Place& p);           // 次に run() する音の、曲の中の位置
     std::uint32_t nextHead(std::uint32_t at, std::uint32_t time) const;  // time 以降の、最初の格子の頭
     void run(const Io& io, std::uint32_t from, std::uint32_t to);
-    void beginBlock() { sounded_ = false; }
+    void beginBlock(std::uint32_t frames) {
+        sounded_ = false;
+        if (replay_ != nullptr) replay_->beginBlock(frames);
+    }
     bool resting() const { return state_ == State::Silent; }  // 今は計算を休んでいる
     bool sounded() const { return sounded_; }                 // beginBlock() のあと、無音でない音を出したかもしれない
     bool hasWrites() const { return core_.hasWrites(); }
@@ -51,23 +60,29 @@ public:
 private:
     enum class State { Running, Bypassed, Silent };
     struct Home {  // つまみの置き場所
-        Knobs* knobs;
+        Inbox* inbox;
         int at;
     };
     const Home& home(int param) const { return homes_[static_cast<std::size_t>(param)]; }
 
     void head();
     void wake();
-    std::uint32_t take(const float* const* from, int channels, std::uint32_t at, float (*to)[kGrid], int frames);
+    std::uint32_t take(const float* const* from, int channels, std::uint32_t at, float* const* to, int frames);
     void piece(const Io& io, std::uint32_t at, int frames);
     int restAfter() const;
+    std::int64_t grid() const;
     void readTail();
+    void settle();
 
     Core core_;
-    Knobs shared_;  // 共通の枠のつまみ
+    Inbox sharedInbox_;  // 共通の枠のつまみ
+    Knobs shared_;
     Frame frame_;
     std::vector<Home> homes_;
     std::vector<int> params_;  // 製品のつまみが、全体の何番目のパラメータか
+    std::vector<double> goals_;
+    ReplayPlan plan_;
+    bool sidechain_ = false, canReplay_ = true;
 
     double rate_ = 48000.0, beatsPerSample_ = 0.0;
     int channels_ = 2, phase_ = 0, quiet_ = 0;
@@ -83,6 +98,9 @@ private:
     alignas(64) float in_[kMaxChannels][kGrid] = {};
     alignas(64) float side_[kMaxChannels][kGrid] = {};
     alignas(64) float spare_[kMaxChannels][kGrid] = {};
+    float* now_[kMaxChannels] = {in_[0], in_[1]};          // 今の区切りの入力を置いた所
+    float* sideNow_[kMaxChannels] = {side_[0], side_[1]};  // 同じく、サイドチェーン
+    std::unique_ptr<Replay> replay_;  // 2 回目から計算しない。軽い製品では使わない
 };
 
 }  // namespace volund::detail

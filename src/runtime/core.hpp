@@ -7,7 +7,9 @@ namespace volund::detail {
 class Core {
 public:
     explicit Core(EffectBase& fx) : fx_(fx) {}
+    Inbox inbox;
     Knobs knobs;
+    void add(const ParamInfo& info, ParamBase& p) { inbox.add(info), knobs.add(info, p); }
 
     // メインスレッド。つまみの値を決めてから呼ぶ
     void prepare(double rate, int channels, bool offline);
@@ -21,7 +23,10 @@ public:
     void process(const float* const* in, const float* const* side, float* const* out, int from, int frames);
     double tail() const { return fx_.tail(); }      // 秒
     double memory() const { return fx_.memory(); }  // 秒
+    bool asked() const { return Access::asked(fx_); }  // 製品が、曲の位置を読んだことがあるか
+    double weigh(double light);  // Engine::weigh() を参照
     bool hasWrites() const { return writeCount_ > 0; }
+    bool wrote() const { return wrote_; }  // prepare() のあと、製品が一度でも write() したか
     bool nextWrite(int& knob, double& hostValue);  // 製品が write() した値。なくなったら false
 
 private:
@@ -32,6 +37,7 @@ private:
     int channels_ = 2, latency_ = 0;
     std::vector<int> writes_;
     int writeCount_ = 0, writeRead_ = 0;
+    bool wrote_ = false;
 };
 
 }  // namespace volund::detail

@@ -4,14 +4,37 @@
 #include "runtime/values.hpp"
 #include <algorithm>
 #include <cmath>
+#include <map>
+#include <mutex>
 
 namespace volund::detail {
 
 // 音に出ない、計算の端数だけの差か
 static bool same(const ParamInfo& info, double a, double b) { return tidyHost(info, a) == tidyHost(info, b); }
 
+// 製品の 1 格子の計算にかかる秒数。動いている 1 個に試しの音を通すと、学習した値などを壊すことがあるので、
+// 別に作った 1 個で量る。軽いと分かった製品でも、設定しだいで重くなることがあるので、3 回までは量り直す
+static double weigh(const Product& product, double rate, int channels, const double* hostValues) {
+    struct Weight {
+        double seconds = 0.0;
+        int times = 0;
+    };
+    static std::mutex lock;
+    static std::map<EffectBase* (*)(), Weight> known;
+    const std::lock_guard<std::mutex> hold(lock);
+    Weight& w = known[product.create];
+    if (w.seconds < Replay::kWorth && w.times < 3) {
+        ++w.times;
+        const std::unique_ptr<EffectBase> fx(product.create());
+        Engine engine(product.info, *fx);
+        engine.prepare(rate, channels, false, hostValues);
+        w.seconds = engine.weigh(Replay::kWorth);
+    }
+    return w.seconds;
+}
+
 Instance::Instance(const Product& product, HostCalls& host)
-    : info_(product.info), host_(host), fx_(product.create()), engine_(product.info, *fx_),
+    : product_(product), info_(product.info), host_(host), fx_(product.create()), engine_(product.info, *fx_),
       values_(std::make_unique<std::atomic<double>[]>(static_cast<std::size_t>(product.info.paramCount))),
       scratch_(static_cast<std::size_t>(product.info.paramCount)) {
     std::uint32_t last = 0;
@@ -52,6 +75,9 @@ bool Instance::activate(double rate) {
     rate_.store(rate, std::memory_order_relaxed);
     seenLoads_ = loads_.load(std::memory_order_acquire);
     for (int i = 0; i < info_.paramCount; ++i) scratch_[static_cast<std::size_t>(i)] = value(i);
+    ReplayPlan plan;
+    if (info_.replay && !offline_) plan.cost = weigh(product_, rate, main_, scratch_.data());
+    engine_.plan(plan);
     engine_.prepare(rate, main_, offline_, scratch_.data());
     active_ = true;
     restarting_.store(false, std::memory_order_relaxed);
@@ -99,8 +125,8 @@ std::uint32_t Instance::tail() const {
 // ---- 音声スレッド -----------------------------------------------------------
 
 // メインスレッドで読み込んだ設定を受け取る
-void Instance::begin() {
-    engine_.beginBlock();
+void Instance::begin(std::uint32_t frames) {
+    engine_.beginBlock(frames);
     const std::uint32_t now = loads_.load(std::memory_order_acquire);
     if (now == seenLoads_) return;
     seenLoads_ = now;
@@ -115,7 +141,7 @@ void Instance::end() {
 
 void Instance::reset() {
     const NoDenormals guard;
-    begin();
+    begin(0);
     engine_.reset();
 }
 

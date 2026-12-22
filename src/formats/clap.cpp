@@ -123,7 +123,7 @@ private:
 
     clap_process_status process(const clap_process_t& b) {
         const NoDenormals guard;
-        it_.begin();
+        it_.begin(b.frames_count);
         if (b.transport != nullptr) place(*b.transport, 0);
 
         Io io;

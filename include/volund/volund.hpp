@@ -208,12 +208,16 @@ public:
 
 protected:
     float rate() const noexcept { return rate_; }
-    const Transport& transport() const noexcept { return transport_; }
+    const Transport& transport() const noexcept {
+        asked_ = true;
+        return transport_;
+    }
 
 private:
     friend struct detail::Access;
     virtual ParamSet& params() = 0;
     float rate_ = 48000.0f;
+    mutable bool asked_ = false;  // transport() を読んだか
     Transport transport_;
 };
 
@@ -265,6 +269,7 @@ struct PluginInfo {
     const PageInfo* pages;
     int pageCount;
     bool mono, stereo, sidechain, liveBypass;
+    bool replay = true;  // 2 回目の再生は計算しない（audio.replay）
 };
 
 struct Product {

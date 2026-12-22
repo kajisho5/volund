@@ -10,43 +10,31 @@ constexpr double kTiny = 1e-6;      // ホスト値の差がこれより小さ�
 constexpr double kSameSlope = 0.1;  // 傾きの違いがこの割合までなら、1 本の線とみなす
 }  // namespace
 
-void Knobs::add(const ParamInfo& info, ParamBase& p) {
-    Slot s;
-    s.info = &info;
-    s.p = &p;
-    s.wanted = defaultHost(info);
-    Access::info(p) = &info;
-    Access::goal(p) = s.wanted;
-    jumpSlot(s);
-    slots_.push_back(s);
-    changes_.resize(slots_.size());
-    moving_.resize(slots_.size());
-}
-
-void Knobs::prepare(double rate) {
-    for (Slot& s : slots_) s.span = std::max(0.0, rate * static_cast<double>(s.info->smoothMs) * 0.001 / kGrid);
-}
-
 // ---- 届いた変化 -------------------------------------------------------------
 
-Knobs::Change& Knobs::change(int i) {
-    Slot& s = slots_[static_cast<std::size_t>(i)];
-    if (s.change < 0) {
-        s.change = changeCount_++;
-        changes_[static_cast<std::size_t>(s.change)] = {i, false, s.wanted, 0.0, 0.0};
-    }
-    return changes_[static_cast<std::size_t>(s.change)];
+void Inbox::add(const ParamInfo& info) {
+    seats_.push_back({&info, tidyHost(info, defaultHost(info))});
+    changes_.resize(seats_.size());
 }
 
-void Knobs::set(int i, double x) {
-    Slot& s = slots_[static_cast<std::size_t>(i)];
+Change& Inbox::change(int i) {
+    Seat& s = seats_[static_cast<std::size_t>(i)];
+    if (s.at < 0) {
+        s.at = count_++;
+        changes_[static_cast<std::size_t>(s.at)] = {i, false, s.wanted, 0.0, 0.0};
+    }
+    return changes_[static_cast<std::size_t>(s.at)];
+}
+
+void Inbox::set(int i, double x) {
+    Seat& s = seats_[static_cast<std::size_t>(i)];
     x = tidyHost(*s.info, x);
     if (x == s.wanted) return;
     change(i).goal = s.wanted = x;
 }
 
 // 同じ傾きが続いているあいだは 1 本の線とみなし、次の格子の頭までで、いちばん長い線を覚えておく
-void Knobs::along(int i, double moved, double samples) {
+void Inbox::along(int i, double moved, double samples) {
     if (moved == 0.0) return;
     Change& c = change(i);
     if (std::fabs(moved * c.length - c.moved * samples) <= kSameSlope * std::fabs(c.moved * samples)) {
@@ -58,14 +46,53 @@ void Knobs::along(int i, double moved, double samples) {
     }
 }
 
-void Knobs::jump(int i, double x) {
-    Slot& s = slots_[static_cast<std::size_t>(i)];
+void Inbox::jump(int i, double x) {
+    Seat& s = seats_[static_cast<std::size_t>(i)];
     Change& c = change(i);
     c.goal = s.wanted = tidyHost(*s.info, x);
     c.jump = true;
 }
 
+void Inbox::clear() {
+    for (int k = 0; k < count_; ++k) seats_[static_cast<std::size_t>(changes_[static_cast<std::size_t>(k)].knob)].at = -1;
+    count_ = 0;
+}
+
 // ---- 格子の頭 ---------------------------------------------------------------
+
+void Knobs::add(const ParamInfo& info, ParamBase& p) {
+    Slot s;
+    s.info = &info;
+    s.p = &p;
+    Access::info(p) = &info;
+    aim(s, tidyHost(info, defaultHost(info)));
+    jumpSlot(s);
+    slots_.push_back(s);
+    moving_.resize(slots_.size());
+}
+
+void Knobs::prepare(double rate) {
+    for (Slot& s : slots_) s.span = std::max(0.0, rate * static_cast<double>(s.info->smoothMs) * 0.001 / kGrid);
+}
+
+double Knobs::longest() const {
+    double most = 0.0;
+    for (const Slot& s : slots_) most = std::max(most, s.span);
+    return most;
+}
+
+bool Knobs::arrived() const {
+    for (int m = 0; m < movingCount_; ++m) {
+        const Slot& s = slots_[static_cast<std::size_t>(moving_[static_cast<std::size_t>(m)])];
+        if (Access::ranged(*s.p) && (Access::x(*s.p) != Access::goal(*s.p) || Access::end(*s.p) != s.goal || !Access::flat(*s.p))) return false;
+    }
+    return true;
+}
+
+void Knobs::aim(Slot& s, double hostValue) {
+    Access::goal(*s.p) = hostValue;
+    s.goal = toPlain(*s.info, hostValue);
+}
 
 void Knobs::touch(int i) {
     Slot& s = slots_[static_cast<std::size_t>(i)];
@@ -74,32 +101,24 @@ void Knobs::touch(int i) {
     moving_[static_cast<std::size_t>(movingCount_++)] = i;
 }
 
-void Knobs::apply(const Change& c) {
-    Slot& s = slots_[static_cast<std::size_t>(c.knob)];
-    s.change = -1;
-    if (c.goal != Access::goal(*s.p)) {
-        Access::goal(*s.p) = c.goal;
-        s.goal = toPlain(*s.info, c.goal);
+void Knobs::settle(const double* hostValues) {
+    for (std::size_t i = 0; i < slots_.size(); ++i) {
+        aim(slots_[i], hostValues[i]);
+        jumpSlot(slots_[i]);
     }
-    s.moved = c.moved;
-    s.length = c.length;
-    if (c.jump) jumpSlot(s);
-    touch(c.knob);
-}
-
-void Knobs::applyAll() {
-    for (int c = 0; c < changeCount_; ++c) apply(changes_[static_cast<std::size_t>(c)]);
-    changeCount_ = 0;
-}
-
-void Knobs::settle() {
-    applyAll();
-    for (Slot& s : slots_) jumpSlot(s);
     tellAll(true);
 }
 
-bool Knobs::advance() {
-    applyAll();
+bool Knobs::advance(const Change* changes, int count) {
+    for (int k = 0; k < count; ++k) {
+        const Change& c = changes[k];
+        Slot& s = slots_[static_cast<std::size_t>(c.knob)];
+        if (c.goal != Access::goal(*s.p)) aim(s, c.goal);
+        s.moved = c.moved;
+        s.length = c.length;
+        if (c.jump) jumpSlot(s);
+        touch(c.knob);
+    }
     if (movingCount_ == 0) return false;
     int kept = 0;
     for (int m = 0; m < movingCount_; ++m) {
@@ -178,7 +197,7 @@ bool Knobs::step(Slot& s) {
 
 void Knobs::jumpSlot(Slot& s) {
     ParamBase& p = *s.p;
-    const double goal = Access::goal(p), plain = s.goal = toPlain(*s.info, goal);
+    const double goal = Access::goal(p), plain = s.goal;
     Access::x(p) = s.last = goal;
     s.rest = s.left = s.length = 0.0;
     Access::plain(p) = Access::end(p) = plain;

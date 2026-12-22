@@ -15,19 +15,24 @@ int inGrid(std::int64_t sample) {  // 曲の頭から数えた格子の、何番
 }
 }  // namespace
 
-Engine::Engine(const PluginInfo& info, EffectBase& fx) : core_(fx) {
+Engine::Engine(const PluginInfo& info, EffectBase& fx) : core_(fx), sidechain_(info.sidechain), canReplay_(info.replay) {
     for (int i = 0; i < info.paramCount; ++i) {
         const ParamInfo& p = info.params[i];
-        const bool common = p.slot < 0;
-        Knobs& knobs = common ? shared_ : core_.knobs;
-        homes_.push_back({&knobs, knobs.size()});
-        if (!common) params_.push_back(i);
-        knobs.add(p, common ? *frame_.bind(p.id) : *Access::slot(Access::params(fx), p.slot));
+        if (p.slot < 0) {
+            homes_.push_back({&sharedInbox_, shared_.size()});
+            sharedInbox_.add(p);
+            shared_.add(p, *frame_.bind(p.id));
+        } else {
+            homes_.push_back({&core_.inbox, core_.knobs.size()});
+            params_.push_back(i);
+            core_.add(p, *Access::slot(Access::params(fx), p.slot));
+        }
     }
+    goals_.resize(homes_.size());
 }
 
 void Engine::jump(const double* hostValues) {
-    for (std::size_t i = 0; i < homes_.size(); ++i) homes_[i].knobs->jump(homes_[i].at, hostValues[i]);
+    for (std::size_t i = 0; i < homes_.size(); ++i) homes_[i].inbox->jump(homes_[i].at, hostValues[i]);
 }
 
 bool Engine::nextWrite(int& param, double& hostValue) {
@@ -45,19 +50,33 @@ void Engine::prepare(double rate, int channels, bool offline, const double* host
     beatsPerSample_ = 0.0;
     transport_ = {};
     jump(hostValues);
-    for (Knobs* knobs : {&core_.knobs, &shared_}) {
-        knobs->prepare(rate);
-        knobs->settle();
-    }
+    core_.knobs.prepare(rate);
+    shared_.prepare(rate);
+    settle();
+    replay_.reset();
+    for (int c = 0; c < kMaxChannels; ++c) now_[c] = in_[c], sideNow_[c] = side_[c];
     core_.prepare(rate, channels, offline);
     frame_.prepare(rate, channels, core_.latency());
+    const bool worth = plan_.use == ReplayPlan::Use::Always || (plan_.use == ReplayPlan::Use::WhenHeavy && plan_.cost >= Replay::kWorth);
+    if (canReplay_ && !offline && worth) replay_ = std::make_unique<Replay>(core_, rate, channels, sidechain_, plan_);
     reset();
 }
 
+// 届いた変化も、つなぐ途中の動きも、今すぐ目標の値にする
+void Engine::settle() {
+    const auto all = [this](Inbox& inbox, Knobs& knobs) {
+        for (int i = 0; i < knobs.size(); ++i) goals_[static_cast<std::size_t>(i)] = inbox.wanted(i);
+        knobs.settle(goals_.data());
+        inbox.clear();
+    };
+    all(core_.inbox, core_.knobs);
+    all(sharedInbox_, shared_);
+}
+
 void Engine::reset() {
-    core_.knobs.settle();
-    shared_.settle();
+    settle();
     core_.reset();
+    if (replay_ != nullptr) replay_->restart();
     frame_.reset();
     phase_ = quiet_ = 0;
     gridQuiet_ = trusted_ = true;
@@ -67,7 +86,7 @@ void Engine::reset() {
 }
 
 void Engine::readTail() {
-    const double t = core_.tail();
+    const double t = replay_ != nullptr ? replay_->tail() : core_.tail();
     tail_.store(t >= 0.0 ? t : 0.0, std::memory_order_relaxed);  // NaN も 0 にする
 }
 
@@ -113,13 +132,23 @@ std::uint32_t Engine::nextHead(std::uint32_t at, std::uint32_t time) const {
     return time <= first ? first : first + (time - first + kGrid - 1) / kGrid * kGrid;
 }
 
+// 次の音の格子が、曲の頭から数えて何番目か。曲の位置と格子がそろっていなければ kNowhere
+std::int64_t Engine::grid() const {
+    if (!placed_ || phase_ != inGrid(song_)) return kNowhere;
+    return (song_ - phase_) / kGrid;
+}
+
 // ---- 格子の頭 ---------------------------------------------------------------
 
 // 入力が何格子ぶん無音なら、計算を休んでよいか
 int Engine::restAfter() const {
-    const double seconds = state_ == State::Bypassed ? 0.0 : std::fmax(core_.memory(), frame_.memory());
-    if (!(seconds < kForever)) return INT_MAX;
-    return static_cast<int>(std::ceil(std::max(0.0, seconds) * rate_ / kGrid)) + (core_.latency() + kGrid - 1) / kGrid + 1;
+    const auto after = [this](double seconds) {
+        if (!(seconds < kForever)) return INT_MAX;
+        return static_cast<int>(std::ceil(seconds * rate_ / kGrid)) + (core_.latency() + kGrid - 1) / kGrid + 1;
+    };
+    if (state_ == State::Bypassed) return after(0.0);
+    const int kept = replay_ != nullptr ? replay_->restAfter() : 0;
+    return std::max(kept > 0 ? kept : after(std::fmax(0.0, core_.memory())), after(std::fmax(0.0, frame_.memory())));
 }
 
 void Engine::head() {
@@ -127,9 +156,11 @@ void Engine::head() {
     quiet_ = gridQuiet_ ? std::min(quiet_ + 1, INT_MAX - 1) : 0;
     gridQuiet_ = true;
     core_.place(transport_);
+    const State before = state_;
     if (state_ != State::Silent && quiet_ > 0 && quiet_ >= restAfter()) state_ = State::Silent;
 
-    const bool turned = shared_.advance();
+    const bool turned = shared_.advance(sharedInbox_.data(), sharedInbox_.size());
+    sharedInbox_.clear();
     if (frame_.resting() && frame_.p.bypass == 0) frame_.woke();
     if (turned || frame_.busy()) frame_.grid();
     if (state_ != State::Silent) {
@@ -138,11 +169,19 @@ void Engine::head() {
         if (returns && state_ == State::Running) {
             core_.reset();
             core_.knobs.tellAll(true);
+            if (replay_ != nullptr) replay_->restart();
         }
     }
-    const bool moved = core_.knobs.advance();  // 計算を休んでいても、つまみは進めておく
-    if (state_ != State::Running) return;
-    core_.control();
+    bool moved = false;
+    if (replay_ != nullptr && state_ == State::Running) {
+        moved = replay_->head(phase_, grid(), transport_);
+    } else {
+        if (replay_ != nullptr && before == State::Running) replay_->leave(state_ == State::Silent);
+        moved = core_.knobs.advance(core_.inbox.data(), core_.inbox.size());  // 計算を休んでいても、つまみは進めておく
+        core_.inbox.clear();
+        if (state_ != State::Running) return;
+        core_.control();
+    }
     if (moved) readTail();
 }
 
@@ -153,6 +192,12 @@ void Engine::wake() {
     if (state_ == State::Bypassed) return;
     core_.reset();
     core_.knobs.tellAll(false);
+    if (replay_ != nullptr) {
+        replay_->restart();
+        replay_->wake(phase_, grid(), transport_, sideOn_);
+        readTail();
+        return;
+    }
     core_.control();
     readTail();
     if (phase_ == 0) return;
@@ -166,7 +211,7 @@ void Engine::wake() {
 
 // 入力を写しながら、壊れた値と無音を調べる。写すので、ホストが入力と出力に同じ場所を渡してもよい。
 // 足りないチャンネルには、最後のチャンネルを使う（モノのサイドチェーンなど）。無音なら 0 を返す
-std::uint32_t Engine::take(const float* const* from, int channels, std::uint32_t at, float (*to)[kGrid], int frames) {
+std::uint32_t Engine::take(const float* const* from, int channels, std::uint32_t at, float* const* to, int frames) {
     std::uint32_t all = 0;
     for (int c = 0; c < channels_; ++c) {
         const float* x = channels > 0 ? from[std::min(c, channels - 1)] : nullptr;
@@ -184,11 +229,19 @@ std::uint32_t Engine::take(const float* const* from, int channels, std::uint32_t
 void Engine::run(const Io& io, std::uint32_t from, std::uint32_t to) {
     for (std::uint32_t at = from; at < to;) {
         const int frames = static_cast<int>(std::min<std::uint32_t>(static_cast<std::uint32_t>(kGrid - phase_), to - at));
-        std::uint32_t sound = take(io.in, io.inChannels, at, in_, frames);
+        const bool starts = phase_ == 0 || cut_;
+        if (replay_ != nullptr) {  // 過ぎた音を取っておく場所に、じかに受け取る
+            if (starts) replay_->turn();
+            for (int c = 0; c < channels_; ++c) {
+                now_[c] = replay_->in(c) + phase_;
+                if (sidechain_) sideNow_[c] = replay_->side(c) + phase_;
+            }
+        }
+        std::uint32_t sound = take(io.in, io.inChannels, at, now_, frames);
         sideOn_ = io.sideChannels > 0;
-        if (sideOn_) sound |= take(io.side, io.sideChannels, at, side_, frames);
+        if (sideOn_) sound |= take(io.side, io.sideChannels, at, sideNow_, frames);
 
-        if (phase_ == 0 || cut_) head();
+        if (starts) head();
         if (sound != 0) {
             gridQuiet_ = false;
             if (state_ == State::Silent) wake();
@@ -213,14 +266,15 @@ void Engine::piece(const Io& io, std::uint32_t at, int frames) {
         return;
     }
     sounded_ = true;
-    const float* in[kMaxChannels] = {in_[0], in_[1]};
+    const float* in[kMaxChannels] = {now_[0], now_[1]};
     const float* const* dry = frame_.dry(in, channels_, frames);
     if (state_ == State::Bypassed) {
         for (int c = 0; c < channels_; ++c) std::copy_n(dry[c], frames, out[c]);
         return;
     }
-    const float* side[kMaxChannels] = {side_[0], side_[1]};
-    core_.process(in, sideOn_ ? side : nullptr, out, phase_, frames);
+    const float* side[kMaxChannels] = {sideNow_[0], sideNow_[1]};
+    if (replay_ != nullptr) replay_->process(out, phase_, frames, sideOn_);
+    else core_.process(in, sideOn_ ? side : nullptr, out, phase_, frames);
 
     const auto fine = [&] {
         std::uint32_t all = 0;
@@ -239,6 +293,7 @@ void Engine::piece(const Io& io, std::uint32_t at, int frames) {
     // 製品が壊れた値を出した。この区切りを無音にし、記憶を消してやり直す
     for (int c = 0; c < channels_; ++c) silence(out[c], frames);
     core_.reset();
+    if (replay_ != nullptr) replay_->stop();
     faults_.fetch_add(1, std::memory_order_relaxed);
 }
 

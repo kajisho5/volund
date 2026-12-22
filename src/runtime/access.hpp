@@ -42,6 +42,7 @@ struct Access {
     static ParamSet& params(EffectBase& fx) { return fx.params(); }
     static void rate(EffectBase& fx, float value) { fx.rate_ = value; }
     static Transport& transport(EffectBase& fx) { return fx.transport_; }
+    static bool asked(const EffectBase& fx) { return fx.asked_; }
     static void arena(Setup& setup, Arena& arena) { setup.arena_ = &arena; }
     static ParamBase* slot(ParamSet& set, int i) { return set.slots_[i]; }
     static int count(const ParamSet& set) { return set.count_; }

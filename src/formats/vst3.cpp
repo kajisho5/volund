@@ -175,7 +175,7 @@ public:
     tresult PLUGIN_API process(ProcessData& d) override {
         const NoDenormals guard;
         used_ = true;
-        it_.begin();
+        it_.begin(static_cast<std::uint32_t>(std::max(0, d.numSamples)));
         if (d.processContext != nullptr && d.numSamples > 0) place(*d.processContext);
         takeQueues(d.inputParameterChanges);
         const auto frames = static_cast<std::uint32_t>(std::max(0, d.numSamples));
