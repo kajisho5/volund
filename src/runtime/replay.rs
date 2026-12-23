@@ -16,6 +16,7 @@ use std::time::Instant;
 pub(crate) const WORTH: f64 = 0.8e-6;
 
 const PROOF: i64 = 8; // 何格子続けて音が合えば、覚えた音を信用するか
+const SPARE: i64 = 64; // 見通しの余裕。次のブロックが長くなると、計算に戻るのに要る格子が増える
 const STRANGE: i64 = 4096; // 指紋は同じなのに音が違う格子が、これだけたまったら使うのをやめる
 const LONGEST: f64 = 30.0; // memory() がこの秒数より長い製品には使わない
 const SHARE: f64 = 0.3; // 追いつく計算に使ってよい、音の長さに対する割合
@@ -885,17 +886,26 @@ impl Replay {
         most <= tolerance * peak
     }
 
-    /// 前はここから別の所へ飛んだとして、今度はまっすぐ進んでも、続きの音を出せるか
-    fn is_covered(&self, s: Slot) -> bool {
+    /// 前はここから別の所へ飛んだとして、今度はまっすぐ進んでも、計算に戻るまでの音を出せるか
+    fn is_covered(&self, mut s: Slot) -> bool {
         let note = self.note(s);
-        if note.next == REST || (note.before == self.park.before && note.print == self.park.print) {
-            return true;
+        if note.to as usize == GRID && note.next == self.grid(s) + 1 {
+            return true; // 前も、まっすぐ進んだ
         }
-        if note.to as usize == GRID {
-            let straight = self.grid(s) + 1;
-            return note.next == straight || self.find(Trail { grid: straight, stamp: note.after, id: 0 }).is_some();
+        for _ in 0..self.near + SPARE {
+            let note = self.note(s);
+            if note.next == REST || (note.before == self.park.before && note.print == self.park.print) {
+                return true; // 休みに入るか、停めた製品の続きを計算できる
+            }
+            let next = if (note.to as usize) < GRID {
+                self.longer(s, GRID)
+            } else {
+                self.find(Trail { grid: self.grid(s) + 1, stamp: note.after, id: note.next_id })
+            };
+            let Some(next) = next else { return false };
+            s = next;
         }
-        self.longer(s, GRID).is_some()
+        true
     }
 
     /// この先を、前に通った道に沿って少しずつ調べる。道が長く続いていると分かるまでは、計算をやめない
@@ -1188,8 +1198,8 @@ impl Replay {
         let Some(s) = there.filter(|&s| self.note(s).from as usize == from) else { return false };
         self.park = self.here;
         self.look_from(s);
-        self.look(self.near + 64);
-        if self.endless || self.ahead > self.near + 32 {
+        self.look(self.near + SPARE);
+        if self.endless || self.ahead > self.near + SPARE / 2 {
             return true;
         }
         self.park = NO_PARK;

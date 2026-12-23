@@ -516,6 +516,24 @@ fn 記憶_繰り返しを抜けてまっすぐ先へ進んでも途切れない(
 }
 
 #[test]
+fn 記憶_飛ばずに進んだ先で覚えた音がすぐに尽きるときは先に計算へ戻る() {
+    for more in [64, 77, 320] {
+        let mut t = Pair::new::<Room>(Plan { pace: 12, ..always() });
+        let mut pass = |to: usize| {
+            t.play(0, to, 128);
+            t.note();
+            t.play(24000, 8000, 128);
+            t.note();
+        };
+        pass(12000 + more); // 12000 の先は、ここまでしか覚えていない
+        (0..6).for_each(|_| pass(12000));
+        t.play(0, 16000, 128);
+        assert!(t.keep.spared() > 1000);
+        assert!(t.worst_db() < -110.0, "{more}：{} サンプル目で {} dB", t.worst_at, t.worst_db());
+    }
+}
+
+#[test]
 fn 記憶_覚えた音に移ってすぐに外れたら止めておいた製品の続きを計算する() {
     // 計算し直すと 28 格子。移ってから 10 格子なら、続きを計算するほうが早く、前の音のなごりも残らない
     let mut t = Pair::new::<Room>(always());
@@ -665,8 +683,9 @@ fn shake<E: Effect>(seed: u64, info: &'static PluginInfo) -> u64 {
         t.play(at, more, block);
         at += more as i64;
     }
-    assert!(t.worst_db() < -110.0, "種 {seed}：いちばん違ったのは {} サンプル目で {} dB", t.worst_at, t.worst_db());
-    assert!(!t.keep.engine.replay().unwrap().is_misled(), "種 {seed}");
+    let which = format!("{}、種 {seed}", std::any::type_name::<E>());
+    assert!(t.worst_db() < -110.0, "{which}：いちばん違ったのは {} サンプル目で {} dB", t.worst_at, t.worst_db());
+    assert!(!t.keep.engine.replay().unwrap().is_misled(), "{which}");
     t.keep.spared()
 }
 
