@@ -12,8 +12,10 @@
 #include <pluginterfaces/vst/ivstparameterchanges.h>
 #include <pluginterfaces/vst/ivstprocesscontext.h>
 #include <algorithm>
+#include <cmath>
 #include <cstdio>
 #include <cstring>
+#include <memory>
 #include <thread>
 
 namespace volund::detail {
@@ -31,8 +33,8 @@ int channelsOf(SpeakerArrangement a) { return a == SpeakerArr::kStereo ? 2 : a =
 // VST3 の値（いつも 0〜1）とホスト値。段階のあるものは、VST3 の決まりの式で番号にする
 double toNormal(const ParamInfo& p, double x) { return p.curve == Curve::Step ? x / std::max(1.0, hostMax(p)) : x; }
 double fromNormal(const ParamInfo& p, double v) {
-    if (p.curve != Curve::Step || !(v >= 0.0 && v <= 1.0)) return cleanHost(p, v);
-    return std::min(hostMax(p), std::floor(v * (hostMax(p) + 1.0)));
+    if (p.curve != Curve::Step || !std::isfinite(v)) return cleanHost(p, v);
+    return std::min(hostMax(p), std::floor(std::clamp(v, 0.0, 1.0) * (hostMax(p) + 1.0)));
 }
 
 // 1 つのつまみに、この 1 ブロックで届いた変化。VST3 では点と点のあいだを直線でつなぐ。
@@ -77,7 +79,11 @@ struct Feed {
 
 class Component final : public IComponent, public IAudioProcessor, public IEditController, public IProcessContextRequirements, HostCalls {
 public:
-    explicit Component(const Product& product) : it_(product, *this), feeds_(static_cast<std::size_t>(product.info.paramCount)) {}
+    explicit Component(const Product& product)
+        : it_(product, *this), feeds_(static_cast<std::size_t>(product.info.paramCount)),
+          edited_(std::make_unique<std::atomic<bool>[]>(static_cast<std::size_t>(product.info.paramCount))) {
+        for (int i = 0; i < product.info.paramCount; ++i) edited_[static_cast<std::size_t>(i)].store(false, std::memory_order_relaxed);
+    }
 
     // ---- 数え方と口の一覧 ---------------------------------------------------
 
@@ -130,13 +136,14 @@ public:
     }
     tresult PLUGIN_API activateBus(MediaType type, BusDirection direction, int32 index, TBool on) override {
         if (index < 0 || index >= getBusCount(type, direction)) return kInvalidArgument;
-        if (index == 1) sideOn_ = on != 0;
+        if (index == 1) sideOn_.store(on != 0, std::memory_order_relaxed);
         return kResultOk;
     }
     tresult PLUGIN_API setBusArrangements(SpeakerArrangement* in, int32 ins, SpeakerArrangement* out, int32 outs) override {
         if (ins < 0 || outs < 0 || (ins > 0 && in == nullptr) || (outs > 0 && out == nullptr)) return kInvalidArgument;
         if (ins != getBusCount(kAudio, kInput) || outs != 1 || in[0] != out[0]) return kResultFalse;
-        return it_.layout(channelsOf(out[0]), ins > 1 ? channelsOf(in[1]) : 0) ? kResultOk : kResultFalse;
+        const bool unused = ins > 1 && in[1] == SpeakerArr::kEmpty;  // サイドチェーンは使わない、という頼み。主の並びだけ変える
+        return it_.layout(channelsOf(out[0]), unused ? it_.sideChannels() : ins > 1 ? channelsOf(in[1]) : 0) ? kResultOk : kResultFalse;
     }
     tresult PLUGIN_API getBusArrangement(BusDirection direction, int32 index, SpeakerArrangement& arrangement) override {
         if (index < 0 || index >= getBusCount(kAudio, direction)) return kInvalidArgument;
@@ -177,16 +184,28 @@ public:
     tresult PLUGIN_API process(ProcessData& d) override {
         const NoDenormals guard;
         used_ = true;
+        processing_.store(true, std::memory_order_relaxed);
         it_.begin(static_cast<std::uint32_t>(std::max(0, d.numSamples)));
-        if (d.processContext != nullptr && d.numSamples > 0) place(*d.processContext);
+        if (d.numSamples > 0) {
+            if (d.processContext != nullptr) place(*d.processContext);
+            else it_.place({});  // 位置を教えないホスト
+        }
         takeQueues(d.inputParameterChanges);
         const auto frames = static_cast<std::uint32_t>(std::max(0, d.numSamples));
-        if (frames > 0 && d.symbolicSampleSize == kSample32) it_.active() ? run(d, frames) : hush(d, frames);
+        if (frames > 0 && d.symbolicSampleSize == kSample32) {
+            try {
+                it_.active() ? run(d, frames) : hush(d, frames);
+            } catch (...) {  // 製品が投げた例外。ホストへ漏らすと、DAW ごと落ちる
+                it_.fail();
+                hush(d, frames);
+            }
+        }
         for (int k = 0; k < feedCount_; ++k) {
             Feed& f = feeds_[static_cast<std::size_t>(k)];
             change(f, f.last(it_));
         }
         it_.end();
+        processing_.store(false, std::memory_order_relaxed);
         return kResultOk;
     }
 
@@ -281,13 +300,28 @@ private:
 
     void askRestart() override {
         restart_.store(true, std::memory_order_relaxed);
-        if (std::this_thread::get_id() == main_) serve();
+        if (std::this_thread::get_id() == main_ && !processing_.load(std::memory_order_relaxed)) serve();
     }
     void askMain() override { report_.store(true, std::memory_order_relaxed); }
     void serve() {
         if (report_.load(std::memory_order_relaxed) && report_.exchange(false, std::memory_order_relaxed)) std::fprintf(stderr, "%s\n", it_.report().c_str());
-        if (restart_.load(std::memory_order_relaxed) && handler_ != nullptr && restart_.exchange(false, std::memory_order_relaxed))
+        if (handler_ == nullptr) return;
+        if (edits_.load(std::memory_order_relaxed) && edits_.exchange(false, std::memory_order_acquire)) {
+            for (int i = 0; i < it_.info().paramCount; ++i) {
+                if (!edited_[static_cast<std::size_t>(i)].exchange(false, std::memory_order_relaxed)) continue;
+                const ParamID n = it_.param(i).n;
+                handler_->beginEdit(n);
+                handler_->performEdit(n, toNormal(it_.param(i), it_.value(i)));
+                handler_->endEdit(n);
+            }
+        }
+        if (restart_.load(std::memory_order_relaxed) && restart_.exchange(false, std::memory_order_relaxed)) {
+            const int before = it_.starts();
+            it_.restartAsked();
             handler_->restartComponent(kLatencyChanged);
+            // VST3 の決まりでは、これで音を止めて始め直してもらえる。遅延を聞き直すだけのホストには、もっと強い頼み方をする
+            if (it_.active() && it_.starts() == before) handler_->restartComponent(kReloadComponent | kLatencyChanged);
+        }
     }
 
     // ---- 音 -----------------------------------------------------------------
@@ -300,7 +334,8 @@ private:
         t.playing = (c.state & ProcessContext::kPlaying) != 0;
         if ((c.state & ProcessContext::kTempoValid) != 0) t.tempo = c.tempo;
         if ((c.state & ProcessContext::kProjectTimeMusicValid) != 0) t.beat = c.projectTimeMusic;
-        if ((c.state & ProcessContext::kBarPositionValid) != 0) t.bar = c.barPositionMusic;
+        p.hasBar = (c.state & ProcessContext::kBarPositionValid) != 0;
+        if (p.hasBar) t.bar = c.barPositionMusic;
         if ((c.state & ProcessContext::kTimeSigValid) != 0) {
             t.numerator = c.timeSigNumerator;
             t.denominator = c.timeSigDenominator;
@@ -329,14 +364,16 @@ private:
     }
     void change(const Feed& f, double normal) { it_.change(f.param, fromNormal(it_.param(f.param), normal)); }
 
-    // 音を始められなかったのに呼ばれた。無音を出す
+    // 音を始められなかったのに呼ばれた、など。無音を出す
     static void hush(ProcessData& d, std::uint32_t frames) {
         for (int32 b = 0; d.outputs != nullptr && b < d.numOutputs; ++b) {
             float** const to = d.outputs[b].channelBuffers32;
             for (int32 c = 0; to != nullptr && c < d.outputs[b].numChannels; ++c)
                 if (to[c] != nullptr) std::fill_n(to[c], frames, 0.0f);
+            d.outputs[b].silenceFlags = allSilent(d.outputs[b]);
         }
     }
+    static uint64 allSilent(const AudioBusBuffers& b) { return (uint64{1} << std::clamp(b.numChannels, 0, 63)) - 1u; }
 
     void run(ProcessData& d, std::uint32_t frames) {
         Io io;
@@ -344,7 +381,7 @@ private:
         if (d.numInputs > 0 && d.inputs != nullptr) {
             io.in = d.inputs[0].channelBuffers32;
             io.inChannels = usable(d.inputs[0]);
-            if (d.numInputs > 1 && sideOn_) {
+            if (d.numInputs > 1 && sideOn_.load(std::memory_order_relaxed)) {
                 io.side = d.inputs[1].channelBuffers32;
                 io.sideChannels = usable(d.inputs[1]);
             }
@@ -355,11 +392,8 @@ private:
         }
         std::uint32_t at = 0;
         for (std::uint32_t head = it_.nextHead(0, 0); feedCount_ > 0 && head < frames; head = it_.nextHead(at, head + 1)) {
-            if (head > at) {
-                it_.run(io, at, head);
-                sendWrites(d.outputParameterChanges, at);
-                at = head;
-            }
+            piece(io, at, head, d);
+            at = head;
             bool more = false;
             for (int k = 0; k < feedCount_; ++k) {
                 Feed& f = feeds_[static_cast<std::size_t>(k)];
@@ -368,23 +402,30 @@ private:
             }
             if (!more) break;
         }
-        it_.run(io, at, frames);
-        sendWrites(d.outputParameterChanges, at);
-        if (d.numOutputs > 0 && d.outputs != nullptr)
-            d.outputs[0].silenceFlags = it_.sounded() ? 0u : (uint64{1} << std::clamp(d.outputs[0].numChannels, 0, 63)) - 1u;
+        piece(io, at, frames, d);
+        if (d.numOutputs > 0 && d.outputs != nullptr) d.outputs[0].silenceFlags = it_.sounded() ? 0u : allSilent(d.outputs[0]);
+    }
+    void piece(const Io& io, std::uint32_t from, std::uint32_t to, ProcessData& d) {
+        while (from < to) {
+            from = it_.run(io, from, to);
+            sendWrites(d.outputParameterChanges, std::min(from, static_cast<std::uint32_t>(d.numSamples - 1)));
+        }
     }
 
-    // 製品が自分で決めた値を、ホストに伝える
+    // 製品が自分で決めた値を、ホストに伝える。ホストが自動化として記録するのは、メインスレッドからの performEdit() だけなので、そちらでも伝える
     void sendWrites(IParameterChanges* out, std::uint32_t time) {
         if (!it_.hasWrites()) return;
-        int i = 0;
-        double x = 0.0;
-        while (it_.nextWrite(i, x)) {
-            int32 index = 0;
-            const ParamID n = it_.param(i).n;
-            IParamValueQueue* queue = out != nullptr ? out->addParameterData(n, index) : nullptr;
-            if (queue != nullptr) queue->addPoint(static_cast<int32>(time), toNormal(it_.param(i), x), index);
-        }
+        it_.sendWrites(1, [&](int i, int) {
+            if (out != nullptr) {
+                int32 index = 0;
+                IParamValueQueue* queue = out->addParameterData(it_.param(i).n, index);
+                if (queue == nullptr) return false;
+                queue->addPoint(static_cast<int32>(time), toNormal(it_.param(i), it_.value(i)), index);
+            }
+            edited_[static_cast<std::size_t>(i)].store(true, std::memory_order_relaxed);
+            edits_.store(true, std::memory_order_release);
+            return true;
+        });
     }
 
     Instance it_;
@@ -394,9 +435,11 @@ private:
     IComponentHandler* handler_ = nullptr;
     std::thread::id main_ = std::this_thread::get_id();
     std::atomic<uint32> references_{1};
-    std::atomic<bool> restart_{false}, report_{false};
+    std::atomic<bool> restart_{false}, report_{false}, processing_{false};
+    std::unique_ptr<std::atomic<bool>[]> edited_;  // 製品が決めた値のうち、performEdit() でまだ伝えていないもの
+    std::atomic<bool> edits_{false};               // そのどれかがあるか
+    std::atomic<bool> sideOn_{false};              // サイドチェーンがつながっているか。VST3 の口は、はじめは全部つながっていない
     bool used_ = false;
-    bool sideOn_ = false;  // サイドチェーンがつながっているか
 };
 
 // ---- 入口 -------------------------------------------------------------------
@@ -465,10 +508,15 @@ public:
         classId(mine);
         *out = nullptr;
         if (!equal(classWanted, mine)) return kNoInterface;
-        auto* component = new Component(product());
-        const tresult result = component->queryInterface(id, out);
-        component->release();
-        return result;
+        try {
+            auto* component = new Component(product());
+            const tresult result = component->queryInterface(id, out);
+            component->release();
+            return result;
+        } catch (...) {  // 製品を作る途中の例外。ホストへ漏らさない
+            std::fprintf(stderr, "%s: 作れなかった\n", info().name);
+            return kResultFalse;
+        }
     }
 
 private:

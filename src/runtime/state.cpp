@@ -95,6 +95,8 @@ bool loadState(const PluginInfo& info, const unsigned char* data, std::size_t si
         const std::size_t bytes = get(data + at + 4, 4);
         const unsigned char* body = data + at + kChunkHead;
         if (bytes > size - at - kChunkHead || crc32(body, bytes, crc32(data + at, 8)) != get(data + at + 8, 4)) return false;
+        // ほかの製品の保存データは読まない
+        if (std::memcmp(data + at, "INFO", 4) == 0 && (bytes <= std::strlen(info.id) || std::memcmp(body, info.id, std::strlen(info.id) + 1) != 0)) return false;
         if (std::memcmp(data + at, "PARM", 4) == 0) {
             if (bytes < 4 || (bytes - 4) / 12 != get(body, 4) || (bytes - 4) % 12 != 0) return false;
             found = true;

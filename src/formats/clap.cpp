@@ -7,7 +7,9 @@
 #include <clap/clap.h>
 #include <clapwrapper/auv2.h>
 #include <algorithm>
+#include <atomic>
 #include <cmath>
+#include <cstdio>
 #include <cstring>
 
 namespace volund::detail {
@@ -77,6 +79,7 @@ private:
         if ((t.flags & CLAP_TRANSPORT_HAS_BEATS_TIMELINE) != 0) {
             out.beat = static_cast<double>(t.song_pos_beats) / CLAP_BEATTIME_FACTOR;
             out.bar = static_cast<double>(t.bar_start) / CLAP_BEATTIME_FACTOR;
+            p.hasBar = true;
         }
         if ((t.flags & CLAP_TRANSPORT_HAS_TIME_SIGNATURE) != 0) {
             out.numerator = t.tsig_num;
@@ -102,30 +105,49 @@ private:
     // 製品が自分で決めた値を、ホストに記録してもらう
     void sendWrites(const clap_output_events_t* out, std::uint32_t time) {
         if (!it_.hasWrites()) return;
-        int i = 0;
-        double x = 0.0;
-        while (it_.nextWrite(i, x)) {
-            if (out == nullptr) continue;
+        it_.sendWrites(3, [&](int i, int step) {  // 動かし始め、値、動かし終わり
+            if (out == nullptr) return true;
+            if (step == 2) {
+                clap_event_param_value_t v{};
+                v.header = {sizeof v, time, CLAP_CORE_EVENT_SPACE_ID, CLAP_EVENT_PARAM_VALUE, 0};
+                v.param_id = it_.param(i).n;
+                v.note_id = v.port_index = v.channel = v.key = -1;
+                v.value = it_.value(i);
+                return out->try_push(out, &v.header);
+            }
             clap_event_param_gesture_t g{};
-            g.header = {sizeof g, time, CLAP_CORE_EVENT_SPACE_ID, CLAP_EVENT_PARAM_GESTURE_BEGIN, 0};
+            const auto type = static_cast<std::uint16_t>(step == 1 ? CLAP_EVENT_PARAM_GESTURE_BEGIN : CLAP_EVENT_PARAM_GESTURE_END);
+            g.header = {sizeof g, time, CLAP_CORE_EVENT_SPACE_ID, type, 0};
             g.param_id = it_.param(i).n;
-            clap_event_param_value_t v{};
-            v.header = {sizeof v, time, CLAP_CORE_EVENT_SPACE_ID, CLAP_EVENT_PARAM_VALUE, 0};
-            v.param_id = g.param_id;
-            v.note_id = v.port_index = v.channel = v.key = -1;
-            v.value = x;
-            out->try_push(out, &g.header);
-            out->try_push(out, &v.header);
-            g.header.type = CLAP_EVENT_PARAM_GESTURE_END;
-            out->try_push(out, &g.header);
+            return out->try_push(out, &g.header);
+        });
+    }
+
+    void run(const Io& io, std::uint32_t from, std::uint32_t to, const clap_process_t& b) {
+        while (from < to) {
+            from = it_.run(io, from, to);
+            sendWrites(b.out_events, std::min(from, b.frames_count - 1));
         }
     }
 
     clap_process_status process(const clap_process_t& b) {
         if (!it_.active()) return CLAP_PROCESS_ERROR;
+        try {
+            return render(b);
+        } catch (...) {  // 製品が投げた例外。ホストへ漏らすと、DAW ごと落ちる
+            it_.fail();
+            for (std::uint32_t k = 0; k < b.audio_outputs_count; ++k)
+                for (std::uint32_t c = 0; b.audio_outputs[k].data32 != nullptr && c < b.audio_outputs[k].channel_count; ++c)
+                    std::fill_n(b.audio_outputs[k].data32[c], b.frames_count, 0.0f);
+            return CLAP_PROCESS_ERROR;
+        }
+    }
+
+    clap_process_status render(const clap_process_t& b) {
         const NoDenormals guard;
         it_.begin(b.frames_count);
         if (b.transport != nullptr) place(*b.transport, 0);
+        else it_.place({});  // 位置を教えないホスト
 
         Io io;
         const auto usable = [](const clap_audio_buffer_t& a) { return a.data32 != nullptr ? static_cast<int>(a.channel_count) : 0; };
@@ -133,7 +155,7 @@ private:
             io.in = b.audio_inputs[0].data32;
             io.inChannels = usable(b.audio_inputs[0]);
         }
-        if (it_.sideChannels() > 0 && b.audio_inputs_count > 1) {
+        if (it_.sideChannels() > 0 && b.audio_inputs_count > 1 && sideOn_.load(std::memory_order_relaxed)) {
             io.side = b.audio_inputs[1].data32;
             io.sideChannels = usable(b.audio_inputs[1]);
         }
@@ -151,16 +173,12 @@ private:
             const bool moves = e->space_id == CLAP_CORE_EVENT_SPACE_ID && e->type == CLAP_EVENT_TRANSPORT;
             const std::uint32_t time = std::min(e->time, b.frames_count);
             const std::uint32_t to = moves ? time : std::min(b.frames_count, it_.nextHead(at, time));
-            if (to > at) {
-                it_.run(io, at, to);
-                sendWrites(b.out_events, at);
-                at = to;
-            }
+            run(io, at, to, b);
+            at = std::max(at, to);
             if (moves) place(reinterpret_cast<const clap_event_transport_t&>(*e), at - time);
             else take(*e);
         }
-        it_.run(io, at, b.frames_count);
-        sendWrites(b.out_events, at < b.frames_count ? at : 0);
+        run(io, at, b.frames_count, b);
         it_.end();
 
         if (b.audio_outputs_count > 0) b.audio_outputs[0].constant_mask = it_.sounded() ? 0u : (std::uint64_t{1} << b.audio_outputs[0].channel_count) - 1u;
@@ -187,6 +205,14 @@ private:
                 int main = 0, side = 0;
                 return self(p).wanted(r, n, main, side) && self(p).it_.layout(main, side);
             }};
+        static const clap_plugin_audio_ports_activation_t activation{
+            [](const clap_plugin_t*) { return true; },
+            [](const clap_plugin_t* p, bool input, std::uint32_t i, bool on, std::uint32_t size) {
+                clap_audio_port_info_t info;
+                if (!self(p).port(i, input, info) || size == 64) return false;
+                if (info.id == kSidePort) self(p).sideOn_.store(on, std::memory_order_relaxed);
+                return true;
+            }};
         static const clap_plugin_params_t params{
             [](const clap_plugin_t* p) { return static_cast<std::uint32_t>(self(p).it_.info().paramCount); },
             [](const clap_plugin_t* p, std::uint32_t i, clap_param_info_t* out) { return self(p).param(i, *out); },
@@ -203,10 +229,11 @@ private:
                 const int i = self(p).it_.indexOf(n);
                 return i >= 0 && parseValue(self(p).it_.param(i), text, *out);
             },
-            [](const clap_plugin_t* p, const clap_input_events_t* in, const clap_output_events_t*) {
+            [](const clap_plugin_t* p, const clap_input_events_t* in, const clap_output_events_t* out) {
                 const std::uint32_t count = in != nullptr ? in->size(in) : 0;
                 for (std::uint32_t i = 0; i < count; ++i)
                     if (const clap_event_header_t* e = in->get(in, i)) self(p).take(*e);
+                self(p).sendWrites(out, 0);
             }};
         static const clap_plugin_state_t state{
             [](const clap_plugin_t* p, const clap_ostream_t* out) { return self(p).save(*out); },
@@ -229,6 +256,8 @@ private:
         } all[] = {{CLAP_EXT_AUDIO_PORTS, &ports},
                    {CLAP_EXT_CONFIGURABLE_AUDIO_PORTS, &layouts},
                    {CLAP_EXT_CONFIGURABLE_AUDIO_PORTS_COMPAT, &layouts},
+                   {CLAP_EXT_AUDIO_PORTS_ACTIVATION, &activation},
+                   {CLAP_EXT_AUDIO_PORTS_ACTIVATION_COMPAT, &activation},
                    {CLAP_EXT_PARAMS, &params},
                    {CLAP_EXT_STATE, &state},
                    {CLAP_EXT_LATENCY, &latency},
@@ -257,17 +286,18 @@ private:
 
     // ホストが頼んだ構成を読み取る。頼まれなかった口は、今のまま
     bool wanted(const clap_audio_port_configuration_request_t* requests, std::uint32_t count, int& main, int& side) const {
-        int in = 0, out = 0;
+        int in = it_.mainChannels(), out = in;
         side = it_.sideChannels();
         for (std::uint32_t i = 0; i < count; ++i) {
             const auto& r = requests[i];
             const int channels = static_cast<int>(std::min(r.channel_count, 99u));
+            if (r.port_type != nullptr && std::strcmp(r.port_type, channels == 2 ? CLAP_PORT_STEREO : CLAP_PORT_MONO) != 0) return false;
             if (r.port_index == 0) (r.is_input ? in : out) = channels;
             else if (r.port_index == 1 && r.is_input && it_.sideChannels() > 0) side = channels;
             else return false;
         }
-        main = in != 0 ? in : out != 0 ? out : it_.mainChannels();
-        return (in == 0 || out == 0 || in == out) && it_.canLayout(main, side);
+        main = in;
+        return in == out && it_.canLayout(main, side);
     }
 
     bool param(std::uint32_t i, clap_param_info_t& out) const {
@@ -319,6 +349,7 @@ private:
     const clap_host_params_t* hostParams_ = nullptr;
     const clap_host_log_t* hostLog_ = nullptr;
     Instance it_;
+    std::atomic<bool> sideOn_{true};  // サイドチェーンがつながっているか。CLAP の口は、はじめは全部つながっている
     double rate_ = 48000.0;
     std::uint32_t told_ = 0;
 };
@@ -337,7 +368,12 @@ const void* CLAP_ABI factory(const char* id) {
         [](const clap_plugin_factory_t*, std::uint32_t i) { return i == 0 ? &descriptor() : nullptr; },
         [](const clap_plugin_factory_t*, const clap_host_t* host, const char* wanted) -> const clap_plugin_t* {
             if (host == nullptr || !clap_version_is_compatible(host->clap_version) || std::strcmp(wanted, descriptor().id) != 0) return nullptr;
-            return (new Plugin(product(), descriptor(), host))->clap();
+            try {
+                return (new Plugin(product(), descriptor(), host))->clap();
+            } catch (...) {  // 製品を作る途中の例外。ホストへ漏らさない
+                std::fprintf(stderr, "%s: 作れなかった\n", descriptor().name);
+                return nullptr;
+            }
         }};
     static const clap_plugin_factory_as_auv2_t au{
         product().info.auMaker, product().info.auMakerName,

@@ -5,6 +5,10 @@
 #include <cstdint>
 #include <type_traits>
 
+#if defined(__FAST_MATH__) || defined(_M_FP_FAST)
+#error "VOLUND は -ffast-math（/fp:fast）では使えない。計算の順を入れ替えられると、gain() の答えも、壊れた値（NaN）の見分けも狂う"
+#endif
+
 namespace volund {
 
 // 格子：音の先頭から数えた 32 サンプルごとの区切り。つまみの値と係数は、格子の頭でだけ変わる
@@ -122,14 +126,13 @@ public:
     ParamSet& operator=(const ParamSet&) = delete;
 
 protected:
-    ParamSet(detail::ParamBase** slots, int count) : slots_(slots), count_(count) {}
+    explicit ParamSet(detail::ParamBase** slots) : slots_(slots) {}
     ~ParamSet() = default;
 
 private:
     friend class detail::ParamBase;
     friend struct detail::Access;
     detail::ParamBase** slots_;
-    int count_;
     bool requested_ = false;
 };
 
@@ -149,7 +152,7 @@ struct Slots {
 };
 template <int N>
 struct ParamSetOf : private Slots<N>, public ParamSet {
-    ParamSetOf() : ParamSet(Slots<N>::slot, N) {}
+    ParamSetOf() : ParamSet(Slots<N>::slot) {}
 };
 }  // namespace detail
 
@@ -159,7 +162,7 @@ struct Setup {
     double rate = 48000.0;
     int channels = 2;
     bool offline = false;  // 書き出し中
-    bool live = false;     // 録音スイッチが入っている。latency() は 0 を返す
+    bool live = false;     // 録音スイッチが入っている。latency() は 0 を返す（設計書の段階 4。今はいつも false）
 
     // 音の記憶の置き場。0 で始まり、触るまでメモリを使わない。次の prepare() まで使える。
     // メモリが足りなければ std::bad_alloc を投げる（ホストには「始められない」と伝わる）
@@ -181,6 +184,7 @@ struct Block {
     const float* const* in = nullptr;
     float* const* out = nullptr;          // in とは必ず別の場所
     const float* const* side = nullptr;   // サイドチェーン。つながっていなければ nullptr
+    int offset = 0;                       // 格子の何番目から始まるか（0〜31）。1 つの格子が、分かれて届くことがある
 };
 
 // 曲の速さと位置。格子の頭での値。ホストが教えないものは 0（拍子は 4/4）
@@ -269,7 +273,8 @@ struct PluginInfo {
     int paramCount;
     const PageInfo* pages;
     int pageCount;
-    bool mono, stereo, sidechain, liveBypass;
+    bool mono, stereo, sidechain;
+    bool liveBypass;      // 録音スイッチが入っている間、Bypass にする（設計書の段階 4。まだ使っていない）
     bool replay = true;  // 2 回目の再生は計算しない（audio.replay）
 };
 

@@ -27,10 +27,13 @@ static double weigh(const Product& product, double rate, int channels, const dou
     Weight& w = known[product.create];
     if (w.seconds < Replay::kWorth && w.times < 3) {
         ++w.times;
-        const std::unique_ptr<EffectBase> fx(product.create());
-        Engine engine(product.info, *fx);
-        engine.prepare(rate, channels, false, hostValues);
-        w.seconds = engine.weigh(Replay::kWorth);
+        try {
+            const std::unique_ptr<EffectBase> fx(product.create());
+            Engine engine(product.info, *fx);
+            engine.prepare(rate, channels, false, hostValues);
+            w.seconds = engine.weigh(Replay::kWorth);
+        } catch (...) {  // 量れなければ、軽いものとして扱う。本当の例外なら、このあとの本番でも起きて、そこで知らせる
+        }
     }
     return w.seconds;
 }
@@ -38,7 +41,7 @@ static double weigh(const Product& product, double rate, int channels, const dou
 Instance::Instance(const Product& product, HostCalls& host)
     : product_(product), info_(product.info), host_(host), fx_(product.create()), engine_(product.info, *fx_),
       values_(std::make_unique<std::atomic<double>[]>(static_cast<std::size_t>(product.info.paramCount))),
-      scratch_(static_cast<std::size_t>(product.info.paramCount)), incoming_(scratch_.size()) {
+      scratch_(static_cast<std::size_t>(product.info.paramCount)), incoming_(scratch_.size()), steps_(scratch_.size()) {
     std::uint32_t last = 0;
     for (int i = 0; i < info_.paramCount; ++i) {
         scratch_[static_cast<std::size_t>(i)] = defaultHost(param(i));
@@ -77,24 +80,39 @@ bool Instance::activate(double rate) {
     rate_.store(rate, std::memory_order_relaxed);
     seenLoads_ = loads_.load(std::memory_order_acquire);
     for (int i = 0; i < info_.paramCount; ++i) scratch_[static_cast<std::size_t>(i)] = value(i);
+    std::string why;
     try {
         ReplayPlan plan;
         if (info_.replay && !offline_) plan.cost = weigh(product_, rate, main_, scratch_.data());
         engine_.plan(plan);
         engine_.prepare(rate, main_, offline_, scratch_.data());
     } catch (const std::exception& e) {  // メモリが足りないなど。例外をホストへ漏らさず、「始められない」と伝える
-        trouble_ = std::string(info_.name) + ": 音を始められなかった（" + e.what() + "）";
+        why = e.what();
+    } catch (...) {
+        why = "理由の分からない例外";
+    }
+    if (!why.empty()) {
+        trouble_ = std::string(info_.name) + ": 音を始められなかった（" + why + "）";
         host_.askMain();
         return false;
     }
     active_ = true;
+    ++starts_;
     restarting_.store(false, std::memory_order_relaxed);
     latency_.store(engine_.latency(), std::memory_order_relaxed);
+    for (int i = 0; i < info_.paramCount; ++i)  // 始めている間に、別のスレッドからまた変わっていたら、もう一度頼む
+        if (param(i).restart && !same(param(i), value(i), heard(i))) askRestart();
     return true;
+}
+
+void Instance::deactivate() {
+    if (active_) collectWrites();  // 最後に製品が決めた値も、残しておく
+    active_ = false;
 }
 
 std::string Instance::report() {
     if (!trouble_.empty()) return std::exchange(trouble_, {});
+    if (failed_.exchange(false, std::memory_order_relaxed)) return std::string(info_.name) + ": 音の計算の途中で例外が出たので、音を止めた。ホストで入れ直すと、また鳴る";
     const std::uint32_t faults = engine_.takeFaults();
     if (faults == 0) return {};
     return std::string(info_.name) + ": 音の計算で壊れた値（NaN か ∞）が " + std::to_string(faults) + " 回出たので、その区切りを無音にした";
@@ -103,7 +121,7 @@ std::string Instance::report() {
 void Instance::show(int i, double x) {
     x = cleanHost(param(i), x);
     const double before = values_[static_cast<std::size_t>(i)].exchange(x, std::memory_order_relaxed);
-    if (param(i).restart && active_ && !same(param(i), before, x) && !restarting_.exchange(true, std::memory_order_relaxed)) host_.askRestart();
+    if (param(i).restart && active_ && !same(param(i), before, x)) askRestart();
 }
 
 std::vector<unsigned char> Instance::save() const {
@@ -123,7 +141,7 @@ bool Instance::load(const unsigned char* data, std::size_t size) {
         if (param(i).restart && !same(param(i), before, x)) restart = true;
     }
     loads_.fetch_add(1, std::memory_order_release);
-    if (restart && active_ && !restarting_.exchange(true, std::memory_order_relaxed)) host_.askRestart();
+    if (restart && active_) askRestart();
     return true;
 }
 
@@ -153,6 +171,12 @@ void Instance::end() {
     if (engine_.hasFaults()) host_.askMain();
 }
 
+void Instance::fail() {
+    active_ = false;
+    failed_.store(true, std::memory_order_relaxed);
+    host_.askMain();
+}
+
 void Instance::reset() {
     const NoDenormals guard;
     begin(0);
@@ -174,15 +198,21 @@ void Instance::along(int i, double moved, double samples) {
     if (!param(i).restart) engine_.along(i, moved, samples);
 }
 
-bool Instance::nextWrite(int& i, double& x) {
-    if (!engine_.nextWrite(i, x)) return false;
-    if (param(i).restart) {
-        show(i, x);
-        return true;
+void Instance::collectWrites() {
+    int i = 0;
+    double x = 0.0;
+    while (engine_.nextWrite(i, x)) {
+        if (same(param(i), value(i), x)) continue;  // もう、その値になっている
+        if (param(i).restart) {
+            show(i, x);
+        } else {
+            values_[static_cast<std::size_t>(i)].store(x, std::memory_order_relaxed);
+            scratch_[static_cast<std::size_t>(i)] = x;
+        }
+        unsigned char& step = steps_[static_cast<std::size_t>(i)];
+        if (step == 0) step = 1, ++waiting_;
+        else if (step > 2) step = 2;  // 値のあと「終わり」がまだなら、新しい値をもう一度
     }
-    values_[static_cast<std::size_t>(i)].store(x, std::memory_order_relaxed);
-    scratch_[static_cast<std::size_t>(i)] = x;
-    return true;
 }
 
 }  // namespace volund::detail

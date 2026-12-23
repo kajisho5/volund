@@ -20,6 +20,7 @@ struct Place {
     Transport transport;
     std::int64_t sample = 0;  // 曲の頭から数えたサンプル
     bool known = false;       // sample が分かっているか
+    bool hasBar = false;      // transport.bar が分かっているか
 };
 
 class Engine {
@@ -47,14 +48,15 @@ public:
     void jump(const double* hostValues);  // 読み込んだとき。次の格子の頭で、つながずにその値にする
     void place(const Place& p);           // 次に run() する音の、曲の中の位置
     std::uint32_t nextHead(std::uint32_t at, std::uint32_t time) const;  // time 以降の、最初の格子の頭
-    void run(const Io& io, std::uint32_t from, std::uint32_t to);
+    // 着いた所を返す。製品が write() した値が効く時刻に着いたら、そこでホストに伝えられるように、to の前でも止まる
+    std::uint32_t run(const Io& io, std::uint32_t from, std::uint32_t to);
     void beginBlock(std::uint32_t frames) {
         sounded_ = false;
         if (replay_ != nullptr) replay_->beginBlock(frames);
     }
     bool resting() const { return state_ == State::Silent; }  // 今は計算を休んでいる
     bool sounded() const { return sounded_; }                 // beginBlock() のあと、無音でない音を出したかもしれない
-    bool hasWrites() const { return core_.hasWrites(); }
+    bool hasWrites() const { return core_.hasWrites() && phase_ == 0; }  // 製品が write() した値で、もう効くものがあるか
     bool nextWrite(int& param, double& hostValue);  // 製品が write() した値。なくなったら false
 
 private:
@@ -89,11 +91,14 @@ private:
     int channels_ = 2, phase_ = 0, quiet_ = 0;
     State state_ = State::Running;
     bool gridQuiet_ = true, sideOn_ = false, sounded_ = false;
+    bool broken_ = false;                   // 製品が壊れた値を出した。次の格子の頭まで無音にする
     bool cut_ = false;                      // 曲の位置が飛んだ。格子の途中でも、次の音から新しい格子にする
     bool placed_ = false, trusted_ = true;  // 曲の位置が分かっているか、信用できるか
+    bool hasBar_ = false;
     std::int64_t song_ = 0;                 // 次の音の、曲の中の位置
     Transport transport_;                   // 次の音での値
     std::atomic<double> tail_{0.0};
+    double tailTempo_ = 0.0;  // tail_ を読んだときのテンポ
     std::atomic<std::uint32_t> faults_{0};
 
     alignas(64) float in_[kMaxChannels][kGrid] = {};

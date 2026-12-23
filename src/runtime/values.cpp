@@ -126,7 +126,7 @@ double hostMax(const ParamInfo& info) { return info.curve == Curve::Step ? info.
 double cleanHost(const ParamInfo& info, double x) {
     if (!std::isfinite(x)) return defaultHost(info);
     x = std::clamp(x, 0.0, hostMax(info));
-    return info.curve == Curve::Step ? std::round(x) : x;
+    return info.curve == Curve::Step ? std::floor(x + 1.0e-6) : x;  // 段階は切り捨て（CLAP の決まり）。計算の誤差で 1 つ下がらないようにする
 }
 
 // 0〜1 を 2^-40 の目盛りにそろえる

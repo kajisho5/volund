@@ -48,7 +48,7 @@ double Core::weigh(double light) {
 
 void Core::process(const float* const* in, const float* const* side, float* const* out, int from, int frames) {
     knobs.offset(from);
-    Block block{frames, channels_, in, out, side};
+    Block block{frames, channels_, in, out, side, from};
     fx_.process(block);
     if (Access::takeRequests(Access::params(fx_))) collectWrites();
 }

@@ -11,33 +11,26 @@ namespace volund::detail {
 // 音の記憶の置き場。calloc の大きな領域は、触るまで OS がメモリを割り当てない
 class Arena {
 public:
-    struct Piece {
-        void* raw;
-        unsigned char* at;
-        std::size_t bytes;
-    };
     Arena() = default;
     Arena(const Arena&) = delete;
     Arena& operator=(const Arena&) = delete;
     ~Arena() { clear(); }
 
     void* take(std::size_t count, std::size_t size) {
-        const std::size_t bytes = count * size;
-        void* raw = count <= (SIZE_MAX - 64) / size ? std::calloc(bytes + 64, 1) : nullptr;
+        pieces_.reserve(pieces_.size() + 1);  // 下の push_back が失敗すると、取った場所を返せなくなる
+        void* raw = count <= (SIZE_MAX - 64) / size ? std::calloc(count * size + 64, 1) : nullptr;
         if (raw == nullptr) throw std::bad_alloc();
         const auto address = reinterpret_cast<std::uintptr_t>(raw);
-        auto* at = static_cast<unsigned char*>(raw) + (64 - address % 64) % 64;
-        pieces_.push_back({raw, at, bytes});
-        return at;
+        pieces_.push_back(raw);
+        return static_cast<unsigned char*>(raw) + (64 - address % 64) % 64;
     }
     void clear() {
-        for (const Piece& p : pieces_) std::free(p.raw);
+        for (void* p : pieces_) std::free(p);
         pieces_.clear();
     }
-    const std::vector<Piece>& pieces() const { return pieces_; }
 
 private:
-    std::vector<Piece> pieces_;
+    std::vector<void*> pieces_;
 };
 
 struct Access {
@@ -47,7 +40,6 @@ struct Access {
     static bool asked(const EffectBase& fx) { return fx.asked_; }
     static void arena(Setup& setup, Arena& arena) { setup.arena_ = &arena; }
     static ParamBase* slot(ParamSet& set, int i) { return set.slots_[i]; }
-    static int count(const ParamSet& set) { return set.count_; }
     static bool takeRequests(ParamSet& set) {
         const bool r = set.requested_;
         set.requested_ = false;

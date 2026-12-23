@@ -34,6 +34,7 @@ public:
     void restart();                                              // 製品を reset() した。それより前の音は、もう関係ない
     void leave(bool rests);                                      // 計算を休むか、Bypass になった
     void stop();                                                 // もう使わない
+    void quit() { fade_ = 0, stop(); }                           // 同じく。つなぎの途中でも、すぐにやめる
     enum class Rest { Ask, Wait, Now };
     // 入力が無音のとき、計算を休んでよいか。Ask なら、製品の memory() で決める
     Rest rest() const {

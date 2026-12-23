@@ -47,6 +47,17 @@ inline void removeBroken(float* x, int n) noexcept {
         if ((asBits(x[i]) & ~kSign) >= kInfinity) x[i] = 0.0f;
 }
 
+// other との平均にする。主がモノで、サイドチェーンがステレオのとき
+inline std::uint32_t average(const float* other, float* x, int n) noexcept {
+    std::uint32_t all = 0;
+    for (int i = 0; i < n; ++i) {
+        const std::uint32_t bits = asBits(other[i]) & ~kSign;
+        x[i] = 0.5f * (x[i] + (bits < kInfinity ? other[i] : 0.0f));
+        all |= bits;
+    }
+    return all;
+}
+
 inline void silence(float* x, int n) noexcept {
     for (int i = 0; i < n; ++i) x[i] = 0.0f;
 }
