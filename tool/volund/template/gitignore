@@ -1,0 +1,14 @@
+build/
+dist/
+.DS_Store
+
+# 秘密と SDK は入れない
+.env
+.env.*
+!.env.example
+*.p8
+*.p12
+*.pfx
+*.pem
+*.key
+[Aa][Aa][Xx]*[Ss][Dd][Kk]*/

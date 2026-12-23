@@ -33,11 +33,12 @@ public:
     void plan(const ReplayPlan& p) { plan_ = p; }  // 次の prepare() から効く
     // 1 格子の計算にかかる秒数を、試しの音を通して量る。light の半分より短いと分かったら、そこでやめる。
     // 学習した値などが変わってしまうことがあるので、このために作った 1 個でだけ呼ぶ
-    double weigh(double light) { return core_.weigh(light); }
+    double weigh(double light) { return core_.weigh(light, sidechain_); }
     const Replay* replay() const { return replay_.get(); }  // 使っていなければ nullptr
 
     // どのスレッドからでも
     double tail() const { return tail_.load(std::memory_order_relaxed); }  // 秒
+    double memory() const { return core_.memory(); }
     bool hasFaults() const { return faults_.load(std::memory_order_relaxed) != 0; }
     std::uint32_t takeFaults() { return faults_.exchange(0, std::memory_order_relaxed); }
 

@@ -1,6 +1,7 @@
 // VST3 の口。変換の部品を通さず、VST3 の決まりに直接つなぐ
 #include "runtime/denormals.hpp"
 #include "runtime/instance.hpp"
+#include "formats/inspect.hpp"
 #include "runtime/state.hpp"
 #include "runtime/text.hpp"
 #include "runtime/values.hpp"
@@ -77,7 +78,7 @@ struct Feed {
     }
 };
 
-class Component final : public IComponent, public IAudioProcessor, public IEditController, public IProcessContextRequirements, HostCalls {
+class Component final : public IComponent, public IAudioProcessor, public IEditController, public IProcessContextRequirements, public IInspect, HostCalls {
 public:
     explicit Component(const Product& product)
         : it_(product, *this), feeds_(static_cast<std::size_t>(product.info.paramCount)),
@@ -93,6 +94,7 @@ public:
         else if (equal(id, IAudioProcessor_iid)) *out = static_cast<IAudioProcessor*>(this);
         else if (equal(id, IEditController_iid)) *out = static_cast<IEditController*>(this);
         else if (equal(id, IProcessContextRequirements_iid)) *out = static_cast<IProcessContextRequirements*>(this);
+        else if (equal(id, kInspector)) *out = static_cast<IInspect*>(this);
         else return kNoInterface;
         addRef();
         return kResultOk;
@@ -113,6 +115,8 @@ public:
         setComponentHandler(nullptr);
         return kResultOk;
     }
+
+    const Inspector* PLUGIN_API inspector() override { return &it_.inspector(); }
 
     // ---- 入出力の口 ---------------------------------------------------------
 

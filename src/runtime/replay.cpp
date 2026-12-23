@@ -33,7 +33,7 @@ std::uint64_t printOfGoal(std::size_t knob, double goal) { return mix(rounded(go
 
 Replay::Replay(Core& core, double rate, int channels, bool sidechain, const ReplayPlan& plan)
     : core_(core), rate_(rate), channels_(channels), lanes_(sidechain ? channels * 2 : channels), plan_(plan), cost_(std::max(plan.cost, 1e-9)),
-      extra_(static_cast<int>(std::ceil(core.knobs.longest())) + 1 + kProof), supply_(rate, channels, lanes_, core.knobs.size()), goals_(static_cast<std::size_t>(core.knobs.size())),
+      reach_(core.knobs.reach()), supply_(rate, channels, lanes_, core.knobs.size()), goals_(static_cast<std::size_t>(core.knobs.size())),
       past_(goals_.size()), cabinet_(std::make_unique<Cabinet>()), visits_(4096), fadeLength_(std::max(1, static_cast<int>(rate * kFadeSeconds))) {
     measure();
     if (usable_) history_ = std::make_unique<History>(need_ + need_ / 4 + 16, lanes_, core.knobs.size());
@@ -53,7 +53,7 @@ Replay::~Replay() {
 int Replay::needed() const {
     const double seconds = core_.memory();
     if (!(seconds < kLongest)) return kTooFar;
-    return static_cast<int>(std::ceil(std::max(0.0, seconds) * rate_ / kGrid)) + (core_.latency() + kGrid - 1) / kGrid + 1 + extra_;
+    return reach_ + static_cast<int>(std::ceil(std::max(0.0, seconds) * rate_ / kGrid)) + (core_.latency() + kGrid - 1) / kGrid + 2 + kProof;
 }
 
 // 製品の設定が変わったかもしれない。見る長さを決め直す。設定で短くなっても、しばらくは長いほうに合わせておく。
@@ -76,8 +76,8 @@ void Replay::measure() {
     }
     usable_ = need_ < kTooFar;
     if (!usable_ || plan_.use == ReplayPlan::Use::Always) return;
-    const double promise = need_ * kGrid <= rate_ * 1.0 ? kPromise : kLongPromise;
-    usable_ = need_ * cost_ / kShare + kFadeSeconds <= promise;
+    const double promise = work() * kGrid <= rate_ * 1.0 ? kPromise : kLongPromise;
+    usable_ = work() * cost_ / kShare + kFadeSeconds <= promise;
 }
 
 // 1 格子の計算にかかった時間。ほかの仕事に割り込まれて長く見えることがあるので、短いほうを信じる
@@ -137,7 +137,7 @@ void Replay::beginBlock(std::uint32_t frames) {
     const int grids = static_cast<int>(std::min<std::uint32_t>((frames + kGrid - 1) / kGrid, 4096)), p = pace();
     allow_ = p * std::max(1, grids);
     budget_ = kShare * frames / rate_;
-    near_ = need_ / std::max(1, p - 1) + 2 * grids + kProof;
+    near_ = work() / std::max(1, p - 1) + 2 * grids + kProof;
 }
 
 // ---- 過ぎた格子 -------------------------------------------------------------
@@ -429,7 +429,7 @@ bool Replay::covered(const Slot& s) const {
 
 // この先を、前に通った道に沿って少しずつ調べる。道が長く続いていると分かるまでは、計算をやめない
 void Replay::scout(int steps) {
-    const int far = 2 * (need_ + near_) + kProof;
+    const int far = 2 * (work() + near_) + kProof;
     while (steps-- > 0 && !endless_ && ahead_ < far) {
         if (scout_.grid == kRest) {
             endless_ = true;
@@ -622,7 +622,7 @@ void Replay::record() {
     use(s);
     if (agree_ < kProof) return;
     scout(32);
-    if (fade_ > 0 || (!endless_ && ahead_ < 2 * (need_ + near_) + kProof)) return;
+    if (fade_ > 0 || (!endless_ && ahead_ < 2 * (work() + near_) + kProof)) return;
     source_ = Source::Tape;
     park();
 }
@@ -702,12 +702,20 @@ void Replay::startChase() {
     core_.knobs.settle(past_.data());
     park_ = {};
     at_ = oldest_;
-    right_ = thin_ ? INT64_MAX : chain_.marked() ? oldest_ : oldest_ + need_ - kProof;
+    sound_ = std::max(oldest_, n_ - work() + 1);
+    right_ = thin_ ? INT64_MAX : chain_.marked() && sound_ == oldest_ ? oldest_ : sound_ + work() - kProof;
     chasing_ = true;
     doubt_ = short_ = false;
 }
 
 void Replay::chase(bool now) {
+    for (; at_ < n_ && at_ < sound_; ++at_) {  // 古いところは、つまみだけを進める
+        const Moment& m = moment(at_);
+        core_.knobs.advance(changesOf(m), m.changeCount);
+        core_.place(m.transport);
+        core_.control();
+        measure();
+    }
     if (plan_.pace > 0) {
         for (; at_ < n_ && (now || allow_ > 0); --allow_) again(at_++);
         return;

@@ -1,0 +1,28 @@
+# volund が書く。人は直さず、volund.toml と一緒にコミットする
+format = 1
+
+[ids]
+plugin      = "com.example.plain-gain"
+vst3        = "c64b90880f4d58fa86133576720187c1"
+au_type     = "aufx"
+au_subtype  = "UPnQ"
+aax_product = "UPnQ"
+
+[ids.aax_native]
+mono   = "KEAV"
+stereo = "INsd"
+
+[[param]]
+n     = 1
+id    = "volund.bypass"
+kind  = "step"
+count = 2
+steps = ["Off", "On"]
+
+[[param]]
+n     = 2
+id    = "gain"
+kind  = "range"
+min   = -60.0
+max   = 12.0
+curve = "lin"

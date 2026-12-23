@@ -81,6 +81,7 @@ private:
     void trim();
     void makeRoom(int changes);
     int needed() const;
+    int work() const { return need_ - reach_; }  // 追いつくために、音を計算し直す格子の数
     void measure();
     void learn(double secondsPerGrid);
     bool ready();
@@ -124,7 +125,7 @@ private:
     const int channels_, lanes_;
     const ReplayPlan plan_;
     double cost_;      // 1 格子の計算にかかる秒数
-    const int extra_;  // 製品の音の記憶のほかに、確かめのために余分に見る格子の数
+    const int reach_;  // つまみの今の値に影響する、いちばん古い変化までの格子の数
     bool on_ = true, active_ = false, misled_ = false;
     std::uint64_t spared_ = 0;
 
@@ -138,7 +139,7 @@ private:
     int index_ = 0;
     std::uint64_t changed_ = 0;
     Chain chain_;
-    int need_ = 0;               // 何格子前までの音を見るか
+    int need_ = 0;               // 何格子前までを見るか。古いほうの reach_ 個は、つまみの動きにしか影響しない
     int recent_ = 0, calm_ = 0;  // need_ より短くて済むようになってからの、いちばん長い長さと、過ぎた格子の数
     bool usable_ = false;        // 追いつく計算が、約束の時間に収まるか
     bool begins_ = false, marked_ = false;  // 次に開く格子が、始まりになるか
@@ -174,7 +175,7 @@ private:
     bool chasing_ = false, told_ = false, doubt_ = false;
     bool short_ = false;         // 追いついている間に、見る長さが伸びた
     bool played_ = false;        // 間に鳴らす音を、もう出した
-    std::int64_t at_ = 0, right_ = 0;  // 追いつきで次に計算する格子と、正しい音になる最初の格子
+    std::int64_t at_ = 0, sound_ = 0, right_ = 0;  // 追いつきで次に進める格子、音も計算する最初の格子、正しい音になる最初の格子
     int allow_ = 0, near_ = 1;
     double budget_ = 0.0;
     int fade_ = 0, fadeLength_ = 1;

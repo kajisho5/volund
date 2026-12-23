@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import re
 import sys
 from pathlib import Path
 
@@ -37,7 +38,10 @@ class Stop(Exception):
 class Report:
     def __init__(self, command: str) -> None:
         self.command = command
+        self.code = OK  # 終了コード。cli.py が最後に入れる
         self.summary = ""
+        self.text = ""  # 頼まれた本文（使い方、番号の説明）。端末にだけ出す
+        self.extra: dict = {}  # そのコマンドだけの項目。--json にだけ出す
         self.problems: list[dict] = []
         self.skipped: list[dict] = []
         self.relaxed: list[dict] = []
@@ -45,7 +49,7 @@ class Report:
 
     @property
     def ok(self) -> bool:
-        return not any(p["severity"] == "error" for p in self.problems)
+        return self.code == OK and not any(p["severity"] == "error" for p in self.problems)
 
     def problem(
         self,
@@ -67,7 +71,8 @@ class Report:
         for key, value in (("found", found), ("expected", expected), ("why", why), ("fix", fix)):
             if value is not None:
                 item[key] = value
-        item["explain"] = f"volund explain {code}"
+        if re.fullmatch(r"[CSPRUF]\d\d", code):  # 検査の番号でないもの（使い方の誤りなど）には、説明がない
+            item["explain"] = f"volund explain {code}"
         self.problems.append(item)
 
     def skip(self, code: str, reason: str) -> None:
@@ -83,10 +88,10 @@ class Report:
             "problems": self.problems,
             "skipped": self.skipped,
             "files": self.files,
-        }
+        } | self.extra
 
     def lines(self) -> list[str]:
-        out: list[str] = []
+        out = [t(f"基準をゆるめている {r['code']}: {r['value']}（{r['reason']}）", f"relaxed {r['code']}: {r['value']} ({r['reason']})") for r in self.relaxed]
         for p in self.problems:
             where = p.get("where")
             place = f"{where['file']}:{where['line']}: " if where and "line" in where else f"{where['file']}: " if where else ""
@@ -103,15 +108,26 @@ class Report:
         out += [t(f"未実施 {s['code']}: {s['reason']}", f"skipped {s['code']}: {s['reason']}") for s in self.skipped]
         return out
 
-    def show(self, *, as_json: bool, quiet: bool) -> None:
+    def show(self, *, as_json: bool, quiet: bool, log: Path | None = None) -> None:
+        """結果を出す。quiet なら、まとめと、直さなくてよいことは出さない。log は、端末に出しきれない分を書くファイル"""
         if as_json:
             print(json.dumps(self.data(), ensure_ascii=False, indent=2))
             return
-        lines = self.lines()
-        if len(lines) > MAX_LINES:
-            more = len(lines) - MAX_LINES
-            lines = lines[:MAX_LINES] + [t(f"ほか {more} 行", f"{more} more lines")]
-        if lines and not (quiet and self.ok):
+        lines = [] if quiet and self.ok else [row for line in self.lines() for row in line.split("\n")]
+        room = MAX_LINES - 2  # 「ほか N 行」と、まとめの分
+        if len(lines) > room:
+            more = t(f"ほか {len(lines) - room} 行", f"{len(lines) - room} more lines")
+            if log is not None:
+                try:
+                    log.parent.mkdir(parents=True, exist_ok=True)
+                    log.write_text("\n".join(lines) + "\n", encoding="utf-8", errors="backslashreplace")
+                    more += t(f"。全部は {log}", f"; all of them are in {log}")
+                except OSError as e:
+                    more += t(f"。{log} に書けない（{e}）", f"; cannot write {log} ({e})")
+            lines = [*lines[:room], more]
+        if lines:
             print("\n".join(lines), file=sys.stderr)
         if self.summary and not quiet:
             print(self.summary)
+        if self.text:
+            print(self.text)

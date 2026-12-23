@@ -161,11 +161,14 @@ TEST_CASE("記憶：同じ所を頭から 2 回再生すると、2 回目はほ�
         CAPTURE(pass);
         t.stopped(9600);
         t.keep.clear();
-        t.play(1010, 96000, 256);
+        t.all_ = 0.0;
+        t.play(1010, 80128, 256);
+        CHECK(t.all_ == 0.0);
+        t.play(1010 + 80128, 15872, 256);  // 覚えた音が終わる手前で、続きを計算できるように追いつく
+        CHECK(t.allDb() < -140.0);
         if (pass > 0) CHECK(t.keep.fx.calls < 200);  // 始まりの 8 格子と、終わりに備えて追いつく分
         else CHECK(t.keep.fx.calls >= 3000);
     }
-    CHECK(t.all_ == 0.0);
     CHECK(t.keep.spared() > 5900);
 }
 
@@ -246,6 +249,30 @@ TEST_CASE("記憶：自動化の線が付いた所も覚える") {
     }
     CHECK(t.keep.fx.calls == 0);
     CHECK(t.worstDb() < -120.0);
+}
+
+TEST_CASE("記憶：つまみが動き続けている途中で追いついても、値がずれない") {
+    struct Short : Gain {  // 音の記憶がない製品
+        double tail() const override { return 0.0; }
+        int calls = 0;
+    };
+    for (const bool lines : {false, true}) {
+        CAPTURE(lines);
+        Pair<Short> t(always(12));
+        for (int pass = 0; pass < 4; ++pass) {
+            double before = 0.0;
+            for (int k = 0; k < 1500; ++k) {  // 格子 1 つごとに、点か線が届く
+                const double now = 0.55 + 0.4 * std::sin(k * 0.011) * std::sin(k * 0.0037 + 1.0);
+                if (lines && k > 0) t.line(kGainAt, before, now, 32);
+                else for (Engine* e : {&t.calc.engine, &t.keep.engine}) e->set(kGainAt, now);
+                before = now;
+                if (k % 400 == 200) t.note();
+                t.play(k * 32, 32, 32, pass > 0 && k % 400 >= 200 ? pass : 0);  // 途中で、違う音に変わる
+            }
+        }
+        CHECK(t.keep.spared() > 700);
+        CHECK(t.worstDb() < -140.0);
+    }
 }
 
 // でたらめに触る。返した格子の数を返す
@@ -515,6 +542,22 @@ TEST_CASE("記憶：軽い製品では使わず、重い製品では使う。書
     PluginInfo off = kInfo;  // audio.replay = false
     off.replay = false;
     CHECK(Deck<Heavy>(always(), off).engine.replay() == nullptr);
+}
+
+TEST_CASE("記憶：重さは、サイドチェーンをつないで量る") {
+    struct Keyed : Gain {
+        void process(Block& b) override {
+            missing = missing || b.side == nullptr;
+            Gain::process(b);
+        }
+        bool missing = false;
+        int calls = 0;
+    };
+    for (const PluginInfo* info : {&kInfo, &kSideInfo}) {
+        Deck<Keyed> d(never(), *info);
+        d.engine.weigh(Replay::kWorth);
+        CHECK(d.fx.missing == !info->sidechain);
+    }
 }
 
 TEST_CASE("記憶：音声スレッドではメモリを確保しない" * doctest::skip(!kCountsMemory)) {

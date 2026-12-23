@@ -1,0 +1,20 @@
+[plugin]
+id       = "com.example.plain-gain"
+name     = "Plain Gain"
+version  = "0.1.0"
+class    = "PlainGain"
+summary  = "音量を変えるだけの、いちばん小さい見本"
+features = ["utility"]
+
+[maker]
+name = "Example Audio"
+code = "Exmp"
+
+[[param]]
+id      = "gain"
+name    = "Gain"
+help    = "音量。0 dB なら、入った音がそのまま出る"
+unit    = "dB"
+min     = -60.0
+max     = 12.0
+default = 0.0

@@ -22,7 +22,7 @@ void Core::prepare(double rate, int channels, bool offline) {
     latency_ = std::max(0, fx_.latency());
 }
 
-double Core::weigh(double light) {
+double Core::weigh(double light, bool sidechain) {
     constexpr int kRounds = 5, kGrids = 32;  // まとめて計算する製品があるので、1,024 サンプルずつの平均を比べる
     alignas(64) float in[kMaxChannels][kGrid], out[kMaxChannels][kGrid];
     const float* from[kMaxChannels] = {in[0], in[1]};
@@ -37,7 +37,7 @@ double Core::weigh(double light) {
         for (int k = 0; k < kGrids; ++k) {
             knobs.advance(nullptr, 0);
             control();
-            process(from, nullptr, to, 0, kGrid);
+            process(from, sidechain ? from : nullptr, to, 0, kGrid);
         }
         s = std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count() / kGrids;
         if (s < light * 0.5) return s;

@@ -72,19 +72,28 @@ void Knobs::add(const ParamInfo& info, ParamBase& p) {
 }
 
 void Knobs::prepare(double rate) {
-    for (Slot& s : slots_) s.span = std::max(0.0, rate * static_cast<double>(s.info->smoothMs) * 0.001 / kGrid);
+    std::size_t all = 0;
+    for (Slot& s : slots_) {
+        s.width = Access::ranged(*s.p) ? std::max(0.0, rate * static_cast<double>(s.info->smoothMs) * 0.001 / kGrid) : 0.0;
+        s.span = static_cast<int>(std::ceil(s.width));
+        all += static_cast<std::size_t>(s.span);
+        s.window = 0;
+        s.sum = 0;
+    }
+    past_.assign(all, 0);
+    for (Slot& s : slots_) s.past = past_.data() + (all -= static_cast<std::size_t>(s.span));
 }
 
-double Knobs::longest() const {
-    double most = 0.0;
+int Knobs::reach() const {
+    int most = 0;
     for (const Slot& s : slots_) most = std::max(most, s.span);
-    return most;
+    return 3 * most;
 }
 
 bool Knobs::arrived() const {
     for (int m = 0; m < movingCount_; ++m) {
         const Slot& s = slots_[static_cast<std::size_t>(moving_[static_cast<std::size_t>(m)])];
-        if (Access::ranged(*s.p) && (Access::x(*s.p) != Access::goal(*s.p) || Access::end(*s.p) != s.goal || !Access::flat(*s.p))) return false;
+        if (Access::ranged(*s.p) && (s.window > 0 || Access::end(*s.p) != s.goal || !Access::flat(*s.p))) return false;
     }
     return true;
 }
@@ -130,31 +139,46 @@ void Knobs::move(const Change* changes, int count) {
 }
 
 // 目標に向けて 1 格子ぶん進め、格子の終わりでの値を返す。
-// 線で送られてきた動きには、そのまま付いていく（遅れは 1 格子）。急に変わった分だけを、span 格子かけて直線でつなぐ
+// 線で送られてきた動きには、そのまま付いていく（遅れは 1 格子）。急に変わったら、平均でつなぐ
 double Knobs::approach(Slot& s, double goal) {
-    double jump = goal - s.last;
+    const double move = goal - s.last;
+    double steady = 0.0;  // 線として届いた分。全範囲を width 格子で動くより速い線は、急な変化とみなす
+    if (s.length > kGrid / 2 && s.moved * move > 0.0) steady = std::min(std::fabs(s.moved) / s.length * kGrid, 1.0 / s.width);
+    const bool sudden = std::fabs(move) > steady + kTiny;
+    const double x = s.span > 1 && (sudden || s.window > 0) ? average(s, goal, sudden) : goal;
     s.last = goal;
-    if (s.span <= 0.0) return goal;
-    if (s.length > kGrid / 2 && s.moved * jump > 0.0 && s.rest * jump >= 0.0) {
-        // 全範囲を span 格子で動くより速い分は、線でもなめらかにする
-        const double most = std::min({std::fabs(jump), std::fabs(s.moved) / s.length * kGrid, 1.0 / s.span});
-        jump -= std::copysign(most, jump);
+    return x;
+}
+
+// 急に変わったあとは、過ぎた width 格子の目標の平均にする。1 回だけの変化なら、width 格子で着く直線になる。
+// 急な変化が span 格子のあいだ来なければ、平均する長さを 1 格子ずつ縮めて、線に付いていく動きに戻る。
+// 整数で足し引きするので、3 * span 格子より前のことは、今の値に少しも残らない（記憶が、これを当てにしている）
+double Knobs::average(Slot& s, double goal, bool sudden) {
+    constexpr double kOne = 4294967295.0;
+    const auto whole = [](double x) { return static_cast<std::uint32_t>(x * kOne + 0.5); };
+    const auto back = [&s](int n) -> std::uint32_t& { return s.past[s.at >= n ? s.at - n : s.at - n + s.span]; };  // n 格子前
+    if (sudden) {
+        const std::uint32_t before = whole(Access::x(*s.p));  // 平均に入れる前の格子は、ずっと今の値だったことにする
+        while (s.window < s.span) {
+            back(++s.window) = before;
+            s.sum += before;
+        }
+        s.calm = 0;
     }
-    s.length = s.moved = 0.0;
-    if (std::fabs(jump) > kTiny) {
-        // つないでいる途中にまた変わったら、それぞれの残り時間を大きさで平均する。何回変わっても、遅れは span の半分になる
-        const double a = std::fabs(s.rest), b = std::fabs(jump);
-        s.left = s.rest * jump >= 0.0 ? (a * s.left + b * s.span) / (a + b) : s.span;
-        s.rest += jump;
-        s.pace = s.rest / s.left;
+    const std::uint32_t now = whole(goal);
+    s.sum += now;
+    s.sum -= back(s.window);
+    s.past[s.at] = now;
+    s.at = s.at + 1 < s.span ? s.at + 1 : 0;
+    if (!sudden && ++s.calm >= s.span) s.sum -= back(s.window--);
+    s.still = goal == s.last ? s.still + 1 : 0;
+    if (s.still + 1 < s.window) {
+        if (s.window < s.span) return static_cast<double>(s.sum) / (kOne * s.window);
+        return (static_cast<double>(s.sum) - (s.span - s.width) * back(s.span)) / (kOne * s.width);  // いちばん古い格子は、端数だけ入れる
     }
-    if (s.left > 1.0) {
-        s.left -= 1.0;
-        s.rest -= s.pace;
-    } else {
-        s.left = s.rest = 0.0;
-    }
-    return goal - s.rest;
+    s.window = 0;  // 平均する全部が、今の目標になった
+    s.sum = 0;
+    return goal;
 }
 
 // 1 つ進める。次の格子でも見る必要があれば true
@@ -176,10 +200,10 @@ bool Knobs::step(Slot& s) {
 
     double& x = Access::x(p);
     double from = Access::end(p);
-    if (x != goal || s.last != goal) x = approach(s, goal);
+    if (s.window > 0 || s.last != goal) x = approach(s, goal);
     s.length = 0.0;
     const double to = x == goal ? s.goal : toPlain(info, x), plain = s.goal;
-    if (s.span <= 0.0) from = to;
+    if (s.span == 0) from = to;
     changed = changed || static_cast<float>(from) != Access::now(p) || plain != Access::plain(p);
     Access::plain(p) = plain;
     Access::line(p, from, to);
@@ -187,17 +211,19 @@ bool Knobs::step(Slot& s) {
     Access::offset(p) = 0;
     if (Access::leveled(p)) {
         const double gain = from == to && !changed ? s.gainEnd : plainToGain(info, to);
-        Access::gainLine(p, s.span <= 0.0 ? gain : s.gainEnd, gain);
+        Access::gainLine(p, s.span == 0 ? gain : s.gainEnd, gain);
         s.gainEnd = gain;
     }
-    return changed || x != goal || from != to;
+    return changed || s.window > 0 || from != to;
 }
 
 void Knobs::jumpSlot(Slot& s) {
     ParamBase& p = *s.p;
     const double goal = Access::goal(p), plain = s.goal;
     Access::x(p) = s.last = goal;
-    s.rest = s.left = s.length = 0.0;
+    s.length = 0.0;
+    s.window = 0;
+    s.sum = 0;
     Access::plain(p) = Access::end(p) = plain;
     Access::index(p) = static_cast<int>(goal);
     if (Access::ranged(p)) Access::line(p, plain, plain);

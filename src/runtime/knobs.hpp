@@ -51,7 +51,7 @@ public:
     ParamBase& param(int i) const { return *slots_[static_cast<std::size_t>(i)].p; }
     double goal(int i) const { return Access::goal(param(i)); }
     bool arrived() const;     // 全部が目標の値に着いていて、つなぐ途中のものがない
-    double longest() const;  // いちばん長いつなぎ（格子の数）
+    int reach() const;       // 今の値に影響する、いちばん古い変化までの格子の数
 
     // 格子の頭。どれかの値が前の格子と違うか、まだ動いている途中なら true
     bool advance(Inbox& inbox) {  // 届いた変化は、受け取って空にする
@@ -76,11 +76,13 @@ private:
     struct Slot {
         const ParamInfo* info = nullptr;
         ParamBase* p = nullptr;
-        double span = 0.0;     // 急な変化を、何格子かけてつなぐか。0 なら、すぐ動かす
-        double last = 0.0;     // 前の格子の頭での目標
-        double rest = 0.0;     // つないでいる途中の残り
-        double pace = 0.0;     // 残りを 1 格子で縮める量
-        double left = 0.0;     // あと何格子で着くか
+        double width = 0.0;    // 急な変化を、何格子かけてつなぐか（端数もある）。0 なら、すぐ動かす
+        int span = 0;          // それを切り上げた数
+        std::uint32_t* past = nullptr;  // つないでいる間の、過ぎた span 格子の目標。0〜1 を整数にして入れる
+        std::uint64_t sum = 0;          // そのうち、新しいほうから window 個の合計
+        int window = 0, at = 0;         // window が 0 なら、つなぐ途中のものはない。at は、次に書く所
+        int calm = 0, still = 0;        // 急な変化が最後に来てから、目標が最後に動いてからの、格子の数
+        double last = 0.0;              // 前の格子の頭での目標
         double moved = 0.0, length = 0.0;  // この格子の Change にあったもの
         double gainEnd = 1.0;  // 格子の終わりのゲイン（dB のとき）
         double goal = 0.0;     // つまみが指している、人が読む値
@@ -91,11 +93,13 @@ private:
     void aim(Slot& s, double hostValue);
     void touch(int i);
     static double approach(Slot& s, double goal);
+    static double average(Slot& s, double goal, bool sudden);
     static bool step(Slot& s);
     static void jumpSlot(Slot& s);
 
     std::vector<Slot> slots_;
     std::vector<int> moving_;
+    std::vector<std::uint32_t> past_;
     int movingCount_ = 0;
 };
 

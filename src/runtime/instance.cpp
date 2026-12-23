@@ -40,6 +40,12 @@ static double weigh(const Product& product, double rate, int channels, const dou
 
 Instance::Instance(const Product& product, HostCalls& host)
     : product_(product), info_(product.info), host_(host), fx_(product.create()), engine_(product.info, *fx_),
+      inspector_{this, [](void* self, int pace) { static_cast<Instance*>(self)->force(pace); },
+                 [](void* self) { return static_cast<Instance*>(self)->engine_.memory(); },
+                 [](void* self) {
+                     const Replay* const replay = static_cast<Instance*>(self)->engine_.replay();
+                     return replay != nullptr && replay->working() ? static_cast<std::int64_t>(replay->spared()) : -1;
+                 }},
       values_(std::make_unique<std::atomic<double>[]>(static_cast<std::size_t>(product.info.paramCount))),
       scratch_(static_cast<std::size_t>(product.info.paramCount)), incoming_(scratch_.size()), steps_(scratch_.size()) {
     std::uint32_t last = 0;
@@ -82,8 +88,9 @@ bool Instance::activate(double rate) {
     for (int i = 0; i < info_.paramCount; ++i) scratch_[static_cast<std::size_t>(i)] = value(i);
     std::string why;
     try {
-        ReplayPlan plan;
-        if (info_.replay && !offline_) plan.cost = weigh(product_, rate, main_, scratch_.data());
+        ReplayPlan plan = plan_;
+        if (!info_.replay) plan.use = ReplayPlan::Use::Never;
+        else if (!offline_ && plan.use == ReplayPlan::Use::WhenHeavy) plan.cost = weigh(product_, rate, main_, scratch_.data());
         engine_.plan(plan);
         engine_.prepare(rate, main_, offline_, scratch_.data());
     } catch (const std::exception& e) {  // メモリが足りないなど。例外をホストへ漏らさず、「始められない」と伝える
@@ -103,6 +110,13 @@ bool Instance::activate(double rate) {
     for (int i = 0; i < info_.paramCount; ++i)  // 始めている間に、別のスレッドからまた変わっていたら、もう一度頼む
         if (param(i).restart && !same(param(i), value(i), heard(i))) askRestart();
     return true;
+}
+
+// 検査のとき。倉庫番を待たずに動くので、どの PC でも、何度やっても同じ結果になる
+void Instance::force(int pace) {
+    plan_.use = pace > 0 ? ReplayPlan::Use::Always : ReplayPlan::Use::Never;
+    plan_.pace = pace;
+    plan_.direct = true;
 }
 
 void Instance::deactivate() {

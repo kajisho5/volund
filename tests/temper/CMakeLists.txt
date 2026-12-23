@@ -1,0 +1,48 @@
+# 検査そのもののテストに使う見本。test_temper.py がビルドする。今は Linux だけ
+cmake_minimum_required(VERSION 3.21)
+project(volund_temper_products LANGUAGES CXX)
+if(NOT CMAKE_BUILD_TYPE)
+  set(CMAKE_BUILD_TYPE Release)
+endif()
+
+set(CMAKE_CXX_STANDARD 17)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+set(CMAKE_CXX_EXTENSIONS OFF)
+set(CMAKE_POSITION_INDEPENDENT_CODE ON)
+set(CMAKE_CXX_VISIBILITY_PRESET hidden)
+set(CMAKE_VISIBILITY_INLINES_HIDDEN ON)
+add_compile_options(-Wall -Wextra -fno-math-errno)
+
+set(root ${CMAKE_CURRENT_SOURCE_DIR}/../..)
+include_directories(${root}/include ${root}/src)
+include_directories(SYSTEM ${root}/third_party/clap/include ${root}/third_party/clap-wrapper/include ${root}/third_party/vst3)
+
+function(plugin name file)
+  add_library(${name} MODULE ${ARGN})
+  get_filename_component(folder ${CMAKE_BINARY_DIR}/${file} DIRECTORY)
+  get_filename_component(stem ${file} NAME_WLE)
+  get_filename_component(suffix ${file} LAST_EXT)
+  set_target_properties(${name} PROPERTIES PREFIX "" OUTPUT_NAME ${stem} SUFFIX ${suffix} LIBRARY_OUTPUT_DIRECTORY ${folder} LINKER_LANGUAGE CXX)
+endfunction()
+
+# VOLUND の API で書いた見本。1 つの C++ から .clap と .vst3 を作る
+find_package(Threads REQUIRED)
+link_libraries(Threads::Threads)
+file(GLOB runtime ${root}/src/runtime/*.cpp)
+add_library(runtime OBJECT ${runtime})
+add_library(clap OBJECT ${root}/src/formats/clap.cpp)
+add_library(vst3 OBJECT ${root}/src/formats/vst3.cpp)
+file(GLOB sources products/*.cpp)
+list(FILTER sources EXCLUDE REGEX "raw\\.cpp$")
+foreach(source IN LISTS sources)
+  get_filename_component(name ${source} NAME_WE)
+  add_library(${name} OBJECT ${source})
+  plugin(${name}_clap ${name}.clap $<TARGET_OBJECTS:${name}> $<TARGET_OBJECTS:clap> $<TARGET_OBJECTS:runtime>)
+  plugin(${name}_vst3 ${name}.vst3/Contents/${CMAKE_SYSTEM_PROCESSOR}-linux/${name}.so $<TARGET_OBJECTS:${name}> $<TARGET_OBJECTS:vst3> $<TARGET_OBJECTS:runtime>)
+endforeach()
+
+# CLAP を直接書いた見本
+foreach(fault none stays_nan long_block early_bypass lost_value unchecked_state rough_text crashes)
+  plugin(raw_${fault} raw_${fault}.clap products/raw.cpp)
+  target_compile_definitions(raw_${fault} PRIVATE BROKEN=${fault})
+endforeach()

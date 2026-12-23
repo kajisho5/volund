@@ -1,6 +1,7 @@
 // プラグイン 1 個。ホストがどの形式でも同じ部分：設定の値、音の始まりと終わり、保存
 #pragma once
 #include "runtime/engine.hpp"
+#include "runtime/inspect.hpp"
 #include <atomic>
 #include <memory>
 #include <string>
@@ -42,6 +43,7 @@ public:
     void show(int i, double hostValue);  // ホストが教えてくれた値を、表示と保存のために覚える。音には process() で届く
     std::vector<unsigned char> save() const;
     bool load(const unsigned char* data, std::size_t size);
+    const Inspector& inspector() const { return inspector_; }
 
     // ---- どのスレッドからでも ----
     int latency() const { return latency_.load(std::memory_order_relaxed); }
@@ -76,6 +78,7 @@ public:
 
 private:
     void collectWrites();
+    void force(int pace);
     void askRestart() {
         if (!restarting_.exchange(true, std::memory_order_relaxed)) host_.askRestart();
     }
@@ -85,6 +88,8 @@ private:
     HostCalls& host_;
     std::unique_ptr<EffectBase> fx_;
     Engine engine_;
+    ReplayPlan plan_;            // 記憶を使うかどうか。ふだんは、計算の重さで決める
+    const Inspector inspector_;
     std::unique_ptr<std::atomic<double>[]> values_;  // ホスト値の最新
     std::vector<double> scratch_;                    // 音声スレッドが持つ写し
     std::vector<double> incoming_;                   // 読み込まれた設定を写す場所

@@ -1,0 +1,681 @@
+# volund explain が出す文。どれも [日本語, 英語]。例は、言葉が入らないものだけ 1 つにする
+# 番号と合格の条件は docs/spec.md 15 章
+
+# ---- C 設定と番号 ------------------------------------------------------------
+
+[C01]
+title = ["volund.toml の書き方・型・範囲が、決まりに合わない", "volund.toml breaks a rule about form, type or range"]
+why = [
+  "項目の名前の書き間違い、\"\" で囲んだ数、範囲の外の値など。知らない項目も、書き間違いを見逃さないためにエラーにする。",
+  "A misspelled item, a number inside quotes, a value out of range and so on. Unknown items are errors too, so that a typo is never missed.",
+]
+fix = [
+  "表示された行を「正しい値」のとおりに直す。「まだ使えない」という注意は、そのままでよい。",
+  "Change the line to match the expected value. A warning that something does not work yet can be left alone.",
+]
+example = """
+min = "0"   # NG
+min = 0.0   # OK"""
+
+[C02]
+title = ["id か 4 文字コードの形が、決まりに合わない", "An id or a 4-character code has the wrong form"]
+why = [
+  "id は保存データと自動化の目印、4 文字コードは AU と AAX の目印になる。param の id は C++ の名前にもなるので、予約語と、「.」と「_」だけが違う id は使えない。",
+  "Ids mark saved data and automation, and the codes mark the product in AU and AAX. A param id also becomes a C++ name, so reserved words, and ids that differ only in dots and underscores, are not allowed.",
+]
+fix = [
+  "plugin.id は小文字・数字・- を「.」でつなぐ。param の id は小文字・数字・_・「.」で、英字から始める。maker.code は英数字 4 文字で、大文字を 1 つ以上入れる。",
+  "Join lower-case letters, digits and - with dots in plugin.id. Start a param id with a letter and use lower-case letters, digits, _ and dots. Use 4 letters or digits with at least one capital in maker.code.",
+]
+example = """
+id = "Drive Amount"   # NG
+id = "drive_amount"   # OK"""
+
+[C03]
+title = ["番号の互換が壊れる", "Recorded ids would no longer be compatible"]
+why = [
+  "パラメータの範囲・曲線・段階の順番を変えると、保存した曲の自動化が違う音になる。volund.lock をコミットしないと、ほかの PC で違う番号が付くことがある。",
+  "Changing the range, the curve or the order of steps changes how automation in saved songs sounds. Without a committed volund.lock, another computer may give parameters different numbers.",
+]
+fix = [
+  "元に戻して、新しい意味のパラメータは新しい id で足す。段階は末尾にだけ足せる。volund.lock は volund.toml と一緒にコミットする。どうしても変えるときは、人が volund check --break を実行する。",
+  "Restore it and add the new meaning under a new id. New steps go at the end. Commit volund.lock together with volund.toml. If it must change anyway, a person runs volund check --break.",
+]
+example = [
+  """
+id  = "drive"
+max = 36.0          # NG：コミットした記録では 24.0
+
+id  = "drive_wide"  # OK：新しい id で足す
+max = 36.0""",
+  """
+id  = "drive"
+max = 36.0          # NG: the committed record says 24.0
+
+id  = "drive_wide"  # OK: add it under a new id
+max = 36.0""",
+]
+
+[C04]
+title = ["ほかの製品と、id か名前が重なっている", "Two products share an id or a name"]
+why = [
+  "同じ番号の製品は、DAW が片方しか見つけられない。同じ名前の製品は、ファイルが上書きされる。製品のフォルダを写して作ると起きやすい。",
+  "A DAW finds only one of two products with the same id, and files of the same name overwrite each other. This often happens after copying a product folder.",
+]
+fix = [
+  "まだ配っていないほうの plugin.id と plugin.name を変え、そのフォルダの volund.lock を消して volund check で作り直す。",
+  "Change plugin.id and plugin.name of the one you have not released, delete volund.lock in that folder, and run volund check to make a new one.",
+]
+example = """
+id = "com.example.second-blade"
+name = "Second Blade" """
+
+[C05]
+title = ["AAX に要る指定が足りない", "Something AAX needs is missing"]
+why = [
+  "AAX では、製品の分類、チャンネル構成ごとの番号、操作卓のページ、重ならない短い名前が要る。",
+  "AAX needs a product category, an id for each channel layout, pages for control surfaces, and short names that do not repeat.",
+]
+fix = [
+  "plugin.features に分類を足す。[[page]] を書くなら、自動化できるパラメータを全部載せる。name と short は、製品の中で重ねない。",
+  "Add a category to plugin.features. If you write [[page]], list every parameter that can be automated. Do not repeat a name or short name in the product.",
+]
+example = """
+[[page]]
+name   = "Main"
+params = ["drive", "tone", "shape", "volund.mix", "volund.output"]"""
+
+[C06]
+title = ["入れてはいけないものが、製品のフォルダにある", "The product folder contains something that must not be there"]
+why = [
+  "AAX の SDK は、使う人がそれぞれ Avid から受け取るもので、リポジトリには入れない。鍵は、1 度でもコミットすると履歴に残る。volund live で作ったものは、live がまだないので調べていない。",
+  "Everyone gets the AAX SDK from Avid, so it does not belong in a repository. A key that was committed once stays in the history. Products of volund live are not looked for yet, because volund live does not exist.",
+]
+fix = [
+  "フォルダの外へ移す。SDK の場所は環境変数 VOLUND_AAX_SDK で渡す。コミットしたことがある鍵は、作り直して古いほうを無効にする。",
+  "Move it out of the folder. Give the place of the SDK in the environment variable VOLUND_AAX_SDK. Replace a key that was ever committed, and revoke the old one.",
+]
+example = """
+git rm -r --cached aax-sdk
+mv aax-sdk ~/sdk/aax-sdk
+export VOLUND_AAX_SDK=~/sdk/aax-sdk"""
+
+[C07]
+title = ["説明（help）がない", "The help text is missing"]
+why = [
+  "help は、画面の説明、説明書、読み上げ、AI が共通で使う。ないと、何のつまみか分からない。",
+  "The window, the manual, screen readers and AI all use the help text. Without it, nobody can tell what the control does.",
+]
+fix = [
+  "何が変わるか、どんなときに使うかを 1 文で書く。",
+  "Say in one sentence what changes, or when to use it.",
+]
+example = [
+  """
+help = "歪みの量。上げるほど倍音が増え、音が前に出る\"""",
+  """
+help = "Amount of distortion. Higher settings add harmonics and bring the sound forward\"""",
+]
+
+# ---- S 音 --------------------------------------------------------------------
+
+[S01]
+title = ["ブロックの長さを変えると、音が変わる", "The sound depends on the block size"]
+why = [
+  "process() の中に、呼ばれるたびに 1 回だけ進むものがある。1 回の長さは、ホストのブロックしだいで 1〜32 サンプルに変わる。",
+  "Something in process() moves once per call. The length of a call varies from 1 to 32 samples with the host's block size.",
+]
+fix = [
+  "サンプルごとに進める。1 回でよい計算は、必ず 32 サンプルごとに呼ばれる control() に移す。",
+  "Move it once per sample. Put work that is needed only once into control(), which always runs every 32 samples.",
+]
+example = """
+phase_ += step_;                                              // NG
+for (int i = 0; i < b.frames; ++i) { phase_ += step_; /* */ } // OK"""
+
+[S02]
+title = ["サンプルレートによって、検査に落ちる", "A check fails at some sample rates"]
+why = [
+  "係数や置き場の大きさを、48 kHz のつもりで書いている。",
+  "Coefficients or buffer sizes assume 48 kHz.",
+]
+fix = [
+  "係数は rate() から、置き場の大きさは prepare() の setup.rate から計算する。",
+  "Compute coefficients from rate(), and buffer sizes from setup.rate in prepare().",
+]
+example = """
+a_ = 1.0f - std::exp(-6.2831853f * hz / 48000.0f);  // NG
+a_ = 1.0f - std::exp(-6.2831853f * hz / rate());    // OK"""
+
+[S03]
+title = ["報告した遅延と、実際の遅延が違う", "The reported latency differs from the real one"]
+why = [
+  "latency() の値が、音の処理が本当に遅らせるサンプル数と違う。DAW の遅延補正がずれて、ほかのトラックと合わなくなる。",
+  "latency() does not return the number of samples the processing really adds. The DAW then lines the track up wrongly.",
+]
+fix = [
+  "先読みやフィルターの遅れを、全部足して返す。左右対称の FIR なら (長さ − 1) ÷ 2。",
+  "Return the sum of every delay, such as look-ahead and filters. A symmetric FIR adds (length - 1) / 2.",
+]
+example = """
+int latency() const override { return lookahead_ + (kTaps - 1) / 2; }"""
+
+[S04]
+title = ["報告した残響より、長く鳴る", "The sound lasts longer than the reported tail"]
+why = [
+  "tail() が短い。DAW が書き出しを早く終えて、音の終わりが切れる。",
+  "tail() is too short. The DAW stops an export early and cuts the end off.",
+]
+fix = [
+  "入力が止まってから 80 dB 下がるまでの秒数を返す。つまみで変わるなら、今の値から計算する。",
+  "Return the seconds it takes to fall by 80 dB after the input stops. If a control changes it, compute it from the current value.",
+]
+example = """
+double tail() const override { return seconds_ * std::log(1e-4) / std::log(feedback_); }"""
+
+[S05]
+title = ["reset() のあとに、前の音が残る", "Old sound remains after reset()"]
+why = [
+  "reset() で消し忘れた音の記憶がある。DAW が別の場所へ飛んだとき、前の音が混ざる。",
+  "reset() forgets some of the state. When the DAW jumps to another place, the old sound leaks in.",
+]
+fix = [
+  "フィルター、遅延、揺れの位置など、音で変わるものを全部、最初の値に戻す。",
+  "Put everything the sound changes back to its first value: filters, delays, positions of modulation.",
+]
+example = """
+void reset() override {
+    z_[0] = z_[1] = phase_ = 0.0f;
+    std::fill_n(delay_, size_, 0.0f);
+}"""
+
+[S06]
+title = ["壊れた入力のあと、音が戻らない", "The sound does not recover after broken input"]
+why = [
+  "極端に大きい値が、フィルターや繰り返しの中に残り続けている。NaN と無限大は、VOLUND が入力から取り除く。",
+  "A huge value stays in a filter or a feedback loop. VOLUND already removes NaN and infinity from the input.",
+]
+fix = [
+  "繰り返しに入れる値を、ふつうの音の範囲に収める。値を見ながら回るループは、大きい値でも必ず終わる形にする。",
+  "Limit what goes into the feedback to the range of normal audio. Make sure that loops driven by a value end for huge values too.",
+]
+example = """
+while (phase_ >= 1.0f) phase_ -= 1.0f;  // NG
+phase_ -= std::floor(phase_);           // OK"""
+
+[S07]
+title = ["無音に近いとき、重くなる", "Near silence costs more CPU time"]
+why = [
+  "0 に近いごく小さい数の計算は、CPU によってはとても遅い。VOLUND は音声スレッドでこの数を 0 として扱うので、自分で作ったスレッドか、値が収束するまで回るループが疑わしい。",
+  "Some CPUs are very slow with numbers close to 0. VOLUND treats them as 0 on the audio thread, so suspect a thread of your own, or a loop that runs until a value settles.",
+]
+fix = [
+  "ループの回数に上限を付ける。",
+  "Put a limit on the number of rounds.",
+]
+example = """
+while (std::fabs(error) > 1e-9f) refine();                                // NG
+for (int n = 0; n < 8 && std::fabs(error) > 1e-6f; ++n) refine();  // OK"""
+
+[S08]
+title = ["0・1 フレームや、約束より長いブロックに耐えない", "Blocks of 0 or 1 frames, or longer than announced, break it"]
+why = [
+  "ホストのブロックは VOLUND が 1〜32 サンプルに切り分ける。「いつも 32 来る」と決めつけた計算があると、1 サンプルのときに壊れる。",
+  "VOLUND cuts the host's blocks into 1 to 32 samples. Code that assumes 32 every time breaks when only 1 arrives.",
+]
+fix = [
+  "b.frames の数だけ回す。",
+  "Loop over b.frames.",
+]
+example = """
+for (int i = 0; i < 32; ++i)        // NG
+for (int i = 0; i < b.frames; ++i)  // OK"""
+
+[S09]
+title = ["サンプルレートやブロックの長さを変えて入れ直すと、音が変わる", "The sound changes after a restart with another rate or block size"]
+why = [
+  "prepare() が 2 回目に呼ばれたとき、前の設定で決めた値が残っている。",
+  "Values from the previous settings survive the second prepare().",
+]
+fix = [
+  "レートから決まるものは、prepare() のたびに全部計算し直す。",
+  "Compute everything that depends on the rate again in every prepare().",
+]
+example = """
+if (size_ == 0) size_ = static_cast<int>(setup.rate * 0.1);  // NG
+size_ = static_cast<int>(setup.rate * 0.1);                  // OK"""
+
+[S10]
+title = ["同じ書き出しを 2 回すると、結果が違う", "Two exports of the same song differ"]
+why = [
+  "毎回変わる乱数、時刻、初期化していない変数、別のスレッドの終わる時間のどれかが、音に混ざっている。",
+  "The sound depends on random numbers that differ each time, the clock, a variable without a first value, or when another thread finishes.",
+]
+fix = [
+  "乱数は決まった値から始め、reset() で最初に戻す。変数は宣言のときに値を入れる。",
+  "Start random numbers from a fixed value and restore it in reset(). Give every variable a value where it is declared.",
+]
+example = """
+std::mt19937 noise_{std::random_device{}()};  // NG
+std::uint32_t seed_ = 1;                      // OK"""
+
+[S11]
+title = ["変なテンポや小節の位置で、落ちるか止まる", "Odd tempos or bar positions crash or stall it"]
+why = [
+  "テンポで割る計算や、位置まで 1 つずつ数えるループが、極端な値を考えていない。ホストがテンポを教えないとき、VOLUND は 0 を渡す。",
+  "A division by the tempo, or a loop that counts up to a position, does not expect extreme values. VOLUND passes 0 when the host gives no tempo.",
+]
+fix = [
+  "テンポが 0 のときの動きを決める。位置は、数えずに割り算の余りで求める。",
+  "Decide what happens when the tempo is 0. Find a position with a remainder, not by counting.",
+]
+example = """
+const double tempo = transport().tempo > 0.0 ? transport().tempo : 120.0;"""
+
+[S12]
+title = ["モノや、サイドチェーンなしで壊れる", "It breaks in mono or without a side-chain"]
+why = [
+  "チャンネルを 2 つと決めつけているか、つながっていないサイドチェーン（nullptr）を読んでいる。",
+  "It assumes two channels, or reads a side-chain that is not connected (nullptr).",
+]
+fix = [
+  "b.channels の数だけ回す。b.side は、nullptr でないと確かめてから読む。",
+  "Loop over b.channels. Read b.side only after checking that it is not nullptr.",
+]
+example = """
+const float* const* key = b.side != nullptr ? b.side : b.in;"""
+
+[S13]
+title = ["Mix 0 % か Bypass の音が、原音と違う", "Mix 0 % or Bypass does not give the original sound"]
+why = [
+  "Mix と Bypass は VOLUND が受け持ち、原音を latency() の分だけ遅らせてそろえる。違うなら、latency() が間違っているか、VOLUND の不具合。",
+  "VOLUND handles Mix and Bypass, and delays the original by latency(). If they differ, latency() is wrong, or VOLUND has a bug.",
+]
+fix = [
+  "先に S03 を通す。それでも違えば、volund.toml を付けて VOLUND の不具合として知らせる。",
+  "Pass S03 first. If they still differ, report it as a bug in VOLUND together with volund.toml.",
+]
+example = """
+volund temper --only S03,S13"""
+
+[S14]
+title = ["前のバージョンと、音が違う", "The sound differs from the previous version"]
+why = [
+  "tests/golden/ の記録と、今の音が違う。直したつもりのない所が変わったか、変えたあとに記録し直していない。",
+  "The sound differs from the record in tests/golden/. Either something changed by accident, or it was not recorded again after a change.",
+]
+fix = [
+  "変えたつもりがなければ、最近の変更を見直す。変えたつもりなら、記録し直してコミットする。",
+  "If you did not mean to change it, look at the latest edits. If you did, record it again and commit.",
+]
+example = """
+volund temper --record
+git add tests/golden tests/states"""
+
+[S15]
+title = ["録音スイッチを入れても、遅延が残る", "Latency remains with the recording switch on"]
+why = [
+  "setup.live が true のときにも、先読みなどの遅れる処理を使っている。",
+  "Look-ahead or another delaying step still runs when setup.live is true.",
+]
+fix = [
+  "prepare() で setup.live を見て、遅れない処理に切り替える。作れない製品は audio.live = \"bypass\" にする。",
+  "Look at setup.live in prepare() and switch to processing without delay. If that is impossible, set audio.live = \"bypass\".",
+]
+example = """
+void prepare(const volund::Setup& setup) override { lookahead_ = setup.live ? 0 : 64; }"""
+
+[S16]
+title = ["音の記憶を写して戻すと、違う音になる", "Copying the state back gives a different sound"]
+why = [
+  "音の記憶が、写せない場所（std::vector の中や、自分で確保したメモリ）にある。",
+  "Part of the state lives where it cannot be copied, such as inside std::vector or memory you allocated.",
+]
+fix = [
+  "音の記憶は、クラスの中の数と配列か、setup.buffer() で受け取った場所に置く。",
+  "Keep the state in plain members and arrays, or in memory from setup.buffer().",
+]
+example = """
+std::vector<float> delay_;                    // NG
+
+float* delay_ = nullptr;                      // OK
+void prepare(const volund::Setup& setup) override { delay_ = setup.buffer<float>(kSize); }"""
+
+[S17]
+title = ["途中から再生すると、最初から再生した音と違う", "Playing from the middle differs from playing from the start"]
+why = [
+  "memory() が短いか、始めてからの時間で進むもの（揺れの位置など）がある。",
+  "memory() is too short, or something moves with the time since the start, such as a modulation.",
+]
+fix = [
+  "今の音に影響する、いちばん古い音までの秒数を memory() で返す。揺れの位置は、曲の位置から計算する。",
+  "Return from memory() how many seconds back the sound still matters. Compute the position of a modulation from the position in the song.",
+]
+example = """
+const double cycles = transport().beat / beatsPerCycle_;
+phase_ = static_cast<float>(cycles - std::floor(cycles));"""
+
+[S18]
+title = ["記憶から返した音が、計算した音と違う", "Replayed sound differs from computed sound"]
+why = [
+  "同じ入力と設定でも、結果が変わるものを使っている（乱数、時刻、別のスレッド）。",
+  "The result changes even with the same input and settings, because of random numbers, the clock or another thread.",
+]
+fix = [
+  "S10・S16・S17 を先に通す。",
+  "Pass S10, S16 and S17 first.",
+]
+example = """
+volund temper --only S10,S16,S17,S18"""
+
+# ---- P パラメータと保存 ------------------------------------------------------
+
+[P01]
+title = ["つまみの端で、音が壊れるか大きくなりすぎる", "Extreme settings break the sound or make it too loud"]
+why = [
+  "端の値で、係数が不安定になっている。周波数がレートの半分を超えた、繰り返しのゲインが 1 以上になった、0 で割った、など。",
+  "A coefficient becomes unstable: a frequency above half the rate, a feedback of 1 or more, a division by 0.",
+]
+fix = [
+  "係数を作る前に、値を安全な範囲に収める。",
+  "Limit the value to a safe range before you compute the coefficient.",
+]
+example = """
+const float hz = std::min(p.tone.now(), 0.49f * rate());"""
+
+[P02]
+title = ["保存して読み込むと、値か音が変わる", "Saving and loading changes a value or the sound"]
+why = [
+  "VOLUND が保存するのはパラメータだけ。パラメータでない値（学習した値など）が、音を決めている。",
+  "VOLUND saves the parameters. Something else, such as a learned value, decides the sound.",
+]
+fix = [
+  "音を決める値は、パラメータにする。学習した値は、write() でパラメータに書く。",
+  "Make every value that decides the sound a parameter. Write learned values to a parameter with write().",
+]
+example = """
+p.threshold.write(learned);"""
+
+[P03]
+title = ["壊れた保存データで、落ちるか設定が変わる", "Broken saved data crashes it or changes the settings"]
+why = [
+  "読み込みは VOLUND が受け持ち、壊れたデータは丸ごと断る。落ちるなら、保存した値の組み合わせを、製品の計算が考えていない可能性がある。",
+  "VOLUND loads the data and refuses all of it when it is broken. If it crashes, the processing may not expect some combination of values.",
+]
+fix = [
+  "「下限は上限より小さいはず」のような決めつけをせず、逆になっても動く計算にする。",
+  "Do not assume that, for example, the low limit is below the high limit. Make it work either way.",
+]
+example = """
+const auto [low, high] = std::minmax({p.low.now(), p.high.now()});"""
+
+[P04]
+title = ["古いバージョンの保存データを読めない", "Data saved by an older version cannot be loaded"]
+why = [
+  "公開したあとで、パラメータの id を変えたか、範囲を変えた。",
+  "The id or the range of a parameter changed after a release.",
+]
+fix = [
+  "volund.toml の id と範囲を、公開したときのものに戻す。足したパラメータの既定値は、足す前と同じ音になる値にする。",
+  "Restore the ids and ranges in volund.toml. Give a new parameter a default that sounds like the version without it.",
+]
+example = """
+git log -p -- volund.lock"""
+
+[P05]
+title = ["つまみの操作の始まりと終わりが、対になっていない", "The start and end of a control movement do not match"]
+why = [
+  "操作の知らせは VOLUND が受け持つ。製品のコードからは起きないので、VOLUND の不具合の可能性が高い。",
+  "VOLUND sends these messages. Product code cannot cause this, so it is probably a bug in VOLUND.",
+]
+fix = [
+  "起きた操作の順番と、使った DAW を付けて知らせる。",
+  "Report the steps you took and the DAW you used.",
+]
+example = """
+volund temper --only P05 --json"""
+
+[P06]
+title = ["値の文字を打ち込むと、違う表示になる", "Typing a displayed value gives a different display"]
+why = [
+  "値を文字にする決まりと、文字を値に戻す決まりは VOLUND が受け持つ。unit や端の表示の書き方によって、合わなくなることがある。",
+  "VOLUND turns values into text and back. Some units or end labels can make the two disagree.",
+]
+fix = [
+  "端の表示（min_label・max_label）は、数に見えない言葉にする。それでも合わなければ、VOLUND の不具合として知らせる。",
+  "Use words that do not look like numbers in min_label and max_label. If it still fails, report it as a bug in VOLUND.",
+]
+example = """
+min_label = "0"     # NG
+min_label = "Off"   # OK"""
+
+# ---- R 実時間の安全 ----------------------------------------------------------
+
+[R01]
+title = ["音声スレッドで、メモリを確保した", "Memory was allocated on the audio thread"]
+why = [
+  "process()・control()・reset() の中で、std::vector の大きさを変えた、std::string や std::function を作った、new を呼んだ、など。確保はときどき長く待たされ、音が途切れる。",
+  "process(), control() or reset() resized a std::vector, made a std::string or std::function, or called new. Allocation sometimes waits for long, and the sound drops out.",
+]
+fix = [
+  "大きさが決まっているなら配列に、レートで変わるなら prepare() の setup.buffer() にする。",
+  "Use an array when the size is fixed, or setup.buffer() in prepare() when it depends on the rate.",
+]
+example = """
+std::vector<float> work(b.frames);  // NG
+float work[volund::kGrid];          // OK"""
+
+[R02]
+title = ["音声スレッドで、ロックか待ちがあった", "The audio thread took a lock or waited"]
+why = [
+  "std::mutex、ファイル、画面への文字の出力、スレッドの終了待ちなど。相手が終わるまで音が止まる。",
+  "A std::mutex, a file, printed text, waiting for a thread and so on. The sound stops until the other side is done.",
+]
+fix = [
+  "1 つの数なら std::atomic で渡す。確かめるための出力は消す。",
+  "Pass a single number with std::atomic. Remove debugging output.",
+]
+example = """
+std::lock_guard<std::mutex> lock(mutex_);  // NG
+std::atomic<float> level_{0.0f};           // OK"""
+
+[R03]
+title = ["2 つのスレッドが、同じ変数を同時に触った", "Two threads touched the same variable at once"]
+why = [
+  "音声スレッドが書いている変数を、ほかのスレッドが読んでいる。手元では正しく動いても、別の CPU で壊れることがある。",
+  "Another thread reads a variable while the audio thread writes it. It may work on your computer and fail on another CPU.",
+]
+fix = [
+  "表示された変数を std::atomic にするか、片方のスレッドだけで使う。",
+  "Make the variable a std::atomic, or use it on one thread only.",
+]
+example = """
+float level_ = 0.0f;              // NG
+std::atomic<float> level_{0.0f};  // OK"""
+
+[R04]
+title = ["メモリの外を触ったか、結果の決まっていない計算をした", "Memory access out of bounds, or undefined behavior"]
+why = [
+  "配列の外の読み書き、値を入れる前の変数、整数のあふれ、大きすぎる小数を整数に直す計算など。",
+  "Reading or writing outside an array, a variable without a value, an integer overflow, or turning a huge float into an integer.",
+]
+fix = [
+  "表示されたファイルと行を直す。遅延の位置は、進めるたびに大きさの中へ戻す。",
+  "Fix the file and line shown. Wrap the position in a delay line every time it moves.",
+]
+example = """
+delay_[at_++] = x;                         // NG
+delay_[at_] = x; at_ = (at_ + 1) % size_;  // OK"""
+
+[R05]
+title = ["開け閉めを繰り返すと、使うメモリが増え続ける", "Memory grows each time it is opened and closed"]
+why = [
+  "new で作ったものを消していないか、static の入れ物に足し続けている。",
+  "Something made with new is never deleted, or a static container keeps growing.",
+]
+fix = [
+  "クラスの中の配列か setup.buffer() を使う。どうしても要るなら std::unique_ptr で持つ。",
+  "Use arrays in the class or setup.buffer(). If you must allocate, hold it in a std::unique_ptr.",
+]
+example = """
+Table* table_ = new Table;                                // NG
+std::unique_ptr<Table> table_ = std::make_unique<Table>();  // OK"""
+
+# ---- U 画面 ------------------------------------------------------------------
+
+[U01]
+title = ["画面を開くとエラーが出るか、外へ通信している", "The window shows an error or connects to the outside"]
+why = [
+  "JavaScript の間違いか、文字の形や画像を外のサーバーから読んでいる。外への通信は止めてあるので、読めない。",
+  "A mistake in JavaScript, or a font or an image from another server. Connections to the outside are blocked, so it cannot load.",
+]
+fix = [
+  "使うファイルを ui/ に置き、そこからの場所で指す。",
+  "Put the files in ui/ and refer to them from there.",
+]
+example = """
+<img src="https://example.com/logo.png">  <!-- NG -->
+<img src="logo.png">                      <!-- OK -->"""
+
+[U02]
+title = ["部品とパラメータが、結び付いていない", "A part of the window has no parameter, or the other way round"]
+why = [
+  "部品の param が volund.toml の id と違うか、画面から動かせないパラメータがある。",
+  "The param of a part is not an id in volund.toml, or a parameter cannot be changed from the window.",
+]
+fix = [
+  "param を id に合わせ、足りないパラメータの部品を足す。",
+  "Match param to the id, and add parts for the missing parameters.",
+]
+example = """
+<v-knob param="Drive"></v-knob>  <!-- NG -->
+<v-knob param="drive"></v-knob>  <!-- OK -->"""
+
+[U03]
+title = ["キーボードだけでは動かせない所がある", "Some of the window cannot be used with the keyboard"]
+why = [
+  "自分で作った部品が、キーを受け取らないか、読み上げ用の名前を持っていない。",
+  "A part you made does not accept keys, or has no name for screen readers.",
+]
+fix = [
+  "標準の部品を使う。自分で作るなら、tabindex と aria-label と、矢印キーの動きを付ける。",
+  "Use the standard parts. For your own, add tabindex, aria-label and arrow keys.",
+]
+example = """
+<v-knob param="drive"></v-knob>"""
+
+[U04]
+title = ["拡大か縮小で、はみ出すか重なる", "Parts overflow or overlap when the window is scaled"]
+why = [
+  "位置や大きさを、画素の数で決め打ちしている。",
+  "Positions or sizes are fixed in pixels.",
+]
+fix = [
+  "v-panel に並べ方を任せるか、grid か flex で並べる。",
+  "Let v-panel lay the parts out, or use grid or flex.",
+]
+example = """
+<v-panel><v-knob param="drive"></v-knob><v-knob param="tone"></v-knob></v-panel>"""
+
+[U05]
+title = ["初めて開いたとき・プリセットがないとき・失敗したときの表示がない", "Nothing is shown at first start, without presets, or after a failure"]
+why = [
+  "うまくいったときの画面だけを作っている。",
+  "Only the screen for the normal case exists.",
+]
+fix = [
+  "それぞれのときに、何が起きたかと、次にすることを出す。",
+  "In each case, show what happened and what to do next.",
+]
+example = [
+  """
+<p>プリセットはまだない。「保存」で今の設定を残せる</p>""",
+  """
+<p>No presets yet. Use Save to keep the current settings</p>""",
+]
+
+[U06]
+title = ["軽い窓と WebView で、見た目が違う", "The light window and the WebView look different"]
+why = [
+  "軽い窓が知らない書き方を使っているか、VOLUND の描き方が合っていない。",
+  "The page uses something the light window does not know, or VOLUND draws it wrongly.",
+]
+fix = [
+  "標準の部品と、色などの変数だけで書く。自由な見た目が要るなら ui.engine = \"web\" にする。",
+  "Write it with the standard parts and variables such as colors only. For a free design, set ui.engine = \"web\".",
+]
+example = """
+[ui]
+engine = "web" """
+
+# ---- F 形式 ------------------------------------------------------------------
+
+[F01]
+title = ["clap-validator に不合格", "clap-validator reports a failure"]
+why = [
+  "CLAP の決まりと違う動きがある。たとえば、乱数で決めた設定で落ちる、保存して読み込むと値が変わる。",
+  "It breaks a rule of CLAP. For example, it crashes with random settings, or a value changes after saving and loading.",
+]
+fix = [
+  "落ちた試験の名前と理由を見て直す。製品の処理が原因でなければ、VOLUND の不具合として知らせる。",
+  "Look at the name and the reason of the failed test, and fix it. If your processing is not the cause, report it as a bug in VOLUND.",
+]
+example = """
+clap-validator validate --only-failed "build/First Blade.clap\""""
+
+[F02]
+title = ["Steinberg の VST3 validator に不合格", "Steinberg's VST3 validator reports a failure"]
+why = [
+  "VST3 の決まりと違う動きがある。VST3 の口は VOLUND が作るので、製品の処理が落ちたか、VOLUND の不具合。",
+  "It breaks a rule of VST3. VOLUND makes the VST3 side, so either your processing crashed, or VOLUND has a bug.",
+]
+fix = [
+  "先に S と P の検査を通す。それでも落ちれば、表示された試験の名前を付けて知らせる。",
+  "Pass the S and P checks first. If it still fails, report the name of the test.",
+]
+example = """
+vst3-validator -q "build/First Blade.vst3\""""
+
+[F03]
+title = ["auval に不合格（macOS）", "auval reports a failure (macOS)"]
+why = [
+  "AU の決まりと違う動きがあるか、同じコードの別の AU が先に見つかっている。",
+  "It breaks a rule of AU, or macOS finds another AU with the same codes first.",
+]
+fix = [
+  "auval の表示した所を直す。入れ直しても古いままなら、AudioComponentRegistrar を止めて読み直させる。",
+  "Fix what auval shows. If the old one stays after installing again, stop AudioComponentRegistrar so that it reads the plug-ins again.",
+]
+example = """
+killall -9 AudioComponentRegistrar
+auval -v aufx FiBl Exmp"""
+
+[F04]
+title = ["AAX の記述が、volund.lock と違う", "The AAX description differs from volund.lock"]
+why = [
+  "番号・分類・チャンネル構成の記述は、volund.lock と volund.toml から作る。違うなら、古いビルドが残っている。",
+  "The ids, category and layouts come from volund.lock and volund.toml. If they differ, an old build is still there.",
+]
+fix = [
+  "作り直す。それでも違えば、VOLUND の不具合として知らせる。",
+  "Build again. If they still differ, report it as a bug in VOLUND.",
+]
+example = """
+volund forge --clean --format aax"""
+
+[F05]
+title = ["Pro Tools の確認表に、結果のない項目がある", "The Pro Tools checklist has items without a result"]
+why = [
+  "Pro Tools の中の動きは自動では確かめられないので、人が確かめて記録する。",
+  "Behavior inside Pro Tools cannot be tested automatically, so a person checks and records it.",
+]
+fix = [
+  "挿入、自動化、保存と再開、書き出し、サイドチェーン、遅延補正、バイパスを試し、結果を書く。",
+  "Try inserting, automation, saving and reopening, export, side-chain, delay compensation and bypass, and write the results down.",
+]
+example = [
+  """
+| 自動化 | 合格 | 2026-01-15 |""",
+  """
+| Automation | passed | 2026-01-15 |""",
+]

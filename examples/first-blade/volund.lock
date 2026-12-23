@@ -1,0 +1,59 @@
+# volund が書く。人は直さず、volund.toml と一緒にコミットする
+format = 1
+
+[ids]
+plugin      = "com.example.first-blade"
+vst3        = "cd507416f60c5c9aa331e47f59419a98"
+au_type     = "aufx"
+au_subtype  = "McAJ"
+aax_product = "McAJ"
+
+[ids.aax_native]
+mono   = "Wzs3"
+stereo = "P4qo"
+
+[[param]]
+n     = 1
+id    = "volund.bypass"
+kind  = "step"
+count = 2
+steps = ["Off", "On"]
+
+[[param]]
+n     = 2
+id    = "volund.mix"
+kind  = "range"
+min   = 0.0
+max   = 100.0
+curve = "lin"
+
+[[param]]
+n     = 3
+id    = "volund.output"
+kind  = "range"
+min   = -24.0
+max   = 24.0
+curve = "lin"
+
+[[param]]
+n     = 4
+id    = "drive"
+kind  = "range"
+min   = 0.0
+max   = 24.0
+curve = "lin"
+
+[[param]]
+n     = 5
+id    = "tone"
+kind  = "range"
+min   = 500.0
+max   = 20000.0
+curve = "log"
+
+[[param]]
+n     = 6
+id    = "shape"
+kind  = "step"
+count = 2
+steps = ["Soft", "Hard"]

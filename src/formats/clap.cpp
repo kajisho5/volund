@@ -253,7 +253,8 @@ private:
         const struct {
             const char* id;
             const void* table;
-        } all[] = {{CLAP_EXT_AUDIO_PORTS, &ports},
+        } all[] = {{kInspector, &it_.inspector()},
+                   {CLAP_EXT_AUDIO_PORTS, &ports},
                    {CLAP_EXT_CONFIGURABLE_AUDIO_PORTS, &layouts},
                    {CLAP_EXT_CONFIGURABLE_AUDIO_PORTS_COMPAT, &layouts},
                    {CLAP_EXT_AUDIO_PORTS_ACTIVATION, &activation},

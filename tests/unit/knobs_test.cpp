@@ -14,10 +14,10 @@ constexpr ParamInfo kOne{1, "x", "X", "", "", 0, 1, 0, 0, 20.0f, Curve::Lin, tru
 constexpr int kSpan = 30;
 
 struct Turner {
-    explicit Turner(double start = 0.0) {
+    explicit Turner(double start = 0.0, double rate = 48000.0) {
         inbox.add(kOne);
         knobs.add(kOne, params.x);
-        knobs.prepare(48000.0);
+        knobs.prepare(rate);
         inbox.jump(0, start);
         inbox.clear();
         const double goal = inbox.wanted(0);
@@ -108,6 +108,36 @@ TEST_CASE("つなぎ方：どんな動きでも、指された値の範囲から
     CHECK(outside == 0);
     CHECK(jumped == 0);
     CHECK(missed == 0);
+}
+
+TEST_CASE("つなぎ方：20 ms の 3 倍より前の動きは、今の値に少しも影響しない") {
+    Dice dice(11);
+    int different = 0;
+    for (int round = 0; round < 600; ++round) {
+        const double start = dice.unit(), rates[] = {22050.0, 44100.0, 48000.0, 96000.0};
+        const double rate = rates[dice.below(4)];
+        Turner busy(0.0, rate), calm(0.0, rate);  // busy だけ、直前まで大きく動いていた
+        const int span = static_cast<int>(std::ceil(rate * 0.02 / kGrid));
+        CHECK(busy.knobs.reach() == 3 * span);
+        for (int k = 0; k < 80; ++k) busy.inbox.set(0, dice.unit()), busy.next();
+        busy.inbox.set(0, start), busy.next();
+        calm.inbox.jump(0, start), calm.next();
+        const int kind = dice.below(4), gap = 1 + dice.below(20);
+        const double speed = std::pow(10.0, -4.0 + 3.0 * dice.unit());
+        double x = start, way = 1.0;
+        for (int k = 1; k <= 6 * span; ++k) {
+            const double before = x;
+            if (dice.below(40) == 0) way = -way;
+            x = std::clamp(x + way * speed * (0.5 + dice.unit()), 0.0, 1.0);
+            const bool line = kind == 2 || (kind == 3 && dice.below(2) == 0);
+            for (Turner* t : {&busy, &calm}) {
+                if (line) t->line(before, x);
+                else if (kind != 0 || k % gap == 0) t->inbox.set(0, x);
+            }
+            if (busy.next() != calm.next() && k > 3 * span) ++different;
+        }
+    }
+    CHECK(different == 0);
 }
 
 TEST_CASE("つなぎ方：jump() は、つながずに次の格子の頭でその値にする") {
