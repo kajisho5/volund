@@ -1,4 +1,5 @@
 //! 単体テスト。ここにあるのは道具：小さな製品と、それを CLAP の口から動かす小さなホスト
+#![allow(clippy::needless_range_loop)] // 音の計算は、チャンネルと位置の番号で書いたほうが読みやすい
 
 mod alloc;
 mod frame;
@@ -6,11 +7,13 @@ mod grid;
 mod host;
 mod knobs;
 mod realtime;
+mod replay;
 mod reset;
 mod rest;
 mod song;
 mod state;
 mod values;
+mod vst3;
 
 use crate::effect::{Block, Context, Effect, Setup, Transport};
 use crate::formats::clap::{abi, factory_of};

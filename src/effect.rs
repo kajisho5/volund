@@ -175,6 +175,7 @@ impl<'a> Block<'a> {
     }
     /// 左右の入力と出力。モノなら `None`
     #[inline]
+    #[allow(clippy::type_complexity)]
     pub fn stereo(&mut self) -> Option<([&[f32]; 2], [&mut [f32]; 2])> {
         if self.channels != 2 {
             return None;

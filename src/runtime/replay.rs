@@ -281,8 +281,8 @@ impl Replay {
 
     /// 音の記憶が `seconds` 秒、遅延が `latency` のとき、何格子前まで見れば、今の音を作り直せるか
     fn needed(&self, seconds: f64, latency: usize) -> i64 {
-        if !(seconds < LONGEST) {
-            return TOO_FAR; // NaN も、ここに来る
+        if seconds.is_nan() || seconds >= LONGEST {
+            return TOO_FAR;
         }
         self.reach + (seconds.max(0.0) * self.rate / GRID as f64).ceil() as i64 + latency.div_ceil(GRID) as i64 + 2 + PROOF
     }
@@ -432,6 +432,7 @@ impl Replay {
     pub(crate) fn spared(&self) -> u64 {
         self.spared
     }
+    #[cfg(test)]
     pub(crate) fn is_working(&self) -> bool {
         self.on
     }

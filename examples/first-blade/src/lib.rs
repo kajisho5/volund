@@ -2,6 +2,7 @@
 
 #![forbid(unsafe_code)]
 
+use std::f32::consts::TAU;
 use volund::prelude::*;
 
 volund::params!(); // volund.toml から作られる。Params と、段階の型（Shape）が入っている
@@ -21,7 +22,7 @@ impl Effect for FirstBlade {
 
     /// 32 サンプルごとに 1 回。係数の計算はここ
     fn control(&mut self, p: &Params, cx: &Context) {
-        self.a = 1.0 - (-6.283_185_3 * p.tone.now() / cx.rate()).exp();
+        self.a = 1.0 - (-TAU * p.tone.now() / cx.rate()).exp();
     }
 
     fn process(&mut self, p: &Params, b: &mut Block) {

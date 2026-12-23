@@ -95,7 +95,9 @@ pub(crate) fn catch_panics() {
     static ONCE: Once = Once::new();
     ONCE.call_once(|| {
         std::panic::set_hook(Box::new(|info| {
-            let text = info.payload_as_str().unwrap_or("理由の分からない panic");
+            let what = info.payload();
+            let text = what.downcast_ref::<&str>().copied().or_else(|| what.downcast_ref::<String>().map(String::as_str));
+            let text = text.unwrap_or("理由の分からない panic");
             #[cfg(test)]
             eprintln!("{info}"); // 試験では、どこで失敗したかを見たい
             *lock(&LAST_PANIC) = Some(info.location().map_or(text.into(), |at| format!("{}:{}: {text}", at.file(), at.line())));
@@ -355,10 +357,6 @@ impl Instance {
     pub(crate) fn force(&self, pace: i64) {
         let usage = if pace > 0 { Use::Always } else { Use::Never };
         *lock(&self.plan) = Plan { usage, pace: pace.max(0), direct: true, ..Plan::default() };
-    }
-    #[cfg(test)]
-    pub(crate) fn plan(&self, plan: Plan) {
-        *lock(&self.plan) = plan;
     }
 }
 

@@ -8,8 +8,10 @@ pub const PATH: usize = 1024;
 pub const NOTHING: u32 = u32::MAX; // 「ない」を表す番号
 pub const FRACTION: f64 = (1_u64 << 31) as f64; // 拍と秒は、これを掛けた整数で届く
 
+/// CLAP の決まりのバージョン
 #[repr(C)]
 #[derive(Clone, Copy)]
+#[allow(missing_docs)]
 pub struct Version {
     pub major: u32,
     pub minor: u32,
@@ -19,7 +21,9 @@ pub const VERSION: Version = Version { major: 1, minor: 2, revision: 10 };
 
 // ---- 入口 ----
 
+/// `clap_entry` という名前で外に見せるもの
 #[repr(C)]
+#[allow(missing_docs)]
 pub struct Entry {
     pub version: Version,
     pub init: unsafe extern "C" fn(path: *const c_char) -> bool,

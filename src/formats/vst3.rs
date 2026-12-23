@@ -961,6 +961,12 @@ impl Factory {
     }
 }
 
+/// 試験用。製品の説明を差し替えて、入口を作る
+#[cfg(test)]
+pub(crate) fn factory_of(product: Product) -> *mut Object<abi::Factory> {
+    Box::into_raw(Box::new(Factory { table: &raw const FACTORY_TABLE, product })).cast()
+}
+
 /// 製品の型から、入口を作る
 pub struct Mouth<E>(PhantomData<E>);
 

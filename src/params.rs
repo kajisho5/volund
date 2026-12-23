@@ -6,18 +6,18 @@ use std::marker::PhantomData;
 /// dB をゲインにする：10^(db / 20)。-120〜+60 dB で誤差は 1/100 万未満。ループの中でまとめて計算できる
 #[inline]
 pub fn gain(db: f32) -> f32 {
-    let x = db * 0.166_096_404_744_368_f32;
+    let x = db * 0.166_096_4_f32;
     let x = if x < -125.0 { -125.0 } else { x };
     let x = if x > 125.0 { 125.0 } else { x };
     let shifted = x + 12_582_912.0; // 1.5 * 2^23：足すと、いちばん近い整数が下の桁に残る
     let whole = shifted.to_bits().wrapping_sub(0x4B40_0000);
     let f = x - (shifted - 12_582_912.0);
-    let mut y = 1.540_353_0e-4_f32; // 2^f（-0.5 <= f <= 0.5）
+    let mut y = 1.540_353e-4_f32; // 2^f（-0.5 <= f <= 0.5）
     y = y * f + 1.333_355_8e-3;
-    y = y * f + 9.618_129_1e-3;
-    y = y * f + 5.550_410_9e-2;
-    y = y * f + 2.402_265_1e-1;
-    y = y * f + 6.931_471_8e-1;
+    y = y * f + 9.618_129e-3;
+    y = y * f + 5.550_411e-2;
+    y = y * f + 2.402_265e-1;
+    y = y * f + std::f32::consts::LN_2;
     y = y * f + 1.0;
     y * f32::from_bits(whole.wrapping_add(127) << 23)
 }

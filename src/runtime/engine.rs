@@ -32,10 +32,16 @@ impl<'a> Io<'a> {
     }
 
     /// 出力の `at` から `frames` 個
+    ///
+    /// # Safety
+    /// `new()` で約束した範囲の中で、同じ場所を 2 つ同時に借りないこと
     #[inline]
-    fn out(&self, channel: usize, at: usize, frames: usize) -> Option<&mut [f32]> {
+    unsafe fn out<'b>(&self, channel: usize, at: usize, frames: usize) -> Option<&'b mut [f32]>
+    where
+        'a: 'b,
+    {
         let x = *self.output.get(channel)?;
-        // SAFETY: new() の約束どおり。同じ場所を 2 度借りない（piece() が、1 回に 1 チャンネルずつ借りる）
+        // SAFETY: 呼ぶ側の約束どおり
         (!x.is_null()).then(|| unsafe { std::slice::from_raw_parts_mut(x.add(at), frames) })
     }
 }
@@ -497,17 +503,21 @@ impl Engine {
     #[inline]
     fn piece(&mut self, io: &Io, at: usize, frames: usize) {
         for c in self.channels..io.output.len() {
-            if let Some(extra) = io.out(c, at, frames) {
+            // SAFETY: Io::new() の約束の範囲の中。チャンネルごとに別の場所。すぐ下の 2 つも同じ
+            if let Some(extra) = unsafe { io.out(c, at, frames) } {
                 extra.fill(0.0);
             }
         }
         let Engine { core, frame, replay, rows, spare, channels, phase, side_on, .. } = self;
         let (channels, phase, side_on) = (*channels, *phase, *side_on);
         let [l, r] = &mut spare.0;
-        let mut out: [&mut [f32]; MAX_CHANNELS] = [
-            io.out(0, at, frames).unwrap_or(&mut l[..frames]),
-            if channels > 1 { io.out(1, at, frames).unwrap_or(&mut r[..frames]) } else { &mut [] },
-        ];
+        // SAFETY: すぐ上と同じ
+        let mut out = unsafe {
+            [
+                io.out(0, at, frames).unwrap_or(&mut l[..frames]),
+                if channels > 1 { io.out(1, at, frames).unwrap_or(&mut r[..frames]) } else { &mut [] },
+            ]
+        };
         if self.state == State::Silent {
             silence(&mut out);
             frame.rest(frames);
