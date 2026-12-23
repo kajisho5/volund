@@ -326,7 +326,10 @@ public:
         return true;
     }
 
-    bool takeRestart() override { return handler_.restart.exchange(false); }
+    bool takeRestart() override {
+        if (!params_.empty()) value(0);  // 音声スレッドで決まったことは、メインスレッドで次に呼ばれたときに頼んでくる
+        return handler_.restart.exchange(false);
+    }
     bool takeComplaint() override { return false; }
 
 private:

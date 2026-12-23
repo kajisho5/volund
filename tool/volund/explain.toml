@@ -338,7 +338,7 @@ fix = [
 example = """
 void reset() override {
     std::fill_n(delay_, size_, 0.0f);
-    at_ = 0;  // 読み書きの位置も戻す
+    at_ = 0;
 }"""
 
 [S17]

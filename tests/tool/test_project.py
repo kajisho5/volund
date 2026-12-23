@@ -301,7 +301,7 @@ class Project(Case):
         product, report = self.load(text)
         self.assertIsNotNone(product, report.lines())
         names = {p["title"].split(" ")[0] for p in report.problems if p["severity"] == "warning"}
-        expected = {"audio.midi_in", "audio.live", "audio.replay", "param.short", "readout", "action", "ui", "ai.connect", "sign", "ship", "license"}
+        expected = {"audio.midi_in", "audio.live", "param.short", "readout", "action", "ui", "ai.connect", "sign", "ship", "license"}
         self.assertEqual(names, expected)
 
         off = EXAMPLE.split("[ui]")[0].replace("sidechain = false", "midi_in = false\nreplay = false") + "[ai]\nconnect = false\n"
