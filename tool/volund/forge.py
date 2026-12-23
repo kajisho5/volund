@@ -27,6 +27,7 @@ from .report import BUILD, MISSING, USAGE, Report, Stop, t
 VOLUND = Path(__file__).resolve().parents[2]
 SUFFIXES = {"clap": ".clap", "vst3": ".vst3"}
 LIBRARY = {"win32": ".dll", "darwin": ".dylib"}.get(sys.platform, ".so")
+INSIDE = "/volund"  # できるものの中での、VOLUND の置き場所の名前
 MAX_ERRORS = 20  # コンパイルエラーは、最初のもの以外は巻き添えのことが多い
 
 
@@ -189,9 +190,12 @@ def _build(project: Project, debug: bool, env: dict[str, str], report: Report) -
     root = project.root
     work = root / "build" / "cargo"
     command = [env["CARGO"], "build", "--manifest-path", root / "Cargo.toml", "--target-dir", work, "--message-format", "json"]
-    command += () if debug else ("--release",)
+    if not debug:  # この PC の場所や、作った人の名前を、できるものに入れない。どこで作っても同じものになる
+        command += ["--release", *_flags("all()", f"--remap-path-prefix={Path.home()}=~", f"--remap-path-prefix={VOLUND}={INSIDE}")]
     if sys.platform == "win32":  # Visual C++ のランタイムを入れていない PC でも動くように
-        command += ["--config", "target.'cfg(target_env = \"msvc\")'.rustflags = ['-C', 'target-feature=+crt-static']"]
+        command += _flags('target_env = "msvc"', "-Ctarget-feature=+crt-static")
+    if sys.platform == "linux":  # 中身のない関数を、DAW が開くときでなく、ここで見つける
+        command += _flags('target_os = "linux"', "-Clink-arg=-Wl,-z,defs")
     if sys.platform == "darwin":
         env = {"MACOSX_DEPLOYMENT_TARGET": "11.0"} | env
         command += ["--target", "aarch64-apple-darwin", "--target", "x86_64-apple-darwin"]
@@ -229,6 +233,11 @@ def _build(project: Project, debug: bool, env: dict[str, str], report: Report) -
         report.problem("link", t("volund::plugin! がない", "volund::plugin! is missing"), file="src/lib.rs", fix=fix)
         raise Stop(BUILD)
     return binary
+
+
+def _flags(when: str, *flags: str) -> list[str]:
+    """rustc に渡す設定。利用者の .cargo/config.toml にある設定は、そのまま残る"""
+    return ["--config", f"target.'cfg({when})'.rustflags = {json.dumps(flags, ensure_ascii=False)}"]
 
 
 def _cargo(command: list, root: Path, env: dict[str, str], out) -> tuple[int, bytes]:
@@ -340,14 +349,19 @@ def _spot(message: dict, root: Path) -> tuple[dict, str | None]:
             if (file := _inside(at["file_name"], root)) is not None:
                 return {"file": file, "line": at["line_start"]}, label
             at = at["expansion"] and at["expansion"]["span"]
-    return ({"file": spans[0]["file_name"], "line": spans[0]["line_start"]}, spans[0]["label"]) if spans else ({}, None)
+    if not spans:
+        return {}, None
+    name = spans[0]["file_name"]
+    if name.startswith(f"{INSIDE}/"):
+        name = str(VOLUND / name.removeprefix(f"{INSIDE}/"))
+    return {"file": name, "line": spans[0]["line_start"]}, spans[0]["label"]
 
 
 def _advice(message: dict) -> str | None:
     """rustc が勧める直し方"""
     texts = []
     for child in message["children"]:
-        if child["level"] == "help":
+        if child["level"] == "help" and not re.match("the (trait|following|full) ", child["message"]):  # 直し方でなく、説明
             new = [span["suggested_replacement"].strip() for span in child["spans"] if (span["suggested_replacement"] or "").strip()]
             texts.append(child["message"] + (f": {' … '.join(new)}" if new else ""))
     return "\n".join(texts) or None
@@ -355,27 +369,37 @@ def _advice(message: dict) -> str | None:
 
 def _explain(told: list[dict], text: str, root: Path, env: dict[str, str], report: Report) -> None:
     """失敗の理由を report に入れて、止める"""
-    errors = [m for m in told if m["level"].startswith("error") and not m["message"].startswith("aborting due to")]
     log = report.files["log"]
+    errors = {}  # マクロの中の 2 か所で使っていると、同じものが 2 つ出る
+    for m in told:
+        if m["level"].startswith("error") and not m["message"].startswith("aborting due to"):
+            place, label = _spot(m, root)
+            errors.setdefault((m["message"], *place.values()), (m, place, label))
     if not errors:
         _check_rust(root, env, report)
         # cargo 自身の失敗。「error: 」から始まる段落に、理由が書いてある
         why = re.findall(r"^error: (.+(?:\n(?!error: |warning: ).*)*)", text, re.M)
         for title, _, rest in (paragraph.partition("\n") for paragraph in why or [t("ビルドの途中で失敗した", "the build stopped")]):
-            report.problem("cargo", title, found=rest.strip() or None)
+            at = re.search(r"--> (.+):(\d+):\d+", rest)
+            place = {"file": _inside(at[1], root) or at[1], "line": int(at[2])} if at else {}
+            report.problem("cargo", title, **place, found=rest.strip() or None)
         report.summary = t(f"ビルドに失敗した。全文は {log}", f"the build failed; see {log}")
         raise Stop(BUILD)
-    for m in errors[:MAX_ERRORS]:
-        if re.fullmatch(r"linker `.+` not found", m["message"]):
+    for m, place, label in list(errors.values())[:MAX_ERRORS]:
+        title = m["message"]
+        if re.fullmatch(r"linker `.+` not found", title):
             report.summary = t("プログラムをつなぐ道具（リンカー）がない", "no linker found")
-            report.problem("tool", report.summary, found=m["message"], fix=t(*LINKER))
+            report.problem("tool", report.summary, found=title, fix=t(*LINKER))
             raise Stop(MISSING)
-        code = f" [{m['code']['code']}]" if m["code"] else ""
-        if m["spans"]:
-            place, label = _spot(m, root)
-            report.problem("compile", m["message"] + code, **place, why=label, fix=_advice(m))
-        else:  # つなぐときの失敗
-            notes = [line for child in m["children"] for line in child["message"].splitlines() if line.strip()]
-            report.problem("link", m["message"], found="\n".join(notes[-5:]) or None)
+        if title.startswith("linking with "):
+            lines = [line.strip() for child in m["children"] for line in child["message"].splitlines() if '" "' not in line]  # 動かしたコマンドは除く
+            lost = dict.fromkeys(line for line in lines if re.search("undefined|unresolved|duplicate", line, re.I))
+            for line in list(lost)[:MAX_ERRORS]:
+                report.problem("link", line)
+            if not lost:
+                report.problem("link", title, found="\n".join(filter(None, lines[-5:])))
+        else:
+            code = f" [{m['code']['code']}]" if m["code"] else ""
+            report.problem("compile", title + code, **place, why=label, fix=_advice(m))
     report.summary = t(f"コンパイルエラー {len(errors)} 件。全文は {log}", f"{len(errors)} compile error(s); see {log}")
     raise Stop(BUILD)

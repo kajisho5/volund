@@ -28,6 +28,10 @@
 //! volund::plugin!(PlainGain);
 //! ```
 
+// 製品の panic を受け止められず、DAW ごと落ちる
+#[cfg(panic = "abort")]
+compile_error!("Cargo.toml に panic = \"abort\" と書くと使えない。消す");
+
 mod effect;
 mod formats;
 mod memory;
@@ -60,11 +64,11 @@ macro_rules! plugin {
             // 名前は、CLAP と VST3 の決まり
             #[unsafe(no_mangle)]
             #[allow(non_upper_case_globals)]
-            pub static clap_entry: $crate::glue::ClapEntry = $crate::glue::Clap::<$effect>::ENTRY;
+            pub static clap_entry: $crate::glue::ClapEntry = $crate::glue::clap_entry::<$effect>();
 
             #[unsafe(no_mangle)]
             pub extern "system" fn GetPluginFactory() -> *mut ::std::ffi::c_void {
-                $crate::glue::Vst3::<$effect>::factory()
+                $crate::glue::vst3_factory::<$effect>()
             }
             #[cfg(target_os = "windows")]
             #[unsafe(no_mangle)]

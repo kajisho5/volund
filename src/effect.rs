@@ -13,6 +13,7 @@ pub const MAX_CHANNELS: usize = 2;
 ///
 /// `prepare` のほかは音声スレッドで動く。メモリの確保、ロック、ファイル、文字の出力をしない。
 /// 途中で panic が起きても、DAW は落ちない（音を止めて、ホストに知らせる）
+#[diagnostic::on_unimplemented(message = "`{Self}` に、音の処理がない", label = "`impl Effect for {Self}` と書いて、`process()` を作る")]
 pub trait Effect: Default + Send + 'static {
     /// `volund::params!()` が作る、つまみの入れ物
     type Params: crate::glue::Knobs;

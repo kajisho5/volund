@@ -678,7 +678,7 @@ pub(crate) fn factory_of(product: Product) -> *const abi::PluginFactory {
 }
 
 /// 製品の型から、入口を作る
-pub struct Mouth<E>(PhantomData<E>);
+pub struct Mouth<E: Effect>(PhantomData<E>);
 
 impl<E: Effect> Mouth<E> {
     const FEATURES: &'static [*const c_char; MOST_FEATURES] = &{

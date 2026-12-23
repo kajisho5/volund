@@ -1,9 +1,20 @@
 //! `volund.toml` から作られるコードとマクロが使う入口。製品からは使わない
 
-pub use crate::formats::clap::{Mouth as Clap, abi::Entry as ClapEntry};
-pub use crate::formats::vst3::Mouth as Vst3;
+pub use crate::formats::clap::abi::Entry as ClapEntry;
 pub use crate::params::Seat;
-use std::ffi::CStr;
+use crate::Effect;
+use crate::formats::{clap, vst3};
+use std::ffi::{CStr, c_void};
+
+/// CLAP の `clap_entry` の中身
+pub const fn clap_entry<E: Effect>() -> ClapEntry {
+    clap::Mouth::<E>::ENTRY
+}
+
+/// VST3 の `GetPluginFactory` が返すもの
+pub fn vst3_factory<E: Effect>() -> *mut c_void {
+    vst3::Mouth::<E>::factory()
+}
 
 /// つまみの曲線
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -84,6 +95,7 @@ pub const fn fingerprint(data: &[u8]) -> u64 {
 }
 
 /// `volund::params!()` が作る `Params` に付く
+#[diagnostic::on_unimplemented(message = "`{Self}` は、つまみの入れ物ではない", label = "`type Params = Params;` と書く")]
 pub trait Knobs: Send + Sized + 'static {
     /// 製品の説明
     const INFO: &'static PluginInfo;

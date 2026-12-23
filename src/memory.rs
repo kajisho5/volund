@@ -15,6 +15,7 @@ pub(crate) struct NoMemory;
 ///
 /// # Safety
 /// 全部のビットが 0 の並びを、正しい値として読める型だけに付ける
+#[diagnostic::on_unimplemented(message = "`{Self}` は、`buffer` に入れられない", label = "入れられるのは、数と、数の配列だけ")]
 pub unsafe trait Number: Copy + Send + Sync + 'static {}
 
 macro_rules! numbers {

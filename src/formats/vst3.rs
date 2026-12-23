@@ -972,7 +972,7 @@ pub(crate) fn factory_of(product: Product) -> *mut Object<abi::Factory> {
 }
 
 /// 製品の型から、入口を作る
-pub struct Mouth<E>(PhantomData<E>);
+pub struct Mouth<E: Effect>(PhantomData<E>);
 
 impl<E: Effect> Mouth<E> {
     const FACTORY: &'static Factory = &Factory { table: &raw const FACTORY_TABLE, product: Product::of::<E>() };

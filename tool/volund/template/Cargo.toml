@@ -12,3 +12,5 @@ volund = { path = "build/volund" } # volund forge が作る。この PC の VOLU
 [profile.release]
 codegen-units = 1
 strip = "symbols"
+
+[workspace] # ほかの Cargo.toml があるフォルダの中に置いても、ここだけでビルドできるように
