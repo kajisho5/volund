@@ -25,7 +25,7 @@ from volund.report import Report  # noqa: E402
 # products/ の見本 → 落ちるはずの番号。ほかの番号は、全部通らなければならない
 BROKEN = {
     "allocates": "R01",
-    "block_length": "S01 S08",
+    "block_length": "S01 S08 S16",
     "bounce": "S10",
     "latency": "S03",
     "latency_setting": "S03",
@@ -121,9 +121,9 @@ def setUpModule() -> None:
 
 def inspect(name: str, codes: str = " ".join(temper.HOST), formats: tuple[str, ...] = ("clap", "vst3")) -> Report:
     """見本を 1 つ検査した結果"""
-    knobs = () if name.startswith("raw") else ("--frame", "1,2,3", "--mix", "2")
+    knobs = () if name.startswith("raw") else ("--frame", "1") if name == "bare" else ("--frame", "1,2,3", "--mix", "2")
     report = Report("temper")
-    temper.inspect({fmt: BASE / f"{name}.{fmt}" for fmt in formats}, codes.split(), report, limits={}, knobs=knobs)
+    temper.inspect({fmt: BASE / f"{name}.{fmt}" for fmt in formats}, codes.split(), report, limits={}, knobs=knobs, only_bypass=name == "bare")
     return report
 
 
@@ -141,6 +141,7 @@ class Samples(unittest.TestCase):
         self.fails("good", "", ("clap", "vst3"))
         self.fails("full_scale", "", ("clap", "vst3"))
         self.fails("writes", "", ("clap", "vst3"))
+        self.fails("bare", "", ("clap", "vst3"))
         self.fails("raw_none", "", ("clap",))
 
     def test_broken(self) -> None:
@@ -193,7 +194,7 @@ def missing(code: str) -> bool:
 class Official(unittest.TestCase):
     @unittest.skipIf(missing("F01"), "clap-validator がない")
     def test_clap(self) -> None:
-        for name in ("raw_none", "good"):
+        for name in ("raw_none", "good", "bare"):
             with self.subTest(name):
                 self.assertEqual(inspect(name, "F01", ("clap",)).problems, [])
         (problem,) = inspect("raw_lost_value", "F01", ("clap",)).problems

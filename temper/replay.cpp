@@ -19,10 +19,29 @@ std::unique_ptr<Plugin> made(const Bench& b, const Values& values, int pace) {
 double memoryOf(Plugin& p) { return p.inspector()->memory(p.inspector()->self); }
 std::int64_t sparedBy(Plugin& p) { return p.inspector()->spared(p.inspector()->self); }
 
+// 覚えるのは製品の音だけで、共通の枠は毎回計算する。Output などで音を大きくすると、許した差まで大きくなり、
+// Bypass を入れると、覚えた音がそこで途切れる。だから、枠は初めの値のままにして、製品の音を比べる
+bool outside(const Bench& b, int param) { return b.framed(param) || b.params()[static_cast<std::size_t>(param)].bypass; }
+
+std::vector<Setting> settingsOf(const Bench& b, int count) {
+    auto all = b.settings(count);
+    for (Setting& s : all)
+        for (std::size_t i = 0; i < s.values.size(); ++i)
+            if (outside(b, static_cast<int>(i))) s.values[i] = b.params()[i].initial;
+    return all;
+}
+
+Take flow(const Bench& b, double seconds, const Setting& s, bool move) {
+    Take take = moving(b, b.noise(seconds, 1), s, move);
+    auto& all = take.curves;
+    all.erase(std::remove_if(all.begin(), all.end(), [&](const Curve& c) { return outside(b, c.param); }), all.end());
+    return take;
+}
+
 // 今の音に影響する音の、いちばん長い秒数。つまみで変わる製品もあるので、動かしながら聞く
 double reach(const Bench& b, const Setting& s, bool move) {
     const auto p = made(b, s.values, 0);
-    const Take take = moving(b, b.noise(1.0, 1), s, move);
+    const Take take = flow(b, 1.0, s, move);
     double longest = memoryOf(*p);
     for (std::size_t at = 0; at < take.in.frames(); at += 2048) {
         play(*p, take.part(at, at + 2048));
@@ -51,9 +70,9 @@ Gap beyond(const Bench& b, const Sound& x, const Sound& y, const std::vector<Win
 
 Result unused() { return skipped(say("この製品は、記憶を使わない", "This product does not use the replay memory")); }
 
-// move なら、全部のつまみを動かし、終わりで始めの値に戻す。続けて頭から流しても、同じ動きになる
+// move なら、製品のつまみを全部動かし、終わりで始めの値に戻す。続けて頭から流しても、同じ動きになる
 Take song(const Bench& b, double seconds, const Setting& s, bool move) {
-    Take take = moving(b, b.noise(seconds, 1), s, move);
+    Take take = flow(b, seconds, s, move);
     const std::size_t end = take.in.frames();  // CLAP では 32 サンプルごとに値を届けるので、それより長く留める
     for (const Curve& c : std::vector<Curve>(take.curves)) take.hold(c.param, c.knots.front().value, end - 66, end, c.knots.front().value);
     return take;
@@ -70,7 +89,7 @@ Result changedDuringReplay(const Bench& b) {
         if (const int k = static_cast<int>(i); b.params()[i].automate && !b.params()[i].readOnly && !b.framed(k) && !b.restarts(k)) knobs.push_back(k);
     double top = 0.0;
     bool used = false;
-    const auto settings = b.settings(2);
+    const auto settings = settingsOf(b, 2);
     for (std::size_t n = 0; n < settings.size(); ++n) {
         const Setting& s = settings[n];
         const double seconds = reach(b, s, n > 0);
@@ -112,7 +131,7 @@ Result changedDuringReplay(const Bench& b) {
 Result startedInTheMiddle(const Bench& b) {
     double top = 0.0, longest = 0.0;
     bool tried = false;
-    for (const Setting& s : b.settings(3)) {
+    for (const Setting& s : settingsOf(b, 3)) {
         const double seconds = reach(b, s, false);
         if (seconds > kLongest) continue;
         tried = true;
@@ -136,7 +155,7 @@ Result startedInTheMiddle(const Bench& b) {
 
 Result replayed(const Bench& b) {
     double top = 0.0, share = 0.0;
-    const auto settings = b.settings(2);
+    const auto settings = settingsOf(b, 2);
     for (std::size_t n = 0; n < settings.size(); ++n) {
         const Setting& s = settings[n];
         const double seconds = reach(b, s, n > 0);

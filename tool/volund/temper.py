@@ -40,6 +40,9 @@ NAMES = {"clap": "CLAP", "vst3": "VST3"}
 VALIDATORS = {"F01": "clap", "F02": "vst3"}
 PATIENCE = 600  # 1 項目がこの秒数で終わらなければ打ち切る
 
+# つまみが Bypass だけだと、clap-validator はいつも今と同じ値を送り、「変わらない」と言う。どんな製品でも落ちるので、数えない
+NEEDS_KNOBS = {"param-set-events", "param-set-no-cookies"}
+
 _CHECK = ("この検査を、まだ作っていない", "this check is not implemented yet")
 _WINDOW = ("画面を、まだ作っていない", "the window is not implemented yet")
 _AAX = ("AAX を作る部分は、まだない", "building AAX is not implemented yet")
@@ -62,7 +65,7 @@ def options(parser: ArgumentParser) -> None:
 
 def run(args: Namespace, report: Report) -> None:
     if args.record:
-        report.summary = t("--record は、まだ作っていない", "--record is not implemented yet")
+        report.problem("usage", t("--record は、まだ作っていない", "--record is not implemented yet"))
         raise Stop(USAGE)
     codes = QUICK if args.quick else CODES if args.only is None else _only(args.only, report)
     try:
@@ -76,7 +79,7 @@ def run(args: Namespace, report: Report) -> None:
 
     results = []
     if not set(codes) <= set(check.CODES):
-        results = inspect(_built(project, report), codes, report, limits=limits, knobs=_knobs(project, lock))
+        results = inspect(_built(project, report), codes, report, limits=limits, knobs=_knobs(project, lock), only_bypass=len(project.params) == 1)
     report.summary = _summary(codes, report)
     _write(args.root, results, report)
 
@@ -132,14 +135,16 @@ def _knobs(project: Project, lock: Lock) -> list[str]:
 # ---- 検査する ------------------------------------------------------------------
 
 
-def inspect(files: Mapping[str, Path], codes: Collection[str], report: Report, *, limits: Mapping[str, float], knobs: Iterable[str]) -> list[dict]:
+def inspect(
+    files: Mapping[str, Path], codes: Collection[str], report: Report, *, limits: Mapping[str, float], knobs: Iterable[str], only_bypass: bool = False
+) -> list[dict]:
     """files のプラグインを検査し、合わない所を report に入れる。戻り値は、動かした検査の結果の全部"""
     needed = [code for code in HOST if code in codes or (code in SOUND and "S02" in codes)]
     results = _measure(_host(report), files, needed, "S02" in codes, limits, knobs) if needed else []
     closed = {r["format"]: r for r in results if r["code"] == "open" and r["state"] == "failed"}
     for code, fmt in VALIDATORS.items():
         if code in codes and fmt in files and fmt not in closed:
-            results.append({"code": code, "format": fmt} | _validate(fmt, files[fmt], limits.get(code, 0)))
+            results.append({"code": code, "format": fmt} | _validate(fmt, files[fmt], limits.get(code, 0), NEEDS_KNOBS if only_bypass else ()))
 
     for code in CODES:
         fmt = VALIDATORS.get(code)
@@ -211,8 +216,8 @@ def _ask(command: list) -> dict:
     return {"state": "failed", "title": t("検査が最後まで動かない", "The check does not run to the end"), "found": found, "expected": t("落ちない", "no crash")}
 
 
-def _validate(fmt: str, file: Path, limit: float) -> dict:
-    """F01・F02：公式の検査道具"""
+def _validate(fmt: str, file: Path, limit: float, excused: Collection[str]) -> dict:
+    """F01・F02：公式の検査道具。excused は、落ちても数えない試験"""
     variable, name = f"VOLUND_{NAMES[fmt]}_VALIDATOR", f"{fmt}-validator"
     tool = shutil.which(os.environ.get(variable) or name)
     if tool is None:
@@ -225,7 +230,11 @@ def _validate(fmt: str, file: Path, limit: float) -> dict:
     except (ValueError, KeyError, TypeError):
         found = failure or t("知らない形の結果", "an unknown form of result")
         return {"state": "failed", "title": t(f"{name} の結果を読み取れない", f"cannot read the result of {name}"), "found": found, "expected": t("最後まで動く", "a run to the end")}
+    counted = [(name, why) for name, why in failures if name not in excused]
+    missed, failures = len(failures) - len(counted), counted
     found = t(f"不合格 {len(failures)}", f"{len(failures)} failed")
+    if missed:
+        found += t(f"、数えないもの {missed}（つまみが Bypass だけなので）", f", {missed} not counted (Bypass is the only parameter)")
     if len(failures) <= limit:
         return {"state": "passed", "measured": found}
     listed = ", ".join(name for name, _ in failures[:5]) + (", …" if len(failures) > 5 else "")
