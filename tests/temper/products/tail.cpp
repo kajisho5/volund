@@ -8,6 +8,7 @@ class Tail final : public Delay {
         beat_ = transport().beat;
     }
     void process(volund::Block& b) override { run(b, 0.5f); }
+    double memory() const override { return 1.1; }
     double beat_ = 0.0;
 };
 

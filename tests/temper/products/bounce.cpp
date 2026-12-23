@@ -1,18 +1,15 @@
-// S10：書き出しのたびに、乱数の種が変わる
+// S10：書き出すたびに、音の大きさが少し変わる
 #include "volund.gen.hpp"
 
-static std::uint32_t started = 0;
+static int bounces = 0;
 
 class Bounce final : public volund::Effect<Params> {
-    void prepare(const volund::Setup& s) override { first_ = s.offline ? ++started : 1; }
-    void reset() override { seed_ = first_; }
+    void prepare(const volund::Setup& s) override { gain_ = s.offline ? 1.0f + 0.001f * static_cast<float>(++bounces) : 1.0f; }
     void process(volund::Block& b) override {
-        for (int i = 0; i < b.frames; ++i) {
-            seed_ = seed_ * 1664525u + 1013904223u;
-            for (int c = 0; c < b.channels; ++c) b.out[c][i] = b.in[c][i] * (1.0f + static_cast<float>(seed_ >> 8) * 1e-9f);
-        }
+        for (int c = 0; c < b.channels; ++c)
+            for (int i = 0; i < b.frames; ++i) b.out[c][i] = b.in[c][i] * gain_;
     }
-    std::uint32_t first_ = 1, seed_ = 1;
+    float gain_ = 1.0f;
 };
 
 VOLUND_PLUGIN(Bounce)

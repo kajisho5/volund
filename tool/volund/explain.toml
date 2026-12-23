@@ -326,20 +326,20 @@ example = """
 void prepare(const volund::Setup& setup) override { lookahead_ = setup.live ? 0 : 64; }"""
 
 [S16]
-title = ["音の記憶を写して戻すと、違う音になる", "Copying the state back gives a different sound"]
+title = ["記憶から返している途中で変えると、違う音になる", "A change during replay gives a different sound"]
 why = [
-  "音の記憶が、写せない場所（std::vector の中や、自分で確保したメモリ）にある。",
-  "Part of the state lives where it cannot be copied, such as inside std::vector or memory you allocated.",
+  "追いつくときは、reset() してから、memory() の秒数だけ前の音から計算し直す。reset() で消えていないものがあるか、memory() が短い。",
+  "To catch up, VOLUND calls reset() and computes again from memory() seconds back. Either reset() leaves something behind or memory() is too short.",
 ]
 fix = [
-  "音の記憶は、クラスの中の数と配列か、setup.buffer() で受け取った場所に置く。",
-  "Keep the state in plain members and arrays, or in memory from setup.buffer().",
+  "S05 と S17 を先に通す。reset() では、音の記憶と読み書きの位置を全部、最初の状態に戻す。",
+  "Pass S05 and S17 first. In reset(), put every delay line, filter state and position back to its first state.",
 ]
 example = """
-std::vector<float> delay_;                    // NG
-
-float* delay_ = nullptr;                      // OK
-void prepare(const volund::Setup& setup) override { delay_ = setup.buffer<float>(kSize); }"""
+void reset() override {
+    std::fill_n(delay_, size_, 0.0f);
+    at_ = 0;  // 読み書きの位置も戻す
+}"""
 
 [S17]
 title = ["途中から再生すると、最初から再生した音と違う", "Playing from the middle differs from playing from the start"]
@@ -358,15 +358,15 @@ phase_ = static_cast<float>(cycles - std::floor(cycles));"""
 [S18]
 title = ["記憶から返した音が、計算した音と違う", "Replayed sound differs from computed sound"]
 why = [
-  "同じ入力と設定でも、結果が変わるものを使っている（乱数、時刻、別のスレッド）。",
-  "The result changes even with the same input and settings, because of random numbers, the clock or another thread.",
+  "同じ入力と設定でも結果が変わるものを使っている（時刻、別のスレッド、種を戻さない乱数）。または、reset() で消えていないものがある。",
+  "The result changes even with the same input and settings, because of the clock, another thread or random numbers whose seed is not reset. Or reset() leaves something behind.",
 ]
 fix = [
-  "S10・S16・S17 を先に通す。",
-  "Pass S10, S16 and S17 first.",
+  "S05・S10・S17 を先に通す。乱数の種は、reset() で最初の値に戻す。",
+  "Pass S05, S10 and S17 first. Put the seed of random numbers back in reset().",
 ]
 example = """
-volund temper --only S10,S16,S17,S18"""
+volund temper --only S05,S10,S17,S18"""
 
 # ---- P パラメータと保存 ------------------------------------------------------
 

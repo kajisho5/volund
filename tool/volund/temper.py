@@ -31,10 +31,10 @@ QUICK = (*check.CODES, "S01", "S03", "S06", "S15", "S16", "P02", "P03", "R01", "
 RATES = (48000, 44100, 88200, 96000, 176400, 192000)  # S02 のほかの項目は、先頭のレートで見る
 
 # volund-temper が見る項目。SOUND は、S02 で全部のレートでも見る
-SOUND = tuple("S01 S03 S04 S05 S06 S07 S08 S09 S10 S11 S12 S13 P01 P02 P03 P06".split())
+SOUND = tuple("S01 S03 S04 S05 S06 S07 S08 S09 S10 S11 S12 S13 S16 S17 S18 P01 P02 P03 P06".split())
 HOST = (*SOUND, "R01", "R05")
 TIMED = ("S07", "S11")  # 時間を測るので、ほかの項目と同時に動かさない
-NUMERIC = tuple("S01 S03 S04 S05 S07 S08 S09 S10 S11 S13 P01 P02 R01 R05 F01 F02".split())  # 基準が 1 つの数の項目
+NUMERIC = tuple("S01 S03 S04 S05 S07 S08 S09 S10 S11 S13 S16 S17 S18 P01 P02 R01 R05 F01 F02".split())  # 基準が 1 つの数の項目
 
 NAMES = {"clap": "CLAP", "vst3": "VST3"}
 VALIDATORS = {"F01": "clap", "F02": "vst3"}
@@ -44,13 +44,11 @@ _CHECK = ("この検査を、まだ作っていない", "this check is not imple
 _WINDOW = ("画面を、まだ作っていない", "the window is not implemented yet")
 _AAX = ("AAX を作る部分は、まだない", "building AAX is not implemented yet")
 NOT_YET = {
-    **dict.fromkeys(("S17", "P04", "P05", "R02", "R03", "R04"), _CHECK),
+    **dict.fromkeys(("P04", "P05", "R02", "R03", "R04"), _CHECK),
     **dict.fromkeys(("U01", "U02", "U03", "U04", "U05", "U06"), _WINDOW),
     **dict.fromkeys(("F04", "F05"), _AAX),
     "S14": ("前のバージョンの音を記録する --record を、まだ作っていない", "--record, which keeps the sound of the previous version, is not implemented yet"),
     "S15": ("録音スイッチを、まだ作っていない", "the recording switch is not implemented yet"),
-    "S16": ("音の記憶を写す仕組みを、まだ作っていない", "copying the memory of the sound is not implemented yet"),
-    "S18": ("覚えた音を返す仕組みを、まだ作っていない", "replay memory is not implemented yet"),
     "F03": _CHECK if sys.platform == "darwin" else ("auval は macOS にしかない", "auval exists only on macOS"),
 }
 
@@ -196,7 +194,7 @@ def _run(command: list) -> tuple[str, str]:
         return done.stdout, ""
     how = signal.Signals(-done.returncode).name if done.returncode < 0 else t(f"終了コード {done.returncode:#x}", f"exit code {done.returncode:#x}")
     last = done.stderr.strip().splitlines()[-1:]  # assert の文など
-    return done.stdout, f"{how}（{last[0]}）" if last else how
+    return done.stdout, t(f"{how}（{last[0]}）", f"{how} ({last[0]})") if last else how
 
 
 def _ask(command: list) -> dict:
@@ -230,7 +228,7 @@ def _validate(fmt: str, file: Path, limit: float) -> dict:
     listed = ", ".join(name for name, _ in failures[:5]) + (", …" if len(failures) > 5 else "")
     why = textwrap.shorten(failures[0][1], 300, placeholder=" …")
     title = t(f"{name} に合格しない", f"{name} does not pass")
-    return {"state": "failed", "title": title, "found": f"{found}（{listed}）", "expected": t(f"不合格 {limit:g}", f"{limit:g} failed"), "why": why}
+    return {"state": "failed", "title": title, "found": t(f"{found}（{listed}）", f"{found} ({listed})"), "expected": t(f"不合格 {limit:g}", f"{limit:g} failed"), "why": why}
 
 
 def _clap_failures(out: str) -> list[tuple[str, str]]:
@@ -288,7 +286,10 @@ def _tell_rates(report: Report, codes: Collection[str], results: list[dict], clo
         if r["rate"] != RATES[0] or r["code"] not in codes:
             bad.setdefault(r["code"], []).append(r)
     if bad:
-        texts = [f"{code}（{t('・', ', ').join(dict.fromkeys(str(r['rate']) for r in rows))} Hz）: {rows[0]['found']}" for code, rows in bad.items()]
+        texts = []
+        for code, rows in bad.items():
+            rates = [*dict.fromkeys(str(r["rate"]) for r in rows)]
+            texts.append(t(f"{code}（{'・'.join(rates)} Hz）", f"{code} ({', '.join(rates)} Hz)") + f": {rows[0]['found']}")
         title = t("サンプルレートによって、検査に落ちる", "A check fails at some sample rates")
         report.problem("S02", title, found=" / ".join(texts), expected=t(f"{len(RATES)} つのレートの全部で、S と P に合格", f"S and P pass at all {len(RATES)} rates"))
     elif failed:
@@ -327,10 +328,11 @@ def _write(root: Path, results: list[dict], report: Report) -> None:
 def _host(report: Report) -> Path:
     """初めて使うときと、ソースが変わったときにビルドして、キャッシュに置く"""
     key = hashlib.sha256(f"{sys.platform} {platform.machine()}".encode())
+    sources = [forge.VOLUND / "src" / part / "inspect.hpp" for part in ("runtime", "formats")]
     for top in ("temper", "third_party/clap", "third_party/vst3"):
-        for path in sorted((forge.VOLUND / top).rglob("*")):
-            if path.is_file():
-                key.update(path.relative_to(forge.VOLUND).as_posix().encode() + b"\0" + path.read_bytes())
+        sources += sorted(path for path in (forge.VOLUND / top).rglob("*") if path.is_file())
+    for path in sources:
+        key.update(path.relative_to(forge.VOLUND).as_posix().encode() + b"\0" + path.read_bytes())
     suffix = ".exe" if sys.platform == "win32" else ""
     home = _cache() / "temper"
     host = home / f"volund-temper-{key.hexdigest()[:16]}{suffix}"

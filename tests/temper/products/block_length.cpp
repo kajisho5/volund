@@ -8,6 +8,7 @@ class BlockLength final : public volund::Effect<Params> {
         for (int c = 0; c < b.channels; ++c)
             for (int i = 0; i < b.frames; ++i) b.out[c][i] = b.in[c][i] * level_;
     }
+    double memory() const override { return 1.5; }  // level_ が 1 に落ち着くまで
     float level_ = 0.0f;
 };
 

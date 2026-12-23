@@ -1,4 +1,4 @@
-// S05：reset() でこだまを消さない
+// S05・S16・S18：reset() でこだまを消さない
 #include "delay.hpp"
 
 class Reset final : public Delay {

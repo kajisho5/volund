@@ -30,8 +30,9 @@ BROKEN = {
     "latency": "S03",
     "latency_setting": "S03",
     "leaks": "R05",
+    "memory": "S16 S17 S18",
     "rate_change": "S09",
-    "reset": "S05",
+    "reset": "S05 S16 S18",
     "sidechain": "S12",
     "silence_cost": "S07",
     "tail": "S04",
@@ -49,6 +50,8 @@ BROKEN_CLAP = {  # CLAP だけ：枠が壊れた値を無音にしたことを�
     "raw_rough_text": "P06",
     "raw_crashes": "S11",
 }
+
+REPLAY = {"S16", "S17", "S18"}  # VOLUND で作っていないプラグインでは、見られない
 
 SETTINGS = """
 [plugin]
@@ -130,7 +133,7 @@ class Samples(unittest.TestCase):
         for p in report.problems:
             for fmt in formats:
                 self.assertIn(temper.NAMES[fmt], p["found"])
-        self.assertEqual(report.skipped, [])
+        self.assertEqual({s["code"] for s in report.skipped}, REPLAY if name.startswith("raw") else set(), report.skipped)
 
     def test_good(self) -> None:
         self.fails("good", "", ("clap", "vst3"))
@@ -223,9 +226,9 @@ class Command(unittest.TestCase):
     def test_all(self) -> None:
         self.place("good")
         data = self.temper(code=0, VOLUND_CLAP_VALIDATOR="/nowhere", VOLUND_VST3_VALIDATOR="/nowhere")
-        self.assertEqual(data["summary"], "47 項目中 24 合格、0 不合格、23 未実施")
+        self.assertEqual(data["summary"], "47 項目中 27 合格、0 不合格、20 未実施")
         skipped = {s["code"]: s["reason"] for s in data["skipped"]}
-        self.assertEqual(len(skipped), 23)
+        self.assertEqual(len(skipped), 20)
         self.assertIn("VOLUND_CLAP_VALIDATOR", skipped["F01"])
         saved = json.loads((self.root / data["files"]["report"]).read_text(encoding="utf-8"))
         self.assertEqual(saved.pop("results")[0]["code"], "open")
@@ -234,7 +237,7 @@ class Command(unittest.TestCase):
     def test_quick(self) -> None:
         self.place("good")
         data = self.temper("--quick", code=0, VOLUND_CLAP_VALIDATOR="/nowhere")
-        self.assertEqual(data["summary"], "18 項目中 11 合格、0 不合格、7 未実施")
+        self.assertEqual(data["summary"], "18 項目中 12 合格、0 不合格、6 未実施")
 
     def test_only(self) -> None:
         self.place("block_length")

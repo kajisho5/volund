@@ -49,7 +49,8 @@ double valueAt(const Curve& c, std::size_t time) { return between(c, after(c, ti
 
 class Automation {
 public:
-    Automation(const std::vector<Curve>& curves, bool lines) : lines_(lines) {
+    // from は、曲の中の位置。CLAP の値は、曲の決まった位置に届ける。途中から流しても、同じ所で同じ動きになる
+    Automation(const std::vector<Curve>& curves, bool lines, std::int64_t from) : lines_(lines), shift_(static_cast<std::size_t>(from - kPhase) % kGrid) {
         for (const Curve& c : curves) tracks_.push_back({&c, 0, c.knots.front().value});
     }
 
@@ -67,7 +68,7 @@ public:
                 const double last = at_(t, end - 1);
                 if (last != t.sent) send(end - 1, last);
             } else {  // CLAP：32 サンプルごとの値。長さ 0 のブロックでも、ちょうどその時刻なら届ける
-                for (std::size_t grid = (at + kGrid - 1) / kGrid * kGrid; grid < end || grid == at; grid += kGrid) {
+                for (std::size_t grid = (at + shift_ + kGrid - 1) / kGrid * kGrid - shift_; grid < end || grid == at; grid += kGrid) {
                     while (t.next < t.curve->knots.size() && t.curve->knots[t.next].time <= grid) ++t.next;
                     const double now = at_(t, grid);
                     if (now != t.sent) send(grid, now);
@@ -85,7 +86,9 @@ private:
     };
     static double at_(const Track& t, std::size_t time) { return between(*t.curve, t.next, time); }
 
+    static constexpr int kPhase = 3;  // 製品の格子の頭とは、わざとずらす
     bool lines_;
+    std::size_t shift_;
     std::vector<Track> tracks_;
 };
 
@@ -133,7 +136,7 @@ Sound noise(int channels, std::size_t frames, std::uint64_t seed) {
 Sound play(Plugin& p, const Take& take, const std::vector<int>& blocks, std::uint64_t* spent) {
     const std::size_t total = take.in.frames();
     Sound out(p.channels(), total);
-    Automation automation(take.curves, p.drawsLines());
+    Automation automation(take.curves, p.drawsLines(), take.from);
     std::vector<Point> points;
     const float *in[kChannels] = {}, *side[kChannels] = {};
     float* to[kChannels] = {};
