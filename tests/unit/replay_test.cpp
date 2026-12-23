@@ -100,9 +100,11 @@ struct Pair {
     void set(int param, double value) {
         calc.engine.set(param, value);
         keep.engine.set(param, value);
-        note();
-        turned_ = true;
+        turn();
     }
+    void key(int take) { key_ = take, turn(); }  // サイドチェーンに入れる演奏。−1 なら、つながない
+    void tempo(double bpm) { tempo_ = bpm, turn(); }
+    void turn() { note(), turned_ = true; }
     void line(int param, double from, double to, double samples) {  // ホストが線で送ってきた
         for (Engine* e : {&calc.engine, &keep.engine}) {
             e->along(param, to - from, samples);
@@ -120,9 +122,11 @@ struct Pair {
             for (const std::int64_t f : forks_)
                 if (f >= at && f < at + frames) changed_ = std::max(changed_, total_ + static_cast<long>(f - at));
         }
-        Audio in = make(n, [&](int c, int i) { return take < 0 ? 0.0f : songAt(at + i, c, take); }), a(n), b(n);
-        run(calc.engine, in, a, at, playing);
-        run(keep.engine, in, b, at, playing);
+        const auto part = [&](int which) { return make(n, [&](int c, int i) { return take < 0 || which < 0 ? 0.0f : songAt(at + i, c, which); }); };
+        const Audio in = part(take), side = part(key_);
+        Audio a(n), b(n);
+        run(calc.engine, in, side, a, at, playing);
+        run(keep.engine, in, side, b, at, playing);
         for (std::size_t i = 0; i < n; ++i, ++total_)
             for (int c : {0, 1}) {
                 const double d = std::fabs(static_cast<double>(a.ch[c][i]) - static_cast<double>(b.ch[c][i]));
@@ -132,13 +136,14 @@ struct Pair {
         if (tape != nullptr)
             for (int c : {0, 1}) tape->ch[c].insert(tape->ch[c].end(), b.ch[c].begin(), b.ch[c].end());
     }
-    static void run(Engine& e, const Audio& in, Audio& out, std::int64_t at, bool playing) {
+    void run(Engine& e, const Audio& in, const Audio& side, Audio& out, std::int64_t at, bool playing) const {
         const float* from[] = {in.ch[0].data(), in.ch[1].data()};
+        const float* second[] = {side.ch[0].data(), side.ch[1].data()};
         float* to[] = {out.ch[0].data(), out.ch[1].data()};
         const auto frames = static_cast<std::uint32_t>(in.size());
-        e.place({{playing, 120.0, static_cast<double>(at) / kRate * 2.0}, at, true});
+        e.place({{playing, tempo_, static_cast<double>(at) / kRate * tempo_ / 60.0}, at, true});
         e.beginBlock(frames);
-        e.run({from, nullptr, to, 2, 0, 2}, 0, frames);
+        e.run({from, key_ < 0 ? nullptr : second, to, 2, key_ < 0 ? 0 : 2, 2}, 0, frames);
     }
     double worstDb() const { return 20.0 * std::log10(worst_ + 1e-12); }  // 変えた直後を除いた、いちばん大きな差
     double allDb() const { return 20.0 * std::log10(all_ + 1e-12); }      // 変えた直後も含めた差
@@ -148,7 +153,8 @@ struct Pair {
     Audio* tape = nullptr;
     std::vector<std::int64_t> forks_;  // 前に、入力かつまみを変えた場所。次に通るときは、前と同じに進むという見込みが外れることがある
     bool turned_ = false;
-    int take_ = 0;
+    int take_ = 0, key_ = -1;
+    double tempo_ = 120.0;
     long total_ = 0, changed_ = -100000, worstAt_ = -1;
     double worst_ = 0.0, all_ = 0.0;
 };
@@ -203,6 +209,24 @@ TEST_CASE("記憶：繰り返しを抜けて、まっすぐ先へ進んでも途
         t.play(1010 + length, 20000, 128);
         CHECK(t.worstDb() < -120.0);
     }
+}
+
+TEST_CASE("記憶：覚えた音に移ってすぐに外れたら、止めておいた製品の続きを計算する") {
+    // 計算し直すと 28 格子。移ってから 10 格子なら、続きを計算するほうが早く、前の音のなごりも残らない
+    Pair<Room> t(always());
+    t.play(0, 48000, 32);
+    t.keep.clear();
+    int at = 0;
+    for (; t.keep.spared() < 10; at += 32) t.play(at, 32, 32);  // 覚えた音で 10 格子
+    const int before = t.keep.fx.calls;
+    t.note();
+    t.set(kLevelAt, 0.9);
+    t.play(at, 32, 32);
+    CHECK(t.keep.fx.calls - before <= 11);  // 抜けていた 10 格子と、今の格子
+    t.play(at + 32, 256, 32);
+    t.all_ = 0.0;
+    t.play(at + 288, 9600, 32);  // つなぎ（5 ms）のあとは、1 ビットも違わない
+    CHECK(t.all_ == 0.0);
 }
 
 TEST_CASE("記憶：つまみを触ると 20 ms で新しい音に移り、同じ所をもう一度通ればまた覚える") {
@@ -287,6 +311,8 @@ long shake(unsigned seed, const PluginInfo& info = kInfo) {
     for (int step = 0; step < 90; ++step) {
         const int blocks[] = {32, 64, 128, 480, 37, 1024, 1 + dice.below(300)};
         const int block = blocks[dice.below(7)];
+        if (info.sidechain && dice.below(4) == 0) t.key(dice.below(3) - 1);
+        if (dice.below(8) == 0) t.tempo(dice.below(2) == 0 ? 120.0 : 97.0);
         switch (dice.below(12)) {
             case 0: t.set(kLevelAt, dice.unit()); break;
             case 1: t.set(kGainAt, 0.7 + 0.2 * dice.unit()); break;
@@ -359,14 +385,44 @@ private:
     int next_ = 0;
 };
 
+// サイドチェーンが鳴ると、小さくなる
+struct Ducked : Room {
+    void reset() override { Room::reset(), key_ = 0.0f; }
+    void process(Block& b) override {
+        Room::process(b);
+        for (int i = 0; i < b.frames; ++i) {
+            const float now = b.side != nullptr ? std::fabs(b.side[0][i]) + std::fabs(b.side[1][i]) : 0.0f;
+            key_ += (now > key_ ? 0.2f : 0.02f) * (now - key_);
+            for (int c = 0; c < b.channels; ++c) b.out[c][i] /= 1.0f + 4.0f * key_;
+        }
+    }
+
+private:
+    float key_ = 0.0f;
+};
+
+// 曲の拍に合わせて揺れる
+struct Swung : Room {
+    void control() override { Room::control(), volume_ = transport().playing ? 0.6f + 0.4f * static_cast<float>(std::sin(6.2831853 * transport().beat)) : 1.0f; }
+    void process(Block& b) override {
+        Room::process(b);
+        for (int c = 0; c < b.channels; ++c)
+            for (int i = 0; i < b.frames; ++i) b.out[c][i] *= volume_;
+    }
+
+private:
+    float volume_ = 1.0f;
+};
+
 TEST_CASE("記憶：でたらめに触っても、いつも計算するものと同じ音になる") {
     // 長く回すときは、乱数の最初の番号を SEED、数を SEEDS で渡す
     const unsigned from = std::getenv("SEED") ? static_cast<unsigned>(std::atoi(std::getenv("SEED"))) : 1, count = std::getenv("SEEDS") ? static_cast<unsigned>(std::atoi(std::getenv("SEEDS"))) : 4;
-    long room = 0, tape = 0, later = 0;
-    for (unsigned seed = from; seed < from + count; ++seed) room += shake<Room>(seed), tape += shake<Tape>(seed), later += shake<Later>(seed);
-    CHECK(room > 4000 * count);  // 覚えた音も、たくさん使われている
-    CHECK(tape > 4000 * count);
-    CHECK(later > 4000 * count);
+    long room = 0, tape = 0, later = 0, ducked = 0, swung = 0;
+    for (unsigned seed = from; seed < from + count; ++seed) {
+        room += shake<Room>(seed), tape += shake<Tape>(seed), later += shake<Later>(seed);
+        ducked += shake<Ducked>(seed, kSideInfo), swung += shake<Swung>(seed);
+    }
+    for (const long spared : {room, tape, later, ducked, swung}) CHECK(spared > 4000 * count);  // 覚えた音も、たくさん使われている
 }
 
 TEST_CASE("記憶：曲の位置が分からないときと、止まっているときは使わない") {

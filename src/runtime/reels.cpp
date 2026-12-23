@@ -10,7 +10,7 @@ namespace volund::detail {
 void Reel::clear() {
     place = kNowhere;
     newer = older = nullptr;
-    std::fill_n(before, kReel, Stamp{});
+    for (Note& n : notes) n.before = {};
 }
 
 // ---- 受け取り口 -------------------------------------------------------------
@@ -18,17 +18,12 @@ void Reel::clear() {
 Supply::Supply(double rate, int channels, int lanes, int knobs)
     : channels_(channels), lanes_(lanes), knobs_(knobs), stock_(std::min(30, 2 + static_cast<int>(rate * 0.3 / (kReel * kGrid)))) {}
 
-std::size_t Supply::reelBytes() const { return sizeof(Reel) + static_cast<std::size_t>(channels_) * kReel * kGrid * sizeof(float); }
-
 void Supply::serve(int quota) {
     quota_.store(quota, std::memory_order_relaxed);
     while (Reel* r = oldReels_.pop()) delete r, --given_;
     while (History* h = oldHistories_.pop()) delete h;
     while (wants() && given_ < quota && reels_.size() < stock_) {
-        auto r = std::make_unique<Reel>();
-        r->sound = std::make_unique<float[]>(static_cast<std::size_t>(channels_) * kReel * kGrid);  // 0 を書くので、音声スレッドで初めて触ることにならない
-        r->clear();
-        reels_.push(r.release());
+        reels_.push(new Reel(channels_));  // 作るときに 0 を書くので、音声スレッドで初めて触ることにならない
         ++given_;
     }
     const int grids = grids_.load(std::memory_order_relaxed);
@@ -111,9 +106,7 @@ Reel* Cabinet::oldestAt(std::int64_t place) const {
     return old;
 }
 
-void Cabinet::touch(Reel* r, std::int64_t now) {
-    r->used = now;
-    if (r == newest_) return;
+void Cabinet::raise(Reel* r) {
     if (r->newer != nullptr) r->newer->older = r->older;
     if (r->older != nullptr) r->older->newer = r->newer;
     if (r == oldest_) oldest_ = r->newer;

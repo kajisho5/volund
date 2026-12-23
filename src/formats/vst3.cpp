@@ -82,7 +82,7 @@ struct Feed {
 class Component final : public IComponent, public IAudioProcessor, public IEditController, public IProcessContextRequirements, public IInspect, HostCalls {
 public:
     explicit Component(const Product& product)
-        : it_(product, *this), feeds_(static_cast<std::size_t>(product.info.paramCount)),
+        : it_(product, *this), feeds_(static_cast<std::size_t>(product.info.paramCount)), tied_(feeds_.size()),
           edited_(std::make_unique<std::atomic<bool>[]>(static_cast<std::size_t>(product.info.paramCount))) {
         for (int i = 0; i < product.info.paramCount; ++i) edited_[static_cast<std::size_t>(i)].store(false, std::memory_order_relaxed);
     }
@@ -195,8 +195,8 @@ public:
             if (d.processContext != nullptr) place(*d.processContext);
             else it_.place({});  // 位置を教えないホスト
         }
-        takeQueues(d.inputParameterChanges);
         const auto frames = static_cast<std::uint32_t>(std::max(0, d.numSamples));
+        takeQueues(d.inputParameterChanges, d.numSamples);
         if (frames > 0 && d.symbolicSampleSize == kSample32) {
             try {
                 it_.active() ? run(d, frames) : hush(d, frames);
@@ -348,8 +348,9 @@ private:
         it_.place(p);
     }
 
-    void takeQueues(IParameterChanges* changes) {
+    void takeQueues(IParameterChanges* changes, int32 frames) {
         feedCount_ = 0;
+        if (frames > 0) ++block_;
         const int32 queues = changes != nullptr ? changes->getParameterCount() : 0;
         for (int32 q = 0; q < queues; ++q) {
             IParamValueQueue* queue = changes->getParameterData(q);
@@ -363,9 +364,21 @@ private:
             f.x2 = -1.0;
             f.y2 = toNormal(it_.param(i), it_.heard(i));
             if (!f.read()) continue;
+            f.step = f.step || (frames > 0 && onlyBends(f, frames));
             if (feedCount_ < static_cast<int>(feeds_.size())) feeds_[static_cast<std::size_t>(feedCount_++)] = f;
             else change(f, f.last(it_));
         }
+    }
+    // 折れ目しか送らないホストの点か。決まりを守るホストは、動きが続いている間、ブロックの最後のサンプルにも点を置く。
+    // 前のブロックにもこのブロックにもそれがなく、最初の点でもう値が違うなら、どう動いてきたのかは分からない。点の時刻で急に変わったとみなす
+    bool onlyBends(const Feed& f, int32 frames) {
+        int32 last = 0;
+        ParamValue value = 0.0;
+        const bool ends = f.queue->getPoint(f.count - 1, last, value) == kResultOk && last >= frames - 1;
+        std::uint32_t& tied = tied_[static_cast<std::size_t>(f.param)];
+        const bool started = tied + 1 == block_;
+        if (ends) tied = block_;
+        return !ends && !started && std::fabs(f.y2 - f.y1) > 1e-6;
     }
     void change(const Feed& f, double normal) { it_.change(f.param, fromNormal(it_.param(f.param), normal)); }
 
@@ -438,6 +451,8 @@ private:
 
     Instance it_;
     std::vector<Feed> feeds_;
+    std::vector<std::uint32_t> tied_;  // つまみごとに、最後のサンプルに点が来た、いちばん新しいブロックの番号
+    std::uint32_t block_ = 1;          // 今のブロックの番号。tied_ の初めの 0 とは、隣り合わない
     int feedCount_ = 0;
     double rate_ = 48000.0;
     IComponentHandler* handler_ = nullptr;

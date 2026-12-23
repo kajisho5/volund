@@ -1,6 +1,6 @@
 // 2 回目から計算しない（docs/spec.md 8.3）。
-// 曲の同じ所で、直前の音と設定が前と同じなら、製品を呼ばずに、覚えた音を返す。
-// 違ったら、直前の音をもう一度計算して今の位置に追いつき、なめらかに移る
+// 曲の同じ所で、直前の音と設定が前と同じなら、製品を呼ばずに、覚えた音を返す。その間、製品は停めておく。
+// 違ったら、停めた所の続きか、直前の音を計算して今の位置に追いつき、なめらかに移る
 #pragma once
 #include "runtime/core.hpp"
 #include "runtime/reels.hpp"
@@ -17,7 +17,7 @@ struct ReplayPlan {
 
 class Replay {
 public:
-    static constexpr double kWorth = 0.8e-6;  // 1 格子の計算がこの秒数より短い製品は、覚えても 10 倍速くならない
+    static constexpr double kWorth = 0.8e-6;  // 1 格子の計算がこの秒数より短い製品は、覚えても得が少ない
 
     // メインスレッド。製品の prepare() と reset() が済んでから作る
     Replay(Core& core, double rate, int channels, bool sidechain, const ReplayPlan& plan);
@@ -26,8 +26,8 @@ public:
     // ここから下は音声スレッド
     void beginBlock(std::uint32_t frames);
     void turn();                                                 // 次の音から、新しい格子。このあと in() と side() に、届いた音を入れる
-    float* in(int channel) const { return history_ ? history_->lane(index_, channel) : spare_[channel]; }
-    float* side(int channel) const { return in(channels_ + channel); }
+    float* in(int channel) { return lanes_[channel]; }
+    float* side(int channel) { return lanes_[channels_ + channel]; }
     bool head(int from, std::int64_t grid, const Transport& t);  // 格子の頭。つまみが動いたら true
     void wake(int from, std::int64_t grid, const Transport& t, bool sideOn);  // 格子の途中で、休みから戻る。restart() のあとに呼ぶ
     void process(float* const* out, int from, int frames, bool sideOn);
@@ -61,26 +61,36 @@ private:
         Reel* reel = nullptr;
         int at = 0;
         explicit operator bool() const { return reel != nullptr; }
-        Trail trail() const { return {reel->next[at], reel->after[at], reel->nextId[at]}; }
-        void lead(std::int64_t grid, std::uint32_t id) const { reel->next[at] = grid, reel->nextId[at] = id; }  // ここから、どこへ行ったか
+        Note& note() const { return reel->notes[at]; }
+        const float* sound(int channel) const { return reel->at(channel, at); }
+        Trail trail() const { return {note().next, note().after, note().nextId}; }
+        void lead(std::int64_t grid, std::uint32_t id) const { note().next = grid, note().nextId = id; }  // ここから、どこへ行ったか
         std::int64_t grid() const { return reel->place * kReel + at; }
-        int from() const { return reel->from[at]; }
-        int to() const { return reel->to[at]; }
-        double tail() const { return reel->tail[at]; }
+        int from() const { return note().from; }
+        int to() const { return note().to; }
+        double tail() const { return note().tail; }
+    };
+    struct Park {  // 製品が止まっている所
+        Stamp before, after;
+        std::uint64_t print = 0;
+        std::int64_t n = 0;  // 格子の通し番号
+        int to = 0;          // 格子の何番目か
     };
 
     // 過ぎた格子
-    Moment& moment(std::int64_t n) const;
     int indexOf(std::int64_t n) const;
-    const Change* changesOf(const Moment& m) const;
+    Past& past(std::int64_t n) const { return history_->pasts[static_cast<std::size_t>(indexOf(n))]; }
+    const Moment& moment(std::int64_t n) const { return n == n_ ? now_ : history_->moments[static_cast<std::size_t>(indexOf(n))]; }  // 製品を停めてからの格子だけ
+    const Change* changesOf(const Past& p) const { return &history_->changes[p.changes % history_->changeSize]; }
     int window() const { return static_cast<int>(n_ - oldest_) + 1; }
     void open(int from, std::int64_t grid, const Transport& t, int count);  // count は、輪に写すつまみの変化の数
     void seal();
+    void keep();
     void drop();
-    std::uint64_t printOf(const Moment& m, int index) const;
+    std::uint64_t printOf(const Moment& m) const;
     void trim();
-    void makeRoom(int changes);
-    int needed() const;
+    void makeRoom(std::uint32_t changes);
+    int needed(double seconds, int latency) const;
     int work() const { return need_ - reach_; }  // 追いつくために、音を計算し直す格子の数
     void measure();
     void learn(double secondsPerGrid);
@@ -88,41 +98,41 @@ private:
 
     // 覚えた音
     Slot find(const Trail& t) const;
-    Slot exact(const Moment& m) const;
+    Slot exact(const Moment& m, Slot* room = nullptr) const;
     Slot any(std::int64_t grid) const;
     Slot longer(const Slot& s, int end) const;
-    Slot store(const Moment& m, const Stamp& after, const float (*sound)[kGrid]);
-    void write(const Slot& s, const Moment& m, const float (*sound)[kGrid]);
+    Slot store(Slot room, const Moment& m, const Stamp& after, const float* const* sound);
+    void write(const Slot& s, const Moment& m, const float* const* sound);
     Reel* blank(std::int64_t place);
     void use(const Slot& s);
     Slot parkedIn(int from, int end) const;
     void visit(std::int64_t place);
     void forget(const Reel* r);
-    bool near(const Slot& s, const Moment& m, const float (*sound)[kGrid], float tolerance) const;
+    bool near(const Slot& s, const Moment& m, const float* const* sound, float tolerance) const;
     bool covered(const Slot& s) const;
     void scout(int steps);
     void scoutFrom(const Slot& s);
 
     // 音の流れ
     bool follow();
-    void record();
-    void park();
+    void record(const float* const* sound);
     bool leap(int from);
     void resume();
     void stray();
     void startChase();
+    void rewind(std::int64_t n);
     void chase(bool now);
     void again(std::int64_t n);
     void arrive(int from);
     void followOld();
     void play(const Slot& s, float* const* out, int from, int frames) const;
-    void compute(int index, float* const* out, int from, int frames, bool sideOn);
+    void compute(const float* lanes, float* const* out, int from, int frames, bool sideOn);
     void blend(float* const* out, int from, int frames);
     int pace() const;
 
     Core& core_;
     const double rate_;
-    const int channels_, lanes_;
+    const int channels_, laneCount_;
     const ReplayPlan plan_;
     double cost_;      // 1 格子の計算にかかる秒数
     const int reach_;  // つまみの今の値に影響する、いちばん古い変化までの格子の数
@@ -137,8 +147,11 @@ private:
     std::unique_ptr<History> history_;
     std::int64_t n_ = 0, oldest_ = 0;
     int index_ = 0;
-    std::uint64_t changed_ = 0;
+    std::uint32_t changed_ = 0;
+    Moment now_{};  // 今の格子
     Chain chain_;
+    double seconds_ = -1.0;      // 製品が最後に答えた、音の記憶と遅延と、それに要る格子の数
+    int latency_ = -1, asks_ = 0;
     int need_ = 0;               // 何格子前までを見るか。古いほうの reach_ 個は、つまみの動きにしか影響しない
     int recent_ = 0, calm_ = 0;  // need_ より短くて済むようになってからの、いちばん長い長さと、過ぎた格子の数
     bool usable_ = false;        // 追いつく計算が、約束の時間に収まるか
@@ -146,7 +159,7 @@ private:
     bool thin_ = true;           // 範囲が、まだ足りない
     bool open_ = false, sealed_ = false;
     std::uint64_t targets_ = 0;  // つまみの目標の指紋
-    std::vector<double> goals_, past_;  // つまみの今の目標と、oldest_ の直前の目標
+    std::vector<double> goals_, before_, then_;  // つまみの今の目標、oldest_ の直前の目標、さかのぼった所の目標
 
     // 覚えた音
     std::unique_ptr<Cabinet> cabinet_;
@@ -156,7 +169,7 @@ private:
     std::vector<Visit> visits_;  // 曲のどこを、いつ通ったか
     std::int64_t place_ = kNowhere, since_ = -1;  // 今の場所と、前に通ってからの時間。初めてなら −1
     Slot last_;                  // 1 つ前の格子
-    std::uint64_t timed_ = 0;    // 計算の時間を、あと何格子で量るか
+    std::uint64_t timed_ = 0;    // 時間を量る番を数える。64 格子に 1 回
 
     // 音の流れ
     Source source_ = Source::Core;
@@ -166,22 +179,17 @@ private:
     int ahead_ = 0;              // この先、同じ音が来れば覚えた音で行ける格子の数
     bool endless_ = false;       // 休みに入るところまで続いている
     int agree_ = 0, strange_ = 0;
-    struct Park {  // 製品を停めておいた所。次にここへ来たら、計算し直さずに続きを計算できる
-        Stamp before, after;
-        std::uint64_t print = 0;
-        int to = 0;  // 格子の何番目か
-    };
-    Park park_;
+    Park here_, park_;           // 終わった格子と、製品を停めた所。停めた所にまた来たら、計算し直さずに続きを計算できる
     bool chasing_ = false, told_ = false, doubt_ = false;
     bool short_ = false;         // 追いついている間に、見る長さが伸びた
     bool played_ = false;        // 間に鳴らす音を、もう出した
-    std::int64_t at_ = 0, sound_ = 0, right_ = 0;  // 追いつきで次に進める格子、音も計算する最初の格子、正しい音になる最初の格子
+    std::int64_t at_ = 0, right_ = 0;  // 追いつきで次に計算する格子、正しい音になる最初の格子
     int allow_ = 0, near_ = 1;
     double budget_ = 0.0;
     int fade_ = 0, fadeLength_ = 1;
 
-    alignas(64) float fresh_[kMaxChannels][kGrid] = {};
-    alignas(64) mutable float spare_[kMaxChannels * 2][kGrid] = {};
+    alignas(kLine) float lanes_[kMaxChannels * 2][kGrid] = {};  // 今の格子に届いた音。入力とサイドチェーン
+    alignas(kLine) float fresh_[kMaxChannels][kGrid] = {};      // 計算した音
 };
 
 }  // namespace volund::detail

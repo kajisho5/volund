@@ -1,5 +1,6 @@
 // 覚えた音の置き場と、そのメモリを裏で用意する倉庫番（docs/spec.md 8.3）
 #pragma once
+#include "runtime/hint.hpp"
 #include "runtime/knobs.hpp"
 #include "runtime/print.hpp"
 #include <atomic>
@@ -14,67 +15,98 @@ inline constexpr int kReel = 128;                        // 1 巻きに入る格
 inline constexpr std::int64_t kNowhere = INT64_MIN;      // 曲の位置が分からない
 inline constexpr std::int64_t kRest = INT64_MIN + 1;     // この格子のあと、計算を休んだ
 
+// 覚えた 1 格子の、音のほかのもの。1 度の取り寄せで全部読めるように、1 つの単位に収める
+struct alignas(kLine) Note {
+    Stamp before;               // その格子の前までの指紋。空なら、まだ覚えていない
+    Stamp after;                // そのあとの指紋
+    std::uint64_t print = 0;    // その格子に届いたものの指紋
+    std::int64_t next = 0;      // 前に通ったとき、次に行った格子
+    std::uint32_t nextId = 0;   // それを覚えた巻きの番号
+    float tail = 0.0f;          // そのときの tail()
+    std::uint8_t from = 0, to = 0;  // 格子の中で、音が入っている範囲
+};
+static_assert(sizeof(Note) == kLine);
+
 // 覚えた音の 1 巻き。曲の決まった場所の、続いた 128 格子ぶん
 struct Reel {
+    explicit Reel(int channelCount) : channels(channelCount), sound(std::make_unique<Line[]>(static_cast<std::size_t>(channelCount) * kReel * 2)) {}
     std::int64_t place = kNowhere;  // 曲の頭から数えて何巻き目か
     std::int64_t used = 0;          // 最後に使った時（格子の通し番号）
     std::uint32_t id = 0;           // 棚に置くたびに変わる番号
+    const int channels;
     Reel *newer = nullptr, *older = nullptr;
-    Stamp before[kReel];             // その格子の前までの指紋。空なら、まだ覚えていない
-    Stamp after[kReel];              // そのあとの指紋
-    std::uint64_t print[kReel];      // その格子に届いたものの指紋
-    std::int64_t next[kReel];        // 前に通ったとき、次に行った格子
-    std::uint32_t nextId[kReel];     // それを覚えた巻きの番号
-    float tail[kReel];               // そのときの tail()
-    std::uint8_t from[kReel], to[kReel];  // 格子の中で、音が入っている範囲
-    std::unique_ptr<float[]> sound;
+    Note notes[kReel];
 
-    float* at(int channel, int grid) const { return sound.get() + (channel * kReel + grid) * kGrid; }
+    float* at(int channel, int grid) const { return sound[static_cast<std::size_t>((grid * channels + channel) * 2)].x; }
+    static std::size_t bytes(int channels) { return sizeof(Reel) + static_cast<std::size_t>(channels) * kReel * kGrid * sizeof(float); }
     void clear();
+
+private:
+    struct alignas(kLine) Line {
+        float x[kGrid / 2];
+    };
+    static_assert(sizeof(Line) == kLine);
+    std::unique_ptr<Line[]> sound;
 };
 
 // 触るまで OS がメモリを割り当てない、0 の並び
 template <class T>
 class Zeros {
 public:
-    explicit Zeros(std::size_t n) : at_(static_cast<T*>(std::calloc(n, sizeof(T)))) {
-        if (at_ == nullptr) throw std::bad_alloc();
+    explicit Zeros(std::size_t n) : block_(std::calloc(n * sizeof(T) + kLine, 1)) {
+        if (block_ == nullptr) throw std::bad_alloc();
+        const auto at = reinterpret_cast<std::uintptr_t>(block_);
+        at_ = reinterpret_cast<T*>((at + kLine - 1) / kLine * kLine);
     }
-    ~Zeros() { std::free(at_); }
+    ~Zeros() { std::free(block_); }
     Zeros(const Zeros&) = delete;
     Zeros& operator=(const Zeros&) = delete;
     T& operator[](std::size_t i) const { return at_[i]; }
 
 private:
+    void* block_;
     T* at_;
 };
 
-// 過ぎた 1 格子に届いたもの。追いつくときに、もう一度なぞる
-struct Moment {
-    Stamp before;
-    std::uint64_t print, changes;  // changes は、つまみの変化が始まる番号
-    std::int64_t grid;             // 曲の頭から数えた格子
-    Transport transport;
-    int changeCount;
-    std::uint8_t from, to;         // 格子の中で、音が届いた範囲
-    bool sideOn;
-    bool whole;                    // before が、音の記憶の全部を表しているか
+// 過ぎた 1 格子に届いたものの、指紋と、つまみの変化。いつも取っておく
+struct Past {
+    std::uint64_t print;
+    std::uint32_t changes, count;  // つまみの変化が始まる番号と、その数
 };
 
-// 過ぎた格子の輪
+// 1 格子に届いたもの。追いつくときに、もう一度なぞる
+struct Moment {
+    Stamp before;
+    std::int64_t grid;  // 曲の頭から数えた格子
+    Transport transport;
+    Past past;
+    std::uint8_t from, to;  // 格子の中で、音が届いた範囲
+    bool sideOn;
+    bool whole;             // before が、音の記憶の全部を表しているか
+};
+
+// 過ぎた格子の輪。moments と sound は、製品を停めている間だけ書く
 struct History {
     History(int grids, int laneCount, int knobs)
-        : size(grids), changeSize(static_cast<std::uint64_t>(grids + knobs) * 2 + 256), lanes(laneCount),
-          moments(static_cast<std::size_t>(grids)), changes(static_cast<std::size_t>(changeSize)),
+        : size(grids), changeSize(roundUp(static_cast<std::uint32_t>(grids + knobs) * 2 + 256)), lanes(laneCount),
+          pasts(static_cast<std::size_t>(grids)), changes(changeSize), moments(static_cast<std::size_t>(grids)),
           sound(static_cast<std::size_t>(grids) * static_cast<std::size_t>(laneCount) * kGrid) {}
     const int size;
-    const std::uint64_t changeSize;
-    const int lanes;  // 入力とサイドチェーンのチャンネル
-    Zeros<Moment> moments;
+    const std::uint32_t changeSize;  // 2 の累乗。番号が一周しても、続きの場所になる
+    const int lanes;                 // 入力とサイドチェーンのチャンネル
+    Zeros<Past> pasts;
     Zeros<Change> changes;
+    Zeros<Moment> moments;
     Zeros<float> sound;
 
-    float* lane(int i, int lane) const { return &sound[(static_cast<std::size_t>(i) * static_cast<std::size_t>(lanes) + static_cast<std::size_t>(lane)) * kGrid]; }
+    float* lanesOf(int i) const { return &sound[static_cast<std::size_t>(i) * static_cast<std::size_t>(lanes) * kGrid]; }
+
+private:
+    static std::uint32_t roundUp(std::uint32_t n) {
+        std::uint32_t size = 1;
+        while (size < n) size *= 2;
+        return size;
+    }
 };
 
 // 1 本のスレッドから、もう 1 本のスレッドへ渡す
@@ -123,7 +155,7 @@ public:
 
     // 倉庫番
     bool wants() const { return wants_.load(std::memory_order_relaxed); }
-    std::size_t reelBytes() const;
+    std::size_t reelBytes() const { return Reel::bytes(channels_); }
     void serve(int quota);
 
 private:
@@ -171,11 +203,15 @@ public:
     Reel* oldestAt(std::int64_t place) const;                 // この引き出しで、いちばん長く使っていないもの
     void put(Reel* r, std::int64_t place, std::int64_t now);  // 席があるときだけ呼ぶ
     void take(Reel* r);                                       // 表から外す
-    void touch(Reel* r, std::int64_t now);                    // 使った
+    void touch(Reel* r, std::int64_t now) {                   // 使った
+        r->used = now;
+        if (r != newest_) raise(r);
+    }
     Reel* oldest() const { return oldest_; }
     int size() const { return size_; }
 
 private:
+    void raise(Reel* r);
     static constexpr int kSeats = 8, kDrawers = 512;
     struct Drawer {
         std::int64_t place[kSeats];

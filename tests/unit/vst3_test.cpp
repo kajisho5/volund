@@ -258,15 +258,30 @@ private:
 
 constexpr std::initializer_list<std::uint32_t> kAllKnobs = {kBypass, kMix, lab::kOutput, kAuto, kDelta, kGain, kLevel, kMode};
 
-// VST3 の決まりの式（ivstparameterchanges.h）。1 つ前の点は、前のブロックの最後にある今の値
-double curveAt(double current, const Points& points, int x) {
-    double x1 = -1.0, y1 = current;
-    for (const auto& [x2, y2] : points) {
-        if (x < x2) return y1 + (y2 - y1) / (x2 - x1) * (x - x1);
-        x1 = x2, y1 = y2;
+// 自動化の線。折れ目のあいだは直線で、同じ時刻の 2 つの折れ目では跳ぶ。初めと終わりは平ら
+struct Drawn {
+    std::vector<std::pair<int, double>> bends;
+    double at(int x) const {  // 同じ時刻に 2 つあれば、あとのほう
+        double x1 = -1.0, y1 = bends.front().second;
+        for (const auto& [x2, y2] : bends) {
+            if (x < x2) return y1 + (y2 - y1) / (x2 - x1) * (x - x1);
+            x1 = x2, y1 = y2;
+        }
+        return y1;
     }
-    return y1;
-}
+    bool flatAfter(int x) const { return at(x + 1) == at(x); }
+    // from から frames サンプルのブロックに、VST3 の決まりどおりのホストが送る点。全部の折れ目と、動いている間のブロックの最後
+    Points points(int from, int frames) const {
+        Points out;
+        for (const auto& [x, y] : bends)
+            if (x >= from && x < from + frames) out.emplace_back(x - from, y);
+        const int last = from + frames - 1;
+        if ((out.empty() || out.back().first < frames - 1) && !flatAfter(last - 1 < 0 ? 0 : last - 1)) out.emplace_back(frames - 1, at(last));
+        // 頭の点は、値が前のままなら省いてよい
+        if (out.size() > 1 && out.front().first == 0 && out[1].first > 0 && from > 0 && out.front().second == at(from - 1) && out.back().first == frames - 1) out.erase(out.begin());
+        return out;
+    }
+};
 
 }  // namespace
 
@@ -274,28 +289,58 @@ double curveAt(double current, const Points& points, int x) {
 
 TEST_CASE("VST3：点と点のあいだは直線。同じ時刻の 2 点は跳ぶ") {
     use<Scope>();
-    Host host;
     Dice dice(61);
-    double current = 0.0, held = 0.0, worst = 0.0;
-    std::size_t at = 0;
-    for (int k = 0; k < 3000; ++k) {
-        const int frames = 1 + dice.below(300);
-        Points points;
-        for (int left = dice.below(6); left > 0; --left) points.emplace_back(dice.below(3) == 0 && !points.empty() ? points.back().first : dice.below(frames), dice.unit());
-        std::stable_sort(points.begin(), points.end(), [](const auto& a, const auto& b) { return a.first < b.first; });
-        Changes changes;
-        changes.add(kLevel, points);
-        const Audio in(static_cast<std::size_t>(frames));
-        Audio out = in;
-        host.block(in, out, 0, frames, &changes);
-        for (int i = 0; i < frames; ++i) {
-            if ((at + static_cast<std::size_t>(i)) % kGrid == 0) held = curveAt(current, points, i);
-            worst = std::max(worst, std::fabs(out.ch[1][static_cast<std::size_t>(i)] - held));
+    for (int song = 0; song < 40; ++song) {
+        Drawn curve{{{0, 0.0}}};
+        for (int x = 0; x < 20000;) {
+            if (dice.below(4) != 0) x += 1 + dice.below(dice.below(2) == 0 ? 60 : 3000);
+            curve.bends.emplace_back(x, dice.below(4) == 0 ? curve.bends.back().second : dice.unit());
+            if (curve.bends.size() > 2 && curve.bends[curve.bends.size() - 3].first == x) curve.bends.pop_back();  // 同じ時刻には 2 つまで
         }
-        if (!points.empty()) current = points.back().second;
-        at += static_cast<std::size_t>(frames);
+        Host host;
+        double worst = 0.0, held = 0.0;
+        for (int at = 0; at < 20000;) {
+            const int frames = 1 + dice.below(dice.below(3) == 0 ? 40 : 700);
+            Changes changes;
+            changes.add(kLevel, curve.points(at, frames));
+            const Audio in(static_cast<std::size_t>(frames));
+            Audio out = in;
+            host.block(in, out, 0, frames, &changes);
+            for (int i = 0; i < frames; ++i) {
+                if ((at + i) % kGrid == 0) held = curve.at(at + i);
+                worst = std::max(worst, std::fabs(out.ch[1][static_cast<std::size_t>(i)] - held));
+            }
+            at += frames;
+        }
+        CAPTURE(song);
+        CHECK(worst < 1e-6);
     }
-    CHECK(worst < 1e-6);
+}
+
+TEST_CASE("VST3：折れ目の点しか送らないホストでも、ブロックの長さで音が変わらない") {
+    use<Gain>();
+    const std::vector<std::pair<int, double>> bends = {{700, 0.2}, {1500, 0.6}, {5000, 0.9}, {5021, 0.7}, {9333, 0.4}, {12288, 0.5}, {12800, 0.3}, {15001, 1.0}, {20481, 0.0}};
+    const auto play = [&](int cut) {
+        Host host;
+        const Audio in = noise(24000, 0.5, 5);
+        Audio out = in;
+        for (std::size_t at = 0; at < in.size();) {
+            const std::size_t frames = std::min(in.size() - at, static_cast<std::size_t>(cut));
+            Points points;
+            for (const auto& [when, value] : bends)
+                if (static_cast<std::size_t>(when) >= at && static_cast<std::size_t>(when) < at + frames) points.emplace_back(static_cast<int32>(static_cast<std::size_t>(when) - at), value);
+            Changes changes;
+            if (!points.empty()) changes.add(kGain, points);
+            host.block(in, out, at, static_cast<int32>(frames), &changes);
+            at += frames;
+        }
+        return out;
+    };
+    const Audio once = play(32);
+    for (int cut : {1, 37, 64, 480, 1024, 2048, 4096}) {
+        CAPTURE(cut);
+        CHECK(differsAt(play(cut), once) == -1);
+    }
 }
 
 TEST_CASE("VST3：段階のつまみは、点の時刻で切り替わり、途中の段階を通らない") {
