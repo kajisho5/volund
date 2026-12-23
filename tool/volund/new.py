@@ -98,7 +98,6 @@ def run(args: Namespace, report: Report) -> None:
             for name in ("states", "golden"):
                 (work / "tests" / name).mkdir(parents=True)
                 (work / "tests" / name / ".gitkeep").touch()  # 空のフォルダも git に残す
-            lock.update(project.load(work, report), report)
             if root.exists():
                 root.rmdir()
             work.rename(root)

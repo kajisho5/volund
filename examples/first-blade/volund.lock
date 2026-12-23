@@ -3,6 +3,7 @@ format = 1
 
 [ids]
 plugin      = "com.example.first-blade"
+maker       = "Exmp"
 vst3        = "cd507416f60c5c9aa331e47f59419a98"
 au_type     = "aufx"
 au_subtype  = "McAJ"

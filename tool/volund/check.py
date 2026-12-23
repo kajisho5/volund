@@ -133,15 +133,22 @@ def _forbidden(root: Path, report: Report) -> None:
         report.problem("C06", title, file=name, fix=fix)
 
 
-def _products(top: Path) -> list[Path]:
-    """製品のフォルダ。リンクの先も見る"""
-    found, seen = [], set()
+def walk_links(top: Path) -> Iterator[tuple[str, list[str], list[str]]]:
+    """os.walk と同じ。ただし、リンクの先も見る。リンクの輪に入らないよう、同じ所は 1 回だけ"""
+    seen = set()
     for folder, folders, names in os.walk(top, followlinks=True):
         real = os.path.realpath(folder)
-        if real in seen:  # 2 つ目の入口か、リンクの輪
+        if real in seen:
             folders.clear()
             continue
         seen.add(real)
+        yield folder, folders, names
+
+
+def _products(top: Path) -> list[Path]:
+    """製品のフォルダ"""
+    found = []
+    for folder, folders, names in walk_links(top):
         folders[:] = sorted(_inside(folders))
         if project.FILE in names:
             found.append(Path(folder).relative_to(top))

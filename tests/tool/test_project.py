@@ -42,10 +42,13 @@ MISTAKES = {
     "smooth_ms が範囲の外": ("default = 6.0", "default = 6.0\nsmooth_ms = 1001", "C01", "smooth_ms", "0〜1000"),
     "default がない": ("default = 6.0\n", "", "C01", "[[param]]", "param.default がない（drive）"),
     "極端に長い名前": ('"First Blade"', '"' + "長" * 5000 + '"', "C01", "長長", "64 文字"),
+    "3 連の引用符が閉じていない": ('"First Blade"', '"""First Blade', "C01", "", "ここより上"),
+    "全角の空白で字下げ": ("mix    = true", "mix　= true", "C01", "mix　=", "mix<U+3000>= true"),
     "名前が空": ('"First Blade"', '""', "C01", "[plugin]", "plugin.name"),
     "名前の前に空白": ('"First Blade"', '" First Blade"', "C01", '" First Blade"', "空白"),
     "ファイルにできない名前": ('"First Blade"', '"First/Blade"', "C01", "First/Blade", "ファイルの名前"),
     "Windows の予約名": ('"First Blade"', '"nul"', "C01", '"nul"', "機器の名前"),
+    "Windows の予約名（小さい数字）": ('"First Blade"', '"com¹"', "C01", '"com¹"', "機器の名前"),
     "Windows の予約名と拡張子": ('"First Blade"', '"Com1.x"', "C01", '"Com1.x"', "機器の名前"),
     "1 つ上のフォルダ": ('"First Blade"', '".."', "C01", '".."', "「.」"),
     "隠しファイル": ('"First Blade"', '".Blade"', "C01", '".Blade"', "「.」"),
@@ -274,15 +277,18 @@ class Project(Case):
         broken = """a = NaN|a = 2024-02-30T25:00:00|a|= 1|[a.]|a b|a = 6dB|a = 1\na = 2|a = {b = 1, b = 2}|[a]\n[a]|[a]\nb.c = 1\n[a.b]|[a.b]\n[a]\nb.c = 1
             a = {b = 1}\na.c = 1|a = []\n[[a]]|[a|[[a]|a = [1|a = {b = 1|a = "x|a = "x\nb = 1|a = 'x|a = 'x\nb = 'y'|a = \'\'\'x|a = \"\"\"x
             a = "\x01"|a = '\x01'|# \x01|a = "\\m"|a = "\\Users"|a = "\\ud800\""""
-        for text in re.split(r"\||\n {12}", broken):
-            with self.subTest(text):
-                with self.assertRaises(tomlfile.tomllib.TOMLDecodeError):
+        for text in [*re.split(r"\||\n {12}", broken), "a = " + "1" * 5000]:
+            with self.subTest(text[:40]):
+                with self.assertRaises(ValueError):
                     tomlfile.tomllib.loads(text)
                 (problem,) = self.load(text)[1].problems
                 self.assertRegex(problem["why"], JAPANESE)
 
     def test_missing(self) -> None:
         self.assertIn("volund new", self.json("check", code=2)["problems"][0]["fix"])
+        (self.root / "volund.toml").mkdir()
+        (problem,) = self.json("check", code=2)["problems"]
+        self.assertEqual((problem["code"], problem["title"]), ("C01", "volund.toml を読めない"))
 
     def test_missing_item_points_at_its_table(self) -> None:
         text = EXAMPLE.replace("default = 12000.0\n", "")

@@ -3,6 +3,7 @@
 import json
 import subprocess
 import unittest
+from pathlib import Path
 from unittest import mock
 
 from helper import ROOT, Case
@@ -12,7 +13,7 @@ from volund.new import maker_code
 from volund.report import Report
 
 FILES = """.gitignore AGENTS.md CLAUDE.md CMakeLists.txt src/first_blade.cpp tests/golden/.gitkeep tests/states/.gitkeep
-    volund.lock volund.toml""".split()
+    volund.toml""".split()
 
 
 class New(Case):
@@ -28,6 +29,20 @@ class New(Case):
         self.assertEqual([p.name for p in self.root.iterdir()], ["first-blade"])
         for name in FILES:
             self.assertNotIn("@NAME@", (self.root / "first-blade" / name).read_text(encoding="utf-8"))
+
+    def test_rewrite(self) -> None:
+        """番号の記録は、最初の check が作る。作ってすぐコミットしても、見本のつまみを自由に書き換えられる"""
+        self.json("new", "first-blade", code=0)
+        for words in (("init", "-q"), ("add", "."), ("commit", "-q", "-m", "test")):
+            self.git(*words)
+        settings = self.root / "first-blade" / project.FILE
+        settings.write_text(settings.read_text(encoding="utf-8").replace("max     = 24.0", "max     = 36.0"), encoding="utf-8")
+        self.git("commit", "-q", "-a", "-m", "test")
+        (problem,) = self.json("check", "-C", "first-blade", code=1)["problems"]
+        self.assertEqual((problem["code"], problem["where"]["file"]), ("C03", lock.FILE))  # 記録を、まだコミットしていない
+        self.git("add", ".")
+        self.git("commit", "-q", "-m", "test")
+        self.assertEqual(self.json("check", "-C", "first-blade", code=0)["problems"], [])
 
     def test_short(self) -> None:
         """見本は短い（docs/design.md の G1。空行は除く）"""
@@ -60,7 +75,7 @@ class New(Case):
         self.json("new", "file", code=2)
 
     def test_cannot_write(self) -> None:
-        for place in ((new.tempfile, "TemporaryDirectory"), (new.lock, "update")):  # 始めと、途中
+        for place in ((new.tempfile, "TemporaryDirectory"), (new.Path, "touch")):  # 始めと、途中
             with self.subTest(place), mock.patch.object(*place, side_effect=PermissionError(13, "Permission denied")):
                 code, out, _ = self.inside("new", "first-blade", "--json")
             self.assertEqual((code, json.loads(out)["problems"][0]["title"]), (2, "first-blade を作れない"))
@@ -72,18 +87,19 @@ class New(Case):
 
     def test_two_at_once(self) -> None:
         """同じ名前で同時に作っても、できるのは 1 つで、中身がそろっている"""
-        update = lock.update
+        touch = Path.touch
 
-        def other_first(*args):
-            with mock.patch.object(new.lock, "update", update):
+        def other_first(*args, **more):
+            if not (self.root / "first-blade").exists():
                 self.json("new", "first-blade", code=0)
-            return update(*args)
+                self.json("check", "--all", ".", code=0)  # 作りかけのものは、製品に数えない
+            return touch(*args, **more)
 
-        with mock.patch.object(new.lock, "update", other_first):
+        with mock.patch.object(new.Path, "touch", other_first):
             code, _, err = self.inside("new", "first-blade")
         self.assertEqual((code, "作れない" in err), (2, True))
         self.assertEqual([p.name for p in self.root.iterdir()], ["first-blade"])
-        self.assertEqual(self.files("first-blade"), FILES)
+        self.assertEqual(self.files("first-blade"), sorted([*FILES, lock.FILE]))  # check が作った記録も残る
 
     def test_names(self) -> None:
         for name, better in {

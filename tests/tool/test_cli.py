@@ -46,6 +46,8 @@ class Command(Case):
                 data = self.json(*args, code=code)
                 self.assertEqual(list(data)[: len(KEYS)], KEYS)
                 self.assertEqual((data["volund"], data["command"]), (VERSION, command))
+                self.assertEqual([p["severity"] for p in data["problems"]].count("error") > 0, code > 0)
+                self.assertTrue(data["summary"])  # AI は、まずここを読む
                 self.assertEqual(self.volund("--json", *args).returncode, code)  # コマンドの前に書いてもよい
 
     def test_exit_code_numbers(self) -> None:
@@ -63,6 +65,7 @@ class Command(Case):
         )
         self.assertEqual(self.inside("check"), (0, "7 項目中 6 合格、0 不合格、1 未実施\n", note))
         self.assertEqual(self.inside("check", "--quiet"), (0, "", ""))
+        self.assertEqual(self.inside("seal"), (2, "", "エラー usage: volund seal は、まだ作っていない\n"))  # 同じ文を 2 回出さない
 
         self.edit("[ui]\nsize = [560, 320]\n", "")
         self.edit("max     = 24.0", "max = true")
@@ -173,15 +176,18 @@ runpy.run_path(sys.argv[0], run_name="__main__")"""
                 self.assertEqual((done.returncode, done.stderr), (130, ""))
                 self.assertEqual(json.loads(done.stdout)["summary"], "途中で止めた")
 
+        cleaned = []
+
         def twice(args, report) -> None:
             try:
                 os.kill(os.getpid(), signal.SIGINT)
-            finally:
+            finally:  # 片付けている間に、もう一度
                 os.kill(os.getpid(), signal.SIGTERM)
+                cleaned.append(True)
 
-        with mock.patch.object(check, "run", side_effect=twice):  # 片付けている間に、もう一度
+        with mock.patch.object(check, "run", side_effect=twice):
             code, out, err = self.inside("check", "--json")
-        self.assertEqual((code, json.loads(out)["summary"], err), (130, "途中で止めた", ""))
+        self.assertEqual((code, json.loads(out)["summary"], err, cleaned), (130, "途中で止めた", "", [True]))
 
     def test_failures_inside(self) -> None:
         """道具の中の失敗と、途中で print したもの"""

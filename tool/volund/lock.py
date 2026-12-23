@@ -72,8 +72,9 @@ class _Record:
 
 
 _CODE = pattern("[A-Za-z0-9]{4}", 4, ("4 文字のコード", "a 4-character code"), "FiBl")
-_IDS = {  # なければ、product_ids の値で埋める
+_IDS = {  # なければ、volund.toml と product_ids の値で埋める
     "plugin": text(128, "com.example.first-blade"),
+    "maker": _CODE,
     "vst3": pattern("[0-9a-f]{32}", 32, ("16 進の 32 桁", "32 hexadecimal digits"), "0123456789abcdef0123456789abcdef"),
     "au_type": _CODE,
     "au_subtype": _CODE,
@@ -263,8 +264,8 @@ def update(project: Project, report: Report, *, force: bool = False) -> Lock:
                     f". If you never handed out the product, delete {FILE} and run this again",
                 )
             fix += t(
-                "。配ったものをどうしても変えるなら、人が volund check --break を実行する",
-                ". To change a released product anyway, a person must run volund check --break",
+                "。どうしても変えるなら、人が volund check --break を実行する",
+                ". To change it anyway, a person must run volund check --break",
             )
         report.problem("C03", title, severity="warning" if force else "error", fix=fix, **more)
 
@@ -279,12 +280,22 @@ def update(project: Project, report: Report, *, force: bool = False) -> Lock:
             undo = t("plugin.id を元に戻す", "restore plugin.id")
             broken(title, undo, here.ids.get("plugin") == project.id, file=FILE, found=project.id, expected=ids["plugin"], why=why)
         ids = {}
-    fresh = product_ids(project.id)
-    ids = fresh | ids | {"plugin": project.id, "aax_native": fresh["aax_native"] | ids.get("aax_native", {})}
+    maker = kept.ids.get("maker", project.maker_code)
+    if ids and maker != project.maker_code:  # AU と AAX は、作者のコードと製品のコードの組で見分ける
+        title = t(f"maker.code が、{FILE} の記録と違う", f"maker.code differs from the record in {FILE}")
+        why = t(
+            "AU と AAX の番号が変わり、曲に入っているプラグインが見つからなくなる",
+            "the AU and AAX ids would change, and songs would no longer find the plug-in",
+        )
+        undo = t("maker.code を元に戻す", "restore maker.code")
+        broken(title, undo, here.ids.get("maker") == project.maker_code, file="volund.toml", found=project.maker_code, expected=maker, why=why)
+    now = {"plugin": project.id, "maker": project.maker_code}
+    fresh = now | product_ids(project.id)
+    ids = fresh | ids | now | {"aax_native": fresh["aax_native"] | ids.get("aax_native", {})}
 
     edited = _moved(kept, here)
     if here.ids.get("plugin") == kept.ids.get("plugin"):
-        edited += [key for key, value in kept.ids.items() if here.ids.get(key) != value]
+        edited += [key for key, value in kept.ids.items() if here.ids.get(key) not in (value, now.get(key))]
     if here.params and edited:
         title = t(
             f"{FILE} が書き換えられていたので、コミットしてある番号に戻した",

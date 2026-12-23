@@ -228,7 +228,8 @@ PLUGIN = {
     "features": Rule((list,), ("CLAP の分類を 1 つ以上", "one or more CLAP features"), '["distortion"]', lambda v: texts(v) and len(v) > 0, need=True),
 }
 MAKER = {"name": text(64, "Example Audio", need=True), "code": _MAKER_CODE, "url": _URL}
-FORMATS = {"build": _several("clap", "vst3", "au", "aax", default=("clap", "vst3", "au"))}
+FORMAT_NAMES = ("clap", "vst3", "au", "aax")
+FORMATS = {"build": _several(*FORMAT_NAMES, default=("clap", "vst3", "au"))}
 AUDIO = {
     "layouts": _several("mono", "stereo", default=("mono", "stereo")),
     "sidechain": flag(False),

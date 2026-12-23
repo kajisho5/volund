@@ -11,7 +11,7 @@
 
 namespace volund {
 
-// 格子：音の先頭から数えた 32 サンプルごとの区切り。つまみの値と係数は、格子の頭でだけ変わる
+// 格子：32 サンプルごとの区切り。再生中は曲の頭から数える。つまみの値と係数は、格子の頭でだけ変わる
 inline constexpr int kGrid = 32;
 inline constexpr int kMaxChannels = 2;
 
@@ -303,6 +303,6 @@ constexpr bool sameClass(const char* given, const char* wanted) {
     static_assert(::volund::detail::sameClass(#Class, ::volund_gen::className),                           \
                   "volund.toml の plugin.class と、VOLUND_PLUGIN に渡したクラスの名前が違う");            \
     const ::volund::detail::Product& volund::detail::product() {                                          \
-        static const Product it{::volund_gen::plugin, []() -> ::volund::EffectBase* { return new Class; }}; \
+        static const Product it{::volund_gen::plugin, []() -> ::volund::EffectBase* { return new ::Class; }}; \
         return it;                                                                                        \
     }

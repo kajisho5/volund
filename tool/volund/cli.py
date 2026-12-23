@@ -47,10 +47,8 @@ _ARGPARSE = (
     (r"argument (.+): expected one argument", r"\1 に値がない"),
     (r"argument (.+): expected at least one argument", r"\1 に値がない"),
     (r"argument (.+): invalid choice: (.+) \(choose from (.+)\)", r"\1 に \2 は使えない。使えるのは \3"),
-    (r"argument (.+): invalid \w+ value: (.+)", r"\1 に \2 は使えない"),
     (r"argument (.+): not allowed with argument (.+)", r"\1 と \2 は一緒に使えない"),
     (r"argument (.+): ignored explicit argument (.+)", r"\1 に値は付けられない：\2"),
-    (r"ambiguous option: (.+) could match (.+)", r"\1 だけでは決まらない。候補は \2"),
 )
 
 

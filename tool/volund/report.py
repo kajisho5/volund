@@ -83,7 +83,7 @@ class Report:
             "volund": VERSION,
             "command": self.command,
             "ok": self.ok,
-            "summary": self.summary,
+            "summary": self.summary or next((p["title"] for p in self.problems), self.text.partition("\n")[0]),
             "relaxed": self.relaxed,
             "problems": self.problems,
             "skipped": self.skipped,
@@ -108,7 +108,7 @@ class Report:
         out += [t(f"未実施 {s['code']}: {s['reason']}", f"skipped {s['code']}: {s['reason']}") for s in self.skipped]
         return out
 
-    def show(self, *, as_json: bool, quiet: bool, log: Path | None = None) -> None:
+    def show(self, *, as_json: bool, quiet: bool, log: Path) -> None:
         """結果を出す。quiet なら、まとめと、直さなくてよいことは出さない。log は、端末に出しきれない分を書くファイル"""
         if as_json:
             print(json.dumps(self.data(), ensure_ascii=False, indent=2))
@@ -117,17 +117,16 @@ class Report:
         room = MAX_LINES - 2  # 「ほか N 行」と、まとめの分
         if len(lines) > room:
             more = t(f"ほか {len(lines) - room} 行", f"{len(lines) - room} more lines")
-            if log is not None:
-                try:
-                    log.parent.mkdir(parents=True, exist_ok=True)
-                    log.write_text("\n".join(lines) + "\n", encoding="utf-8", errors="backslashreplace")
-                    more += t(f"。全部は {log}", f"; all of them are in {log}")
-                except OSError as e:
-                    more += t(f"。{log} に書けない（{e}）", f"; cannot write {log} ({e})")
+            try:
+                log.parent.mkdir(parents=True, exist_ok=True)
+                log.write_text("\n".join(lines) + "\n", encoding="utf-8", errors="backslashreplace")
+                more += t(f"。全部は {log}", f"; all of them are in {log}")
+            except OSError as e:
+                more += t(f"。{log} に書けない（{e}）", f"; cannot write {log} ({e})")
             lines = [*lines[:room], more]
         if lines:
             print("\n".join(lines), file=sys.stderr)
-        if self.summary and not quiet:
+        if self.summary and not quiet and self.summary not in (p["title"] for p in self.problems):  # 同じ文を 2 回出さない
             print(self.summary)
         if self.text:
             print(self.text)

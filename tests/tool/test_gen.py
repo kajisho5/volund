@@ -131,12 +131,13 @@ class Header(Case):
                 found = [tuple(v.decode() if isinstance(v, bytes) else v for v in row) for row in ast.literal_eval(out)]
                 self.assertEqual(found, expected)
 
-    def test_no_params_and_too_many(self) -> None:
+    def test_no_params_and_many(self) -> None:
+        nothing = re.sub(r"\[frame\][^\[]*", "", HEAD)  # Bypass だけで、ページもない
         many = "".join(f'[[param]]\nid = "p{i}"\nname = "P{i}"\nhelp = "試し"\nmin = 0\nmax = 1\ndefault = 0\n' for i in range(1024))
-        for text in (HEAD, HEAD + many):
+        for text in (nothing, HEAD, HEAD + many):
             self.make(text)
             for compiler in COMPILERS:
-                with self.subTest(compiler, params=text.count("[[param]]")):
+                with self.subTest(compiler, params=text.count("[[param]]"), frame="[frame]" in text):
                     self.compile(compiler, '#include "volund.gen.hpp"\nint main() { Params p; static_cast<void>(p); }\n', "-fsyntax-only")
 
     def test_numbers_follow_the_lock(self) -> None:

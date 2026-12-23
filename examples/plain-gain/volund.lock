@@ -3,6 +3,7 @@ format = 1
 
 [ids]
 plugin      = "com.example.plain-gain"
+maker       = "Exmp"
 vst3        = "c64b90880f4d58fa86133576720187c1"
 au_type     = "aufx"
 au_subtype  = "UPnQ"

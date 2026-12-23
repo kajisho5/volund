@@ -123,6 +123,18 @@ class Lock(Case):
         self.assertEqual((problem["found"], problem["expected"]), ("com.example.second-blade", "com.example.first-blade"))
         self.assertIn("人が volund check --break を実行する", problem["fix"])
 
+    def test_other_maker(self) -> None:
+        """AU と AAX は、作者のコードと製品のコードの組で見分ける"""
+        self.numbers(EXAMPLE)
+        text = EXAMPLE.replace('"Exmp"', '"Othr"')
+        self.assertNotEqual(text, EXAMPLE)
+        problem = self.refused(text)
+        self.assertEqual((problem["where"]["file"], problem["found"], problem["expected"]), ("volund.toml", "Othr", "Exmp"))
+        _, report = self.update(text, force=True)
+        self.assertEqual([p["severity"] for p in report.problems if p["code"] == "C03"], ["warning"])
+        self.commit()
+        self.numbers(text)
+
     def test_spec_example(self) -> None:
         """4 章の例（段階の名前と plugin がない、前の形）も読める。番号と ID は、書いてあるものを使う"""
         text = next(part for part in SPEC.split("```toml\n") if part.startswith("format = 1")).split("```", 1)[0]
@@ -159,8 +171,9 @@ class Lock(Case):
                 (problem,) = errors(report)
                 self.assertEqual(problem["code"], "C03")
                 self.assertIn("fix", problem)
-                self.assertNotIn("None", " ".join(report.lines()))
-                if line is not None:
+                if line is None:
+                    self.assertNotIn("found", problem)
+                else:
                     self.assertIn(line, text.split("\n")[problem["where"]["line"] - 1])
                 self.assertEqual((self.root / lock.FILE).read_text(encoding="utf-8"), text)
 
@@ -218,7 +231,7 @@ class WithGit(Lock):
 
     def test_free_before_the_first_commit(self) -> None:
         self.update(EXAMPLE)
-        text = EXAMPLE.replace("max     = 24.0", "max = 36.0").replace("com.example.first-blade", "com.example.second-blade")
+        text = EXAMPLE.replace("max     = 24.0", "max = 36.0").replace("com.example.first-blade", "com.example.second-blade").replace("Exmp", "Othr")
         made, report = self.update(text)
         self.assertEqual(errors(report), [])
         self.assertEqual((made.numbers["drive"], made.vst3), (4, lock.product_ids("com.example.second-blade")["vst3"]))
@@ -246,6 +259,7 @@ class WithGit(Lock):
             good[: good.rindex("[[param]]")],
             good.replace('"cd507416f60c5c9aa331e47f59419a98"', '"' + "0" * 32 + '"'),
             good.replace('mono   = "Wzs3"', 'mono   = "Mono"'),
+            good.replace('"Exmp"', '"Othr"'),
         ):
             self.assertNotEqual(text, good)
             path.write_text(text, encoding="utf-8")
@@ -265,10 +279,11 @@ class WithGit(Lock):
         self.assertEqual((problem["found"], problem["expected"]), ("max = 36.0", "max = 24.0"))
         self.assertIn("人が volund check --break で認めたものなら、コミットする", problem["fix"])
 
-        path.write_text(good.replace("com.example.first-blade", "com.example.second-blade"), encoding="utf-8")
-        problem = self.refused(EXAMPLE.replace("com.example.first-blade", "com.example.second-blade"))
-        self.assertEqual(problem["expected"], "com.example.first-blade")
-        self.assertIn("認めたものなら、コミットする", problem["fix"])
+        for before, after in (("com.example.first-blade", "com.example.second-blade"), ("Exmp", "Othr")):
+            path.write_text(good.replace(before, after), encoding="utf-8")
+            problem = self.refused(EXAMPLE.replace(before, after))
+            self.assertEqual(problem["expected"], before)
+            self.assertIn("認めたものなら、コミットする", problem["fix"])
 
     def test_number_taken_by_the_commit(self) -> None:
         """取り込んだコミットと、手元のまだコミットしていない番号がぶつかったら、手元のほうを振り直す"""

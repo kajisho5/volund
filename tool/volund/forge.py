@@ -26,7 +26,7 @@ from typing import BinaryIO
 
 from . import check, gen
 from .lock import Lock
-from .project import Project
+from .project import FORMAT_NAMES, Project
 from .report import BUILD, MISSING, USAGE, Report, Stop, t
 
 VOLUND = Path(__file__).resolve().parents[2]
@@ -36,7 +36,7 @@ MAX_ERRORS = 20  # コンパイルエラーは、最初のもの以外は巻き�
 
 
 def options(parser: ArgumentParser) -> None:
-    parser.add_argument("--format", nargs="+", choices=("clap", "vst3", "au", "aax"), help=t("この形式だけ作る", "build only these formats"))
+    parser.add_argument("--format", nargs="+", choices=FORMAT_NAMES, help=t("この形式だけ作る", "build only these formats"))
     parser.add_argument("--debug", action="store_true", help=t("デバッグ用に作る。build/debug/ に置く", "build for debugging, into build/debug/"))
     parser.add_argument("--clean", action="store_true", help=t("前に作ったものを消してから作る", "delete earlier results first"))
 
@@ -46,6 +46,7 @@ def run(args: Namespace, report: Report) -> None:
     report.skipped.clear()  # 検査のほうの「未実施」。ここで知らせるのは、作れない形式だけ
     formats = _formats(project, args.format, report)
     env = environment(report)
+    _check_names(args.root, env, report)
     build = args.root / "build"
     try:
         with _alone(build):
@@ -90,7 +91,7 @@ def _formats(project: Project, asked: list[str] | None, report: Report) -> list[
             report.skip(fmt, reason)
     formats = [fmt for fmt in wanted if _cannot(fmt) is None]
     if not formats:
-        report.summary = t("この OS で作れる形式がない", "none of the formats can be built on this system")
+        report.problem("usage", t("この OS で作れる形式がない", "none of the formats can be built on this system"))
         raise Stop(USAGE)
     return formats
 
@@ -133,7 +134,7 @@ def _info(project: Project, lock: Lock, fmt: str) -> dict:
         "NSHighResolutionCapable": True,
     }
     if fmt == "au":
-        major, minor, patch = map(int, project.version.split("."))
+        major, minor, patch = map(min, map(int, project.version.split(".")), (0xFFFF, 0xFF, 0xFF))  # 4 バイトに 3 つを詰める
         info["AudioComponents"] = [
             {
                 "name": f"{project.maker_name}: {project.name}",
@@ -155,17 +156,17 @@ def _info(project: Project, lock: Lock, fmt: str) -> dict:
 
 def _put(path: Path, data: bytes, mode: int | None = None) -> None:
     """中身が同じなら触らない。変えるときは、別の名前で書いてから置き換える（ホストが使っている最中のファイルを壊さない）"""
-    if path.is_file() and path.read_bytes() == data:
-        return
-    path.parent.mkdir(parents=True, exist_ok=True)
-    temporary = path.with_name(f".{os.getpid()}.tmp")
+    temporary = path.with_name(f".{path.name}.tmp")
     try:
+        if path.is_file() and path.read_bytes() == data:
+            return
+        path.parent.mkdir(parents=True, exist_ok=True)
         temporary.write_bytes(data)
         if mode is not None:
             temporary.chmod(mode)
         os.replace(temporary, path)
     finally:
-        temporary.unlink(missing_ok=True)
+        temporary.unlink(missing_ok=True)  # 前の回が、途中で止められて残したものも消す
 
 
 def _size(path: Path) -> int:
@@ -223,23 +224,29 @@ def _build(project: Project, formats: list[str], config: str, env: dict[str, str
     # mark は、work がそのまま使えるしるし。動かす前に消し、最後まで動いたら書く。途中で止められたら残らない
     mark = work / "volund.json"
     now = {"setup": _setup(configure, env), "files": _times(project.root)}
+    _no_future(project.root, now["files"], report)
     try:
         before = json.loads(mark.read_bytes())
         mark.unlink()
         ready = before["setup"] == now["setup"] and not _missed(before, now)
-    except (FileNotFoundError, ValueError):
+    except (FileNotFoundError, ValueError, KeyError):
         ready = False
 
     log = build / "log" / "forge.log"
     log.parent.mkdir(parents=True, exist_ok=True)
     report.files["log"] = log.relative_to(project.root).as_posix()
-    with log.open("wb") as out:
+    with log.open("w+b", buffering=0) as out:  # 子のプログラムと、書く位置を共有する
+        code = _command(ninja, out, env) if ready else BUILD
+        if ready and _broken(out):
+            ready = False
+            out.seek(0)
+            out.truncate()
         if not ready:
             _check_cmake(env, report)
             _remove(work)
             ready = _command(configure, out, env) == 0
-        code = _command(ninja, out, env) if ready else BUILD
-    if ready and code >= 0:  # 負の数は、ninja が kill されたとき
+            code = _command(ninja, out, env) if ready else BUILD
+    if ready:
         _put(mark, json.dumps(now | {"end": time.time_ns()}).encode())
     if code != 0:
         _explain(_read(log), project, report)
@@ -248,9 +255,14 @@ def _build(project: Project, formats: list[str], config: str, env: dict[str, str
     return {fmt: work / f"{fmt}{suffix}" for fmt in formats}
 
 
+def _broken(out: BinaryIO) -> bool:
+    """C++ の誤りでなく、CMake が作ったものが壊れていて止まったか"""
+    out.seek(0)
+    return re.search(rb"^ninja: error: ", out.read(), re.M) is not None
+
+
 def _command(command: list[str], out: BinaryIO, env: dict[str, str]) -> int:
     out.write(os.fsencode(f"$ {shlex.join(command)}\n"))
-    out.flush()
     streams = {"stdin": subprocess.DEVNULL, "stdout": out, "stderr": subprocess.STDOUT}
     with subprocess.Popen(command, env=env, close_fds=False, **streams) as child:  # close_fds は、_alone の鍵を渡すため
         try:
@@ -279,12 +291,26 @@ def _times(root: Path) -> dict[str, int]:
     """ビルドに使うファイルの更新時刻"""
     paths = [str(root / "CMakeLists.txt")]
     for top in (root / "src", root / "build" / "gen", *(VOLUND / name for name in ("cmake", "include", "src", "third_party"))):
-        paths += (os.path.join(folder, name) for folder, _, names in os.walk(top) for name in names)
+        paths += (os.path.join(folder, name) for folder, _, names in check.walk_links(top) for name in names)
     times = {}
     for path in paths:
         with contextlib.suppress(FileNotFoundError):  # 数えている間に消えた（エディタの一時ファイルなど）
             times[path] = os.stat(path).st_mtime_ns
     return times
+
+
+def _no_future(root: Path, times: dict[str, int], report: Report) -> None:
+    """日付が未来のファイルを、今の日付に直す。ninja が、いつまでも「変わった」と見て、終わらなくなるため"""
+    late = [path for path, when in times.items() if when > time.time_ns() + 10 * 10**9]  # 10 秒までなら、待てば済む
+    for path in late:
+        os.utime(path)
+        times[path] = os.stat(path).st_mtime_ns
+    if late:
+        first = Path(late[0])
+        first = first.relative_to(root) if first.is_relative_to(root) else first
+        title = t(f"日付が未来のファイルが {len(late)} 個あったので、今の日付に直した", f"{len(late)} file(s) were dated in the future; set to now")
+        fix = t("何度も出るなら、PC の時計を合わせる", "if this keeps coming back, set the clock of this computer")
+        report.problem("file", title, severity="warning", file=first, fix=fix)
 
 
 def _missed(before: dict, now: dict) -> bool:
@@ -324,7 +350,8 @@ def _compiler(env: dict[str, str]) -> str | None:
 
 def environment(report: Report) -> dict[str, str]:
     """ビルドに使う環境変数。足りない道具があれば、入れ方を出して止める"""
-    env = {**os.environ, "LC_ALL": "C", "VSLANG": "1033", "CLICOLOR_FORCE": "0"}  # エラーの文を読み取るので、英語で、色なしで出させる
+    env = {"PATH": os.defpath, **os.environ}
+    env |= {"LC_ALL": "C", "VSLANG": "1033", "CLICOLOR_FORCE": "0"}  # エラーの文を読み取るので、英語で、色なしで出させる
     candidates = ("c++", "g++", "clang++")
     if sys.platform == "win32":
         candidates = ("cl",)
@@ -344,6 +371,21 @@ def environment(report: Report) -> dict[str, str]:
         report.summary = t(f"足りない道具がある: {', '.join(missing)}", f"missing tools: {', '.join(missing)}")
         raise Stop(MISSING)
     return env
+
+
+def _check_names(root: Path, env: dict[str, str], report: Report) -> None:
+    """CMake が、どう書いても扱えない名前を断る。CMake に渡すと、分かりにくい所で失敗する"""
+    paths = [root, VOLUND, Path(env.get("VOLUND_CACHE", ""))]
+    for folder, _, files in check.walk_links(root / "src"):
+        paths += (Path(folder, file).relative_to(root) for file in files if file.endswith(".cpp"))
+    for name in map(Path.as_posix, paths):
+        hard = re.search(r'["\\;|<>\n]|\$\w*\{', name)
+        if hard or name.count("[") != name.count("]"):
+            sign = hard[0] if hard else t("[ と ] の数が違う", "unpaired [ or ]")
+            title = t("フォルダかファイルの名前を、CMake が扱えない", "CMake cannot handle this folder or file name")
+            fix = t('名前を変える。使えないのは " \\ ; | < > ${ と改行、数の合わない [ ]', 'rename it. Not usable: " \\ ; | < > ${, a line break, unpaired [ ]')
+            report.problem("usage", title, file=name, found=sign, fix=fix)
+            raise Stop(USAGE)
 
 
 def _check_cmake(env: dict[str, str], report: Report) -> None:
@@ -477,7 +519,7 @@ def _from_cmake(task: str, root: str, *rest: str) -> int:
     except Stop as stop:
         report.code = stop.code
         report.skipped.clear()
-        report.show(as_json=False, quiet=False)
+        report.show(as_json=False, quiet=False, log=Path(root, "build", "log", "forge.txt"))
     return report.code
 
 

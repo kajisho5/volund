@@ -111,7 +111,7 @@ class Flow(Case):
 
     def test_rebuilds_only_what_changed(self) -> None:
         first = self.ok()
-        kit = kits(CACHE)
+        kit = {path: path.stat().st_mtime_ns for path in CACHE.glob("kit/*/*")}
         before = self.source.stat()
 
         self.assertEqual(self.ok(), first)
@@ -142,7 +142,19 @@ class Flow(Case):
         settings.write_text(settings.read_text().replace("0.1.0", "0.2.0"))
         self.assertIn(b"0.2.0", self.ok()["clap"])
 
-        self.assertEqual(kits(CACHE), kit)
+        self.assertEqual({path: path.stat().st_mtime_ns for path in CACHE.glob("kit/*/*")}, kit)
+
+    def test_a_linked_folder(self) -> None:
+        """製品どうしで分け合う C++ を、リンクで src/ に入れる"""
+        shared = self.root / "shared"
+        shared.mkdir()
+        (shared / "half.cpp").write_text("float half(float x) { return x * 0.5f; }\n")
+        (self.root / "src" / "shared").symlink_to(shared, target_is_directory=True)
+        self.source.write_text("float half(float);\n" + self.good.replace("std::tanh(x)", "half(x)"))
+        first = self.ok()
+        (shared / "half.cpp").write_text("float half(float x) { return x * 0.25f; }\n")
+        os.utime(shared / "half.cpp", (0, 0))  # 日付の古いファイルに差し替えたとき
+        self.assertNotEqual(self.ok(), first)
 
     def test_an_older_list(self) -> None:
         """CMakeLists.txt を、日付の古いものに戻す"""
@@ -196,16 +208,18 @@ class Flow(Case):
         self.assertEqual(result["exit"], 0, result)
         self.assertEqual([s["code"] for s in result["skipped"]], ["au", "aax"])
         self.assertEqual(list(self.made()), ["clap"])
-        self.assertEqual(self.forge("--format", "au", "aax")["exit"], 2)
-        self.assertEqual(self.forge("--format", "vst3")["exit"], 2)
+        for words in (("au", "aax"), ("vst3",)):
+            result = self.forge("--format", *words)
+            self.assertEqual((result["exit"], [p["code"] for p in result["problems"]]), (2, ["usage"]))
 
     def test_ide(self) -> None:
         """VOLUND_DIR だけを渡して、CMake を直接使う"""
         work = self.root / "ide"
 
-        def cmake(*words: object) -> None:
-            done = subprocess.run(["cmake", *words], capture_output=True, encoding="utf-8")
-            self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+        def cmake(*words: object, ok: bool = True) -> str:
+            done = subprocess.run(["cmake", *words], stdout=subprocess.PIPE, stderr=subprocess.STDOUT, encoding="utf-8")
+            self.assertEqual(done.returncode == 0, ok, done.stdout)
+            return done.stdout
 
         cmake("-S", self.root, "-B", work, "-G", "Unix Makefiles", "-DCMAKE_BUILD_TYPE=Release", f"-DVOLUND_DIR={VOLUND}")
         cmake("--build", work)
@@ -215,6 +229,11 @@ class Flow(Case):
         settings.write_text(settings.read_text().replace("0.1.0", "0.2.0"))
         cmake("--build", work)
         self.assertIn(b"0.2.0", self.made(folder="ide")["vst3"])
+
+        settings.write_text(settings.read_text() + '[[param]]\nid = "x"\n' * 20)
+        log = self.root / "build" / "log" / "forge.txt"
+        self.assertIn(f"全部は {log}", cmake("--build", work, ok=False))
+        self.assertEqual(log.read_text(encoding="utf-8").count("C02"), 19)  # 同じ id
 
 
 class Symbols(Case):
@@ -238,7 +257,12 @@ class Failures(Case):
         wrong = (
             ("void reset() override { z_[0] = nothing; }", line),
             ("void reset() override { z_[0] = 0.0f }", line),
-            ("void reset() override {} void prepare(volund::Setup& s) override { s.buffer<std::string>(4); }", line),  # VOLUND のヘッダーの中で止まる
+            ("void reset() override {} void prepare(const volund::Setup& s) override { s.buffer<std::string>(4); }", line),  # VOLUND のヘッダーの中で止まる
+            (
+                "template <class T> void grab(const volund::Setup& s) { s.buffer<T>(4); }\n"  # 使った場所が 2 行並ぶ
+                "void reset() override {} void prepare(const volund::Setup& s) override { grab<std::string>(s); }",
+                line,
+            ),
             ("void missing() override {}", line),
         )
         for compiler in ("g++", "clang++"):
@@ -247,7 +271,7 @@ class Failures(Case):
                     self.source.write_text("#include <string>\n" + self.good.replace("void reset() override { z_[0] = z_[1] = 0.0f; }", text))
                     result = self.forge(CXX=compiler)
                     self.assertEqual(result["exit"], 4)
-                    self.assertEqual(set(self.places(result)), {("compile", SOURCE, line + 1)})
+                    self.assertEqual(self.places(result), [("compile", SOURCE, line + 1)])
         self.source.write_text(self.good)
         self.ok()
 
@@ -297,6 +321,10 @@ class Failures(Case):
         self.assertFalse((self.root / "build").exists())
         self.assertEqual(self.forge(CXX="no-such-compiler")["exit"], 3)
 
+        with mock.patch.dict(os.environ):
+            del os.environ["PATH"]
+            self.assertEqual(forge.environment(Report("forge"))["PATH"], os.defpath)
+
         old = tools / "cmake"
         old.write_text("#!/bin/sh\necho cmake version 3.20.6\n")
         old.chmod(0o755)
@@ -317,6 +345,48 @@ class Failures(Case):
         self.assertEqual((result["exit"], result["problems"][0]["title"]), (4, "src/ に C++ のファイル（.cpp）がない"))
         self.source.write_text(self.good)
         self.ok()
+
+    def test_a_broken_work_folder(self) -> None:
+        """CMake が作ったものが壊れていたら、作り直す"""
+        good = self.ok()
+        work = self.root / "build" / "cmake" / "release"
+        listing = self.root / "CMakeLists.txt"
+        for name, broken in (("build.ninja", "rule"), ("CMakeCache.txt", ""), ("CMakeFiles/rules.ninja", "rule"), ("volund.json", "{}")):
+            with self.subTest(name):
+                (work / name).write_text(broken)
+                listing.write_text(listing.read_text() + "\n")  # CMake をやり直させる
+                self.assertEqual(self.ok(), good)
+
+    def test_dates_in_the_future(self) -> None:
+        good = self.ok()
+        late = time.time() + 3 * 24 * 3600
+        for path in (self.root / "CMakeLists.txt", self.source, self.root / "build" / "gen" / "formats.cmake", next(CACHE.glob("kit/*/libclap.a"))):
+            with self.subTest(path.name):
+                os.utime(path, (late, late))
+                result = self.forge()
+                self.assertEqual((result["exit"], self.made()), (0, good), result)
+                self.assertLess(path.stat().st_mtime, time.time() + 1)
+                named = [str(path.relative_to(self.root))] if path.is_relative_to(self.root) else []  # キャッシュのアーカイブは、黙って直す
+                self.assertEqual([p["where"]["file"] for p in result["problems"]], named)
+
+    def test_names_cmake_cannot_handle(self) -> None:
+        for name in ('src/a"b.cpp', "src/a[b.cpp", "src/${a}.cpp"):
+            with self.subTest(name):
+                (self.root / name).touch()
+                result = self.forge()
+                self.assertEqual((result["exit"], [p["where"]["file"] for p in result["problems"]]), (2, [name]))
+                (self.root / name).unlink()
+        self.assertEqual(self.forge(VOLUND_CACHE=BASE / "a;b")["exit"], 2)
+        self.root = self.root.rename(self.root.with_name("a;b"))
+        self.assertEqual(self.forge()["exit"], 2)
+        self.assertFalse((self.root / "build").exists())
+        self.root = self.root.rename(self.root.with_name("[2026] *?"))  # 記号でも、扱えるもの
+        self.ok()
+
+    def test_cannot_write(self) -> None:
+        (self.root / "build").touch()  # フォルダのはずの所に、ファイルがある
+        result = self.forge()
+        self.assertEqual((result["exit"], [(p["code"], p["where"]["file"]) for p in result["problems"]]), (4, [("file", str(self.root / "build"))]))
 
     def test_a_failed_check_stops_everything(self) -> None:
         settings = self.root / "volund.toml"
@@ -345,7 +415,18 @@ class Stopped(Case):
             with self.subTest(how=how):
                 self.source.write_text(self.good + "\n")
                 self.assertEqual(self.stop(how, SOURCE), code)
+                (self.root / "build" / f".{NAME}.clap.tmp").touch()  # 置き換える直前に止められたときの残り
                 self.assertEqual(self.ok(CXX=CXX), good)
+                self.assertEqual(list(self.root.glob("build/**/.*.tmp")), [])
+
+    def test_when_only_ninja_is_killed(self) -> None:
+        """メモリが足りないときなどに、OS が ninja だけを止める"""
+        good = self.ok(CXX=CXX)
+        ninja = 'p=$PPID; while [ "$(cat /proc/$p/comm)" != ninja ]; do p=$(cut -d" " -f4 /proc/$p/stat); done'
+        half = f'case "$*" in *{SOURCE}*) for o; do case "$o" in *.o) echo half > "$o";; esac; done; {ninja}; kill -9 $p; exit 1;; esac'
+        self.source.write_text(self.good + "\n")
+        self.assertEqual(self.forge(CXX=CXX, BEFORE=half)["exit"], 4)
+        self.assertEqual(self.ok(CXX=CXX), good)
 
     def test_while_making_the_kit(self) -> None:
         cache = BASE / "止めるキャッシュ"
@@ -369,12 +450,19 @@ class Shared(Case):
         self.assertEqual(len(kits(cache)), 1)
 
     def test_a_broken_cache(self) -> None:
-        good = self.ok()
-        for archive in (CACHE / "kit").glob("*/libclap.a"):
-            archive.unlink()
-        self.assertEqual(self.ok(), good)
-        self.source.write_text(self.good + "\n")
-        self.assertEqual(self.ok(), good)
+        cache = BASE / "壊すキャッシュ"
+        good = self.ok(VOLUND_CACHE=cache)
+        for name, damage in (
+            ("libclap.a", Path.unlink),
+            ("libclap.a", lambda path: path.write_bytes(b"")),  # つなぐことはできて、入口のないプラグインになる
+            ("libruntime.a", lambda path: path.write_bytes(path.read_bytes()[:5000])),
+            ("sums.txt", lambda path: path.write_bytes(b"")),
+        ):
+            for words in ((), ("--clean",)):
+                with self.subTest(name, words=words):
+                    (archive,) = cache.glob(f"kit/*/{name}")
+                    damage(archive)
+                    self.assertEqual(self.ok(*words, VOLUND_CACHE=cache), good)
 
     def test_a_cache_that_cannot_be_written(self) -> None:
         result = self.forge(VOLUND_CACHE="/proc/volund")
@@ -398,7 +486,7 @@ class Shared(Case):
         # 作っている間に変わったら、その土台は残さない
         source.write_text(good + "// もう一度\n")
         change = f'case "$*" in *clap.cpp*) echo "#error" > "{source}";; esac'
-        result = self.forge(AFTER=change, **more)
+        result = self.forge("--clean", AFTER=change, **more)
         self.assertEqual(result["exit"], 4)
         self.assertIn("もう一度実行する", result["problems"][0]["title"])
         self.assertEqual(len(kits(cache)), 2)
@@ -410,6 +498,12 @@ class Shared(Case):
 
 class Parsing(unittest.TestCase):
     """この PC では出せない形"""
+
+    def test_other_encodings(self) -> None:
+        log = BASE / "cp932.log"
+        log.write_bytes("fatal error C1083: 開けません".encode("cp932"))
+        with mock.patch.object(forge.locale, "getencoding", return_value="cp932"):
+            self.assertEqual(forge._read(log), "fatal error C1083: 開けません")
 
     def test_msvc(self) -> None:
         text = r"""
@@ -474,6 +568,10 @@ class Layout(Case):
                 self.assertEqual((info["CFBundleExecutable"], info["CFBundleIdentifier"]), (NAME, f"com.example.first-blade.{fmt}"))
                 self.assertEqual("AudioComponents" in info, fmt == "au")
         self.assertEqual(info["AudioComponents"][0]["version"], 0x000100)
+        settings = self.root / "volund.toml"
+        settings.write_text(settings.read_text().replace("0.1.0", "2.256.70000"))
+        out, _ = self.place("darwin", "au")
+        self.assertEqual(plistlib.loads((out / "Contents" / "Info.plist").read_bytes())["AudioComponents"][0]["version"], 0x02FFFF)  # 桁があふれて 3.0.0 を追い越さない
 
 
 if __name__ == "__main__":

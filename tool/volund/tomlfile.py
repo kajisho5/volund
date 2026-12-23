@@ -185,12 +185,16 @@ class Source:
         place = re.search(r" \(at (?:line (\d+), column \d+|end of document)\)", message)
         line = int(place[1] or len(rows)) if place else None
         ja = next((v for k, v in _ERRORS.items() if message.startswith(k)), message)
+        fix = t("この行か、その前の行の書き方を直す", "fix this line or the one before it")
+        if message.startswith(("Unterminated", "Unclosed", "Expected \"'")) and message.endswith("(at end of document)"):
+            fix = t("ここより上のどこかで閉じ忘れている。上から順に探して閉じる", "something above this line was never closed; look for it from the top")
+        row = rows[line - 1].strip(" \t")[:80] if line else ""
         self._stop(
             t("TOML として読めない", "not valid TOML"),
             line=line,
-            found="".join(c if c.isprintable() else "?" for c in rows[line - 1].strip()[:80]) if line else None,
+            found="".join(c if c.isprintable() else f"<U+{ord(c):04X}>" for c in row) or None,
             why=t(ja, message),
-            fix=t("この行か、その前の行の書き方を直す", "fix this line or the one before it"),
+            fix=fix,
         )
 
     def _stop(self, title: str, **more) -> None:

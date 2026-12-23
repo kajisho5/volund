@@ -184,8 +184,10 @@ class Check(Case):
     def test_all_with_a_copied_lock(self) -> None:
         """番号の記録だけを写すと、id が違っても番号が重なる"""
         self.products(a=EXAMPLE, b=SECOND)
-        for name in "ab":  # この例には、どの plugin.id の記録かが書いていない
-            (self.root / "製品" / name / "volund.lock").write_text(SPEC.split("```toml\nformat = 1")[1].split("```")[0].join(("format = 1", "")), encoding="utf-8")
+        copied = "format = 1" + SPEC.split("```toml\nformat = 1")[1].split("```")[0]
+        copied = re.sub(r"(?m)^plugin .*\n", "", copied)  # どの plugin.id の記録かが、書いていないもの
+        for name in "ab":
+            (self.root / "製品" / name / "volund.lock").write_text(copied, encoding="utf-8")
         data = self.json("check", "--all", "製品", code=1)
         self.assertEqual([p["title"].split(" ")[0] for p in data["problems"] if p["code"] == "C04"], ["vst3", "AU", "AAX"])
 
