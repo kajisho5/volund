@@ -15,7 +15,7 @@ from .project import Project
 from .report import FAILED, PERSON, USAGE, Report, Stop, t
 
 CODES = ("C01", "C02", "C03", "C04", "C05", "C06", "C07")
-MADE = ("build", "dist")  # 道具が作るフォルダ。調べない
+MADE = ("build", "dist", "target")  # 道具と cargo が作るフォルダ。調べない
 
 
 def options(parser: ArgumentParser) -> None:

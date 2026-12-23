@@ -1,10 +1,17 @@
 #include "bench.hpp"
+#include "inspect.hpp"
 #include "text.hpp"
 #include "watch.hpp"
 #include <limits>
 #include <stdexcept>
 
 namespace temper {
+
+void Plugin::broke() const {
+    char text[1000] = "";
+    if (inspector_ != nullptr) inspector_->trouble(inspector_->self, text, sizeof text);
+    throw Broken(text);
+}
 
 double Random::unit() {  // splitmix64
     state_ += 0x9E3779B97F4A7C15u;

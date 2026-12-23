@@ -1,6 +1,6 @@
+#include "inspect.hpp"
 #include "library.hpp"
 #include "plugin.hpp"
-#include "runtime/inspect.hpp"
 #include "watch.hpp"
 #include <clap/clap.h>
 #include <algorithm>
@@ -48,7 +48,7 @@ public:
         find(latency_, CLAP_EXT_LATENCY);
         find(tail_, CLAP_EXT_TAIL);
         find(render_, CLAP_EXT_RENDER);
-        find(inspector_, volund::detail::kInspector);
+        find(inspector_, kInspector);
         readPorts();
         readParams();
     }
@@ -140,7 +140,7 @@ public:
         p.in_events = &in_;
         p.out_events = &out_;
         const Call call(true);
-        plugin_->process(plugin_, &p);
+        if (plugin_->process(plugin_, &p) == CLAP_PROCESS_ERROR) broke();
     }
 
     std::uint32_t latency() override {

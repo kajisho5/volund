@@ -83,6 +83,8 @@ int run(const std::vector<std::string>& args) {
         const auto module = vst3 ? openVst3(plain[0]) : openClap(plain[0]);
         const Bench bench(*module, options);
         print(plain[1], item->run(bench));
+    } catch (const Broken& e) {
+        print(plain[1], stopped(e));
     } catch (const std::exception& e) {
         print(plain[1], failed(say("開けない", "The product cannot be opened"), e.what(), say("開いて、音を始められる", "a product that opens and starts")));
     }

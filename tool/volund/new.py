@@ -9,7 +9,7 @@ import tempfile
 from argparse import ArgumentParser, Namespace
 from pathlib import Path
 
-from . import lock, project
+from . import lock, project, rust
 from .check import MADE
 from .report import USAGE, Report, Stop, t
 from .tomlfile import odd, show
@@ -40,7 +40,7 @@ def _title(slug: str) -> str:
 
 
 def _good(slug: str) -> bool:
-    return re.fullmatch(r"[a-z][a-z0-9]*(-[a-z0-9]+)*", slug) is not None and slug not in MADE and project.PLUGIN["name"].test(_title(slug))
+    return re.fullmatch(r"[a-z][a-z0-9]*(-[a-z0-9]+)*", slug) is not None and slug not in (*MADE, "volund") and project.PLUGIN["name"].test(_title(slug))
 
 
 def _used(root: Path) -> bool:
@@ -80,18 +80,17 @@ def run(args: Namespace, report: Report) -> None:
 
     name = _title(slug)
     cls = name.replace(" ", "")
-    if cls in ("Params", "Shape"):  # ひな形の中で、もう使っている名前
-        cls += "Effect"
-    values = {"ID": product_id, "NAME": name, "CLASS": cls, "FILE": slug.replace("-", "_"), "CODE": maker_code(args.maker)}
+    if cls in (*rust.TAKEN, "Shape") or not rust.usable(cls):  # ひな形の中で、もう使っている名前
+        cls += "Plugin"
+    values = {"ID": product_id, "NAME": name, "CLASS": cls, "SLUG": slug, "CODE": maker_code(args.maker)}
     values["MAKER"] = json.dumps(args.maker, ensure_ascii=False)[1:-1]
-    names = {"gitignore": ".gitignore", "src/plugin.cpp": f"src/{values['FILE']}.cpp"}
     try:
         # 途中で失敗したら半端に残さないよう、自分だけのフォルダで作ってから移す
         with tempfile.TemporaryDirectory(prefix=f".{slug}.", dir=args.root) as folder:
             work = Path(folder) / slug
             for source in filter(Path.is_file, TEMPLATE.rglob("*")):
                 inside = source.relative_to(TEMPLATE).as_posix()
-                target = work / names.get(inside, inside)
+                target = work / (".gitignore" if inside == "gitignore" else inside)
                 target.parent.mkdir(parents=True, exist_ok=True)
                 content = re.sub("@([A-Z]+)@", lambda m: values[m[1]], source.read_text(encoding="utf-8"))
                 target.write_text(content, encoding="utf-8", newline="\n")
@@ -105,7 +104,7 @@ def run(args: Namespace, report: Report) -> None:
         report.problem("file", t(f"{slug} を作れない", f"cannot create {slug}"), why=str(e))
         raise Stop(USAGE) from None
 
-    report.files = {"root": slug, "settings": f"{slug}/{project.FILE}", "source": f"{slug}/src/{values['FILE']}.cpp"}
+    report.files = {"root": slug, "settings": f"{slug}/{project.FILE}", "source": f"{slug}/src/lib.rs"}
     report.summary = t(
         f"{slug} を作った。次は: cd {slug} && volund check && volund forge",
         f"created {slug}. next: cd {slug} && volund check && volund forge",

@@ -1,4 +1,4 @@
-#include "formats/inspect.hpp"
+#include "inspect.hpp"
 #include "library.hpp"
 #include "plugin.hpp"
 #include "watch.hpp"
@@ -17,6 +17,11 @@
 #include <stdexcept>
 
 namespace temper {
+
+// 製品の側にある口。番号は kInspector。名前のない名前空間に入れると、実体がないとみなされて、呼べなくなる
+struct IInspect : Steinberg::FUnknown {
+    virtual const Inspector* PLUGIN_API inspector() = 0;
+};
 
 namespace {
 
@@ -179,8 +184,8 @@ public:
         component_->queryInterface(IAudioProcessor_iid, reinterpret_cast<void**>(&processor_));
         component_->queryInterface(IEditController_iid, reinterpret_cast<void**>(&control_));  // 音と設定が 1 個になったものだけを見る
         if (processor_ == nullptr || control_ == nullptr) throw std::runtime_error("IAudioProcessor / IEditController");
-        volund::detail::IInspect* ours = nullptr;
-        if (component_->queryInterface(volund::detail::kInspector, reinterpret_cast<void**>(&ours)) == kResultOk) {
+        IInspect* ours = nullptr;
+        if (component_->queryInterface(kInspector, reinterpret_cast<void**>(&ours)) == kResultOk) {
             inspector_ = ours->inspector();
             ours->release();  // component_ が生きている間は使える
         }
@@ -285,7 +290,7 @@ public:
         d.inputParameterChanges = d.outputParameterChanges = &changes_;
         d.processContext = &time;
         const Call call(true);
-        processor_->process(d);
+        if (processor_->process(d) != kResultOk) broke();
     }
 
     std::uint32_t latency() override {

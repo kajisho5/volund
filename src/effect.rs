@@ -158,20 +158,28 @@ impl<'a> Block<'a> {
 
     /// 入力と出力。長さはどちらも `frames()`
     #[inline]
+    #[track_caller]
     pub fn io(&mut self, channel: usize) -> (&[f32], &mut [f32]) {
-        let n = self.frames();
-        (&self.input[channel][..n], &mut self.output[channel][..n])
+        (self.input(channel), self.output(channel))
     }
     /// 入力
     #[inline]
+    #[track_caller]
     pub fn input(&self, channel: usize) -> &'a [f32] {
-        &self.input[channel][..self.frames()]
+        match self.input.get(channel).and_then(|x| x.get(..self.frames())) {
+            Some(x) => x,
+            None => no_channel(channel, self.channels),
+        }
     }
     /// 出力。入力とは必ず別の場所
     #[inline]
+    #[track_caller]
     pub fn output(&mut self, channel: usize) -> &mut [f32] {
-        let n = self.frames();
-        &mut self.output[channel][..n]
+        let (n, channels) = (self.frames(), self.channels);
+        match self.output.get_mut(channel).and_then(|y| y.get_mut(..n)) {
+            Some(y) => y,
+            None => no_channel(channel, channels),
+        }
     }
     /// 左右の入力と出力。モノなら `None`
     #[inline]
@@ -186,9 +194,13 @@ impl<'a> Block<'a> {
     }
     /// サイドチェーン。つながっていなければ `None`
     #[inline]
+    #[track_caller]
     pub fn side(&self, channel: usize) -> Option<&'a [f32]> {
-        let n = self.frames();
-        self.side.map(|side| &side[channel][..n])
+        let side = self.side?;
+        match side.get(channel).and_then(|x| x.get(..self.frames())) {
+            Some(x) => Some(x),
+            None => no_channel(channel, self.channels),
+        }
     }
 
     /// サンプルレート（Hz）
@@ -205,4 +217,10 @@ impl<'a> Block<'a> {
     pub fn write<K: Writable>(&self, knob: &K, value: K::Value) {
         self.cx.write(knob, value);
     }
+}
+
+#[cold]
+#[track_caller]
+fn no_channel(channel: usize, channels: usize) -> ! {
+    panic!("チャンネル {channel} はない（channels() は {channels}）")
 }

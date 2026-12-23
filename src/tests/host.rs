@@ -96,7 +96,7 @@ impl Effect for Refuses {
 
 /// mode が B になると、途中で止まる
 #[derive(Default)]
-struct Trips(Gain);
+pub(super) struct Trips(Gain);
 impl Effect for Trips {
     type Params = Params;
     fn process(&mut self, p: &Params, b: &mut Block) {

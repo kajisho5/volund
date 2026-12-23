@@ -70,6 +70,7 @@ impl Range {
 
     /// この区切りの `i` 番目の値。なめらかにつないだ途中の値
     #[inline]
+    #[track_caller]
     pub fn at(&self, i: usize) -> f32 {
         self.line[i]
     }
@@ -113,6 +114,7 @@ impl Level {
 
     /// この区切りの `i` 番目の値を、ゲインに直したもの。`volund::gain(p.drive.at(i))` より速い
     #[inline]
+    #[track_caller]
     pub fn gain(&self, i: usize) -> f32 {
         self.gains[i]
     }

@@ -393,6 +393,7 @@ impl Component {
         }
         // SAFETY: 同じく
         unsafe { feeds.take(d.in_changes, d.frames, stage, it) };
+        let mut answer = Answer::OK;
         if frames > 0 && d.sample_size == abi::SAMPLE_32 {
             let mut heard = false;
             if it.is_active() {
@@ -405,11 +406,14 @@ impl Component {
             if !heard {
                 // SAFETY: 同じく
                 unsafe { silence(d, frames) };
+                if stage.is_spoiled() {
+                    answer = Answer::BROKEN;
+                }
             }
         }
         feeds.finish(stage, it);
         stage.end(it);
-        Answer::OK
+        answer
     }
 
     /// # Safety

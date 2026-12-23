@@ -2,14 +2,13 @@
 #pragma once
 #include <cstdint>
 #include <memory>
+#include <stdexcept>
 #include <string>
 #include <vector>
 
-namespace volund::detail {
-struct Inspector;
-}
-
 namespace temper {
+
+struct Inspector;
 
 constexpr int kChannels = 2;                     // モノかステレオだけ
 constexpr std::uint32_t kEndless = 0xFFFFFFFFu;  // ずっと続く残響
@@ -74,18 +73,24 @@ public:
     virtual bool takeComplaint() = 0;  // 前に聞いてから、エラーを知らせてきたか（知らせる口のない形式では、いつも false）
     bool wrote(int param) const { return wrote_[static_cast<std::size_t>(param)]; }  // 作ってから今までに、このつまみの値を自分で決めて知らせてきたか
 
-    const volund::detail::Inspector* inspector() const { return inspector_; }  // VOLUND で作っていなければ nullptr
+    const Inspector* inspector() const { return inspector_; }  // VOLUND で作っていなければ nullptr
 
 protected:
+    [[noreturn]] void broke() const;  // process() がエラーを返した
     void note(std::uint32_t id) {  // process() の途中で呼ばれるので、メモリを確保しない
         for (std::size_t i = 0; i < wrote_.size(); ++i)
             if (params_[i].id == id) wrote_[i] = true;
     }
 
-    const volund::detail::Inspector* inspector_ = nullptr;
+    const Inspector* inspector_ = nullptr;
     std::vector<Param> params_;
     std::vector<bool> wrote_;  // params_ と同じ並び
     int channels_ = 0, sideChannels_ = 0;
+};
+
+// 音の計算の途中で止まった。what() は、分かれば、その場所と理由
+struct Broken : std::runtime_error {
+    using std::runtime_error::runtime_error;
 };
 
 class Module {

@@ -4,9 +4,10 @@ pub(crate) mod clap;
 pub(crate) mod vst3;
 
 use crate::runtime::inspect::Inspector;
-use crate::runtime::instance::{Instance, Product, Stage, shielded};
+use crate::runtime::instance::{Instance, Product, Stage, last_panic, shielded};
 use crate::runtime::room::Room;
-use std::ffi::{c_int, c_void};
+use crate::runtime::text::copy_text;
+use std::ffi::{c_char, c_int, c_void};
 use std::ptr::null_mut;
 
 /// プラグイン 1 個の中身。`T` は、その形式の口が音声スレッドで使うもの
@@ -63,8 +64,12 @@ impl<T> Unit<T> {
             let count = || unit.room.enter()?.stage.engine().replay().map(|r| r.spared() as i64);
             shielded(count).ok().flatten().unwrap_or(-1)
         }
-        unsafe extern "C" fn expose(_: *mut c_void, _: bool) {}
-        Inspector { this: this.cast_mut().cast(), force: force::<T>, memory: memory::<T>, spared: spared::<T>, expose }
+        unsafe extern "C" fn trouble(_: *mut c_void, to: *mut c_char, size: usize) {
+            let text = shielded(last_panic).unwrap_or_default();
+            // SAFETY: to には、size バイトの場所がある
+            copy_text(unsafe { std::slice::from_raw_parts_mut(to, size) }, &text);
+        }
+        Inspector { this: this.cast_mut().cast(), force: force::<T>, memory: memory::<T>, spared: spared::<T>, trouble }
     }
 }
 

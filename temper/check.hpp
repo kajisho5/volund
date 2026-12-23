@@ -18,6 +18,7 @@ inline Result failed(std::string title, std::string found, std::string expected,
     return {Result::State::Failed, std::move(title), std::move(found), std::move(expected), std::move(why), {}};
 }
 inline Result skipped(std::string reason) { return {Result::State::Skipped, std::move(reason), {}, {}, {}, {}}; }
+Result stopped(const Broken& e, const std::string& when = {});  // 音の計算の途中で止まった。when は、そのときの条件
 
 struct Item {
     const char* code;

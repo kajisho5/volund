@@ -1,5 +1,6 @@
 build/
 dist/
+target/
 .DS_Store
 
 # 秘密と SDK は入れない

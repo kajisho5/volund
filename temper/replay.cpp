@@ -1,6 +1,6 @@
 // S16〜S18：記憶（docs/spec.md 8.3）。同じ流れを、記憶を必ず使う 1 個と、計算だけの 1 個に通して比べる
 #include "check.hpp"
-#include "runtime/inspect.hpp"
+#include "inspect.hpp"
 
 namespace temper {
 

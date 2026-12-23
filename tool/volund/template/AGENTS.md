@@ -1,15 +1,16 @@
 # @NAME@
 
-VOLUND で作るオーディオプラグイン。音の処理は C++17。
-書く前に、VOLUND の `docs/ai.md` を読む。設定の項目、C++ の API、守ること、例が 1 つにまとまっている。
+VOLUND で作るオーディオプラグイン。音の処理は Rust。
+書く前に、VOLUND の `docs/ai.md` を読む。設定の項目、Rust の API、守ること、例が 1 つにまとまっている。
 
 ## 直す場所
 
 | ファイル | 中身 |
 | --- | --- |
 | `volund.toml` | 製品の情報とパラメータ。つまみを足す・変えるのは、ここだけ |
-| `src/@FILE@.cpp` | 音の処理 |
+| `src/lib.rs` | 音の処理 |
 | `volund.lock` | つまみの番号の記録。最初の `volund check` が作る。人も AI も直さず、`volund.toml` と一緒にコミットする |
+| `Cargo.toml` | Rust のプロジェクトの設定。ふだんは直さない。`Cargo.lock` は cargo が作るので、一緒にコミットする |
 | `build/` | できたもの。コミットしない |
 
 ## 進め方
@@ -22,10 +23,11 @@ VOLUND で作るオーディオプラグイン。音の処理は C++17。
 
 - 係数の計算は `control()`（32 サンプルごと）、音の計算は `process()`、音の記憶を消すのは `reset()`。
 - この 3 つは音声スレッドで動く。メモリの確保、ロック、ファイル、文字の出力をしない。
-- 長さがレートで変わる置き場は、`prepare()` の中で `setup.buffer<float>(n)` から受け取る。`std::vector` は使わない。
-- つまみは `p.<id>` で読む（id の `.` は `_`）。`[i]` は i 番目の値、`.gain(i)` は dB をゲインに直した値、`.now()` は格子の頭の値、段階は `p.shape == Shape::Hard`。
+- 長さがレートで変わる置き場は、`prepare()` の中で `setup.buffer::<f32>(n)` から受け取る。`Vec` や `Box` は使わない。
+- つまみは `p.<id>` で読む（id の `.` は `_`）。`.at(i)` は i 番目の値、`.gain(i)` は dB をゲインに直した値、`.now()` は格子の頭の値、段階は `p.shape == Shape::Hard`。
 - 遅延を足すなら `latency()`、音が残るなら `tail()` で、本当の長さを返す。
 - Mix・Output・Bypass は共通の枠が受け持つ。自分では書かない。
+- `unsafe` は使わない（`#![forbid(unsafe_code)]` を外さない）。
 
 ## 人がすること
 

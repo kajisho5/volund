@@ -105,6 +105,11 @@ pub(crate) fn catch_panics() {
     });
 }
 
+/// 検査の道具に見せる分。ホストへの知らせと違って、読んでも消えない
+pub(crate) fn last_panic() -> String {
+    lock(&LAST_PANIC).clone().unwrap_or_default()
+}
+
 /// 途中で panic しても、ホストへ漏らさない。漏らすと、DAW ごと落ちる
 pub(crate) fn shielded<R>(f: impl FnOnce() -> R) -> Result<R, Box<dyn Any + Send>> {
     catch_unwind(AssertUnwindSafe(f))
@@ -366,6 +371,10 @@ impl Stage {
     }
     pub(crate) fn rate(&self) -> f64 {
         self.rate
+    }
+    /// 途中で panic した。入れ直すまで、もう鳴らない
+    pub(crate) fn is_spoiled(&self) -> bool {
+        self.spoiled
     }
     /// 音声スレッドに届いている値
     pub(crate) fn value(&self, i: usize) -> f64 {

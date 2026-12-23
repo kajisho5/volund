@@ -1,5 +1,6 @@
 //! VST3 の口。小さな代用のホストから、部品の関数を直接呼ぶ
 
+use super::host::Trips;
 use super::*;
 use crate::effect::GRID;
 use crate::formats::vst3::{abi, factory_of};
@@ -701,6 +702,19 @@ fn vst3_入力と出力が同じ場所でも同じ音() {
         host.process(&mut abi::ProcessData { input_count: 1, output_count: 1, inputs: &mut from, outputs: &mut to, ..blank(50) });
     }
     assert_eq!(same.differs_at(&apart), None);
+}
+
+#[test]
+fn vst3_音の計算の途中で_panic_が起きたら無音にしてエラーを返し入れ直すとまた鳴る() {
+    let (mut trips, input, none) = (host::<Trips>(&[]), Audio::noise(64), Audio::new(64));
+    assert_eq!(trips.run(&input), input);
+    assert_eq!(trips.play(&input, &[(0, MODE, 1.0)], 64), none);
+    assert_eq!(trips.failures, 1);
+    assert_eq!(trips.run(&input), none);
+    assert_eq!(std::mem::take(&mut trips.failures), 2);
+    trips.stop();
+    trips.start(48000.0);
+    assert_eq!(trips.play(&input, &[(0, MODE, 0.0)], 64), input);
 }
 
 #[test]

@@ -1,6 +1,5 @@
 // S：音の検査
 #include "check.hpp"
-#include "runtime/inspect.hpp"
 #include "watch.hpp"
 #include <cfloat>
 #include <chrono>
@@ -9,6 +8,12 @@
 #include <optional>
 
 namespace temper {
+
+Result stopped(const Broken& e, const std::string& when) {
+    std::string found = *e.what() != 0 ? e.what() : say("process() がエラーを返した", "process() returned an error");
+    if (!when.empty()) found += say("（%s）", " (%s)", when.c_str());
+    return failed(say("音の計算の途中で止まった", "The audio code stopped"), found, say("最後まで計算する", "audio to the end"));
+}
 
 Gap difference(const Sound& a, const Sound& b, std::size_t from, std::size_t to) {
     Gap worst;
@@ -590,25 +595,21 @@ Result layouts(const Bench& b) {
                     if (side == 0 && connected) continue;
                     Take take = b.take(noise(channels, b.samples(0.3), 1));
                     take.side = connected ? noise(side, take.in.frames(), 2) : Sound();
-                    const auto run = [&](bool exposed) -> std::optional<Sound> {
-                        const auto p = b.create();
-                        if (!p->layout(channels, side, connected)) return std::nullopt;
-                        if (exposed) p->inspector()->expose(p->inspector()->self, true);
-                        p->set(s.values);
-                        b.start(*p, b.rate(), 512);
-                        return play(*p, take);
-                    };
-                    const std::optional<Sound> y = run(false);
-                    if (!y) continue;
+                    const auto p = b.create();
+                    if (!p->layout(channels, side, connected)) continue;
                     const std::string name = say("%s、サイドチェーン%s", "%s, sidechain %s", channels == 2 ? say("ステレオ", "stereo").c_str() : say("モノ", "mono").c_str(),
                                                  !connected ? say("なし", "off").c_str() : side == 2 ? say("ステレオ", "stereo").c_str() : say("モノ", "mono").c_str());
                     if (note.find(name) == std::string::npos) note += (note.empty() ? "" : " / ") + name;
-                    if (!std::isfinite(y->peak(0, y->frames())))
+                    p->set(s.values);
+                    b.start(*p, b.rate(), 512);
+                    Sound y;
+                    try {
+                        y = play(*p, take);
+                    } catch (const Broken& e) {  // ないチャンネルを読む製品は、ここで止まる
+                        return stopped(e, name + say("、", ", ") + s.name);
+                    }
+                    if (!std::isfinite(y.peak(0, y.frames())))
                         return failed(say("有限でない値を出した", "The output is not finite"), name + say("、", ", ") + s.name, say("有限の値", "finite values"));
-                    if (channels > 1 || b.create()->inspector() == nullptr) continue;
-                    if (const Gap gap = difference(*y, *run(true)); gap.level > 0.0)
-                        return failed(say("モノのときに、2 つ目のチャンネルを読んでいる", "It reads a second channel although the layout is mono"), gapText(b, gap, name + say("、", ", ") + s.name),
-                                      say("b.channels より後ろを読まない", "nothing past b.channels is read"));
                 }
     if (note.empty()) return failed(say("モノもステレオも受け付けない", "Neither mono nor stereo is accepted"), say("0 通り", "none"), say("どちらかを受け付ける", "at least one of them"));
     return passed(note);

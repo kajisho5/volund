@@ -9,7 +9,6 @@ set(third ${CMAKE_CURRENT_SOURCE_DIR}/../third_party)
 find_package(Threads REQUIRED)
 add_executable(volund-temper main.cpp bench.cpp clap.cpp library.cpp replay.cpp safety.cpp sound.cpp state.cpp text.cpp vst3.cpp watch.cpp)
 target_compile_features(volund-temper PRIVATE cxx_std_17)
-target_include_directories(volund-temper PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/../src)  # 製品の中を見る口（inspect.hpp）
 target_include_directories(volund-temper SYSTEM PRIVATE ${third}/clap/include ${third}/vst3)
 target_link_libraries(volund-temper PRIVATE Threads::Threads ${CMAKE_DL_LIBS})
 set_target_properties(volund-temper PROPERTIES ENABLE_EXPORTS ON) # プラグインにも、こちらの malloc を使わせる（watch.cpp）

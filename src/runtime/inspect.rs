@@ -1,6 +1,6 @@
 //! 検査（volund temper の S12・S16〜S18）だけが使う口。ホストはこの名前を知らないので、製品の動きは変わらない
 
-use std::ffi::{c_int, c_void};
+use std::ffi::{c_char, c_int, c_void};
 
 /// CLAP では拡張の名前、VST3 では 16 バイトの番号として使う。形を変えるときは、16 文字のまま別の名前にする
 pub(crate) const INSPECTOR: &[u8; 16] = b"volund.inspector";
@@ -14,6 +14,6 @@ pub(crate) struct Inspector {
     pub memory: unsafe extern "C" fn(this: *mut c_void) -> f64,
     /// 始めてから、計算せずに返した格子の数。記憶を使っていなければ −1
     pub spared: unsafe extern "C" fn(this: *mut c_void) -> i64,
-    /// 使わないチャンネルを読む製品を見つけるためのもの。この土台では、読むと panic になって音が止まるので、何もしない
-    pub expose: unsafe extern "C" fn(this: *mut c_void, on: bool),
+    /// いちばん新しい panic の、場所と理由を書く。なければ空。終わりの 0 を入れて、size バイトまで
+    pub trouble: unsafe extern "C" fn(this: *mut c_void, to: *mut c_char, size: usize),
 }
