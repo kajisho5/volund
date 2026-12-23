@@ -20,8 +20,8 @@ min = 0.0   # OK"""
 [C02]
 title = ["id か 4 文字コードの形が、決まりに合わない", "An id or a 4-character code has the wrong form"]
 why = [
-  "id は保存データと自動化の目印、4 文字コードは AU と AAX の目印になる。param の id は C++ の名前にもなるので、予約語と、「.」と「_」だけが違う id は使えない。",
-  "Ids mark saved data and automation, and the codes mark the product in AU and AAX. A param id also becomes a C++ name, so reserved words, and ids that differ only in dots and underscores, are not allowed.",
+  "id は保存データと自動化の目印、4 文字コードは AU と AAX の目印になる。param の id は「.」を「_」に変えて C++ の名前にもするので、C++ の予約語と、_ が 2 つ続くものと、変えると同じになるものは使えない。",
+  "Ids mark saved data and automation, and the codes mark the product in AU and AAX. A param id also becomes a C++ name, with dots changed to underscores, so C++ keywords, names with two underscores in a row, and ids that become the same name are not allowed.",
 ]
 fix = [
   "plugin.id は小文字・数字・- を「.」でつなぐ。param の id は小文字・数字・_・「.」で、英字から始める。maker.code は英数字 4 文字で、大文字を 1 つ以上入れる。",
@@ -34,8 +34,8 @@ id = "drive_amount"   # OK"""
 [C03]
 title = ["番号の互換が壊れる", "Recorded ids would no longer be compatible"]
 why = [
-  "パラメータの範囲・曲線・段階の順番を変えると、保存した曲の自動化が違う音になる。volund.lock をコミットしないと、ほかの PC で違う番号が付くことがある。",
-  "Changing the range, the curve or the order of steps changes how automation in saved songs sounds. Without a committed volund.lock, another computer may give parameters different numbers.",
+  "パラメータの範囲・曲線・段階の順番を変えると、保存した曲の自動化が違う音になる。plugin.id か maker.code を変えると、DAW には別の製品に見え、保存した曲で開けない。volund.lock をコミットしないと、ほかの PC で違う番号が付くことがある。",
+  "Changing the range, the curve or the order of steps changes how automation in saved songs sounds. With another plugin.id or maker.code, a DAW sees a different product and saved songs cannot open it. Without a committed volund.lock, another computer may give parameters different numbers.",
 ]
 fix = [
   "元に戻して、新しい意味のパラメータは新しい id で足す。段階は末尾にだけ足せる。volund.lock は volund.toml と一緒にコミットする。どうしても変えるときは、人が volund check --break を実行する。",
@@ -63,8 +63,8 @@ why = [
   "A DAW finds only one of two products with the same id, and files of the same name overwrite each other. This often happens after copying a product folder.",
 ]
 fix = [
-  "まだ配っていないほうの plugin.id と plugin.name を変え、そのフォルダの volund.lock を消して volund check で作り直す。",
-  "Change plugin.id and plugin.name of the one you have not released, delete volund.lock in that folder, and run volund check to make a new one.",
+  "まだ配っていないほうの plugin.id と plugin.name を変える。その volund.lock は、コミットしていなければ消して volund check で作り直し、コミットしてあれば、人が volund check --break で書き直す。",
+  "Change plugin.id and plugin.name of the one you have not released. If its volund.lock is not committed, delete it and run volund check to make a new one. If it is, a person rewrites it with volund check --break.",
 ]
 example = """
 id = "com.example.second-blade"
@@ -275,14 +275,15 @@ const double tempo = transport().tempo > 0.0 ? transport().tempo : 120.0;"""
 [S12]
 title = ["モノや、サイドチェーンなしで壊れる", "It breaks in mono or without a side-chain"]
 why = [
-  "チャンネルを 2 つと決めつけているか、つながっていないサイドチェーン（nullptr）を読んでいる。",
-  "It assumes two channels, or reads a side-chain that is not connected (nullptr).",
+  "チャンネルを 2 つと決めつけているか、つながっていないサイドチェーン（nullptr）を読んでいる。モノのときの b.in[1] には、関係のない音が入っていることもある。",
+  "It assumes two channels, or reads a side-chain that is not connected (nullptr). In mono, b.in[1] may hold an unrelated sound.",
 ]
 fix = [
   "b.channels の数だけ回す。b.side は、nullptr でないと確かめてから読む。",
   "Loop over b.channels. Read b.side only after checking that it is not nullptr.",
 ]
 example = """
+for (int c = 0; c < b.channels; ++c) sum += b.in[c][i];
 const float* const* key = b.side != nullptr ? b.side : b.in;"""
 
 [S13]
