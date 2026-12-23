@@ -12,6 +12,7 @@ constexpr double kForever = 3600.0;  // これより長い残響は「ずっと�
 constexpr std::int64_t kFarthest = std::int64_t{1} << 60;  // 曲の位置として、ありえない大きさ
 constexpr double kFarBeat = 1.0e9;                         // 同じく、拍で
 constexpr double kLongestLatency = 10.0;                   // 秒
+constexpr double kNearBar = 1.0e-6;                        // 計算の誤差で、小節の頭のわずかに手前になることがある（拍）
 
 int inGrid(std::int64_t sample) {  // 曲の頭から数えた格子の、何番目か
     const auto r = static_cast<int>(sample % kGrid);
@@ -113,7 +114,7 @@ void Engine::place(const Place& p) {
     transport_.numerator = meter ? t.numerator : 4;
     transport_.denominator = meter ? t.denominator : 4;
     beatsPerSample_ = t.playing ? transport_.tempo / 60.0 / rate_ : 0.0;
-    hasBar_ = p.hasBar;
+    bar_ = p.hasBar && t.playing ? 4.0 * transport_.numerator / transport_.denominator : 2.0 * kFarBeat;
 
     if (!t.playing || !p.known || p.sample > kFarthest || p.sample < -kFarthest) {
         placed_ = false;
@@ -154,31 +155,26 @@ bool Engine::quietFor(double seconds) const {
 }
 
 bool Engine::canRest() const {
-    if (quiet_ == 0 || state_ == State::Silent) return false;
+    if (state_ == State::Silent) return false;
     if (state_ == State::Bypassed) return quietFor(0.0);
     if (!quietFor(frame_.memory())) return false;
     const Replay::Rest rest = replay_ != nullptr ? replay_->rest() : Replay::Rest::Ask;
     return rest == Replay::Rest::Ask ? quietFor(core_.memory()) : rest == Replay::Rest::Now;
 }
 
-void Engine::head() {
+inline void Engine::head() {
     cut_ = broken_ = false;
     quiet_ = gridQuiet_ ? std::min(quiet_ + 1, INT_MAX - 1) : 0;
     gridQuiet_ = true;
-    if (hasBar_ && transport_.playing) {  // ブロックの途中で、次の小節に入った
-        const double length = 4.0 * transport_.numerator / transport_.denominator;
-        const double bars = std::floor((transport_.beat - transport_.bar) / length + 1.0e-6);  // 計算の誤差で、わずかに手前になることがある
-        if (bars >= 1.0) {
-            transport_.bar += bars * length;
-            transport_.beat = std::fmax(transport_.beat, transport_.bar);
-        }
+    if (transport_.beat - transport_.bar >= bar_ - kNearBar) {  // ブロックの途中で、次の小節に入った
+        transport_.bar += std::floor((transport_.beat - transport_.bar + kNearBar) / bar_) * bar_;
+        transport_.beat = std::fmax(transport_.beat, transport_.bar);
     }
     core_.place(transport_);
     const State before = state_;
-    if (canRest()) state_ = State::Silent;
+    if (quiet_ != 0 && canRest()) state_ = State::Silent;
 
-    const bool turned = shared_.advance(sharedInbox_.data(), sharedInbox_.size());
-    sharedInbox_.clear();
+    const bool turned = shared_.advance(sharedInbox_);
     if (frame_.resting() && frame_.p.bypass == 0) frame_.woke();
     if (turned || frame_.busy()) frame_.grid();
     if (state_ != State::Silent) {
@@ -195,8 +191,7 @@ void Engine::head() {
         moved = replay_->head(phase_, grid(), transport_);
     } else {
         if (replay_ != nullptr && before == State::Running) replay_->leave(state_ == State::Silent);
-        moved = core_.knobs.advance(core_.inbox.data(), core_.inbox.size());  // 計算を休んでいても、つまみは進めておく
-        core_.inbox.clear();
+        moved = core_.knobs.advance(core_.inbox);  // 計算を休んでいても、つまみは進めておく
         if (state_ != State::Running) return;
         core_.control();
     }
@@ -229,7 +224,7 @@ void Engine::wake() {
 
 // 入力を写しながら、壊れた値と無音を調べる。写すので、ホストが入力と出力に同じ場所を渡してもよい。
 // 足りないチャンネルには、最後のチャンネルを使う（モノのサイドチェーンなど）。無音なら 0 を返す
-std::uint32_t Engine::take(const float* const* from, int channels, std::uint32_t at, float* const* to, int frames) {
+inline std::uint32_t Engine::take(const float* const* from, int channels, std::uint32_t at, float* const* to, int frames) {
     std::uint32_t all = 0;
     for (int c = 0; c < channels_; ++c) {
         const float* x = channels > 0 ? from[std::min(c, channels - 1)] : nullptr;
@@ -244,41 +239,7 @@ std::uint32_t Engine::take(const float* const* from, int channels, std::uint32_t
     return all;
 }
 
-std::uint32_t Engine::run(const Io& io, std::uint32_t from, std::uint32_t to) {
-    std::uint32_t at = from;
-    while (at < to) {
-        const int frames = static_cast<int>(std::min<std::uint32_t>(static_cast<std::uint32_t>(kGrid - phase_), to - at));
-        const bool starts = phase_ == 0 || cut_;
-        if (replay_ != nullptr) {  // 過ぎた音を取っておく場所に、じかに受け取る
-            if (starts) replay_->turn();
-            for (int c = 0; c < channels_; ++c) {
-                now_[c] = replay_->in(c) + phase_;
-                if (sidechain_) sideNow_[c] = replay_->side(c) + phase_;
-            }
-        }
-        std::uint32_t sound = take(io.in, io.inChannels, at, now_, frames);
-        sideOn_ = io.sideChannels > 0;
-        if (sideOn_) {
-            sound |= take(io.side, io.sideChannels, at, sideNow_, frames);
-            if (channels_ == 1 && io.sideChannels > 1 && io.side[1] != nullptr) sound |= average(io.side[1] + at, sideNow_[0], frames);
-        }
-
-        if (starts) head();
-        if (sound != 0) {
-            gridQuiet_ = false;
-            if (state_ == State::Silent) wake();
-        }
-        piece(io, at, frames);
-        phase_ = (phase_ + frames) % kGrid;
-        song_ += frames;
-        transport_.beat += beatsPerSample_ * frames;
-        at += static_cast<std::uint32_t>(frames);
-        if (hasWrites()) break;
-    }
-    return at;
-}
-
-void Engine::piece(const Io& io, std::uint32_t at, int frames) {
+inline void Engine::piece(const Io& io, std::uint32_t at, int frames) {
     float* out[kMaxChannels];
     for (int c = 0; c < kMaxChannels; ++c) out[c] = c < io.outChannels && io.out[c] != nullptr ? io.out[c] + at : spare_[c];
     for (int c = channels_; c < io.outChannels; ++c)
@@ -319,13 +280,51 @@ void Engine::piece(const Io& io, std::uint32_t at, int frames) {
         frame_.apply(out, dry, channels_, phase_, frames);
         if (fine()) return;
     }
-    // 製品が壊れた値を出した。この格子の残りを無音にし、次の格子の頭から、空の状態でやり直す
+    broke(out, frames);
+}
+
+// 製品が壊れた値を出した。この格子の残りを無音にし、次の格子の頭から、空の状態でやり直す
+void Engine::broke(float* const* out, int frames) {
     for (int c = 0; c < channels_; ++c) silence(out[c], frames);
     core_.reset();
     if (replay_ != nullptr) replay_->quit();
     core_.knobs.tellAll(true);
     broken_ = true;
     faults_.fetch_add(1, std::memory_order_relaxed);
+}
+
+std::uint32_t Engine::run(const Io& io, std::uint32_t from, std::uint32_t to) {
+    std::uint32_t at = from;
+    while (at < to) {
+        const int frames = static_cast<int>(std::min<std::uint32_t>(static_cast<std::uint32_t>(kGrid - phase_), to - at));
+        const bool starts = phase_ == 0 || cut_;
+        if (replay_ != nullptr) {  // 過ぎた音を取っておく場所に、じかに受け取る
+            if (starts) replay_->turn();
+            for (int c = 0; c < channels_; ++c) {
+                now_[c] = replay_->in(c) + phase_;
+                if (sidechain_) sideNow_[c] = replay_->side(c) + phase_;
+            }
+        }
+        std::uint32_t sound = take(io.in, io.inChannels, at, now_, frames);
+        sideOn_ = io.sideChannels > 0;
+        if (sideOn_) {
+            sound |= take(io.side, io.sideChannels, at, sideNow_, frames);
+            if (channels_ == 1 && io.sideChannels > 1 && io.side[1] != nullptr) sound |= average(io.side[1] + at, sideNow_[0], frames);
+        }
+
+        if (starts) head();
+        if (sound != 0) {
+            gridQuiet_ = false;
+            if (state_ == State::Silent) wake();
+        }
+        piece(io, at, frames);
+        phase_ = phase_ + frames < kGrid ? phase_ + frames : 0;
+        song_ += frames;
+        transport_.beat += beatsPerSample_ * frames;
+        at += static_cast<std::uint32_t>(frames);
+        if (hasWrites()) break;
+    }
+    return at;
 }
 
 }  // namespace volund::detail

@@ -390,17 +390,19 @@ private:
             io.out = d.outputs[0].channelBuffers32;
             io.outChannels = usable(d.outputs[0]);
         }
-        std::uint32_t at = 0;
-        for (std::uint32_t head = it_.nextHead(0, 0); feedCount_ > 0 && head < frames; head = it_.nextHead(at, head + 1)) {
+        std::uint32_t at = 0, next = 0;
+        for (bool more = feedCount_ > 0; more;) {  // つまみの線を、格子の頭ごとに読む
+            const std::uint32_t head = it_.nextHead(at, next);
+            if (head >= frames) break;
             piece(io, at, head, d);
             at = head;
-            bool more = false;
+            next = head + 1;
+            more = false;
             for (int k = 0; k < feedCount_; ++k) {
                 Feed& f = feeds_[static_cast<std::size_t>(k)];
                 change(f, f.at(head, it_));
                 more = more || f.next < f.count || f.x2 > head;
             }
-            if (!more) break;
         }
         piece(io, at, frames, d);
         if (d.numOutputs > 0 && d.outputs != nullptr) d.outputs[0].silenceFlags = it_.sounded() ? 0u : allSilent(d.outputs[0]);

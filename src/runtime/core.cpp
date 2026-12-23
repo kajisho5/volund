@@ -46,13 +46,6 @@ double Core::weigh(double light) {
     return seconds[kRounds / 2];
 }
 
-void Core::process(const float* const* in, const float* const* side, float* const* out, int from, int frames) {
-    knobs.offset(from);
-    Block block{frames, channels_, in, out, side, from};
-    fx_.process(block);
-    if (Access::takeRequests(Access::params(fx_))) collectWrites();
-}
-
 // 作り直しが要る設定は、作り直すまで前の値のまま鳴らすので、ここでは変えない
 void Core::collectWrites() {
     wrote_ = true;

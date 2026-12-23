@@ -53,7 +53,7 @@ void Inbox::jump(int i, double x) {
     c.jump = true;
 }
 
-void Inbox::clear() {
+void Inbox::forget() {
     for (int k = 0; k < count_; ++k) seats_[static_cast<std::size_t>(changes_[static_cast<std::size_t>(k)].knob)].at = -1;
     count_ = 0;
 }
@@ -109,7 +109,7 @@ void Knobs::settle(const double* hostValues) {
     tellAll(true);
 }
 
-bool Knobs::advance(const Change* changes, int count) {
+void Knobs::move(const Change* changes, int count) {
     for (int k = 0; k < count; ++k) {
         const Change& c = changes[k];
         Slot& s = slots_[static_cast<std::size_t>(c.knob)];
@@ -119,7 +119,6 @@ bool Knobs::advance(const Change* changes, int count) {
         if (c.jump) jumpSlot(s);
         touch(c.knob);
     }
-    if (movingCount_ == 0) return false;
     int kept = 0;
     for (int m = 0; m < movingCount_; ++m) {
         const int i = moving_[static_cast<std::size_t>(m)];
@@ -128,7 +127,6 @@ bool Knobs::advance(const Change* changes, int count) {
         else s.moving = false;
     }
     movingCount_ = kept;
-    return true;
 }
 
 // 目標に向けて 1 格子ぶん進め、格子の終わりでの値を返す。
@@ -218,10 +216,6 @@ void Knobs::tellAll(bool atNext) {
         Access::changed(*s.p) = true;
         touch(i);
     }
-}
-
-void Knobs::offset(int k) {
-    for (int m = 0; m < movingCount_; ++m) Access::offset(*slots_[static_cast<std::size_t>(moving_[static_cast<std::size_t>(m)])].p) = k;
 }
 
 }  // namespace volund::detail

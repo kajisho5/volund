@@ -20,7 +20,12 @@ public:
     void reset() { fx_.reset(); }
     void control() { fx_.control(); }
     // from は、格子の何番目から始まるか。side はサイドチェーン。つながっていなければ nullptr
-    void process(const float* const* in, const float* const* side, float* const* out, int from, int frames);
+    void process(const float* const* in, const float* const* side, float* const* out, int from, int frames) {
+        knobs.offset(from);
+        Block block{frames, channels_, in, out, side, from};
+        fx_.process(block);
+        if (Access::takeRequests(Access::params(fx_))) collectWrites();
+    }
     double tail() const { return fx_.tail(); }      // 秒
     double memory() const { return fx_.memory(); }  // 秒
     bool asked() const { return Access::asked(fx_); }  // 製品が、曲の位置を読んだことがあるか

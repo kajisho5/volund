@@ -24,9 +24,12 @@ public:
     double wanted(int i) const { return seats_[static_cast<std::size_t>(i)].wanted; }  // 最後に指されたホスト値
     const Change* data() const { return changes_.data(); }
     int size() const { return count_; }
-    void clear();
+    void clear() {
+        if (count_ > 0) forget();
+    }
 
 private:
+    void forget();
     struct Seat {
         const ParamInfo* info = nullptr;
         double wanted = 0.0;
@@ -51,11 +54,23 @@ public:
     double longest() const;  // いちばん長いつなぎ（格子の数）
 
     // 格子の頭。どれかの値が前の格子と違うか、まだ動いている途中なら true
-    bool advance(const Change* changes, int count);
+    bool advance(Inbox& inbox) {  // 届いた変化は、受け取って空にする
+        if (inbox.size() == 0 && movingCount_ == 0) return false;
+        move(inbox.data(), inbox.size());
+        inbox.clear();
+        return true;
+    }
+    bool advance(const Change* changes, int count) {
+        if (count == 0 && movingCount_ == 0) return false;
+        move(changes, count);
+        return true;
+    }
     // 今すぐこの値にする。次の格子の頭で、全部を「変わった」と知らせる
     void settle(const double* hostValues);
     void tellAll(bool atNext);  // 全部を「変わった」と知らせる。今すぐか、次の格子の頭で
-    void offset(int k);         // この区切りが、格子の何番目から始まるか
+    void offset(int k) {        // この区切りが、格子の何番目から始まるか
+        for (int m = 0; m < movingCount_; ++m) Access::offset(*slots_[static_cast<std::size_t>(moving_[static_cast<std::size_t>(m)])].p) = k;
+    }
 
 private:
     struct Slot {
@@ -72,6 +87,7 @@ private:
         bool moving = false, fresh = true;
     };
 
+    void move(const Change* changes, int count);
     void aim(Slot& s, double hostValue);
     void touch(int i);
     static double approach(Slot& s, double goal);

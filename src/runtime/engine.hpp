@@ -71,6 +71,7 @@ private:
     void wake();
     std::uint32_t take(const float* const* from, int channels, std::uint32_t at, float* const* to, int frames);
     void piece(const Io& io, std::uint32_t at, int frames);
+    void broke(float* const* out, int frames);
     bool quietFor(double seconds) const;
     bool canRest() const;
     std::int64_t grid() const;
@@ -94,7 +95,7 @@ private:
     bool broken_ = false;                   // 製品が壊れた値を出した。次の格子の頭まで無音にする
     bool cut_ = false;                      // 曲の位置が飛んだ。格子の途中でも、次の音から新しい格子にする
     bool placed_ = false, trusted_ = true;  // 曲の位置が分かっているか、信用できるか
-    bool hasBar_ = false;
+    double bar_ = 0.0;                      // 1 小節の長さ（拍）。小節の頭が分からなければ、とても大きい数
     std::int64_t song_ = 0;                 // 次の音の、曲の中の位置
     Transport transport_;                   // 次の音での値
     std::atomic<double> tail_{0.0};
