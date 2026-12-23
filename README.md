@@ -1,18 +1,46 @@
 # VOLUND
 
-オーディオプラグインを「作る → 検査する → 署名する → 配る」まで、1 つの道具でつなぐ C++17 のフレームワーク。
-1 つのコードから CLAP・VST3・AU・AAX を作る。人が作るときも、AI が作るときも、同じ道具で確かめられる。
+**オーディオプラグインを作って検査する、C++17 のフレームワーク。**
+音の処理を 1 回書けば、CLAP と VST3 のプラグインになる。正しく動くかは、コマンド 1 つで確かめられる。人が作っても AI が作っても、使う道具は同じ。
 
-*A C++17 framework to build, test, sign and ship audio plug-ins — for people and for AI agents. Early stage: effects without a window build as CLAP and VST3 and pass both official validators on Linux. Windows and macOS are not tested yet.*
+*A C++17 framework for building and testing audio plug-ins. Write the DSP once, get CLAP and VST3, and check the result with one command, whether a person or an AI agent wrote it. Early stage: effects without a window, on Linux. Windows and macOS are not tested yet.*
 
-**作っている途中。** 製品に使うのは、まだ早い。
+> **作っている途中。** 製品に使うのは、まだ早い。
 
-| | |
-| --- | --- |
-| できること | 音を受けて音を返すエフェクトを CLAP と VST3 にする。Linux で、両方の公式検査に合格 |
-| | できたものを 31 項目で検査する（ブロックの長さ、サンプルレート、保存、音声スレッドの安全など） |
-| | 重い製品では、同じ所の 2 回目の再生から計算しない |
-| まだのこと | 画面、AAX、MIDI、署名と配布。Windows と macOS で動かして確かめること |
+名前は、名剣を打つ伝説の鍛冶師から取った。`forge`（鍛える）で作り、`temper`（焼きを入れる）で検査する。
+
+## これでプラグインが 1 つできる
+
+音量を変えるプラグインなら、音の処理はこれで全部。
+
+```cpp
+#include "volund.gen.hpp"  // volund.toml から作られる
+
+class PlainGain final : public volund::Effect<Params> {
+    void process(volund::Block& b) override {
+        for (int c = 0; c < b.channels; ++c)
+            for (int i = 0; i < b.frames; ++i) b.out[c][i] = b.in[c][i] * p.gain.gain(i);
+    }
+};
+
+VOLUND_PLUGIN(PlainGain)
+```
+
+つまみは、製品の名前などと一緒に `volund.toml` に書く。
+
+```toml
+[[param]]
+id      = "gain"
+name    = "Gain"
+help    = "音量。0 dB なら、入った音がそのまま出る"
+unit    = "dB"
+min     = -60.0
+max     = 12.0
+default = 0.0
+```
+
+DAW とのやりとり、つまみの動きのなめらかさ、設定の保存と読み込み、バイパスは VOLUND が受け持つ。
+このプラグインの全体は [examples/plain-gain](examples/plain-gain) にある。
 
 ## 始め方
 
@@ -29,6 +57,29 @@ volund temper --quick     # 検査する
 ```
 
 直す所は、製品の情報とつまみを書く `volund.toml` と、音の処理を書く `src/first_blade.cpp` の 2 つ。
+
+| コマンド | すること |
+| --- | --- |
+| `volund new` | ひな形を作る |
+| `volund check` | 設定とつまみの番号を、数秒で確かめる |
+| `volund forge` | CLAP と VST3 をビルドする |
+| `volund temper` | できたプラグインを 31 項目で検査する。`clap-validator` と `vst3-validator` があれば、一緒に流す |
+| `volund explain` | 検査の番号から、原因と直し方を出す |
+
+## 目指すことと、今
+
+| 目指すこと | 今 |
+| --- | --- |
+| 1 つのコードから CLAP・VST3・AU・AAX を作る | CLAP と VST3 はできた。AU は macOS で確かめていない。AAX はこれから |
+| DAW が音を区切る長さが違っても、同じ音になる | できた |
+| 重い処理は、同じ所を 2 回目に再生するときに計算しない | メモリに覚える分はできた。SSD に置く分はこれから |
+| AI が、自分で作って自分で確かめられる | 説明書と検査はできた。音と画面を AI に見せる道具はこれから |
+| 録音するときは、スイッチ 1 つで追加の遅延をなくす | これから |
+| 画面を開いても、メモリをあまり使わない | これから（今は、DAW の標準の画面で動かす） |
+| 知らない作者のプラグインでも、中身を自分で確かめられる | 設計だけ |
+| 署名、配布、更新までコマンドで済ませる | これから |
+
+確かめたのは Linux（Ubuntu 24.04）だけ。見本は、CLAP と VST3 の公式の検査に合格し、DAW の Ardour でも音が出た。Windows と macOS では、まだ動かして確かめていない。
 
 ## 文書
 
