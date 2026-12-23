@@ -175,7 +175,9 @@ TEST_CASE("記憶：同じ所を頭から 2 回再生すると、2 回目はほ�
 TEST_CASE("記憶：同じ所を繰り返すと、3 周目からは 1 度も計算しない") {
     for (const int block : {64, 100, 480, 1024}) {
         CAPTURE(block);
-        for (const auto& [from, length] : {std::pair<std::int64_t, int>{48000, 48000}, {1010, 50001}, {77, 12345}}) {
+        for (const auto& part : {std::pair<std::int64_t, int>{48000, 48000}, {1010, 50001}, {77, 12345}}) {
+            const std::int64_t from = part.first;
+            const int length = part.second;
             CAPTURE(length);
             Pair<Room> t(always());
             t.play(from, length, block);

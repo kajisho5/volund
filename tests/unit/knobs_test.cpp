@@ -144,8 +144,9 @@ TEST_CASE("つなぎ方：20 ms の 3 倍より前の動きは、今の値に少
 }
 
 TEST_CASE("つなぎ方：動いている途中で、別のレートで始め直しても、新しく作ったときと同じに動く") {
-    for (const auto [before, after] : {std::pair{96000.0, 48000.0}, {192000.0, 22050.0}, {48000.0, 96000.0}, {48000.0, 48000.0}})
+    for (const auto& rates : {std::pair{96000.0, 48000.0}, {192000.0, 22050.0}, {48000.0, 96000.0}, {48000.0, 48000.0}})
         for (int played = 1; played <= 70; ++played) {
+            const double before = rates.first, after = rates.second;
             Turner old(0.0, before), fresh(0.25, after);
             for (int k = 0; k < played; ++k) {
                 old.inbox.set(0, k % 2 == 0 ? 1.0 : 0.0);

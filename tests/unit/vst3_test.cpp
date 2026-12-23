@@ -651,15 +651,15 @@ TEST_CASE("VST3：製品が決めた値は、1 回だけホストに届く") {
 
 TEST_CASE("VST3：製品が決めた値は、その前にホストが送った値では消えない。あとから送った値では変わる") {
     use<Learner>();  // 97〜128 サンプル目の格子で書く
-    for (const auto& [events, last] : std::initializer_list<std::pair<std::vector<lab::Event>, double>>{
+    for (const auto& turn : std::initializer_list<std::pair<std::vector<lab::Event>, double>>{
              {{{10, kLevel, 0.2}}, 0.75},
              {{{10, kLevel, 0.2}, {900, kGain, 3.0}}, 0.75},  // ほかのつまみの点が、まだ続く
              {{{10, kLevel, 0.2}, {500, kLevel, 0.3}}, 0.3},
          }) {
         Host host;
-        host.run(noise(1000), events, 1000);
-        CAPTURE(events.size());
-        CHECK(host.controller->getParamNormalized(kLevel) == doctest::Approx(last).epsilon(1e-9));
+        host.run(noise(1000), turn.first, 1000);
+        CAPTURE(turn.first.size());
+        CHECK(host.controller->getParamNormalized(kLevel) == doctest::Approx(turn.second).epsilon(1e-9));
     }
 }
 
@@ -729,6 +729,7 @@ TEST_CASE("VST3：音を処理しながら、メインスレッドで保存・�
     }
     stop = true;
     audio.join();
+    host.controller->getParamNormalized(kSize);  // 最後に起きた頼みは、次に呼ばれたときに届く
     CHECK(host.handler.restarts.load() > 0);  // 応じないホストなので、変わるたびにまた頼む
 }
 
