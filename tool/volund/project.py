@@ -9,13 +9,13 @@ import unicodedata
 from dataclasses import dataclass, field, replace
 from pathlib import Path
 
-from . import cpp
+from . import rust
 from .report import USAGE, Report, Stop, t
 from .tomlfile import Rule, Source, Table, choice, flag, pattern, show, text, texts
 
 FILE = "volund.toml"
 MAX_PARAMS = 1024
-FLOAT_MIN, FLOAT_MAX = 1.1754944e-38, 3.4028234e38  # 音の処理には float で渡す。これを超えると、0 か ∞ になる
+FLOAT_MIN, FLOAT_MAX = 1.1754944e-38, 3.4028234e38  # 音の処理には f32 で渡す。これを超えると、0 か ∞ になる
 
 
 @dataclass(frozen=True)
@@ -51,7 +51,6 @@ class Project:
     id: str
     name: str
     version: str
-    cls: str  # C++ のクラス名
     summary: str
     features: tuple[str, ...]
     maker_name: str
@@ -65,6 +64,7 @@ class Project:
     params: tuple[Param, ...]  # Bypass、枠で選んだもの、製品のもの、の順
     pages: tuple[Page, ...]
     raw: dict = field(repr=False, default_factory=dict)  # volund.toml の中身そのまま
+    data: bytes = field(repr=False, default=b"")  # 同じもの。読んだままのバイト列
     lines: dict = field(repr=False, default_factory=dict)  # パラメータの id → volund.toml の行番号
 
 
@@ -162,14 +162,6 @@ _VERSION = pattern(
     need=True,
     repair=lambda v: v.lstrip("vV") + ".0" * (2 - v.count(".")),
 )
-_CLASS = Rule(
-    (str,),
-    ("C++ のクラス名。英字で始まる英数字と _", "a C++ class name"),
-    '"FirstBlade"',
-    lambda v: len(v) <= 64 and re.fullmatch(r"[A-Za-z][A-Za-z0-9_]*", v) is not None and cpp.usable(v),
-    need=True,
-    repair=lambda v: "".join(w[:1].upper() + w[1:] for w in re.split(r"[\s_-]+", v)),
-)
 _MAKER_CODE = pattern(
     r"(?=.*[A-Z])[A-Za-z0-9]{4}",
     4,
@@ -222,7 +214,6 @@ PLUGIN = {
     "id": _PLUGIN_ID,
     "name": _PLUGIN_NAME,
     "version": _VERSION,
-    "class": _CLASS,
     "kind": choice("effect", default="effect"),
     "summary": text(200, "何をするプラグインかを 1 文で", "what the plug-in does", need=True),
     "features": Rule((list,), ("CLAP の分類を 1 つ以上", "one or more CLAP features"), '["distortion"]', lambda v: texts(v) and len(v) > 0, need=True),
@@ -289,20 +280,20 @@ OTHERS = ("param", "page", "readout", "action", "temper", "sign", "ship", "licen
 
 
 class _Names:
-    """道具が作る C++ の名前。予約語と重なりを見つける"""
+    """道具が作る Rust の名前。予約語と重なりを見つける"""
 
     def __init__(self) -> None:
-        self.types = dict.fromkeys(("Params", "volund", "volund_gen", "std"), t("VOLUND か標準ライブラリの名前", "a name VOLUND or the standard library uses"))
+        self.types = dict.fromkeys(rust.TAKEN, t("VOLUND か標準ライブラリの名前", "a name VOLUND or the standard library uses"))
         self.members: dict[str, str] = {}
 
     def take(self, table: Table, key: str, name: str, owners: dict[str, str]) -> None:
         found, label = show(table.data[key]), table.label(key)
-        if not cpp.usable(name):
-            title = t(f"{label} が、C++ の名前にできない", f"{label} cannot be used as a C++ name")
-            why = t(f"C++ では {name} になる。C++ がほかの意味で使う名前か、_ が 2 つ続く名前", f"it becomes {name}, which C++ reserves")
+        if not rust.usable(name):
+            title = t(f"{label} が、Rust の名前にできない", f"{label} cannot be used as a Rust name")
+            why = t(f"Rust では {name} になる。Rust がほかの意味で使う名前", f"it becomes {name}, which Rust reserves")
         elif name in owners:
-            title = t(f"{label} の、C++ での名前が重なる", f"{label} clashes with another C++ name")
-            why = t(f"C++ では {name} になる。{owners[name]} と同じ", f"it becomes {name}, the same as {owners[name]}")
+            title = t(f"{label} の、Rust での名前が重なる", f"{label} clashes with another Rust name")
+            why = t(f"Rust では {name} になる。{owners[name]} と同じ", f"it becomes {name}, the same as {owners[name]}")
         else:
             owners[name] = found
             return
@@ -327,7 +318,7 @@ def _check_features(plugin: Table, found: list[str], layouts: list[str] | None) 
 
 
 def _as_typed(s: str) -> str:
-    """ランタイムが、打ち込まれた文字を段階に戻すときの見分け方（src/runtime/values.cpp の normalized）"""
+    """ランタイムが、打ち込まれた文字を段階に戻すときの見分け方（src/runtime/values.rs の normalized）"""
     half = {c: c - 0xFEE0 for c in range(0xFF01, 0xFF5F)} | {0x2212: "-", 0x3000: " "}
     return s.translate(half).strip().lower()
 
@@ -336,18 +327,18 @@ def _check_steps(table: Table, steps: list[str]) -> None:
     typed: dict[str, str] = {}
     names: dict[str, str] = {}
     for i, step in enumerate(steps):
-        name = cpp.step_name(step, i)
+        name = rust.step_name(step, i)
         fix = t("片方の名前を変える", "rename one of them")
         if _as_typed(step) in typed:
             title = t(f"段階の名前が重なっている：{typed[_as_typed(step)]} と {step}", f"repeated step name: {typed[_as_typed(step)]} and {step}")
             why = t("大文字と小文字、全角と半角は区別しない", "upper and lower case count as the same")
         elif name in names:
-            title = t(f"段階の、C++ での名前が重なる：{names[name]} と {step}", f"steps with the same C++ name: {names[name]} and {step}")
-            why = t(f"C++ では、どちらも {name} になる", f"both become {name}")
-        elif not cpp.usable(name):
-            title = t(f"段階の名前が、C++ の名前にできない：{step}", f"step name cannot be used in C++: {step}")
-            why = t(f"C++ は、{name} をほかの意味で使う", f"C++ uses {name} for something else")
-            fix = t(f"{step.capitalize()} のように変える", f"rename it, for example {step.capitalize()}")
+            title = t(f"段階の、Rust での名前が重なる：{names[name]} と {step}", f"steps with the same Rust name: {names[name]} and {step}")
+            why = t(f"Rust では、どちらも {name} になる", f"both become {name}")
+        elif not rust.usable(name):
+            title = t(f"段階の名前が、Rust の名前にできない：{step}", f"step name cannot be used in Rust: {step}")
+            why = t(f"Rust は、{name} をほかの意味で使う", f"Rust uses {name} for something else")
+            fix = t("別の名前にする", "choose another name")
         else:
             typed[_as_typed(step)] = names[name] = step
             continue
@@ -432,9 +423,9 @@ def _param(table: Table, names: _Names, lines: dict[str, int | None]) -> Param |
         title = t("volund で始まる id は、共通の枠が使う", "ids that start with volund belong to the frame")
         fix = t("別の id にする。Mix や Output が要るなら [frame] で選ぶ", "choose another id; pick Mix or Output in [frame]")
         table.bad("id", title, code="C02", found=show(v["id"]), fix=fix)
-    names.take(table, "id", cpp.member(v["id"]), names.members)
+    names.take(table, "id", rust.member(v["id"]), names.members)
     if "steps" in table.data:
-        names.take(table, "id", cpp.type_name(v["id"]), names.types)
+        names.take(table, "id", rust.type_name(v["id"]), names.types)
     if source.errors > before:
         return Param(v["id"], "", "")  # 形だけ。ページから指されたときに「ない」と言わないため
     if v["restart"]:
@@ -507,8 +498,6 @@ def load(root: Path, report: Report) -> Project:
     p, m, f, a, frame = (tables[key].read(TABLES[key]) for key in ("plugin", "maker", "formats", "audio", "frame"))
     _check_features(tables["plugin"], p["features"] or [], a["layouts"])
     names, lines = _Names(), {}
-    if p["class"] is not None:
-        names.take(tables["plugin"], "class", p["class"], names.types)
 
     listed = top.tables("param")
     if len(listed) > MAX_PARAMS:
@@ -539,7 +528,6 @@ def load(root: Path, report: Report) -> Project:
         id=p["id"],
         name=p["name"],
         version=p["version"],
-        cls=p["class"],
         summary=p["summary"],
         features=tuple(p["features"]),
         maker_name=m["name"],
@@ -553,5 +541,6 @@ def load(root: Path, report: Report) -> Project:
         params=params,
         pages=pages,
         raw=source.data,
+        data=raw,
         lines=lines,
     )

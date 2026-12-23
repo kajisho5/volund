@@ -1,0 +1,363 @@
+//! VST3 の決まりのうち、使う部分だけ。`third_party/vst3` のヘッダーと、同じ並びにしてある。
+//! どの部品も、頭に関数の表（`table`）へのポインターがあり、表の並びは、ヘッダーに書かれた関数の順
+
+use std::ffi::{c_char, c_void};
+
+/// 部品の番号
+pub type Id = [u8; 16];
+
+/// ヘッダーに 32 ビット 4 つで書いてある番号を、メモリの並びにする
+const fn id(parts: [u32; 4]) -> Id {
+    let (mut to, mut i) = ([0; 16], 0);
+    while i < 16 {
+        to[i] = parts[i / 4].to_be_bytes()[i % 4];
+        i += 1;
+    }
+    in_memory(to)
+}
+
+/// Windows だけ、頭の 8 バイトの並びが違う
+pub const fn in_memory(x: Id) -> Id {
+    if cfg!(windows) { [x[3], x[2], x[1], x[0], x[5], x[4], x[7], x[6], x[8], x[9], x[10], x[11], x[12], x[13], x[14], x[15]] } else { x }
+}
+
+pub const UNKNOWN: Id = id([0x0000_0000, 0x0000_0000, 0xC000_0000, 0x0000_0046]);
+pub const PLUGIN_BASE: Id = id([0x2288_8DDB, 0x156E_45AE, 0x8358_B348, 0x0819_0625]);
+pub const FACTORY: Id = id([0x7A4D_811C, 0x5211_4A1F, 0xAED9_D2EE, 0x0B43_BF9F]);
+pub const FACTORY_2: Id = id([0x0007_B650, 0xF24B_4C0B, 0xA464_EDB9, 0xF00B_2ABB]);
+pub const FACTORY_3: Id = id([0x4555_A2AB, 0xC123_4E57, 0x9B12_2910, 0x3687_8931]);
+pub const COMPONENT: Id = id([0xE831_FF31, 0xF2D5_4301, 0x928E_BBEE, 0x2569_7802]);
+pub const PROCESSOR: Id = id([0x4204_3F99, 0xB7DA_453C, 0xA569_E79D, 0x9AAE_C33D]);
+pub const CONTROLLER: Id = id([0xDCD7_BBE3, 0x7742_448D, 0xA874_AACC, 0x979C_759E]);
+pub const NEEDS: Id = id([0x2A65_4303, 0xEF76_4E3D, 0x95B5_FE83, 0x730E_F6D0]);
+#[cfg(test)]
+pub const STREAM: Id = id([0xC3BF_6EA2, 0x3099_4752, 0x9B6B_F990, 0x1EE3_3E9B]);
+
+/// 関数の答え（tresult）
+#[repr(transparent)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Answer(i32);
+#[rustfmt::skip]
+impl Answer {
+    pub const OK: Self = Answer(0);
+    pub const NO: Self = Answer(1);
+    pub const NO_INTERFACE: Self = Answer(if cfg!(windows) { 0x8000_4002_u32 as i32 } else { -1 });
+    pub const INVALID: Self = Answer(if cfg!(windows) { 0x8007_0057_u32 as i32 } else { 2 });
+    pub const NOT_IMPLEMENTED: Self = Answer(if cfg!(windows) { 0x8000_4001_u32 as i32 } else { 3 });
+    pub const BROKEN: Self = Answer(if cfg!(windows) { 0x8000_4005_u32 as i32 } else { 4 });
+}
+impl Default for Answer {
+    /// 途中で panic したときの答え
+    fn default() -> Self {
+        Self::BROKEN
+    }
+}
+impl From<bool> for Answer {
+    fn from(ok: bool) -> Self {
+        if ok { Self::OK } else { Self::NO }
+    }
+}
+
+/// どの部品も、メモリの上ではこの形で始まる
+#[repr(C)]
+pub struct Object<T> {
+    pub table: *const T,
+}
+type This = *mut c_void;
+
+#[repr(C)]
+pub struct Unknown {
+    pub query: unsafe extern "system" fn(This, *const Id, *mut *mut c_void) -> Answer,
+    pub add_ref: unsafe extern "system" fn(This) -> u32,
+    pub release: unsafe extern "system" fn(This) -> u32,
+}
+
+// ---- 入口 ----
+
+#[repr(C)]
+pub struct Factory {
+    pub unknown: Unknown,
+    pub info: unsafe extern "system" fn(This, *mut FactoryInfo) -> Answer,
+    pub count: unsafe extern "system" fn(This) -> i32,
+    pub class_info: unsafe extern "system" fn(This, index: i32, *mut ClassInfo) -> Answer,
+    pub create: unsafe extern "system" fn(This, class: *const Id, id: *const Id, *mut *mut c_void) -> Answer,
+    pub class_info_2: unsafe extern "system" fn(This, index: i32, *mut ClassInfo2) -> Answer,
+    pub class_info_unicode: unsafe extern "system" fn(This, index: i32, *mut ClassInfoW) -> Answer,
+    pub set_host: unsafe extern "system" fn(This, host: This) -> Answer,
+}
+pub const IS_UNICODE: i32 = 1 << 4;
+pub const MANY: i32 = i32::MAX; // いくつでも作れる
+pub const AUDIO_EFFECT: &str = "Audio Module Class";
+pub const SDK: &str = "VST 3.8.0";
+
+#[repr(C)]
+pub struct FactoryInfo {
+    pub vendor: [c_char; 64],
+    pub url: [c_char; 256],
+    pub email: [c_char; 128],
+    pub flags: i32,
+}
+#[repr(C)]
+pub struct ClassInfo {
+    pub id: Id,
+    pub cardinality: i32,
+    pub category: [c_char; 32],
+    pub name: [c_char; 64],
+}
+#[repr(C)]
+pub struct ClassInfo2 {
+    pub id: Id,
+    pub cardinality: i32,
+    pub category: [c_char; 32],
+    pub name: [c_char; 64],
+    pub flags: u32,
+    pub sub_categories: [c_char; 128],
+    pub vendor: [c_char; 64],
+    pub version: [c_char; 64],
+    pub sdk_version: [c_char; 64],
+}
+#[repr(C)]
+pub struct ClassInfoW {
+    pub id: Id,
+    pub cardinality: i32,
+    pub category: [c_char; 32],
+    pub name: [u16; 64],
+    pub flags: u32,
+    pub sub_categories: [c_char; 128],
+    pub vendor: [u16; 64],
+    pub version: [u16; 64],
+    pub sdk_version: [u16; 64],
+}
+
+// ---- 音の側 ----
+
+#[repr(C)]
+pub struct Base {
+    pub unknown: Unknown,
+    pub initialize: unsafe extern "system" fn(This, host: This) -> Answer,
+    pub terminate: unsafe extern "system" fn(This) -> Answer,
+}
+
+#[repr(C)]
+pub struct Component {
+    pub base: Base,
+    pub controller_class: unsafe extern "system" fn(This, *mut Id) -> Answer,
+    pub set_io_mode: unsafe extern "system" fn(This, mode: i32) -> Answer,
+    pub bus_count: unsafe extern "system" fn(This, media: i32, direction: i32) -> i32,
+    pub bus_info: unsafe extern "system" fn(This, media: i32, direction: i32, index: i32, *mut BusInfo) -> Answer,
+    pub routing_info: unsafe extern "system" fn(This, *mut c_void, *mut c_void) -> Answer,
+    pub activate_bus: unsafe extern "system" fn(This, media: i32, direction: i32, index: i32, on: u8) -> Answer,
+    pub set_active: unsafe extern "system" fn(This, on: u8) -> Answer,
+    pub set_state: unsafe extern "system" fn(This, *mut Object<Stream>) -> Answer,
+    pub get_state: unsafe extern "system" fn(This, *mut Object<Stream>) -> Answer,
+}
+pub const AUDIO: i32 = 0;
+pub const INPUT: i32 = 0;
+#[cfg(test)]
+pub const OUTPUT: i32 = 1;
+pub const IS_DEFAULT_ACTIVE: u32 = 1;
+#[repr(C)]
+pub struct BusInfo {
+    pub media: i32,
+    pub direction: i32,
+    pub channels: i32,
+    pub name: [u16; 128],
+    pub kind: i32, // 主なら 0、サイドチェーンなどは 1
+    pub flags: u32,
+}
+
+#[repr(C)]
+pub struct Processor {
+    pub unknown: Unknown,
+    pub set_bus_arrangements: unsafe extern "system" fn(This, *mut u64, inputs: i32, *mut u64, outputs: i32) -> Answer,
+    pub bus_arrangement: unsafe extern "system" fn(This, direction: i32, index: i32, *mut u64) -> Answer,
+    pub can_process_sample_size: unsafe extern "system" fn(This, size: i32) -> Answer,
+    pub latency: unsafe extern "system" fn(This) -> u32,
+    pub setup_processing: unsafe extern "system" fn(This, *mut ProcessSetup) -> Answer,
+    pub set_processing: unsafe extern "system" fn(This, on: u8) -> Answer,
+    pub process: unsafe extern "system" fn(This, *mut ProcessData) -> Answer,
+    pub tail: unsafe extern "system" fn(This) -> u32,
+}
+pub const NO_SPEAKERS: u64 = 0;
+pub const MONO: u64 = 1 << 19;
+pub const STEREO: u64 = 3;
+pub const SAMPLE_32: i32 = 0;
+pub const OFFLINE: i32 = 2;
+#[repr(C)]
+pub struct ProcessSetup {
+    pub mode: i32,
+    pub sample_size: i32,
+    pub max_frames: i32,
+    pub rate: f64,
+}
+#[repr(C)]
+pub struct ProcessData {
+    pub mode: i32,
+    pub sample_size: i32,
+    pub frames: i32,
+    pub input_count: i32,
+    pub output_count: i32,
+    pub inputs: *mut BusBuffers,
+    pub outputs: *mut BusBuffers,
+    pub in_changes: *mut Object<Changes>,
+    pub out_changes: *mut Object<Changes>,
+    pub in_events: *mut c_void,
+    pub out_events: *mut c_void,
+    pub context: *mut Position,
+}
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct BusBuffers {
+    pub channels: i32,
+    pub silence: u64,
+    pub buffers: *mut *mut f32,
+}
+
+/// 曲の中の位置（ProcessContext）
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct Position {
+    pub state: u32,
+    pub rate: f64,
+    pub project_samples: i64,
+    pub system_time: i64,
+    pub continuous_samples: i64,
+    pub project_beats: f64,
+    pub bar_beats: f64,
+    pub cycle_start: f64,
+    pub cycle_end: f64,
+    pub tempo: f64,
+    pub numerator: i32,
+    pub denominator: i32,
+    pub chord: [u8; 4],
+    pub smpte: i32,
+    pub frame_rate: [u32; 2],
+    pub next_clock: i32,
+}
+pub const IS_PLAYING: u32 = 1 << 1;
+pub const HAS_BEATS: u32 = 1 << 9;
+pub const HAS_TEMPO: u32 = 1 << 10;
+pub const HAS_BAR: u32 = 1 << 11;
+pub const HAS_METER: u32 = 1 << 13;
+
+/// 曲の位置のうち、何が要るか（IProcessContextRequirements）
+#[repr(C)]
+pub struct Needs {
+    pub unknown: Unknown,
+    pub needs: unsafe extern "system" fn(This) -> u32,
+}
+pub const NEEDS_BEATS: u32 = 1 << 2;
+pub const NEEDS_BAR: u32 = 1 << 3;
+pub const NEEDS_TEMPO: u32 = 1 << 6;
+pub const NEEDS_METER: u32 = 1 << 7;
+pub const NEEDS_PLAYING: u32 = 1 << 10;
+
+// ---- つまみの側 ----
+
+#[repr(C)]
+pub struct Controller {
+    pub base: Base,
+    pub set_component_state: unsafe extern "system" fn(This, *mut Object<Stream>) -> Answer,
+    pub set_state: unsafe extern "system" fn(This, *mut Object<Stream>) -> Answer,
+    pub get_state: unsafe extern "system" fn(This, *mut Object<Stream>) -> Answer,
+    pub param_count: unsafe extern "system" fn(This) -> i32,
+    pub param_info: unsafe extern "system" fn(This, index: i32, *mut ParamInfo) -> Answer,
+    pub to_text: unsafe extern "system" fn(This, param: u32, value: f64, *mut [u16; 128]) -> Answer,
+    pub from_text: unsafe extern "system" fn(This, param: u32, *const u16, *mut f64) -> Answer,
+    pub to_plain: unsafe extern "system" fn(This, param: u32, value: f64) -> f64,
+    pub to_normal: unsafe extern "system" fn(This, param: u32, plain: f64) -> f64,
+    pub value: unsafe extern "system" fn(This, param: u32) -> f64,
+    pub set_value: unsafe extern "system" fn(This, param: u32, value: f64) -> Answer,
+    pub set_handler: unsafe extern "system" fn(This, *mut Object<Handler>) -> Answer,
+    pub create_view: unsafe extern "system" fn(This, name: *const c_char) -> *mut c_void,
+}
+pub const CAN_AUTOMATE: i32 = 1;
+pub const IS_LIST: i32 = 1 << 3;
+pub const IS_BYPASS: i32 = 1 << 16;
+#[repr(C)]
+pub struct ParamInfo {
+    pub id: u32,
+    pub title: [u16; 128],
+    pub short_title: [u16; 128],
+    pub units: [u16; 128],
+    pub step_count: i32,
+    pub default: f64,
+    pub unit: i32,
+    pub flags: i32,
+}
+
+// ---- ホストの部品 ----
+
+/// つまみを動かしたことや、作り直しの頼みを受け取る（IComponentHandler）
+#[repr(C)]
+pub struct Handler {
+    pub unknown: Unknown,
+    pub begin_edit: unsafe extern "system" fn(This, param: u32) -> Answer,
+    pub perform_edit: unsafe extern "system" fn(This, param: u32, value: f64) -> Answer,
+    pub end_edit: unsafe extern "system" fn(This, param: u32) -> Answer,
+    pub restart: unsafe extern "system" fn(This, flags: i32) -> Answer,
+}
+pub const RELOAD_COMPONENT: i32 = 1;
+pub const LATENCY_CHANGED: i32 = 1 << 3;
+
+/// 保存の読み書き（IBStream）
+#[repr(C)]
+pub struct Stream {
+    pub unknown: Unknown,
+    pub read: unsafe extern "system" fn(This, *mut c_void, size: i32, *mut i32) -> Answer,
+    pub write: unsafe extern "system" fn(This, *mut c_void, size: i32, *mut i32) -> Answer,
+    pub seek: unsafe extern "system" fn(This, to: i64, mode: i32, *mut i64) -> Answer,
+    pub tell: unsafe extern "system" fn(This, *mut i64) -> Answer,
+}
+
+/// 1 ブロックに届いた、つまみの変化の全部（IParameterChanges）
+#[repr(C)]
+pub struct Changes {
+    pub unknown: Unknown,
+    pub count: unsafe extern "system" fn(This) -> i32,
+    pub get: unsafe extern "system" fn(This, index: i32) -> *mut Object<Queue>,
+    pub add: unsafe extern "system" fn(This, param: *const u32, index: *mut i32) -> *mut Object<Queue>,
+}
+/// そのうち、つまみ 1 つの点の並び（IParamValueQueue）
+#[repr(C)]
+pub struct Queue {
+    pub unknown: Unknown,
+    pub param: unsafe extern "system" fn(This) -> u32,
+    pub count: unsafe extern "system" fn(This) -> i32,
+    pub get: unsafe extern "system" fn(This, index: i32, time: *mut i32, value: *mut f64) -> Answer,
+    pub add: unsafe extern "system" fn(This, time: i32, value: f64, index: *mut i32) -> Answer,
+}
+
+/// 検査の道具が、`runtime/inspect.rs` の口をもらうときの形
+#[repr(C)]
+pub struct Inspect {
+    pub unknown: Unknown,
+    pub inspector: unsafe extern "system" fn(This) -> *const crate::runtime::inspect::Inspector,
+}
+
+/// 製品の番号（volund.lock）から、ホストに見せる番号を作る。どの OS でも、同じ 32 桁に見えるように並べる
+pub const fn class_id(info: &crate::glue::PluginInfo) -> Id {
+    in_memory(info.vst3_id)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// 数は、`third_party/vst3` のヘッダーを C++ のコンパイラに通して出したもの（64 ビット）
+    #[test]
+    fn the_layout_matches_the_header() {
+        crate::formats::layout! {
+            FactoryInfo { 452, url 64, email 320, flags 448 }
+            ClassInfo { 116, cardinality 16, category 20, name 52 }
+            ClassInfo2 { 440, name 52, flags 116, sub_categories 120, vendor 248, version 312, sdk_version 376 }
+            ClassInfoW { 696, name 52, flags 180, sub_categories 184, vendor 312, version 440, sdk_version 568 }
+            BusInfo { 276, direction 4, channels 8, name 12, kind 268, flags 272 }
+            ProcessSetup { 24, sample_size 4, max_frames 8, rate 16 }
+            BusBuffers { 24, silence 8, buffers 16 }
+            ProcessData { 80, sample_size 4, frames 8, input_count 12, output_count 16, inputs 24, outputs 32, in_changes 40, out_changes 48, in_events 56, out_events 64, context 72 }
+            ParamInfo { 792, title 4, short_title 260, units 516, step_count 772, default 776, unit 784, flags 788 }
+            Position { 112, rate 8, project_samples 16, system_time 24, continuous_samples 32, project_beats 40, bar_beats 48, cycle_start 56, cycle_end 64, tempo 72, numerator 80, denominator 84, chord 88, smpte 92, frame_rate 96, next_clock 104 }
+        }
+    }
+}

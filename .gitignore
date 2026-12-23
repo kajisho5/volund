@@ -15,3 +15,6 @@ __pycache__/
 
 # Avid の SDK は入れない
 [Aa][Aa][Xx]*[Ss][Dd][Kk]*/
+
+# Rust の部品置き場
+target/

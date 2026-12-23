@@ -2,7 +2,6 @@
 id       = "com.example.plain-gain"
 name     = "Plain Gain"
 version  = "0.1.0"
-class    = "PlainGain"
 summary  = "音量を変えるだけの、いちばん小さい見本"
 features = ["utility"]
 

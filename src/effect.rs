@@ -1,0 +1,207 @@
+//! 製品の音の処理が、実装するものと受け取るもの
+
+use crate::memory::{Buffer, NoMemory, Number};
+use crate::params::Writable;
+use std::cell::Cell;
+
+/// 格子：32 サンプルごとの区切り。再生中は曲の頭から数える。つまみの値と係数は、格子の頭でだけ変わる
+pub const GRID: usize = 32;
+/// チャンネルの数の上限
+pub const MAX_CHANNELS: usize = 2;
+
+/// 製品の音の処理。
+///
+/// `prepare` のほかは音声スレッドで動く。メモリの確保、ロック、ファイル、文字の出力をしない。
+/// 途中で panic が起きても、DAW は落ちない（音を止めて、ホストに知らせる）
+pub trait Effect: Default + Send + 'static {
+    /// `volund::params!()` が作る、つまみの入れ物
+    type Params: crate::glue::Knobs;
+
+    /// 音を始める前。長さがレートで変わる置き場は、ここで [`Setup::buffer`] から受け取る。このあと、必ず `reset` が呼ばれる
+    fn prepare(&mut self, _p: &Self::Params, _s: &Setup) {}
+    /// 音の記憶を消す。メモリは確保しない
+    fn reset(&mut self) {}
+    /// 格子の頭（32 サンプルごと）。係数の計算はここ
+    fn control(&mut self, _p: &Self::Params, _cx: &Context) {}
+    /// 音の計算。1 回は 1〜32 サンプルで、格子をまたがない
+    fn process(&mut self, p: &Self::Params, b: &mut Block);
+    /// 遅延のサンプル数。`prepare` のすぐあとに読む
+    fn latency(&self, _p: &Self::Params) -> usize {
+        0
+    }
+    /// 入力が止まってから 80 dB 下がるまでの秒数。ずっと続くなら `f64::INFINITY`
+    fn tail(&self, _p: &Self::Params) -> f64 {
+        0.1
+    }
+    /// 今の音に影響する、いちばん古い音までの秒数
+    fn memory(&self, p: &Self::Params) -> f64 {
+        self.tail(p) * 1.5
+    }
+}
+
+/// 音を始めるときの条件
+#[derive(Clone, Debug)]
+#[non_exhaustive]
+pub struct Setup {
+    /// サンプルレート（Hz）
+    pub rate: f64,
+    /// 1 か 2
+    pub channels: usize,
+    /// 書き出し中
+    pub offline: bool,
+    /// 録音スイッチが入っている。`latency` は 0 を返す（設計書の段階 4。今はいつも false）
+    pub live: bool,
+}
+
+impl Setup {
+    pub(crate) fn new(rate: f64, channels: usize, offline: bool) -> Self {
+        Setup { rate, channels, offline, live: false }
+    }
+
+    /// 音の記憶の置き場。0 で始まり、触るまでメモリを使わない。
+    /// メモリが足りなければ `prepare` はそこで終わり、ホストには「始められない」と伝わる
+    pub fn buffer<T: Number>(&self, count: usize) -> Buffer<T> {
+        // 標準の Vec は、足りないとその場でアプリごと終わる。DAW を巻き込まないように、自分で受け止める
+        Buffer::new(count).unwrap_or_else(|NoMemory| std::panic::resume_unwind(Box::new(NoMemory)))
+    }
+}
+
+/// 曲の速さと位置。格子の頭での値。ホストが教えないものは 0（拍子は 4/4）
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Transport {
+    /// 再生中
+    pub playing: bool,
+    /// 1 分あたりの拍（4 分音符）
+    pub tempo: f64,
+    /// 曲の頭からの拍
+    pub beat: f64,
+    /// 今の小節の頭の拍
+    pub bar: f64,
+    /// 拍子の上の数
+    pub numerator: u32,
+    /// 拍子の下の数
+    pub denominator: u32,
+}
+
+impl Default for Transport {
+    fn default() -> Self {
+        Transport { playing: false, tempo: 0.0, beat: 0.0, bar: 0.0, numerator: 4, denominator: 4 }
+    }
+}
+
+/// 計算の途中で製品が使えるもの
+pub struct Context {
+    pub(crate) rate: f32,
+    pub(crate) transport: Transport,
+    pub(crate) asked: Cell<bool>, // transport() を読んだことがあるか
+    pub(crate) wrote: Cell<bool>, // write() があった
+    pub(crate) requests: Box<[Cell<Option<f64>>]>, // write() で頼まれた値。つまみごと
+}
+
+impl Context {
+    pub(crate) fn new(knobs: usize) -> Self {
+        Context {
+            rate: 48000.0,
+            transport: Transport::default(),
+            asked: Cell::new(false),
+            wrote: Cell::new(false),
+            requests: (0..knobs).map(|_| Cell::new(None)).collect(),
+        }
+    }
+
+    /// サンプルレート（Hz）
+    #[inline]
+    pub fn rate(&self) -> f32 {
+        self.rate
+    }
+    /// 曲の速さと位置
+    #[inline]
+    pub fn transport(&self) -> &Transport {
+        self.asked.set(true);
+        &self.transport
+    }
+    /// 製品が自分でつまみの値を決め、ホストに記録させる（学習ボタンなど）。次の格子から効く
+    pub fn write<K: Writable>(&self, knob: &K, value: K::Value) {
+        let (slot, value) = knob.request(value);
+        self.requests[slot].set(Some(value));
+        self.wrote.set(true);
+    }
+}
+
+/// `process` に渡る、1 区切りの音。長さは 1〜32 サンプル
+pub struct Block<'a> {
+    pub(crate) cx: &'a Context,
+    pub(crate) frames: usize,
+    pub(crate) channels: usize,
+    pub(crate) offset: usize,
+    pub(crate) input: [&'a [f32]; MAX_CHANNELS],
+    pub(crate) side: Option<[&'a [f32]; MAX_CHANNELS]>,
+    pub(crate) output: [&'a mut [f32]; MAX_CHANNELS],
+}
+
+impl<'a> Block<'a> {
+    /// 長さ
+    #[inline]
+    pub fn frames(&self) -> usize {
+        self.frames.min(GRID) // いつも GRID 以下。こう書くと、コンパイラにも伝わる
+    }
+    /// 1 か 2
+    #[inline]
+    pub fn channels(&self) -> usize {
+        self.channels
+    }
+    /// 格子の何番目から始まるか（0〜31）。1 つの格子が、分かれて届くことがある
+    #[inline]
+    pub fn offset(&self) -> usize {
+        self.offset
+    }
+
+    /// 入力と出力。長さはどちらも `frames()`
+    #[inline]
+    pub fn io(&mut self, channel: usize) -> (&[f32], &mut [f32]) {
+        let n = self.frames();
+        (&self.input[channel][..n], &mut self.output[channel][..n])
+    }
+    /// 入力
+    #[inline]
+    pub fn input(&self, channel: usize) -> &'a [f32] {
+        &self.input[channel][..self.frames()]
+    }
+    /// 出力。入力とは必ず別の場所
+    #[inline]
+    pub fn output(&mut self, channel: usize) -> &mut [f32] {
+        let n = self.frames();
+        &mut self.output[channel][..n]
+    }
+    /// 左右の入力と出力。モノなら `None`
+    #[inline]
+    pub fn stereo(&mut self) -> Option<([&[f32]; 2], [&mut [f32]; 2])> {
+        if self.channels != 2 {
+            return None;
+        }
+        let n = self.frames();
+        let [l, r] = &mut self.output;
+        Some(([&self.input[0][..n], &self.input[1][..n]], [&mut l[..n], &mut r[..n]]))
+    }
+    /// サイドチェーン。つながっていなければ `None`
+    #[inline]
+    pub fn side(&self, channel: usize) -> Option<&'a [f32]> {
+        let n = self.frames();
+        self.side.map(|side| &side[channel][..n])
+    }
+
+    /// サンプルレート（Hz）
+    #[inline]
+    pub fn rate(&self) -> f32 {
+        self.cx.rate()
+    }
+    /// 曲の速さと位置。格子の頭での値
+    #[inline]
+    pub fn transport(&self) -> &'a Transport {
+        self.cx.transport()
+    }
+    /// [`Context::write`] と同じ
+    pub fn write<K: Writable>(&self, knob: &K, value: K::Value) {
+        self.cx.write(knob, value);
+    }
+}

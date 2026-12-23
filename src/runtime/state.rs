@@ -1,0 +1,128 @@
+//! 保存の形式（docs/spec.md 9 章）
+
+use crate::glue::{ParamInfo, PluginInfo};
+
+const HEAD: usize = 12;
+const CHUNK_HEAD: usize = 12;
+const LIMIT: usize = 64 << 20;
+const FORMAT: u16 = 1;
+const MARK: &[u8; 6] = b"VOLUND";
+
+const TABLE: [u32; 256] = {
+    let (mut table, mut i) = ([0; 256], 0);
+    while i < 256 {
+        let (mut c, mut k) = (i as u32, 0);
+        while k < 8 {
+            c = if c & 1 != 0 { 0xEDB8_8320 ^ (c >> 1) } else { c >> 1 };
+            k += 1;
+        }
+        table[i] = c;
+        i += 1;
+    }
+    table
+};
+
+fn crc32(parts: &[&[u8]]) -> u32 {
+    let step = |c: u32, byte: &u8| TABLE[((c ^ u32::from(*byte)) & 0xFF) as usize] ^ (c >> 8);
+    !parts.iter().copied().flatten().fold(!0, step)
+}
+
+fn chunk(out: &mut Vec<u8>, kind: &[u8; 4], body: &[u8]) {
+    let len = (body.len() as u32).to_le_bytes();
+    out.extend_from_slice(kind);
+    out.extend_from_slice(&len);
+    out.extend_from_slice(&crc32(&[kind, &len, body]).to_le_bytes()); // 種類と長さも確かめる
+    out.extend_from_slice(body);
+}
+
+/// 頭の 12 バイトから、全部の長さを返す。VOLUND の保存でなければ None
+fn size_of_state(head: &[u8; HEAD]) -> Option<usize> {
+    let rest = head.strip_prefix(MARK)?;
+    let (format, len) = rest.split_first_chunk()?;
+    (u16::from_le_bytes(*format) == FORMAT).then(|| HEAD + u32::from_le_bytes(len.try_into().unwrap_or_default()) as usize)
+}
+
+/// `read(場所)` は、読めた長さを返す。終わりなら Some(0)、失敗なら None。
+/// 自分の分だけを読むので、ホストが後ろに別のデータを続けていてもよい
+pub(crate) fn read_state(mut read: impl FnMut(&mut [u8]) -> Option<usize>) -> Option<Vec<u8>> {
+    let mut fill = |data: &mut [u8]| {
+        let mut have = 0;
+        while have < data.len() {
+            let room = data.len() - have;
+            have += read(&mut data[have..]).filter(|n| (1..=room).contains(n))?;
+        }
+        Some(())
+    };
+    let mut head = [0; HEAD];
+    fill(&mut head)?;
+    let size = size_of_state(&head).filter(|size| (HEAD + 1..=LIMIT).contains(size))?;
+    let mut data = head.to_vec();
+    data.resize(size, 0);
+    fill(&mut data[HEAD..])?;
+    Some(data)
+}
+
+/// 保存する、人が読む値。読み込むと同じホスト値に戻る数のうち、端数のないものを選ぶ（-12.500000000016 でなく -12.5）
+fn saved_plain(info: &ParamInfo, host_value: f64) -> f64 {
+    let x = info.tidy_host(host_value);
+    let plain = info.to_plain(x);
+    if plain == 0.0 {
+        return plain;
+    }
+    let scale = 10_f64.powf(12.0 - plain.abs().log10().ceil()); // 12 桁
+    let round = (plain * scale).round() / scale;
+    if info.to_host(round) == x { round } else { plain }
+}
+
+pub(crate) fn save_state(info: &PluginInfo, host_values: impl Fn(usize) -> f64) -> Vec<u8> {
+    let mut chunks = Vec::new();
+    chunk(&mut chunks, b"INFO", &[info.id.to_bytes_with_nul(), info.version.to_bytes_with_nul()].concat());
+    let mut params = (info.params.len() as u32).to_le_bytes().to_vec();
+    for (i, p) in info.params.iter().enumerate() {
+        params.extend_from_slice(&p.n.to_le_bytes());
+        params.extend_from_slice(&saved_plain(p, host_values(i)).to_le_bytes());
+    }
+    chunk(&mut chunks, b"PARM", &params);
+    [&MARK[..], &FORMAT.to_le_bytes(), &(chunks.len() as u32).to_le_bytes(), &chunks].concat()
+}
+
+/// 全部を確かめて、ホスト値の並びを返す。だめなら None
+pub(crate) fn load_state(info: &PluginInfo, data: &[u8]) -> Option<Vec<f64>> {
+    let (head, mut rest) = data.split_first_chunk()?;
+    if size_of_state(head)? != data.len() {
+        return None;
+    }
+    let mut values: Vec<f64> = info.params.iter().map(ParamInfo::default_host).collect();
+    let mut found = false;
+    while !rest.is_empty() {
+        let (head, after) = rest.split_first_chunk::<CHUNK_HEAD>()?;
+        let (kind, len, sum) = (&head[..4], &head[4..8], &head[8..]);
+        let (body, next) = after.split_at_checked(u32::from_le_bytes(len.try_into().ok()?) as usize)?;
+        if crc32(&[kind, len, body]).to_le_bytes() != sum {
+            return None;
+        }
+        match kind {
+            // ほかの製品の保存データは読まない
+            b"INFO" if !body.starts_with(info.id.to_bytes_with_nul()) => return None,
+            b"PARM" => {
+                let (count, body) = body.split_first_chunk()?;
+                let (params, []) = body.as_chunks::<12>() else { return None };
+                if params.len() != u32::from_le_bytes(*count) as usize {
+                    return None;
+                }
+                found = true;
+                for param in params {
+                    let (n, plain) = param.split_first_chunk()?;
+                    let n = u32::from_le_bytes(*n);
+                    let plain = f64::from_le_bytes(plain.try_into().ok()?);
+                    if let Some(i) = info.params.iter().position(|p| p.n == n) {
+                        values[i] = info.params[i].to_host(plain);
+                    }
+                }
+            }
+            _ => {}
+        }
+        rest = next;
+    }
+    found.then_some(values)
+}

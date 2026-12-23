@@ -2,7 +2,6 @@
 id       = "com.example.first-blade"
 name     = "First Blade"
 version  = "0.1.0"
-class    = "FirstBlade"
 summary  = "入力を持ち上げて歪ませ、高い音を丸める"
 features = ["distortion"]
 

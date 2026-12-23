@@ -1,0 +1,12 @@
+[package]
+name = "plain-gain"
+edition = "2024"
+publish = false
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+volund = { path = "../.." }
+
+[workspace]

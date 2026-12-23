@@ -1,0 +1,94 @@
+//! `volund.toml` から作られるコードとマクロが使う入口。製品からは使わない
+
+pub use crate::formats::clap::{Mouth as Clap, abi::Entry as ClapEntry};
+pub use crate::formats::vst3::Mouth as Vst3;
+pub use crate::params::Seat;
+use std::ffi::CStr;
+
+/// つまみの曲線
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[allow(missing_docs)]
+pub enum Curve {
+    Lin,
+    Log,
+    Skew,
+    SymLog,
+    Fader,
+    Step,
+}
+
+/// つまみ 1 つの説明
+#[derive(Debug)]
+#[allow(missing_docs)]
+pub struct ParamInfo {
+    pub n: u32, // volund.lock の番号
+    pub id: &'static str,
+    pub name: &'static str,
+    pub help: &'static str,
+    pub unit: &'static str,
+    pub min: f64,
+    pub max: f64,
+    pub default: f64,
+    pub k: f64,
+    pub smooth_ms: f32,
+    pub curve: Curve,
+    pub automate: bool,
+    pub restart: bool,
+    pub min_label: Option<&'static str>,
+    pub max_label: Option<&'static str>,
+    pub steps: &'static [&'static str],
+    pub slot: Option<usize>, // 製品のつまみなら、何番目か。共通の枠のものは None
+}
+
+/// つまみのまとまり（8 個まで）
+#[derive(Debug)]
+#[allow(missing_docs)]
+pub struct PageInfo {
+    pub name: &'static str,
+    pub params: &'static [u32],
+}
+
+/// 製品の説明。ホストへポインターで渡すものは、終わりに 0 の付いた文字にしておく
+#[derive(Debug)]
+#[allow(missing_docs)]
+pub struct PluginInfo {
+    pub id: &'static CStr,
+    pub name: &'static CStr,
+    pub version: &'static CStr,
+    pub summary: &'static CStr,
+    pub vendor: &'static CStr,
+    pub url: &'static CStr,
+    pub features: &'static [&'static CStr],
+    pub vst3_features: &'static str,
+    pub au_type: &'static CStr,
+    pub au_subtype: &'static CStr,
+    pub au_maker: &'static CStr,
+    pub vst3_id: [u8; 16],
+    pub params: &'static [ParamInfo],
+    pub pages: &'static [PageInfo],
+    pub mono: bool,
+    pub stereo: bool,
+    pub sidechain: bool,
+    pub live_bypass: bool, // 録音スイッチが入っている間、Bypass にする（設計書の段階 4。まだ使っていない）
+    pub replay: bool,      // 2 回目の再生は計算しない（audio.replay）
+}
+
+/// 生成コードが、古い `volund.toml` から作られたままでないかを確かめるための値（FNV-1a、64 ビット）
+pub const fn fingerprint(data: &[u8]) -> u64 {
+    let (mut x, mut i) = (0xCBF2_9CE4_8422_2325_u64, 0);
+    while i < data.len() {
+        x = (x ^ data[i] as u64).wrapping_mul(0x0000_0100_0000_01B3);
+        i += 1;
+    }
+    x
+}
+
+/// `volund::params!()` が作る `Params` に付く
+pub trait Knobs: Send + Sized + 'static {
+    /// 製品の説明
+    const INFO: &'static PluginInfo;
+    /// 作る
+    fn new() -> Self;
+    /// つまみを、`slot` の順に 1 つずつ見せる
+    fn each(&mut self, visit: &mut dyn FnMut(Seat<'_>));
+}

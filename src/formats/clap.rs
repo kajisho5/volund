@@ -1,0 +1,722 @@
+//! CLAP の口。AU と AAX は、これを clap-wrapper が変換する
+
+pub(crate) mod abi;
+
+use super::{Unit, apart, complain, hush, list};
+use crate::effect::{Effect, Transport};
+use crate::glue::{Curve, Knobs};
+use crate::runtime::denormals::NoDenormals;
+use crate::runtime::engine::{Io, Place};
+use crate::runtime::inspect::{INSPECTOR, Inspector};
+use crate::runtime::instance::{ASK_REPORT, ASK_RESTART, Product, Stage, catch_panics, shielded};
+use crate::runtime::state::read_state;
+use crate::runtime::text::copy_text;
+use std::ffi::{CStr, CString, c_char, c_void};
+use std::marker::PhantomData;
+use std::ptr::{null, null_mut};
+use std::sync::OnceLock;
+use std::sync::atomic::{AtomicBool, Ordering};
+
+const INPUT: u32 = 0; // 入出力の口の番号
+const SIDE: u32 = 1;
+const OUTPUT: u32 = 10;
+
+struct Plugin {
+    clap: abi::Plugin,
+    inspector: Inspector,
+    unit: Unit<u32>, // 音声スレッドが使うのは、ホストに伝えた tail
+    host: *const abi::Host,
+    known: OnceLock<Known>,
+    side_on: AtomicBool, // サイドチェーンがつながっているか。CLAP の口は、はじめは全部つながっている
+}
+
+/// ホストの拡張のうち、使うもの。なければ null
+struct Known {
+    latency: *const abi::HostSamples,
+    tail: *const abi::HostSamples,
+    params: *const abi::HostParams,
+    log: *const abi::HostLog,
+}
+
+/// ホストから呼ばれる関数を作る。途中で panic しても、ホストへ漏らさない
+macro_rules! answer {
+    (|$me:ident $(, $arg:ident: $t:ty)*| -> $r:ty $body:block) => {{
+        unsafe extern "C" fn answer(plugin: *const abi::Plugin $(, $arg: $t)*) -> $r {
+            // SAFETY: ホストは、create() が返したものを、destroy() までの間だけ渡す
+            let $me = unsafe { &*(*plugin).data.cast::<Plugin>() };
+            shielded(|| $body).unwrap_or_default()
+        }
+        answer
+    }};
+}
+
+/// ホストから届いた知らせのうち、使うもの
+enum Event {
+    Turn { param: u32, value: f64 },
+    Move(abi::Transport),
+}
+
+/// # Safety
+/// `events` は、null か、ホストが用意した正しいもの
+unsafe fn events(events: *const abi::InputEvents) -> impl Iterator<Item = (usize, Event)> {
+    // SAFETY: 呼ぶ側の約束どおり
+    let (size, get) = unsafe { events.as_ref() }.map_or((None, None), |e| (e.size, e.get));
+    // SAFETY: 同じく
+    let count = size.map_or(0, |size| unsafe { size(events) });
+    (0..count).filter_map(move |i| {
+        // SAFETY: 同じく。知らせの中身は、頭にある長さだけ読める
+        unsafe {
+            let at = get?(events, i);
+            if at.is_null() {
+                return None;
+            }
+            let head = at.read_unaligned();
+            let holds = |size| head.space == abi::CORE_SPACE && head.size as usize >= size;
+            let event = match head.kind {
+                abi::PARAM_VALUE if holds(size_of::<abi::ParamValue>()) => {
+                    let v = at.cast::<abi::ParamValue>().read_unaligned();
+                    Event::Turn { param: v.param, value: v.value }
+                }
+                abi::TRANSPORT if holds(size_of::<abi::Transport>()) => Event::Move(at.cast::<abi::Transport>().read_unaligned()),
+                _ => return None,
+            };
+            Some((head.time as usize, event))
+        }
+    })
+}
+
+impl Plugin {
+    /// ホストの拡張の口。なければ null
+    fn find<T>(&self, id: &CStr) -> *const T {
+        // SAFETY: host は、プラグインが消えるまで生きている
+        unsafe { (*self.host).get_extension.map_or(null(), |get| get(self.host, id.as_ptr()).cast()) }
+    }
+    fn known(&self) -> &Known {
+        self.known.get_or_init(|| Known { latency: null(), tail: null(), params: null(), log: null() })
+    }
+    fn tell_changed(&self, what: *const abi::HostSamples) {
+        // SAFETY: init() でホストからもらったもの
+        if let Some(changed) = unsafe { what.as_ref() }.and_then(|x| x.changed) {
+            // SAFETY: 同じく
+            unsafe { changed(self.host) };
+        }
+    }
+
+    /// 溜まっている頼みごとを、ホストに伝える。どのスレッドから頼んでもよい
+    #[inline]
+    fn serve(&self) {
+        if self.unit.it.asks(ASK_RESTART | ASK_REPORT) {
+            self.ask();
+        }
+    }
+    #[cold]
+    fn ask(&self) {
+        // SAFETY: host は、プラグインが消えるまで生きている
+        let host = unsafe { &*self.host };
+        for (what, request) in [(ASK_RESTART, host.request_restart), (ASK_REPORT, host.request_callback)] {
+            if self.unit.it.takes(what)
+                && let Some(request) = request
+            {
+                // SAFETY: 同じく
+                unsafe { request(self.host) };
+            }
+        }
+    }
+
+    fn activate(&self, rate: f64) -> bool {
+        let before = self.unit.it.latency();
+        let started = self.unit.room.enter().is_some_and(|mut sound| self.unit.it.activate(&mut sound.stage, rate));
+        if started && self.unit.it.latency() != before {
+            self.tell_changed(self.known().latency);
+        }
+        self.serve();
+        started
+    }
+
+    fn report(&self) {
+        // SAFETY: init() でホストからもらったもの
+        let log = unsafe { self.known().log.as_ref() }.and_then(|x| x.log);
+        while let Some(text) = self.unit.it.report() {
+            if let (Some(log), Ok(text)) = (log, CString::new(text)) {
+                // SAFETY: 同じく
+                unsafe { log(self.host, abi::LOG_ERROR, text.as_ptr()) };
+            }
+        }
+    }
+
+    // ---- 音 ----
+
+    /// `late` は、知らせの時刻から何サンプル遅れて伝えるか
+    fn place(&self, stage: &mut Stage, t: &abi::Transport, late: usize) {
+        let has = |flag| t.flags & flag != 0;
+        let mut p = Place { has_bar: has(abi::HAS_BEATS), ..Place::default() };
+        let to: &mut Transport = &mut p.transport;
+        to.playing = has(abi::IS_PLAYING);
+        if has(abi::HAS_TEMPO) {
+            to.tempo = t.tempo;
+        }
+        if has(abi::HAS_BEATS) {
+            to.beat = t.song_beats as f64 / abi::FRACTION;
+            to.bar = t.bar_start as f64 / abi::FRACTION;
+        }
+        if has(abi::HAS_METER) {
+            to.numerator = t.numerator.into();
+            to.denominator = t.denominator.into();
+        }
+        if to.playing {
+            to.beat += to.tempo / 60.0 * late as f64 / stage.rate();
+        }
+        if has(abi::HAS_SECONDS) {
+            let sample = (t.song_seconds as f64 / abi::FRACTION * stage.rate()).round() as i64;
+            p.sample = Some(sample.saturating_add(late as i64));
+        }
+        stage.place(&p);
+    }
+
+    fn turn(&self, stage: &mut Stage, param: u32, value: f64) {
+        if let Some(i) = self.unit.it.index_of(param) {
+            stage.change(&self.unit.it, i, value);
+        }
+    }
+
+    /// 製品が自分で決めた値を、ホストに記録してもらう
+    ///
+    /// # Safety
+    /// `out` は、null か、ホストが用意した正しいもの
+    #[inline]
+    unsafe fn send_writes(&self, stage: &mut Stage, out: *const abi::OutputEvents, time: usize) {
+        if !stage.has_writes() {
+            return;
+        }
+        let it = &self.unit.it;
+        // SAFETY: 呼ぶ側の約束どおり
+        let push = unsafe { out.as_ref() }.and_then(|out| out.try_push);
+        stage.send_writes(it, 3, |i, step| {
+            let Some(push) = push else { return true };
+            let param = it.param(i).n;
+            let head = |size: usize, kind| abi::Header { size: size as u32, time: time as u32, space: abi::CORE_SPACE, kind, flags: 0 };
+            // 動かし始め、値、動かし終わり
+            if step == 2 {
+                let header = head(size_of::<abi::ParamValue>(), abi::PARAM_VALUE);
+                let v = abi::ParamValue { header, param, cookie: null_mut(), note: -1, port: -1, channel: -1, key: -1, value: it.value(i) };
+                // SAFETY: 同じく。v は、header の長さだけ読める
+                return unsafe { push(out, (&raw const v).cast()) };
+            }
+            let kind = if step == 1 { abi::GESTURE_BEGIN } else { abi::GESTURE_END };
+            let g = abi::Gesture { header: head(size_of::<abi::Gesture>(), kind), param };
+            // SAFETY: 同じく
+            unsafe { push(out, (&raw const g).cast()) }
+        });
+    }
+
+    /// # Safety
+    /// `b` は、ホストが用意した正しいもの
+    unsafe fn process(&self, b: &abi::Process) -> i32 {
+        let Some(mut sound) = self.unit.room.try_enter() else { return abi::PROCESS_ERROR };
+        if !self.unit.it.is_active() {
+            return abi::PROCESS_ERROR;
+        }
+        let (stage, told) = sound.both();
+        // SAFETY: 呼ぶ側の約束どおり
+        let status = shielded(|| unsafe { self.render(stage, told, b) });
+        let status = status.unwrap_or_else(|_| {
+            self.unit.it.fail(stage);
+            // SAFETY: 同じく
+            for port in unsafe { list(b.outputs.cast_const(), b.output_count as usize) } {
+                // SAFETY: 同じく
+                unsafe { hush(list(port.data32.cast_const(), port.channels as usize), b.frames as usize) };
+            }
+            abi::PROCESS_ERROR
+        });
+        self.serve();
+        status
+    }
+
+    /// # Safety
+    /// [`Plugin::process`] と同じ
+    #[inline]
+    unsafe fn render(&self, stage: &mut Stage, told: &mut u32, b: &abi::Process) -> i32 {
+        let _guard = NoDenormals::new();
+        let it = &self.unit.it;
+        let frames = b.frames as usize;
+        stage.begin(it, frames);
+        // SAFETY: 呼ぶ側の約束どおり。この関数の中は、どれも同じ
+        unsafe {
+            if b.transport.is_null() {
+                stage.place(&Place::default()); // 位置を教えないホスト
+            } else {
+                self.place(stage, &b.transport.read_unaligned(), 0);
+            }
+
+            let channels = |port: &abi::AudioBuffer| list(port.data32.cast::<*const f32>().cast_const(), port.channels as usize);
+            let inputs = list(b.inputs, b.input_count as usize);
+            let side = inputs.get(1).filter(|_| it.side_channels() > 0 && self.side_on.load(Ordering::Relaxed));
+            let output = b.outputs.cast_const().as_ref().filter(|_| b.output_count > 0).copied();
+            let outs = output.map_or(&[][..], |port| list(port.data32.cast_const(), port.channels as usize));
+            let mut left = [null_mut(); 2];
+            let io = Io::new(inputs.first().map_or(&[], channels), side.map_or(&[], channels), apart(outs, frames, &mut left));
+
+            let run = |stage: &mut Stage, mut from, to| {
+                while from < to {
+                    from = stage.run(&io, from, to);
+                    self.send_writes(stage, b.out_events, from.min(frames - 1));
+                }
+            };
+            // つまみの変化は、その時刻以降の最初の格子で効かせる。曲の位置は、その時刻ちょうどで変える
+            let mut at = 0;
+            for (time, event) in events(b.in_events) {
+                let time = time.min(frames);
+                let to = if matches!(event, Event::Move(_)) { time } else { stage.next_head(at, time).min(frames) };
+                run(stage, at, to);
+                at = at.max(to);
+                match event {
+                    Event::Move(t) => self.place(stage, &t, at - time),
+                    Event::Turn { param, value } => self.turn(stage, param, value),
+                }
+            }
+            run(stage, at, frames);
+            stage.end(it);
+
+            if let Some(port) = output {
+                let all = 1_u64.checked_shl(port.channels).unwrap_or(0).wrapping_sub(1);
+                (&raw mut (*b.outputs).constant_mask).write(if stage.has_sounded() { 0 } else { all });
+            }
+        }
+        let tail = it.tail();
+        if tail != *told {
+            *told = tail;
+            self.tell_changed(self.known().tail);
+        }
+        if stage.is_resting() { abi::PROCESS_SLEEP } else { abi::PROCESS_CONTINUE }
+    }
+
+    // ---- 拡張 ----
+
+    fn port(&self, index: u32, input: bool) -> Option<abi::PortInfo> {
+        let it = &self.unit.it;
+        let side = input && index == 1 && it.side_channels() > 0;
+        if index > 0 && !side {
+            return None;
+        }
+        let channels = if side { it.side_channels() } else { it.main_channels() };
+        let (id, name, pair) = match (side, input) {
+            (true, _) => (SIDE, "Sidechain", abi::NOTHING),
+            (_, true) => (INPUT, "Input", OUTPUT),
+            (_, false) => (OUTPUT, "Output", INPUT),
+        };
+        Some(abi::PortInfo {
+            id,
+            name: text(name),
+            flags: if side { 0 } else { abi::PORT_IS_MAIN },
+            channels: channels as u32,
+            kind: kind_of(channels).as_ptr(),
+            in_place_pair: pair,
+        })
+    }
+
+    /// ホストが頼んだ構成を読み取る。頼まれなかった口は、今のまま。できない構成なら None
+    ///
+    /// # Safety
+    /// `requests` からは、`count` 個読めること
+    unsafe fn wanted(&self, requests: *const abi::PortRequest, count: u32) -> Option<(usize, usize)> {
+        let it = &self.unit.it;
+        let (mut input, mut output, mut side) = (it.main_channels(), it.main_channels(), it.side_channels());
+        // SAFETY: 呼ぶ側の約束どおり
+        for r in unsafe { list(requests, count as usize) } {
+            let channels = r.channels as usize;
+            // SAFETY: 同じく
+            if !r.kind.is_null() && unsafe { CStr::from_ptr(r.kind) } != kind_of(channels) {
+                return None;
+            }
+            match (r.index, r.input) {
+                (0, true) => input = channels,
+                (0, false) => output = channels,
+                (1, true) if side > 0 => side = channels,
+                _ => return None,
+            }
+        }
+        (input == output && it.can_layout(input, side)).then_some((input, side))
+    }
+
+    fn param(&self, index: u32) -> Option<abi::ParamInfo> {
+        let p = self.unit.it.info().params.get(index as usize)?;
+        let flag = |on: bool, flags| if on { flags } else { 0 };
+        Some(abi::ParamInfo {
+            id: p.n,
+            flags: flag(p.automate, abi::PARAM_IS_AUTOMATABLE)
+                | flag(p.curve == Curve::Step, abi::PARAM_IS_STEPPED | abi::PARAM_IS_ENUM)
+                | flag(p.is_bypass(), abi::PARAM_IS_BYPASS),
+            cookie: null_mut(),
+            name: text(p.name),
+            module: [0; abi::PATH],
+            min: 0.0,
+            max: p.host_max(),
+            default: p.default_host(),
+        })
+    }
+
+    fn page(&self, index: u32) -> Option<abi::Page> {
+        let info = self.unit.it.info();
+        let page = info.pages.get(index as usize)?;
+        Some(abi::Page {
+            section: text(&info.name.to_string_lossy()),
+            id: index,
+            name: text(page.name),
+            params: std::array::from_fn(|k| page.params.get(k).copied().unwrap_or(abi::NOTHING)),
+            is_for_preset: false,
+        })
+    }
+
+    /// # Safety
+    /// `out` は、ホストが用意した正しいもの
+    unsafe fn save(&self, out: *const abi::OutStream) -> bool {
+        // SAFETY: 呼ぶ側の約束どおり
+        let Some(write) = unsafe { out.as_ref() }.and_then(|out| out.write) else { return false };
+        let data = self.unit.it.save();
+        let mut rest = &data[..];
+        while !rest.is_empty() {
+            // SAFETY: 同じく
+            let n = unsafe { write(out, rest.as_ptr().cast(), rest.len() as u64) };
+            match usize::try_from(n) {
+                Ok(n) if (1..=rest.len()).contains(&n) => rest = &rest[n..],
+                _ => return false,
+            }
+        }
+        true
+    }
+
+    /// # Safety
+    /// `from` は、ホストが用意した正しいもの
+    unsafe fn load(&self, from: *const abi::InStream) -> bool {
+        // SAFETY: 呼ぶ側の約束どおり
+        let Some(read) = unsafe { from.as_ref() }.and_then(|from| from.read) else { return false };
+        // SAFETY: 同じく
+        let data = read_state(|to| usize::try_from(unsafe { read(from, to.as_mut_ptr().cast(), to.len() as u64) }).ok());
+        let loaded = data.is_some_and(|data| self.unit.it.load(&data));
+        self.serve();
+        // SAFETY: init() でホストからもらったもの
+        if let Some(rescan) = unsafe { self.known().params.as_ref() }.and_then(|x| x.rescan).filter(|_| loaded) {
+            // SAFETY: 同じく
+            unsafe { rescan(self.host, abi::RESCAN_VALUES) };
+        }
+        loaded
+    }
+
+    fn extension(&self, id: &CStr) -> *const c_void {
+        fn at<T>(table: &T) -> *const c_void {
+            std::ptr::from_ref(table).cast()
+        }
+        let known = [
+            (abi::AUDIO_PORTS, at(&PORTS)),
+            (abi::CONFIGURABLE_PORTS, at(&CONFIGURABLE_PORTS)),
+            (abi::CONFIGURABLE_PORTS_OLD, at(&CONFIGURABLE_PORTS)),
+            (abi::PORTS_ACTIVATION, at(&PORTS_ACTIVATION)),
+            (abi::PORTS_ACTIVATION_OLD, at(&PORTS_ACTIVATION)),
+            (abi::PARAMS, at(&PARAMS)),
+            (abi::STATE, at(&STATE)),
+            (abi::LATENCY, at(&LATENCY)),
+            (abi::TAIL, at(&TAIL)),
+            (abi::RENDER, at(&RENDER)),
+            (abi::REMOTE_CONTROLS, at(&REMOTE_CONTROLS)),
+            (abi::REMOTE_CONTROLS_OLD, at(&REMOTE_CONTROLS)),
+        ];
+        if id.to_bytes() == INSPECTOR {
+            return at(&self.inspector);
+        }
+        known.into_iter().find(|(name, _)| *name == id).map_or(null(), |(_, table)| table)
+    }
+}
+
+fn text<const N: usize>(from: &str) -> [c_char; N] {
+    let mut to = [0; N];
+    copy_text(&mut to, from);
+    to
+}
+
+fn kind_of(channels: usize) -> &'static CStr {
+    if channels == 2 { abi::STEREO } else { abi::MONO }
+}
+
+/// 答えがあれば `to` に書く
+///
+/// # Safety
+/// `to` には書けること
+unsafe fn give<T>(to: *mut T, answer: Option<T>) -> bool {
+    let Some(answer) = answer else { return false };
+    // SAFETY: 呼ぶ側の約束どおり
+    unsafe { to.write(answer) };
+    true
+}
+
+// SAFETY（ここから下の answer! の中）：渡されるポインターは、CLAP の決まりのとおり、ホストが用意した正しいもの
+
+static PORTS: abi::AudioPorts = abi::AudioPorts {
+    count: answer!(|me, input: bool| -> u32 { if input && me.unit.it.side_channels() > 0 { 2 } else { 1 } }),
+    get: answer!(|me, index: u32, input: bool, to: *mut abi::PortInfo| -> bool {
+        // SAFETY: 上に書いたとおり
+        unsafe { give(to, me.port(index, input)) }
+    }),
+};
+
+static CONFIGURABLE_PORTS: abi::ConfigurablePorts = abi::ConfigurablePorts {
+    can_apply: answer!(|me, requests: *const abi::PortRequest, count: u32| -> bool {
+        // SAFETY: 上に書いたとおり
+        unsafe { me.wanted(requests, count) }.is_some()
+    }),
+    apply: answer!(|me, requests: *const abi::PortRequest, count: u32| -> bool {
+        // SAFETY: 上に書いたとおり
+        unsafe { me.wanted(requests, count) }.is_some_and(|(main, side)| me.unit.it.layout(main, side))
+    }),
+};
+
+static PORTS_ACTIVATION: abi::PortsActivation = abi::PortsActivation {
+    while_processing: answer!(|_me| -> bool { true }),
+    set_active: answer!(|me, input: bool, index: u32, on: bool, sample_size: u32| -> bool {
+        let port = me.port(index, input).filter(|_| sample_size != 64);
+        if port.as_ref().is_some_and(|port| port.id == SIDE) {
+            me.side_on.store(on, Ordering::Relaxed);
+        }
+        port.is_some()
+    }),
+};
+
+static PARAMS: abi::Params = abi::Params {
+    count: answer!(|me| -> u32 { me.unit.it.info().params.len() as u32 }),
+    info: answer!(|me, index: u32, to: *mut abi::ParamInfo| -> bool {
+        // SAFETY: 上に書いたとおり
+        unsafe { give(to, me.param(index)) }
+    }),
+    value: answer!(|me, param: u32, to: *mut f64| -> bool {
+        // SAFETY: 上に書いたとおり
+        unsafe { give(to, me.unit.it.index_of(param).map(|i| me.unit.it.value(i))) }
+    }),
+    to_text: answer!(|me, param: u32, value: f64, to: *mut c_char, capacity: u32| -> bool {
+        let Some(i) = me.unit.it.index_of(param).filter(|_| !to.is_null() && capacity > 0) else { return false };
+        // SAFETY: 上に書いたとおり。置き場は、capacity だけある
+        let to = unsafe {
+            to.write_bytes(0, capacity as usize);
+            std::slice::from_raw_parts_mut(to, capacity as usize)
+        };
+        copy_text(to, &me.unit.it.param(i).format(value));
+        to[0] != 0
+    }),
+    from_text: answer!(|me, param: u32, text: *const c_char, to: *mut f64| -> bool {
+        let Some(i) = me.unit.it.index_of(param).filter(|_| !text.is_null()) else { return false };
+        // SAFETY: 上に書いたとおり
+        unsafe { give(to, me.unit.it.param(i).parse(&CStr::from_ptr(text).to_string_lossy())) }
+    }),
+    flush: answer!(|me, from: *const abi::InputEvents, to: *const abi::OutputEvents| -> () {
+        if let Some(mut sound) = me.unit.room.enter() {
+            // SAFETY: 上に書いたとおり
+            unsafe {
+                for (_, event) in events(from) {
+                    if let Event::Turn { param, value } = event {
+                        me.turn(&mut sound.stage, param, value);
+                    }
+                }
+                me.send_writes(&mut sound.stage, to, 0);
+            }
+        }
+        me.serve();
+    }),
+};
+
+static STATE: abi::State = abi::State {
+    save: answer!(|me, to: *const abi::OutStream| -> bool {
+        // SAFETY: 上に書いたとおり
+        unsafe { me.save(to) }
+    }),
+    load: answer!(|me, from: *const abi::InStream| -> bool {
+        // SAFETY: 上に書いたとおり
+        unsafe { me.load(from) }
+    }),
+};
+
+static LATENCY: abi::Samples = abi::Samples { get: answer!(|me| -> u32 { me.unit.it.latency() }) };
+static TAIL: abi::Samples = abi::Samples { get: answer!(|me| -> u32 { me.unit.it.tail() }) };
+
+static RENDER: abi::Render = abi::Render {
+    is_realtime_only: answer!(|_me| -> bool { false }),
+    set: answer!(|me, mode: i32| -> bool {
+        me.unit.it.offline(mode == abi::RENDER_OFFLINE);
+        me.serve();
+        true
+    }),
+};
+
+static REMOTE_CONTROLS: abi::RemoteControls = abi::RemoteControls {
+    count: answer!(|me| -> u32 { me.unit.it.info().pages.len() as u32 }),
+    get: answer!(|me, index: u32, to: *mut abi::Page| -> bool {
+        // SAFETY: 上に書いたとおり
+        unsafe { give(to, me.page(index)) }
+    }),
+};
+
+// ---- 入口 ----
+
+const MOST_FEATURES: usize = 16;
+
+/// 製品 1 つの、入口の中身。ホストには、中の `plugins` や `au` を指すポインターを渡す
+#[repr(C)]
+struct Factory {
+    plugins: abi::PluginFactory,
+    au: abi::AuFactory,
+    descriptor: abi::Descriptor,
+    product: Product,
+}
+
+impl Factory {
+    const fn new(product: Product, features: &'static [*const c_char; MOST_FEATURES]) -> Self {
+        let i = product.info;
+        Factory {
+            plugins: abi::PluginFactory { count: Self::count, descriptor: Self::descriptor, create: Self::create },
+            au: abi::AuFactory { maker: i.au_maker.as_ptr(), maker_name: i.vendor.as_ptr(), info: Self::au_info },
+            descriptor: abi::Descriptor {
+                version: abi::VERSION,
+                id: i.id.as_ptr(),
+                name: i.name.as_ptr(),
+                vendor: i.vendor.as_ptr(),
+                url: i.url.as_ptr(),
+                manual_url: c"".as_ptr(),
+                support_url: c"".as_ptr(),
+                plugin_version: i.version.as_ptr(),
+                description: i.summary.as_ptr(),
+                features: features.as_ptr(),
+            },
+            product,
+        }
+    }
+
+    unsafe extern "C" fn count(_: *const abi::PluginFactory) -> u32 {
+        1
+    }
+    unsafe extern "C" fn descriptor(this: *const abi::PluginFactory, index: u32) -> *const abi::Descriptor {
+        // SAFETY: ホストは、get_factory() が返したものを渡す。plugins は Factory の頭にある
+        if index == 0 { unsafe { &raw const (*this.cast::<Factory>()).descriptor } } else { null() }
+    }
+    unsafe extern "C" fn au_info(this: *const abi::AuFactory, index: u32, to: *mut abi::AuInfo) -> bool {
+        // SAFETY: 同じく。au は Factory の中にある
+        let info = unsafe { (*this.byte_sub(std::mem::offset_of!(Factory, au)).cast::<Factory>()).product.info };
+        let four = |x: &CStr| text(&x.to_string_lossy());
+        // SAFETY: to には書ける
+        index == 0 && unsafe { give(to, Some(abi::AuInfo { kind: four(info.au_type), subtype: four(info.au_subtype) })) }
+    }
+    unsafe extern "C" fn create(this: *const abi::PluginFactory, host: *const abi::Host, wanted: *const c_char) -> *const abi::Plugin {
+        // SAFETY: descriptor() と同じ
+        let factory = unsafe { &*this.cast::<Factory>() };
+        let info = factory.product.info;
+        // SAFETY: ホストの渡すものは、null でなければ正しい
+        if host.is_null() || wanted.is_null() || unsafe { (*host).version.major < 1 || CStr::from_ptr(wanted) != info.id } {
+            return null();
+        }
+        catch_panics();
+        shielded(|| factory.make(host)).unwrap_or_else(|_| {
+            complain(&format!("{}: 作れなかった", info.name.to_string_lossy()));
+            null()
+        })
+    }
+
+    fn make(&self, host: *const abi::Host) -> *const abi::Plugin {
+        let clap = abi::Plugin {
+            desc: &raw const self.descriptor,
+            data: null_mut(),
+            init: answer!(|me| -> bool {
+                let known = Known { latency: me.find(abi::LATENCY), tail: me.find(abi::TAIL), params: me.find(abi::PARAMS), log: me.find(abi::LOG) };
+                let _ = me.known.set(known);
+                true
+            }),
+            destroy: Self::destroy,
+            activate: answer!(|me, rate: f64, _min: u32, _max: u32| -> bool { me.activate(rate) }),
+            deactivate: answer!(|me| -> () { me.unit.stop() }),
+            start_processing: answer!(|_me| -> bool { true }),
+            stop_processing: answer!(|_me| -> () {}),
+            reset: answer!(|me| -> () {
+                if let Some(mut sound) = me.unit.room.try_enter() {
+                    let stage = &mut sound.stage;
+                    if shielded(|| stage.reset(&me.unit.it)).is_err() {
+                        me.unit.it.fail(stage);
+                    }
+                }
+                me.serve();
+            }),
+            process: answer!(|me, b: *const abi::Process| -> i32 {
+                // SAFETY: 上に書いたとおり
+                unsafe { b.as_ref().map_or(abi::PROCESS_ERROR, |b| me.process(b)) }
+            }),
+            get_extension: Self::get_extension,
+            on_main_thread: answer!(|me| -> () { me.report() }),
+        };
+        let unit = Unit::new(self.product, |_| 0);
+        // SAFETY: このあと、本当の場所で作り直す。それまで、だれも使わない
+        let inspector = unsafe { Unit::inspector(&raw const unit) };
+        let plugin = Box::into_raw(Box::new(Plugin { clap, inspector, unit, host, known: OnceLock::new(), side_on: AtomicBool::new(true) }));
+        // SAFETY: 今作ったばかりで、ほかからは見えていない。destroy() まで、場所は変わらない
+        unsafe {
+            (*plugin).clap.data = plugin.cast();
+            (*plugin).inspector = Unit::inspector(&raw const (*plugin).unit);
+            &raw const (*plugin).clap
+        }
+    }
+
+    unsafe extern "C" fn destroy(plugin: *const abi::Plugin) {
+        // SAFETY: make() の Box を、ホストが 1 度だけ返す
+        let _ = shielded(|| drop(unsafe { Box::from_raw((*plugin).data.cast::<Plugin>()) }));
+    }
+    unsafe extern "C" fn get_extension(plugin: *const abi::Plugin, id: *const c_char) -> *const c_void {
+        // SAFETY: answer! と同じ
+        let me = unsafe { &*(*plugin).data.cast::<Plugin>() };
+        // SAFETY: id は、終わりに 0 のある文字
+        if id.is_null() { null() } else { me.extension(unsafe { CStr::from_ptr(id) }) }
+    }
+}
+
+/// 試験用。製品の説明を差し替えて、入口を作る
+#[cfg(test)]
+pub(crate) fn factory_of(product: Product) -> *const abi::PluginFactory {
+    let features = Box::leak(Box::new(std::array::from_fn(|i| product.info.features.get(i).map_or(null(), |f| f.as_ptr()))));
+    &raw const Box::leak(Box::new(Factory::new(product, features))).plugins
+}
+
+/// 製品の型から、入口を作る
+pub struct Mouth<E>(PhantomData<E>);
+
+impl<E: Effect> Mouth<E> {
+    const FEATURES: &'static [*const c_char; MOST_FEATURES] = &{
+        let from = E::Params::INFO.features;
+        assert!(from.len() < MOST_FEATURES, "分類が多すぎる");
+        let (mut to, mut i) = ([null(); MOST_FEATURES], 0); // 残りは null
+        while i < from.len() {
+            to[i] = from[i].as_ptr();
+            i += 1;
+        }
+        to
+    };
+    const FACTORY: &'static Factory = &Factory::new(Product::of::<E>(), Self::FEATURES);
+
+    /// `clap_entry` という名前で、ホストに見せるもの
+    pub const ENTRY: abi::Entry = {
+        unsafe extern "C" fn init(_: *const c_char) -> bool {
+            true
+        }
+        unsafe extern "C" fn deinit() {}
+        abi::Entry { version: abi::VERSION, init, deinit, get_factory: Self::get_factory }
+    };
+
+    unsafe extern "C" fn get_factory(id: *const c_char) -> *const c_void {
+        if id.is_null() {
+            return null();
+        }
+        let factory = std::ptr::from_ref(Self::FACTORY);
+        // SAFETY: id は、終わりに 0 のある文字。factory は、いつまでもある
+        unsafe {
+            let id = CStr::from_ptr(id);
+            if id == abi::PLUGIN_FACTORY {
+                (&raw const (*factory).plugins).cast()
+            } else if id == abi::AU_FACTORY {
+                (&raw const (*factory).au).cast()
+            } else {
+                null()
+            }
+        }
+    }
+}

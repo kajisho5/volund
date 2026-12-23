@@ -1,0 +1,12 @@
+[package]
+name = "first-blade"
+edition = "2024"
+publish = false
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+volund = { path = "../.." }
+
+[workspace]
