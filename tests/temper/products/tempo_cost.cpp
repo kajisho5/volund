@@ -2,7 +2,7 @@
 #include "volund.gen.hpp"
 #include <cmath>
 
-class TempoCost final : public volund::Effect<Params> {
+class Sample final : public volund::Effect<Params> {
     void control() override {
         if (transport().tempo == last_) return;
         last_ = transport().tempo;
@@ -16,4 +16,4 @@ class TempoCost final : public volund::Effect<Params> {
     float table_[4096] = {};
 };
 
-VOLUND_PLUGIN(TempoCost)
+VOLUND_PLUGIN(Sample)

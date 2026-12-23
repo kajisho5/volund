@@ -4,7 +4,7 @@
 #include <algorithm>
 #include <cmath>
 
-class Good final : public volund::Effect<Params> {
+class Sample final : public volund::Effect<Params> {
     void prepare(const volund::Setup& s) override {
         ahead_ = static_cast<int>(std::lround(p.size.target() * 0.001 * s.rate));
         echo_ = static_cast<int>(std::lround(kEcho * s.rate));
@@ -49,4 +49,4 @@ class Good final : public volund::Effect<Params> {
     bool hard_ = false;
 };
 
-VOLUND_PLUGIN(Good)
+VOLUND_PLUGIN(Sample)

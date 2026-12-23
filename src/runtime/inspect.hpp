@@ -1,4 +1,4 @@
-// 検査（volund temper の S16〜S18）だけが使う口。ホストはこの名前を知らないので、製品の動きは変わらない
+// 検査（volund temper の S12・S16〜S18）だけが使う口。ホストはこの名前を知らないので、製品の動きは変わらない
 #pragma once
 #include <cstdint>
 
@@ -14,6 +14,8 @@ struct Inspector {
     void (*force)(void* self, int pace);
     double (*memory)(void* self);         // 製品の memory()（秒）
     std::int64_t (*spared)(void* self);   // 始めてから、計算せずに返した格子の数。記憶を使っていなければ −1
+    // 次に始めるときから、使わないチャンネル（モノのときの 2 つ目）の入力に NaN を入れておく。読む製品は、音が消えるので分かる
+    void (*expose)(void* self, bool on);
 };
 
 }  // namespace volund::detail

@@ -263,6 +263,7 @@ private:
             params_.push_back(p);
             params_.back().initial = fromHost(static_cast<int>(i), info.default_value);
         }
+        wrote_.resize(params_.size());
     }
 
     clap_id id(int i) const { return params_[static_cast<std::size_t>(i)].id; }
@@ -304,7 +305,11 @@ private:
     clap_input_events_t in_{this,
                             [](const clap_input_events_t* l) { return static_cast<std::uint32_t>(static_cast<ClapPlugin*>(l->ctx)->events_.size()); },
                             [](const clap_input_events_t* l, std::uint32_t i) -> const clap_event_header_t* { return &static_cast<ClapPlugin*>(l->ctx)->events_[i].header; }};
-    clap_output_events_t out_{nullptr, [](const clap_output_events_t*, const clap_event_header_t*) { return true; }};
+    clap_output_events_t out_{this, [](const clap_output_events_t* l, const clap_event_header_t* e) {
+        if (e->space_id == CLAP_CORE_EVENT_SPACE_ID && e->type == CLAP_EVENT_PARAM_VALUE)
+            static_cast<ClapPlugin*>(l->ctx)->note(reinterpret_cast<const clap_event_param_value_t*>(e)->param_id);
+        return true;
+    }};
     bool active_ = false;
     double rate_ = 48000.0;
     std::atomic<bool> restart_{false}, callback_{false}, complaint_{false};

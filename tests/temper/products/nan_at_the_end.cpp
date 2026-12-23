@@ -1,7 +1,7 @@
 // P01：Drive がいちばん上のときだけ、0 で割る（枠が無音にする）
 #include "volund.gen.hpp"
 
-class NanAtTheEnd final : public volund::Effect<Params> {
+class Sample final : public volund::Effect<Params> {
     void process(volund::Block& b) override {
         const float room = 12.0f - p.drive.now();
         for (int c = 0; c < b.channels; ++c)
@@ -9,4 +9,4 @@ class NanAtTheEnd final : public volund::Effect<Params> {
     }
 };
 
-VOLUND_PLUGIN(NanAtTheEnd)
+VOLUND_PLUGIN(Sample)

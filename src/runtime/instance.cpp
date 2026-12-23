@@ -45,7 +45,8 @@ Instance::Instance(const Product& product, HostCalls& host)
                  [](void* self) {
                      const Replay* const replay = static_cast<Instance*>(self)->engine_.replay();
                      return replay != nullptr && replay->working() ? static_cast<std::int64_t>(replay->spared()) : -1;
-                 }},
+                 },
+                 [](void* self, bool on) { static_cast<Instance*>(self)->engine_.expose(on); }},
       values_(std::make_unique<std::atomic<double>[]>(static_cast<std::size_t>(product.info.paramCount))),
       scratch_(static_cast<std::size_t>(product.info.paramCount)), incoming_(scratch_.size()), steps_(scratch_.size()) {
     std::uint32_t last = 0;

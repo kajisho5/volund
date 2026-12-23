@@ -287,8 +287,21 @@ const Product& product();
 }  // namespace detail
 }  // namespace volund
 
+namespace volund::detail {
+// 2 つのクラス名が同じか。given の名前空間は見ない
+constexpr bool sameClass(const char* given, const char* wanted) {
+    const char* name = given;
+    for (const char* c = given; *c != '\0'; ++c)
+        if (*c == ':' || *c == ' ') name = c + 1;
+    while (*name != '\0' && *name == *wanted) ++name, ++wanted;
+    return *name == *wanted;
+}
+}  // namespace volund::detail
+
 // 製品の C++ に 1 行だけ書く
 #define VOLUND_PLUGIN(Class)                                                                              \
+    static_assert(::volund::detail::sameClass(#Class, ::volund_gen::className),                           \
+                  "volund.toml の plugin.class と、VOLUND_PLUGIN に渡したクラスの名前が違う");            \
     const ::volund::detail::Product& volund::detail::product() {                                          \
         static const Product it{::volund_gen::plugin, []() -> ::volund::EffectBase* { return new Class; }}; \
         return it;                                                                                        \

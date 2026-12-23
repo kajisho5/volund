@@ -88,6 +88,7 @@ public:
     std::vector<Setting> settings(int count) const;
     Values random(Random& r) const;
 
+    Bench at(double rate) const;  // 同じ製品を、別のレートで見る
     std::unique_ptr<Plugin> create() const { return module_.create(); }
     std::unique_ptr<Plugin> ready(const Values& values, std::uint32_t maxFrames = 4096, bool offline = false) const;  // 新しく作り、設定を入れて始める
     void start(Plugin& p, double rate, std::uint32_t maxFrames, bool offline = false) const;
@@ -96,7 +97,9 @@ public:
     Sound silence(double seconds) const { return Sound(channels_, samples(seconds)); }
     // 曲の from サンプル目から、テンポ 120 で流す。サイドチェーンの口があれば、別の雑音をつなぐ（in が無音の所は、そちらも無音）
     Take take(Sound in, std::int64_t from = 0) const;
-    std::vector<Curve> moves(Random& r, const Values& from, std::size_t frames) const;  // 全部のつまみを、少しずつ動かす
+    // 全部のつまみを、少しずつ動かす。製品が自分で決めるつまみは動かさない（ホストと製品のどちらが勝つかが、ブロックの長さで変わるため）
+    std::vector<Curve> moves(Random& r, const Values& from, std::size_t frames) const;
+    const std::vector<bool>& written() const;  // 製品が自分で値を決めるつまみ。初めに聞いたときに、試しに鳴らして調べる
 
 private:
     Module& module_;
@@ -104,6 +107,7 @@ private:
     int mix_ = -1, bypass_ = -1, channels_ = 0, sideChannels_ = 0;
     std::vector<Param> params_;
     std::vector<bool> restarts_, framed_;
+    mutable std::vector<bool> written_;  // 空なら、まだ調べていない
 };
 
 // blocks の長さを順に繰り返して流す。spent を渡すと、process() だけにかかった時間を足す

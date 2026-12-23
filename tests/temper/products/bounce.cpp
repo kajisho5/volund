@@ -3,7 +3,7 @@
 
 static int bounces = 0;
 
-class Bounce final : public volund::Effect<Params> {
+class Sample final : public volund::Effect<Params> {
     void prepare(const volund::Setup& s) override { gain_ = s.offline ? 1.0f + 0.001f * static_cast<float>(++bounces) : 1.0f; }
     void process(volund::Block& b) override {
         for (int c = 0; c < b.channels; ++c)
@@ -12,4 +12,4 @@ class Bounce final : public volund::Effect<Params> {
     float gain_ = 1.0f;
 };
 
-VOLUND_PLUGIN(Bounce)
+VOLUND_PLUGIN(Sample)

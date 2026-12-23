@@ -2,7 +2,7 @@
 #include "volund.gen.hpp"
 #include <cmath>
 
-class SilenceCost final : public volund::Effect<Params> {
+class Sample final : public volund::Effect<Params> {
     void process(volund::Block& b) override {
         for (int c = 0; c < b.channels; ++c)
             for (int i = 0; i < b.frames; ++i) {
@@ -13,4 +13,4 @@ class SilenceCost final : public volund::Effect<Params> {
     }
 };
 
-VOLUND_PLUGIN(SilenceCost)
+VOLUND_PLUGIN(Sample)

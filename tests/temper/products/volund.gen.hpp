@@ -18,6 +18,7 @@ struct Params : volund::detail::ParamSetOf<3> {
 
 namespace volund_gen {
 using namespace volund::detail;
+inline constexpr char className[] = "Sample";
 inline constexpr const char* off_on[] = {"Off", "On"};
 inline constexpr const char* shapes[] = {"Soft", "Hard"};
 inline constexpr const char* features[] = {"audio-effect", "stereo", "mono", nullptr};

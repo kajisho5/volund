@@ -264,6 +264,21 @@ class Failures(Case):
                     self.assertEqual(result["exit"], 4)
                     self.assertEqual([p["title"] for p in result["problems"]], [title])
 
+    def test_the_class_name(self) -> None:
+        """volund.toml の plugin.class と、C++ のクラス名が違う"""
+        name = re.search(r"VOLUND_PLUGIN\((\w+)\)", self.good)[1]
+        for compiler in ("g++", "clang++"):
+            with self.subTest(compiler=compiler):
+                source = re.sub(rf"\b{name}\b", "Another", self.good)
+                self.source.write_text(source)
+                result = self.forge(CXX=compiler)
+                self.assertEqual(result["exit"], 4)
+                self.assertIn("plugin.class", result["problems"][0]["title"])
+                self.assertEqual(self.places(result), [("compile", SOURCE, source.splitlines().index("VOLUND_PLUGIN(Another)") + 1)])
+        inside = self.good.replace(f"class {name}", f"namespace mine {{\nclass {name}").replace(f"VOLUND_PLUGIN({name})", f"}}\nVOLUND_PLUGIN(mine::{name})")
+        self.source.write_text(inside)
+        self.ok()
+
     def test_an_undefined_function(self) -> None:
         self.source.write_text("float missing();\n" + self.good.replace("std::tanh(x)", "missing()"))
         for compiler in ("g++", "clang++"):

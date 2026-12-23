@@ -168,7 +168,10 @@ Result replayed(const Bench& b) {
 
 template <Result (*run)(const Bench&)>
 Result ours(const Bench& b) {
-    return b.create()->inspector() != nullptr ? run(b) : skipped(say("VOLUND で作った製品ではない", "Not made with VOLUND"));
+    if (b.create()->inspector() == nullptr) return skipped(say("VOLUND で作った製品ではない", "Not made with VOLUND"));
+    for (std::size_t i = 0; i < b.params().size(); ++i)
+        if (b.written()[i]) return skipped(say("%s を製品が自分で動かすので、記憶を使わない", "The product moves %s by itself, so the replay memory is not used", b.params()[i].name.c_str()));
+    return run(b);
 }
 
 }  // namespace

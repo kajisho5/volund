@@ -2,7 +2,7 @@
 #include "volund.gen.hpp"
 #include <cmath>
 
-class RateChange final : public volund::Effect<Params> {
+class Sample final : public volund::Effect<Params> {
     void prepare(const volund::Setup& s) override {
         if (pull_ == 0.0f) pull_ = static_cast<float>(1.0 - std::exp(-6283.0 / s.rate));
     }
@@ -14,4 +14,4 @@ class RateChange final : public volund::Effect<Params> {
     float pull_ = 0.0f, low_[2] = {};
 };
 
-VOLUND_PLUGIN(RateChange)
+VOLUND_PLUGIN(Sample)

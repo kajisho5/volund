@@ -72,12 +72,19 @@ public:
 
     virtual bool takeRestart() = 0;    // 前に聞いてから、作り直しを頼まれたか
     virtual bool takeComplaint() = 0;  // 前に聞いてから、エラーを知らせてきたか（知らせる口のない形式では、いつも false）
+    bool wrote(int param) const { return wrote_[static_cast<std::size_t>(param)]; }  // 作ってから今までに、このつまみの値を自分で決めて知らせてきたか
 
     const volund::detail::Inspector* inspector() const { return inspector_; }  // VOLUND で作っていなければ nullptr
 
 protected:
+    void note(std::uint32_t id) {  // process() の途中で呼ばれるので、メモリを確保しない
+        for (std::size_t i = 0; i < wrote_.size(); ++i)
+            if (params_[i].id == id) wrote_[i] = true;
+    }
+
     const volund::detail::Inspector* inspector_ = nullptr;
     std::vector<Param> params_;
+    std::vector<bool> wrote_;  // params_ と同じ並び
     int channels_ = 0, sideChannels_ = 0;
 };
 

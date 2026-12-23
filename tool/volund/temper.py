@@ -28,13 +28,13 @@ from .report import BUILD, USAGE, Report, Stop, t
 
 CODES = tuple(f"{kind}{n:02}" for kind, count in zip("CSPRUF", (7, 18, 6, 5, 6, 5)) for n in range(1, count + 1))
 QUICK = (*check.CODES, "S01", "S03", "S06", "S15", "S16", "P02", "P03", "R01", "U01", "U02", "F01")
-RATES = (48000, 44100, 88200, 96000, 176400, 192000)  # S02 のほかの項目は、先頭のレートで見る
+RATES = (48000, 44100, 88200, 96000, 176400, 192000)  # S02 のほかの項目は、先頭のレートで見る。S02 は、いちばん後ろのレートの音を、その半分のレートの音と比べる
 
 # volund-temper が見る項目。SOUND は、S02 で全部のレートでも見る
 SOUND = tuple("S01 S03 S04 S05 S06 S07 S08 S09 S10 S11 S12 S13 S16 S17 S18 P01 P02 P03 P06".split())
 HOST = (*SOUND, "R01", "R05")
 TIMED = ("S07", "S11")  # 時間を測るので、ほかの項目と同時に動かさない
-NUMERIC = tuple("S01 S03 S04 S05 S07 S08 S09 S10 S11 S13 S16 S17 S18 P01 P02 R01 R05 F01 F02".split())  # 基準が 1 つの数の項目
+NUMERIC = tuple("S01 S02 S03 S04 S05 S07 S08 S09 S10 S11 S13 S16 S17 S18 P01 P02 R01 R05 F01 F02".split())  # 基準が 1 つの数の項目
 
 NAMES = {"clap": "CLAP", "vst3": "VST3"}
 VALIDATORS = {"F01": "clap", "F02": "vst3"}
@@ -178,7 +178,10 @@ def _measure(host: Path, files: Mapping[str, Path], needed: list[str], every_rat
         results += ask_all([(code, fmt, first) for code in needed for fmt in opened])
         if every_rate:  # 先頭のレートでだめなものは、ほかのレートで見ても同じことしか分からない
             good = [(r["code"], r["format"]) for r in results if r["code"] in SOUND and r["state"] != "failed"]
-            results += ask_all([(code, fmt, rate) for rate in others for code, fmt in good])
+            jobs = [(code, fmt, rate) for rate in others for code, fmt in good]
+            broken = {r["format"] for r in results if r["code"] in SOUND and r["state"] == "failed"}
+            jobs += [("S02", fmt, others[-1]) for fmt in opened if fmt not in broken]
+            results += ask_all(jobs)
         return results
     finally:
         pool.shutdown(cancel_futures=True)
@@ -280,7 +283,7 @@ def _tell(report: Report, code: str, results: list[dict], closed: Iterable[str] 
 
 def _tell_rates(report: Report, codes: Collection[str], results: list[dict], closed: Iterable[str]) -> None:
     """S02。先頭のレートでだめな項目は、その番号のほうで知らせるので、ここでは数えない（頼まれていない項目なら、ここで知らせる）"""
-    failed = [r for r in results if r["code"] in SOUND and r["state"] == "failed"]
+    failed = [r for r in results if r["code"] in (*SOUND, "S02") and r["state"] == "failed"]
     bad: dict[str, list[dict]] = {}
     for r in failed:
         if r["rate"] != RATES[0] or r["code"] not in codes:
@@ -289,9 +292,10 @@ def _tell_rates(report: Report, codes: Collection[str], results: list[dict], clo
         texts = []
         for code, rows in bad.items():
             rates = [*dict.fromkeys(str(r["rate"]) for r in rows)]
-            texts.append(t(f"{code}（{'・'.join(rates)} Hz）", f"{code} ({', '.join(rates)} Hz)") + f": {rows[0]['found']}")
-        title = t("サンプルレートによって、検査に落ちる", "A check fails at some sample rates")
-        report.problem("S02", title, found=" / ".join(texts), expected=t(f"{len(RATES)} つのレートの全部で、S と P に合格", f"S and P pass at all {len(RATES)} rates"))
+            where = "" if code == "S02" else t(f"{code}（{'・'.join(rates)} Hz）", f"{code} ({', '.join(rates)} Hz)") + ": "
+            texts.append(where + rows[0]["found"])
+        title = t("サンプルレートによって、音が変わるか、検査に落ちる", "The sound changes or a check fails at some sample rates")
+        report.problem("S02", title, found=" / ".join(texts), expected=t(f"{len(RATES)} つのレートの全部で S と P に合格し、同じ音になる", f"S and P pass at all {len(RATES)} rates, with the same sound"))
     elif failed:
         first = dict.fromkeys(r["code"] for r in failed)
         report.skip("S02", t(f"先に {'・'.join(first)} を直す。{RATES[0]} Hz で不合格なので、ほかのレートで見ていない", f"fix {', '.join(first)} first; they fail at {RATES[0]} Hz, so the other rates were not tested"))

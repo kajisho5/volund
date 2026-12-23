@@ -17,8 +17,11 @@ struct Turner {
     explicit Turner(double start = 0.0, double rate = 48000.0) {
         inbox.add(kOne);
         knobs.add(kOne, params.x);
+        this->start(start, rate);
+    }
+    void start(double at, double rate) {
         knobs.prepare(rate);
-        inbox.jump(0, start);
+        inbox.jump(0, at);
         inbox.clear();
         const double goal = inbox.wanted(0);
         knobs.settle(&goal);
@@ -138,6 +141,30 @@ TEST_CASE("つなぎ方：20 ms の 3 倍より前の動きは、今の値に少
         }
     }
     CHECK(different == 0);
+}
+
+TEST_CASE("つなぎ方：動いている途中で、別のレートで始め直しても、新しく作ったときと同じに動く") {
+    for (const auto [before, after] : {std::pair{96000.0, 48000.0}, {192000.0, 22050.0}, {48000.0, 96000.0}, {48000.0, 48000.0}})
+        for (int played = 1; played <= 70; ++played) {
+            Turner old(0.0, before), fresh(0.25, after);
+            for (int k = 0; k < played; ++k) {
+                old.inbox.set(0, k % 2 == 0 ? 1.0 : 0.0);
+                old.next();
+            }
+            old.start(0.25, after);
+            double worst = 0.0;
+            for (int k = 0; k < 200; ++k) {
+                for (Turner* t : {&old, &fresh})
+                    if (k % 7 == 3) t->inbox.set(0, k % 2 == 0 ? 0.9 : 0.1);
+                const auto [a, b] = old.next();
+                const auto [c, d] = fresh.next();
+                worst = std::max({worst, std::fabs(a - c), std::fabs(b - d)});
+            }
+            CAPTURE(before);
+            CAPTURE(after);
+            CAPTURE(played);
+            CHECK(worst == 0.0);
+        }
 }
 
 TEST_CASE("つなぎ方：jump() は、つながずに次の格子の頭でその値にする") {

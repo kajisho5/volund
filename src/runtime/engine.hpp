@@ -31,6 +31,7 @@ public:
     void prepare(double rate, int channels, bool offline, const double* hostValues);
     int latency() const { return core_.latency(); }
     void plan(const ReplayPlan& p) { plan_ = p; }  // 次の prepare() から効く
+    void expose(bool on) { unused_ = on ? std::numeric_limits<float>::quiet_NaN() : 0.0f; }  // 検査のとき。次の prepare() から効く
     // 1 格子の計算にかかる秒数を、試しの音を通して量る。light の半分より短いと分かったら、そこでやめる。
     // 学習した値などが変わってしまうことがあるので、このために作った 1 個でだけ呼ぶ
     double weigh(double light) { return core_.weigh(light, sidechain_); }
@@ -87,6 +88,7 @@ private:
     std::vector<int> params_;  // 製品のつまみが、全体の何番目のパラメータか
     std::vector<double> goals_;
     ReplayPlan plan_;
+    float unused_ = 0.0f;  // 使わないチャンネル（モノのときの 2 つ目）の入力に入れておく値
     bool sidechain_ = false, canReplay_ = true;
 
     double rate_ = 48000.0, beatsPerSample_ = 0.0;

@@ -1,7 +1,7 @@
 // S11：テンポが届かない（0）と、いつまでも終わらない
 #include "volund.gen.hpp"
 
-class TempoHangs final : public volund::Effect<Params> {
+class Sample final : public volund::Effect<Params> {
     void control() override {
         volatile double beat = 0.0;
         while (beat < 1.0) beat = beat + transport().tempo * 0.001;
@@ -12,4 +12,4 @@ class TempoHangs final : public volund::Effect<Params> {
     }
 };
 
-VOLUND_PLUGIN(TempoHangs)
+VOLUND_PLUGIN(Sample)

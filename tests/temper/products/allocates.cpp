@@ -2,7 +2,7 @@
 #include "volund.gen.hpp"
 #include <vector>
 
-class Allocates final : public volund::Effect<Params> {
+class Sample final : public volund::Effect<Params> {
     void process(volund::Block& b) override {
         for (int c = 0; c < b.channels; ++c) {
             const std::vector<float> copy(b.in[c], b.in[c] + b.frames);
@@ -11,4 +11,4 @@ class Allocates final : public volund::Effect<Params> {
     }
 };
 
-VOLUND_PLUGIN(Allocates)
+VOLUND_PLUGIN(Sample)

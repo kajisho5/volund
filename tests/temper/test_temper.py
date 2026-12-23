@@ -31,6 +31,8 @@ BROKEN = {
     "latency_setting": "S03",
     "leaks": "R05",
     "memory": "S16 S17 S18",
+    "mono": "S12",
+    "no_sound": "S03",
     "rate_change": "S09",
     "reset": "S05 S16 S18",
     "sidechain": "S12",
@@ -51,7 +53,7 @@ BROKEN_CLAP = {  # CLAP だけ：枠が壊れた値を無音にしたことを�
     "raw_crashes": "S11",
 }
 
-REPLAY = {"S16", "S17", "S18"}  # VOLUND で作っていないプラグインでは、見られない
+REPLAY = {"S16", "S17", "S18"}  # VOLUND で作っていないプラグインと、つまみを自分で動かす製品では、見られない
 
 SETTINGS = """
 [plugin]
@@ -133,11 +135,12 @@ class Samples(unittest.TestCase):
         for p in report.problems:
             for fmt in formats:
                 self.assertIn(temper.NAMES[fmt], p["found"])
-        self.assertEqual({s["code"] for s in report.skipped}, REPLAY if name.startswith("raw") else set(), report.skipped)
+        self.assertEqual({s["code"] for s in report.skipped}, REPLAY if name.startswith(("raw", "writes")) else set(), report.skipped)
 
     def test_good(self) -> None:
         self.fails("good", "", ("clap", "vst3"))
         self.fails("full_scale", "", ("clap", "vst3"))
+        self.fails("writes", "", ("clap", "vst3"))
         self.fails("raw_none", "", ("clap",))
 
     def test_broken(self) -> None:
@@ -153,6 +156,14 @@ class Samples(unittest.TestCase):
         (problem,) = report.problems
         self.assertEqual(problem["code"], "S02")
         self.assertIn("S03（44100・88200・96000・176400・192000 Hz）", problem["found"])
+
+    def test_fixed_to_one_rate(self) -> None:
+        for name in ("fixed_filter", "fixed_echo"):  # どのレートでもほかの検査には通るが、音が変わる
+            with self.subTest(name):
+                (problem,) = inspect(name, "S02").problems
+                self.assertEqual(problem["code"], "S02")
+                self.assertIn("96000 Hz と 192000 Hz", problem["found"])
+                self.assertNotIn(" / ", problem["found"].replace("CLAP: ", ""), problem)
 
     def test_rates_wait_for_the_first(self) -> None:
         report = inspect("latency", "S02 S03")

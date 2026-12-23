@@ -1,7 +1,7 @@
 // P01：Drive を上げると、+24 dBFS を大きく超える
 #include "volund.gen.hpp"
 
-class TooLoud final : public volund::Effect<Params> {
+class Sample final : public volund::Effect<Params> {
     void process(volund::Block& b) override {
         for (int c = 0; c < b.channels; ++c)
             for (int i = 0; i < b.frames; ++i) {
@@ -11,4 +11,4 @@ class TooLoud final : public volund::Effect<Params> {
     }
 };
 
-VOLUND_PLUGIN(TooLoud)
+VOLUND_PLUGIN(Sample)

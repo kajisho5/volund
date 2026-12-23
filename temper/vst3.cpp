@@ -13,6 +13,7 @@
 #include <algorithm>
 #include <atomic>
 #include <cstring>
+#include <functional>
 #include <stdexcept>
 
 namespace temper {
@@ -154,11 +155,13 @@ public:
     Changes() : Object(IParameterChanges_iid) {}
     int32 PLUGIN_API getParameterCount() override { return static_cast<int32>(used.size()); }
     IParamValueQueue* PLUGIN_API getParameterData(int32 i) override { return i >= 0 && i < getParameterCount() ? used[static_cast<std::size_t>(i)] : nullptr; }
-    IParamValueQueue* PLUGIN_API addParameterData(const ParamID&, int32& index) override {
+    IParamValueQueue* PLUGIN_API addParameterData(const ParamID& id, int32& index) override {
+        written(id);
         index = 0;
         return &sink_;
     }
     std::vector<Queue*> used;
+    std::function<void(ParamID)> written;  // プラグインが、自分で決めた値を知らせてきた
 
 private:
     Queue sink_{0};
@@ -365,6 +368,8 @@ private:
             params_.push_back(p);
             queues_.push_back(std::make_unique<Queue>(info.id));
         }
+        wrote_.resize(params_.size());
+        changes_.written = [this](ParamID id) { note(id); };
     }
 
     void add(const Point& p) {

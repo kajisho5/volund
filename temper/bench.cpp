@@ -249,11 +249,33 @@ Take Bench::take(Sound in, std::int64_t from) const {
     return t;
 }
 
+Bench Bench::at(double rate) const {
+    Bench other = *this;
+    other.options_.rate = rate;
+    return other;
+}
+
+const std::vector<bool>& Bench::written() const {
+    if (!written_.empty() || params_.empty()) return written_;
+    written_.resize(params_.size());
+    std::vector<bool> found = written_;
+    for (const Setting& s : settings(3)) {
+        Take t = take(noise(0.5, 1));
+        Random r(7);
+        t.curves = moves(r, s.values, t.in.frames());
+        const auto p = ready(s.values);
+        play(*p, t);
+        for (std::size_t i = 0; i < found.size(); ++i) found[i] = found[i] || (p->wrote(static_cast<int>(i)) && !params_[i].readOnly);
+    }
+    return written_ = found;
+}
+
 std::vector<Curve> Bench::moves(Random& r, const Values& from, std::size_t frames) const {
     constexpr int kLegs = 6;
+    const std::vector<bool>& mine = written();
     std::vector<Curve> all;
     for (std::size_t i = 0; i < params_.size(); ++i) {
-        if (params_[i].readOnly || !params_[i].automate || restarts_[i]) continue;
+        if (params_[i].readOnly || !params_[i].automate || restarts_[i] || mine[i]) continue;
         Curve c{static_cast<int>(i), {{0, from[i]}}};
         for (int leg = 0; leg < kLegs; ++leg) {
             const std::size_t start = frames * static_cast<std::size_t>(leg) / kLegs + 2 + static_cast<std::size_t>(r.below(static_cast<int>(frames / kLegs / 2)));

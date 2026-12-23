@@ -60,6 +60,8 @@ void Engine::prepare(double rate, int channels, bool offline, const double* host
     settle();
     replay_.reset();
     for (int c = 0; c < kMaxChannels; ++c) now_[c] = in_[c], sideNow_[c] = side_[c];
+    for (int c = channels; c < kMaxChannels; ++c)
+        for (float* x : {in_[c], side_[c]}) std::fill_n(x, kGrid, unused_);
     core_.prepare(rate, channels, offline);
     if (core_.latency() > rate * kLongestLatency) throw std::length_error("latency() が 10 秒を超えている");
     frame_.prepare(rate, channels, core_.latency());

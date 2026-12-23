@@ -2,12 +2,12 @@
 #include "volund.gen.hpp"
 #include <cstdlib>
 
-class CrashesOnOpen final : public volund::Effect<Params> {
+class Sample final : public volund::Effect<Params> {
 public:
-    CrashesOnOpen() { std::abort(); }
+    Sample() { std::abort(); }
 
 private:
     void process(volund::Block&) override {}
 };
 
-VOLUND_PLUGIN(CrashesOnOpen)
+VOLUND_PLUGIN(Sample)

@@ -52,7 +52,7 @@ struct Feed {
         while (next < count)
             if (queue->getPoint(next++, offset, value) == kResultOk) {
                 x1 = x2, y1 = y2;
-                x2 = offset, y2 = value;
+                x2 = std::max<int32>(0, offset), y2 = value;
                 return true;
             }
         return false;
@@ -71,6 +71,7 @@ struct Feed {
         walk(x, it);
         return step ? y1 : between(x);
     }
+    bool done() const { return next >= count && x2 <= now; }  // 届いた点を、もう全部入れたか
     double last(Instance& it) {
         do walk(x2, it);
         while (read());
@@ -206,7 +207,7 @@ public:
         }
         for (int k = 0; k < feedCount_; ++k) {
             Feed& f = feeds_[static_cast<std::size_t>(k)];
-            change(f, f.last(it_));
+            if (!f.done()) change(f, f.last(it_));  // 入れ終わった値をもう一度入れると、そのあとで製品が write() した値を消す
         }
         it_.end();
         processing_.store(false, std::memory_order_relaxed);
@@ -404,8 +405,9 @@ private:
             more = false;
             for (int k = 0; k < feedCount_; ++k) {
                 Feed& f = feeds_[static_cast<std::size_t>(k)];
+                if (f.done()) continue;
                 change(f, f.at(head, it_));
-                more = more || f.next < f.count || f.x2 > head;
+                more = more || !f.done();
             }
         }
         piece(io, at, frames, d);

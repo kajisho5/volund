@@ -37,6 +37,7 @@ function(volund_add_plugin)
   _volund_compile_options(plugin)
   target_include_directories(plugin PRIVATE "${volund}/include" "${VOLUND_GEN}")
 
+  find_package(Threads REQUIRED)  # 土台には、覚える場所を裏で用意するスレッドがある
   _volund_kit(kit)
   list(APPEND kit_au ${kit_clap} "-framework AppKit" "-framework AudioToolbox" "-framework CoreMIDI" "-framework Foundation")
   foreach(format IN LISTS VOLUND_FORMATS)
@@ -44,7 +45,7 @@ function(volund_add_plugin)
     add_library(${target} MODULE)
     set_target_properties(${target} PROPERTIES
       LINKER_LANGUAGE CXX PREFIX "" OUTPUT_NAME ${format} MSVC_RUNTIME_LIBRARY MultiThreaded)
-    target_link_libraries(${target} PRIVATE plugin ${kit_${format}} ${kit_runtime})
+    target_link_libraries(${target} PRIVATE plugin ${kit_${format}} ${kit_runtime} Threads::Threads)
     _volund_link_options(${target} ${format})
     if(tool)
       add_custom_command(TARGET ${target} POST_BUILD VERBATIM COMMAND ${tool} place

@@ -1,5 +1,6 @@
 // S：音の検査
 #include "check.hpp"
+#include "runtime/inspect.hpp"
 #include "watch.hpp"
 #include <cfloat>
 #include <chrono>
@@ -78,16 +79,128 @@ Result blockLengths(const Bench& b) {
     return passed(dbfs(top));
 }
 
+// ---- S02 サンプルレート -----------------------------------------------------
+
+// 高さごとの大きさと、時間ごとの大きさ（どちらもエネルギー。入れた音を 1 とする）
+struct Portrait {
+    std::vector<double> pitches, moments;
+};
+constexpr int kLowest = -13, kPitches = 23;  // 1 kHz の 2^(k/3) 倍の高さ（50 Hz〜8 kHz）
+constexpr double kEdges[] = {0.0, 0.005, 0.01, 0.02, 0.04, 0.08, 0.16, 0.32, 0.64};  // 音が始まってからと、止まってからの区切り（秒）
+constexpr double kPeriod = 0.1, kSounding = 0.8;  // 入れる音が繰り返す長さと、鳴らす長さ（秒）
+constexpr int kFirstTone = 4, kLastTone = 1000;   // 入れる音は、10 Hz の倍数の正弦波を重ねたもの（40 Hz〜10 kHz）
+
+double pitchOf(int band) { return 1000.0 * std::pow(2.0, (band + kLowest) / 3.0); }
+
+// step ずつ回る点。sin と cos を毎回計算するより速い
+struct Turning {
+    double x, y, dx, dy;
+    Turning(double start, double step) : x(std::cos(start)), y(std::sin(start)), dx(std::cos(step)), dy(std::sin(step)) {}
+    void turn() {
+        const double next = x * dx - y * dy;
+        y = x * dy + y * dx;
+        x = next;
+    }
+};
+
+// どのレートでも同じ波になる音。平均 −15 dBFS
+Sound chord(const Bench& b, std::size_t period, std::size_t frames) {
+    constexpr double kTau = 6.283185307179586;
+    const double level = std::pow(10.0, -15.0 / 20.0) * std::sqrt(2.0 / (kLastTone - kFirstTone + 1));
+    Sound y(b.channels(), frames);
+    Random r(11);
+    for (auto& channel : y.channels) {
+        std::vector<double> wave(period);
+        for (int k = kFirstTone; k <= kLastTone; ++k) {
+            Turning t(kTau * r.unit(), kTau * k / static_cast<double>(period));
+            for (double& x : wave) x += t.x, t.turn();
+        }
+        for (std::size_t i = 0; i < std::min(frames, b.samples(kSounding)); ++i) channel[i] = static_cast<float>(level * wave[i % period]);
+    }
+    return y;
+}
+
+Portrait portrait(const Bench& b, const Values& values) {
+    constexpr double kTau = 6.283185307179586;
+    const std::size_t period = b.samples(kPeriod), stop = b.samples(kSounding);
+    const auto p = b.ready(values);
+    const std::size_t late = p->latency();
+    const Sound x = chord(b, period, stop + b.samples(kEdges[8]) + late + 1);
+    Take take = b.take(x);
+    for (auto& side : take.side.channels) side = x.channels[0];
+    const Sound y = play(*p, take);
+
+    Portrait out;
+    const double full = std::pow(10.0, -15.0 / 10.0) * static_cast<double>(y.channels.size());
+    for (const std::size_t from : {std::size_t{0}, stop})
+        for (int k = 0; k < 8; ++k) {
+            const std::size_t start = late + from + b.samples(kEdges[k]), end = late + from + b.samples(kEdges[k + 1]);
+            double sum = 0.0;
+            for (const auto& channel : y.channels)
+                for (std::size_t i = start; i < end; ++i) sum += static_cast<double>(channel[i]) * channel[i];
+            out.moments.push_back(sum / static_cast<double>(end - start) / full);
+        }
+    std::vector<double> sum(kPitches);
+    std::vector<int> tones(kPitches);
+    const std::size_t steady = late + stop - 2 * period;
+    for (int k = kFirstTone; k <= kLastTone; ++k) {
+        const int band = static_cast<int>(std::lround(3.0 * std::log2(k * 10.0 / 1000.0))) - kLowest;
+        if (band < 0 || band >= kPitches) continue;
+        ++tones[static_cast<std::size_t>(band)];
+        for (const auto& channel : y.channels) {
+            Turning t(0.0, kTau * k / static_cast<double>(period));
+            double re = 0.0, im = 0.0;
+            for (std::size_t i = 0; i < 2 * period; ++i) re += channel[steady + i] * t.x, im += channel[steady + i] * t.y, t.turn();
+            sum[static_cast<std::size_t>(band)] += (re * re + im * im) / std::pow(static_cast<double>(period), 2.0) * 0.5;
+        }
+    }
+    for (std::size_t k = 0; k < sum.size(); ++k) out.pitches.push_back(sum[k] / tones[k] * (kLastTone - kFirstTone + 1) / full);
+    return out;
+}
+
+// 192 kHz の音を、96 kHz の音と比べる。正しい作りなら、レートを上げるほど差は縮む。48 kHz のつもりの係数や長さなら、倍ずれたままになる
+Result sameAtAnyRate(const Bench& b) {
+    const Bench half = b.at(b.rate() / 2.0);
+    const double limit = b.limit(3.0);
+    double top = 0.0;
+    for (const Setting& s : b.settings(2)) {
+        const Portrait x = portrait(half, s.values), y = portrait(b, s.values);
+        const auto worst = [](const std::vector<double>& from, const std::vector<double>& to, std::size_t& at) {
+            const double floor = 1e-3 * std::max({1.0, *std::max_element(from.begin(), from.end()), *std::max_element(to.begin(), to.end())});
+            double most = 0.0;
+            for (std::size_t i = 0; i < from.size(); ++i) {
+                const double change = 10.0 * std::log10(std::max(to[i], floor) / std::max(from[i], floor));
+                if (std::fabs(change) > std::fabs(most)) most = change, at = i;
+            }
+            return most;
+        };
+        std::size_t pitch = 0, moment = 0;
+        const double tone = worst(x.pitches, y.pitches, pitch), time = worst(x.moments, y.moments, moment);
+        top = std::max({top, std::fabs(tone), std::fabs(time)});
+        if (top <= limit) continue;
+        const bool timing = std::fabs(time) > std::fabs(tone);
+        const std::string where =
+            timing ? say("音が%sから %g〜%g ミリ秒", "%s, %g to %g ms in", moment < 8 ? say("始まって", "after the sound starts").c_str() : say("止まって", "after the sound stops").c_str(),
+                         kEdges[moment % 8] * 1000.0, kEdges[moment % 8 + 1] * 1000.0)
+                   : say("%.0f Hz の高さ", "at %.0f Hz", pitchOf(static_cast<int>(pitch)));
+        return failed(say("サンプルレートを変えると、違う音になる", "The sound changes with the sample rate"),
+                      say("%s の大きさが %+.1f dB 変わる（%g Hz と %g Hz、%s）", "%s: %+.1f dB (%g Hz against %g Hz, %s)", where.c_str(), timing ? time : tone, half.rate(), b.rate(), s.name.c_str()),
+                      say("差が %g dB まで", "at most %g dB apart", limit));
+    }
+    return passed(say("差は最大 %.1f dB", "at most %.1f dB apart", top));
+}
+
 // ---- S03 遅延 ---------------------------------------------------------------
 
 // 報告した遅延より、何サンプル遅れて（負なら早く）出てきたか。読み取れない音なら空
-std::optional<long> lateness(const Bench& b, const Values& values, std::uint32_t& told) {
+std::optional<long> lateness(const Bench& b, const Values& values, std::uint32_t& told, bool& heard) {
     const auto p = b.ready(values);
     told = p->latency();
     const std::size_t hit = b.samples(0.25) + 5, due = hit + told, frames = due + b.samples(0.5);
     Sound still(b.channels(), frames), click = still;
     for (auto& x : click.channels) x[hit] = 0.5f;
     const Sound without = play(*p, b.take(still)), with = play(*b.ready(values), b.take(click));
+    heard = heard || with.peak(0, frames) > 0.0f;
 
     // 雑音を足す製品でも読めるように、1 サンプルの音を入れたときと入れないときの差を見る
     std::vector<double> energy(frames), sum(frames);
@@ -116,6 +229,7 @@ Result latency(const Bench& b) {
     const auto restarting = [&b](std::size_t i) { return b.restarts(static_cast<int>(i)); };
     const double limit = b.limit(0.0);
     int measured = 0;
+    bool heard = false;  // どれかの設定で、音が出たか
     std::string note;
     for (std::size_t group = 0; group < settings.size(); ++group) {  // 遅延が変わりうるのは、作り直しになるつまみだけ
         bool any = group == 0;
@@ -128,7 +242,7 @@ Result latency(const Bench& b) {
             Values values = s.values;
             for (std::size_t i = 0; i < values.size(); ++i)
                 if (restarting(i)) values[i] = settings[group].values[i];
-            if (const auto late = lateness(b, values, told)) offsets.push_back(*late);
+            if (const auto late = lateness(b, values, told, heard)) offsets.push_back(*late);
         }
         if (offsets.empty()) continue;
         // 効果として遅らせる製品もある。1 つの設定でも合えば正しい。どの設定でも同じだけずれるか、早すぎるなら、報告が間違い
@@ -143,6 +257,9 @@ Result latency(const Bench& b) {
                           say("差が %g サンプル%s", "a difference of %g samples%s", limit, limit > 0.0 ? pick("まで", " at most").c_str() : ""));
         }
     }
+    if (!heard && play(*b.ready(settings[0].values), b.take(b.noise(1.0, 1))).peak(0, SIZE_MAX) == 0.0f)
+        return failed(say("音がまったく出ない", "There is no sound at all"), say("雑音を 1 秒入れても、出力は全部 0（%s）", "one second of noise gives only zeros (%s)", settings[0].name.c_str()),
+                      say("入れた音が、出力に現れる", "the input reaches the output"));
     if (measured == 0) return skipped(say("どの設定でも、遅延を読み取れる音が出なかった", "No setting gave a sound from which the latency can be read"));
     return passed(note);
 }
@@ -198,7 +315,10 @@ Result afterReset(const Bench& b) {
             const Take next = b.take(still ? b.silence(0.5) : b.noise(0.5, 2));
             play(*p, dirty);
             p->reset();
-            const Sound y = play(*p, next), fresh = play(*b.ready(after), next);
+            Values now = after;
+            for (std::size_t i = 0; i < now.size(); ++i)
+                if (b.written()[i]) now[i] = p->value(static_cast<int>(i));  // 製品が自分で決めた値は、reset() のあとも残る
+            const Sound y = play(*p, next), fresh = play(*b.ready(now), next);
             std::size_t at = 0;
             if (identical(b, y, fresh, at)) continue;
             return failed(still ? say("reset() のあとに、前の音が残る", "Old sound remains after reset()") : say("reset() のあとの音が、新しく作ったときと違う", "The sound after reset() differs from a new instance"),
@@ -428,6 +548,7 @@ Result restarted(const Bench& b) {
             b.start(*p, old.rate, old.frames);
             play(*p, take, {static_cast<int>(old.frames)});
             p->stop();
+            if (const auto& mine = b.written(); std::find(mine.begin(), mine.end(), true) != mine.end()) p->set(s.values);  // 製品が自分で決めた値を、元に戻す
             b.start(*p, b.rate(), 4096);
             const Gap gap = difference(fresh, play(*p, take));
             p->stop();
@@ -467,18 +588,27 @@ Result layouts(const Bench& b) {
             for (int side = b.sideChannels() > 0 ? 1 : 0; side <= (b.sideChannels() > 0 ? kChannels : 0); ++side)
                 for (const bool connected : {true, false}) {
                     if (side == 0 && connected) continue;
-                    const auto p = b.create();
-                    if (!p->layout(channels, side, connected)) continue;
-                    p->set(s.values);
-                    b.start(*p, b.rate(), 512);
                     Take take = b.take(noise(channels, b.samples(0.3), 1));
                     take.side = connected ? noise(side, take.in.frames(), 2) : Sound();
+                    const auto run = [&](bool exposed) -> std::optional<Sound> {
+                        const auto p = b.create();
+                        if (!p->layout(channels, side, connected)) return std::nullopt;
+                        if (exposed) p->inspector()->expose(p->inspector()->self, true);
+                        p->set(s.values);
+                        b.start(*p, b.rate(), 512);
+                        return play(*p, take);
+                    };
+                    const std::optional<Sound> y = run(false);
+                    if (!y) continue;
                     const std::string name = say("%s、サイドチェーン%s", "%s, sidechain %s", channels == 2 ? say("ステレオ", "stereo").c_str() : say("モノ", "mono").c_str(),
                                                  !connected ? say("なし", "off").c_str() : side == 2 ? say("ステレオ", "stereo").c_str() : say("モノ", "mono").c_str());
-                    const Sound y = play(*p, take);
-                    if (!std::isfinite(y.peak(0, y.frames())))
-                        return failed(say("有限でない値を出した", "The output is not finite"), name + say("、", ", ") + s.name, say("有限の値", "finite values"));
                     if (note.find(name) == std::string::npos) note += (note.empty() ? "" : " / ") + name;
+                    if (!std::isfinite(y->peak(0, y->frames())))
+                        return failed(say("有限でない値を出した", "The output is not finite"), name + say("、", ", ") + s.name, say("有限の値", "finite values"));
+                    if (channels > 1 || b.create()->inspector() == nullptr) continue;
+                    if (const Gap gap = difference(*y, *run(true)); gap.level > 0.0)
+                        return failed(say("モノのときに、2 つ目のチャンネルを読んでいる", "It reads a second channel although the layout is mono"), gapText(b, gap, name + say("、", ", ") + s.name),
+                                      say("b.channels より後ろを読まない", "nothing past b.channels is read"));
                 }
     if (note.empty()) return failed(say("モノもステレオも受け付けない", "Neither mono nor stereo is accepted"), say("0 通り", "none"), say("どちらかを受け付ける", "at least one of them"));
     return passed(note);
@@ -527,7 +657,7 @@ Result untouched(const Bench& b) {
 }  // namespace
 
 const std::vector<Item> kSoundItems = {
-    {"S01", blockLengths}, {"S03", latency},   {"S04", tail},      {"S05", afterReset},  {"S06", brokenInput}, {"S07", silenceCost},
+    {"S01", blockLengths}, {"S02", sameAtAnyRate}, {"S03", latency},   {"S04", tail},      {"S05", afterReset},  {"S06", brokenInput}, {"S07", silenceCost},
     {"S08", oddBlocks},    {"S09", restarted}, {"S10", bounceTwice}, {"S11", transport}, {"S12", layouts},     {"S13", untouched},
 };
 

@@ -81,7 +81,7 @@ def header(project: Project, lock: Lock) -> str:
     for p in own:
         kind = f"Choice<{type_name(p.id)}>" if p.steps else "Level" if p.unit == "dB" else "Range"
         lines.append(f"    volund::{kind} {member(p.id)}{{*this, {slots[p.id]}}};")
-    lines += ["};", "", "namespace volund_gen {", "using namespace volund::detail;"]
+    lines += ["};", "", "namespace volund_gen {", "using namespace volund::detail;", f"inline constexpr char className[] = {literal(project.cls)};"]
     for p in params:
         if p.steps:
             lines.append(f"inline constexpr const char* steps_{lock.numbers[p.id]}[] = {{{', '.join(map(literal, p.steps))}}};")

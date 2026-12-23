@@ -134,14 +134,14 @@ phase_ += step_;                                              // NG
 for (int i = 0; i < b.frames; ++i) { phase_ += step_; /* */ } // OK"""
 
 [S02]
-title = ["サンプルレートによって、検査に落ちる", "A check fails at some sample rates"]
+title = ["サンプルレートによって、音が変わるか、検査に落ちる", "The sound changes or a check fails at some sample rates"]
 why = [
-  "係数や置き場の大きさを、48 kHz のつもりで書いている。",
-  "Coefficients or buffer sizes assume 48 kHz.",
+  "係数、時間の長さ、置き場の大きさのどれかを、48 kHz のつもりで書いている。",
+  "A coefficient, a length of time or a buffer size assumes 48 kHz.",
 ]
 fix = [
-  "係数は rate() から、置き場の大きさは prepare() の setup.rate から計算する。",
-  "Compute coefficients from rate(), and buffer sizes from setup.rate in prepare().",
+  "係数と時間の長さは rate() から、置き場の大きさは prepare() の setup.rate から計算する。",
+  "Compute coefficients and lengths from rate(), and buffer sizes from setup.rate in prepare().",
 ]
 example = """
 a_ = 1.0f - std::exp(-6.2831853f * hz / 48000.0f);  // NG
@@ -150,12 +150,12 @@ a_ = 1.0f - std::exp(-6.2831853f * hz / rate());    // OK"""
 [S03]
 title = ["報告した遅延と、実際の遅延が違う", "The reported latency differs from the real one"]
 why = [
-  "latency() の値が、音の処理が本当に遅らせるサンプル数と違う。DAW の遅延補正がずれて、ほかのトラックと合わなくなる。",
-  "latency() does not return the number of samples the processing really adds. The DAW then lines the track up wrongly.",
+  "latency() の値が、音の処理が本当に遅らせるサンプル数と違う。DAW の遅延補正がずれて、ほかのトラックと合わなくなる。音がまったく出ないときも、ここで落ちる。",
+  "latency() does not return the number of samples the processing really adds. The DAW then lines the track up wrongly. A product that gives no sound at all fails here too.",
 ]
 fix = [
-  "先読みやフィルターの遅れを、全部足して返す。左右対称の FIR なら (長さ − 1) ÷ 2。",
-  "Return the sum of every delay, such as look-ahead and filters. A symmetric FIR adds (length - 1) / 2.",
+  "先読みやフィルターの遅れを、全部足して返す。左右対称の FIR なら (長さ − 1) ÷ 2。音が出ないなら、b.out に書いているかを見る。",
+  "Return the sum of every delay, such as look-ahead and filters. A symmetric FIR adds (length - 1) / 2. If there is no sound, check that b.out is written.",
 ]
 example = """
 int latency() const override { return lookahead_ + (kTaps - 1) / 2; }"""
@@ -288,15 +288,15 @@ const float* const* key = b.side != nullptr ? b.side : b.in;"""
 [S13]
 title = ["Mix 0 % か Bypass の音が、原音と違う", "Mix 0 % or Bypass does not give the original sound"]
 why = [
-  "Mix と Bypass は VOLUND が受け持ち、原音を latency() の分だけ遅らせてそろえる。違うなら、latency() が間違っているか、VOLUND の不具合。",
-  "VOLUND handles Mix and Bypass, and delays the original by latency(). If they differ, latency() is wrong, or VOLUND has a bug.",
+  "Mix と Bypass は VOLUND が受け持ち、原音を latency() の分だけ遅らせて出す。製品の C++ では変わらないので、違うなら VOLUND の不具合。",
+  "VOLUND handles Mix and Bypass, and gives the original delayed by latency(). The product cannot change this, so a difference is a bug in VOLUND.",
 ]
 fix = [
-  "先に S03 を通す。それでも違えば、volund.toml を付けて VOLUND の不具合として知らせる。",
-  "Pass S03 first. If they still differ, report it as a bug in VOLUND together with volund.toml.",
+  "volund.toml と下の結果を付けて、VOLUND の不具合として知らせる。",
+  "Report it as a bug in VOLUND together with volund.toml and the result below.",
 ]
 example = """
-volund temper --only S03,S13"""
+volund temper --only S13 --json"""
 
 [S14]
 title = ["前のバージョンと、音が違う", "The sound differs from the previous version"]
@@ -386,8 +386,8 @@ const float hz = std::min(p.tone.now(), 0.49f * rate());"""
 [P02]
 title = ["保存して読み込むと、値か音が変わる", "Saving and loading changes a value or the sound"]
 why = [
-  "VOLUND が保存するのはパラメータだけ。パラメータでない値（学習した値など）が、音を決めている。",
-  "VOLUND saves the parameters. Something else, such as a learned value, decides the sound.",
+  "音が、つまみの今の値だけで決まっていない。前に通ったつまみの値などを、製品の中に残している。VOLUND が保存するのはパラメータだけ。",
+  "The sound does not follow from the current parameters alone: the product keeps something else, such as an earlier position of a knob. VOLUND saves only the parameters.",
 ]
 fix = [
   "音を決める値は、パラメータにする。学習した値は、write() でパラメータに書く。",

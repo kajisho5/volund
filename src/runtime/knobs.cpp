@@ -77,7 +77,7 @@ void Knobs::prepare(double rate) {
         s.width = Access::ranged(*s.p) ? std::max(0.0, rate * static_cast<double>(s.info->smoothMs) * 0.001 / kGrid) : 0.0;
         s.span = static_cast<int>(std::ceil(s.width));
         all += static_cast<std::size_t>(s.span);
-        s.window = 0;
+        s.window = s.at = 0;
         s.sum = 0;
     }
     past_.assign(all, 0);
