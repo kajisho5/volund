@@ -1,7 +1,7 @@
 //! AI 用の説明書（docs/ai.md）が、今の道具と合っているか（docs/spec.md 17.1）。載せた例と examples/ の見本を、説明書の手順のとおりに作って検査する
 
 use crate::scene::{SPEC, Scene, between, chapter, ticked};
-use crate::temper::has_validator;
+use crate::temper::{UNCOUNTED, has_validator};
 use crate::{json, text, texts};
 use std::collections::BTreeSet;
 use std::fs;
@@ -73,6 +73,7 @@ fn make(product: &Scene, words: &[&str]) {
     let mut expected = later();
     expected.extend(["C04", "C05"].map(str::to_string)); // 製品が 1 つだけなので、比べる相手がない。AAX の SDK もない
     expected.extend([("clap", "F01"), ("vst3", "F02")].into_iter().filter(|one| !has_validator(one.0)).map(|one| one.1.to_string()));
+    expected.extend(UNCOUNTED.iter().map(|code| code.to_string()));
     if words.is_empty() {
         expected.extend(["S14", "P04"].map(str::to_string)); // 作ったばかりで、前のバージョンがない
         assert_eq!(skipped, expected);

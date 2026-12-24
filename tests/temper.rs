@@ -2,8 +2,9 @@
 //!
 //! F01 と F02 は、公式の検査道具が PATH か環境変数（VOLUND_CLAP_VALIDATOR・VOLUND_VST3_VALIDATOR）で見つかるときだけ試す
 
-use crate::scene::{Scene, between, replaced};
-use crate::terminal::answer;
+use crate::scene::{Scene, replaced};
+#[cfg(target_os = "linux")]
+use crate::{scene::between, terminal::answer};
 use crate::value::Value;
 use crate::{finish, json, only, summary, text, texts, told};
 use std::collections::BTreeSet;
@@ -16,6 +17,8 @@ use std::sync::LazyLock;
 const HOST: &str = "S01,S03,S04,S05,S06,S07,S08,S09,S10,S11,S12,S13,S16,S17,S18,P01,P02,P03,P06,R01,R05";
 /// VOLUND で作っていないプラグインと、つまみを自分で動かす製品では、見られない
 const REPLAY: [&str; 3] = ["S16", "S17", "S18"];
+/// メモリの確保を数えられるのは、まだ Linux だけ
+pub const UNCOUNTED: &[&str] = if cfg!(target_os = "linux") { &[] } else { &["R01", "R05"] };
 const NAME: &str = "Temper Test";
 
 const SETTINGS: &str = r#"
@@ -90,16 +93,40 @@ static SAMPLES: LazyLock<Samples> = LazyLock::new(|| {
     let said = finish(project.command("cargo").args(["build", "--release", "--quiet"]));
     assert_eq!(said.code, Some(0), "{}", said.err);
     for name in &names {
-        let made = project.path(&format!("target/release/lib{name}.so"));
-        let inside = format!("{name}/build/{NAME}.vst3/Contents/{}-linux/{NAME}.so", env::consts::ARCH);
-        for place in [format!("{name}/build/{NAME}.clap"), inside].map(|place| project.path(&place)) {
+        let made = project.path(&format!("target/release/{}{name}{}", env::consts::DLL_PREFIX, env::consts::DLL_SUFFIX));
+        for place in programs() {
+            let place = project.path(&format!("{name}/build/{place}"));
             fs::create_dir_all(place.parent().unwrap()).unwrap();
             let _ = fs::remove_file(&place);
-            fs::hard_link(&made, place).unwrap();
+            fs::hard_link(&made, &place).unwrap();
+            if cfg!(target_os = "macos") {
+                fs::write(place.parent().unwrap().with_file_name("Info.plist"), BUNDLE.replace('@', NAME)).unwrap();
+            }
         }
     }
     Samples { root: std::mem::take(&mut std::mem::ManuallyDrop::new(project).root), _key: key }
 });
+
+/// この PC の名前。forge の --target で選ぶもの
+fn here() -> &'static str {
+    match (env::consts::OS, env::consts::ARCH) {
+        ("windows", "aarch64") => "windows-arm",
+        ("linux", "aarch64") => "linux-arm",
+        (os, _) => os,
+    }
+}
+/// この PC 用のプラグインの、プログラムが入っているファイル。CLAP と VST3
+fn programs() -> [String; 2] {
+    let cpu = if cfg!(all(windows, target_arch = "aarch64")) { "arm64" } else { env::consts::ARCH };
+    match env::consts::OS {
+        "macos" => ["clap", "vst3"].map(|format| format!("{NAME}.{format}/Contents/MacOS/{NAME}")),
+        "windows" => [format!("{NAME}.clap"), format!("{NAME}.vst3/Contents/{cpu}-win/{NAME}.vst3")],
+        _ => [format!("{NAME}.clap"), format!("{NAME}.vst3/Contents/{cpu}-linux/{NAME}.so")],
+    }
+}
+/// macOS が、フォルダを 1 つのプラグインとして開くための表
+const BUNDLE: &str = "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<plist version=\"1.0\"><dict>\n<key>CFBundleExecutable</key><string>@</string>\n\
+    <key>CFBundleIdentifier</key><string>com.example.temper</string>\n<key>CFBundlePackageType</key><string>BNDL</string>\n</dict></plist>\n";
 
 /// 中身が同じなら触らない。cargo が作り直さないように
 fn put(scene: &Scene, name: &str, text: &str) {
@@ -202,15 +229,16 @@ fn codes(list: &Value) -> BTreeSet<&str> {
 
 /// 全部の項目を試して、wanted の番号だけが、どの形式でも落ちるか
 fn fails(name: &str, wanted: &str) {
+    let wanted: BTreeSet<_> = wanted.split_whitespace().filter(|code| !UNCOUNTED.contains(code)).collect();
     let data = temper(name, HOST, i32::from(!wanted.is_empty()));
-    assert_eq!(codes(data.at("problems")), wanted.split_whitespace().collect(), "{}", data.pretty());
+    assert_eq!(codes(data.at("problems")), wanted, "{}", data.pretty());
     let is_clap = is_raw(name) || BROKEN_CLAP.iter().any(|one| one.0 == name);
     for problem in data.at("problems").list() {
         let found = text(problem, "found");
         assert!(found.contains("CLAP") && (is_clap || found.contains("VST3")), "{found}");
     }
     let unseen: &[&str] = if is_raw(name) || name == "writes" { &REPLAY } else { &[] };
-    assert_eq!(codes(data.at("skipped")), unseen.iter().copied().collect(), "{}", data.pretty());
+    assert_eq!(codes(data.at("skipped")), unseen.iter().chain(UNCOUNTED).copied().collect(), "{}", data.pretty());
 }
 
 macro_rules! samples {
@@ -305,7 +333,8 @@ fn an_endless_call() {
 #[test]
 fn a_crash() {
     let data = temper("raw_crashes", "S11", 1);
-    assert!(text(only(&data), "found").contains("SIGABRT"), "{}", data.pretty());
+    let how = if cfg!(windows) { "0xc0000409" } else { "SIGABRT" };
+    assert!(text(only(&data), "found").contains(how), "{}", data.pretty());
 }
 
 #[test]
@@ -321,6 +350,7 @@ fn a_product_that_cannot_be_opened() {
 pub fn has_validator(format: &str) -> bool {
     let name = env::var_os(format!("VOLUND_{}_VALIDATOR", format.to_uppercase())).unwrap_or(format!("{format}-validator").into());
     let found = env::split_paths(&env::var_os("PATH").unwrap_or_default()).any(|folder| folder.join(&name).is_file());
+    assert!(found || env::var_os(format!("VOLUND_{}_VALIDATOR", format.to_uppercase())).is_none(), "環境変数で決めた {format}-validator がない：{name:?}");
     if !found {
         eprintln!("{format}-validator がないので、試していない");
     }
@@ -373,9 +403,10 @@ fn without_validators(scene: &Scene, words: &[&str]) -> Value {
 fn everything() {
     let scene = product("good");
     let data = without_validators(&scene, &[]);
-    assert_eq!(summary(&data), "47 項目中 27 合格、0 不合格、20 未実施");
+    let count = 20 + UNCOUNTED.len();
+    assert_eq!(summary(&data), format!("47 項目中 {} 合格、0 不合格、{count} 未実施", 47 - count));
     let skipped = data.at("skipped").list();
-    assert_eq!(skipped.len(), 20);
+    assert_eq!(skipped.len(), count);
     assert!(skipped.iter().any(|one| text(one, "code") == "F01" && text(one, "reason").contains("VOLUND_CLAP_VALIDATOR")));
     let mut saved = json::read(&scene.text(text(data.at("files"), "report"))).unwrap();
     assert_eq!(text(&saved.at("results").list()[0], "code"), "open");
@@ -386,13 +417,14 @@ fn everything() {
 
 #[test]
 fn the_quick_ones() {
-    assert_eq!(summary(&without_validators(&product("good"), &["--quick"])), "20 項目中 12 合格、0 不合格、8 未実施");
+    let count = 8 + UNCOUNTED.contains(&"R01") as usize;
+    assert_eq!(summary(&without_validators(&product("good"), &["--quick"])), format!("20 項目中 {} 合格、0 不合格、{count} 未実施", 20 - count));
 }
 
 #[test]
 fn only_what_was_asked() {
     let scene = product("block_length");
-    let data = scene.json(&["temper", "--only", "s01,R01,R03"], 1);
+    let data = scene.json(&["temper", "--only", "s01,S03,R03"], 1);
     assert_eq!(summary(&data), "3 項目中 1 合格、1 不合格、1 未実施");
     assert_eq!((text(only(&data), "code"), text(only(&data), "expected")), ("S01", "-120 dBFS 未満"));
     assert_eq!(text(only(&scene.json(&["temper", "--only", "S99"], 2)), "title"), "知らない番号：S99");
@@ -424,17 +456,18 @@ fn before_the_build() {
     assert!(skipped(&scene).starts_with(&format!("この PC 用の build/{NAME}.vst3 がない")));
 
     // ほかの PC で、この OS を選んで作ったもの
-    let here = if cfg!(target_arch = "aarch64") { "linux-arm" } else { "linux" };
+    let here = here();
     fs::create_dir(scene.path(&format!("build/{here}"))).unwrap();
     fs::rename(scene.path(&format!("build/{NAME}.clap")), scene.path(&format!("build/{here}/{NAME}.clap"))).unwrap();
     assert!(skipped(&scene).starts_with(&format!("この PC 用の build/{here}/{NAME}.vst3 がない")));
 }
 
 /// ほかの OS の PC で作った build/ を、そのまま持ってきた
+#[cfg(target_os = "linux")]
 #[test]
 fn a_build_from_another_system() {
     let scene = product("good");
-    let here = if cfg!(target_arch = "aarch64") { "linux-arm" } else { "linux" };
+    let here = here();
     fs::rename(scene.path("build"), scene.path("mine")).unwrap();
     fs::create_dir(scene.path("build")).unwrap();
     fs::rename(scene.path("mine"), scene.path(&format!("build/{here}"))).unwrap();
@@ -540,6 +573,7 @@ fn an_update_with_more_latency() {
 }
 
 /// 1 か所を変えただけで、前のバージョンの曲の音が変わったことが分かる
+#[cfg(target_os = "linux")] // 端末の前に人がいる形を、ほかの OS では作れない
 #[test]
 fn an_update_with_another_sound() {
     let scene = recorded("first");
@@ -623,6 +657,7 @@ fn the_same_version_with_another_sound() {
 }
 
 /// コミットした記録を、手で直したり消したりしても、通らない
+#[cfg(target_os = "linux")]
 #[test]
 fn a_touched_record() {
     let scene = recorded("first");

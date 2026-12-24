@@ -4,15 +4,13 @@ use super::good;
 use super::scene::{Scene, changed, replaced};
 use crate::kit::TARGETS;
 use crate::names::{TAKEN, is_usable, step_name, type_name};
-use crate::process::run;
 use crate::{code, files, forge, json, lock, report, source};
 use std::collections::BTreeSet;
 use std::fs;
-use std::io::{ErrorKind, Write};
+use std::io::Write;
 use std::path::Path;
-use std::process::{Command, Stdio};
+use std::process::Stdio;
 use std::sync::Mutex;
-use std::time::Duration;
 
 // ---- 名前 ----
 
@@ -197,6 +195,11 @@ fn json() {
 #[cfg(unix)]
 #[test]
 fn other_programs() {
+    use crate::process::run;
+    use std::io::ErrorKind;
+    use std::process::Command;
+    use std::time::Duration;
+
     let shell = |line: &str, patience| run(Command::new("sh").args(["-c", line]), patience);
     let long = Duration::from_secs(60);
     let said = shell("yes 1234567 | head -c 3000000; yes | head -c 3000000 >&2; exit 3", long).unwrap(); // 両方にたくさん出しても、詰まらない

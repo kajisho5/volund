@@ -45,7 +45,8 @@ impl Scene {
     pub fn new() -> Scene {
         static COUNT: AtomicU32 = AtomicU32::new(0);
         let name = format!("製品 の フォルダ {} {}", std::process::id(), COUNT.fetch_add(1, Ordering::Relaxed));
-        let root = fs::canonicalize(std::env::temp_dir()).unwrap().join(name);
+        let top = fs::canonicalize(std::env::temp_dir()).unwrap().into_os_string().into_string().unwrap();
+        let root = Path::new(top.trim_start_matches(r"\\?\")).join(name); // Windows では、ふつうの書き方の場所にする
         fs::create_dir(&root).unwrap();
         Scene { root }
     }

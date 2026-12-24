@@ -38,12 +38,14 @@ static HAS_FMA: AtomicBool = AtomicBool::new(false);
 
 /// この CPU に合った計算の仕方を選ぶ。音を出す前に 1 度呼ぶ
 pub(crate) fn choose() {
-    #[cfg(test)]
-    if hold::IS_HELD.load(Ordering::Relaxed) {
-        return;
-    }
     #[cfg(target_arch = "x86_64")]
-    HAS_FMA.store(is_x86_feature_detected!("fma"), Ordering::Relaxed);
+    {
+        #[cfg(test)]
+        if hold::IS_HELD.load(Ordering::Relaxed) {
+            return;
+        }
+        HAS_FMA.store(is_x86_feature_detected!("fma"), Ordering::Relaxed);
+    }
 }
 
 /// 試験で、仕方を決めておく。ほかの試験も同時に走っているので、持っている間は、choose を呼んでも変わらない

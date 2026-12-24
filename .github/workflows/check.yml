@@ -1,0 +1,85 @@
+# 本物の Linux・Windows・macOS で、x86 と ARM の両方で試す
+name: check
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  RUST: 1.100.1 # 試す Rust。最低のバージョンは Cargo.toml の rust-version
+  CLAP_VALIDATOR: 0.4.1
+  VST3_SDK: v3.8.0_build_66
+  CARGO_INCREMENTAL: 0
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  check:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, ubuntu-24.04-arm, windows-2025, windows-11-arm, macos-26, macos-26-intel]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Rust
+        run: |
+          rustup toolchain install "$RUST" --profile minimal --component clippy
+          rustup default "$RUST"
+          rustup target add x86_64-pc-windows-msvc aarch64-pc-windows-msvc x86_64-apple-darwin aarch64-apple-darwin x86_64-unknown-linux-gnu aarch64-unknown-linux-gnu
+
+      - name: 公式の検査道具（前に作ったもの）
+        id: validators
+        uses: actions/cache@v6
+        with:
+          path: ~/validators
+          key: validators-${{ matrix.os }}-${{ env.CLAP_VALIDATOR }}-${{ env.VST3_SDK }}
+      - name: 公式の検査道具を作る
+        if: steps.validators.outputs.cache-hit != 'true'
+        run: .github/validators.sh
+      - name: 公式の検査道具の場所
+        run: |
+          home=$HOME; [ "$RUNNER_OS" = Windows ] && { home=$(cygpath -m "$HOME"); exe=.exe; }
+          echo "VOLUND_CLAP_VALIDATOR=$home/validators/clap-validator$exe" >> "$GITHUB_ENV"
+          echo "VOLUND_VST3_VALIDATOR=$home/validators/vst3-validator$exe" >> "$GITHUB_ENV"
+
+      - name: 書き方
+        run: cargo clippy --all-targets -- -D warnings
+      - name: 音の土台
+        run: cargo test --lib
+      - name: 音の土台（最適化あり）
+        if: always()
+        run: cargo test --release --lib
+      - name: 道具の中の部品
+        if: always()
+        run: cargo test --bin volund
+      - name: コマンド
+        if: always()
+        run: cargo test --test all
+
+  # いちばん古い Rust で作れるか
+  oldest:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - run: |
+          rust=$(sed -n 's/^rust-version = "\(.*\)"/\1/p' Cargo.toml)
+          rustup toolchain install "$rust" --profile minimal
+          cargo "+$rust" build

@@ -1,7 +1,7 @@
 //! volund new（docs/spec.md 2 章）
 
 use crate::scene::{SPEC, Scene, between, replaced};
-use crate::{finish, only, places, summary, text, told};
+use crate::{finish, only, places, summary, text};
 use std::collections::BTreeMap;
 use std::fs;
 
@@ -134,7 +134,7 @@ fn id_and_maker() {
 #[test]
 fn a_maker_that_is_not_utf8() {
     let maker = std::os::unix::ffi::OsStrExt::from_bytes(b"a\xff");
-    let data = told(Scene::new().volund(&["new", "other", "--json", "--maker"]).arg::<&std::ffi::OsStr>(maker), 2);
+    let data = crate::told(Scene::new().volund(&["new", "other", "--json", "--maker"]).arg::<&std::ffi::OsStr>(maker), 2);
     assert!(text(only(&data), "title").contains("--maker"));
 }
 

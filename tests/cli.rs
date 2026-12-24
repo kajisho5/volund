@@ -2,7 +2,7 @@
 
 use crate::scene::{SPEC, Scene, between, example, replaced};
 use crate::{errors, finish, has_japanese, json, only, summary, text, value::Value};
-use std::fs::{self, File};
+use std::fs;
 use std::process::Stdio;
 
 const KEYS: [&str; 8] = ["volund", "command", "ok", "summary", "relaxed", "problems", "skipped", "files"];
@@ -161,7 +161,7 @@ fn a_closed_pipe() {
 #[cfg(target_os = "linux")]
 #[test]
 fn a_full_disk() {
-    let full = File::options().write(true).open("/dev/full").unwrap();
+    let full = fs::File::options().write(true).open("/dev/full").unwrap();
     let done = Scene::new().volund(&["--version"]).stdout(full).stderr(Stdio::piped()).spawn().unwrap().wait_with_output().unwrap();
     let err = String::from_utf8(done.stderr).unwrap();
     assert_eq!((done.status.code(), err.lines().count(), err.contains("書き出せない")), (Some(1), 1, true), "{err}");

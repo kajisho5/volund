@@ -5,12 +5,10 @@ mod cli;
 mod code;
 #[cfg(target_os = "linux")]
 mod forge;
-#[cfg(target_os = "linux")]
 mod guide;
 mod new;
 mod project;
 mod scene;
-#[cfg(target_os = "linux")]
 mod temper;
 #[cfg(target_os = "linux")]
 mod terminal;
