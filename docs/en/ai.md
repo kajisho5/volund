@@ -1,0 +1,300 @@
+# Making a product with VOLUND (guide for AI agents)
+
+This one file is enough to make an audio plugin. You can make an effect that takes audio in and gives audio back, mono or stereo, as CLAP and VST3, plus AU for the Mac. Only what works today is described here. What does not exist yet is listed in chapter 8.
+
+You write just the two files below. VOLUND takes care of talking to the host, smoothing parameter changes, saving and loading, and Bypass, Mix and Output.
+
+- `volund.toml`: the product and its parameters. This is the only place to add or change a parameter. Unknown items are errors
+- `src/lib.rs`: the DSP. Implement `Effect` for one Rust struct and end the file with `volund::plugin!(NameOfTheStruct);`. It is an ordinary Rust project, so you can split it with `mod` and use other crates. Working examples are in `examples/`
+
+## 1. Steps
+
+```bash
+volund new key-duck --lang en && cd key-duck   # create a project from the template, a distortion that already works
+# rewrite volund.toml and src/lib.rs into what you want to make
+volund check              # check the settings and write the parameter numbers to volund.lock
+volund forge              # build; the .clap and .vst3 files appear in build/
+volund temper             # test the result; --quick runs only the short checks
+```
+
+- Install `volund` with `cargo install --git https://github.com/kajisho5/volund`. All it needs is Rust 1.91 or later. `forge --target all` builds for Windows, macOS and Linux on this one computer (you can also pick, as in `--target windows macos`; each goes to its own folder such as `build/windows/`). If something is missing, it tells you how to install it and stops with exit code 3.
+- After the first `forge`, `cargo check`, `cargo test` and rust-analyzer work too. When you change `volund.toml`, run `forge` again (if you forget, compilation stops).
+- `new` derives `id`, `name` and the name of the struct from the name you give it. `summary`, `features`, `[frame]` and `[[param]]` belong to the example, so always rewrite them.
+- `temper` also runs the official validators, `clap-validator` and `vst3-validator`. Put them on the PATH, or give their locations in `VOLUND_CLAP_VALIDATOR` and `VOLUND_VST3_VALIDATOR`.
+- Each problem comes with the value found, the expected value, the cause and the fix. `volund explain S04` tells you what a code means and shows a corrected example. "Skipped" does not mean passed. Report every failed or skipped check to a person, with the reason. Never relax a limit just to pass.
+- Every command takes `--json`, `--quiet`, `--lang ja|en` (messages, and the texts in the template of `new`, are in Japanese unless you add `--lang en`) and `-C <folder>`. There are also `check --all <folder>` (also looks for clashes between products), `forge --debug`, `--clean` and `--format clap`, `temper --only S01,R01`, and `temper --record` (at release time, keeps songs of this version and their sound in `tests/states/`; once committed, S14 stops you if the sound of those songs ever changes).
+- With `--json`, standard output is JSON and nothing else. Read `ok`, `summary`, `problems` (`severity`, `code`, `title`, `where`, `found`, `expected`, `why`, `fix`; items that are not known are left out), `skipped` (with the reason) and `files`.
+- Exit codes: 0 success, 1 a check failed, 2 wrong usage or settings, 3 a tool is missing, 4 the build failed, 5 a person has to confirm, 130 interrupted.
+
+## 2. volund.toml
+
+| Item | Default | Rules |
+| --- | --- | --- |
+| `plugin.id` | required | Lower-case letters, digits and `-`, joined by dots. Up to 128 characters. Never change it after release |
+| `plugin.name` | required | Up to 64 characters. It becomes a file name, so `< > : " / \ \| ? *` and leading or trailing spaces and dots are not allowed |
+| `plugin.version` | required | In the form `1.2.3` |
+| `plugin.kind` | `"effect"` | Only `effect` for now |
+| `plugin.summary` | required | What the product does. Up to 200 characters |
+| `plugin.features` | required | Categories. One or more of: `analyzer` `filter` `phaser` `equalizer` `de-esser` `phase-vocoder` `granular` `frequency-shifter` `pitch-shifter` `distortion` `transient-shaper` `compressor` `expander` `gate` `limiter` `flanger` `chorus` `delay` `reverb` `tremolo` `glitch` `utility` `pitch-correction` `restoration` `multi-effects` `mixing` `mastering` |
+| `maker.name`, `maker.code` | required | The maker's name (up to 64 characters) and a code of 4 letters or digits (at least one capital; never change it after release) |
+| `maker.url` | none | Starts with `https://`. Up to 255 characters |
+| `formats.build` | `["clap", "vst3", "au"]` | Formats that cannot be built for the current OS are skipped, and you are told why |
+| `build.linker` | `"volund"` | Use `"system"` only for products that contain C or C++ code. They are linked with the tools of this computer (gcc on Linux) |
+| `audio.layouts` | `["mono", "stereo"]` | The channel counts you support. Input and output always have the same count. With `["stereo"]` there are always 2 channels |
+| `audio.sidechain` | `false` | Adds a second input (`b.side`) |
+| `audio.replay` | `true` | In heavy products, sound is replayed from memory from the second pass over the same passage on ("Replay memory" in chapter 4). `false` always computes |
+| `frame.mix`, `frame.output` | `false` | Add Mix (`volund.mix`, 0 to 100 %; it starts at 100 %, which cannot be changed) and Output (`volund.output`, −24 to 24 dB, starts at 0) |
+| `frame.autogain`, `frame.delta` | `false` | Add a switch that matches the loudness before and after your processing (`volund.autogain`) and a switch that lets you hear only what your processing changed (`volund.delta`) |
+
+### 2.1 Parameters (`[[param]]`, up to 1,024)
+
+| Item | Default | Rules |
+| --- | --- | --- |
+| `id` | required | Lower-case letters, digits, `_` and dots, starting with a letter. Up to 64 characters. Must not start with `volund.`. Never change it after release |
+| `name`, `help` | required | The name (up to 32 characters), and what it changes and when to use it (up to 200 characters) |
+| `automate` | `true` | `false` is for things the host must not record, such as a listen switch |
+| `restart` | `false` | `true` is for a parameter that has to start over from `prepare()` when it changes. Use it when the parameter changes the latency. It can no longer be automated |
+| Continuous values: `min`, `max`, `default` | required | `min < max`, and `default` within the range |
+| `unit` | none | Up to 16 characters. With `"dB"` you can use `.gain(i)` in Rust. `"Hz"` switches to kHz from 1,000, and `"ms"` to s from 1,000 |
+| `curve`, `k` | `"lin"` | How the position of the knob maps to the value. See the table below |
+| `smooth_ms` | `20` | After a sudden change, the value reaches the new one in a straight line in this time. 0 to 1000. With 0 it changes at the next grid cell |
+| `min_label`, `max_label` | none | What to show at the ends (such as `"Off"`). Up to 32 characters |
+| Stepped values: `steps` | required | The names of the steps: 2 to 128 of them, up to 32 characters each. Write `default` as the name of a step. The items for continuous values cannot be used |
+
+| `curve` | Value at x (0 to 1) | Good for | Condition |
+| --- | --- | --- | --- |
+| `lin` | min + x (max − min) | dB, % | |
+| `log` | min (max / min)^x | frequency, time | min > 0 |
+| `skew` | min + (max − min) x^k | times and amounts that start at 0 | needs `k`; the larger it is, the finer the small values |
+| `symlog` | 0 in the middle, finest around 0 | wide ± ranges | min = −max; `k` is 2000 by default |
+| `fader` | −50, −20, 0 and 10 dB at 0.25, 0.5, 0.75 and 1; silence (Off) at the far left | volume | min = −100, max = 10, `unit = "dB"` |
+
+In Rust, the dots in an `id` become `_` (`filter.type` is `p.filter_type`). A stepped parameter also gets an enum (`FilterType`). Step names become `Soft Clip` → `SoftClip`, `1/4` → `_1_4`, `-6 dB` → `Minus6DB`. After `forge` you can see the resulting names in `build/volund.rs`.
+
+### 2.2 Pages and numbers
+
+- `[[page]]` (a `name` and 1 to 8 `params`) sets the order on the host's control surface. Only CLAP uses it for now. If you leave it out, the product's parameters come first and the frame's after them, 8 to a page.
+- The parameter numbers are kept in `volund.lock`. The host remembers values by these numbers, so neither a person nor an AI edits the file. Commit it together with `volund.toml`.
+- Once committed, a parameter's range, curve and order of steps cannot change (C03). What you can do is add a parameter under a new `id`, remove one, add steps at the end, and edit the name, the help text, the default, the unit and `smooth_ms`.
+- In a folder without git, C03 applies even before a commit. If nobody has received the product yet, delete `volund.lock` and run `volund check` again.
+
+## 3. The Rust API
+
+Start with `use volund::prelude::*;` and `volund::params!();`. Give the struct `Default`, implement `Effect`, and write `volund::plugin!(NameOfTheStruct);` exactly once (chapter 5 shows the shape). Use `sin`, `exp`, `powf` and so on from the standard library as usual. VOLUND's own versions run underneath, and the answers are bit-identical on every OS and CPU.
+
+**Grid**: the audio is divided into cells of 32 samples (`GRID`). During playback they are counted from the start of the song, and otherwise from where the sound began. Parameter changes take effect at the start of the next cell.
+
+| Function you write (`p` is `&Params`) | When it is called | What it does |
+| --- | --- | --- |
+| `fn process(&mut self, p, b: &mut Block)` (required) | Every 1 to 32 samples. One grid cell may be split into several calls | Writes the whole output |
+| `fn control(&mut self, p, cx: &Context)` | Once at the start of each grid cell, before `process()` | Computes coefficients from the parameters |
+| `fn reset(&mut self)` | After `prepare()`, on stop, on a jump, and when returning from rest, Bypass or replay | Puts all audio state back to the beginning |
+| `fn prepare(&mut self, p, s: &Setup)` | Before the start, and whenever the sample rate or a `restart` parameter changes | Gets its buffers and computes what depends on the rate |
+| `fn latency(&self, p) -> usize` | Once, right after `prepare()` | Returns the latency in samples. Default 0 |
+| `fn tail(&self, p) -> f64` | After `reset()` and when a parameter moves | Returns the seconds until the sound falls by 80 dB after the input stops. Default 0.1 |
+| `fn memory(&self, p) -> f64` | At about the same times, and while the input is silent | Returns how many seconds back the input still affects the sound now (until it falls by 120 dB). Default 1.5 times `tail()` |
+
+`type Params = Params;` is required too. `prepare()` and `latency()` run on the main thread. The others may run on the audio thread, so follow the rules in chapter 4. Continuous parameters have the type `Range` (`Level` for dB), stepped ones `Choice<Shape>`. Numbers are `f32`. Pass parameters to your own functions by reference.
+
+| Reading a parameter | What it returns |
+| --- | --- |
+| `p.drive.at(i)` | The value at sample i of this `process()` call, on its smooth way to the target |
+| `p.drive.gain(i)` | The same value as a gain. Only for parameters with `unit = "dB"` |
+| `p.tone.now()` | The value at the start of the grid cell. Use it in `control()` to compute coefficients |
+| `p.size.target()` | The value the knob points to. Use it in `prepare()`, `tail()` and `memory()` |
+| `p.shape == Shape::Hard`, `match p.shape.now()` | Steps |
+| `p.tone.changed()` | Whether it changed since the last `control()`. Also `true` while it is moving and the first time after `reset()` |
+
+| `Setup` (`s`), `Block` (`b`), `Context` (`cx`) | Meaning |
+| --- | --- |
+| `s.rate` (`f64`), `s.channels`, `s.offline` | Sample rate, number of channels (1 or 2), and whether this is an offline export |
+| `s.buffer::<f32>(n)` | Storage for n values (`Buffer<f32>`, used as a slice), filled with 0 |
+| `b.frames()`, `b.channels()` | Number of samples (1 to 32) and of channels (1 or 2) |
+| `b.io(c)` | Input and output of channel c (`&[f32]` and `&mut [f32]`), each `b.frames()` long. For only one of them, use `b.input(c)` or `b.output(c)` |
+| `b.stereo()` | Left and right together: `Some(([l, r], [out_l, out_r]))`. `None` in mono |
+| `b.side(c)` | The side-chain. `None` when nothing is connected. It may also be silent |
+| `b.offset()` | Where in the grid cell this call starts (0 to 31). To move in a straight line within the cell to a value set in `control()`, use the position `(b.offset() + i) / 32` |
+| `b.rate()`, `cx.rate()` | Sample rate (`f32`) |
+| `b.transport()`, `cx.transport()` | The position in the song: `playing`, `tempo` (beats per minute; 0 if unknown, so decide what speed to use then), `beat` (beats since the start of the song), `bar` (the beat where the current bar starts), `numerator` and `denominator` (4/4 if unknown). Beats are quarter notes |
+| `b.write(&p.trim, v)`, `cx.write(…)` | Sets a parameter to a value the product decided, and has the host record it. It takes effect at the next grid cell. For steps: `cx.write(&p.shape, Shape::Hard)` |
+| `gain(db)` | Turns dB into a gain (−120 to +60 dB) |
+
+## 4. Rules
+
+**The audio thread** (`process`, `control`, `reset`, `tail`, `memory`)
+- Do not allocate or free memory, take locks, wait, touch files or print. Resizing a `Vec`, making a `String` or a `Box`, and `format!` and `println!` all allocate.
+- Keep buffers of a fixed size as arrays inside the struct. For those that depend on the rate or a parameter, get a new one from `s.buffer::<f32>(n)` in every `prepare()`.
+- Rust code cannot read the range of a parameter. For a delay whose length moves, write the largest size as a constant.
+
+**Input and output**
+- Always write all `b.channels()` × `b.frames()` samples of the output, and do not add to what is there. Do not assume 2 channels or 32 samples.
+- VOLUND turns NaN and ∞ in the input into 0. Tiny values close to 0 are treated as 0 as well. Extremely large values do arrive. If you output NaN or ∞, the rest of that grid cell is silent and `reset()` is called. After a panic (such as reading past the end of an array) the plugin goes silent and stays stopped until it is started again. The DAW does not crash.
+
+**The grid**
+- Steps, `now()` and `transport()` do not change in the middle of a grid cell. Compute coefficients in `control()`.
+- Do not advance anything by the number of `process()` calls. Advance it per sample, or in `control()`.
+- If left and right share one value (such as a level follower), make samples the outer loop and channels the inner one. The other way round, the result depends on the block size.
+
+**State**
+- After `reset()`, the sound must be bit-identical to that of a new instance. Put everything back: filters, delays, LFO positions, random seeds, and values you smooth yourself.
+- When the input and the side-chain have been silent for `memory()` seconds, VOLUND stops computing. When sound returns, it starts from `reset()`.
+- Replay memory: in heavy products, the second time the same passage passes with the same sound and settings, VOLUND returns the sound it remembers without calling `process()`. When something changes, it calls `reset()` and catches up by running the audio from `memory()` seconds earlier. So only the input, the parameters, `transport()` and what `reset()` restores may decide the sound. Do not let it depend on the time of day, the OS's random numbers, `static` variables, the iteration order of a `HashMap`, branches on the OS or CPU, or anything shared with another instance.
+- If an LFO has to keep moving during silence, return `f64::INFINITY` from `memory()`. Products that sound without any input (noise, oscillators) return it from `tail()`.
+- Do not include `latency()` in `tail()` or `memory()`. VOLUND adds it.
+- Rough lengths: for something that repeats every T seconds at g times the level, T (1 + ln 0.0001 / ln g) (use 0.000001 for `memory()`). For something that decays with a time constant of t seconds, 9.3 t (13.9 t for `memory()`).
+
+**Other rules**
+- Do not write Mix, Output or Bypass yourself. Choose them in `[frame]`. VOLUND delays the dry signal by `latency()` so that both line up.
+- Make every value that decides the sound a parameter. Only parameters are saved.
+- Call `write()` only once, when a person asked for something and the value has been decided. Writing without being asked fails the official validator. For a product that listens and then decides, make an `Off` and `On` parameter (`automate = false`) and write when it goes back to `Off`.
+
+## 5. Example: ducking from a side-chain
+
+It uses buffers, look-ahead latency, a parameter that restarts, steps and a side-chain. Copy it over the two files that `volund new key-duck` made, and it builds.
+
+```toml
+[plugin]
+id       = "com.example.key-duck"
+name     = "Key Duck"
+version  = "0.1.0"
+summary  = "Turns the sound down while the side-chain plays"
+features = ["compressor"]
+[maker]
+name = "Example Audio"
+code = "Exmp"
+[audio]
+sidechain = true
+
+[[param]]
+id      = "amount"
+name    = "Amount"
+help    = "How far the sound goes down when the side-chain is at its loudest"
+unit    = "dB"
+min     = 0.0
+max     = 24.0
+default = 12.0
+
+[[param]]
+id      = "speed"
+name    = "Speed"
+help    = "How fast the volume comes back. Fast suits fast songs"
+steps   = ["Fast", "Slow"]
+default = "Fast"
+
+[[param]]
+id      = "ahead"
+name    = "Look Ahead"
+help    = "Look-ahead. The longer it is, the further the sound is already down when the key sound starts. Adds as much latency"
+unit    = "ms"
+min     = 0.0
+max     = 10.0
+default = 5.0
+restart = true
+```
+
+```rust
+//! Turns the sound down while the side-chain plays. The sound is delayed a little so that it is down in time for the start of the key sound
+#![forbid(unsafe_code)]
+use volund::prelude::*;
+volund::params!(); // generated from volund.toml: Params, and the type of the steps (Speed)
+
+#[derive(Default)]
+struct KeyDuck {
+    line: [Buffer<f32>; 2], // ring buffers for the delay
+    at: usize,
+    level: f32,
+    rise: f32,
+    fall: f32,
+}
+
+/// How far one sample moves toward the target with a time constant of t seconds
+fn pull(t: f64, rate: f64) -> f32 {
+    (1.0 - (-1.0 / (t * rate)).exp()) as f32
+}
+fn seconds(p: &Params) -> f64 {
+    if p.speed == Speed::Fast { 0.1 } else { 0.4 }
+}
+
+impl Effect for KeyDuck {
+    type Params = Params;
+    fn prepare(&mut self, p: &Params, s: &Setup) {
+        let ahead = (f64::from(p.ahead.target()) * 0.001 * s.rate).round() as usize;
+        self.line = [s.buffer(ahead + 1), s.buffer(ahead + 1)];
+        self.rise = pull(0.005, s.rate);
+    }
+    fn reset(&mut self) {
+        self.line.iter_mut().for_each(|line| line.fill(0.0));
+        (self.at, self.level) = (0, 0.0);
+    }
+    fn control(&mut self, p: &Params, cx: &Context) {
+        if p.speed.changed() {
+            self.fall = pull(seconds(p), cx.rate().into()); // time constant of the return
+        }
+    }
+    fn process(&mut self, p: &Params, b: &mut Block) {
+        for i in 0..b.frames() {
+            let mut key = 0.0_f32;
+            for c in 0..b.channels() {
+                key = key.max(b.side(c).map_or(0.0, |side| side[i].abs().min(1.0)));
+            }
+            self.level += (key - self.level) * if key > self.level { self.rise } else { self.fall };
+            let down = gain(-p.amount.at(i) * self.level);
+            let oldest = (self.at + 1) % self.line[0].len();
+            for c in 0..b.channels() {
+                let (x, y) = b.io(c);
+                self.line[c][self.at] = x[i];
+                y[i] = self.line[c][oldest] * down;
+            }
+            self.at = oldest;
+        }
+    }
+    fn latency(&self, _: &Params) -> usize {
+        self.line[0].len() - 1
+    }
+    fn tail(&self, _: &Params) -> f64 {
+        0.0 // no sound remains
+    }
+    fn memory(&self, p: &Params) -> f64 {
+        15.0 * seconds(p) // the gain reduction does remain
+    }
+}
+
+volund::plugin!(KeyDuck);
+```
+
+## 6. Common mistakes
+
+| Mistake | Code you see |
+| --- | --- |
+| A misspelled item, a `min` above `max`, `steps` together with `unit` | C01 |
+| A repeated `id`, a Rust keyword, an `id` that starts with `volund.` | C02 |
+| Changing the range, curve or order of steps of a committed parameter, or forgetting to commit `volund.lock` | C03 |
+| Forgetting `volund::plugin!`, writing it twice, using `.gain(i)` on a parameter that is not in dB, or building with `cargo` instead of `forge` after changing `volund.toml` | Compilation stops |
+| Something that moves once per call to `process()`, or a value shared by left and right that moves in a loop with channels on the outside | S01, S08 |
+| Coefficients, times or buffer sizes that assume 48 kHz | S02 |
+| `latency()` differs from the real delay, the output is not written, or `tail()` is too short | S03, S04 |
+| Something `reset()` forgets to clear, an old value still in use after a second `prepare()`, or a value that is not a parameter (earlier settings, something learned by listening) deciding the sound | S05, S09, S10, S16, S18 |
+| Random numbers or the time of day change the sound from one export to the next | S10, S18 |
+| Dividing by `tempo` when it is 0 | S11 |
+| Reading `b.io(1)` in mono | S12 |
+| `memory()` is too short, or an LFO runs on the time since the start (compute it from the position in the song) | S16, S17, S18 |
+| The sound gets too loud at extreme settings (+24 dBFS is the limit), or NaN comes out | P01 |
+| A change altered the sound of songs from a previous version (for example, the default of a new parameter does not sound like before it was added), or `plugin.id` changed | S14, P04 |
+| Allocating memory on the audio thread, or never returning memory you are done with, as with `Box::leak` | R01, R05 |
+
+The checks cannot tell that a parameter works the wrong way round or differently from its `help`, or that the result does not sound good. If you keep the arithmetic in separate functions, you can write `#[test]` functions and check the numbers with `cargo test`. In the end, have a person listen.
+
+## 7. What to ask a person for
+
+- Changing the range, curve or order of steps of a committed parameter when there is no other way (`volund check --break`), and changing the sound of songs from previous versions on purpose (raise `version`, then `volund temper --record`). Both work only when a person types the answer at a terminal.
+- Relaxing the limit of a check (`[[temper.allow]]` in `volund.toml`, with `check = "P01"`, `value = 50` and `reason = "…"`; only for checks whose limit is a number).
+- Copying the result into the plugin folder, opening it in a DAW, and trying the sound and the parameters.
+
+## 8. What does not work yet
+
+- A window of its own. Parameters are moved in the host's standard view. `[ui]`, `[[action]]` (buttons in the window) and `[[readout]]` (showing measured values) can be written but do nothing.
+- MIDI input (`audio.midi_in`), instruments, 3 or more channels, 64-bit audio, the recording switch (`audio.live`), and short names for control surfaces (`param.short`).
+- Saving values that are not parameters, heavy work in the background, a part that hands large data to the audio thread, a random number part, and DSP parts such as filters and FFTs. Write what you need yourself.
+- AAX, preset files, signing, distribution and license activation (`[sign]`, `[ship]`, `[license]`), and the connection to the user's own AI (`[ai]`).
+- The commands `live`, `listen`, `look`, `mcp`, `seal`, `ship` and `doctor`. The checks S15, P05, R02 to R04, all of U, and F03 to F05.
+- The results have not been run on real Windows or macOS yet (AU has not been run anywhere). Before you give a product to anyone, run `volund temper` on that OS.

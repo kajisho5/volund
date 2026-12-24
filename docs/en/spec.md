@@ -1,0 +1,1048 @@
+# VOLUND specification
+
+Status: **approved** (2026-12-22). Scope: up to the first release (0.x)
+The [design document](design.md) says why things were decided this way. This one only says how they behave. Unless a source is given, the numbers are design values that will be measured and revised as the work goes on.
+
+## 1. Terms
+
+| Term | Meaning |
+| --- | --- |
+| Product | One plugin made with VOLUND |
+| Grid | The division of the audio into cells of 32 samples, counted from the start of the song during playback (7.1) |
+| Frame | The processing VOLUND takes care of, such as Mix, Output and Bypass |
+| Number | The number of a parameter that is given to the host. `volund.lock` decides it |
+| Value | A number in the unit people read (dB, Hz and so on) |
+| Host value | The number given to the host: 0 to 1 for continuous parameters, the position counted from 0 for stepped ones |
+| Sheath, inner plugin | The outer plugin used for swapping and isolation, and the plugin itself (chapter 18) |
+
+## 2. The product folder
+
+What `volund new first-blade` creates:
+
+```text
+first-blade/
+  volund.toml        the product; written by a person (or an AI)
+  Cargo.toml         an ordinary Rust project, so any IDE can open it
+  src/lib.rs         the DSP
+  ui/index.html      optional; without it you get the standard window
+  tests/states/      songs of each released version, and fingerprints of their sound (chapter 15)
+  AGENTS.md          rules and commands for AI agents
+  CLAUDE.md          one line, "@AGENTS.md"
+  .gitignore
+```
+
+With `--lang en`, the comments and help texts in these files are in English. Everything else is the same.
+
+The record of the numbers (`volund.lock`, chapter 4) is made by the first `volund check` or `volund forge`. `new` does not make it, so that the numbers are assigned after you have rewritten the parameters of the template.
+
+`build/` is where the tool puts what it makes. Do not commit it. VOLUND itself also comes from inside the tool: `forge` writes it to `build/volund/`. The VOLUND in a product is always the same version as the tool.
+
+## 3. volund.toml
+
+### 3.1 Example
+
+```toml
+#:schema https://raw.githubusercontent.com/kajisho5/volund/main/schema/volund.schema.json
+
+[plugin]
+id       = "com.example.first-blade"
+name     = "First Blade"
+version  = "0.1.0"
+summary  = "Pushes the input into distortion and rounds off the highs"
+features = ["distortion"]
+
+[maker]
+name = "Example Audio"
+code = "Exmp"
+url  = "https://example.com"
+
+[formats]
+build = ["clap", "vst3", "au", "aax"]
+
+[audio]
+layouts   = ["mono", "stereo"]
+sidechain = false
+
+[frame]
+mix    = true
+output = true
+
+[[param]]
+id      = "drive"
+name    = "Drive"
+help    = "Amount of distortion. More of it adds harmonics and brings the sound forward"
+unit    = "dB"
+min     = 0.0
+max     = 24.0
+default = 6.0
+
+[[param]]
+id      = "tone"
+name    = "Tone"
+help    = "Rounds off the highs. Lower is darker and easier on the ears"
+unit    = "Hz"
+min     = 500.0
+max     = 20000.0
+default = 12000.0
+curve   = "log"
+
+[[param]]
+id      = "shape"
+name    = "Shape"
+help    = "Kind of distortion. Soft is gentle, Hard has sharp corners"
+steps   = ["Soft", "Hard"]
+default = "Soft"
+
+[[page]]
+name   = "Main"
+params = ["drive", "tone", "shape", "volund.mix", "volund.output"]
+
+[ui]
+size = [560, 320]
+```
+
+### 3.2 Items
+
+An unknown item is an error, so that a typo is never missed.
+
+| Item | Required | Default | Rules |
+| --- | --- | --- | --- |
+| `plugin.id` | ○ | | Reverse domain. Lower-case letters, digits, `-` and `.`, up to 128 characters. Never changes after release |
+| `plugin.name` | ○ | | 1 to 64 characters. Also used as a file name |
+| `plugin.version` | ○ | | In the form `1.2.3` |
+| `plugin.kind` | | `effect` | Only `effect` for now |
+| `plugin.summary` | ○ | | One sentence, up to 200 characters |
+| `plugin.features` | ○ | | One or more CLAP features. The categories of the other formats are derived from them |
+| `maker.name` | ○ | | 1 to 64 characters |
+| `maker.code` | ○ | | 4 letters or digits, at least one capital. Used by AU and AAX |
+| `maker.url` | | | Starts with `https://` |
+| `formats.build` | | `clap`, `vst3`, `au` | Add `aax` to make AAX as well. Formats that cannot be built for the OS are skipped, with the reason |
+| `build.linker` | | `volund` | `volund` links with the tools that come with Rust. `system` links with the tools of this computer, for products that use C or C++ code (chapter 13) |
+| `audio.layouts` | | `mono`, `stereo` | Input and output have the same count |
+| `audio.sidechain` | | `false` | `true` adds a second input |
+| `audio.midi_in` | | `false` | `true` receives MIDI |
+| `audio.live` | | `process` | What happens when the recording switch is on. `process` processes with a latency of 0. `bypass` passes the sound through (8.2) |
+| `audio.replay` | | `true` | `false` does not use the replay memory (8.3) |
+| `frame.mix` and the like | | `false` | Chapter 8. Bypass is always there |
+| `param.id` | ○ | | Lower-case letters, digits, `_` and `.`, up to 64 characters. Never changes after release |
+| `param.name`, `param.help` | ○ | | Up to 32 characters for the name, 200 for the help text |
+| `param.min`, `max`, `default` | ○ if continuous | | Finite numbers. `min < max`, with the default within the range |
+| `param.steps` | ○ if stepped | | 2 to 128 of them, with no repeated names |
+| `param.curve`, `k` | | `lin` | 5.1 |
+| `param.unit` | | none | Used for display |
+| `param.min_label`, `max_label` | | none | What to show at the ends (`Off`, `∞` and so on) |
+| `param.short` | | automatic | Short names for control surfaces, longest first |
+| `param.smooth_ms` | | `20` | 0 to 1000 |
+| `param.automate` | | `true` | `false` is for monitoring, such as a listen switch. It is always `false` for parameters with `restart = true` |
+| `param.restart` | | `false` | For settings that change the latency (7.3). They can no longer be automated |
+| `page` | | automatic | Up to 8 per page |
+| `readout` | | none | A value measured by the DSP. `id`, `name`, `unit`, `kind` (`value` or `gain-reduction`) |
+| `action` | | none | A button in the window. `id`, `name`, `help`, `thread` (`audio` or `main`) |
+| `ui.size` | | automatic | Width and height, 200 to 4000 |
+| `ui.engine` | | `auto` | `light` is the light window, `web` the WebView. `auto` chooses (11.4) |
+| `ui.zoom` | | `[75, 200]` | Lowest and highest scale (%) |
+| `temper.allow` | | none | Relaxes the limit of a check. `check`, `value` and `reason` are required |
+| `ai.connect` | | `true` | `false` removes the connection to the user's AI (17.3) |
+| `sign`, `ship`, `license` | | none | Chapters 19 and 20 |
+
+### 3.3 Details
+
+- A product name cannot contain characters that file names cannot have (such as `/` and `:`), start or end with a dot, or be the name of a Windows device such as `con`.
+- `param.id` starts with a letter. Ids that start with `volund.` belong to the frame. In Rust the dots become `_`, so keywords and ids that would become the same name are refused.
+- Steps become a Rust enum. The name of the type comes from the id (`filter.type` → `FilterType`), the names of the steps from their text (Soft Clip → `SoftClip`, 1/4 → `_1_4`, -6 dB → `Minus6DB`, C# → `CSharp`). Digits, Latin, Greek and Cyrillic letters, kana, kanji and hangul are used. Everything else is treated as a space, and if nothing remains the step is called by its position counted from 0, as in `Step2`. Steps whose names would be the same, and names that product code uses, such as `Params`, `Block` and `Option`, are refused.
+- Numbers are 0, or between 1.2e-38 and 3.4e38 in size, because they are given to the DSP as `f32`.
+- `unit` is up to 16 characters; steps, pages and end labels are up to 32. With `steps`, items such as `min`, `max`, `curve`, `unit` and `smooth_ms` cannot be used.
+- `skew` needs `k`. The range of `fader` is fixed at −100 to 10 dB.
+- Without `page`, the product's parameters come first and the frame's after them (without Bypass), 8 to a page.
+- The features `audio-effect`, `mono` and `stereo` are added automatically. Instrument features are refused.
+- For an item that does not work yet, `check` shows a warning.
+
+## 4. volund.lock
+
+The tool makes it, and people do not edit it. `check` stops you if it is not committed.
+
+```toml
+format = 1
+
+[ids]
+plugin      = "com.example.first-blade"
+maker       = "Exmp"
+vst3        = "8f1c2ad09b7e4c55a3d0e6b1f4720c9e"
+au_type     = "aufx"
+au_subtype  = "FiBl"
+aax_product = "FiBl"
+
+[ids.aax_native]
+mono   = "FiB1"
+stereo = "FiB2"
+
+[[param]]
+n     = 1
+id    = "volund.bypass"
+kind  = "step"
+count = 2
+steps = ["Off", "On"]
+
+[[param]]
+n     = 4
+id    = "drive"
+kind  = "range"
+min   = 0.0
+max   = 24.0
+curve = "lin"
+```
+
+- `n` is assigned from 1, in the order in which parameters first appear. The first order is: Bypass, what you chose in the frame, the product's parameters.
+- A parameter that is removed from the product stays with `retired = true`. Its number is never used again.
+- The VST3 id is a UUID (v5) of `plugin.id`, and the 4-character codes come from SHA-256. The AU type is `aufx`. This recipe never changes, because it would change the ids of released products.
+- **Committed records are protected.** Before the commit you can change anything. In a folder without git, everything in the record at hand is protected.
+- If `plugin.id`, `maker.code`, `kind`, `min`, `max`, `curve`, `k` or the order of steps differs from a protected record, `check` stops with C03. For steps, only adding at the end and renaming are accepted.
+- If the record has been edited by hand or deleted, it is put back to the committed numbers, and you are told.
+- If a merge conflict is left in it, the tool stops and advises you to keep the record of the side that has been released. The next `check` assigns the missing numbers.
+- When there is no other way, use `volund check --break`. It works only at an interactive terminal, after you type the name of the product.
+
+## 5. Parameters
+
+### 5.1 Curves
+
+x is the host value (0 to 1), v the value.
+
+| Name | Formula | Condition |
+| --- | --- | --- |
+| `lin` | v = min + x (max − min) | |
+| `log` | v = min (max / min)^x | min > 0 |
+| `skew` | v = min + (max − min) x^k | k > 0 |
+| `symlog` | u = 2x − 1, v = sign(u) · max · ((1 + K)^\|u\| − 1) / K | min = −max. K is 2000 by default |
+| `fader` | x = 0 is Off. Just to the right of 0 it is −100 dB, and at x = 0.25, 0.5, 0.75 and 1 it is −50, −20, 0 and +10 dB, with straight lines in between | dB only |
+
+### 5.2 Handling of values
+
+- A number that is not finite becomes the default. One outside the range becomes the nearest end.
+- When a value is turned into text and that text back into a value, the display stays the same (check P06).
+- The decimal point is always ".", whatever the language of the OS.
+
+### 5.3 Parameters of the frame
+
+| ID | Range | Default | Present when |
+| --- | --- | --- | --- |
+| `volund.bypass` | Off, On | Off | always |
+| `volund.mix` | 0 to 100 % | 100 | `frame.mix` |
+| `volund.output` | −24 to +24 dB | 0 | `frame.output` |
+| `volund.autogain` | Off, On | Off | `frame.autogain` |
+| `volund.delta` | Off, On | Off | `frame.delta` |
+
+## 6. The Rust API
+
+### 6.1 Example (all of the DSP)
+
+```rust
+//! Pushes the input into distortion and rounds off the highs. The frame takes care of Mix, Output and Bypass
+
+#![forbid(unsafe_code)]
+
+use std::f32::consts::TAU;
+use volund::prelude::*;
+
+volund::params!(); // generated from volund.toml: Params, and the type of the steps (Shape)
+
+#[derive(Default)]
+struct FirstBlade {
+    a: f32,
+    z: [f32; 2],
+}
+
+impl Effect for FirstBlade {
+    type Params = Params;
+
+    fn reset(&mut self) {
+        self.z = [0.0; 2];
+    }
+
+    /// Once every 32 samples. Coefficients are computed here
+    fn control(&mut self, p: &Params, cx: &Context) {
+        self.a = 1.0 - (-TAU * p.tone.now() / cx.rate()).exp();
+    }
+
+    fn process(&mut self, p: &Params, b: &mut Block) {
+        let hard = p.shape == Shape::Hard;
+        for c in 0..b.channels() {
+            let (x, y) = b.io(c);
+            for i in 0..x.len() {
+                let x = x[i] * p.drive.gain(i);
+                let bent = if hard { x.clamp(-1.0, 1.0) } else { x.tanh() };
+                self.z[c] += self.a * (bent - self.z[c]);
+                y[i] = self.z[c];
+            }
+        }
+    }
+}
+
+volund::plugin!(FirstBlade);
+```
+
+Product code needs no `unsafe`. The template starts with `#![forbid(unsafe_code)]`.
+
+### 6.2 Code made by the tool
+
+`forge` makes the parameter types in `build/volund.rs`, and `volund::params!()` brings them in. People do not edit that file.
+
+```rust
+pub struct Params {
+    pub drive: volund::Level,
+    pub tone: volund::Range,
+    pub shape: volund::Choice<Shape>,
+}
+
+pub enum Shape {
+    Soft,
+    Hard,
+}
+```
+
+Parameters in dB become `Level`, other continuous ones `Range`, and stepped ones `Choice`. A table with numbers, ranges, names and so on follows. If you change `volund.toml` and do not run `forge`, compilation stops.
+
+| You write | You get |
+| --- | --- |
+| `p.drive.at(i)` | The value at sample i of this call, on its smooth way to the target. `i` runs from 0 to `frames() - 1` |
+| `p.drive.gain(i)` | The same value as a gain. Faster than `gain(p.drive.at(i))`. Only for parameters with `unit = "dB"` (elsewhere it is a compile error) |
+| `p.tone.now()` | The value at the start of this grid cell (on its way) |
+| `p.tone.target()` | The value the knob points to |
+| `p.shape == Shape::Hard`, `p.shape.now()` | The current step. It does not change in the middle of a grid cell |
+| `p.drive.changed()` | Whether it changed since the last `control()` |
+
+Also available inside a product (`control()` receives `cx`, `process()` receives `b`):
+
+| You write | What it does |
+| --- | --- |
+| `cx.rate()`, `b.rate()` | Sample rate (`f32`) |
+| `cx.transport()`, `b.transport()` | Tempo and position of the song, as of the start of the grid cell. What the host does not tell is 0 (4/4 for the time signature) |
+| `cx.write(&p.drive, v)`, `b.write(…)` | The product decides a value itself and has the host record it (for learn buttons and the like; 7.5) |
+| `gain(dB)` | Turns dB into a gain. From −120 to +60 dB the error is below one part in a million (measured) |
+
+### 6.3 Functions you write
+
+Only `type Params = Params;` and `process()` are required. `p` is always `&Params`.
+
+| Function | When it is called | Thread |
+| --- | --- | --- |
+| `prepare(&mut self, p, s: &Setup)` | Before the sound starts, when the sample rate and so on are known. Storage for audio state is handed out here as well. `reset()` always follows | main |
+| `reset(&mut self)` | After `prepare()`, on stop, on a jump, and when returning from rest (7.4) or replay (8.3). Clears all audio state, so that it is the same as a new instance | audio; main after `prepare()` |
+| `control(&mut self, p, cx: &Context)` | Once at the start of a grid cell | audio |
+| `process(&mut self, p, b: &mut Block)` | One or more times within a grid cell. `frames()` is 1 to 32 | audio |
+| `latency(&self, p) -> usize` | After `prepare()`. Returns the number of samples. Default 0 | main |
+| `tail(&self, p) -> f64` | Returns the seconds until the sound falls by 80 dB after the input stops. Default 0.1. If it never ends, `f64::INFINITY` | audio; main after `prepare()` |
+| `memory(&self, p) -> f64` | How many seconds back the sound still affects the sound now (down to −120 dB). Default 1.5 times `tail()`. It may change with the parameters | audio |
+
+There are no functions yet for `audio.midi_in`, `[[action]]` and `[[readout]]`. Their shape will be decided when they are made.
+
+What `Setup` contains:
+
+| Name | Meaning |
+| --- | --- |
+| `rate`, `channels` | Sample rate and number of channels |
+| `offline` | Whether this is an offline export |
+| `live` | Whether the recording switch is on. While it is `true`, `latency()` returns 0 |
+| `buffer::<T>(n)` | Storage for audio state (`Buffer<T>`, used as a slice). It starts at 0. It uses no memory until it is touched. If there is not enough, `prepare()` ends there and the host is told that the product cannot start |
+
+What `Block` contains:
+
+| Name | Meaning |
+| --- | --- |
+| `frames()`, `channels()` | Length (1 to 32) and number of channels (1 or 2) |
+| `io(c)` | Input and output of channel `c`. Both are `frames()` long and never the same memory. For only one of them, `input(c)` or `output(c)` |
+| `stereo()` | Input and output of left and right together. `None` in mono |
+| `side(c)` | The side-chain. `None` if the product has none or the host has switched it off. It always comes with `channels()` channels: with a stereo main signal and a mono key, both get the same sound; with a mono main signal and a stereo key, you get the average of left and right |
+| `offset()` | Where in the grid cell this call starts (0 to 31). One cell arrives in pieces, split where the host's blocks end. To move in a straight line within the cell to a value set in `control()`, use the position `(offset() + i) / 32` |
+
+- Some hosts pass silence rather than `None` when nothing is connected. Give a product with an external key a parameter that says whether to use it.
+- A product that sounds without any input returns `f64::INFINITY` from `tail()`. Otherwise it rests during silence (7.4).
+- `tail()` is read after `prepare()` and `reset()`, and at the start of a grid cell in which a parameter or the tempo changed.
+- A product whose `latency()` is longer than 10 seconds does not start.
+
+### 6.4 Panics and compiler settings
+
+In Rust, mistakes such as reading past the end of an array become panics.
+
+| What happened | What VOLUND does |
+| --- | --- |
+| A panic during creation or `prepare()`, or not enough memory | Catches it and tells the host "cannot create" or "cannot start". The reason is recorded |
+| A panic in the middle of the DSP | Catches it, goes silent and stops. It sounds again when the host starts it again. The DAW does not crash. `temper` shows the line and the reason |
+| `panic = "abort"` is set | A compile error, because such a panic cannot be caught and takes the DAW down with it |
+
+### 6.5 Thread rules
+
+- Functions on the audio thread do not allocate or free memory, take locks, touch files or print. Checks R01 and R02 watch for this.
+- `prepare()` is never called at the same time as the functions of the audio thread.
+- Audio state lives in the storage handed out by `buffer`, or in numbers and arrays in the struct. If you use a `Vec`, decide its size in `prepare()`.
+- After `reset()`, sound from the past may be passed in again (8.3). Do not let the sound depend on a clock or on variables shared with another instance.
+- Saving and loading happen on the main thread without stopping the sound. Data held by the DSP is therefore passed with the parts below.
+
+### 6.6 Parts for passing data
+
+They do not exist yet. How they look in Rust will be decided when they are made.
+
+| Part | Use |
+| --- | --- |
+| `Saved<T>` | Small values to save with the product. The audio thread writes them, and saving reads a copy that is never half-written |
+| `Handoff<T>` | Large things such as a loaded impulse response or a trained model. They go from main to audio, and the old one is discarded on the main thread |
+| `Job<In, Out>` | Heavy computation in the background. During an export it is waited for, so the result is the same every time |
+| `Random` | Random numbers. They depend on the position counted from the start, so the same place always gives the same value |
+
+When the contents of `Saved`, `Handoff` or `Job` change, a counter goes up by 1 and becomes part of the replay fingerprint (8.3).
+
+### 6.7 Math functions
+
+Use the f32 and f64 functions of the standard library, such as `sin`, `exp` and `powf`, as usual. What runs underneath is not the OS's version but VOLUND's. The answers are bit-identical on every OS and CPU.
+
+| Function | Answer |
+| --- | --- |
+| `sin`, `cos`, `tan`, `asin`, `acos`, `atan`, `sinh`, `cosh`, `tanh`, `exp`, `exp2`, `exp_m1`, `ln`, `log2`, `log10`, `ln_1p`, `cbrt`, `hypot`, `mul_add` in f32, and 10 to the power of x | The value closest to the mathematical answer |
+| `powf` and `atan2` in f32 | The same, but there are too many pairs of inputs to test them all (0 differences in 100 million random pairs) |
+| Functions of the same names in f64 | The closest value or the one next to it |
+| `powi`, and `powf` with whole numbers from −64 to 64 | Repeated multiplication. `x * x * x`, `x.powi(3)` and `x.powf(3.0)` all give the same answer |
+| `asinh`, `acosh`, `atanh`, `log` (with a chosen base) | Depending on the Rust version, the value comes from a formula in the standard library. The last digit can differ from the mathematical answer |
+
+- The only differences left are the sign of 0, the contents of NaN, and numbers smaller than the smallest normal f32 (about 1.2 × 10 to the power of −38). None of them reach the sound.
+- With another version of Rust, formulas in the standard library may change, and with them the last digit.
+- Product code breaks this if the sound depends on approximate CPU instructions (`std::arch`), the iteration order of a `HashMap`, branches on the OS or CPU, the time of day and so on.
+- If a product directly calls, by its C name, a math function that VOLUND does not have, `forge` stops instead of linking it. With `build.linker = "system"` it does not stop, and the OS's version is used.
+
+## 7. Order of processing
+
+### 7.1 One block, step by step
+
+1. NaN and ∞ in the input become 0.
+2. Parameter changes are received. Each takes effect at the first grid cell at or after its time.
+3. If the replay memory has the same thing, it is returned instead of doing 4 and 5 (8.3).
+4. At the start of a grid cell, `control()` is called.
+5. `process()` is called up to the end of the grid cell or the block.
+6. The frame is applied (8.1).
+7. If the output contains NaN or ∞, the rest of that grid cell is made silent, `reset()` is called and it is recorded. At the start of the next cell all parameters are reported as changed, and the product starts again from an empty state.
+
+The grid is counted every 32 samples from the start of the song, so that the same place is computed with the same division however often it is played.
+
+| Situation | Where the grid starts |
+| --- | --- |
+| Playing, and the host gives the position in samples (VST3, CLAP, AU, AAX) | At multiples of 32 counted from the start of the song. On a jump, one cell also starts where the jump lands |
+| Stopped, or a host that gives no position | Every 32 samples from where the sound began |
+| The host's position is off by less than one grid cell | Taken as a rounding error. The count simply goes on |
+| The position jumps twice in a row | Not trusted. The count goes on until the position moves normally |
+
+### 7.2 Smoothing
+
+| How the parameter moves | How it is joined |
+| --- | --- |
+| A sudden change (moved in the window, or a single point arrived) | The value is the average of the targets over the past `smooth_ms`. For a single change, that is a straight line that reaches the target in `smooth_ms`. The delay is half of `smooth_ms` on average |
+| The host sent a line (between points in VST3, a scheduled ramp in AU) | It is followed as it is. The delay is one grid cell (0.7 ms at 48 kHz) |
+| A line, but faster than crossing the full range in `smooth_ms` | Treated as a sudden change |
+| No sudden change has come for `smooth_ms` | The length of the average shrinks step by step, until it is following lines again |
+| After loading and after `reset()` | The value is the target at once |
+
+- Within a grid cell the value moves in a straight line. It counts as a line when the same slope has lasted longer than half a grid cell.
+- The sound is the same however the blocks are divided, and the value never leaves the range of the values it has been given so far.
+- Movement further back than 3 times `smooth_ms` leaves no trace in the current value. Replay (8.3) relies on this.
+
+In VST3, the points that arrive in one block are joined with straight lines, as VST3 prescribes, and the value at the start of each grid cell is read from them. A host that keeps to the rules also puts a point at the last sample of the block for as long as the movement lasts. When there is no point at the end of the previous block, none at the end of this one, and the value already differs at the first point, there is no telling how it got there. It is then treated as a sudden change at the time of the point (points that come from a MIDI controller, for example).
+
+### 7.3 Settings that change the latency
+
+When a parameter with `restart = true` changes, the host is asked to stop and start again. Until then, the product plays with the previous setting.
+
+| Format | How it asks |
+| --- | --- |
+| CLAP | `request_restart()` |
+| VST3 | `restartComponent(kLatencyChanged)`. Hosts that only read the latency again without restarting are then asked once more with `kReloadComponent` added (Ardour 8.4 and Carla 2.5 on Linux restart with this) |
+| AU | There is no way to ask, so it restarts itself inside. If a parameter changed it, this happens when the main thread is free. If loading saved data or the mark for an offline render changed it, it happens on the spot. The blocks in between are silent. When done, it reports the new latency |
+| AAX | VOLUND's additions do the restart (stage 3) |
+
+- A host that does not respond is asked again at the next change.
+- In VST3, only the main thread can ask, and when it is called is up to the host. If automation changed such a parameter, there might never be a chance to ask, so parameters with `restart = true` cannot be automated.
+- Once swapping (stage 5) works, this will change to rebuilding inside and moving over, without asking the host.
+
+### 7.4 Resting
+
+| Situation | What happens |
+| --- | --- |
+| The input and the side-chain have been silent for `memory()` seconds plus the latency | The product is not called and silence is output. CLAP, VST3 and AU hosts are told that the output is silent |
+| A parameter moved while resting | It moves on at the usual speed. The sound is the same as if there had been no rest |
+| Sound returns | `reset()` is called and processing starts from `control()`. If it returns in the middle of a grid cell, processing goes back to the start of that cell |
+| Bypass is on | The product is not called, and the dry signal with the latency compensated is output. On return, `reset()` is called and the dry signal is output until enough samples to cover the latency have gathered |
+| `memory()` is 3,600 seconds or more | There is no rest |
+
+### 7.5 Values the product decides
+
+A value written with `cx.write(&p.drive, v)` takes effect at the start of the next grid cell. The host is told "movement starts, value, movement ends" with the time at which it takes effect, so when the recorded automation is played back, the change happens at the same place.
+
+- If the parameter already has that value, nothing is sent.
+- If the host has no room for all of it, the rest is sent in the next block.
+- In VST3 the main thread sends the same thing as well, so that it is recorded as automation.
+- Write only when the user has asked for it, with a button for example. A product that writes without being asked fails the official CLAP validator.
+
+## 8. The frame
+
+### 8.1 Order
+
+The order is: input → the product → Auto gain → Mix → Output → Delta → Bypass
+
+- The dry signal for Mix, Delta and Bypass is delayed by the product's latency so that both line up.
+- Auto gain compares the loudness of the last 3 seconds and follows within ±18 dB, taking 2 seconds. Below −60 LUFS it does not move (the same values as in the code base VOLUND grew out of).
+- Bypass switches over in 10 ms. It does not change the latency.
+
+### 8.2 The recording switch
+
+| Item | Rules |
+| --- | --- |
+| Reach | Every plugin made with VOLUND in the same DAW process, even from different makers |
+| When it switches | While playback is stopped. If pressed during playback, it switches after the stop |
+| What it does | Runs `prepare()` again with `Setup.live = true` and reports a latency of 0 to the host |
+| Products with `bypass` | Pass the dry signal through, and show "passing through while recording" in the window |
+| Saving | Not saved. It is always off when a project is opened |
+| Message format | Carries a version number. A plugin with an unknown version is ignored |
+| The standard DSP parts | All of them work with a latency of 0 while `live` |
+
+### 8.3 Replay memory
+
+| Item | Rules |
+| --- | --- |
+| Unit | Grid cells (32 samples) |
+| What is remembered | Only the result of the product. The frame (8.1) is computed every time |
+| Fingerprint | 128 bits, made from the sound of the input and the side-chain, the values and movements of the product's parameters, and the counters of `Saved` and the like. If the product reads `transport()`, the position, the tempo and the time signature are included |
+| When things count as the same | All fingerprints since `reset()` are the same, or all fingerprints of the last `memory()` seconds plus the latency are the same. If a setting makes `memory()` shorter, the longer one is used for 10 more seconds |
+| When they stop matching | If the place where the product was paused is close, it is computed onward from there until it catches up. If it is far, the last `memory()` seconds plus the latency are computed again from the state after `reset()` (before that, only the parameters are run through the 3 times `smooth_ms` in which their movement still counts). Meanwhile the remembered sound plays, and once caught up it moves over in 5 ms. Altogether this takes at most 20 ms, or 200 ms for products whose `memory()` is longer than 1 second |
+| The sound after catching up | If it went on from the paused place, it is the same as if it had been computed all along. If it was computed again, the difference is below −120 dBFS, and there is none at all in products that keep nothing beyond `memory()` |
+| When it catches up in time | If it catches up within the same grid cell, the computed sound is output as it is, without a crossfade |
+| When the remembered sound is about to end | It catches up before the end and moves to computing without a crossfade |
+| Where it is kept | Up to 256 MB in memory, and up to 4 GB on the SSD for what does not fit (totals for all plugins). The oldest goes first. What works today is up to 256 MB for each plugin file. The management of the total and the SSD are still to come |
+| Products that are not remembered | Those that need less than 0.8 µs per grid cell (there is little to gain), those that cannot catch up within the times above, those with a `memory()` of 30 seconds or more, those that use `write()`, and those with `audio.replay = false` |
+| When it is not used | During an export, while the recording switch is on, while the song is stopped, and when the host does not give the position |
+| Cleaning up | The file can be read only by its owner. It is deleted when the DAW closes. What a crash leaves behind is deleted at the next start |
+
+## 9. The saved format
+
+All numbers are little-endian.
+
+| Position | Size | Contents |
+| --- | --- | --- |
+| 0 | 6 | `VOLUND` |
+| 6 | 2 | Version of the format (1) |
+| 8 | 4 | Length of everything after this |
+| 12 | | A row of chunks: 4 characters for the kind, 4 bytes for the length, 4 for the CRC-32, then the contents. The CRC covers the kind, the length and the contents |
+
+| Kind | Contents |
+| --- | --- |
+| `INFO` | Id and version of the product (UTF-8) |
+| `PARM` | The count in 4 bytes, then pairs of a number in 4 bytes and a value in 8 (not the host value but the value in the unit people read). Of all the numbers that load back to the same setting, the roundest one is chosen |
+| `SAVE` | The contents of `Saved<T>`, with a version number for each type |
+
+Rules for loading:
+
+- If the length or the CRC does not match, loading fails and nothing changes. Nothing is applied in part.
+- If the product id in `INFO` differs, it is refused. Settings of another product are never read just because the numbers match.
+- Chunks of an unknown kind and unknown numbers are skipped. Missing parameters get their default.
+- A newer version of the format is refused, not guessed at.
+- If the beginning differs, the conversion provided by the product (`legacy()`) is tried once. This is for moving existing products over.
+
+## 10. Presets
+
+The extension is `.vpreset`. A preset is a UTF-8 text file, kept in `Documents/<maker>/<product>/Presets`.
+
+```text
+VOLUND-PRESET 1
+plugin=com.example.first-blade
+name=Warm Bus
+drive=9.5
+tone=8000
+shape=Soft
+```
+
+- Up to 256 KB, 8,192 lines, and 1,024 bytes per line (the same values as in the code base VOLUND grew out of). It is treated as a file received from someone else and is not trusted.
+- Parameters that are not in it get their default. Unknown ids and invalid values are skipped, and you are told how many.
+- It is written to a temporary file first, which then replaces the old one.
+
+## 11. The window
+
+### 11.1 Parts
+
+```html
+<v-panel>
+  <v-knob param="drive"></v-knob>
+  <v-knob param="tone"></v-knob>
+  <v-switch param="shape"></v-switch>
+  <v-knob param="volund.mix"></v-knob>
+  <v-knob param="volund.output"></v-knob>
+  <v-meter source="output"></v-meter>
+</v-panel>
+```
+
+| Part | Use |
+| --- | --- |
+| `v-knob`, `v-slider`, `v-number` | Continuous values |
+| `v-switch`, `v-select` | Steps |
+| `v-meter` | Values of `input`, `output` and `readout` |
+| `v-graph` | Curves (rows of values) |
+| `v-button` | `[[action]]` |
+| `v-panel`, `v-label` | Layout and text |
+
+Every part with a value can be dragged, turned with the wheel, set to its default with a double click, typed into, and moved with the arrow keys. The `help` text is shown as an explanation and also serves as the name for screen readers.
+
+### 11.2 JavaScript
+
+```js
+const drive = volund.param("drive");
+drive.value;                       // the value in the unit people read
+drive.text;                        // "6.0 dB"
+drive.set(9.5);                    // also recorded in the host's automation
+drive.onChange(v => { /* … */ });
+volund.readout("gr");              // the value of a [[readout]]
+volund.action("learn", "start");   // calls an [[action]]
+```
+
+Only this API is promised. The text that the page and VOLUND exchange is not.
+
+### 11.3 Rules
+
+- Updates come 30 times a second, and 0 times while the window is closed.
+- Traffic to the outside is stopped by the settings of the page (`default-src 'none'` in the Content-Security-Policy).
+- Whatever comes from the page is checked for length, number and range before it is used. Up to 1 MB at a time.
+- To try out a window, use `volund live --ui`. It opens in a browser and runs with made-up values.
+
+### 11.4 Two ways of drawing
+
+| | Light window (`light`) | Free window (`web`) |
+| --- | --- | --- |
+| Chosen when | `ui/index.html` contains only `v-` parts and variables such as colors, or there is no file | Everything else |
+| Drawn by | VOLUND (on the CPU) | The OS's WebView |
+| Japanese text input | The OS's input field is laid on top | As is |
+| Screen readers | The parts are registered with the OS | Left to the WebView |
+| Sharing the browser | Not used | One for all plugins of the same maker on Windows, one per DAW on Linux. macOS has not been checked |
+
+- Both return their memory when the window closes.
+- `forge` tells you which one it chose. When it chose `web`, it also shows the line that was the reason.
+- If `ui.engine = "light"` is set but something cannot be drawn in the light window, it is an error.
+
+## 12. Support by format
+
+"Direct" is handled by VOLUND's own interfaces, "converted" by clap-wrapper v0.16.0, and "added" is what VOLUND adds to the conversion.
+
+| Feature | CLAP | VST3 | AU | AAX |
+| --- | --- | --- | --- | --- |
+| Parameters and automation | direct | direct | direct | converted |
+| Bypass | direct | direct | direct | added |
+| Side-chain | direct | direct | direct | added |
+| Latency | direct | direct | direct | converted |
+| Tail | direct | direct | direct | no such mechanism |
+| Asking for a restart (7.3) | direct | direct | direct | added |
+| Recording values the product decides (7.5) | direct | direct | direct | converted |
+| Notice of an offline export | direct | direct | direct | added |
+| Pages for control surfaces | direct | none | shown as groups of parameters | added |
+| Gain reduction | an extension still in draft | none | none | added |
+
+Rules for AU (version 2, type `aufx`):
+
+| Situation | What happens |
+| --- | --- |
+| Audio format | 32-bit, with separate memory for each channel. If input and output have different channel counts, it does not start |
+| Parameter values | The same as in CLAP (0 to 1 for continuous ones, the number of the step for stepped ones). They are listed in the order of their numbers |
+| Parameters moved in the notice just before rendering, and changes and ramps scheduled for a time | Take effect from the grid cell after the given time in that block (7.2) |
+| A 32-bit value is written back exactly as it was read | The original, finer value stays |
+| Saving | `data` in the property list macOS prescribes holds the same contents as in CLAP and VST3 (chapter 9). Data of another product or broken data is not read, and the current settings do not change |
+| A tail that never ends | It answers 3600 seconds, because infinity breaks hosts that turn it into a whole number |
+| Failure in the middle (panic) | It goes silent from that block and returns an error. It sounds again after a stop and a start |
+| Factory presets, a window, and processing in place | Not yet |
+
+## 13. Commands
+
+Every command has `--help`, `--json`, `--quiet`, `--lang ja|en` and `-C <folder>`. `volund --version` shows the version. Messages are in Japanese unless you add `--lang en`.
+
+| Command | Main options | What it does |
+| --- | --- | --- |
+| `new <name>` | `--id`, `--maker` | Creates a project from the template. Not in a folder that is not empty. The name consists of lower-case letters, digits and `-`, starts with a letter and has up to 64 characters |
+| `check` | `--all <folder>`, `--break` | Only the C checks. Within 10 seconds |
+| `forge` | `--target`, `--format`, `--debug`, `--clean` | Builds with cargo and puts the result in `build/` (`build/debug/` with `--debug`). Does not start if `check` fails |
+| `live` | `--isolate process\|off`, `--ui`, `--remove` | Swaps the code while you develop |
+| `temper` | `--quick`, `--only S01,R03`, `--record` | Runs the checks. `--quick` takes at most 60 seconds. `--record` keeps songs of the current version and their sound (chapter 15) |
+| `listen` | `--set drive=12`, `--input a.wav`, `--compare <earlier build>` | Measures the sound (chapter 16) |
+| `look` | `--set`, `--zoom`, `--size` | Turns the window into an image (chapter 16) |
+| `explain <code>` | | Shows the cause, the fix and a corrected example |
+| `mcp` | `--root` | Connects to AI apps (chapter 17) |
+| `seal` | `--target macos\|windows\|aax`, `--dry-run` | Signs and verifies |
+| `ship` | `--dry-run`, `--publish` | Makes what you distribute |
+| `doctor` | | Lists missing tools, each with the command or URL to install it. It never installs anything by itself |
+
+| Exit code | Meaning |
+| --- | --- |
+| 0 | Success |
+| 1 | A check failed. 0 if checks were only skipped |
+| 2 | Wrong usage or settings (C01, C02 and C07 as well) |
+| 3 | A tool or an SDK is missing |
+| 4 | The build failed |
+| 5 | A person has to confirm |
+| 130 | Interrupted |
+
+- Errors go to standard error. The terminal gets up to 60 lines, and the rest is written to `build/log/`.
+- `forge` rebuilds only what changed. Intermediate files are kept in `build/cargo`. `--clean` rebuilds everything.
+- One library contains the entry points of all formats, and the same file is placed in the shape of each format.
+- AU (`.component`) can only be made for macOS. If you build only for other systems, it is skipped and you are told why.
+- The results do not contain the folders of the computer that made them. With the same version of Rust, the files are the same whichever folder you build in (confirmed only for builds made on a Linux PC).
+- After the first `forge`, `cargo check` and rust-analyzer work as they are.
+- The test host is inside `volund`. Each check runs in a separate process, so that testing goes on even if the plugin crashes or hangs.
+
+### Building for other systems (`forge --target`)
+
+One computer can build for every OS. You need neither a Mac nor Visual Studio.
+
+| Name | What you get | Where it runs |
+| --- | --- | --- |
+| `windows` | x64 | Windows 10 and later |
+| `windows-arm` | ARM64 | Windows 11 and later |
+| `macos` | One file for both Apple silicon and Intel | macOS 11 and later |
+| `linux` | x64 | glibc 2.17 (2012) and later |
+| `linux-arm` | ARM64 | glibc 2.17 and later |
+
+- You can list as many as you like, as in `--target windows macos`. `all` means all 5. They are built at the same time.
+- Each target goes to its own folder, such as `build/windows/`. Without `--target`, the build for this computer goes to `build/`. For the same target, both ways give the same file.
+- If the standard library for a target is missing, it stops with exit code 3 and shows the command that installs it (`rustup target add …`). It never installs anything by itself.
+- For linking it uses only the tool that comes with Rust (`rust-lld`) and VOLUND's own list of the names of OS functions and the libraries they are in. It neither uses nor contains anything from the OS vendors' development kits.
+- If the standard library of a newer Rust uses a name that is not in the list, its place is inferred, the name is added, and you get a warning. Unknown names used by the product and names of math functions (6.7) are not added but are errors.
+- Products that use C or C++ code set `build.linker = "system"`. You then have to provide the tools that link for the target OS.
+- For macOS, the file only gets the ad-hoc signature it needs to run. The signature and notarization for distribution are the job of `seal` (chapter 19).
+- Testing happens on the target OS. Take the whole `build/` folder there, and `temper` finds the part for that OS.
+
+## 14. Output for machines
+
+The shape of `--json` is the same for all commands. Standard output contains this JSON and nothing else.
+
+```json
+{
+  "volund": "0.1.0",
+  "command": "temper",
+  "ok": false,
+  "summary": "47 checks: 44 passed, 1 failed, 2 skipped",
+  "relaxed": [],
+  "problems": [
+    {
+      "code": "R01",
+      "severity": "error",
+      "title": "Memory was allocated on the audio thread",
+      "where": { "file": "src/lib.rs", "line": 19 },
+      "found": "3 times",
+      "expected": "0 times",
+      "why": "process() resizes a Vec",
+      "fix": "allocate the size you need in prepare()",
+      "explain": "volund explain R01"
+    }
+  ],
+  "skipped": [
+    { "code": "F03", "reason": "auval exists only on macOS" },
+    { "code": "F04", "reason": "VOLUND_AAX_SDK is not set" }
+  ],
+  "files": { "report": "build/temper/report.json" }
+}
+```
+
+- `relaxed` lists the checks whose limit has been relaxed, with the reasons. When it is not empty, `summary` always says so too.
+- `where`, `why` and `fix` are there only when they are known. They are never filled in by guessing.
+- `code` is the code of a check. Problems without one use `usage`, `tool` (a tool is missing), `compile`, `link`, `cargo`, `file` (reading or writing), `person` (a person has to confirm) or `internal` (a bug in VOLUND).
+- `temper` writes the results of every check to `build/temper/report.json`. The version for people will be made once the look is decided.
+- Items may be added, but they are never removed and never change their meaning.
+
+## 15. Checks
+
+### C Settings and numbers (7)
+
+| Code | What is checked | Passes when |
+| --- | --- | --- |
+| C01 | Form, types and ranges in `volund.toml` | It follows the same rules as the JSON Schema |
+| C02 | Form of ids and 4-character codes | As in 3.2 |
+| C03 | Compatibility of the numbers | 0 numbers disappeared or changed |
+| C04 | Clashes between products (`--all`) | 0 |
+| C05 | Missing AAX items | Categories, channel layouts and pages are complete, and short names do not clash |
+| C06 | Things that must not be included | 0 traces of the AAX SDK, keys, and builds made with `live` |
+| C07 | Help texts | Every parameter and button has `help` |
+
+### S Sound (18)
+
+| Code | What is checked | Passes when |
+| --- | --- | --- |
+| S01 | The same sound at other block sizes (1, 7, 32, 64, 480, 1024, 4096) | The difference is below −120 dBFS |
+| S02 | 6 sample rates from 44.1 to 192 kHz | S and P pass at all of them. The levels at 192 kHz and 96 kHz differ by at most 3 dB |
+| S03 | The reported latency and the measured one | They differ by 0 samples. No sound at all is a failure |
+| S04 | The reported tail | It is at least as long as the measured one |
+| S05 | After `reset()` | No sound remains. The next sound is bit-identical to that of a new instance |
+| S06 | NaN, ∞ and extremely large input | Back to finite values by the next block |
+| S07 | The cost of silence and tiny values | At most 2 times the usual |
+| S08 | Blocks of 0 and 1 frames, and longer than announced | No crash, and the same sound |
+| S09 | Restarting with another rate and block size | The same sound as a new instance |
+| S10 | The same export twice | Bit-identical |
+| S11 | Odd values for the tempo, the time signature and the bar position | No crash, and at most 5 times the time |
+| S12 | Mono, stereo, no side-chain | No crash, and finite values. In mono the second channel is not read |
+| S13 | Mix at 0 %, and Bypass | Below −120 dBFS from the dry signal with the latency compensated |
+| S14 | The sound of songs from previous versions | The difference from the recorded sound is below −120 dBFS. The committed records are intact |
+| S15 | The recording switch | Both the reported and the measured latency are 0 samples. Products with `bypass` give the dry signal |
+| S16 | Changing parameters and input during replay | After the time given in 8.3, below −120 dBFS from the sound made by computing alone |
+| S17 | Playing from the middle | After `memory()` seconds, below −120 dBFS from the sound played from the start |
+| S18 | Sound returned from the replay memory | Bit-identical if it is the same from the start, below −120 dBFS if from the middle |
+
+### P Parameters and saving (6)
+
+| Code | What is checked | Passes when |
+| --- | --- | --- |
+| P01 | All extreme values, and random settings | Finite values that never exceed +24 dBFS |
+| P02 | Saving and loading | The same values and the same sound |
+| P03 | Saved data that is cut short, has 1 broken byte, or is nonsense | No crash. The settings do not change |
+| P04 | Songs saved by previous versions | All of them open |
+| P05 | Recording of parameter movements | Every start has an end |
+| P06 | Value → text → value → text | Both texts are the same |
+
+### R Real-time safety (5)
+
+| Code | What is checked | Passes when |
+| --- | --- | --- |
+| R01 | Allocating and freeing memory on the audio thread | 0 times |
+| R02 | Locks and waiting on the audio thread (RealtimeSanitizer) | 0 times |
+| R03 | The audio, window and main threads running at the same time (ThreadSanitizer) | 0 races |
+| R04 | Memory errors and undefined behavior (Address, UndefinedBehavior) | 0 |
+| R05 | Opening and closing 100 times | Memory use does not keep growing |
+
+### U Window (6)
+
+| Code | What is checked | Passes when |
+| --- | --- | --- |
+| U01 | Opening | 0 errors, 0 connections to the outside |
+| U02 | The link between parts and parameters | 0 parts without a parameter, 0 parameters that cannot be moved in the window |
+| U03 | Using only the keyboard | Every value can be moved and has a name |
+| U04 | 75 to 200 % | 0 parts that overflow or overlap |
+| U05 | First start, no presets, error screens | Each of them shows something |
+| U06 | The look of the light window and the WebView | Parts are at most 1 pixel apart |
+
+### F Formats (5)
+
+| Code | What is checked | Passes when |
+| --- | --- | --- |
+| F01 | clap-validator | 0 failures |
+| F02 | Steinberg's VST3 validator | 0 failures |
+| F03 | auval (macOS) | Success |
+| F04 | The AAX description (when the SDK is there) | Numbers, categories and layouts are the same as in `volund.lock` |
+| F05 | The Pro Tools checklist | A person fills it in, and every item has a result |
+
+`--quick` runs all of C, and S01, S03, S06, S14, S15, S16, P02, P03, P04, R01, U01, U02 and F01.
+
+### How things are measured
+
+Only what matters for reading the results is written here.
+
+- The test host always plays with a real song position and sends parameters the way real DAWs do. The settings are the defaults, and random settings in which every parameter moves.
+- A difference is the largest difference between two outputs, with 0 dBFS = 1.0.
+- S02: what already failed at 48 kHz is only reported by its code. Sounds are compared by their level in each third of an octave, and by their level in sections from 0 to 640 ms after they start and after they stop. This finds coefficients and lengths that assume a fixed sample rate.
+- S03: read from the difference between the output with a 1-sample sound and without it. Products that spread it out so far that it cannot be read, such as reverbs, are skipped.
+- S04: until it has fallen by 80 dB from its level just before the stop. Up to 120 seconds.
+- S06, P01: broken values that the frame hid by making them silent also count as failures (only CLAP has a way of telling the host). P01 compares after rounding to 1/1000 dB.
+- S07, S11: the CPU time is measured many times and the smallest values are compared. If the limit is exceeded, it is measured again for up to 20 seconds.
+- S14: the difference is not the largest one but the average level in each of 32 sections of the song. The sound itself is not kept, so this is an estimate (single sections can be off by about 10 dB). Even when it stays within the limit, the result gives the size if as much as 1 bit differs.
+- S16 to S18: the same sound and parameters go through one instance that always uses the replay memory and one that only computes, and the two are compared. Products not made with VOLUND, products that move parameters with `write()`, and products whose `memory()` is longer than 30 seconds are skipped.
+- P03: if the saved values come back unchanged even though the data is broken, it passes.
+- R05: it fails if memory keeps growing every time after the 50th.
+- F01: for products whose only parameter is Bypass, `param-set-events` and `param-set-no-cookies` are not counted. These two always send the value that is already set and then complain that nothing changed, so no such product can pass them.
+- If a single call takes more than 10 seconds, or one check more than 600, it is taken as never ending and stopped.
+- Only checks whose limit is a single number can be relaxed with `temper.allow`.
+
+### Records of songs from previous versions (S14, P04)
+
+They find changes in the sound that you did not mean to make, and songs that no longer open, before you release.
+
+- When you release, run `volund temper --record` and commit the resulting `tests/states/0.1.0.toml`. It is about 5 KB per version.
+- It contains 4 songs: one with the default settings, two with random settings, and one in which the parameters move while it plays. Each has its saved data (chapter 9), the movements of its parameters, and a fingerprint of the sound it made.
+- What is played is 1 second of noise and 1 second of silence, at 44.1, 48 or 96 kHz. If the latency has changed, the reported amount is compensated before comparing (if parameters now take effect at another place relative to the sound, that is a different sound).
+- The fingerprint is a hash of all samples, plus 4 numbers for each of 32 sections. The sound itself is not kept, but you can tell whether even 1 bit differs, and roughly how large the difference is and where. The fingerprint is the same whichever OS and CPU records it (6.7).
+- From then on, `temper` opens the songs of every version on record with the current plugin (P04), plays them and compares (S14). In a product that has gained parameters, the new ones have their defaults.
+- **Committed records are protected.** Before the commit you can record again as often as you like. In a folder without git, all records at hand are protected. If a protected record has been edited by hand or deleted, S14 stops you.
+- To change the sound, raise `version` first and then record. The sound of a protected version cannot change while the version stays the same.
+- If the sound of songs from previous versions changes as well, it lists the songs that change and stops with exit code 5. Only when you type the name of the product at an interactive terminal are the fingerprints replaced with those of the new sound. The songs themselves stay.
+- For small differences within the limit, the earlier fingerprints are not replaced, so that the sound is always compared with the first one even if it drifts little by little.
+- Products that fail S10, P01 or P04 are not recorded.
+
+## 16. listen and look
+
+### 16.1 listen
+
+Passes a built-in test sound or a WAV file you give through the product and returns what it measures.
+
+| Test sound | What it shows |
+| --- | --- |
+| 1 kHz sine (−18 and −6 dBFS) | Level, distortion, harmonics |
+| Sweep from 20 Hz to 20 kHz | Frequency response |
+| Two high tones | Aliasing, intermodulation |
+| 1-sample pulse | Latency, reverb |
+| A sound that suddenly gets loud and suddenly quiet | Attack and release times, changes in gain |
+| Pink noise | Difference in loudness |
+| Silence | Noise |
+
+Output (the numbers only show the form):
+
+```json
+{
+  "volund": "0.1.0",
+  "command": "listen",
+  "ok": true,
+  "summary": "Mostly the 3rd harmonic. +9.9 dB at 1 kHz. Aliasing at −71 dB",
+  "settings": { "drive": 12.0, "tone": 12000.0, "shape": "Soft" },
+  "level": { "in_lufs": -18.0, "out_lufs": -10.4, "true_peak_dbtp": -2.1 },
+  "sine_1k_-18": { "out_dbfs": -8.1, "thd_percent": 6.2, "harmonics_db": { "2": -80.1, "3": -24.3 } },
+  "response_db": { "100": 0.0, "1000": 0.0, "10000": -2.1 },
+  "alias_db": -71.0,
+  "latency_samples": 0,
+  "files": { "spectrum": "build/listen/spectrum.png", "response": "build/listen/response.png" }
+}
+```
+
+With `--compare` it returns only the differences from an earlier build, largest first. It does not judge whether they are good or bad. It only returns what it measured.
+
+### 16.2 look
+
+Renders the window to a PNG with the settings and size you give, and returns a list of its parts as JSON (kind, parameter, position, name, current text). No DAW is needed.
+
+## 17. Connecting AI
+
+### 17.1 The guide for AI agents
+
+`docs/en/ai.md` (Japanese: `docs/ai.md`). Up to 300 lines and complete in a single file. The `AGENTS.md` that `volund new` creates points to it.
+
+Automatic tests (`tests/guide.rs` and `tool/tests/guide.rs`) check the following every time, because an outdated guide would have an AI use features that are not there.
+
+- The example passes every check when it is made by following the steps in the guide.
+- The lists of settings, commands and check codes are the same as in the current tool.
+
+### 17.2 volund mcp
+
+- It runs over the standard input and output of MCP. It offers 5 tools: `check`, `forge`, `temper`, `listen` and `look`. They return the same thing as `--json`.
+- It touches only the product folder given with `--root`. Paths that point outside are refused.
+- Errors return the kind, whether it is worth trying again, and an explanation.
+- `seal`, `ship`, `check --break` and `temper --record` are not offered.
+
+### 17.3 The connection to the user's AI
+
+| Rule | Details |
+| --- | --- |
+| How it starts | The user turns on a switch in the window. It is off by default and goes back to off when the DAW closes |
+| How it connects | Through an endpoint that only the same user on the same computer can open (a named pipe on Windows, a UNIX socket elsewhere). No network port is opened |
+| What can be read | Names, help texts, ranges and current values of the parameters, and measured numbers |
+| What cannot be read | The sound itself, track names, file locations, licenses |
+| What it can do | "Suggest" a set of values. One at a time, gone after 10 minutes |
+| Who decides | The user, who switches between the original and the suggestion while listening, and then presses "Keep" or "Discard". Even after "Keep", one step takes it back |
+| On stage | With "Lock" pressed, no suggestions are accepted either |
+
+For the AI app on the other side, `ship` includes a small relay program.
+
+### 17.4 Only for people
+
+`ship --publish`, `check --break`, `ship` with relaxed limits, and a `temper --record` that changes the sound of songs from previous versions go ahead only when someone types the given text at an interactive terminal. If there is no terminal, they stop with exit code 5. To release from an automatic build, use the approval feature of that service and pass the mark of approval in an environment variable.
+
+## 18. The sheath
+
+### 18.1 Swapping
+
+1. `volund live` puts the sheath into the plugin folder of the current user.
+2. When a file changes, only what changed is built, and written to a file with a different name.
+3. The sheath loads the new inner plugin, copies the settings and moves over in 20 ms from the next grid cell.
+4. The old inner plugin is put away. Its library is not unloaded (leftover cleanup code would crash).
+
+If parameters were added or removed, the host is asked to restart. AAX cannot add or remove parameters while running, so the window asks the user to insert the plugin again.
+
+### 18.2 Isolation
+
+| Item | Value |
+| --- | --- |
+| Unit of a child process | One per product. Used with `--isolate process` |
+| Limit when waiting on the spot | Half the block length, at most 2 ms. After that the dry signal with the latency compensated is output, and the window shows how often it happened |
+| When running one block late | The largest block length is added to the reported latency |
+| When it counts as frozen | After 1 second without an answer |
+| Restarting | Automatic. After 3 crashes in 60 seconds it stops and shows a button in the window |
+| Settings that are restored | The latest parameters, which the sheath holds, and the data saved last |
+| Record | The place of the crash and the version of the product. It stays on the computer and is not sent anywhere |
+
+## 19. Signing and shipping
+
+### 19.1 Environment variables
+
+| Name | Used for |
+| --- | --- |
+| `VOLUND_AAX_SDK` | Location of the AAX SDK |
+| `VOLUND_MAC_CERT_P12`, `VOLUND_MAC_CERT_PASSWORD` | Developer ID certificate (Base64) and its password |
+| `VOLUND_ASC_KEY_ID`, `VOLUND_ASC_ISSUER_ID`, `VOLUND_ASC_KEY_P8` | App Store Connect API key for notarization |
+
+For Windows and AAX, you write the commands that sign and verify in the settings. `{file}` is replaced. Write secrets as the names of environment variables.
+
+```toml
+[sign.windows]
+command = "signtool sign /fd SHA256 /tr https://timestamp.example.com /td SHA256 {file}"
+verify  = "signtool verify /pa {file}"
+```
+
+### 19.2 What you get
+
+```text
+dist/1.2.0/
+  First-Blade-1.2.0-macOS.pkg
+  First-Blade-1.2.0-Windows.exe
+  First-Blade-1.2.0-Linux.tar.gz
+  latest.json                  version, date, and size and SHA-256 of each file
+  THIRD-PARTY-NOTICES.txt      full license texts of everything used
+  CHANGES.md
+  seal.json                    results of signing and verifying
+  temper.json                  results of the checks
+```
+
+Nothing ships that has not passed every check of `temper`, whose signature has not been verified, or that was made with `live`.
+
+## 20. License activation and updates (optional)
+
+Included only when you write `[license]`.
+
+| Item | Meaning |
+| --- | --- |
+| `tag` | The first line of a license file. `VOLUND-LICENSE 1` by default. If you have already issued licenses, use their text |
+| `folder` | Where it is kept |
+| `keys` | Public keys. They are numbered and there can be several (so that keys can be replaced) |
+| `server` | The server for activation and update checks |
+| `products` | The names that unlock this product |
+
+- The signature is Ed25519. Verifying it needs no network.
+- The value that identifies a computer is a salted hash. The original number is not sent.
+- Information about updates is signed too. Only a version that has been verified and is newer than the current one is announced.
+
+## 21. Compatibility promises
+
+| What | During 0.x | From 1.0 |
+| --- | --- | --- |
+| The saved format, presets, `volund.lock`, records of songs (`tests/states/`) | What 0.1 made can always be read | the same |
+| Numbers | Never change | the same |
+| The message format of the recording switch | Only grows | the same |
+| The API of the `volund` crate (except `glue`), the JavaScript API, `volund.toml` | May change. The changes and how to adapt are written down | Changes only with a new major version |
+| Items of `--json` | Only grow | the same |
+| Everything else (`src/`, the text exchanged with the page) | No promise | No promise |
+
+## 22. Supported systems
+
+| OS | Where the plugins run |
+| --- | --- |
+| Windows | 10 and later (x64), 11 and later (ARM64). The window uses WebView2 |
+| macOS | 11 and later, on both Apple silicon and Intel |
+| Linux | glibc 2.17 and later (x64, ARM64). The window uses GTK 3 and WebKitGTK. There is no AAX or AU |
+
+- To make products you only need Rust 1.91 or later. On any OS you can build for any OS (chapter 13).
+- Install `volund` with `cargo install --git https://github.com/kajisho5/volund`. Only for this step, building `volund` itself, you need the linker Rust normally uses (gcc on Linux, the Xcode command line tools on macOS, the C++ components of Visual Studio on Windows).
+- AAX is not available on Windows on ARM (the current clap-wrapper cannot build it).
+- What has been confirmed is building on a Linux PC and running on x64 Linux. The Windows build (x64) was tested on Wine, and the Linux ARM build on a CPU emulator (QEMU). Nothing has run on real Windows or macOS or on Windows on ARM yet.
+
+## 23. Limits
+
+| What | Limit |
+| --- | --- |
+| Parameters | 1,024 |
+| Saved data | 64 MB |
+| Presets | 256 KB |
+| Replay memory | 256 MB in memory, 4 GB on the SSD (totals for all plugins; 8.3 says what works today) |
+| One message from the window | 1 MB |
+| All files of the window | 16 MB |
+| Terminal output | 60 lines |
+| Suggestions from an AI | One at a time, for 10 minutes |

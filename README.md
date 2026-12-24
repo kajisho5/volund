@@ -1,22 +1,22 @@
 # VOLUND
 
-**オーディオプラグインを作って検査する、Rust のフレームワーク。**
-音の処理を 1 回書けば、CLAP・VST3・AU のプラグインになる。Windows・macOS・Linux 用を、1 台の PC から作れて、どこで鳴らしても 1 ビットも違わない音になる。正しく動くかは、コマンド 1 つで確かめられる。人が作っても AI が作っても、使う道具は同じ。
+[日本語](README.ja.md)
 
-*A Rust framework for building and testing audio plug-ins. Write the DSP once, get CLAP and VST3 for Windows, macOS and Linux from a single machine with nothing but Rust, with bit-identical sound on every one of them, and check the result with one command, whether a person or an AI agent wrote it. Early stage: effects without a window. Tested on Linux; not yet on real Windows or macOS.*
+**A Rust framework for building and testing audio plugins.**
+Write your DSP once and get CLAP, VST3 and AU plugins. Build for Windows, macOS and Linux on a single machine, and get sound that is bit-identical on all of them. One command tells you whether the result really works. The tools are the same whether a person or an AI agent writes the code.
 
-> **作っている途中。** 製品に使うのは、まだ早い。
+> **Early stage.** Not ready for real products yet. VOLUND makes effects that have no window of their own, and they have only been tested on Linux, not yet on a real Windows or macOS machine.
 
-名前は、名剣を打つ伝説の鍛冶師から取った。`forge`（鍛える）で作り、`temper`（焼きを入れる）で検査する。
+The name comes from the legendary smith who made famous swords. You `forge` a plugin, then `temper` it to test it.
 
-## これでプラグインが 1 つできる
+## A complete plugin
 
-音量を変えるプラグインなら、音の処理はこれで全部。
+This is all the DSP code for a plugin that changes the volume.
 
 ```rust
 use volund::prelude::*;
 
-volund::params!(); // volund.toml から作られる
+volund::params!(); // generated from volund.toml
 
 #[derive(Default)]
 struct PlainGain;
@@ -37,78 +37,80 @@ impl Effect for PlainGain {
 volund::plugin!(PlainGain);
 ```
 
-つまみは、製品の名前などと一緒に `volund.toml` に書く。
+Knobs go in `volund.toml`, next to the product name and the other settings.
 
 ```toml
 [[param]]
 id      = "gain"
 name    = "Gain"
-help    = "音量。0 dB なら、入った音がそのまま出る"
+help    = "Volume. At 0 dB the input passes through unchanged"
 unit    = "dB"
 min     = -60.0
 max     = 12.0
 default = 0.0
 ```
 
-DAW とのやりとり、つまみの動きのなめらかさ、設定の保存と読み込み、バイパスは VOLUND が受け持つ。製品のコードに `unsafe` は要らない。音の計算が途中で止まっても（Rust の panic）、そのプラグインが無音になるだけで、DAW は落ちない。
-このプラグインの全体は [examples/plain-gain](examples/plain-gain) にある。
+VOLUND handles the conversation with the DAW, smooth knob movement, saving and loading settings, and bypass. Your code needs no `unsafe`. If the DSP code panics, that one plugin goes silent and the DAW keeps running.
+The whole plugin is in [examples/plain-gain](examples/plain-gain).
 
-## 始め方
+## Getting started
 
-[Rust](https://rustup.rs) 1.91 以上が要る。全部を Rust で書いていて、ほかの人のライブラリは使っていない。
+You need [Rust](https://rustup.rs) 1.91 or later. VOLUND is written entirely in Rust and uses no third-party libraries.
 
 ```bash
 cargo install --git https://github.com/kajisho5/volund
 
-volund new first-blade    # ひな形を作る。中身は、動く歪みのエフェクト
+volund new first-blade --lang en    # create a project: a distortion effect that already works
 cd first-blade
-volund forge              # ビルドする。build/ に .clap と .vst3 ができる
-volund temper --quick     # 検査する
+volund forge                        # build it; the .clap and .vst3 files appear in build/
+volund temper --quick               # test it
 ```
 
-ほかの OS 用も、同じ PC で作れる。Mac も Visual Studio も要らない。足りない Rust の部品があれば、入れるコマンドが出る。
+Messages are in Japanese unless you ask for English: add `--lang en` to any command. With `volund new`, it also puts the comments and help texts of your new project in English.
+
+You can also build for other systems on the same machine. You don't need a Mac or Visual Studio. If a Rust component is missing, VOLUND shows the command that installs it.
 
 ```bash
-volund forge --target all              # Windows・macOS・Linux 用を、build/windows/ のように分けて置く
-volund forge --target windows macos    # 選んで作る
+volund forge --target all              # Windows, macOS and Linux, in separate folders such as build/windows/
+volund forge --target windows macos    # only the ones you pick
 ```
 
-直す所は、製品の情報とつまみを書く `volund.toml` と、音の処理を書く `src/lib.rs` の 2 つ。ふつうの Rust のプロジェクトなので、`cargo` もエディターの補完も、そのまま使える。
+You edit two files: `volund.toml` for the product and its knobs, and `src/lib.rs` for the DSP. It is an ordinary Rust project, so `cargo` and code completion in your editor work as usual.
 
-| コマンド | すること |
+| Command | What it does |
 | --- | --- |
-| `volund new` | ひな形を作る |
-| `volund check` | 設定とつまみの番号を、数秒で確かめる |
-| `volund forge` | CLAP・VST3・AU（Mac 用）をビルドする。`--target` で、ほかの OS 用も |
-| `volund temper` | できたプラグインを 33 項目で検査する。`clap-validator` と `vst3-validator` があれば、一緒に流す |
-| `volund explain` | 検査の番号から、原因と直し方を出す |
+| `volund new` | Creates a project from a template |
+| `volund check` | Checks the settings and the numbering of the knobs in a few seconds |
+| `volund forge` | Builds CLAP, VST3 and AU (AU is for macOS). `--target` builds for other systems too |
+| `volund temper` | Runs 33 checks on the finished plugin. Runs `clap-validator` and `vst3-validator` as well if you have them |
+| `volund explain` | Takes the code of a check and explains the cause and the fix |
 
-## 目指すことと、今
+## Goals and current state
 
-| 目指すこと | 今 |
+| Goal | Now |
 | --- | --- |
-| 1 つのコードから CLAP・VST3・AU・AAX を作る | CLAP・VST3・AU はできた（AU は、まだ Mac で動かしていない）。AAX はこれから |
-| Windows・macOS・Linux 用を、1 台の PC から作る | Linux の PC で作れた。本物の Windows と macOS で動かすのはこれから |
-| DAW が音を区切る長さが違っても、同じ音になる | できた |
-| OS と CPU が違っても、1 ビットも違わない音になる | できた。Linux（x64 と ARM）と Windows（x64）用で確かめた。macOS はこれから |
-| バージョンを上げても、前に作った曲の音が変わらない | できた。変わったら検査で止まり、わざとなら人が認める |
-| 重い処理は、同じ所を 2 回目に再生するときに計算しない | メモリに覚える分はできた。SSD に置く分はこれから |
-| AI が、自分で作って自分で確かめられる | 説明書と検査はできた。音と画面を AI に見せる道具はこれから |
-| 録音するときは、スイッチ 1 つで追加の遅延をなくす | これから |
-| 画面を開いても、メモリをあまり使わない | これから（今は、DAW の標準の画面で動かす） |
-| 知らない作者のプラグインでも、中身を自分で確かめられる | 設計だけ |
-| 署名、配布、更新までコマンドで済ませる | これから |
+| CLAP, VST3, AU and AAX from one code base | CLAP, VST3 and AU work (AU has not run on a Mac yet). AAX is still to come |
+| Build for Windows, macOS and Linux on one machine | Works on a Linux PC. Running the results on real Windows and macOS machines is still to come |
+| The same sound, however the DAW splits the audio into blocks | Done |
+| Sound that is bit-identical on every OS and CPU | Done. Confirmed with the builds for Linux (x64 and ARM) and Windows (x64). macOS is still to come |
+| A new version of your plugin does not change the sound of existing songs | Done. If the sound changes, the test stops you. If you meant it, a person has to approve it |
+| Heavy processing is not computed again when the same passage plays a second time | Done for results kept in memory. Keeping them on the SSD is still to come |
+| An AI agent can build a plugin and check its own work | The guide and the checks are done. Tools that show an AI the sound and the window are still to come |
+| One switch removes the added latency while recording | Still to come |
+| Opening the window takes little memory | Still to come (for now, you use the standard controls of your DAW) |
+| You can check for yourself what is inside a plugin by someone you don't know | Design only |
+| Signing, distribution and updates, all from the command line | Still to come |
 
-確かめたのは Linux（Ubuntu 24.04）。見本は、CLAP と VST3 の公式の検査に合格し、DAW の Ardour でも音が出た。Windows 用は、Wine の上で VOLUND の検査に通った。本物の Windows と macOS では、まだ動かしていない。Mac 用の AU は、macOS の代わりをする部品を相手にした試験だけに通っている。
+All of this was tested on Linux (Ubuntu 24.04). The example plugins pass the official CLAP and VST3 validators and also play in the Ardour DAW. The Windows builds pass VOLUND's own checks under Wine. Nothing has run on a real Windows or macOS machine yet. The AU build has only passed tests against a stand-in for macOS.
 
-## 文書
+## Documentation
 
-- [AI 用の説明書](docs/ai.md)：これ 1 つで製品を作れる。AI に渡すときも、人が読むときも、ここから
-- [設計書](docs/design.md)：何を、なぜ、どの順で作るか
-- [仕様書](docs/spec.md)：どう動くか
+- [Guide for AI agents](docs/en/ai.md): everything you need to make a plugin, in one file. Start here, whether you read it yourself or hand it to an AI
+- [Design](docs/en/design.md): what is being built, why, and in what order
+- [Specification](docs/en/spec.md): how everything behaves
 
-## ライセンス
+## License
 
-[Apache License 2.0](LICENSE)。VOLUND の名前の使用は、このライセンスに含まれない。CLAP と VST3 の口の定義は、公式のヘッダーを写した（[third_party](third_party/README.md)）。
+[Apache License 2.0](LICENSE). The license does not cover the use of the VOLUND name. The definitions of the CLAP and VST3 interfaces were copied from the official headers ([third_party](third_party/README.md)).
 
-AAX の SDK はこのリポジトリに含まれない。使う人が Avid から受け取る。
+The AAX SDK is not included in this repository. You get it from Avid yourself.

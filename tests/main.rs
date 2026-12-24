@@ -3,6 +3,7 @@
 mod check;
 mod cli;
 mod code;
+mod english;
 #[cfg(target_os = "linux")]
 mod forge;
 mod guide;
