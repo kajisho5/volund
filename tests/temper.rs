@@ -2,7 +2,8 @@
 //!
 //! F01 と F02 は、公式の検査道具が PATH か環境変数（VOLUND_CLAP_VALIDATOR・VOLUND_VST3_VALIDATOR）で見つかるときだけ試す
 
-use crate::scene::{Scene, replaced};
+use crate::scene::{Scene, between, replaced};
+use crate::terminal::answer;
 use crate::value::Value;
 use crate::{finish, json, only, summary, text, texts, told};
 use std::collections::BTreeSet;
@@ -80,7 +81,7 @@ static SAMPLES: LazyLock<Samples> = LazyLock::new(|| {
     let mut names: Vec<String> = fs::read_dir(&sources).unwrap().map(|one| one.unwrap().path().file_stem().unwrap().to_str().unwrap().to_string()).collect();
     names.retain(|name| name != "delay" && name != "raw");
     names.sort();
-    names.extend(broken_raw().into_iter().chain(["raw_none", "same_number"]).map(str::to_string));
+    names.extend(broken_raw().into_iter().chain(["raw_none", "same_number", "first", "next_same", "next_late", "next_other"]).map(str::to_string));
     for name in &names {
         make(&root.join(name), name, &sources, here);
     }
@@ -120,13 +121,32 @@ fn make(root: &Path, name: &str, sources: &Path, here: &Path) {
     let product = std::mem::ManuallyDrop::new(Scene { root: root.to_path_buf() }); // 消さずに残す
     let package = format!("[package]\nname = \"{name}\"\nedition = \"2024\"\n\n[lib]\ncrate-type = [\"cdylib\"]\n\n[dependencies]\nvolund = {{ path = {here:?} }}\n");
     put(&product, "Cargo.toml", &package);
-    let source = if is_raw(name) { "raw" } else if name == "same_number" { "good" } else { name }; // same_number は、同じ中身で、2 つのつまみの番号が同じ
+    let source = match name {
+        _ if is_raw(name) => "raw",
+        "same_number" | "first" | "next_same" | "next_late" | "next_other" => "good", // same_number は、同じ中身で、2 つのつまみの番号が同じ
+        _ => name,
+    };
     for (file, source) in [("src/lib.rs", source), ("src/delay.rs", "delay")] {
-        put(&product, file, &fs::read_to_string(sources.join(format!("{source}.rs"))).unwrap());
+        let text = fs::read_to_string(sources.join(format!("{source}.rs"))).unwrap();
+        let text = match name {
+            _ if source == "delay" => text,
+            "next_same" => replaced(&text, "loud / (1.0 + loud.abs())", "loud * (1.0 / (1.0 + loud.abs()))"), // 端数だけが違う
+            "next_late" => replaced(&text, "* s.rate).round() as usize);\n            self.echo", "* s.rate).round() as usize + 100);\n            self.echo"), // 先読みが 100 サンプル長い
+            "next_other" => replaced(&text, "0.5 * self.echo", "0.4999 * self.echo"), // こだまの大きさが 1/5000 違う
+            _ => text,
+        };
+        put(&product, file, &text);
     }
     let mut settings = match name {
         "bare" => SETTINGS.split("[frame]").next().unwrap().to_string(), // つまみは Bypass だけ
         "good" | "same_number" | "sidechain" => format!("{SETTINGS}\n[audio]\nsidechain = true\n"),
+        "first" => first(),
+        _ if name.starts_with("next_") => {
+            let before = Scene::with(&first());
+            before.json(&["check"], 0);
+            put(&product, "volund.lock", &before.text("volund.lock")); // つまみの番号は、初めのバージョンから続く
+            next()
+        }
         _ if is_raw(name) => {
             let gain = "[[param]]\nid = \"gain\"\nname = \"Gain\"\nhelp = \"音量\"\nmin = -12.0\nmax = 12.0\ndefault = 0.0\n";
             SETTINGS.split("[frame]").next().unwrap().to_string() + gain
@@ -150,6 +170,20 @@ fn make(root: &Path, name: &str, sources: &Path, here: &Path) {
     if name == "same_number" {
         product.put("build/volund.rs", replaced(&product.text("build/volund.rs"), "n: 5,", "n: 4,")); // volund check が断るので、できたコードのほうを壊す
     }
+}
+
+/// 中身は good と同じで、サイドチェーンのない、初めのバージョンの設定
+fn first() -> String {
+    SETTINGS.to_string() + &idle("gone")
+}
+/// 次のバージョンの設定。つまみを 1 つ消して、1 つ足し、段階を増やし、サイドチェーンを付けた
+fn next() -> String {
+    let next = replaced(SETTINGS, "\"0.1.0\"", "\"0.2.0\"");
+    replaced(&next, "[\"Soft\", \"Hard\"]", "[\"Soft\", \"Hard\", \"Fold\"]") + &idle("extra") + "\n[audio]\nsidechain = true\n"
+}
+/// 何もしないつまみ
+fn idle(id: &str) -> String {
+    format!("\n[[param]]\nid = \"{id}\"\nname = \"{id}\"\nhelp = \"何もしない\"\nmin = 0.0\nmax = 1.0\ndefault = 0.5\n")
 }
 
 /// 見本の製品のフォルダ
@@ -229,7 +263,8 @@ samples! { BROKEN_CLAP broken_clap:
 #[test]
 fn every_sample_is_used() {
     let others = ["crashes_on_open", "fixed_echo", "fixed_filter", "rate", "same_number", "tempo_hangs"]; // 下の試験で使う
-    let used: BTreeSet<_> = [GOOD, BROKEN, BROKEN_CLAP].into_iter().flatten().map(|one| one.0).chain(others).collect();
+    let versions = ["first", "next_same", "next_late", "next_other"];
+    let used: BTreeSet<_> = [GOOD, BROKEN, BROKEN_CLAP].into_iter().flatten().map(|one| one.0).chain(others).chain(versions).collect();
     let made = fs::read_dir(&SAMPLES.root).unwrap().map(|one| one.unwrap().path()).filter(|path| path.join("volund.toml").exists());
     assert_eq!(made.map(|path| path.file_name().unwrap().to_str().unwrap().to_string()).collect::<BTreeSet<_>>(), used.into_iter().map(str::to_string).collect());
 }
@@ -316,13 +351,18 @@ fn the_official_vst3_check() {
 
 /// name の見本を、forge が作ったように build/ へ置いた製品
 fn product(name: &str) -> Scene {
-    let (from, scene) = (sample(name), Scene::with(SETTINGS));
+    let scene = Scene::with(SETTINGS);
+    build(&scene, name);
+    scene
+}
+/// name の見本を、forge が作ったように build/ へ置く
+fn build(scene: &Scene, name: &str) {
+    let from = sample(name);
     for file in from.files("build").into_iter().filter(|file| file.starts_with(NAME)) {
         let place = scene.path(&format!("build/{file}"));
         fs::create_dir_all(place.parent().unwrap()).unwrap();
         fs::copy(from.path(&format!("build/{file}")), place).unwrap();
     }
-    scene
 }
 fn without_validators(scene: &Scene, words: &[&str]) -> Value {
     let mut command = scene.volund(&[&["temper", "--json"], words].concat());
@@ -346,7 +386,7 @@ fn everything() {
 
 #[test]
 fn the_quick_ones() {
-    assert_eq!(summary(&without_validators(&product("good"), &["--quick"])), "18 項目中 12 合格、0 不合格、6 未実施");
+    assert_eq!(summary(&without_validators(&product("good"), &["--quick"])), "20 項目中 12 合格、0 不合格、8 未実施");
 }
 
 #[test]
@@ -381,18 +421,266 @@ fn before_the_build() {
         assert_eq!(data.at("skipped").list().len(), 1);
         text(&data.at("skipped").list()[0], "reason").to_string()
     };
-    assert!(skipped(&scene).starts_with(&format!("build/{NAME}.vst3 がない")));
+    assert!(skipped(&scene).starts_with(&format!("この PC 用の build/{NAME}.vst3 がない")));
 
     // ほかの PC で、この OS を選んで作ったもの
     let here = if cfg!(target_arch = "aarch64") { "linux-arm" } else { "linux" };
     fs::create_dir(scene.path(&format!("build/{here}"))).unwrap();
     fs::rename(scene.path(&format!("build/{NAME}.clap")), scene.path(&format!("build/{here}/{NAME}.clap"))).unwrap();
-    assert!(skipped(&scene).starts_with(&format!("build/{here}/{NAME}.vst3 がない")));
+    assert!(skipped(&scene).starts_with(&format!("この PC 用の build/{here}/{NAME}.vst3 がない")));
+}
+
+/// ほかの OS の PC で作った build/ を、そのまま持ってきた
+#[test]
+fn a_build_from_another_system() {
+    let scene = product("good");
+    let here = if cfg!(target_arch = "aarch64") { "linux-arm" } else { "linux" };
+    fs::rename(scene.path("build"), scene.path("mine")).unwrap();
+    fs::create_dir(scene.path("build")).unwrap();
+    fs::rename(scene.path("mine"), scene.path(&format!("build/{here}"))).unwrap();
+    let real = fs::read(scene.path(&format!("build/{here}/{NAME}.clap"))).unwrap();
+    let mut other = real[..64].to_vec();
+    other[18] = 40; // 32 ビットの ARM 用
+    for (clap, inside) in [(b"MZ".to_vec(), "x86_64-win"), (other, "arm-linux")] {
+        scene.put(&format!("build/{NAME}.clap"), clap);
+        scene.put(&format!("build/{NAME}.vst3/Contents/{inside}/{NAME}"), "");
+        assert_eq!(scene.json(&["temper", "--only", "S13"], 0).at("skipped").list(), []);
+        fs::remove_dir_all(scene.path(&format!("build/{NAME}.vst3"))).unwrap();
+    }
+    // この PC 用のものが 1 つでもあれば、build/ のほうを見る
+    scene.put(&format!("build/{NAME}.clap"), real);
+    assert!(text(&scene.json(&["temper", "--only", "S13"], 0).at("skipped").list()[0], "reason").contains(&format!(" build/{NAME}.vst3 がない")));
+
+    // ほかの OS 用しかない
+    fs::remove_dir_all(scene.path("build")).unwrap();
+    scene.put(&format!("build/{NAME}.clap/Contents/MacOS/{NAME}"), b"\xca\xfe\xba\xbe");
+    let data = scene.json(&["temper"], 2);
+    assert!(text(only(&data), "title").contains("この PC で開けるプラグインが") && text(only(&data), "expected").contains(&format!("build/{NAME}.clap")));
 }
 
 #[test]
 fn wrong_settings() {
     let scene = Scene::with(&replaced(SETTINGS, "version = \"0.1.0\"", "version = 1"));
     assert!(summary(&scene.json(&["temper"], 2)).contains("プラグインの検査はしない"));
-    assert!(summary(&scene.json(&["temper", "--record"], 2)).contains("まだ作っていない"));
+    assert!(summary(&scene.json(&["temper", "--record"], 2)).contains("直すまで"));
+}
+
+// ---- 前のバージョンの曲（S14・P04、--record） ----
+
+const FIRST: &str = "tests/states/0.1.0.toml";
+const SECOND: &str = "tests/states/0.2.0.toml";
+
+/// name を 0.1.0 として、曲を記録した製品
+fn recorded(name: &str) -> Scene {
+    let scene = product(name);
+    if name == "first" {
+        scene.put("volund.toml", first());
+    }
+    let data = scene.json(&["temper", "--record"], 0);
+    assert_eq!(summary(&data), "0.1.0 の 4 曲を記録した。コミットする");
+    assert_eq!(text(data.at("files"), "record"), FIRST);
+    scene
+}
+/// 次のバージョンにする。name は、その中身
+fn update(scene: &Scene, name: &str) {
+    scene.put("volund.toml", next());
+    build(scene, name);
+}
+fn songs(scene: &Scene, code: i32) -> Value {
+    scene.json(&["temper", "--only", "S14,P04"], code)
+}
+/// 記録した曲の全部が、どの形式でも、同じ音で鳴る
+fn passes(scene: &Scene, measured: &str) {
+    let data = songs(scene, 0);
+    assert_eq!(summary(&data), "2 項目中 2 合格、0 不合格、0 未実施", "{}", data.pretty());
+    let report = json::read(&scene.text("build/temper/report.json")).unwrap();
+    let sounds: Vec<_> = report.at("results").list().iter().filter(|one| text(one, "code") == "S14").collect();
+    assert_eq!(sounds.iter().map(|one| text(one, "format")).collect::<Vec<_>>(), ["clap", "vst3"]);
+    assert!(sounds.iter().all(|one| text(one, "measured").contains(measured)), "{}", report.pretty());
+}
+
+#[test]
+fn recording_the_songs() {
+    let scene = product("good");
+    let data = songs(&scene, 0);
+    assert!(data.at("skipped").list().iter().all(|one| text(one, "reason").contains("volund temper --record")), "{}", data.pretty());
+    assert_eq!(codes(data.at("skipped")), ["S14", "P04"].into());
+    drop(scene);
+
+    let scene = recorded("good");
+    let record = scene.text(FIRST);
+    assert_eq!(record.matches("[[song]]").count(), 4);
+    assert!(record.len() < 6000, "{}", record.len());
+    passes(&scene, "4 曲。1 ビットも違わない"); // CLAP で記録した曲を、VST3 で開いても
+    scene.json(&["temper", "--record"], 0);
+    assert_eq!(scene.text(FIRST), record); // 何度記録しても同じ
+}
+
+/// つまみや段階が増えたり減ったりしても、前のバージョンの曲が同じ音で鳴る
+#[test]
+fn an_update_with_the_same_sound() {
+    let scene = recorded("first");
+    let first = scene.text(FIRST);
+    update(&scene, "next_same");
+    passes(&scene, "4 曲。差 およそ -1"); // −120 dBFS より小さい
+    let data = scene.json(&["temper", "--record"], 0); // 前の音のままなので、人に聞かずに足せる
+    assert_eq!((summary(&data), text(data.at("files"), "record")), ("0.2.0 の 4 曲を記録した。コミットする", SECOND));
+    assert_eq!(scene.text(FIRST), first); // 少しずつずれていかないように、初めの音と比べ続ける
+    passes(&scene, "8 曲。差 およそ -1");
+}
+
+/// 遅延が伸びた分は、そろえて比べる。つまみの効く位置がずれた曲だけが、違う音になる
+#[test]
+fn an_update_with_more_latency() {
+    let scene = recorded("first");
+    update(&scene, "next_late");
+    let data = songs(&scene, 1);
+    let found = text(only(&data), "found");
+    assert!(found.starts_with("CLAP・VST3: 0.1.0 の moving：") && !found.contains("ほか"), "{found}");
+}
+
+/// 1 か所を変えただけで、前のバージョンの曲の音が変わったことが分かる
+#[test]
+fn an_update_with_another_sound() {
+    let scene = recorded("first");
+    let first = scene.text(FIRST);
+    update(&scene, "next_other");
+    let data = songs(&scene, 1);
+    let problem = only(&data); // 読めるので、P04 は通る
+    assert_eq!((text(problem, "code"), text(problem, "expected")), ("S14", "-120 dBFS 未満"));
+    let found = text(problem, "found");
+    let level: i32 = between(found, "：差 およそ ", " dBFS、0.00 秒から").parse().unwrap(); // こだまは −20 dBFS あたり。その 1/5000
+    assert!(found.starts_with("CLAP・VST3: 0.1.0 の ") && (-100..-80).contains(&level), "{found}");
+
+    // 人が見ていなければ、認めない
+    let data = scene.json(&["temper", "--record"], 5);
+    let list = text(only(&data), "found");
+    let levels: Vec<i32> = list.split(" / ").map(|one| between(one, "：差 およそ ", " dBFS").parse().unwrap()).collect();
+    assert!(list.starts_with("0.1.0 の default：差 およそ -") && levels.len() == 4 && levels.iter().max() == Some(&level), "{list} / {found}");
+    assert_eq!((scene.text(FIRST), scene.path(SECOND).exists()), (first.clone(), false));
+    let (code, screen, _) = answer(&scene, "temper --record", "Temper\n", || {});
+    assert_eq!((code, screen.contains("0.1.0 の default：差 およそ -"), scene.text(FIRST) == first, scene.path(SECOND).exists()), (Some(5), true, true, false));
+
+    // 断ったあとで音を元に戻せば、断った音は残らない
+    build(&scene, "next_same");
+    scene.json(&["temper", "--record"], 0);
+    assert_eq!(scene.text(FIRST), first);
+    fs::remove_file(scene.path(SECOND)).unwrap();
+    build(&scene, "next_other");
+
+    let (code, screen, out) = answer(&scene, "temper --record", "Temper Test\n", || {});
+    assert_eq!((code, &*out), (Some(0), "0.2.0 の 4 曲を記録した。音を変えた曲 4（0.1.0）。コミットする\n"), "{screen}");
+    let (old, new) = (scene.text(FIRST), scene.text(SECOND));
+    let lines = |record: &str, key: &str| record.lines().filter(|line| line.starts_with(key)).map(str::to_string).collect::<Vec<_>>();
+    for key in ["name", "rate", "state", "moves"] {
+        assert_eq!(lines(&old, key), lines(&first, key)); // 曲はそのまま。音だけが変わる
+    }
+    assert!(lines(&old, "bits").iter().zip(lines(&first, "bits")).all(|(old, first)| *old != first));
+    assert_eq!(new.matches("[[song]]").count(), 4);
+    passes(&scene, "8 曲。1 ビットも違わない");
+}
+
+/// 基準をゆるめた製品では、その中の違いを、音が変わったことにしない
+#[test]
+fn a_relaxed_limit() {
+    let scene = recorded("first");
+    let first = scene.text(FIRST);
+    update(&scene, "next_other");
+    scene.put("volund.toml", next() + "\n[[temper.allow]]\ncheck = \"S14\"\nvalue = -60\nreason = \"こだまの計算を直した\"\n");
+    assert_eq!(songs(&scene, 0).at("problems").list(), []);
+    let data = scene.json(&["temper", "--record"], 0);
+    assert_eq!((data.at("relaxed").list().len(), scene.text(FIRST) == first, scene.path(SECOND).exists()), (1, true, true), "{}", data.pretty());
+}
+
+/// コミットした記録は、そのバージョンの音。変えるなら、バージョンを上げる
+#[test]
+fn the_same_version_with_another_sound() {
+    let scene = recorded("good");
+    scene.git(&["init", "-q"]);
+    build(&scene, "silence_cost");
+    let changed = scene.text(FIRST);
+    scene.json(&["temper", "--record"], 0); // コミットする前は、自由に記録し直せる
+    assert_ne!(scene.text(FIRST), changed);
+    build(&scene, "good");
+    scene.json(&["temper", "--record"], 0);
+    assert_eq!(scene.text(FIRST), changed);
+    fs::copy(scene.path(FIRST), scene.path("tests/states/0.0.9.toml")).unwrap();
+    build(&scene, "silence_cost");
+    let data = scene.json(&["temper", "--record"], 0); // まだコミットしていない曲なら、前のバージョンのものでも、人に聞かない
+    assert_eq!(summary(&data), "0.1.0 の 4 曲を記録した。音を変えた曲 4（0.0.9）。コミットする"); // 記録し直した 0.1.0 は数えない
+    assert_ne!(scene.text("tests/states/0.0.9.toml"), changed);
+    fs::remove_file(scene.path("tests/states/0.0.9.toml")).unwrap();
+    build(&scene, "good");
+    scene.json(&["temper", "--record"], 0);
+
+    scene.commit();
+    let data = scene.json(&["temper", "--record"], 0);
+    assert_eq!((summary(&data), data.at("files").at("record")), ("0.1.0 の曲は、もう記録してある。音も変わっていない", &Value::Null));
+    build(&scene, "silence_cost");
+    let data = scene.json(&["temper", "--record"], 1);
+    assert!(text(only(&data), "fix").contains("version を上げ"), "{}", data.pretty());
+    assert_eq!(scene.text(FIRST), changed);
+}
+
+/// コミットした記録を、手で直したり消したりしても、通らない
+#[test]
+fn a_touched_record() {
+    let scene = recorded("first");
+    scene.git(&["init", "-q"]);
+    scene.commit();
+    passes(&scene, "4 曲。1 ビットも違わない");
+    update(&scene, "next_other");
+    let (code, screen, _) = answer(&scene, "temper --record", "Temper Test\n", || {});
+    assert_eq!(code, Some(0), "{screen}");
+    let problem = songs(&scene, 1); // 人が認めたものも、コミットするまでは止める
+    assert!(text(only(&problem), "title").contains(FIRST) && text(only(&problem), "fix").contains("認めたものなら、コミットする"), "{}", problem.pretty());
+    scene.commit();
+    passes(&scene, "8 曲。1 ビットも違わない");
+
+    fs::remove_file(scene.path(FIRST)).unwrap();
+    for data in [songs(&scene, 1), scene.json(&["temper", "--record"], 1)] {
+        assert_eq!(text(only(&data), "code"), "S14");
+        assert!(text(only(&data), "title").contains(FIRST) && text(only(&data), "fix").contains("git checkout HEAD -- tests/states"), "{}", data.pretty());
+    }
+}
+
+/// 記録を読めないときと、保存データを読めないとき
+#[test]
+fn records_that_cannot_be_read() {
+    let scene = recorded("good");
+    let record = scene.text(FIRST);
+    let state = record.lines().find(|line| line.starts_with("state")).unwrap();
+    for (bad, told) in [
+        ("[[song".to_string(), "0.1.0.toml:1"),
+        (replaced(&record, "rate  = 48000\n", ""), "default"),
+        (replaced(&record, "format = 1", "format = 2"), "新しい"),
+        (replaced(&record, state, "state = \"Vk9MVU5E\""), "0.1.0 の default"),
+    ] {
+        scene.put(FIRST, bad);
+        let data = songs(&scene, 1);
+        assert_eq!((text(only(&data), "code"), text(&data.at("skipped").list()[0], "code")), ("P04", "S14"), "{}", data.pretty());
+        assert!(text(&data.at("skipped").list()[0], "reason").contains("P04"));
+        assert!(text(only(&data), "found").contains(told), "{told}: {}", data.pretty());
+        assert_eq!(text(only(&scene.json(&["temper", "--record"], 1)), "code"), "P04");
+    }
+}
+
+/// バージョンを上げたのに、作り直していない
+#[test]
+fn a_stale_build() {
+    let scene = product("good");
+    scene.put("volund.toml", next());
+    let data = scene.json(&["temper", "--record"], 2);
+    assert_eq!([text(only(&data), "found"), text(only(&data), "expected"), text(only(&data), "fix")], ["0.1.0", "0.2.0", "volund forge"]);
+    assert!(!scene.path(SECOND).exists());
+}
+
+/// 鳴らすたびに音が違う製品や、壊れた値を出す製品は、記録しない
+#[test]
+fn a_sound_that_cannot_be_recorded() {
+    for (name, code) in [("bounce", "S10"), ("too_loud", "P01")] {
+        let scene = product(name);
+        assert_eq!(text(only(&scene.json(&["temper", "--record"], 1)), "code"), code);
+        assert!(!scene.path(FIRST).exists());
+    }
 }

@@ -1,5 +1,6 @@
 //! 検査のホスト：<プラグイン> <番号> [--rate 48000] [--mix 2] [--frame 1,2,3] [--limit -100] [--lang ja|en]
-//!   --mix は Mix の、--frame は共通の枠の、つまみの番号。--limit は、ゆるめた基準
+//!   --mix は Mix の、--frame は共通の枠の、つまみの番号。--limit は、ゆるめた基準。--songs は、前のバージョンの曲の記録があるフォルダ
+//! 記録するとき：<プラグイン> record --songs <フォルダ> --out <書くフォルダ> [--new 0.2.0]
 //! 1 項目だけを検査し、結果を 1 行の JSON で出す。落ちた項目が分かるように、volund temper は項目ごとに別のプロセスで呼ぶ
 
 mod bench;
@@ -9,6 +10,7 @@ mod library;
 mod plugin;
 mod replay;
 mod safety;
+mod songs;
 mod sound;
 mod state;
 mod vst3;
@@ -20,7 +22,7 @@ use bench::{Bench, Options};
 use check::{Check, State, Verdict, failed, passed, stopped};
 use plugin::{Done, Stop};
 use std::ffi::OsString;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::sync::Once;
 use std::time::Duration;
@@ -61,7 +63,7 @@ fn examine(path: &Path, code: &str, check: Check, options: Options) -> Done<()> 
 
 /// 命令の並び。分からなければ None
 fn read(args: &[OsString]) -> Option<(OsString, &'static str, Check, Options)> {
-    let mut options = Options { rate: 48000.0, mix: None, frame: Vec::new(), limit: None };
+    let mut options = Options { rate: 48000.0, mix: None, frame: Vec::new(), limit: None, songs: PathBuf::new(), out: PathBuf::new(), new: None };
     let mut plain = Vec::new();
     let mut args = args.iter().cloned();
     while let Some(arg) = args.next() {
@@ -72,12 +74,15 @@ fn read(args: &[OsString]) -> Option<(OsString, &'static str, Check, Options)> {
             Some("--limit") => options.limit = Some(value()?.parse().ok()?),
             Some("--frame") => options.frame = value()?.split(',').map(|n| n.parse().ok()).collect::<Option<_>>()?,
             Some("--lang") => speak_english(value()? == "en"),
+            Some("--songs") => options.songs = args.next()?.into(),
+            Some("--out") => options.out = args.next()?.into(),
+            Some("--new") => options.new = Some(value()?),
             _ => plain.push(arg),
         }
     }
     let [path, code] = <[OsString; 2]>::try_from(plain).ok()?;
     let open: check::Items = &[("open", open)];
-    let mut items = [open, sound::ITEMS, replay::ITEMS, state::ITEMS, safety::ITEMS].into_iter().flatten();
+    let mut items = [open, sound::ITEMS, replay::ITEMS, state::ITEMS, songs::ITEMS, safety::ITEMS].into_iter().flatten();
     let (code, check) = items.find(|item| code == item.0)?;
     Some((path, code, *check, options))
 }

@@ -111,18 +111,24 @@ fn choose(project: &Project, asked: &[String], goals: &[Goal], report: &mut Repo
 
 /// ホストが読む形。置く場所と、その中身。中のライブラリは、どの形式も同じ
 pub fn bundle(target: &Target, project: &Project, lock: &Lock, format: &str, binary: &[u8]) -> Vec<(PathBuf, Vec<u8>)> {
-    let name = &project.name;
+    let mut files = Vec::new();
+    if target.os == "macos" {
+        let contents = PathBuf::from(format!("{}{}", project.name, suffix(format).unwrap_or_default())).join("Contents");
+        files.push((contents.join("Info.plist"), info(project, lock, format).into_bytes()));
+        files.push((contents.join("PkgInfo"), b"BNDL????".to_vec()));
+    }
+    files.push((program(target, &project.name, format), binary.to_vec()));
+    files
+}
+/// できたもののうち、プログラムが入っているファイル
+pub fn program(target: &Target, name: &str, format: &str) -> PathBuf {
     let out = PathBuf::from(format!("{name}{}", suffix(format).unwrap_or_default()));
     let (contents, cpu) = (out.join("Contents"), kit::cpu(target.triples[0]));
     match (target.os, format) {
-        ("macos", _) => vec![
-            (contents.join("Info.plist"), info(project, lock, format).into_bytes()),
-            (contents.join("PkgInfo"), b"BNDL????".to_vec()),
-            (contents.join("MacOS").join(name), binary.to_vec()),
-        ],
-        ("windows", "vst3") => vec![(contents.join(if cpu == "aarch64" { "arm64-win" } else { "x86_64-win" }).join(&out), binary.to_vec())],
-        (_, "vst3") => vec![(contents.join(format!("{cpu}-linux")).join(format!("{name}.so")), binary.to_vec())],
-        _ => vec![(out, binary.to_vec())],
+        ("macos", _) => contents.join("MacOS").join(name),
+        ("windows", "vst3") => contents.join(if cpu == "aarch64" { "arm64-win" } else { "x86_64-win" }).join(&out),
+        (_, "vst3") => contents.join(format!("{cpu}-linux")).join(format!("{name}.so")),
+        _ => out,
     }
 }
 

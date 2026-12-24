@@ -5,6 +5,7 @@ mod kit;
 mod lock;
 mod parts;
 mod project;
+mod songs;
 #[path = "../../tests/scene.rs"]
 mod scene;
 

@@ -80,7 +80,7 @@ volund forge --target windows macos    # 選んで作る
 | `volund new` | ひな形を作る |
 | `volund check` | 設定とつまみの番号を、数秒で確かめる |
 | `volund forge` | CLAP・VST3・AU（Mac 用）をビルドする。`--target` で、ほかの OS 用も |
-| `volund temper` | できたプラグインを 31 項目で検査する。`clap-validator` と `vst3-validator` があれば、一緒に流す |
+| `volund temper` | できたプラグインを 33 項目で検査する。`clap-validator` と `vst3-validator` があれば、一緒に流す |
 | `volund explain` | 検査の番号から、原因と直し方を出す |
 
 ## 目指すことと、今
@@ -91,6 +91,7 @@ volund forge --target windows macos    # 選んで作る
 | Windows・macOS・Linux 用を、1 台の PC から作る | Linux の PC で作れた。本物の Windows と macOS で動かすのはこれから |
 | DAW が音を区切る長さが違っても、同じ音になる | できた |
 | OS と CPU が違っても、1 ビットも違わない音になる | できた。Linux（x64 と ARM）と Windows（x64）用で確かめた。macOS はこれから |
+| バージョンを上げても、前に作った曲の音が変わらない | できた。変わったら検査で止まり、わざとなら人が認める |
 | 重い処理は、同じ所を 2 回目に再生するときに計算しない | メモリに覚える分はできた。SSD に置く分はこれから |
 | AI が、自分で作って自分で確かめられる | 説明書と検査はできた。音と画面を AI に見せる道具はこれから |
 | 録音するときは、スイッチ 1 つで追加の遅延をなくす | これから |

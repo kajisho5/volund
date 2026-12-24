@@ -276,25 +276,37 @@ fn breaking(root: &Path) -> Option<(String, String)> {
     (!trial.problems.is_empty()).then(|| (product.name, trial.lines().join("\n")))
 }
 
+/// 端末の前に、人がいるか。打ち込む側と、聞く文が出る側の、両方が端末
+pub fn has_person() -> bool {
+    io::stdin().is_terminal() && io::stderr().is_terminal()
+}
+/// changes を見せて、製品名を打ち込んでもらう。違えば、終了コード 5 で止まる
+pub fn ask_person(changes: &str, name: &str, report: &mut Report) -> Done<()> {
+    let question = say!("続けるなら、製品名（{name}）を打ち込む：", "type the product name ({name}) to go on: ");
+    let _ = write!(io::stderr(), "{changes}\n{question}"); // 書けない端末なら、答えも来ない
+    if ask()?.trim() == name {
+        return Ok(());
+    }
+    let title = pick("製品名が違うので、何も変えていない", "the name does not match; nothing was changed");
+    report.stop(PERSON, Problem::new("person", title))
+}
+
 /// --break：互換を壊してよいかを、端末の前の人に確かめる。壊すものがなければ聞かずに false
 fn confirm(root: &Path, report: &mut Report) -> Done<bool> {
-    let mut refuse = |why| report.stop(PERSON, Problem::new("person", why));
-    if !(io::stdin().is_terminal() && io::stderr().is_terminal()) {
+    let mut refuse = |title| report.stop(PERSON, Problem::new("person", title));
+    if !has_person() {
         return refuse(pick("--break は、人が端末で実行したときだけ使える", "--break only works when a person runs it in a terminal"));
     }
     let shown = breaking(root);
     let Some((name, changes)) = &shown else { return Ok(false) };
-    let question = say!("続けるなら、製品名（{name}）を打ち込む：", "type the product name ({name}) to go on: ");
-    let _ = write!(io::stderr(), "{changes}\n{question}"); // 書けない端末なら、答えも来ない
-    if ask()?.trim() != name {
-        return refuse(pick("製品名が違うので、何も変えていない", "the name does not match; nothing was changed"));
-    }
+    ask_person(changes, name, report)?;
     if breaking(root) != shown {
         // 見せていない変更まで、認めたことにしない
-        return refuse(pick(
+        let title = pick(
             "聞いている間に設定が変わったので、何も変えていない。もう一度実行する",
             "the settings changed while asking; nothing was changed. Run this again",
-        ));
+        );
+        return report.stop(PERSON, Problem::new("person", title));
     }
     Ok(true)
 }

@@ -52,6 +52,28 @@ impl Target {
             _ => ".so",
         }
     }
+
+    /// ほかの OS か CPU 用のファイルか。head は、ファイルの先頭。プラグインのファイルに見えなければ false
+    pub fn is_foreign(&self, head: &[u8]) -> bool {
+        let number = |at: usize| head.get(at..at + 2).map_or(0, |two| u16::from_le_bytes([two[0], two[1]]));
+        let (os, found) = match head {
+            [0x7f, b'E', b'L', b'F', ..] => ("linux", number(18)),
+            [b'M', b'Z', ..] => ("windows", number(usize::from(number(0x3c)) + 4)),
+            [0xca, 0xfe, 0xba, 0xbe, ..] | [0xcf, 0xfa, 0xed, 0xfe, ..] => return self.os != "macos",
+            _ => return false,
+        };
+        os != self.os || found != machine(self.os, cpu(self.triples[0]))
+    }
+}
+
+/// ファイルの先頭に書く、CPU の番号
+fn machine(os: &str, cpu: &str) -> u16 {
+    match (os, cpu) {
+        ("windows", "x86_64") => 0x8664,
+        ("windows", _) => 0xaa64,
+        (_, "x86_64") => 62,
+        _ => 183,
+    }
 }
 
 pub fn cpu(triple: &str) -> &str {
@@ -127,7 +149,7 @@ pub fn prepare(folder: &Path, triple: &str) -> Result<Kit, Trouble> {
         let mut names: Vec<(&str, &str)> = sections(WINDOWS).into_iter().flat_map(|(dll, names)| names.into_iter().map(move |name| (name, dll))).collect();
         more.retain(|name| !names.iter().any(|one| one.0 == name));
         names.extend(more.iter().map(|name| (name.as_str(), likely_dll(name))));
-        let full = import_library(if is_x86 { 0x8664 } else { 0xaa64 }, &names);
+        let full = import_library(machine("windows", cpu(triple)), &names);
         wanted.extend(WINDOWS_FILES.map(|name| (format!("{name}.lib"), if name == "kernel32" { full.clone() } else { ARCHIVE.to_vec() })));
         flags.push("-Ctarget-feature=+crt-static".to_string()); // Visual C++ のランタイムを、DLL として探さない
         flags.extend([format!("/LIBPATH:{place}"), "/NODEFAULTLIB".to_string(), "/ERRORLIMIT:0".to_string()].map(|word| format!("-Clink-arg={word}")));
@@ -162,7 +184,7 @@ pub fn prepare(folder: &Path, triple: &str) -> Result<Kit, Trouble> {
         for (file, names) in &files {
             let short = file.split('.').next().unwrap_or_default();
             let short = if short.starts_with("ld-linux") { "libld-linux" } else { short };
-            wanted.push((format!("{short}.so"), shared_library(if is_x86 { 62 } else { 183 }, file, names)));
+            wanted.push((format!("{short}.so"), shared_library(machine("linux", cpu(triple)), file, names)));
         }
         // 中身のない関数を、DAW が開くときでなく、ここで見つける
         flags.extend([format!("-L{place}"), "-lld-linux".to_string(), "-zdefs".to_string(), "--error-limit=0".to_string()].map(|word| format!("-Clink-arg={word}")));

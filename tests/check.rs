@@ -242,37 +242,9 @@ fn breaking_without_a_terminal() {
 #[cfg(target_os = "linux")]
 mod terminal {
     use super::*;
-    use std::io::{Read, Write};
+    use crate::terminal::{answer, shell};
+    use std::io::Write;
     use std::process::{Command, Stdio};
-
-    /// line を、端末につないだシェルで動かす。端末は script（util-linux）が作る
-    fn shell(scene: &Scene, line: &str) -> Command {
-        let mut command = scene.command("script");
-        command.env("VOLUND", env!("CARGO_BIN_EXE_volund")).env("SHELL", "/bin/sh").args(["-qefc", line, "/dev/null"]);
-        command
-    }
-
-    /// 聞かれたら act をして、answer を打つ。戻り値は、終了コード、端末に出た文、標準出力
-    fn answer(scene: &Scene, words: &str, answer: &str, act: impl FnOnce()) -> (Option<i32>, String, String) {
-        let line = format!("echo $$ > pid.txt; exec \"$VOLUND\" check --break {words} > out.txt");
-        let mut child = shell(scene, &line).stdin(Stdio::piped()).stdout(Stdio::piped()).spawn().unwrap();
-        let (mut keys, mut shown, mut screen, mut act) = (child.stdin.take().unwrap(), child.stdout.take().unwrap(), Vec::new(), Some(act));
-        let mut more = [0; 4096];
-        while let Ok(count @ 1..) = shown.read(&mut more) {
-            screen.extend(&more[..count]);
-            if String::from_utf8_lossy(&screen).contains("打ち込む：")
-                && let Some(act) = act.take()
-            {
-                act();
-                keys.write_all(answer.as_bytes()).unwrap();
-            }
-        }
-        let code = child.wait().unwrap().code();
-        let out = scene.text("out.txt");
-        fs::remove_file(scene.path("out.txt")).unwrap();
-        fs::remove_file(scene.path("pid.txt")).unwrap();
-        (code, String::from_utf8(screen).unwrap(), out)
-    }
 
     /// 打ち込む側と、聞く文が出る側。片方だけが端末でも、人が見ているとは限らない
     #[test]
@@ -290,31 +262,31 @@ mod terminal {
     #[test]
     fn asking_a_person() {
         let (scene, record) = breaking();
-        let (code, screen, _) = answer(&scene, "", "First\n", || {});
+        let (code, screen, _) = answer(&scene, "check --break", "First\n", || {});
         assert_eq!((code, screen.contains("max = 36.0")), (Some(5), true));
         assert_eq!(scene.text("volund.lock"), record);
 
-        let (code, screen, _) = answer(&scene, "", "First Blade\n", || scene.edit("max = 36.0", "max = 48.0"));
+        let (code, screen, _) = answer(&scene, "check --break", "First Blade\n", || scene.edit("max = 36.0", "max = 48.0"));
         assert_eq!((code, screen.contains("聞いている間に設定が変わった")), (Some(5), true)); // 見せていない変更は認めない
         assert_eq!(scene.text("volund.lock"), record);
         scene.edit("max = 48.0", "max = 36.0");
 
         let stop = || assert!(Command::new("kill").arg(scene.text("pid.txt").trim()).status().unwrap().success());
-        for (code, _, out) in [answer(&scene, "--json", "\u{3}", || {}), answer(&scene, "--json", "", stop)] {
+        for (code, _, out) in [answer(&scene, "check --break --json", "\u{3}", || {}), answer(&scene, "check --break --json", "", stop)] {
             let data = crate::json::read(&out).unwrap(); // Ctrl+C と、外からの停止
             assert_eq!((code, summary(&data), data.at("problems").list().len()), (Some(130), "途中で止めた", 0));
             assert_eq!(scene.text("volund.lock"), record);
         }
 
-        let (code, _, out) = answer(&scene, "", "First Blade\n", || {});
+        let (code, _, out) = answer(&scene, "check --break", "First Blade\n", || {});
         assert_eq!((code, &*out), (Some(0), "7 項目中 5 合格、0 不合格、2 未実施\n"));
         assert!(scene.text("volund.lock").contains("max   = 36.0"));
         scene.json(&["check"], 0);
 
         let never = || panic!("聞かないはず");
-        assert_eq!(answer(&scene, "", "", never).0, Some(0)); // 壊す変更がなければ、聞かずに通る
+        assert_eq!(answer(&scene, "check --break", "", never).0, Some(0)); // 壊す変更がなければ、聞かずに通る
         scene.edit("\"0.1.0\"", "\"1\"");
-        assert_eq!(answer(&scene, "", "", never).0, Some(2)); // 設定の誤りは、認めても通らない
+        assert_eq!(answer(&scene, "check --break", "", never).0, Some(2)); // 設定の誤りは、認めても通らない
     }
 
     /// 認めたあとは、コミットするまで check が止める
@@ -326,7 +298,7 @@ mod terminal {
         scene.commit();
         scene.edit("max     = 24.0", "max = 36.0");
         scene.json(&["check"], 1);
-        let (code, screen, _) = answer(&scene, "", "First Blade\n", || {});
+        let (code, screen, _) = answer(&scene, "check --break", "First Blade\n", || {});
         assert_eq!((code, screen.contains("volund.toml と一緒にコミットする")), (Some(0), true));
         let data = scene.json(&["check"], 1);
         assert!(text(errors(&data)[0], "fix").contains("認めたものなら、コミットする"));

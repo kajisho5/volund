@@ -5,8 +5,7 @@ use crate::{finish, only, places, summary, text, told};
 use std::collections::BTreeMap;
 use std::fs;
 
-const FILES: [&str; 8] =
-    [".gitignore", "AGENTS.md", "CLAUDE.md", "Cargo.toml", "src/lib.rs", "tests/golden/.gitkeep", "tests/states/.gitkeep", "volund.toml"];
+const FILES: [&str; 7] = [".gitignore", "AGENTS.md", "CLAUDE.md", "Cargo.toml", "src/lib.rs", "tests/states/.gitkeep", "volund.toml"];
 
 /// folder の中の全部
 fn contents(scene: &Scene, folder: &str) -> BTreeMap<String, String> {

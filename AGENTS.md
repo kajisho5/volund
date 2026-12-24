@@ -45,7 +45,7 @@ cargo test --test all                          # コマンド。`cargo test --te
 #   check、cli、code（作るコード）、new、project（設定）
 #   forge    ビルド
 #   temper   わざと壊した見本が、狙った番号で落ちるか
-#   guide    説明書の例と見本が、手順のとおりに作れて、検査に通るか
+#   guide    説明書の例と見本が、手順のとおりに作れて、検査に通るか。見本の音が、前と 1 ビットも違わないか
 ```
 
 - `forge` の試験は、5 つの相手のプラグインを全部作る。先に 1 度だけ `rustup target add x86_64-pc-windows-msvc aarch64-pc-windows-msvc x86_64-apple-darwin aarch64-apple-darwin x86_64-unknown-linux-gnu aarch64-unknown-linux-gnu` を流す。

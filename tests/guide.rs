@@ -2,7 +2,7 @@
 
 use crate::scene::{SPEC, Scene, between, chapter, ticked};
 use crate::temper::has_validator;
-use crate::texts;
+use crate::{json, text, texts};
 use std::collections::BTreeSet;
 use std::fs;
 use std::path::Path;
@@ -73,7 +73,12 @@ fn make(product: &Scene, words: &[&str]) {
     let mut expected = later();
     expected.extend(["C04", "C05"].map(str::to_string)); // 製品が 1 つだけなので、比べる相手がない。AAX の SDK もない
     expected.extend([("clap", "F01"), ("vst3", "F02")].into_iter().filter(|one| !has_validator(one.0)).map(|one| one.1.to_string()));
-    if words.is_empty() { assert_eq!(skipped, expected) } else { assert!(skipped.is_subset(&expected), "{skipped:?}") }
+    if words.is_empty() {
+        expected.extend(["S14", "P04"].map(str::to_string)); // 作ったばかりで、前のバージョンがない
+        assert_eq!(skipped, expected);
+    } else {
+        assert!(skipped.is_subset(&expected), "{skipped:?}");
+    }
 }
 
 /// 5 章の例
@@ -95,11 +100,15 @@ fn the_example() {
 fn an_example(name: &str) {
     let from = Path::new(env!("CARGO_MANIFEST_DIR")).join("examples").join(name);
     let product = Scene::new();
-    for file in ["Cargo.toml", "Cargo.lock", "volund.toml", "volund.lock", "src/lib.rs"] {
+    for file in ["Cargo.toml", "Cargo.lock", "volund.toml", "volund.lock", "src/lib.rs", "tests/states/0.1.0.toml"] {
         product.put(file, fs::read(from.join(file)).unwrap());
     }
     make(&product, &["--quick"]);
     assert_eq!(product.text("volund.lock"), fs::read_to_string(from.join("volund.lock")).unwrap()); // 番号の記録が古くない
+    // VOLUND を直しても、製品の音は 1 ビットも変わらない
+    let report = json::read(&product.text("build/temper/report.json")).unwrap();
+    let sounds: Vec<_> = report.at("results").list().iter().filter(|one| text(one, "code") == "S14").map(|one| text(one, "measured")).collect();
+    assert_eq!(sounds, ["4 曲。1 ビットも違わない"; 2]);
 }
 #[test]
 fn first_blade() {

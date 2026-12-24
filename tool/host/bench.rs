@@ -5,6 +5,7 @@ use crate::text::say;
 use super::watch::thread_time;
 use std::cell::RefCell;
 use std::ops::Range;
+use std::path::PathBuf;
 use std::rc::Rc;
 
 /// 同じ種からは、どの OS でも同じ数が出る（splitmix64）
@@ -145,6 +146,9 @@ pub struct Options {
     pub mix: Option<u32>,   // Mix のつまみの番号
     pub frame: Vec<u32>,    // 共通の枠のつまみの番号
     pub limit: Option<f64>, // ゆるめた基準（temper.allow）
+    pub songs: PathBuf,       // 前のバージョンの曲の記録があるフォルダ
+    pub out: PathBuf,         // 新しい記録を書くフォルダ
+    pub new: Option<String>,  // 新しく記録するバージョン
 }
 
 // ---- つまみの動きを、形式ごとの決まりで届ける -------------------------------
@@ -255,7 +259,7 @@ pub fn timed(p: &mut dyn Plugin, take: &Take, blocks: &[usize]) -> Done<(Sound, 
 #[derive(Clone)]
 pub struct Bench<'a> {
     module: &'a dyn Module,
-    options: Options,
+    pub options: Options,
     pub params: Vec<Param>,
     pub channels: usize,
     pub side_channels: usize,

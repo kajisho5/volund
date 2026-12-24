@@ -3,20 +3,23 @@
 //! 検査の中身は、host/ の小さなホスト。ここは、それを項目ごとに別のプロセスで動かして、結果をまとめる
 
 use crate::cli::{Args, Opt};
-use crate::files;
+use crate::files::{self, Trouble};
+use crate::git::{self, git};
 use crate::json;
 use crate::kit::Target;
 use crate::lock::Lock;
 use crate::process::{self, Said};
 use crate::project::{self, Project};
-use crate::report::{Done, Problem, Report, USAGE};
+use crate::report::{Done, FAILED, PERSON, Problem, Report, STOPPED, Stop, USAGE};
+use crate::songs::{self, Record};
 use crate::text::{is_english, pick, say};
 use crate::value::{Value, table};
 use crate::{AS_HOST, check, forge};
 use std::env;
 use std::ffi::OsString;
-use std::io::{self, ErrorKind};
-use std::path::PathBuf;
+use std::fs::File;
+use std::io::{self, ErrorKind, Read as _};
+use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::thread;
@@ -29,7 +32,7 @@ const CODES: [&str; 47] = [
     "U01", "U02", "U03", "U04", "U05", "U06", "F01", "F02", "F03", "F04", "F05",
 ];
 /// C 全部のほかに、--quick で見るもの
-const QUICK: [&str; 11] = ["S01", "S03", "S06", "S15", "S16", "P02", "P03", "R01", "U01", "U02", "F01"];
+const QUICK: [&str; 13] = ["S01", "S03", "S06", "S14", "S15", "S16", "P02", "P03", "P04", "R01", "U01", "U02", "F01"];
 
 /// S02 のほかの項目は、先頭のレートで見る。S02 は、いちばん後ろのレートの音を、その半分のレートの音と比べる
 const RATES: [u32; 6] = [48000, 44100, 88200, 96000, 176_400, 192_000];
@@ -40,9 +43,12 @@ const SOUND: [&str; 19] = [
 /// 時間を測るので、ほかの項目と同時に動かさない
 const TIMED: [&str; 2] = ["S07", "S11"];
 /// 基準が 1 つの数の項目
-const NUMERIC: [&str; 20] = [
-    "S01", "S02", "S03", "S04", "S05", "S07", "S08", "S09", "S10", "S11", "S13", "S16", "S17", "S18", "P01", "P02", "R01", "R05", "F01", "F02",
+const NUMERIC: [&str; 21] = [
+    "S01", "S02", "S03", "S04", "S05", "S07", "S08", "S09", "S10", "S11", "S13", "S14", "S16", "S17", "S18", "P01", "P02", "R01", "R05", "F01",
+    "F02",
 ];
+/// 記録する前に通るもの。同じ曲がいつも同じ音で鳴り、有限の値で、前の曲を開けること
+const BEFORE_RECORD: [&str; 3] = ["S10", "P01", "P04"];
 const VALIDATORS: [(&str, &str); 2] = [("F01", "clap"), ("F02", "vst3")];
 const PATIENCE: u64 = 600; // 1 項目がこの秒数で終わらなければ打ち切る
 
@@ -53,7 +59,7 @@ pub fn is_code(text: &str) -> bool {
     CODES.contains(&text)
 }
 fn is_by_host(code: &str) -> bool {
-    SOUND.contains(&code) || matches!(code, "R01" | "R05")
+    SOUND.contains(&code) || matches!(code, "S14" | "P04" | "R01" | "R05")
 }
 fn validator(code: &str) -> Option<&'static str> {
     VALIDATORS.iter().find(|one| one.0 == code).map(|one| one.1)
@@ -62,13 +68,9 @@ fn validator(code: &str) -> Option<&'static str> {
 /// まだ検査できない理由
 pub fn not_yet(code: &str) -> Option<&'static str> {
     Some(match code {
-        "S14" => pick(
-            "前のバージョンの音を記録する --record を、まだ作っていない",
-            "--record, which keeps the sound of the previous version, is not implemented yet",
-        ),
         "S15" => pick("録音スイッチを、まだ作っていない", "the recording switch is not implemented yet"),
         "F03" if !cfg!(target_os = "macos") => pick("auval は macOS にしかない", "auval exists only on macOS"),
-        "P04" | "P05" | "R02" | "R03" | "R04" | "F03" => pick("この検査を、まだ作っていない", "this check is not implemented yet"),
+        "P05" | "R02" | "R03" | "R04" | "F03" => pick("この検査を、まだ作っていない", "this check is not implemented yet"),
         "F04" | "F05" => pick("AAX を作る部分は、まだない", "building AAX is not implemented yet"),
         _ if code.starts_with('U') => pick("画面を、まだ作っていない", "the window is not implemented yet"),
         _ => return None,
@@ -76,26 +78,24 @@ pub fn not_yet(code: &str) -> Option<&'static str> {
 }
 
 pub fn options() -> Vec<Opt> {
-    let record = pick("今の音と保存データを記録する（まだ使えない）", "record the current sound and saved data (not available yet)");
+    let record = pick("今のバージョンの曲と音を tests/states/ に記録する。公開するときに使う", "keep songs of this version and their sound in tests/states/; for releases");
     vec![
-        Opt::flag("--quick", pick("60 秒以内で終わる項目だけ", "only the checks that finish within 60 seconds")),
+        Opt::flag("--quick", pick("60 秒以内で終わる項目だけ", "only the checks that finish within 60 seconds")).not_with("--record"),
         Opt::value("--only", "S01,R03", pick("この番号の項目だけ", "only these checks")).not_with("--quick"),
-        Opt::flag("--record", record),
+        Opt::flag("--record", record).not_with("--only"),
     ]
 }
 
 pub fn run(args: &Args, report: &mut Report) -> Done<()> {
     if args.has("--record") {
-        return report.stop(USAGE, Problem::new("usage", pick("--record は、まだ作っていない", "--record is not implemented yet")));
+        return record(args, report);
     }
     let codes = match args.text("--only") {
         Some(text) => only(&text, report)?,
         None if args.has("--quick") => CODES.into_iter().filter(|code| code.starts_with('C') || QUICK.contains(code)).collect(),
         None => CODES.to_vec(),
     };
-    let (project, lock) = check::inspect(&args.root, report, false).inspect_err(|_| {
-        report.summary += pick("。直すまで、プラグインの検査はしない", "; the plug-in is not tested until they are fixed");
-    })?;
+    let (project, lock) = load(args, report)?;
     let more = pick("ほかの製品との重なりは、volund check --all <フォルダ> で調べる", "use volund check --all <folder> to look for clashes with other products");
     report.skip("C04", more);
     report.skipped.retain(|skipped| codes.contains(&skipped.0));
@@ -104,8 +104,11 @@ pub fn run(args: &Args, report: &mut Report) -> Done<()> {
     let mut results = Vec::new();
     if codes.iter().any(|code| !code.starts_with('C')) {
         let files = built(&project, report)?;
-        let mut session = Session { files, codes: &codes, limits, knobs: knobs(&project, &lock), only_bypass: project.params.len() == 1, report };
+        let mut session = Session { files, codes: &codes, limits, hints: hints(&project, &lock), only_bypass: project.params.len() == 1, report };
         results = session.inspect();
+    }
+    if codes.contains(&"S14") {
+        report.problems.extend(touched(&project.root));
     }
     if process::is_stopped() {
         return Ok(()); // 途中までの結果は、残さない
@@ -113,6 +116,12 @@ pub fn run(args: &Args, report: &mut Report) -> Done<()> {
     report.summary = summary(&codes, report);
     write(&project, &results, report);
     Ok(())
+}
+
+fn load(args: &Args, report: &mut Report) -> Done<(Project, Lock)> {
+    check::inspect(&args.root, report, false).inspect_err(|_| {
+        report.summary += pick("。直すまで、プラグインの検査はしない", "; the plug-in is not tested until they are fixed");
+    })
 }
 
 // ---- 何を検査するか ----
@@ -147,35 +156,48 @@ fn limits(project: &Project, report: &mut Report) -> Done<Vec<(&'static str, f64
 /// できているプラグイン。形式と場所
 type Files = Vec<(&'static str, PathBuf)>;
 
-/// build/ か、なければ build/<この PC の名前>/（forge --target で、ほかの PC で作ったとき）
+/// build/ か、そこにこの PC 用のものがなければ build/<この PC の名前>/（ほかの PC で、forge --target で作ったとき）
 fn built(project: &Project, report: &mut Report) -> Done<Files> {
     let wanted = VALIDATORS.map(|one| one.1).into_iter().filter(|format| project.formats.iter().any(|one| one == format));
     let wanted: Vec<_> = wanted.map(|format| (format, format!("{}{}", project.name, forge::suffix(format).unwrap_or_default()))).collect();
     let own = Target::here().map(|target| format!("build/{}", target.name));
-    let has_any = |folder: &String| wanted.iter().any(|(_, name)| project.root.join(folder).join(name).exists());
+    let is_here = |folder: &str, format: &str, name: &str| is_for_here(&project.root.join(folder), name, &project.name, format);
+    let has_any = |folder: &String| wanted.iter().any(|(format, name)| is_here(folder, format, name));
     let folder = ["build".to_string()].into_iter().chain(own).find(has_any).unwrap_or("build".to_string());
-    let places = wanted.into_iter().map(|(format, name)| (format, format!("{folder}/{name}")));
-    let (made, lost): (Vec<_>, Vec<_>) = places.partition(|(_, place)| project.root.join(place).exists());
+    let (made, lost): (Vec<_>, Vec<_>) = wanted.iter().partition(|(format, name)| is_here(&folder, format, name));
+    let places = |all: Vec<&(&'static str, String)>| -> Vec<_> { all.into_iter().map(|(format, name)| (*format, format!("{folder}/{name}"))).collect() };
+    let (made, lost) = (places(made), places(lost));
     if made.is_empty() {
         let expected: Vec<_> = lost.iter().map(|(_, place)| place.as_str()).collect();
-        let problem = Problem::new("usage", pick("検査するプラグインが、build/ にない", "there is no plug-in to test in build/"));
+        let problem = Problem::new("usage", pick("この PC で開けるプラグインが、build/ にない", "build/ has no plug-in that this computer can open"));
         let problem = problem.expected(if lost.is_empty() { "clap / vst3".to_string() } else { expected.join(" ") });
         return report.stop(USAGE, problem.fix("volund forge"));
     }
     for (format, place) in lost {
-        report.skip(format, say!("{place} がないので、この形式は検査していない", "this format was not tested because {place} does not exist"));
+        let why = say!("この PC 用の {place} がないので、この形式は検査していない", "this format was not tested because there is no {place} for this computer");
+        report.skip(format, why);
     }
     Ok(made.into_iter().map(|(format, place)| (format, project.root.join(place))).collect())
 }
+/// folder の file が、この PC 用か。ほかの OS か CPU 用なら false。壊れているかどうかは、開いてみて分かる（F01・F02）
+fn is_for_here(folder: &Path, file: &str, name: &str, format: &str) -> bool {
+    let place = folder.join(file);
+    let Some(here) = Target::here() else { return place.exists() };
+    let program = if place.is_dir() { folder.join(forge::program(here, name, format)) } else { place };
+    let mut head = Vec::new();
+    let _ = File::open(&program).and_then(|file| file.take(1 << 16).read_to_end(&mut head)); // 読めない理由も、開いてみて分かる
+    program.is_file() && !here.is_foreign(&head)
+}
 
-/// ホストに教える、共通の枠のつまみの番号
-fn knobs(project: &Project, lock: &Lock) -> Vec<String> {
+/// ホストに教えること：共通の枠のつまみの番号と、前のバージョンの曲の記録の場所
+fn hints(project: &Project, lock: &Lock) -> Vec<OsString> {
     let numbers = project.params.iter().filter(|p| p.frame).filter_map(|p| lock.numbers.get(&p.id));
-    let mut knobs = vec!["--frame".to_string(), numbers.map(i64::to_string).collect::<Vec<_>>().join(",")];
+    let numbers = numbers.map(i64::to_string).collect::<Vec<_>>().join(",");
+    let mut hints: Vec<OsString> = vec!["--frame".into(), numbers.into(), "--songs".into(), project.root.join(songs::FOLDER).into()];
     if let Some(mix) = lock.numbers.get("volund.mix") {
-        knobs.extend(["--mix".to_string(), mix.to_string()]);
+        hints.extend(["--mix".into(), mix.to_string().into()]);
     }
-    knobs
+    hints
 }
 
 // ---- 検査する ----
@@ -241,7 +263,7 @@ struct Session<'a> {
     files: Files,
     codes: &'a [&'static str],
     limits: Vec<(&'static str, f64)>, // ゆるめた基準
-    knobs: Vec<String>,
+    hints: Vec<OsString>,
     only_bypass: bool, // つまみが Bypass だけか
     report: &'a mut Report,
 }
@@ -253,7 +275,19 @@ impl Session<'_> {
         self.codes.contains(&code)
     }
     fn limit(&self, code: &str) -> Option<f64> {
+        let code = if code == "record" { "S14" } else { code }; // 音が変わったかは、同じ基準で決める
         self.limits.iter().find(|limit| limit.0 == code).map(|limit| limit.1)
+    }
+    /// 不合格があるか、途中で止められたら、ここで終わる
+    fn passes(&mut self, summary: &str) -> Done<()> {
+        if process::is_stopped() {
+            return Err(Stop(STOPPED));
+        }
+        if self.report.errors() == 0 {
+            return Ok(());
+        }
+        self.report.summary = summary.to_string();
+        Err(Stop(FAILED))
     }
 
     /// 全部を検査し、合わない所を report に入れる。戻り値は、動かした検査の結果の全部
@@ -321,7 +355,7 @@ impl Session<'_> {
         let file = self.files.iter().find(|file| file.0 == format).map(|file| file.1.as_os_str()).unwrap_or_default();
         let mut args: Vec<OsString> = vec![AS_HOST.into(), file.into(), code.into(), "--rate".into(), rate.to_string().into()];
         args.extend(["--lang", if is_english() { "en" } else { "ja" }].map(OsString::from));
-        args.extend(self.knobs.iter().map(OsString::from));
+        args.extend(self.hints.iter().cloned());
         args.extend(self.limit(code).into_iter().flat_map(|limit| ["--limit".into(), limit.to_string().into()]));
         let (out, failure) = match env::current_exe() {
             Ok(host) => run_tool(Command::new(host).args(args)).unwrap_or_else(|e| (String::new(), e.to_string())),
@@ -509,6 +543,125 @@ fn vst3_failures(out: &str) -> Failures {
         }
     }
     (count == Some(failures.len())).then_some(failures)
+}
+
+// ---- 前のバージョンの曲の記録（docs/spec.md 15 章） ----
+
+/// コミットした記録が、変わっているか消えていれば、その知らせ。人が認めたものも、コミットするまでは止める
+fn touched(root: &Path) -> Option<Problem> {
+    let words = ["diff", "--name-only", "--diff-filter=DMT", "--no-renames", "--relative", "-z", "HEAD", "--", songs::FOLDER];
+    let names = git(root, &words)?; // git の外か、まだ何もコミットしていなければ None
+    let names = String::from_utf8_lossy(&names);
+    let names: Vec<&str> = names.split('\0').filter(|name| name.ends_with(".toml")).collect();
+    let names = names.join(pick("・", ", "));
+    let title = say!("コミットした記録が、変わっているか、消えている：{names}", "a committed record was changed or removed: {names}");
+    let fix = say!(
+        "git checkout HEAD -- {0} で戻す。人が volund temper --record で認めたものなら、コミットする",
+        "run git checkout HEAD -- {0}. If a person accepted it with volund temper --record, commit it",
+        songs::FOLDER
+    );
+    (!names.is_empty()).then(|| Problem::new("S14", title).fix(fix))
+}
+
+/// コミットした記録か。git を使っていなければ、手元のものを全部守る
+fn is_kept(root: &Path, name: &str) -> bool {
+    if git::is_inside(root) { git(root, &["cat-file", "-e", &format!("HEAD:./{name}")]).is_some() } else { root.join(name).exists() }
+}
+
+fn place(version: &str) -> String {
+    format!("{}/{version}.toml", songs::FOLDER)
+}
+
+/// --record：今のバージョンの曲を、音と一緒に残す。前のバージョンの曲の音が変わるなら、人に認めてもらう
+fn record(args: &Args, report: &mut Report) -> Done<()> {
+    let (project, lock) = load(args, report)?;
+    report.skipped.clear();
+    if let Some(problem) = touched(&project.root) {
+        return report.stop(FAILED, problem);
+    }
+    let limits = limits(&project, report)?;
+    let files = built(&project, report)?;
+    let (version, out) = (&project.version, project.root.join("build/temper/states"));
+    let is_new = !is_kept(&project.root, &place(version));
+    let mut hints = hints(&project, &lock);
+    hints.extend(["--out".into(), out.clone().into()]);
+    if is_new {
+        hints.extend(["--new".into(), version.into()]);
+    }
+
+    let mut session = Session { files, codes: &BEFORE_RECORD, limits, hints, only_bypass: project.params.len() == 1, report };
+    session.inspect();
+    session.report.skipped.retain(|skipped| !BEFORE_RECORD.contains(&skipped.0)); // まだ記録がない、など
+    session.passes(pick("直すまで、記録しない", "nothing is recorded until this is fixed"))?;
+    files::remove(&out).or_else(|trouble| cannot_write(&trouble, session.report))?;
+    let said = session.ask(("record", session.files[0].0, RATES[0]));
+    session.tell("S14", &[&said], &[]);
+    session.passes(pick("記録できない", "cannot record"))?;
+
+    let made = songs::read(&out).unwrap_or_default();
+    let (new, old): (Vec<&Record>, Vec<&Record>) = made.iter().partition(|one| is_new && one.version == *version);
+    if let Some(built) = new.iter().flat_map(|one| &one.songs).find_map(|song| songs::made_by(&song.state)).filter(|built| built != version) {
+        let title = pick("build/ にあるのは、ほかのバージョンのプラグイン", "the plug-in in build/ has another version");
+        return session.report.stop(USAGE, Problem::new("usage", title).found(built).expected(version).fix("volund forge"));
+    }
+    let changes: Vec<&str> = said.text("measured").lines().collect();
+    accept(&project, is_new, &old, &changes, session.report)?;
+    for one in &made {
+        let done = files::put(&project.root.join(place(&one.version)), one.content().as_bytes(), false);
+        done.map(|_| ()).or_else(|trouble| cannot_write(&trouble, session.report))?;
+    }
+    session.codes = &["S14", "P04"];
+    session.inspect(); // 全部の形式で、もう一度鳴らす
+    session.passes(pick("記録したが、もう一度鳴らすと、同じ音にならない", "recorded, but the songs do not sound the same when played again"))?;
+
+    let Some(songs) = new.first().map(|one| one.songs.len()) else {
+        report.summary = say!("{version} の曲は、もう記録してある。音も変わっていない", "{version} is already recorded, and its sound has not changed");
+        return Ok(());
+    };
+    report.files.push(("record".to_string(), place(version)));
+    report.summary = say!("{version} の {songs} 曲を記録した", "recorded {songs} songs of {version}");
+    if !old.is_empty() {
+        let (count, versions) = (changes.len(), old.iter().map(|one| one.version.as_str()).collect::<Vec<_>>().join(pick("・", ", ")));
+        report.summary += &say!("。音を変えた曲 {count}（{versions}）", "; {count} songs have a new sound ({versions})");
+    }
+    report.summary += pick("。コミットする", "; commit them");
+    Ok(())
+}
+
+/// 前の曲の音が変わるなら、変えてよいかを確かめる。changes は、変わる曲の一覧
+fn accept(project: &Project, is_new: bool, old: &[&Record], changes: &[&str], report: &mut Report) -> Done<()> {
+    let found = changes.join(" / ");
+    if old.is_empty() {
+        return Ok(());
+    }
+    if !is_new {
+        let title = say!("{0} は、もう記録してある。音を変えるなら、バージョンを上げる", "{0} is already recorded; a new sound needs a new version", project.version);
+        let fix = pick(
+            "変えたつもりがなければ、最近の変更を見直す。変えたつもりなら、volund.toml の version を上げ、volund forge のあとで、もう一度実行する",
+            "if you did not mean to change it, look at the latest edits; if you did, raise version in volund.toml, run volund forge and run this again",
+        );
+        return report.stop(FAILED, Problem::new("S14", title).found(found).fix(fix));
+    }
+    if !old.iter().any(|one| is_kept(&project.root, &place(&one.version))) {
+        return Ok(());
+    }
+    let title = pick(
+        "前のバージョンの曲の音が変わる。その曲を開いた人には、これから新しい音で聞こえる",
+        "songs from previous versions will sound different to everyone who opens them",
+    );
+    if check::has_person() {
+        return check::ask_person(&format!("{title}\n  {}", changes.join("\n  ")), &project.name, report);
+    }
+    let fix = pick(
+        "変えたつもりがなければ、最近の変更を見直す。変えたつもりなら、人が端末で volund temper --record を実行して認める",
+        "if you did not mean to change it, look at the latest edits; if you did, a person accepts it by running volund temper --record in a terminal",
+    );
+    report.stop(PERSON, Problem::new("person", title).found(found).fix(fix))
+}
+
+fn cannot_write(trouble: &Trouble, report: &mut Report) -> Done<()> {
+    let problem = Problem::new("file", pick("記録のファイルを書けない", "cannot write the record")).at(trouble.file.display().to_string(), None);
+    report.stop(FAILED, problem.why(trouble.why.to_string()))
 }
 
 // ---- まとめ ----

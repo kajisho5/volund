@@ -12,6 +12,8 @@ mod project;
 mod scene;
 #[cfg(target_os = "linux")]
 mod temper;
+#[cfg(target_os = "linux")]
+mod terminal;
 
 #[allow(dead_code)]
 #[path = "../tool/json.rs"]

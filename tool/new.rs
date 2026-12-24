@@ -12,7 +12,7 @@ use crate::{lock, project};
 use std::fs;
 use std::path::Path;
 
-const TEMPLATE: [(&str, &str); 8] = [
+const TEMPLATE: [(&str, &str); 7] = [
     ("volund.toml", include_str!("template/volund.toml")),
     ("Cargo.toml", include_str!("template/package.toml")), // 同じ名前だと、cargo install が製品と間違えて警告を出す
     ("src/lib.rs", include_str!("template/src/lib.rs")),
@@ -20,7 +20,6 @@ const TEMPLATE: [(&str, &str); 8] = [
     ("CLAUDE.md", include_str!("template/CLAUDE.md")),
     (".gitignore", include_str!("template/gitignore")),
     ("tests/states/.gitkeep", ""), // 空のフォルダも git に残す
-    ("tests/golden/.gitkeep", ""),
 ];
 
 pub fn options() -> Vec<Opt> {

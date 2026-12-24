@@ -11,6 +11,7 @@ VOLUND で作るオーディオプラグイン。音の処理は Rust。
 | `src/lib.rs` | 音の処理 |
 | `volund.lock` | つまみの番号の記録。最初の `volund check` が作る。人も AI も直さず、`volund.toml` と一緒にコミットする |
 | `Cargo.toml` | Rust のプロジェクトの設定。ふだんは直さない。`Cargo.lock` は cargo が作るので、一緒にコミットする |
+| `tests/states/` | 公開したバージョンの曲と、その音の記録。`volund temper --record` が書く。人も AI も直さず、コミットする |
 | `build/` | できたもの。コミットしない |
 
 ## 進め方
@@ -18,6 +19,7 @@ VOLUND で作るオーディオプラグイン。音の処理は Rust。
 1. 直したら、`volund check`（設定と番号）、`volund forge`（ビルド）、`volund temper --quick`（検査）の順に通す。
 2. 出た問題には、場所・原因・直し方が付く。番号の意味は `volund explain C03`。どのコマンドも、`--json` で機械が読む形になる。
 3. 通らない検査は、ごまかさずに人へ伝える。
+4. 公開するときは、全部の検査（`volund temper`）のあとで `volund temper --record` を実行し、今のバージョンの曲と音を残す。次からは、直したときに前の曲の音が変わると、検査 S14 で止まる。
 
 ## 音の処理の決まり
 
@@ -32,6 +34,7 @@ VOLUND で作るオーディオプラグイン。音の処理は Rust。
 ## 人がすること
 
 - `volund.lock` をコミットしたあとで、パラメータの範囲・曲線・段階の順番を変える（`volund check --break`）。新しい id で足すだけなら、人はいらない。
+- 前のバージョンの曲の音を、わざと変える（`volund.toml` の `version` を上げて、`volund temper --record`）。
 - 検査の基準をゆるめる（`volund.toml` の `[[temper.allow]]`）。
 - 署名と公開。
 

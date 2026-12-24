@@ -40,6 +40,26 @@ fn targets() {
     assert!(here.os == std::env::consts::OS && here.suffix() == std::env::consts::DLL_SUFFIX);
 }
 
+/// ほかの OS か CPU 用のファイルを、開く前に見分ける
+#[test]
+fn files_for_other_systems() {
+    let elf = |machine: u16| [&b"\x7fELF\x02\x01\x01\0\0\0\0\0\0\0\0\0\x03\0"[..], &machine.to_le_bytes()].concat();
+    let pe = |machine: u16| {
+        let mut head = vec![0; 0x80];
+        (head[0], head[1], head[0x3c]) = (b'M', b'Z', 0x80);
+        [head, b"PE\0\0".to_vec(), machine.to_le_bytes().to_vec()].concat()
+    };
+    let mach = [0xcf, 0xfa, 0xed, 0xfe, 7, 0, 0, 1].to_vec();
+    let files = [("windows", pe(0x8664)), ("windows-arm", pe(0xaa64)), ("macos", universal(std::slice::from_ref(&mach))), ("macos", mach), ("linux", elf(62)), ("linux-arm", elf(183))];
+    for target in &TARGETS {
+        for (name, head) in &files {
+            assert_eq!(target.is_foreign(head), *name != target.name, "{} で {name} 用を見る", target.name);
+        }
+        assert!(target.is_foreign(&elf(40)) && target.is_foreign(&pe(0x14c))); // 32 ビット用
+        assert!([&b""[..], b"#!/bin/sh", b"\x7fEL"].into_iter().all(|head| !target.is_foreign(head))); // 開いてみないと分からない
+    }
+}
+
 /// 部品を書くのは、変わったときだけ。書いたら、cargo に作り直させる
 #[test]
 fn parts_for_the_linker() {

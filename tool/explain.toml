@@ -300,18 +300,19 @@ example = """
 volund temper --only S13 --json"""
 
 [S14]
-title = ["前のバージョンと、音が違う", "The sound differs from the previous version"]
+title = ["前のバージョンの曲と、音が違う", "A song from a previous version sounds different"]
 why = [
-  "tests/golden/ の記録と、今の音が違う。直したつもりのない所が変わったか、変えたあとに記録し直していない。",
-  "The sound differs from the record in tests/golden/. Either something changed by accident, or it was not recorded again after a change.",
+  "tests/states/ に残した曲を鳴らすと、残したときと違う音になる。直したつもりのない所が変わったか、わざと変えた音を、まだ人が認めていない。",
+  "A song kept in tests/states/ no longer sounds as it did. Either something changed by accident, or a person has not accepted the new sound yet.",
 ]
 fix = [
-  "変えたつもりがなければ、最近の変更を見直す。変えたつもりなら、記録し直してコミットする。",
-  "If you did not mean to change it, look at the latest edits. If you did, record it again and commit.",
+  "変えたつもりがなければ、最近の変更を見直す。変えたつもりなら、version を上げて forge し、人が端末で volund temper --record を実行して認める。",
+  "If you did not mean to change it, look at the latest edits. If you did, raise version, run forge, and have a person accept it with volund temper --record in a terminal.",
 ]
 example = """
+volund temper --only S14
 volund temper --record
-git add tests/golden tests/states"""
+git add tests/states"""
 
 [S15]
 title = ["録音スイッチを入れても、遅延が残る", "Latency remains with the recording switch on"]
@@ -412,17 +413,18 @@ let y = x.clamp(p.low.now(), p.high.now());        // NG
 let y = x.max(p.low.now()).min(p.high.now());  // OK"""
 
 [P04]
-title = ["古いバージョンの保存データを読めない", "Data saved by an older version cannot be loaded"]
+title = ["前のバージョンで保存した曲を開けない", "A song saved by a previous version does not open"]
 why = [
-  "公開したあとで、パラメータの id を変えたか、範囲を変えた。",
-  "The id or the range of a parameter changed after a release.",
+  "公開したあとで plugin.id を変えたか、tests/states/ の記録が手で直されている。",
+  "plugin.id changed after a release, or a record in tests/states/ was edited by hand.",
 ]
 fix = [
-  "volund.toml の id と範囲を、公開したときのものに戻す。足したパラメータの既定値は、足す前と同じ音になる値にする。",
-  "Restore the ids and ranges in volund.toml. Give a new parameter a default that sounds like the version without it.",
+  "volund.toml の plugin.id を、公開したときのものに戻す。記録は、コミットしたものに戻す。",
+  "Restore plugin.id in volund.toml. Restore the record from the last commit.",
 ]
 example = """
-git log -p -- volund.lock"""
+git log -p -- volund.toml tests/states
+git checkout HEAD -- tests/states"""
 
 [P05]
 title = ["つまみの操作の始まりと終わりが、対になっていない", "The start and end of a control movement do not match"]

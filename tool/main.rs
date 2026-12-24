@@ -18,6 +18,7 @@ mod process;
 mod project;
 mod report;
 mod rules;
+mod songs;
 mod source;
 mod temper;
 mod text;
