@@ -1,0 +1,659 @@
+# VOLUND design document
+
+Status: **approved** (2026-12-22). The look of the standard parts will be decided before the window is made (stage 4)
+The details are kept separately in the [specification](spec.md).
+
+How this is written: decisions are simply stated. Facts that were looked up and verified are marked "confirmed", expectations "estimate", and things not looked into yet "not confirmed".
+
+## 1. What VOLUND is
+
+A framework that takes an audio plugin all the way through "make → test → sign → distribute" with one tool.
+From one code base and one computer, you should be able to make CLAP, VST3, AU and AAX for every OS. The result sounds bit-identical on whatever computer it runs (7.5). Rust, Apache License 2.0.
+
+A pillar of the design is that whether a person or an AI makes the plugin, it can be checked in the same way with the same tools.
+
+The promise to the people who use the plugins is **"zero latency while recording, almost zero computation while mixing"**. The latency, computation and memory a plugin adds are reduced from the design up (chapters 7 and 11).
+
+The other promise is **"you don't have to trust the maker; you can check for yourself"**. The people who use a plugin can find out on their own computer what it does (chapter 14).
+
+The name comes from the legendary smith who made famous swords. The names of the commands follow the forge too.
+
+| Command | Alias | What it does |
+| --- | --- | --- |
+| `volund new` | | Creates a project from the template |
+| `volund check` | | Checks only the settings and the numbers, in seconds (needs neither a compiler nor an SDK) |
+| `volund forge` | `build` | Forge: builds every format |
+| `volund live` | `dev` | Swaps in the code you changed while the DAW stays open |
+| `volund temper` | `test` | Temper: checks the sound, safety, window and formats |
+| `volund listen` | | Turns sound into numbers and pictures (ears for an AI) |
+| `volund look` | | Turns the window into an image (eyes for an AI) |
+| `volund explain` | | Takes the code of a check and shows the cause and the fix |
+| `volund assay` | `inspect` | Assay: finds out from the file itself what a plugin is able to do. Works on plugins by other makers too |
+| `volund mcp` | | Connects VOLUND as a tool for AI apps |
+| `volund seal` | `sign` | Seal: signing and notarization |
+| `volund ship` | `release` | Ship: makes the installers and the update information |
+| `volund doctor` | | Lists missing tools and how to install them |
+
+## 2. Problems to solve
+
+| Problem | VOLUND's answer |
+| --- | --- |
+| Every format has its own manners | You write the DSP once. VOLUND takes care of the differences between formats |
+| You need a computer and development tools for each OS | All you need is Rust. One computer builds for every OS (D15) |
+| AAX is a world of its own | It is included from the start: fixed numbers, checks in advance, and the features that are missing (chapter 9) |
+| Bugs in the sound are first found in the user's DAW | 47 checks come with it from the start (chapter 12) |
+| Bugs in which the block size changes the sound appear again and again | The design does not let them happen (chapter 7) |
+| The same product sounds slightly different on Windows and Mac | VOLUND has its own math functions, so the sound is bit-identical everywhere (7.5) |
+| An update breaks the automation and saved settings of the users | The tool manages the numbers, and a breaking change stops the build (chapter 8) |
+| You reopen the DAW after every change, and a crash takes the DAW down | Code is swapped while the DAW stays open, and the inner plugin runs in a separate process (chapter 10) |
+| The same computation is repeated every time the same passage plays | From the second time on, the remembered result is returned (7.2) |
+| Opening a window takes a lot of memory | A window made of the standard parts is drawn without a browser (11.1) |
+| Sound is late while recording | One switch takes the added latency of everything to 0 (7.3) |
+| Signing, notarization, distribution and updates are built by hand each time | Two commands do it (chapter 15) |
+| You cannot tell what a plugin by an unknown maker does behind your back | The people who use it can check for themselves (chapter 14) |
+| An AI says "done" without being able to hear the sound | Sound and window become numbers and images, so the AI can check and fix its own work (chapter 13) |
+
+## 3. Conditions for passing
+
+| # | Condition | How it is checked |
+| --- | --- | --- |
+| G1 | The example plugin is short: up to 40 lines of DSP, 50 of settings and 15 for the window | Counting lines (without blank ones) |
+| G2 | Product code contains not a single branch by format | A search finds 0 |
+| G3 | The checks really work: for each one there is an example broken on purpose, and all of them are found. 0 false alarms on the healthy examples | Automatic tests |
+| G4 | AAX is really usable: inserting, automation, saving and reopening, export, side-chain, latency compensation and bypass all work in the developer version of Pro Tools | A person fills in a checklist |
+| G5 | No waiting: changing one line of the example is heard within 3 seconds, with the DAW open | Measurement |
+| G6 | Nothing is dragged down: when an isolated inner plugin is made to crash, the host keeps running and the sound is back within 1 second | Automatic tests |
+| G7 | Ready to distribute: verified signed installers, update information and a list of third-party licenses come out in one go | Automatic tests |
+| G8 | Works for real: 3 existing products are moved over, and the difference from before is below −120 dBFS | Comparing the sound |
+| G9 | An AI can do it alone: given only the guide for AI agents and VOLUND, it brings 8 or more of 10 tasks to a passing `temper --quick` without a person fixing anything | Measured with the task collection (`evals/`) |
+| G10 | It is not all left to the AI: a suggestion from a connected AI can be undone in one step. Before the switch is on, the AI can read nothing | Automatic tests |
+| G11 | Light while mixing: the second pass over the same passage takes 1/10 or less of the time of the first. After touching a parameter, the sound is the same as computing alone within 20 ms (200 ms for long reverbs and the like) | Automatic tests |
+| G12 | Light windows: a window made only of standard parts adds at most 20 MB of memory and opens within 100 ms | Measured on the 3 OSes |
+| G13 | No delay while recording: with the recording switch on, both the reported and the measured latency are 0 samples | Automatic tests |
+| G14 | Faster and lighter than what exists: a plugin with the same behavior is also made with the main existing frameworks, and in the same host VOLUND comes out ahead in processing time, opening time, memory, size, and how much the block size changes the sound | Measured at every change that affects speed. Items where it loses are reported with the reason |
+| G15 | Can be verified: files made from the same code in different places are bit-identical on the 3 OSes. All of the examples with something planted in them (network traffic, starting another program, writing files, DC, loud ultrasound) are found, with 0 false alarms on the healthy ones | Automatic tests |
+| G16 | One computer for everything: on a PC with only Rust installed, one command builds for Windows, macOS and Linux, and each build passes the checks on its OS. It is the same on a Windows, macOS or Linux PC | Automatic tests, and checks on each OS |
+| G17 | The same sound everywhere: with the same input and settings, the output is bit-identical on Windows, macOS and Linux, on x86-64 and ARM64. It does not get slower for that | Automatic tests on each OS. Speed is compared with using the OS's functions |
+
+## 4. What it does not do
+
+- Audio processing on the GPU, Android, VST2, LV2, and formats for browsers. They take a lot of work and are not needed to sell an ordinary plugin.
+- A new standard between DAWs and plugins. It would mean waiting for the DAWs to support it. For the format, VOLUND builds on CLAP.
+- Putting an AI's API key into a plugin, or sending the user's sound to the outside.
+- Declaring "this is safe". Someone with bad intentions can rewrite VOLUND itself. It shows what it found next to what it could not examine (chapter 14).
+- Instruments and ARA are not part of the first scope. The way in stays open (a setting for the kind, note input) so that they can be added later.
+
+## 5. Major decisions
+
+| # | Decision | What was not chosen | Reason |
+| --- | --- | --- | --- |
+| D1 | The language is Rust. No third-party libraries | C++17 | The compiler stops mistakes such as reading past an array, using something already freed, and threads getting in each other's way. Product code needs no `unsafe`. Rust is also the only tool you need. The first version was in C++17 and was replaced on 2026-12-24 (it is kept in the `cpp` branch) |
+| D2 | CLAP, VST3 and AU connect directly through VOLUND's own interfaces. AAX is made from CLAP with clap-wrapper (MIT) | Everything with clap-wrapper; everything by hand | clap-wrapper's VST3 uses about 0.54 MB per instance and passes on only the last of the parameter changes that arrive in a block. In AU it cannot restart while running, and the notice of an offline export does not arrive (both confirmed in v0.16.0). Connecting directly needs only Rust, and AU can be made on a PC without a Mac (D15). AU was first planned with clap-wrapper and was changed on 2026-12-24. For AAX, the missing features are added and also proposed to the original project |
+| D3 | A window is written in HTML. If it uses only standard parts, VOLUND draws it directly; free HTML is shown in the OS's WebView | Everything in a WebView; everything drawn by hand | A WebView uses about 430 MB per window (11.1). If everything is drawn by hand, free-form windows are impossible |
+| D4 | The product is described only in `volund.toml` | Both in tables in the code and in the settings | It can be checked without compiling, and the window, the tables for control surfaces and the numbers all come from the same source |
+| D5 | The tool manages the numbers in `volund.lock` | People take care | If a number that has been released moves, the work of the users breaks |
+| D6 | The DSP is called on a grid of absolute positions | Passing the host's blocks as they are | Bugs in which the block size changes the sound are prevented by design |
+| D7 | Swapping and isolation are both done by one sheath | Two separate mechanisms | Both are the same job: keep the outside and replace only the inside |
+| D8 | The tool (the `volund` command) is written in Rust too. The test host and VOLUND itself are inside that one program | Writing it in Python; making the host separately | It installs with one line. The versions of the tool, the checks and VOLUND itself always match. It was first written in Python and was replaced on 2026-12-24 |
+| D9 | The AAX SDK is only used as received from Avid by the person who uses it | Fetching it automatically | Nothing with unclear terms gets mixed in (chapter 9) |
+| D10 | An AI is treated as one of the users from the start | Making it for people and adding an explanation for AI later | An AI that has no way to check does not notice its mistakes. Ways to check have to be built into the foundation |
+| D11 | The same input and settings always give the same result. Audio state lives in storage provided by VOLUND | Leaving it to each product | Remembered results can be returned, and exports and checks can be compared. It is hard to add later |
+| D12 | A product that adds latency also has a way of working with a latency of 0 | Leaving it to the DAW | You can record while hearing that sound |
+| D13 | Safety is shown in a form that the people who use the plugin can check themselves | A "made with VOLUND, so it is safe" mark | Someone with bad intentions can put that mark on too |
+| D14 | Inaudible sound is not stopped but reported. Only DC and output that is almost all ultrasound are removed | Stopping everything below 20 Hz and above 20 kHz | Some music uses low sound you feel with your body, or ultrasound, on purpose. In a prototype that stopped all of it, even products that make low bass in the original code base were called "abnormal" (confirmed) |
+| D15 | Builds for every OS are made on one computer. They are linked only with the tools that come with Rust and VOLUND's own list of "names of OS functions and where they are" | A computer and a development kit for each OS | People without a Mac can build for the Mac. All a person has to provide is Rust, and an AI does not get stuck halfway either. Nothing from the development kits has to be distributed. The result depends less on the computer it was made on |
+| D16 | VOLUND has its own math functions (`sin`, `exp`, `pow` and so on) | Using those of the OS | The last digit of the OS's answers differs by OS, version and CPU. In processing with feedback this grows until it is a different sound (7.5). With its own functions, a computer other than the one that made it gives the same sound, and shows the same bugs |
+
+## 6. The whole picture
+
+```mermaid
+flowchart LR
+  A["volund.toml<br/>product, parameters"] --> F["volund forge"]
+  B["src<br/>DSP"] --> F
+  C["ui/index.html<br/>window (optional)"] --> F
+  F --> K["CLAP"]
+  F --> V["VST3"]
+  F --> U["AU"]
+  K --> X["AAX"]
+  K --> T["volund temper"]
+  V --> T
+  U --> T
+  X --> T
+  T --> S["volund seal"]
+  S --> H["volund ship"]
+  H --> N["the user's computer<br/>checked with volund assay"]
+```
+
+Inside, while it is running:
+
+```mermaid
+flowchart TB
+  H["DAW"] <--> W["format interfaces<br/>CLAP, VST3, AU: direct; AAX: clap-wrapper"]
+  W <--> R["VOLUND runtime<br/>numbers, saving, frame, grid"]
+  R <--> M["replay memory<br/>the second pass is returned from here"]
+  R <--> E["the product's DSP"]
+  R <--> G["bridge to the window"]
+  G <--> L["window of standard parts<br/>drawn directly by VOLUND"]
+  G <--> P["free window<br/>the OS's WebView"]
+```
+
+Folders:
+
+```text
+src/              what products use: Effect, Block, the parameter types; the promised API is only here
+src/runtime/      what is the same in every format: grid, numbers, saving, presets, frame, bridge to the window
+src/formats/      interfaces for each format: CLAP, VST3, AU
+src/platform/     the plugin's window on Windows, macOS and Linux
+src/draw/         draws the standard parts directly (light window)
+src/replay/       replay memory (the second pass is not computed)
+src/sheath/       the sheath (swapping and isolation)
+dsp/              optional parts: oversampling, FFT, convolution and so on
+license/          optional parts: license activation and update notices
+ui/               the standard window parts and the JavaScript API
+tool/             the volund command, with the test host (host/) and the template (template/)
+tests/            tests of VOLUND itself, and examples broken on purpose
+examples/         examples
+evals/            tasks for an AI to solve
+third_party/      licenses of the sources of the interface definitions (CLAP, VST3)
+```
+
+Not a single byte of a part that is not used goes into the finished plugin.
+
+## 7. The foundation of the DSP
+
+### 7.1 The block size does not change the sound
+
+DAWs hand over audio in all sorts of lengths, such as 64 or 1024. If coefficients and decisions are computed "per block as it arrives", the same song sounds different depending on a setting. In the products VOLUND grew out of, bugs of this kind had to be fixed product by product as well (confirmed).
+
+VOLUND changes the way the code is called.
+
+- The flow of audio is divided into a grid of 32 samples. During playback it is counted from the start of the song, so the same place always has the same division.
+- `control()` is called once at the start of each grid cell. Coefficients and decisions go here.
+- `process()` handles only the audio. If the DAW's block ends in the middle of a grid cell, it is called in two parts, but `control()` is not called more often.
+- Parameter changes take effect at the next grid cell (a delay of at most 31 samples, about 0.65 ms at 48 kHz). VOLUND joins the values in between smoothly.
+- Automation lines drawn in a VST3 DAW are followed with a delay of about 0.7 ms at any block size. Only sudden changes are spread over `smooth_ms`. If lines were smoothed as well, they would be about 20 ms late with a setting of 20 ms (measured).
+
+Thanks to this, working memory for 32 samples is enough for a product, and nothing breaks even if a DAW passes a block longer than it promised. Check S01 makes sure this holds.
+
+### 7.2 From the second pass on, nothing is computed
+
+While finishing a song, you play the same passage over and over. If the input and the settings are the same as before, so is the result. VOLUND remembers the result and returns it from the second time on.
+
+1. For each grid cell, a short number (a fingerprint) is made from the incoming audio and the settings.
+2. If the row of fingerprints is the same as before, the remembered sound is returned without calling the product.
+3. When a parameter moves or the incoming audio changes, it computes in the background, catches up with the current position and moves over smoothly. What it computes is whichever is shorter: onward from where the product was paused, or the most recent audio again from an empty state (for as many seconds as the product answers in `memory()`). Meanwhile the remembered sound keeps playing.
+
+The incoming audio itself is compared, so no cooperation from the DAW is needed. Step 3 is the same idea as "rewind and catch up", which is used in the networking of fighting games.
+
+Results measured with 10 products of the original code base (default settings, Linux, 64 samples at a time):
+
+| What was measured | Result |
+| --- | --- |
+| Time for one call | 3.5 to 63 µs when computed, about 0.15 µs when returned from memory (64-bit fingerprints, kept in RAM) |
+| The same audio through two newly inserted instances | 9 products were bit-identical |
+| Stopping and playing again from the start | 7 products were identical, 3 differed |
+| Playing from the middle | 7 products were identical within 0.15 seconds. A convolution reverb takes as long as its reverb. 2 products never matched |
+
+As these products were built, it would not work for all of them. So two things are promised from the start.
+
+- After `reset()`, the sound is the same as that of a new instance (check S05).
+- `memory()` answers correctly how many seconds back the sound still matters. Computing just that much again gives the same sound as computing all along (check S17).
+
+At first, step 3 was going to "go back to a save point that copies all audio state". It was changed to computing again, so the product's memory does not have to be copied, and products that hold a `std::vector` or the like work too. In exchange, products with a long memory and heavy computation cannot catch up in the promised time and are left out.
+
+Rules and limits:
+
+- An export does not use the replay memory. It always computes.
+- It does not work if a plugin earlier in the chain sounds different every time. Then everything is computed as usual.
+- Only the result of the product is remembered. Mix, Output and so on are computed every time, so moving them does not stop the replay.
+- If you moved a parameter or changed the input at some place the last time, and pass it without that change this time, the expectation is wrong. Until it catches up (within 20 ms), the previous sound plays.
+- One minute of stereo takes about 23 MB. Memory is used first, and what does not fit goes to the SSD (the SSD part does not exist yet).
+
+### 7.3 The recording switch
+
+The window of every plugin made with VOLUND has "Record". Press it in one, and all plugins made with VOLUND in the same DAW change to an added latency of 0. They change together even if the makers differ.
+
+- A product that adds latency also provides a way of working with a latency of 0. If that is really impossible, it "passes through while recording", and its window says so.
+- The standard DSP parts (oversampling, convolution and so on) all have a way of working with a latency of 0.
+- It is a setting for the moment and is not saved. It is always off when a project is opened.
+- In the original code base, 104 of 132 products have an added latency of 0 to begin with (confirmed).
+
+**Only the latency that plugins add can become 0.** The audio interface and the DAW still take their share before the sound reaches your ears. A plugin cannot reduce that.
+
+### 7.4 Without sound, nothing is computed
+
+In a song, a single track often plays only part of the time. Once the input has been silent for `memory()` seconds, silence is output without calling the product. When sound returns, computing starts from a cleared state (what was left is below −120 dB, so the difference cannot be heard). The product is not called during Bypass either.
+
+People who write products do not have to do anything. A product that never stops sounding only has to answer "never ends" in `tail()`, and it will not rest.
+
+### 7.5 The same sound on every OS and CPU
+
+The answers of additions and multiplications are fixed on every CPU. Those of math functions such as `sin`, `exp` and `pow` are not. Normally those of the OS are used, and the last digit of the answer differs by OS and CPU. In processing that feeds its output back (filters, distortion, reverbs), these differences add up.
+
+A product that uses a swept filter and distortion with strong feedback was run for 2 seconds, and the difference measured:
+
+| Math functions | Difference between x86-64 and ARM64 (both Linux) |
+| --- | --- |
+| Those of the OS | 23.8 % of the samples differ. The largest difference is −1.1 dBFS: it has become a different sound |
+| Those of VOLUND | Not a single bit differs. Windows on x86-64 is the same as well |
+
+VOLUND has these functions of its own.
+
+- In a product you simply write `x.sin()`. The finished file contains the names the compiler calls, so those of the OS are not used. If a function is missing, linking stops. The math of the DAW and of other plugins does not change.
+- For f32, the answer is the value closest to the mathematical one. There is only one such value, so using whichever instructions are fast on each CPU does not change the answer. The 21 functions that take one number were tested with every possible input (4.3 billion).
+- For f64, the answer is the closest value or, rarely, the one next to it. Every CPU computes in the same order, so when it is the next one, it is the same next one everywhere.
+
+The only differences left are the sign of 0 and the handling of tiny numbers around 10 to the power of −38, which do not reach the sound. When the version of Rust changes, formulas in the standard library may change, and with them the last digit.
+
+## 8. Formats and numbers
+
+| Format | How it is made | OS |
+| --- | --- | --- |
+| CLAP | directly | Windows, macOS, Linux |
+| VST3 | directly | Windows, macOS, Linux |
+| AU (v2) | directly | macOS |
+| AAX | clap-wrapper plus VOLUND's additions | Windows, macOS |
+
+The functions AU borrows from macOS (CoreFoundation, AudioToolbox, libdispatch) are looked up when a DAW opens the plugin as AU. When it is opened as CLAP or VST3, they are not touched. Stand-ins can be passed instead, so the AU interface can be tested on any OS.
+
+CLAP, clap-wrapper and the VST3 SDK are all under the MIT license (confirmed: the LICENSE of the VST3 SDK that v0.16.0 fetches). They can be used together with Apache 2.0.
+
+**Managing the numbers**
+
+- The product ids of each format and the parameter numbers are recorded in `volund.lock`, which is committed.
+- Parameters are numbered from 1 "in the order in which they first appear". Shared ones such as Bypass and Mix stand in the same row. A removed number is never used again.
+- The reason: in AU, the order by number affects automation in Logic and GarageBand (stated in clap-wrapper's headers; not confirmed on a real machine). If a new number always comes last, the order does not move. The AU interface always lists the parameters in the order of their numbers.
+- Changing a range, a curve or the number of steps changes the meaning of saved automation. `volund check` stops it.
+
+## 9. AAX
+
+### 9.1 What clap-wrapper can and cannot do today
+
+This was found by reading the code of v0.16.0. It has not been built or run yet, because there is no SDK here.
+
+| Item | Today | What VOLUND does |
+| --- | --- | --- |
+| Audio input and output, MIDI, tempo | present | uses it as it is |
+| Parameter automation, start and end of touching a knob | present | uses it as it is |
+| Saving and loading, reporting latency, window | present | uses it as it is |
+| Product ids | computed from a string unless given | passes the fixed ids in `volund.lock` |
+| Side-chain | missing (receives the notice that something was connected and does nothing) | **adds it** |
+| Bypass | does not look at CLAP's flag | **adds it** |
+| Asking for a restart while running | an empty function | **adds it** (needed for settings that change the latency) |
+| Notice of an offline export | receives it and does nothing | **adds it** (so that exports come out the same) |
+| Track name | always answers "none" | not in the first scope (no feature uses it yet) |
+| Page tables for control surfaces | missing | **adds them** (made from `[[page]]` in `volund.toml`) |
+| Gain reduction meter | missing | **adds it** (passed from `[[readout]]`) |
+| AudioSuite (processing files directly) | missing | not in the first scope. To be decided after stage 7 |
+
+What is added is also proposed to the clap-wrapper project. Until it is accepted, it is kept as a patch against a fixed version.
+
+### 9.2 Handling of the SDK
+
+- When its automatic download of dependencies is on, clap-wrapper also fetches the AAX SDK from a public repository (confirmed). It is not confirmed under which terms that SDK would then be used.
+- VOLUND always turns this download off. AAX is built only when `VOLUND_AAX_SDK` gives a location. Otherwise it is skipped, and you are told why.
+- The SDK does not go into the repository. Both `.gitignore` and check C06 prevent it.
+
+### 9.3 What is needed before signing (confirmed on the pages of Avid and PACE, 2026-12-22)
+
+| What | For | Cost |
+| --- | --- | --- |
+| Registration as an Avid developer, and the SDK | building | free |
+| The developer version of Pro Tools and its license on iLok | trying plugins before they are signed | you apply for the license |
+| PACE's signing tools, and an iLok USB (2nd generation or later) | running in the regular Pro Tools | the tools are free; the USB is bought |
+| PACE's cloud signing | signing within automatic builds | paid; the price is not confirmed |
+
+No review or certification by Avid is needed.
+
+### 9.4 Steps
+
+1. First make the checks that work without the SDK (numbers, categories, channel layouts, page tables, short names).
+2. Build with the SDK and fill in the checklist in the developer version of Pro Tools.
+3. Sign, and go through the same checklist in the regular Pro Tools.
+
+## 10. The sheath: swapping and isolation
+
+```mermaid
+flowchart LR
+  subgraph D["the DAW's process"]
+    H["DAW"] <--> S["sheath<br/>outer CLAP"]
+    S <--> P["window"]
+  end
+  subgraph K["child process"]
+    C1["inner plugin (old)"]
+    C2["inner plugin (new)"]
+  end
+  S <-->|"shared memory"| K
+  C1 -.->|"swap"| C2
+```
+
+The DAW only sees the sheath. Both the sheath and the inner plugin are CLAP, so the DAW does not notice when the inside is replaced.
+
+**Swapping**: when a file changes, it is rebuilt, the current settings are copied, and the sound moves over to the new one in 20 ms. If the build fails, the old inner plugin keeps playing and the window shows the error. Changes to the window alone are reloaded without a build.
+The same mechanism is used for parameters that change the latency (`restart = true`). Even if the host does not respond when asked to restart, it is enough to make a new instance inside and move over.
+
+**Isolation**: the inner plugin runs in a child process. If it crashes, it is started again and put back to its last settings, while the dry signal with the latency compensated plays.
+The window stays on the DAW's side, because the risk is in the product's DSP, not in VOLUND's window. This way the same design works on macOS too, where embedding a window from another process is hard.
+
+**The round trip was measured** (an experiment with only shared memory and waiting; 10,000 times every 1.33 ms, on a virtual machine with 4 cores, Linux):
+
+| How it waits | Median | 99 % | 99.9 % | Maximum |
+| --- | --- | --- | --- | --- |
+| Sleeps | 120 µs | 264 µs | 528 µs | 2,440 µs |
+| Spins for 60 µs, then sleeps | 77 µs | 252 µs | 702 µs | 1,313 µs |
+| The same, with real-time priority | 66 µs | 220 µs | 383 µs | 1,936 µs |
+
+For 64 samples (1.33 ms at 48 kHz), that takes 5 to 9 % at the median, and once in a while it is too late. The values on a real PC are not confirmed. So there are two ways.
+
+| Way | Latency | Use |
+| --- | --- | --- |
+| Waiting on the spot | does not grow | during development (the default of `volund live`) |
+| Running one block late | grows by one block, which is reported to the DAW | when you want isolation in what you distribute |
+
+By default, what you distribute has no isolation, and no sheath either. `seal` and `ship` do not accept anything made with `live`.
+If a DAW forbids starting child processes, it runs in the same process, and the window says so.
+
+## 11. The window
+
+- Placing parts such as `<v-knob param="drive">` in `ui/index.html` is all it takes. No JavaScript is needed.
+- Without the file, a standard window is made automatically from the parameters.
+- The parts are knobs, sliders, switches, selectors, numbers, meters and curves. Colors and shapes can be changed with CSS variables.
+- It does not connect to the outside. Window parts and fonts are inside the plugin.
+- Everything can be used with the keyboard alone. Unless text is being typed, keys are handed back to the DAW (so the space bar for playback is not taken away). How far this works has to be tested in each DAW (not confirmed).
+
+### 11.1 The light window
+
+What turned out to be heavy was not the sound but the window. Results measured with the original code base (Linux, virtual display):
+
+| What was measured | Memory |
+| --- | --- |
+| One instance of the DSP (9 of 10 products) | 0.13 to 0.29 MB |
+| One window (WebView) | about 430 MB |
+
+So there are two ways of drawing. The file you write is the same, and `volund forge` chooses automatically.
+
+| Way of drawing | Chosen when | Memory |
+| --- | --- | --- |
+| Light window: drawn directly by VOLUND | it uses only the standard parts | expected to be about 10 MB (calculated only, not measured) |
+| Free window: the OS's WebView | you wrote HTML or JavaScript of your own | reduced by sharing the browser between open windows |
+
+- Both return their memory when the window closes.
+- On Windows, the browser is shared with the [method Microsoft describes](https://learn.microsoft.com/microsoft-edge/webview2/concepts/performance). How much can be shared on macOS is not confirmed.
+- In the light window, VOLUND also takes care of the keyboard and of screen readers. Only for fields where Japanese is typed, the OS's input field is used.
+- Check U06 makes sure that both ways of drawing look the same.
+
+### 11.2 The look
+
+The look of the standard parts has not been decided yet. It will be chosen from 3 proposals that differ in the kind of picture they use, and the rules will be written in `DESIGN.md`.
+
+## 12. Checks
+
+| Group | Number | Examples |
+| --- | --- | --- |
+| C Settings and numbers | 7 | compatibility of the numbers, clashes between products of the same maker, missing AAX items, help texts |
+| S Sound | 18 | block size, measured latency, abnormal input, the recording switch, replayed sound, differences from the sound of previous versions |
+| P Parameters and saving | 6 | random settings, saved data cut short, loading old saved data |
+| R Real-time safety | 5 | 0 memory allocations on the audio thread, 0 data races |
+| U Window | 6 | opens without errors, 0 connections to the outside, keyboard use, the look of the two ways of drawing |
+| F Formats | 5 | clap-validator, Steinberg's validator, auval, AAX, the Pro Tools checklist |
+
+- Besides passed and failed there is always "skipped (reason)". A check skipped for lack of a tool does not count as passed.
+- The results are written to `report.html` (for people) and `report.json` (for machines).
+- To relax a limit, you write the reason in `volund.toml`. The report shows it too.
+- **The sound of songs from previous versions is protected.** At every release, songs and fingerprints of their sound are kept. If a change alters the sound of earlier songs it stops, and if you meant it, a person approves. Because the sound is bit-identical on every OS (chapter 7), one record works everywhere.
+- **The checks themselves are checked.** Each has an example that is broken on purpose. If it is not found, that is a failure of VOLUND.
+
+With the 3 checks of chapter 14 (S19, F06, F07) there will be 50. They are added when they are made.
+
+Many of these found real bugs in the products VOLUND grew out of (confirmed). Examples: endless loops on abnormal values, reverb that remains after a stop, results that change with every export, races that appear only on macOS on ARM.
+
+## 13. Built with AI in mind
+
+### 13.1 Why this is a pillar
+
+| What you gain | Why |
+| --- | --- |
+| People have less to fix | The AI checks the sound as numbers and the window as images, and fixes things before handing over |
+| Quality holds even if an AI does the work | Whoever makes it, the same 47 checks stop it. Relaxed limits leave a record |
+| More people can make plugins (estimate) | They can describe the sound they want in words and decide by looking at what was measured |
+| No dependence on a particular AI | The way in is ordinary commands and JSON. The connection also follows a widely used common standard (MCP) |
+
+`listen`, `look`, `explain` and `--json` help people and automatic builds just as much. Only three things exist just for AI: the connection, the guide and the task collection.
+
+An example of why eyes are needed: in the products VOLUND grew out of there was a test that "every window opens without errors", and still the logo in some windows was just a colored bar (confirmed). It was a mistake anyone would have noticed in an image.
+
+There are 3 ways in which AI is involved, listed from the most important.
+
+### 13.2 An AI makes the plugin (from stage 1)
+
+When you have an AI make a plugin, it tends to stumble in the same places. For each of them, the tool does something about it.
+
+| Where an AI stumbles | What VOLUND does |
+| --- | --- |
+| It cannot hear the sound | `volund listen` returns level, distortion, harmonics, aliasing, frequency response and latency as numbers and pictures, and also the difference from before the change |
+| It cannot see the window | `volund look` turns the window into an image with any settings and size. It returns a list of the parts too |
+| It writes functions that do not exist | The guide for AI agents is one file (up to 300 lines). Its code is built and tested every time |
+| It gets the settings wrong | The rules of `volund.toml` are published as a JSON Schema. `volund check` answers in seconds |
+| It does not know the cause and fixes by guessing | With `--json`, every result has the code, the place, the value found, the passing value, the cause and the fix |
+| It misses the important line in long output | The terminal gets up to 60 lines. The rest goes to a file |
+| It relaxes the limits of checks to get through | Relaxed items and their reasons come first in the report. `ship` stops as long as they are there |
+| It reorders the numbers and breaks compatibility | `volund.lock` and `volund check` stop it |
+| It does not know the rules of the product | `volund new` creates an `AGENTS.md` along with it |
+
+Only people can do the next 3 things. This is not a request to the AI; the code stops it.
+
+- Publishing (`ship --publish`)
+- Changes that break the compatibility of the numbers
+- Shipping with relaxed limits
+
+`volund mcp` is the way to use the same features from an AI app. It offers only 5 tools: `check`, `forge`, `temper`, `listen` and `look`.
+
+### 13.3 The user's AI uses the plugin (stage 6)
+
+- For each parameter, one sentence says "what it changes and when to use it". The window, the manual, screen readers and AI all use that sentence.
+- Only when the user turns on a switch in the window does the plugin connect to an AI app on the same computer. It is off by default.
+- An AI can only suggest. Ask it for "warmer", and it suggests values; the user compares them with the original by ear and keeps or discards them.
+- Only settings and measured numbers are passed on, not the sound itself. The plugin does not connect to the outside.
+- The user chooses which AI to use. There is no API key in the plugin.
+
+### 13.4 Making sound with trained models (after stage 7)
+
+So that it can be added as an optional part, passing large data and computing in the background with the latency reported are prepared first. The part that runs a model is not in the first scope.
+
+## 14. Safety you can check
+
+### 14.1 Why this is a pillar
+
+An ordinary plugin runs with the same permissions as the DAW. If its maker has bad intentions, it can delete files and connect to the outside.
+
+VOLUND does not say "safe because it was made with VOLUND". Someone with bad intentions can rewrite VOLUND itself, so a mark put on by the maker proves nothing. The people who use a plugin must be able to check on their own computer.
+
+| Worry | How to check |
+| --- | --- |
+| The published code and the distributed file differ | Build again from the same code and compare (14.2) |
+| It connects to the outside or changes files behind your back | Read from the file which OS features it can use (14.3) |
+| Loud, inaudible sound comes out without anyone knowing | Measure and report it. Remove only the dangerous part (14.4) |
+| It was changed on the way, or the maker is unknown | Signing and notarization (chapter 15) |
+
+Some things still cannot be known. Tests may not find a trap that only springs on a certain day.
+
+### 14.2 The same code gives the same file
+
+- With the same code, VOLUND and compiler, the file is bit-identical whenever and wherever it is made.
+- Check F07 builds again in another place without using anything cached, and compares every time.
+- `forge` leaves a "record of how it was made": the fingerprint of the code (SHA-256), the versions of VOLUND and the compiler, the build options, and the SHA-256 of the resulting files. `ship` puts it into the distribution.
+- Signing changes a file, so the SHA-256 before signing is written down too.
+- If the code of a product is not public, its users cannot build it again. In that case 14.3, 14.4 and the signature have to do.
+- If you build automatically in a public repository, GitHub can issue an [attestation](https://docs.github.com/actions/security-for-github-actions/using-artifact-attestations/using-artifact-attestations-to-establish-provenance-for-builds) of "which code this was made from". It is available on the free plan (confirmed).
+
+On one Linux PC, the 5 builds for Windows, macOS and Linux were each made twice in different folders, and not a single byte differed (confirmed, 2026-12-24). Builds made on a Windows or macOS PC are not confirmed.
+
+### 14.3 Looking inside: volund assay
+
+It works on plugins by other makers too.
+
+| What it shows | Contents |
+| --- | --- |
+| Identity | Name, maker, version, supported OSes |
+| Signature and notarization | Present, missing or broken |
+| What it is able to do | Connect to the outside, run another program, open, write or delete files, load code later, read the screen or input, read today's date |
+| Declaration | The reasons the maker gave. Anything not declared stands out |
+| Record of how it was made | If there is one, the command to build it again and compare |
+| What could not be examined | Always shown |
+
+- **It examines a plugin without running it**, because a trap would spring as soon as it was loaded. It reads the list of "features borrowed from the OS" inside the file.
+- "Is able to" and "does" are kept apart. On Linux, just opening a window uses the same features as a network connection (confirmed). It never says "connects to the outside" from the list alone.
+- A plugin that can load code later can also use features that are not in the list. In that case it says "there may be more".
+- Only with `--run` does it play the plugin in a separate process and measure the sound that comes out (14.4). It first warns that a trap would run, and starts after confirmation. Playing it with restricted permissions comes after the sheath (chapter 10).
+
+The maker writes the features used and the reasons in `volund.toml`. What VOLUND itself uses is added automatically. If a feature that was not declared is found, check F06 fails it.
+
+A volume plugin without a window, made with the current foundation (Linux), borrows 87 functions from the outside. Those for networking, other programs, files and loading later were 0, and they were also 0 when it was run and recorded (confirmed). With a window and presets there will be more.
+
+### 14.4 Sound you cannot hear
+
+Inaudible sound is not bad in itself. Low sound you feel with your body, and ultrasound that remains at high sample rates, can be part of the music. **What is bad is when it comes out loud without anyone knowing.** So the kinds are treated differently.
+
+| Kind | Treatment |
+| --- | --- |
+| Low sound felt with the body (0.5 to 20 Hz) | Not touched. While the window is open, it shows that it is there |
+| DC (an offset below 0.5 Hz that does not move) | If it makes up 90 % or more of the energy of the output and is louder than −20 dBFS, only that part is removed, and it is reported |
+| Ultrasound (above 20 kHz) | The same |
+
+- The sound is not stopped. What you can hear keeps playing as it is.
+- If the input has the same thing, nothing is done (sound put in for measuring, for example).
+- A product that does it on purpose writes the reason in `volund.toml`, and then nothing is removed. The user can also choose "do not remove" in the window. The user has the last word.
+- Ordinary sound does not change by a single bit. Where to measure is decided by the number of the grid cell, so two exports give the same result.
+- Check S19 fails a product that puts out loud DC, low sound or ultrasound that was not in the input. If it is declared, it passes. This also finds filters that run away and leaking DC.
+- While ultrasound of about the same level lies on top of loud music, it cannot be told apart from the harmonics of the music. The check also plays quiet sound and silence to find it.
+- VOLUND does not claim that speakers are always protected. Where damage starts depends on the equipment.
+
+The 0.5 Hz follows the [lower end](https://webstore.ansi.org/Standards/ISO/ISO26311997) of the international standard for measuring vibration that people feel (0.5 to 80 Hz).
+
+What a prototype showed (2026-12-23, Linux):
+
+- Synthetic sound: all 5 kinds with DC or ultrasound mixed in were found. It did not react once to 12 kinds of proper sound and low sound felt with the body (5 rates from 44.1 to 192 kHz).
+- The 132 products of the original code base: with default and random settings, 3 rates and 2 kinds of sound, they were played 3,960 times in all. Only 1 product met the conditions for removal, 9 times, and that was a real bug: when the sound went slightly over 0 dBFS the computation overflowed, and DC at full level kept coming out. The unit tests so far had not found it.
+- Cost: about 16 ns for 64 stereo samples, which is about 20 % of one call of the current volume plugin (about 84 ns).
+- The limit for low sound is still rough. It also reacted to the tail of a sound that was stopped suddenly. This will be fixed when S19 is made.
+
+## 15. Signing and shipping
+
+- `seal` calls the official tools of each OS. After signing, it always runs the commands that verify as well.
+  - macOS: signs with a Developer ID, notarizes, and staples the result.
+  - Windows and AAX: you write the signing command in `volund.toml`, so you are not tied to a kind of certificate or a company.
+- Keys and passwords are read from environment variables or the OS's keychain. They never appear in settings, records or on screen. With `--dry-run` you can first check only what is missing.
+- What `ship` makes: installers, update information with SHA-256, a list of third-party licenses, the changes, the record of how it was made (14.2), and the declaration of the features used (14.3).
+- `ship` does not publish. That happens only when you add `--publish` and type the version to confirm.
+
+## 16. License activation and updates (optional part)
+
+- A small signed text file, meant for one-time purchases. It can be verified without the internet (Ed25519).
+- It includes the behavior during a trial, the activation window and update notices. Checking for updates is off by default, and nothing is downloaded automatically.
+- The marker text, the folder, the server and the public keys are settings. Licenses that have already been issued keep working.
+- The private key goes neither into the plugin nor into the repository.
+
+## 17. How the basics are handled
+
+| Item | Handling |
+| --- | --- |
+| Reporting failures | Included. "What happened" and "what to do next", in Japanese and English |
+| `--help`, `--version`, exit codes, cleaning up after Ctrl+C | Included |
+| Saving that survives a crash halfway | Included. Written to a temporary file, which then replaces the old one |
+| A version number for the saved format, and reading old formats | Included. Check P04 |
+| Paths with spaces or Japanese | Included. The tests really use them |
+| Validation at every entrance (settings, saved data, presets, messages from the window) | Included, with size limits as well |
+| The Enter key that confirms a Japanese conversion | Included. It does not submit in fields such as preset names |
+| Handling of secrets | Included. Only environment variables. Sample files contain only the names |
+| Pinned dependencies | Included. Version and SHA-256 are fixed |
+| Keyboard use of the window and names for screen readers | Included. Check U03 |
+| Cleaning up remembered sound | Included. It is kept where only the same user of the same computer can read it, and deleted when the DAW closes |
+| Collecting usage data | Not included. The only traffic to the outside is notarization, and update checks a person asked for |
+| Automatic updates of the tool | Not included. If it changed by itself, the same thing could not be made again |
+
+## 18. What comes from the original code base
+
+The original code base is the shared part of SW AUDIO by SEVENTHWELL (a set of audio plugins in development, 132 products). It passes automatic checks on Linux, Windows and macOS, but **it has not been tested in real DAWs yet**.
+
+| What moves | Lines | To | What changes |
+| --- | --- | --- | --- |
+| The CLAP entry | 927 | `src/runtime/`, `src/formats/` | Features only that set of products needs are removed. Numbers are read from `volund.lock` |
+| Bridge to the window, presets, scaling | 528 | `src/runtime/` | Fixed names and folders become settings |
+| The plugin's window on the 3 OSes | 571 | `src/platform/` | The same |
+| Parameters, frame, background computation, preset format | 906 | `src/`, `src/runtime/` | The grid is built in |
+| Test host | 2,279 | `tool/host/` | Product-specific checks are removed. Results become a report |
+| DSP parts | 1,917 | `dsp/` | Rewritten in Rust |
+| Licenses and updates | 1,157 | `license/` | Markers and names become settings |
+| Helper tools for building | 278 | `tool/` | Remade as the `volund` command |
+
+About 8,600 lines in all. What does not move: the DSP of the 132 products, the design of their windows, and the name and logo of the set.
+
+By 2026-12-23, the entry, the parameters, the frame, the test host and the build tool had been made. All of them were written anew instead of moving what is in the table, because fitting the old code to the grid and the rules for the numbers would have meant changing more of it than could be kept. The next day they were rewritten in Rust (D1). The rest will be written anew in Rust as well. Only rules, such as the formulas of the curves and the values of Auto gain, are taken over.
+
+This work does not change the code of SW AUDIO.
+
+## 19. The order of work
+
+The next stage does not start until the one before it has passed.
+
+| Stage | What is made | Done when | What a person does |
+| --- | --- | --- | --- |
+| 0 Design | This design document and the specification | approved | reads and decides |
+| 1 Skeleton | `new`, `check`, `forge`, `explain`, the examples, the guide for AI agents, `--json` | the examples run as CLAP and VST3 and pass both validators. G1, G2 | nothing |
+| 2 Checks | `temper`, `listen`, `look`, `mcp`, examples broken on purpose, tasks for an AI, checking safety (chapter 14) | G3, G9, G15 | approves the cost of running the tasks |
+| 3 AU and AAX | the AU interface, and everything marked "adds" in 9.1 | G4. auval passes | provides the SDK and fills in the checklist in Pro Tools |
+| 4 Speed, weight, latency | replay memory, the look of the standard parts (3 proposals shown as images), the light window, the recording switch | G11, G12, G13 | chooses the look and tries it in their usual DAW |
+| 5 Swapping and isolation | `live`, the sheath, `assay --run` with restricted permissions | G5, G6 | tries it in their usual DAW |
+| 6 Shipping | `seal`, `ship`, the license part, the connection to the user's AI | G7, G10 | provides the certificates |
+| 7 Moving over and release | 3 existing products, documentation in English | G8. The first release (0.x) | decides to release |
+
+As of 2026-12-24:
+
+| Stage | Done | Still to do |
+| --- | --- | --- |
+| 1 Skeleton | Everything. The 2 examples and the example in the guide pass both official validators on Linux. A Linux PC builds for Windows, macOS and Linux in one go. On Linux x86-64 and ARM64 and on Windows x86-64, the sound is bit-identical | Running on real Windows and macOS (G17 as well). Building on Windows and macOS PCs (G16) |
+| 2 Checks | `temper` (33 of 47 checks) and 32 examples broken on purpose. It stops when the sound of songs from previous versions changes | `listen`, `look`, `mcp`, the task collection, the remaining checks, all of chapter 14 |
+| 3 AU and AAX | The AU interface. A Linux PC can build AU for the Mac. The behavior of the interface was tested against a stand-in for macOS | Testing on a real Mac (auval and DAWs). All of AAX |
+| 4 Speed, weight, latency | Replay memory (the part in RAM). It was made early to make sure that the promises of the API are enough | The part on the SSD, managing the total of all plugins, the window, the recording switch |
+
+G14 is checked at every stage, at every change that affects speed.
+AAX is in stage 3 because the rules for channel layouts and numbers affect the shape of the API. Changing it later would be expensive.
+For the same reason, the promises that replay memory and the recording switch need (where audio state lives, `reset()`, working with a latency of 0) are in the API from stage 1.
+
+## 20. Risks and open questions
+
+| Risk | What is done about it |
+| --- | --- |
+| The additions for AAX are not accepted by the original project | They are kept as patches. Each has a check and is tested at every update |
+| Problems appear that only show in the real Pro Tools | Stage 3 comes early |
+| It is a lot for one person to maintain | The promised API is limited to 4 files in `src/` (`lib.rs`, `effect.rs`, `params.rs`, `memory.rs`). There is no promise of compatibility before 1.0 |
+| The list of OS functions has to be maintained | Even if a new Rust uses a name that is not in the list, it can be inferred and built, with a warning. The list is made again from the names the standard library uses |
+| The math functions have to be maintained | Changes in those of the OS have no effect. After a change, the test that goes through every f32 input is run |
+| The original code base has not been tested in real DAWs | From stage 3 on, every stage is tested in DAWs and recorded |
+| Replay memory helps less than expected, or writes a lot to the SSD | Only heavy products are remembered. How often it helps and how much it writes are measured, and it is decided again in stage 4 |
+| Drawing and screen reader support for the light window have to be maintained | There are only 10 kinds of parts. Check U06 keeps the look the same as in the WebView |
+| The result of `assay` is taken as a guarantee of safety | The word "safe" is never shown. What could not be examined always stands next to the rest |
+| Ultrasound or DC is removed from proper sound | Only when it makes up 90 % or more. Products that do it on purpose, and users, can turn it off |
+| An AI learns to write code that slips past the checks | More and more examples broken on purpose are added. Records of relaxed limits are always shown |
+| There is other software with the same name (a game engine and a C++ build tool, both small) | The trademark and the name are looked into before the release is announced |
+
+Not confirmed yet:
+
+- Whether AAX for macOS can be signed without a Mac.
+- The price of PACE's cloud signing.
+- How a WebView behaves inside Pro Tools.
+- The round trip time of isolation (Windows and macOS, a real PC).
+- Which DAWs forbid child processes.
+- The memory of a window (Windows and macOS), and the memory of the light window.
+- Whether the recording switch reaches the others when a DAW puts plugins into separate processes.
+- The pass rate of G9. 80 % is the goal and has not been measured.
+- Whether building on a Windows or macOS PC gives the same file, and whether removing the signature gives back the original file.
+- Whether the builds for Windows and macOS made on one computer run on the real OS (the x64 build for Windows passed the checks on Wine, and the ARM build for Linux on QEMU; for macOS only the form of the files was checked).
+- How to run a plugin with restricted permissions on Windows and macOS.
+
+## 21. Record of approvals
+
+- 2026-12-22: approved to proceed with this design. "Nothing is computed from the second pass on", "light windows" and "the recording switch" were added.
+- 2026-12-22: decided to make the DSP and the tools before the look. Always comparing with existing frameworks and coming out ahead was added as a condition (G14).
+- 2026-12-23: "safety you can check" was added as a pillar (chapter 14). Decided that low sound felt with the body is kept, not stopped.
+- Still to be decided: the look of the standard parts. Work on the window starts once it is decided.

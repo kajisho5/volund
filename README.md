@@ -80,10 +80,10 @@ You edit two files: `volund.toml` for the product and its knobs, and `src/lib.rs
 | Command | What it does |
 | --- | --- |
 | `volund new` | Creates a project from a template |
-| `volund check` | Checks the settings and the ids of the knobs in a few seconds |
+| `volund check` | Checks the settings and the numbering of the knobs in a few seconds |
 | `volund forge` | Builds CLAP, VST3 and AU (AU is for macOS). `--target` builds for other systems too |
 | `volund temper` | Runs 33 checks on the finished plugin. Runs `clap-validator` and `vst3-validator` as well if you have them |
-| `volund explain` | Takes the number of a check and explains the cause and the fix |
+| `volund explain` | Takes the code of a check and explains the cause and the fix |
 
 ## Goals and current state
 
@@ -105,11 +105,9 @@ All of this was tested on Linux (Ubuntu 24.04). The example plugins pass the off
 
 ## Documentation
 
-These are in Japanese for now.
-
-- [Guide for AI agents](docs/ai.md): everything you need to make a plugin, in one file. Start here, whether you read it yourself or hand it to an AI
-- [Design](docs/design.md): what is being built, why, and in what order
-- [Specification](docs/spec.md): how everything behaves
+- [Guide for AI agents](docs/en/ai.md): everything you need to make a plugin, in one file. Start here, whether you read it yourself or hand it to an AI
+- [Design](docs/en/design.md): what is being built, why, and in what order
+- [Specification](docs/en/spec.md): how everything behaves
 
 ## License
 
