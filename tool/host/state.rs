@@ -1,8 +1,8 @@
 //! P：パラメータと保存の検査
 
-use crate::bench::{Bench, Curve, Random, Setting, Values, decibels, play};
-use crate::check::{Items, Verdict, dbfs, dbfs_to, difference, failed, is_quiet, passed, quiet_text};
-use crate::plugin::{Done, Plugin};
+use super::bench::{Bench, Curve, Random, Setting, Values, decibels, play};
+use super::check::{Items, Verdict, dbfs, dbfs_to, difference, failed, is_quiet, passed, quiet_text};
+use super::plugin::{Done, Plugin};
 use crate::text::{count, say};
 
 pub const ITEMS: Items = &[("P01", extremes), ("P02", round_trip), ("P03", broken_state), ("P06", texts)];

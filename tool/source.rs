@@ -1,0 +1,47 @@
+//! 製品が使う VOLUND の中身。道具の中に入れておき、forge が製品の build/volund/ に書き出す
+
+macro_rules! files {
+    ($($name:literal)*) => { &[$(($name, include_str!(concat!("../src/", $name)))),*] };
+}
+
+/// src/ のファイル。src/tests/ は、製品では使わない
+pub const FILES: &[(&str, &str)] = files![
+    "effect.rs"
+    "formats/clap.rs"
+    "formats/clap/abi.rs"
+    "formats/mod.rs"
+    "formats/vst3.rs"
+    "formats/vst3/abi.rs"
+    "glue.rs"
+    "lib.rs"
+    "memory.rs"
+    "params.rs"
+    "runtime/board.rs"
+    "runtime/core.rs"
+    "runtime/denormals.rs"
+    "runtime/engine.rs"
+    "runtime/frame.rs"
+    "runtime/hint.rs"
+    "runtime/inspect.rs"
+    "runtime/instance.rs"
+    "runtime/knobs.rs"
+    "runtime/mod.rs"
+    "runtime/print.rs"
+    "runtime/reels.rs"
+    "runtime/replay.rs"
+    "runtime/room.rs"
+    "runtime/samples.rs"
+    "runtime/state.rs"
+    "runtime/text.rs"
+    "runtime/thread.rs"
+    "runtime/values.rs"
+];
+
+/// 製品から見た VOLUND の Cargo.toml
+pub fn manifest() -> String {
+    format!(
+        "# volund forge が作った。中身は volund コマンドに入っている\n[package]\nname = \"volund\"\nversion = \"{}\"\nedition = \"2024\"\nrust-version = \"{}\"\n",
+        env!("CARGO_PKG_VERSION"),
+        env!("CARGO_PKG_RUST_VERSION")
+    )
+}

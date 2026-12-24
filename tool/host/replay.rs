@@ -1,10 +1,10 @@
 //! S16〜S18：記憶（docs/spec.md 8.3）。同じ流れを、記憶を必ず使う 1 個と、計算だけの 1 個に通して比べる
 
-use crate::bench::{Bench, Setting, Sound, Take, play, play_in};
-use crate::check::{
+use super::bench::{Bench, Setting, Sound, Take, play, play_in};
+use super::check::{
     Check, Gap, Items, Verdict, dbfs, difference_in, failed, first_change, gap_text, identical_text, is_quiet, moving, passed, quiet_text, skipped,
 };
-use crate::plugin::{Done, Plugin};
+use super::plugin::{Done, Plugin};
 use crate::text::say;
 use volund::glue::abi::Inspector;
 

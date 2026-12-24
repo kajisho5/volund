@@ -1,10 +1,10 @@
 //! R：実時間の安全の検査
 
-use crate::bench::{Bench, Curve, Random, play, play_in};
-use crate::check::{Items, Verdict, failed, passed, skipped};
-use crate::plugin::{Done, Transport};
+use super::bench::{Bench, Curve, Random, play, play_in};
+use super::check::{Items, Verdict, failed, passed, skipped};
+use super::plugin::{Done, Transport};
 use crate::text::{count, pick, say};
-use crate::watch::{heap, heap_is_watched};
+use super::watch::{heap, heap_is_watched};
 use std::rc::Rc;
 
 pub const ITEMS: Items = &[("R01", allocations), ("R05", open_and_close)];

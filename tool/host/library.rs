@@ -1,6 +1,6 @@
 //! プラグインのファイルを読み込む。OS ごとの違いはここだけ
 
-use crate::plugin::{Done, Stop};
+use super::plugin::{Done, Stop};
 use std::ffi::{CStr, c_void};
 use std::path::Path;
 

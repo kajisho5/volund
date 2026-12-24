@@ -1,9 +1,9 @@
 //! .vst3 を開いて動かす。音の側とつまみの側が 1 個になったものだけを見る
 
-use crate::clap::places;
-use crate::library::Library;
-use crate::plugin::{Block, CHANNELS, Done, Face, Fixed, Heard, Module, Param, Plugin, Point, read_text, refused};
-use crate::watch::Call;
+use super::clap::places;
+use super::library::Library;
+use super::plugin::{Block, CHANNELS, Done, Face, Fixed, Heard, Module, Param, Plugin, Point, read_text, refused};
+use super::watch::Call;
 use abi::{Answer, Object};
 use std::cell::{Cell, RefCell};
 use std::ffi::{CStr, c_void};

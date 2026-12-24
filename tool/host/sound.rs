@@ -1,11 +1,11 @@
 //! S：音の検査
 
-use crate::bench::{Bench, Curve, Random, Sound, Take, Values, play, play_in, timed};
-use crate::check::{
+use super::bench::{Bench, Curve, Random, Sound, Take, Values, play, play_in, timed};
+use super::check::{
     Items, Verdict, dbfs, difference, difference_in, failed, first_change, gap_text, identical_text, is_quiet, moving, passed, quiet_text, skipped,
     stopped,
 };
-use crate::plugin::{CHANNELS, Done, ENDLESS, Plugin, Stop, Transport};
+use super::plugin::{CHANNELS, Done, ENDLESS, Plugin, Stop, Transport};
 use crate::text::{count, pick, say};
 use std::cell::RefCell;
 use std::f64::consts::TAU;

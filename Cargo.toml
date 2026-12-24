@@ -2,14 +2,18 @@
 name = "volund"
 version = "0.1.0"
 edition = "2024"
-rust-version = "1.88"
+rust-version = "1.89"
 license = "Apache-2.0"
 description = "オーディオプラグインを作って検査する Rust のフレームワーク"
 repository = "https://github.com/kajisho5/volund"
 publish = false
 autotests = false
 autoexamples = false
-include = ["/src", "/LICENSE", "/NOTICE", "/README.md"]
+include = ["/src", "/tool", "/LICENSE", "/NOTICE", "/README.md"]
+
+[[bin]]
+name = "volund"
+path = "tool/main.rs"
 
 # 依存ライブラリは使わない。増やすときは docs/design.md 5 章の D1 を先に変える
 [dependencies]

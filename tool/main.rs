@@ -1,0 +1,39 @@
+//! volund コマンド
+
+mod check;
+mod cli;
+mod code;
+mod explain;
+mod files;
+mod forge;
+mod git;
+mod hash;
+mod host;
+mod json;
+mod lock;
+mod names;
+mod new;
+mod process;
+mod project;
+mod report;
+mod rules;
+mod source;
+mod temper;
+mod text;
+mod toml;
+mod value;
+
+use std::ffi::OsString;
+use std::process::ExitCode;
+
+const VERSION: &str = env!("CARGO_PKG_VERSION");
+/// 検査のホストとして動かすときの、1 つ目の指定。temper が、項目ごとに別のプロセスで呼ぶ
+const AS_HOST: &str = "@host";
+
+fn main() -> ExitCode {
+    let words: Vec<OsString> = std::env::args_os().skip(1).collect();
+    match words.split_first() {
+        Some((first, rest)) if first == AS_HOST => host::main(rest),
+        _ => cli::main(&words),
+    }
+}

@@ -1,8 +1,8 @@
 //! 検査の作業台：同じ音、同じつまみの動きを、いろいろな条件でプラグインに通す
 
-use crate::plugin::{Block, CHANNELS, Done, Module, Param, Plugin, Point, Stop, Transport};
+use super::plugin::{Block, CHANNELS, Done, Module, Param, Plugin, Point, Stop, Transport};
 use crate::text::say;
-use crate::watch::thread_time;
+use super::watch::thread_time;
 use std::cell::RefCell;
 use std::ops::Range;
 use std::rc::Rc;

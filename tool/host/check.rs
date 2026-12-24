@@ -1,7 +1,7 @@
 //! 検査項目（docs/spec.md 15 章）の結果の形と、何度も使う比べ方
 
-use crate::bench::{Bench, Random, Setting, Sound, Take, decibels};
-use crate::plugin::Done;
+use super::bench::{Bench, Random, Setting, Sound, Take, decibels};
+use super::plugin::Done;
 use crate::text::say;
 use std::ops::Range;
 

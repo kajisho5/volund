@@ -1,0 +1,222 @@
+//! build/volund.rs を作る。製品の volund::params!() が取り込むコードで、形は src/glue.rs に合わせる
+
+use crate::lock::{self, Lock};
+use crate::names::{member, step_name, type_name};
+use crate::project::{self, Param, Project};
+use volund::glue::fingerprint;
+
+/// CLAP の分類に近い、VST3 の分類。なければ「Fx」だけになる
+fn vst3_feature(clap: &str) -> Option<&'static str> {
+    Some(match clap {
+        "analyzer" => "Analyzer",
+        "filter" => "Filter",
+        "equalizer" => "EQ",
+        "phaser" | "flanger" | "chorus" | "tremolo" | "frequency-shifter" => "Modulation",
+        "pitch-shifter" | "pitch-correction" => "Pitch Shift",
+        "distortion" => "Distortion",
+        "de-esser" | "transient-shaper" | "compressor" | "expander" | "gate" | "limiter" => "Dynamics",
+        "delay" => "Delay",
+        "reverb" => "Reverb",
+        "utility" | "mixing" => "Tools",
+        "restoration" => "Restoration",
+        "mastering" => "Mastering",
+        _ => return None,
+    })
+}
+
+fn unique<'a>(names: impl IntoIterator<Item = &'a str>) -> Vec<&'a str> {
+    let mut out = Vec::new();
+    for name in names {
+        if !out.contains(&name) {
+            out.push(name);
+        }
+    }
+    out
+}
+
+fn clap_features(project: &Project) -> Vec<&str> {
+    let layouts = [("stereo", project.stereo), ("mono", project.mono)].into_iter().filter(|layout| layout.1).map(|layout| layout.0);
+    unique(["audio-effect"].into_iter().chain(project.features.iter().map(String::as_str)).chain(layouts))
+}
+
+fn vst3_features(project: &Project) -> String {
+    // 片方だけのとき、VST3 では分類にも書く
+    let only = match (project.mono, project.stereo) {
+        (true, false) => Some("Mono"),
+        (false, true) => Some("Stereo"),
+        _ => None,
+    };
+    unique(["Fx"].into_iter().chain(project.features.iter().filter_map(|name| vst3_feature(name))).chain(only)).join("|")
+}
+
+fn step_names(p: &Param) -> Vec<String> {
+    p.steps.iter().enumerate().map(|(i, step)| step_name(step, i)).collect()
+}
+
+/// 段階のあるつまみの enum
+fn steps(p: &Param) -> String {
+    let steps = step_names(p).into_iter().zip(&p.steps).map(|(name, text)| format!("    /// {text}\n    {name},\n"));
+    let (text, name) = (&p.name, type_name(&p.id));
+    format!(
+        "/// {text} の段階\n#[allow(non_camel_case_types)]\n#[derive(Clone, Copy, Debug, PartialEq, Eq)]\npub enum {name} {{\n{}}}\n\n",
+        steps.collect::<String>()
+    )
+}
+
+fn index(p: &Param) -> String {
+    let names = step_names(p);
+    let (last, rest) = names.split_last().expect("段階は 2 つ以上ある");
+    let arms = rest.iter().enumerate().map(|(i, name)| format!("                {i} => Self::{name},\n"));
+    format!(
+        "    impl volund::Steps for {} {{
+        fn from_index(index: usize) -> Self {{
+            match index {{
+{}                _ => Self::{last},
+            }}
+        }}
+        fn index(self) -> usize {{
+            self as usize
+        }}
+    }}
+
+",
+        type_name(&p.id),
+        arms.collect::<String>()
+    )
+}
+
+/// つまみの値の型
+fn kind(p: &Param) -> &'static str {
+    match p.unit.as_str() {
+        _ if !p.steps.is_empty() => "Choice",
+        "dB" => "Level",
+        _ => "Range",
+    }
+}
+
+/// つまみの宣言と、IDE でつまみの名前に合わせると出る説明
+fn field(p: &Param) -> String {
+    let Param { name, help, min, max, unit, .. } = p;
+    let short = |n: &f64| format!("{n:?}").trim_end_matches(".0").to_string(); // 20000、0.5、3.4e38
+    let span = format!("（{}〜{}{}{unit}）", short(min), short(max), if unit.is_empty() { "" } else { " " });
+    let span = if p.steps.is_empty() { span } else { String::new() };
+    let about = format!("{name}{span}：{help}").replace('\n', "\n    /// ");
+    let of = if p.steps.is_empty() { String::new() } else { format!("<{}>", type_name(&p.id)) };
+    format!("    /// {about}\n    pub {}: volund::{}{of},\n", member(&p.id), kind(p))
+}
+
+fn info(p: &Param, n: i64, slot: Option<usize>) -> String {
+    let (min, max, k, smooth, curve) = if p.steps.is_empty() {
+        let curve = match p.curve.as_str() {
+            "log" => "Log",
+            "skew" => "Skew",
+            "symlog" => "SymLog",
+            "fader" => "Fader",
+            _ => "Lin",
+        };
+        (p.min, p.max, p.k, p.smooth_ms, curve)
+    } else {
+        (0.0, p.steps.len() as f64 - 1.0, 1.0, 0.0, "Step")
+    };
+    let Param { id, name, help, unit, default, automate, restart, min_label, max_label, steps, .. } = p;
+    format!(
+        "                ParamInfo {{ n: {n}, id: {id:?}, name: {name:?}, help: {help:?}, unit: {unit:?}, min: {min:?}, max: {max:?}, \
+         default: {default:?}, k: {k:?}, smooth_ms: {smooth:?}, curve: Curve::{curve}, automate: {automate}, restart: {restart}, \
+         min_label: {min_label:?}, max_label: {max_label:?}, steps: &{steps:?}, slot: {slot:?} }},\n"
+    )
+}
+
+/// 設定だけ直して、cargo や IDE から直接ビルドすると、古いつまみのまま動く。それをコンパイルで止める
+fn guard(project: &Project) -> String {
+    format!(
+        "    const _: () = assert!(
+        fingerprint(include_bytes!(concat!(env!(\"CARGO_MANIFEST_DIR\"), \"/{0}\"))) == {1:#x},
+        \"{0} が変わっている。volund forge で build/volund.rs を作り直す\"
+    );
+
+",
+        project::FILE,
+        fingerprint(&project.data)
+    )
+}
+
+pub fn code(project: &Project, lock: &Lock) -> String {
+    let own: Vec<&Param> = project.params.iter().filter(|p| !p.frame).collect();
+    let number = |id: &str| lock.numbers.get(id).copied().unwrap_or_default();
+    let slot = |p: &Param| own.iter().position(|one| one.id == p.id);
+    let all = |one: &dyn Fn(&Param) -> String| own.iter().map(|p| one(p)).collect::<String>();
+    let choices = |one: &dyn Fn(&Param) -> String| own.iter().filter(|p| !p.steps.is_empty()).map(|p| one(p)).collect::<String>();
+
+    // ホストに見せる順番は番号の順。volund.toml を並べ替えても、ホストの中では動かない
+    let mut params: Vec<&Param> = project.params.iter().collect();
+    params.sort_by_key(|p| number(&p.id));
+    let params: String = params.into_iter().map(|p| info(p, number(&p.id), slot(p))).collect();
+    let pages = project.pages.iter().map(|page| {
+        let numbers: Vec<_> = page.params.iter().map(|id| number(id)).collect();
+        format!("                volund::glue::PageInfo {{ name: {:?}, params: &{numbers:?} }},\n", page.name)
+    });
+
+    let Project { id, name, version, summary, maker_name, maker_url, maker_code, mono, stereo, sidechain, live_bypass, replay, .. } = project;
+    let features: Vec<String> = clap_features(project).into_iter().map(|name| format!("c{name:?}")).collect();
+    let vst3: Vec<String> = lock.id("vst3").as_bytes().chunks(2).map(|two| format!("0x{}", String::from_utf8_lossy(two))).collect();
+    let unused = if own.is_empty() { "            let _ = visit;\n" } else { "" };
+    format!(
+        "// {toml} と {record} から volund が作った。人は直さない
+
+{enums}/// つまみの値
+#[allow(non_snake_case)]
+pub struct Params {{
+{fields}}}
+
+const _: () = {{
+    use volund::glue::{{Curve, Knobs, ParamInfo, PluginInfo, Seat, fingerprint}};
+
+{guard}{indexes}    impl Knobs for Params {{
+        const INFO: &'static PluginInfo = &PluginInfo {{
+            id: c{id:?},
+            name: c{name:?},
+            version: c{version:?},
+            summary: c{summary:?},
+            vendor: c{maker_name:?},
+            url: c{maker_url:?},
+            au_type: c{au_type:?},
+            au_subtype: c{au_subtype:?},
+            au_maker: c{maker_code:?},
+            features: &[{features}],
+            vst3_features: {vst3_features:?},
+            vst3_id: [{vst3}],
+            params: &[
+{params}            ],
+            pages: &[
+{pages}            ],
+            mono: {mono},
+            stereo: {stereo},
+            sidechain: {sidechain},
+            live_bypass: {live_bypass},
+            replay: {replay},
+        }};
+        fn new() -> Self {{
+            Params {{
+{news}            }}
+        }}
+        fn each(&mut self, visit: &mut dyn FnMut(Seat<'_>)) {{
+{seats}{unused}        }}
+    }}
+}};
+",
+        toml = project::FILE,
+        record = lock::FILE,
+        enums = choices(&steps),
+        fields = all(&field),
+        guard = guard(project),
+        indexes = choices(&index),
+        au_type = lock.id("au_type"),
+        au_subtype = lock.id("au_subtype"),
+        features = features.join(", "),
+        vst3_features = vst3_features(project),
+        vst3 = vst3.join(", "),
+        pages = pages.collect::<String>(),
+        news = all(&|p| format!("                {}: volund::{}::new({}),\n", member(&p.id), kind(p), slot(p).unwrap_or_default())),
+        seats = all(&|p| format!("            visit(self.{}.seat());\n", member(&p.id))),
+    )
+}

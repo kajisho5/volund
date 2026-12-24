@@ -1,8 +1,8 @@
 //! .clap を開いて動かす
 
-use crate::library::Library;
-use crate::plugin::{Block, CHANNELS, Done, ENDLESS, Face, Fixed, Heard, Module, Param, Plugin, Point, read_text, refused};
-use crate::watch::Call;
+use super::library::Library;
+use super::plugin::{Block, CHANNELS, Done, ENDLESS, Face, Fixed, Heard, Module, Param, Plugin, Point, read_text, refused};
+use super::watch::Call;
 use std::ffi::{CStr, CString, c_char, c_void};
 use std::mem::MaybeUninit;
 use std::path::Path;
