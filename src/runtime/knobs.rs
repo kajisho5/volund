@@ -200,7 +200,7 @@ impl Knobs {
     }
 
     /// 格子の頭。どれかの値が前の格子と違うか、まだ動いている途中なら true
-    #[inline]
+    #[inline(always)]
     pub(crate) fn advance(&mut self, changes: &[Change]) -> bool {
         if changes.is_empty() && self.moving.is_empty() {
             return false;
@@ -210,7 +210,7 @@ impl Knobs {
     }
 
     /// 届いた変化は、受け取って空にする
-    #[inline]
+    #[inline(always)]
     pub(crate) fn take(&mut self, inbox: &mut Inbox) -> bool {
         let moved = self.advance(inbox.changes());
         inbox.clear();

@@ -4,7 +4,7 @@ use crate::effect::{GRID, MAX_CHANNELS, Transport};
 use crate::glue::PluginInfo;
 use crate::memory::NoMemory;
 use crate::runtime::board::Socket;
-use crate::runtime::core::{Body, Core};
+use crate::runtime::core::{Body, Core, Lanes};
 use crate::runtime::frame::Frame;
 use crate::runtime::reels::NOWHERE;
 use crate::runtime::replay::{Plan, Replay, Rest, Rows, Use, WORTH};
@@ -109,6 +109,7 @@ pub(crate) struct Engine {
     bar: f64,      // 1 小節の長さ（拍）。小節の頭が分からなければ、とても大きい数
     song: i64,     // 次の音の、曲の中の位置
     transport: Transport, // 次の音での値
+    stale: bool,          // 製品に見せている位置が、上と大きく違う。次の格子の頭で、全部を写す
     tail: f64,
     tail_tempo: f64, // tail を読んだときのテンポ
     faults: u32,
@@ -118,9 +119,17 @@ pub(crate) struct Engine {
     replay: Option<Box<Replay>>, // 2 回目から計算しない。軽い製品では使わない
 }
 
+const _: () = assert!(GRID.is_power_of_two()); // 下の 2 つは、ビットの操作で求める
+
 /// 曲の頭から数えた格子の、何番目か
+#[inline]
 fn in_grid(sample: i64) -> usize {
-    sample.rem_euclid(GRID as i64) as usize
+    sample as usize % GRID
+}
+/// 曲の頭から数えて、何番目の格子か。頭より前なら負
+#[inline]
+fn grid_of(sample: i64) -> i64 {
+    sample >> GRID.ilog2()
 }
 
 impl Engine {
@@ -140,7 +149,7 @@ impl Engine {
             core, frame, homes, params, sidechain: info.sidechain, can_replay: info.replay, plan: Plan::default(),
             rate: 48000.0, beats_per_sample: 0.0, channels: 2, phase: 0, quiet: 0, state: State::Running,
             grid_quiet: true, side_on: false, sounded: false, broken: false, cut: false, placed: false, trusted: true,
-            bar: 0.0, song: 0, transport: Transport::default(), tail: 0.0, tail_tempo: 0.0, faults: 0,
+            bar: 0.0, song: 0, transport: Transport::default(), stale: false, tail: 0.0, tail_tempo: 0.0, faults: 0,
             rows: Rows([[0.0; GRID]; MAX_CHANNELS * 2]), spare: Spare([[0.0; GRID]; MAX_CHANNELS]), replay: None,
         }
     }
@@ -219,6 +228,7 @@ impl Engine {
         self.channels = channels;
         self.beats_per_sample = 0.0;
         self.transport = Transport::default();
+        self.stale = true;
         self.jump(host_values);
         self.core.knobs.prepare(rate);
         self.frame.knobs.prepare(rate);
@@ -273,12 +283,13 @@ impl Engine {
     /// 次に run() する音の、曲の中の位置。
     /// 再生している間、格子は曲の頭から数える。同じ所を何度再生しても、同じ区切りで計算するため。
     /// 位置が飛んだら、そこで新しい格子を始める
+    #[inline]
     pub(crate) fn place(&mut self, p: &Place) {
         // ホストが変な値を渡しても、製品には届けない
         let finite = |v: f64| if v.abs() < FAR_BEAT { v } else { 0.0 };
         let t = &p.transport;
         let meter = (1..=64).contains(&t.numerator) && (1..=64).contains(&t.denominator);
-        self.transport = Transport {
+        let t = Transport {
             playing: t.playing,
             tempo: if t.tempo >= 1.0 && t.tempo <= 1000.0 { t.tempo } else { 0.0 },
             beat: finite(t.beat),
@@ -286,11 +297,22 @@ impl Engine {
             numerator: if meter { t.numerator } else { 4 },
             denominator: if meter { t.denominator } else { 4 },
         };
-        let t = &self.transport;
+        self.transport = t;
         self.beats_per_sample = if t.playing { t.tempo / 60.0 / self.rate } else { 0.0 };
         self.bar = if p.has_bar && t.playing { 4.0 * f64::from(t.numerator) / f64::from(t.denominator) } else { 2.0 * FAR_BEAT };
 
-        let Some(sample) = p.sample.filter(|s| t.playing && s.unsigned_abs() <= FARTHEST) else {
+        self.locate(p.sample.filter(|s| t.playing && s.unsigned_abs() <= FARTHEST));
+
+        // 次の音から新しい格子なら、製品に見せる分もここで書く。書いたばかりの値を head() で読んで写すと、CPU が待たされる
+        self.stale = self.replay.is_some() || (self.phase != 0 && !self.cut);
+        if !self.stale {
+            self.core.place(&t);
+        }
+    }
+
+    #[inline]
+    fn locate(&mut self, sample: Option<i64>) {
+        let Some(sample) = sample else {
             self.placed = false;
             self.trusted = true;
             return;
@@ -324,7 +346,7 @@ impl Engine {
         if !self.placed || self.phase != in_grid(self.song) {
             return NOWHERE;
         }
-        self.song.div_euclid(GRID as i64)
+        grid_of(self.song)
     }
 
     // ---- 格子の頭 ----
@@ -355,13 +377,19 @@ impl Engine {
         (self.cut, self.broken) = (false, false);
         self.quiet = if self.grid_quiet { self.quiet.saturating_add(1) } else { 0 };
         self.grid_quiet = true;
-        let t = &mut self.transport;
-        if t.beat - t.bar >= self.bar - NEAR_BAR {
+        let Transport { mut beat, mut bar, .. } = self.transport;
+        if beat - bar >= self.bar - NEAR_BAR {
             // ブロックの途中で、次の小節に入った
-            t.bar += ((t.beat - t.bar + NEAR_BAR) / self.bar).floor() * self.bar;
-            t.beat = t.beat.max(t.bar);
+            bar += ((beat - bar + NEAR_BAR) / self.bar).floor() * self.bar;
+            beat = beat.max(bar);
+            (self.transport.beat, self.transport.bar) = (beat, bar);
         }
-        self.core.place(&self.transport);
+        if self.stale {
+            self.core.place(&self.transport);
+            self.stale = self.replay.is_some(); // 計算し直すときに、前の位置を見せることがある
+        } else {
+            self.core.advance(beat, bar);
+        }
         let before = self.state;
         if self.quiet != 0 && self.can_rest() {
             self.state = State::Silent;
@@ -385,9 +413,10 @@ impl Engine {
                 }
             }
         }
-        let grid = self.grid();
+        let running = self.state == State::Running;
+        let grid = if running && self.replay.is_some() { self.grid() } else { NOWHERE };
         let moved = match &mut self.replay {
-            Some(replay) if self.state == State::Running => replay.head(&mut self.core, self.phase, grid, &self.transport),
+            Some(replay) if running => replay.head(&mut self.core, self.phase, grid, &self.transport),
             replay => {
                 if let Some(replay) = replay
                     && before == State::Running
@@ -395,7 +424,7 @@ impl Engine {
                     replay.leave(&mut self.core, self.state == State::Silent);
                 }
                 let moved = self.core.knobs.take(&mut self.core.inbox); // 計算を休んでいても、つまみは進めておく
-                if self.state != State::Running {
+                if !running {
                     return;
                 }
                 self.core.control();
@@ -438,11 +467,10 @@ impl Engine {
 
     // ---- 音 ----
 
-    /// 次の格子の頭か、製品が write() した値の効く時刻まで計算して、着いた所を返す
-    #[inline]
-    fn step(&mut self, io: &Io, at: usize, to: usize) -> usize {
-        let frames = (GRID - self.phase).min(to - at);
-        let starts = self.phase == 0 || self.cut;
+    /// 格子の `phase` 番目から `frames` 個を計算する
+    #[inline(always)]
+    fn step(&mut self, io: &Io, at: usize, phase: usize, frames: usize) {
+        let starts = phase == 0 || self.cut;
         let rows = match &mut self.replay {
             Some(replay) => {
                 // 過ぎた音を取っておく場所に、じかに受け取る
@@ -454,7 +482,7 @@ impl Engine {
             None => &mut self.rows,
         };
         // 入力を写しながら、壊れた値と無音を調べる。写すので、ホストが入力と出力に同じ場所を渡してもよい
-        let range = self.phase..self.phase + frames;
+        let range = phase..phase + frames;
         let (input, side) = rows.0.split_at_mut(self.channels);
         // SAFETY: Io::new() の約束どおり、at から frames 個を読める
         let mut sound = unsafe { take(io.input, at, input, range.clone()) };
@@ -480,11 +508,10 @@ impl Engine {
                 self.wake();
             }
         }
-        self.piece(io, at, frames);
-        self.phase = if self.phase + frames < GRID { self.phase + frames } else { 0 };
+        self.piece(io, at, phase, frames);
+        self.phase = if phase + frames < GRID { phase + frames } else { 0 };
         self.song += frames as i64;
         self.transport.beat += self.beats_per_sample * frames as f64;
-        at + frames
     }
 
     /// `from` から `to` まで計算する。着いた所を返す。
@@ -492,7 +519,14 @@ impl Engine {
     pub(crate) fn run(&mut self, io: &Io, from: usize, to: usize) -> usize {
         let mut at = from;
         while at < to {
-            at = self.step(io, at, to);
+            let frames = (GRID - self.phase).min(to - at);
+            // ほとんどは格子 1 つ分ちょうど。その場合だけ長さを決め打ちにして、端数に備える処理をなくす
+            if frames == GRID {
+                self.step(io, at, 0, GRID);
+            } else {
+                self.step(io, at, self.phase, frames);
+            }
+            at += frames;
             if self.has_writes() {
                 break;
             }
@@ -500,16 +534,16 @@ impl Engine {
         at
     }
 
-    #[inline]
-    fn piece(&mut self, io: &Io, at: usize, frames: usize) {
+    #[inline(always)]
+    fn piece(&mut self, io: &Io, at: usize, phase: usize, frames: usize) {
         for c in self.channels..io.output.len() {
             // SAFETY: Io::new() の約束の範囲の中。チャンネルごとに別の場所。すぐ下の 2 つも同じ
             if let Some(extra) = unsafe { io.out(c, at, frames) } {
                 extra.fill(0.0);
             }
         }
-        let Engine { core, frame, replay, rows, spare, channels, phase, side_on, .. } = self;
-        let (channels, phase, side_on) = (*channels, *phase, *side_on);
+        let Engine { core, frame, replay, rows, spare, channels, side_on, .. } = self;
+        let (channels, side_on) = (*channels, *side_on);
         let [l, r] = &mut spare.0;
         // SAFETY: すぐ上と同じ
         let mut out = unsafe {
@@ -524,12 +558,16 @@ impl Engine {
             return;
         }
         self.sounded = true;
-        fn dry(rows: &Rows, channels: usize, phase: usize, frames: usize) -> [&[f32]; MAX_CHANNELS] {
-            std::array::from_fn(|c| if c < channels { &rows.0[c][phase..phase + frames] } else { &[][..] })
+        #[inline(always)]
+        fn dry(rows: &Rows, channels: usize, phase: usize, frames: usize) -> Lanes<'_> {
+            lanes(rows, 0, channels, phase, frames)
         }
-        let input = dry(replay.as_ref().map_or(&*rows, |r| r.rows()), channels, phase, frames);
-        let late = frame.delay(&input[..channels]);
+        let late = frame.is_late();
+        if late {
+            frame.delay(&dry(replay.as_ref().map_or(&*rows, |r| r.rows()), channels, phase, frames)[..channels]);
+        }
         if self.state == State::Bypassed {
+            let input = dry(replay.as_ref().map_or(&*rows, |r| r.rows()), channels, phase, frames);
             for (c, out) in out.iter_mut().take(channels).enumerate() {
                 out.copy_from_slice(if late { frame.delayed(c, frames) } else { input[c] });
             }
@@ -543,15 +581,15 @@ impl Engine {
         match replay {
             Some(replay) => replay.process(core, out.each_mut().map(|x| &mut **x), phase, side_on),
             None => {
-                let side = side_on.then(|| std::array::from_fn(|c| if c < channels { &rows.0[channels + c][phase..phase + frames] } else { &[][..] }));
-                core.process(input, side, out.each_mut().map(|x| &mut **x), phase);
+                let side = side_on.then(|| lanes(rows, channels, channels, phase, frames));
+                core.process(dry(rows, channels, phase, frames), side, out.each_mut().map(|x| &mut **x), phase);
             }
         }
-        let mut fine = is_fine(&out[..channels]);
+        let mut fine = is_fine(&out[..channels], frames);
         if fine && !frame.is_idle() {
             let input = dry(replay.as_ref().map_or(&*rows, |r| r.rows()), channels, phase, frames);
             frame.apply(&mut out[..channels], (!late).then_some(&input[..channels]), phase);
-            fine = is_fine(&out[..channels]);
+            fine = is_fine(&out[..channels], frames);
         }
         if !fine {
             silence(&mut out);
@@ -591,7 +629,7 @@ impl Engine {
 ///
 /// # Safety
 /// `from` の null でないポインターからは、`at` から `range` の長さだけ読める
-#[inline]
+#[inline(always)]
 unsafe fn take(from: &[*const f32], at: usize, rows: &mut [[f32; GRID]], range: std::ops::Range<usize>) -> u32 {
     let mut all = 0;
     for (c, row) in rows.iter_mut().enumerate() {
@@ -611,9 +649,20 @@ unsafe fn take(from: &[*const f32], at: usize, rows: &mut [[f32; GRID]], range: 
     all
 }
 
-#[inline]
-fn is_fine(out: &[&mut [f32]]) -> bool {
-    out.iter().fold(0, |all, x| all | bits_of(x)) < LOUD || !out.iter().any(|x| has_broken(x))
+/// `rows` の `first` 番目からの、チャンネルごとの音。使わないチャンネルは空
+#[inline(always)]
+fn lanes(rows: &Rows, first: usize, channels: usize, phase: usize, frames: usize) -> Lanes<'_> {
+    let lane = |c: usize| &rows.0[c][phase..phase + frames];
+    [lane(first), if channels > 1 { lane(first + 1) } else { &[] }]
+}
+
+#[inline(always)]
+fn is_fine(out: &[&mut [f32]], frames: usize) -> bool {
+    let mut all = 0;
+    for x in out {
+        all |= bits_of(&x[..frames]);
+    }
+    all < LOUD || !out.iter().any(|x| has_broken(x))
 }
 
 fn silence(out: &mut [&mut [f32]]) {

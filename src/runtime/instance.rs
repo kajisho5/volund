@@ -446,6 +446,7 @@ impl Stage {
     }
 
     /// 次に run() する音の、曲の中の位置
+    #[inline]
     pub(crate) fn place(&mut self, p: &Place) {
         self.engine.place(p);
     }

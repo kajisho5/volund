@@ -113,6 +113,11 @@ impl Core {
     pub(crate) fn place(&mut self, t: &Transport) {
         self.cx.transport = *t;
     }
+    /// place() から、時間だけが進んだ
+    #[inline]
+    pub(crate) fn advance(&mut self, beat: f64, bar: f64) {
+        (self.cx.transport.beat, self.cx.transport.bar) = (beat, bar);
+    }
     pub(crate) fn reset(&mut self) {
         self.body.reset();
     }

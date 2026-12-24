@@ -7,42 +7,46 @@ const SIGN: u32 = 0x8000_0000;
 pub(crate) const LOUD: u32 = 0x4000_0000; // 大きさ 2.0 のビット
 const INFINITY: u32 = 0x7F80_0000; // これ以上は ∞ か NaN
 
-/// 写しながら調べる
+/// 写して、調べる。32 個の値を配列のまま持ち回ると、1 つずつの読み書きにほどかれて遅くなる
 ///
 /// # Safety
-/// `from` から `to.len()` 個を読める
-#[inline]
+/// `from` から `to.len()` 個を読める。`to` とは重ならない
+#[inline(always)]
 pub(crate) unsafe fn copy_bits(from: *const f32, to: &mut [f32]) -> u32 {
-    // ほとんどのとき長さは GRID ちょうどなので、その場合だけ長さを決め打ちにして、端数の処理をなくす
-    if let Ok(to) = <&mut [f32; GRID]>::try_from(&mut *to) {
-        // SAFETY: 呼ぶ側の約束どおり。そろっていない場所でもよい読み方をする
-        let x = unsafe { from.cast::<[u32; GRID]>().read_unaligned() };
-        *to = x.map(f32::from_bits);
-        return x.iter().fold(0, |all, bits| all | bits) & !SIGN;
+    let (from, bytes) = (from.cast::<u8>(), to.as_mut_ptr().cast::<u8>()); // そろっていない場所からでも読めるように、バイトで写す
+    // SAFETY: 呼ぶ側の約束どおり。ほとんどのとき長さは GRID ちょうどなので、その場合だけ長さを決め打ちにする
+    unsafe {
+        if to.len() == GRID {
+            from.copy_to_nonoverlapping(bytes, GRID * size_of::<f32>());
+        } else {
+            from.copy_to_nonoverlapping(bytes, size_of_val(to));
+        }
     }
-    let mut all = 0;
-    for (i, y) in to.iter_mut().enumerate() {
-        // SAFETY: i は to.len() 未満
-        let bits = unsafe { from.add(i).read_unaligned() }.to_bits();
-        *y = f32::from_bits(bits);
-        all |= bits;
-    }
-    all & !SIGN
+    bits_of(to)
 }
 
-#[inline]
+#[inline(always)]
 pub(crate) fn bits_of(x: &[f32]) -> u32 {
-    if let Ok(x) = <&[f32; GRID]>::try_from(x) {
-        return x.iter().fold(0, |all, v| all | v.to_bits()) & !SIGN;
+    // 4 つの列に分けて重ねる。1 つの列にすると、コンパイラがまとめて計算してくれないことがある
+    let (fours, rest) = x.as_chunks::<4>();
+    let mut all = [0; 4];
+    for four in fours {
+        for (all, v) in all.iter_mut().zip(four) {
+            *all |= v.to_bits();
+        }
     }
-    x.iter().fold(0, |all, v| all | v.to_bits()) & !SIGN
+    rest.iter().fold(all[0] | all[1] | all[2] | all[3], |all, v| all | v.to_bits()) & !SIGN
 }
 
 /// LOUD 以上だったときだけ使う、1 つずつの確かめ
+#[cold]
+#[inline(never)]
 pub(crate) fn has_broken(x: &[f32]) -> bool {
     x.iter().any(|v| v.to_bits() & !SIGN >= INFINITY)
 }
 
+#[cold]
+#[inline(never)]
 pub(crate) fn remove_broken(x: &mut [f32]) {
     for v in x {
         if v.to_bits() & !SIGN >= INFINITY {

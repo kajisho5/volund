@@ -352,12 +352,9 @@ impl Frame {
         self.auto_db += (goal - self.auto_db) * (1.0 - (-BLOCK_SECONDS / AUTO_SECONDS).exp());
     }
 
-    /// 原音を、製品の遅延と同じだけ遅らせる。遅延がなければ false を返し、原音をそのまま使えばよい
+    /// 製品に遅延があるので、原音も遅らせて使う
     #[inline]
-    pub(crate) fn delay(&mut self, input: &[&[f32]]) -> bool {
-        if self.latency > 0 {
-            self.push_delay(input);
-        }
+    pub(crate) fn is_late(&self) -> bool {
         self.latency > 0
     }
     /// delay() で遅らせた音
@@ -366,7 +363,8 @@ impl Frame {
         &self.delayed[channel][..frames]
     }
 
-    fn push_delay(&mut self, input: &[&[f32]]) {
+    /// 原音を、製品の遅延と同じだけ遅らせる
+    pub(crate) fn delay(&mut self, input: &[&[f32]]) {
         let mut end = self.ring_at;
         for ((x, ring), out) in input.iter().zip(&mut self.ring).zip(&mut self.delayed) {
             let mut at = self.ring_at;
