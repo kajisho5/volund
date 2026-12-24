@@ -3,18 +3,18 @@
 use std::f32::consts::PI;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
-pub(crate) struct Point {
+pub struct Point {
     pub x: f32,
     pub y: f32,
 }
 
-pub(crate) const fn at(x: f32, y: f32) -> Point {
+pub const fn at(x: f32, y: f32) -> Point {
     Point { x, y }
 }
 
 /// 四角い範囲。`x1`・`y1` は含まない
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub(crate) struct Area {
+pub struct Area {
     pub x0: f32,
     pub y0: f32,
     pub x1: f32,
@@ -22,25 +22,29 @@ pub(crate) struct Area {
 }
 
 impl Area {
-    pub(crate) const EMPTY: Area = Area { x0: f32::INFINITY, y0: f32::INFINITY, x1: f32::NEG_INFINITY, y1: f32::NEG_INFINITY };
+    pub const EMPTY: Area = Area { x0: f32::INFINITY, y0: f32::INFINITY, x1: f32::NEG_INFINITY, y1: f32::NEG_INFINITY };
 
-    pub(crate) fn of(x: f32, y: f32, w: f32, h: f32) -> Self {
+    pub fn of(x: f32, y: f32, w: f32, h: f32) -> Self {
         Area { x0: x, y0: y, x1: x + w, y1: y + h }
     }
-    pub(crate) fn add(&mut self, p: Point) {
+    pub fn add(&mut self, p: Point) {
         *self = Area { x0: self.x0.min(p.x), y0: self.y0.min(p.y), x1: self.x1.max(p.x), y1: self.y1.max(p.y) };
     }
-    pub(crate) fn join(&mut self, other: Area) {
+    pub fn join(&mut self, other: Area) {
         self.add(at(other.x0, other.y0));
         self.add(at(other.x1, other.y1));
     }
-    pub(crate) fn cut(self, other: &Area) -> Self {
+    pub fn cut(self, other: &Area) -> Self {
         Area { x0: self.x0.max(other.x0), y0: self.y0.max(other.y0), x1: self.x1.min(other.x1), y1: self.y1.min(other.y1) }
     }
-    pub(crate) fn grown(self, by: f32) -> Self {
+    pub fn grown(self, by: f32) -> Self {
         Area { x0: self.x0 - by, y0: self.y0 - by, x1: self.x1 + by, y1: self.y1 + by }
     }
-    pub(crate) fn touches(&self, other: &Area) -> bool {
+    /// 点が中にあるか
+    pub fn has(&self, p: Point) -> bool {
+        p.x >= self.x0 && p.x < self.x1 && p.y >= self.y0 && p.y < self.y1
+    }
+    pub fn touches(&self, other: &Area) -> bool {
         self.x0 < other.x1 && other.x0 < self.x1 && self.y0 < other.y1 && other.y0 < self.y1
     }
 }

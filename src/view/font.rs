@@ -103,7 +103,7 @@ impl Font {
 
 /// 書き方。長さの単位は画素
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub(crate) struct Type {
+pub struct Type {
     pub size: f32,
     pub weight: f32,
     /// 文字の間に足す長さ
@@ -178,9 +178,9 @@ pub(crate) struct Mask {
 }
 
 impl Mask {
-    /// `within` にかかる行だけを計算する。場所の数え方は `within` によらない（端数の丸めが変わると、同じ絵にならない）
-    pub(crate) fn draw(&mut self, text: &str, from: Point, how: Type, within: &Area) {
-        let area = area(text, from, how);
+    /// `within` にかかる行だけを計算するように、場所を用意する。場所の数え方は `within` によらない
+    /// （端数の丸めが変わると、同じ絵にならない）
+    fn open(&mut self, area: &Area, within: &Area) {
         (self.x, self.y) = (area.x0.floor() as i32, area.y0.floor() as i32);
         (self.width, self.height) = ((area.x1.ceil() as i32 - self.x) as usize, (area.y1.ceil() as i32 - self.y) as usize);
         let row = |y: f32| (y - self.y as f32).clamp(0.0, self.height as f32) as usize;
@@ -190,6 +190,24 @@ impl Mask {
         self.edges.clear();
         self.edges.resize(self.cover.len(), 0.0);
         self.columns = NOTHING;
+    }
+
+    /// 点で囲んだ形の集まり
+    pub(crate) fn shape<'a>(&mut self, rings: impl Iterator<Item = &'a [Point]>, area: &Area, within: &Area) {
+        self.open(area, within);
+        let near = |p: Point| at(p.x - self.x as f32, p.y - self.y as f32);
+        let mut edges = Vec::new();
+        for ring in rings {
+            for (i, &a) in ring.iter().enumerate() {
+                edges.push((near(a), near(ring[(i + 1) % ring.len()])));
+            }
+        }
+        edges.into_iter().for_each(|(a, b)| self.edge(a, b));
+        self.fill();
+    }
+
+    pub(crate) fn draw(&mut self, text: &str, from: Point, how: Type, within: &Area) {
+        self.open(&area(text, from, how), within);
         let (unit, heavy) = (how.size / 1000.0, (how.weight - LIGHT) / (HEAVY - LIGHT));
         let (left, base) = (from.x - self.x as f32, from.y - self.y as f32);
         for (glyph, x, wide) in placed(text, how) {

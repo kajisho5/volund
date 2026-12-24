@@ -46,7 +46,9 @@ mod platform;
 mod runtime;
 #[cfg(test)]
 mod tests;
-mod view;
+/// 製品から使う形は、まだ決まっていない
+#[doc(hidden)]
+pub mod view;
 
 #[doc(hidden)]
 pub mod glue;

@@ -15,6 +15,7 @@ mod rest;
 mod song;
 mod state;
 mod values;
+mod kit;
 mod view;
 mod vst3;
 

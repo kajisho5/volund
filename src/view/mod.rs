@@ -2,6 +2,12 @@
 
 pub(crate) mod canvas;
 pub(crate) mod font;
+pub mod kit;
 pub(crate) mod line;
-pub(crate) mod motion;
+pub mod motion;
 pub(crate) mod parts;
+pub mod piece;
+pub mod sheet;
+
+pub use font::Type;
+pub use line::{Area, Point, at};
