@@ -46,6 +46,7 @@ mod platform;
 mod runtime;
 #[cfg(test)]
 mod tests;
+mod view;
 
 #[doc(hidden)]
 pub mod glue;

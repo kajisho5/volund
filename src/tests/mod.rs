@@ -15,6 +15,7 @@ mod rest;
 mod song;
 mod state;
 mod values;
+mod view;
 mod vst3;
 
 use crate::effect::{Block, Context, Effect, Setup, Transport};
