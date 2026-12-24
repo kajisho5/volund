@@ -63,7 +63,7 @@ class Words(unittest.TestCase):
             self.assertIn(f"[[{name}]]" if name in ("readout", "action") else f"[{name}]", later)
 
     def test_features(self) -> None:
-        listed = re.findall(r"`([^`]+)`", re.search(r"(?m)^分類：(.+)$", CHAPTERS[2])[1])
+        listed = re.findall(r"`([^`]+)`", re.search(r"(?m)次から 1 つ以上：(.+)$", CHAPTERS[2])[1])
         self.assertEqual([f for f in project.FEATURES if f not in ("audio-effect", "mono", "stereo")], listed)  # この 3 つは、道具が足す
 
     def test_commands(self) -> None:
@@ -113,7 +113,7 @@ class Builds(unittest.TestCase):
         self.assertLessEqual(skipped, allowed)
 
     def test_example(self) -> None:
-        settings, source = (re.findall(rf"(?ms)^```{kind}\n(.*?)^```", CHAPTERS[5]) for kind in ("toml", "cpp"))
+        settings, source = (re.findall(rf"(?ms)^```{kind}\n(.*?)^```", CHAPTERS[5]) for kind in ("toml", "rust"))
         self.assertEqual((len(settings), len(source)), (1, 1))
         slug = re.search(r"volund new (\S+)", CHAPTERS[1])[1]
         self.volund(self.root, "new", slug)

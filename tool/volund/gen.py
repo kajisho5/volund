@@ -148,7 +148,7 @@ def code(project: Project, lock: Lock) -> str:
     kinds = {p.id: f"Choice<{type_name(p.id)}>" if p.steps else "Level" if p.unit == "dB" else "Range" for p in own}
     for p in own:
         lines += [*_about(p), f"    pub {member(p.id)}: volund::{kinds[p.id]},"]
-    lines += ["}", "", "const _: () = {", "    use volund::glue::{Curve, Knobs, PageInfo, ParamInfo, PluginInfo, Seat, fingerprint};", ""]
+    lines += ["}", "", "const _: () = {", "    use volund::glue::{Curve, Knobs, ParamInfo, PluginInfo, Seat, fingerprint};", ""]
     lines += _guard(project)
     for p in own:
         if p.steps:
@@ -179,7 +179,7 @@ def code(project: Project, lock: Lock) -> str:
         "            ],",
         "            pages: &[",
         *(
-            f"                PageInfo {{ name: {literal(page.name)}, params: &[{', '.join(str(lock.numbers[i]) for i in page.params)}] }},"
+            f"                volund::glue::PageInfo {{ name: {literal(page.name)}, params: &[{', '.join(str(lock.numbers[i]) for i in page.params)}] }},"
             for page in project.pages
         ),
         "            ],",

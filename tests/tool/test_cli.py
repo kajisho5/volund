@@ -60,7 +60,7 @@ class Command(Case):
         """端末に出る文。問題は標準エラー出力、まとめは標準出力"""
         self.write()
         note = (
-            "volund.toml:57: 注意 C01: ui はまだ使えない\n  原因: 画面が、まだできていない\n  直し方: 書いたままでよい。今は何も変わらない\n"
+            "volund.toml:56: 注意 C01: ui はまだ使えない\n  原因: 画面が、まだできていない\n  直し方: 書いたままでよい。今は何も変わらない\n"
             "未実施 C04: ほかの製品との重なりは、--all <フォルダ> で調べる\n"
         )
         self.assertEqual(self.inside("check"), (0, "7 項目中 6 合格、0 不合格、1 未実施\n", note))
@@ -69,14 +69,14 @@ class Command(Case):
 
         self.edit("[ui]\nsize = [560, 320]\n", "")
         self.edit("max     = 24.0", "max = true")
-        wrong = 'volund.toml:33: エラー C01: param.max の値が正しくない（drive）\n  見つかった値: true\n  正しい値: 有限の数。0 か、大きさが 1.2e-38〜3.4e38\n  直し方: max = 24.0 のように書く\n'
+        wrong = 'volund.toml:32: エラー C01: param.max の値が正しくない（drive）\n  見つかった値: true\n  正しい値: 有限の数。0 か、大きさが 1.2e-38〜3.4e38\n  直し方: max = 24.0 のように書く\n'
         self.assertEqual(self.inside("check"), (2, "volund.toml に直す所が 1 ある\n", wrong))
         self.assertEqual(self.inside("check", "--quiet"), (2, "", wrong))
-        wrong = "volund.toml:33: error C01: param.max has a wrong value (drive)\n  found: true\n  expected: a finite number: 0, or between 1.2e-38 and 3.4e38 in size\n  fix: write it like max = 24.0\n"
+        wrong = "volund.toml:32: error C01: param.max has a wrong value (drive)\n  found: true\n  expected: a finite number: 0, or between 1.2e-38 and 3.4e38 in size\n  fix: write it like max = 24.0\n"
         self.assertEqual(self.inside("check", "--lang", "en"), (2, "1 error(s) in volund.toml\n", wrong))
 
         data = self.json("check", code=2)
-        self.assertEqual(data["problems"][0]["where"], {"file": "volund.toml", "line": 33})
+        self.assertEqual(data["problems"][0]["where"], {"file": "volund.toml", "line": 32})
         self.assertEqual(data["problems"][0]["explain"], "volund explain C01")
         self.assertIn("値が正しくない", self.volund("check", "--json").stdout)  # \\u の形にしない
         self.assertNotIn("explain", self.json("chek", code=2)["problems"][0])

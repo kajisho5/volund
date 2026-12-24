@@ -13,7 +13,7 @@ KEYWORDS = frozenset(
 )
 
 # 製品のコードが必ず使う名前。段階の型に付けると、そちらが隠れてしまう
-TAKEN = ("Params", "Effect", "Block", "Context", "Setup", "Default", "Option", "Result", "String", "Vec", "Box")
+TAKEN = ("Params", "Effect", "Block", "Buffer", "Context", "Setup", "Default", "Option", "Result", "String", "Vec", "Box")
 
 SIGNS = {"+": "Plus", "-": "Minus", "\u2212": "Minus", "#": "Sharp", "\u266f": "Sharp", "\u266d": "Flat", "\u221e": "Infinity"}
 

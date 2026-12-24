@@ -65,11 +65,6 @@ MISTAKES = {
     "小文字だけの作者コード": ('"Exmp"', '"exmp"', "C02", '"exmp"', 'code = "Exmp"'),
     "バージョンの形": ('"0.1.0"', '"v1.2"', "C01", '"v1.2"', 'version = "1.2.0"'),
     "http の URL": ("https://example.com", "http://example.com", "C01", "http://", "https://example.com"),
-    "クラス名に空白": ('"FirstBlade"', '"First Blade"', "C01", '= "First Blade"', 'class = "FirstBlade"'),
-    "クラス名が予約語": ('"FirstBlade"', '"class"', "C01", '"class"', "クラス名"),
-    "道具が使うクラス名": ('"FirstBlade"', '"Params"', "C02", '"Params"', "VOLUND か標準ライブラリの名前"),
-    "標準ライブラリと同じクラス名": ('"FirstBlade"', '"std"', "C02", '"std"', "VOLUND か標準ライブラリの名前"),
-    "段階の型と同じクラス名": ('"FirstBlade"', '"Shape"', "C02", 'id      = "shape"', "Shape"),
     "知らない項目": ('unit    = "dB"', 'unti = "dB"', "C01", "unti", "unit の書き間違い"),
     "知らない表": ("[ui]", "[uii]", "C01", "[uii]", "ui の書き間違い"),
     "まったく知らない項目": ("[ui]", "[ui]\ncolor = 1", "C01", "color", "知らない項目がある：ui.color"),
@@ -81,8 +76,10 @@ MISTAKES = {
     "表ではない": ("[plugin]", "ai = true\n[plugin]", "C01", "ai = true", "[ai] の行"),
     "表の並びではない": ("[ui]\nsize", "[temper]\nallow", "C01", "allow", "[[temper.allow]]"),
     "重なった id": ('id      = "tone"', 'id = "drive"', "C02", 'id = "drive"', "行目と同じ"),
-    "C++ で重なる id": ('id      = "drive"', 'id = "a.b"\nname = "A"\nhelp = "a"\nmin = 0\nmax = 1\ndefault = 0\n[[param]]\nid = "a_b"', "C02", '"a_b"', "a_b になる"),
-    "C++ の予約語の id": ('id      = "drive"', 'id = "float"', "C02", '"float"', "ほかの意味"),
+    "Rust で重なる id": ('id      = "drive"', 'id = "a.b"\nname = "A"\nhelp = "a"\nmin = 0\nmax = 1\ndefault = 0\n[[param]]\nid = "a_b"', "C02", '"a_b"', "a_b になる"),
+    "Rust の予約語の id": ('id      = "drive"', 'id = "loop"', "C02", '"loop"', "ほかの意味"),
+    "標準の型と同じ名前になる id": ('id      = "shape"', 'id = "option"', "C02", '"option"', "Option になる"),
+    "段階の型が重なる id": ('id      = "tone"', 'id = "Shape"', "C02", '"Shape"', 'id = "shape"'),
     "共通の枠の id": ('id      = "drive"', 'id = "volund.mix"', "C02", '"volund.mix"', "[frame]"),
     "説明がない": ('help    = "歪みの量。上げるほど倍音が増え、音が前に出る"\n', "", "C07", "[[param]]", "[[param]] に help"),
     "説明が空": ('"歪みの量。上げるほど倍音が増え、音が前に出る"', '""', "C07", "[[param]]", "param.help"),
@@ -96,9 +93,8 @@ MISTAKES = {
     "段階の名前が重なる": ('["Soft", "Hard"]', '["Soft", "ＳＯＦＴ"]', "C01", "ＳＯＦＴ", "重なっている"),
     "段階が数": ('["Soft", "Hard"]', "[1, 2]", "C01", "[1, 2]", "2〜128"),
     "段階が 1 つ": ('["Soft", "Hard"]', '["Soft"]', "C01", '["Soft"]', "2〜128"),
-    "段階が C++ で重なる": ('["Soft", "Hard"]', '["Soft", "a b", "a_b"]', "C01", "a_b", "a_b になる"),
-    "段階が C++ の予約語": ('["Soft", "Hard"]', '["Soft", "auto"]', "C01", "auto", "Auto"),
-    "段階が C++ のマクロ": ('["Soft", "Hard"]', '["Soft", "NULL"]', "C01", "NULL", "ほかの意味"),
+    "段階が Rust で重なる": ('["Soft", "Hard"]', '["Soft", "a b", "aB"]', "C01", "aB", "AB になる"),
+    "段階が Rust の予約語": ('["Soft", "Hard"]', '["Soft", "self"]', "C01", "self", "Self をほかの意味"),
     "段階に min": ('steps   = ["Soft", "Hard"]', 'steps = ["Soft", "Hard"]\nmin = 0', "C01", "min = 0", "使えない"),
     "段階と似ていない既定値": ('default = "Soft"', 'default = "XYZ"', "C01", '"XYZ"', 'default = "Soft"'),
     "段階にない既定値": ('default = "Soft"', 'default = "Sotf"', "C01", '"Sotf"', 'default = "Soft"'),
@@ -132,7 +128,6 @@ LIMITS = {
     "plugin.id": ('"com.example.first-blade"', lambda n: quoted("com.example.", n), (128,), (129,)),
     "plugin.name": ('"First Blade"', lambda n: quoted("F", n), (1, 64), (65,)),
     "plugin.version": ('"0.1.0"', lambda n: '"0.1.' + "1" * (n - 4) + '"', (32,), (33,)),
-    "plugin.class": ('"FirstBlade"', lambda n: quoted("F", n), (1, 64), (65,)),
     "plugin.summary": (re.search('summary  = (".*")', EXAMPLE)[1], lambda n: quoted("s", n), (1, 200), (201,)),
     "plugin.features": ('["distortion"]', str, ('["filter", "reverb"]',), ("[]", "[1]")),
     "maker.name": ('"Example Audio"', lambda n: quoted("m", n), (1, 64), (65,)),
@@ -216,7 +211,7 @@ class Project(Case):
         self.assertIn("5", report.summary)
 
     def test_empty(self) -> None:
-        top = "plugin.id plugin.name plugin.version plugin.class plugin.summary plugin.features maker.name maker.code"
+        top = "plugin.id plugin.name plugin.version plugin.summary plugin.features maker.name maker.code"
         more = (
             " param.id param.name param.help param.min param.max param.default page.name page.params readout.id readout.name"
             " action.id action.name action.help action.thread temper.allow.check temper.allow.value temper.allow.reason"
@@ -242,7 +237,7 @@ class Project(Case):
         self.assertEqual([p.id for p in product.params if p.frame], [f"volund.{key}" for key in ("bypass", "mix", "output", "autogain", "delta")])
 
     def test_typed_steps(self) -> None:
-        """src/runtime/values.cpp の normalized と同じ見分け方"""
+        """src/runtime/values.rs の normalized と同じ見分け方"""
         self.assertEqual(project._as_typed("　！Ａ～−　Ｂ "), "!a~- b")
 
     def test_too_many_params(self) -> None:

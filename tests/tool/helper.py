@@ -21,7 +21,7 @@ from volund.report import Report, Stop, set_language  # noqa: E402
 
 SPEC = (ROOT / "docs" / "spec.md").read_text(encoding="utf-8")
 EXAMPLE = SPEC.split("```toml\n", 1)[1].split("```", 1)[0]  # 3.1 の volund.toml
-SAMPLE = SPEC.split("```cpp\n", 1)[1].split("```", 1)[0]  # 6.1 の C++
+SAMPLE = SPEC.split("```rust\n", 1)[1].split("```", 1)[0]  # 6.1 の src/lib.rs
 JAPANESE = "[\u3040-\u30ff\u4e00-\u9fff\uff00-\uff60〜。、]"
 
 # 自分の git の設定と、出力をためない設定（途中で切れたときの動きが変わる）は使わない

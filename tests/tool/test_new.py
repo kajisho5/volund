@@ -1,19 +1,20 @@
 """volund new（docs/spec.md 2 章）"""
 
 import json
+import os
+import re
 import subprocess
+import tempfile
 import unittest
 from pathlib import Path
 from unittest import mock
 
-from helper import ROOT, Case
-from test_gen import COMPILERS, FLAGS
-from volund import gen, lock, new, project
+from helper import SAMPLE, Case
+from volund import forge, lock, new, project, rust
 from volund.new import maker_code
 from volund.report import Report
 
-FILES = """.gitignore AGENTS.md CLAUDE.md CMakeLists.txt src/first_blade.cpp tests/golden/.gitkeep tests/states/.gitkeep
-    volund.toml""".split()
+FILES = ".gitignore AGENTS.md CLAUDE.md Cargo.toml src/lib.rs tests/golden/.gitkeep tests/states/.gitkeep volund.toml".split()
 
 
 class New(Case):
@@ -24,11 +25,12 @@ class New(Case):
     def test_files(self) -> None:
         data = self.json("new", "first-blade", code=0)
         self.assertEqual(self.files("first-blade"), FILES)
-        self.assertEqual(data["files"], {"root": "first-blade", "settings": "first-blade/volund.toml", "source": "first-blade/src/first_blade.cpp"})
+        self.assertEqual(data["files"], {"root": "first-blade", "settings": "first-blade/volund.toml", "source": "first-blade/src/lib.rs"})
         self.assertEqual(self.json("check", "-C", "first-blade", code=0)["problems"], [])
         self.assertEqual([p.name for p in self.root.iterdir()], ["first-blade"])
         for name in FILES:
-            self.assertNotIn("@NAME@", (self.root / "first-blade" / name).read_text(encoding="utf-8"))
+            self.assertNotRegex((self.root / "first-blade" / name).read_text(encoding="utf-8"), "@[A-Z]+@")
+        self.assertEqual((self.root / "first-blade" / "src" / "lib.rs").read_text(encoding="utf-8"), SAMPLE)  # 仕様書の見本と同じ
 
     def test_rewrite(self) -> None:
         """番号の記録は、最初の check が作る。作ってすぐコミットしても、見本のつまみを自由に書き換えられる"""
@@ -47,21 +49,23 @@ class New(Case):
     def test_short(self) -> None:
         """見本は短い（docs/design.md の G1。空行は除く）"""
         self.json("new", "first-blade", code=0)
-        for name, limit in (("volund.toml", 50), ("src/first_blade.cpp", 40)):
+        for name, limit in (("volund.toml", 50), ("src/lib.rs", 40)):
             text = (self.root / "first-blade" / name).read_text(encoding="utf-8")
             self.assertLessEqual(sum(bool(line.strip()) for line in text.splitlines()), limit)
 
     def test_compiles(self) -> None:
-        for name in ("first-blade", "params", "shape", "x"):
-            self.json("new", name, code=0)
-            report = Report("check")
-            product = project.load(self.root / name, report)
-            header = gen.header(product, lock.update(product, report))
-            (self.root / name / "src" / "volund.gen.hpp").write_text(header, encoding="utf-8")
-            for compiler in COMPILERS:
-                with self.subTest(name, compiler=compiler):
-                    command = [compiler, *FLAGS, "-fsyntax-only", f"-I{ROOT / 'include'}", str(self.root / name / "src" / f"{name.replace('-', '_')}.cpp")]
-                    done = subprocess.run(command, capture_output=True, encoding="utf-8")
+        """製品の名前が、Rust・標準ライブラリ・VOLUND・ひな形の使う名前でも、警告なしでコンパイルできる"""
+        names = ["first-blade", "x", "a1", "shape", "std", "core", "test", "main", "lib", "self", "crate", "loop", "macro-rules"]
+        names += [re.sub("(?<!^)(?=[A-Z])", "-", name).lower() for name in rust.TAKEN]
+        with tempfile.TemporaryDirectory() as work:
+            env = os.environ | {"CARGO_TERM_COLOR": "never", "CARGO_TARGET_DIR": work}
+            for name in names:
+                with self.subTest(name):
+                    self.json("new", name, code=0)
+                    report = Report("check")
+                    product = project.load(self.root / name, report)
+                    forge._prepare(product, lock.update(product, report))
+                    done = subprocess.run(["cargo", "check", "--quiet"], cwd=self.root / name, env=env, capture_output=True, encoding="utf-8")
                     self.assertEqual((done.returncode, done.stderr), (0, ""))
 
     def test_does_not_overwrite(self) -> None:
@@ -110,6 +114,7 @@ class New(Case):
             "../x": "x",
             "con": "con-effect",
             "build": "build-effect",
+            "volund": "volund-effect",
             "": "first-blade",
             "a" * 65: "first-blade",
         }.items():

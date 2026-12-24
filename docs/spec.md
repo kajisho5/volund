@@ -22,8 +22,8 @@
 ```text
 first-blade/
   volund.toml        製品の情報。人（と AI）が書く
-  CMakeLists.txt     IDE で開くとき用
-  src/first_blade.cpp
+  Cargo.toml         Rust のふつうのプロジェクトとして、IDE でも開ける
+  src/lib.rs         音の処理
   ui/index.html      なくてもよい。なければ標準の画面になる
   tests/states/      公開したバージョンごとの保存データ
   tests/golden/      公開したバージョンごとの音の記録
@@ -33,6 +33,8 @@ first-blade/
 ```
 
 番号の記録（`volund.lock`、4 章）は、最初の `volund check` か `volund forge` が作る。ひな形のつまみを書き換えてから番号が付くように、`new` では作らない。
+
+`build/` は道具が作る場所で、コミットしない。VOLUND 本体は製品に写さず、`forge` が書く `build/volund/Cargo.toml` が、その PC の VOLUND を指す。
 
 ## 3. volund.toml
 
@@ -45,7 +47,6 @@ first-blade/
 id       = "com.example.first-blade"
 name     = "First Blade"
 version  = "0.1.0"
-class    = "FirstBlade"
 summary  = "入力を持ち上げて歪ませ、高い音を丸める"
 features = ["distortion"]
 
@@ -108,7 +109,6 @@ size = [560, 320]
 | `plugin.id` | ○ | | 逆ドメイン。小文字・数字・`-`・`.`、128 文字まで。公開後は変えない |
 | `plugin.name` | ○ | | 1〜64 文字。ファイルの名前にも使う |
 | `plugin.version` | ○ | | `1.2.3` の形 |
-| `plugin.class` | ○ | | C++ のクラス名 |
 | `plugin.kind` | | `effect` | 今は `effect` だけ |
 | `plugin.summary` | ○ | | 1 文、200 文字まで |
 | `plugin.features` | ○ | | CLAP の分類を 1 つ以上。ほかの形式の分類はここから決める |
@@ -146,8 +146,9 @@ size = [560, 320]
 ### 3.3 細かい決まり
 
 - 製品の名前には、ファイルの名前にできない文字（`/` や `:` など）、先頭と末尾の「.」、`con` のような Windows の機器の名前を使えない。
-- `param.id` は英字で始める。`volund.` で始まるものは、共通の枠が使う。C++ では「.」を「_」に変えた名前になるので、予約語や、変えると重なるものは断る。
-- 数は、0 か、大きさが 1.2e-38〜3.4e38 のもの。音の処理に `float` で渡すため。
+- `param.id` は英字で始める。`volund.` で始まるものは、共通の枠が使う。Rust では「.」を「_」に変えた名前になるので、予約語や、変えると重なるものは断る。
+- 段階は、Rust の enum になる。型の名前は id から（`filter.type` → `FilterType`）、段階の名前は文字から作る（Soft Clip → `SoftClip`、1/4 → `_1_4`、-6 dB → `Minus6DB`、C# → `CSharp`）。作った名前が重なるものと、`Params`・`Block`・`Option` など、製品のコードが使う名前になるものは断る。
+- 数は、0 か、大きさが 1.2e-38〜3.4e38 のもの。音の処理に `f32` で渡すため。
 - `unit` は 16 文字、段階・ページ・端の表示は 32 文字まで。`steps` を書いたら、`min`・`max`・`curve`・`unit`・`smooth_ms` などは書けない。
 - `skew` には `k` が要る。`fader` の範囲は −100〜10 dB に決まっている。
 - `page` を書かなければ、製品のもの、共通の枠のもの（Bypass を除く）の順に 8 個ずつ並べる。
@@ -228,89 +229,109 @@ x はホスト値（0〜1）、v は値。
 | `volund.autogain` | Off・On | Off | `frame.autogain` |
 | `volund.delta` | Off・On | Off | `frame.delta` |
 
-## 6. C++ の API
+## 6. Rust の API
 
 ### 6.1 見本（音の処理の全部）
 
-```cpp
-#include "volund.gen.hpp"   // volund.toml から作られる
-#include <algorithm>
-#include <cmath>
+```rust
+//! 入力を持ち上げて歪ませ、高い音を丸める。Mix・Output・Bypass は共通の枠が受け持つ
 
-// 入力を持ち上げて歪ませ、高い音を丸める。Mix・Output・Bypass は共通の枠が受け持つ。
-class FirstBlade final : public volund::Effect<Params> {
-    float a_ = 1.0f, z_[2] = {};
+#![forbid(unsafe_code)]
 
-    void reset() override { z_[0] = z_[1] = 0.0f; }
+use std::f32::consts::TAU;
+use volund::prelude::*;
 
-    void control() override {   // 32 サンプルごとに 1 回。係数の計算はここ
-        a_ = 1.0f - std::exp(-6.2831853f * p.tone.now() / rate());
+volund::params!(); // volund.toml から作られる。Params と、段階の型（Shape）が入っている
+
+#[derive(Default)]
+struct FirstBlade {
+    a: f32,
+    z: [f32; 2],
+}
+
+impl Effect for FirstBlade {
+    type Params = Params;
+
+    fn reset(&mut self) {
+        self.z = [0.0; 2];
     }
 
-    void process(volund::Block& b) override {
-        const bool hard = p.shape == Shape::Hard;
-        for (int c = 0; c < b.channels; ++c)
-            for (int i = 0; i < b.frames; ++i) {
-                const float x = b.in[c][i] * p.drive.gain(i);
-                const float y = hard ? std::clamp(x, -1.0f, 1.0f) : std::tanh(x);
-                z_[c] += a_ * (y - z_[c]);
-                b.out[c][i] = z_[c];
+    /// 32 サンプルごとに 1 回。係数の計算はここ
+    fn control(&mut self, p: &Params, cx: &Context) {
+        self.a = 1.0 - (-TAU * p.tone.now() / cx.rate()).exp();
+    }
+
+    fn process(&mut self, p: &Params, b: &mut Block) {
+        let hard = p.shape == Shape::Hard;
+        for c in 0..b.channels() {
+            let (x, y) = b.io(c);
+            for i in 0..x.len() {
+                let x = x[i] * p.drive.gain(i);
+                let bent = if hard { x.clamp(-1.0, 1.0) } else { x.tanh() };
+                self.z[c] += self.a * (bent - self.z[c]);
+                y[i] = self.z[c];
             }
+        }
     }
-};
+}
 
-VOLUND_PLUGIN(FirstBlade)
+volund::plugin!(FirstBlade);
 ```
 
-### 6.2 道具が作るヘッダー
+製品のコードに `unsafe` は要らない。ひな形は `#![forbid(unsafe_code)]` で始まる。
 
-`volund.gen.hpp` に、パラメータの型を作る。人は直さない。
+### 6.2 道具が作るコード
 
-```cpp
-enum class Shape { Soft, Hard };
+`forge` が、`build/volund.rs` につまみの型を作り、`volund::params!()` が取り込む。人は直さない。
 
-struct Params : volund::detail::ParamSetOf<3> {
-    volund::Level drive{*this, 0};   // 製品のパラメータの中で何番目か。番号（volund.lock の n）ではない
-    volund::Range tone{*this, 1};
-    volund::Choice<Shape> shape{*this, 2};
-};
+```rust
+pub struct Params {
+    pub drive: volund::Level,
+    pub tone: volund::Range,
+    pub shape: volund::Choice<Shape>,
+}
+
+pub enum Shape {
+    Soft,
+    Hard,
+}
 ```
 
-単位が dB のものは `Level`、それ以外の連続する値は `Range`、段階のあるものは `Choice` になる。このあとに、番号・範囲・名前などの表が続く。
+単位が dB のものは `Level`、それ以外の連続する値は `Range`、段階のあるものは `Choice` になる。このあとに、番号・範囲・名前などの表が続く。`volund.toml` を変えたのに `forge` を動かしていなければ、コンパイルで止まる。
 
 | 書き方 | 返すもの |
 | --- | --- |
-| `p.drive[i]` | この区切りの i 番目の値。なめらかにつないだ途中の値。`i` は 0 から `frames - 1` まで |
-| `p.drive.gain(i)` | 同じ値をゲインに直したもの。`volund::gain(p.drive[i])` より速い。`unit = "dB"` のパラメータだけにある（ほかで使うとコンパイルエラー） |
+| `p.drive.at(i)` | この区切りの i 番目の値。なめらかにつないだ途中の値。`i` は 0 から `frames() - 1` まで |
+| `p.drive.gain(i)` | 同じ値をゲインに直したもの。`gain(p.drive.at(i))` より速い。`unit = "dB"` のパラメータだけにある（ほかで使うとコンパイルエラー） |
 | `p.tone.now()` | この格子の頭での値（途中の値） |
 | `p.tone.target()` | つまみが指している値 |
-| `p.shape == Shape::Hard` | 段階の比較。格子の途中では変わらない |
+| `p.shape == Shape::Hard`、`p.shape.now()` | 今の段階。格子の途中では変わらない |
 | `p.drive.changed()` | 前の `control()` から変わったか |
-| `p.drive.write(v)` | 製品が自分で値を決め、ホストに記録させる（学習ボタンなど） |
 
-ほかに、製品の中で使えるもの：
+ほかに、製品の中で使えるもの（`cx` は `control()`、`b` は `process()` が受け取る）：
 
-| 書き方 | 返すもの |
+| 書き方 | すること |
 | --- | --- |
-| `rate()` | サンプルレート（`float`） |
-| `transport()` | 曲の速さと位置。格子の頭での値。ホストが教えないものは 0（拍子は 4/4） |
-| `volund::gain(dB)` | dB をゲインにする。−120〜+60 dB で誤差は 1/100 万未満（実測） |
+| `cx.rate()`・`b.rate()` | サンプルレート（`f32`） |
+| `cx.transport()`・`b.transport()` | 曲の速さと位置。格子の頭での値。ホストが教えないものは 0（拍子は 4/4） |
+| `cx.write(&p.drive, v)`・`b.write(…)` | 製品が自分で値を決め、ホストに記録させる（学習ボタンなど。7.5） |
+| `gain(dB)` | dB をゲインにする。−120〜+60 dB で誤差は 1/100 万未満（実測） |
 
 ### 6.3 製品が書く関数
 
-`process()` だけが必須。
+`type Params = Params;` と `process()` だけが必須。`p` は、どれも `&Params`。
 
 | 関数 | 呼ばれるとき | スレッド |
 | --- | --- | --- |
-| `prepare(const Setup&)` | 音が始まる前。サンプルレートなどが決まったとき。音の記憶の置き場もここで受け取る。このあと、必ず `reset()` が呼ばれる | メイン |
-| `reset()` | `prepare()` のあと、止めたとき、飛んだとき、休み（7.4）や記憶（8.3）から戻るとき。音の記憶を全部消し、新しく作ったときと同じにする | 音声。`prepare()` のあとはメイン |
-| `control()` | 格子の頭で 1 回 | 音声 |
-| `process(Block&)` | 格子の中を 1 回以上。`frames` は 1〜32 | 音声 |
-| `latency()` | `prepare()` のあと。サンプル数を返す | メイン |
-| `tail()` | 入力が止まってから 80 dB 下がるまでの秒数を返す。既定は 0.1。ずっと続くなら、とても大きい数か ∞ | 音声。`prepare()` のあとはメイン |
-| `memory()` | 何秒前までの音が、今の音に影響するか（−120 dB まで）。既定は `tail()` の 1.5 倍。つまみで変わってもよい | 音声 |
-| `midi(const Midi&)` | `audio.midi_in` のとき。届いた位置で区切って呼ぶ | 音声 |
-| `action(Action, std::string_view)` | 画面のボタン | `thread` の指定どおり |
+| `prepare(&mut self, p, s: &Setup)` | 音が始まる前。サンプルレートなどが決まったとき。音の記憶の置き場もここで受け取る。このあと、必ず `reset()` が呼ばれる | メイン |
+| `reset(&mut self)` | `prepare()` のあと、止めたとき、飛んだとき、休み（7.4）や記憶（8.3）から戻るとき。音の記憶を全部消し、新しく作ったときと同じにする | 音声。`prepare()` のあとはメイン |
+| `control(&mut self, p, cx: &Context)` | 格子の頭で 1 回 | 音声 |
+| `process(&mut self, p, b: &mut Block)` | 格子の中を 1 回以上。`frames()` は 1〜32 | 音声 |
+| `latency(&self, p) -> usize` | `prepare()` のあと。サンプル数を返す。既定は 0 | メイン |
+| `tail(&self, p) -> f64` | 入力が止まってから 80 dB 下がるまでの秒数を返す。既定は 0.1。ずっと続くなら `f64::INFINITY` | 音声。`prepare()` のあとはメイン |
+| `memory(&self, p) -> f64` | 何秒前までの音が、今の音に影響するか（−120 dB まで）。既定は `tail()` の 1.5 倍。つまみで変わってもよい | 音声 |
+
+`audio.midi_in`・`[[action]]`・`[[readout]]` のための関数は、まだない。形は、作るときに決める。
 
 `Setup` の中身：
 
@@ -319,47 +340,51 @@ struct Params : volund::detail::ParamSetOf<3> {
 | `rate`・`channels` | サンプルレートとチャンネル数 |
 | `offline` | 書き出し中か |
 | `live` | 録音スイッチが入っているか。`true` のとき、`latency()` は 0 を返す |
-| `buffer<T>(n)` | 音の記憶の置き場。0 で始まる。触るまでメモリを使わない。足りなければ `std::bad_alloc` を投げ、ホストには「始められない」と伝わる |
+| `buffer::<T>(n)` | 音の記憶の置き場（`Buffer<T>`。スライスとして使う）。0 で始まる。触るまでメモリを使わない。足りなければ `prepare()` はそこで終わり、ホストには「始められない」と伝わる |
 
 `Block` の中身：
 
 | 名前 | 意味 |
 | --- | --- |
-| `frames`・`channels` | 長さ（1〜32）とチャンネル数（1 か 2） |
-| `in`・`out` | 入力と出力。`out` は、`in` とも `side` とも必ず別の場所 |
-| `side` | サイドチェーン。付けていない、またはホストが切っていれば `nullptr`。数は `channels` にそろえて渡す：主がステレオで鍵がモノなら同じ音を両方に、主がモノで鍵がステレオなら左右の平均 |
-| `offset` | 格子の何番目から始まるか（0〜31）。1 つの格子は、ホストのブロックの切れ目で分かれて届く。`control()` で決めた値を格子の中で直線につなぐなら、`(offset + i) / 32` の位置を使う |
+| `frames()`・`channels()` | 長さ（1〜32）とチャンネル数（1 か 2） |
+| `io(c)` | チャンネル `c` の入力と出力。長さはどちらも `frames()` で、必ず別の場所。片方だけなら `input(c)`・`output(c)` |
+| `stereo()` | 左右の入力と出力をまとめて。モノなら `None` |
+| `side(c)` | サイドチェーン。付けていない、またはホストが切っていれば `None`。数は `channels()` にそろえて渡す：主がステレオで鍵がモノなら同じ音を両方に、主がモノで鍵がステレオなら左右の平均 |
+| `offset()` | 格子の何番目から始まるか（0〜31）。1 つの格子は、ホストのブロックの切れ目で分かれて届く。`control()` で決めた値を格子の中で直線につなぐなら、`(offset() + i) / 32` の位置を使う |
 
-- 何もつないでいなくても、`nullptr` でなく無音を渡すホストがある。外の鍵を使う製品には、使うかどうかのつまみを付ける。
-- 入力がなくても鳴る製品は、`tail()` で ∞ を返す。返さないと、無音のときに休む（7.4）。
+- 何もつないでいなくても、`None` でなく無音を渡すホストがある。外の鍵を使う製品には、使うかどうかのつまみを付ける。
+- 入力がなくても鳴る製品は、`tail()` で `f64::INFINITY` を返す。返さないと、無音のときに休む（7.4）。
 - `tail()` は、`prepare()`・`reset()` のあとと、つまみかテンポが変わった格子の頭で読む。
 - `latency()` が 10 秒を超える製品は、始めない。
 
-### 6.4 例外とコンパイラの指定
+### 6.4 panic とコンパイラの指定
+
+配列の外を読むような間違いは、Rust では panic になる。
 
 | 起きたこと | VOLUND がすること |
 | --- | --- |
-| 作るとき・`prepare()` の例外、メモリ不足 | 受け止めて、ホストに「作れない」「始められない」と伝える。理由を残す |
-| 音の計算の途中の例外 | 受け止めて無音にし、止める。ホストで入れ直すと、また鳴る。DAW は落とさない |
-| `-ffast-math`（`/fp:fast`）を付けた | コンパイルエラーにする。計算の順を入れ替えられると、`volund::gain()` の答えと、NaN の見分けが狂う |
+| 作るとき・`prepare()` の panic、メモリ不足 | 受け止めて、ホストに「作れない」「始められない」と伝える。理由を残す |
+| 音の計算の途中の panic | 受け止めて無音にし、止める。ホストで入れ直すと、また鳴る。DAW は落とさない。`temper` は、起きた行と理由を出す |
+| `panic = "abort"` と書いた | コンパイルエラーにする。受け止められず、DAW ごと落ちるため |
 
 ### 6.5 スレッドの決まり
 
 - 音声スレッドの関数では、メモリの確保・解放、ロック、ファイル、文字の出力をしない。検査 R01・R02 が見る。
 - `prepare()` は音声スレッドの関数と同時には呼ばれない。
-- 音の記憶は、`buffer` で受け取った場所か、クラスの中の数と配列に置く。`std::vector` を使うなら、大きさは `prepare()` で決める。
+- 音の記憶は、`buffer` で受け取った場所か、構造体の中の数と配列に置く。`Vec` を使うなら、大きさは `prepare()` で決める。
 - `reset()` のあとに、過ぎた音をもう一度渡されることがある（8.3）。時計や、ほかの 1 個と分け合う変数で音を決めない。
 - 保存と読み込みは、音を止めずにメインスレッドで行う。だから、音の処理が持つデータは次の部品で受け渡す。
 
 ### 6.6 受け渡しの部品
 
+まだない。Rust での書き方は、作るときに決める。
+
 | 部品 | 使いどころ |
 | --- | --- |
-| `volund::Saved<T>` | 製品と一緒に保存したい小さな値。音声スレッドが書き、保存は壊れていない写しを読む |
-| `volund::Handoff<T>` | 読み込んだ IR や学習済みモデルのような大きなもの。メインから音声へ渡し、古いものはメインで捨てる |
-| `volund::Job<In, Out>` | 重い計算を裏で行う。書き出し中は終わるまで待つので、結果が毎回同じになる |
-| `volund::Random` | 乱数。始まりから数えた位置で決まるので、同じ所ではいつも同じ値になる |
-| `r.<id> = 値` | `[[readout]]` の値を画面とホストへ送る |
+| `Saved<T>` | 製品と一緒に保存したい小さな値。音声スレッドが書き、保存は壊れていない写しを読む |
+| `Handoff<T>` | 読み込んだ IR や学習済みモデルのような大きなもの。メインから音声へ渡し、古いものはメインで捨てる |
+| `Job<In, Out>` | 重い計算を裏で行う。書き出し中は終わるまで待つので、結果が毎回同じになる |
+| `Random` | 乱数。始まりから数えた位置で決まるので、同じ所ではいつも同じ値になる |
 
 `Saved`・`Handoff`・`Job` の中身が変わると番号が 1 つ増え、記憶の指紋（8.3）に入る。
 
@@ -426,7 +451,7 @@ VST3 では、1 ブロックに届いた点と点のあいだを、VST3 の決�
 
 ### 7.5 製品が決めた値
 
-`p.drive.write(v)` で書いた値は、次の格子の頭から効く。ホストには、効く時刻で「動かし始め・値・動かし終わり」を伝えるので、記録された自動化で鳴らし直しても、同じ所で変わる。
+`cx.write(&p.drive, v)` で書いた値は、次の格子の頭から効く。ホストには、効く時刻で「動かし始め・値・動かし終わり」を伝えるので、記録された自動化で鳴らし直しても、同じ所で変わる。
 
 - もうその値なら、何も伝えない。
 - ホストの置き場が足りなければ、残りを次のブロックで続きから送る。
@@ -487,7 +512,7 @@ VST3 では、1 ブロックに届いた点と点のあいだを、VST3 の決�
 | --- | --- |
 | `INFO` | 製品の ID とバージョン（UTF-8） |
 | `PARM` | 個数 4、続けて番号 4 と値 8（ホスト値ではなく、人が読む単位の値）の組。値は、読み込むと同じ設定に戻る数のうち、端数のないものを選ぶ |
-| `SAVE` | `volund::Saved<T>` の中身。型ごとのバージョン番号を付ける |
+| `SAVE` | `Saved<T>` の中身。型ごとのバージョン番号を付ける |
 
 読み込みの決まり：
 
@@ -552,7 +577,7 @@ volund.readout("gr");              // [[readout]] の値
 volund.action("learn", "start");   // [[action]] を呼ぶ
 ```
 
-約束するのはこの API だけ。ページと C++ の間でやり取りする文字の形は約束しない。
+約束するのはこの API だけ。ページと VOLUND の間でやり取りする文字の形は約束しない。
 
 ### 11.3 決まり
 
@@ -600,7 +625,7 @@ volund.action("learn", "start");   // [[action]] を呼ぶ
 | --- | --- | --- |
 | `new <名前>` | `--id`・`--maker` | ひな形を作る。空でないフォルダには作らない。名前は英小文字で始まる小文字・数字・`-`、64 文字まで |
 | `check` | `--all <フォルダ>`・`--break` | 検査 C だけ。10 秒以内 |
-| `forge` | `--format`・`--debug`・`--clean` | ビルドして `build/` に置く（`--debug` は `build/debug/`）。`check` に落ちたら始めない |
+| `forge` | `--format`・`--debug`・`--clean` | cargo でビルドして `build/` に置く（`--debug` は `build/debug/`）。`check` に落ちたら始めない |
 | `live` | `--isolate process\|off`・`--ui`・`--remove` | 差し替えながら開発する |
 | `temper` | `--quick`・`--only S01,R03`・`--record` | 検査する。`--quick` は 60 秒以内。`--record` は今の音と保存データを記録する |
 | `listen` | `--set drive=12`・`--input a.wav`・`--compare <前のビルド>` | 音を測る（16 章） |
@@ -622,8 +647,11 @@ volund.action("learn", "start");   // [[action]] を呼ぶ
 | 130 | 途中で止めた |
 
 - エラーは標準エラー出力に出す。端末への出力は 60 行まで、続きは `build/log/` に書く。
-- VOLUND の土台は、PC ごとに 1 回だけビルドして `~/.cache/volund`（`VOLUND_CACHE` で変えられる）に置き、製品どうしで使い回す。壊れていたら作り直す。
-- IDE で開くときは、VOLUND の場所を CMake の `VOLUND_DIR` で渡す。
+- `forge` は、変わった所だけを作り直す。途中のものは `build/cargo` に置く。`--clean` で、全部を作り直す。
+- 1 つのライブラリに CLAP と VST3 の両方の入口を入れ、同じファイルを両方の形で置く。
+- できるものに、作った PC のフォルダの場所は入らない。同じ Rust（入れてある部品も同じ）で作れば、どこで作っても同じファイルになる（確かめたのは Linux だけ）。
+- `forge` を 1 度動かせば、`cargo check` や rust-analyzer も、そのまま使える。
+- `temper` が使う検査のホストは、PC ごとに 1 回だけビルドして `~/.cache/volund`（`VOLUND_CACHE` で変えられる）に置く。壊れていたら作り直す。
 
 ## 14. 機械向けの出力
 
@@ -641,10 +669,10 @@ volund.action("learn", "start");   // [[action]] を呼ぶ
       "code": "R01",
       "severity": "error",
       "title": "音声スレッドでメモリを確保した",
-      "where": { "file": "src/first_blade.cpp", "line": 19 },
+      "where": { "file": "src/lib.rs", "line": 19 },
       "found": "3 回",
       "expected": "0 回",
-      "why": "process() の中で std::vector の大きさを変えている",
+      "why": "process() の中で Vec の大きさを変えている",
       "fix": "prepare() で必要な大きさを確保しておく",
       "explain": "volund explain R01"
     }
@@ -659,7 +687,7 @@ volund.action("learn", "start");   // [[action]] を呼ぶ
 
 - `relaxed` には、基準をゆるめた項目と理由が入る。空でないときは、`summary` にも必ず書く。
 - `where`・`why`・`fix` は、分かるときだけ入れる。推測で埋めない。
-- `code` は検査の番号。番号のないものは `usage`（使い方）・`tool`（道具が足りない）・`compile`・`link`・`cmake`・`build`・`file`（読み書き）・`person`（人の確認が要る）・`internal`（VOLUND の不具合）のどれか。
+- `code` は検査の番号。番号のないものは `usage`（使い方）・`tool`（道具が足りない）・`compile`・`link`・`cargo`・`build`（検査のホスト）・`file`（読み書き）・`person`（人の確認が要る）・`internal`（VOLUND の不具合）のどれか。
 - `temper` は、項目ごとの結果の全部を `build/temper/report.json` に書く。人が読む形のものは、見た目が決まってから作る。
 - 項目は足すことはあっても、消したり意味を変えたりしない。
 
@@ -716,7 +744,7 @@ volund.action("learn", "start");   // [[action]] を呼ぶ
 | 番号 | 見ること | 合格 |
 | --- | --- | --- |
 | R01 | 音声スレッドでのメモリの確保と解放 | 0 回 |
-| R02 | 音声スレッドでのロックと待ち（clang の `-fsanitize=realtime`） | 0 回 |
+| R02 | 音声スレッドでのロックと待ち（RealtimeSanitizer） | 0 回 |
 | R03 | 音声・画面・メインを同時に動かす（ThreadSanitizer） | 競合 0 |
 | R04 | メモリ破壊と未定義の動作（Address・UndefinedBehavior） | 0 |
 | R05 | 開け閉めを 100 回 | 使うメモリが増え続けない |
@@ -918,7 +946,7 @@ dist/1.2.0/
 | 保存の形式、プリセット、`volund.lock` | 0.1 で作ったものを、ずっと読める | 同じ |
 | 番号 | 変わらない | 同じ |
 | 録音スイッチの連絡の形 | 足すだけ | 同じ |
-| `include/volund/` の API、JavaScript の API、`volund.toml` | 変わることがある。変更点と直し方を書く | 大きいバージョンを上げるときだけ変える |
+| `volund` クレートの API（`glue` を除く）、JavaScript の API、`volund.toml` | 変わることがある。変更点と直し方を書く | 大きいバージョンを上げるときだけ変える |
 | `--json` の項目 | 足すだけ | 同じ |
 | それ以外（`src/`、ページとのやり取りの文字） | 約束しない | 約束しない |
 
@@ -926,11 +954,13 @@ dist/1.2.0/
 
 | OS | 作る | 動かす |
 | --- | --- | --- |
-| Windows | 10・11（x64）、Visual Studio 2022 | 10・11（x64）、WebView2 |
+| Windows | 10・11（x64） | 10・11（x64）、WebView2 |
 | macOS | Xcode 15 以上 | 11 以上、Apple シリコンと Intel の両対応 |
-| Linux | GCC 11 か Clang 15 以上 | x64、GTK 3 と WebKitGTK。AAX と AU はない |
+| Linux | gcc か clang（つなぐのに使う） | x64、GTK 3 と WebKitGTK。AAX と AU はない |
 
-ほかに CMake 3.21 以上、Python 3.11 以上。Windows の ARM は対象外（今の clap-wrapper が、ARM では AAX を作れない）。
+- 作るのに要るもの：Rust 1.88 以上、Python 3.11 以上。Windows では、Rust が使う Visual Studio の C++ の部品も要る。
+- `temper` は、CMake 3.21 以上、ninja、C++17 のコンパイラ（GCC 11、Clang 15、Visual Studio 2022 以上）も使う。検査のホストを、CLAP と VST3 の公式のヘッダーから作るため。
+- Windows の ARM は対象外（今の clap-wrapper が、ARM では AAX を作れない）。
 
 ## 23. 上限
 
