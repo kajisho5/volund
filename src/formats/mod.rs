@@ -9,7 +9,7 @@ use crate::runtime::inspect::{Inspector, Look, Place};
 use crate::runtime::instance::{Instance, Product, Stage, last_panic, shielded};
 use crate::runtime::room::Room;
 use crate::runtime::text::copy_text;
-use crate::view::parts::{Face, Still};
+use crate::view::parts::{Face, still};
 use std::ffi::{c_char, c_int, c_void};
 use std::ptr::null_mut;
 
@@ -76,11 +76,12 @@ impl<T> Unit<T> {
             // SAFETY: 同じ。look は、呼んでいる間、読み書きできる
             let (it, look) = unsafe { (&(*this.cast::<Unit<T>>()).it, &mut *look) };
             let _ = shielded(|| {
-                let still = Still::new(it.info(), look);
+                let values: Vec<f64> = (0..it.info().params.len()).map(|i| it.value(i)).collect();
+                still(it.info(), look, &values, None);
                 if !to.is_null() {
-                    let values: Vec<f64> = (0..it.info().params.len()).map(|i| it.value(i)).collect();
                     // SAFETY: to には、大きさのとおりの場所がある
-                    still.draw(&values, unsafe { std::slice::from_raw_parts_mut(to, look.width as usize * look.height as usize) });
+                    let to = unsafe { std::slice::from_raw_parts_mut(to, look.width as usize * look.height as usize) };
+                    still(it.info(), look, &values, Some(to));
                 }
             });
         }

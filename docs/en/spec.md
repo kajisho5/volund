@@ -662,7 +662,7 @@ Every command has `--help`, `--json`, `--quiet`, `--lang ja|en` and `-C <folder>
 | `live` | `--isolate process\|off`, `--ui`, `--remove` | Swaps the code while you develop |
 | `temper` | `--quick`, `--only S01,R03`, `--record` | Runs the checks. `--quick` takes at most 60 seconds. `--record` keeps songs of the current version and their sound (chapter 15) |
 | `listen` | `--set drive=12`, `--input a.wav`, `--compare <earlier build>` | Measures the sound (chapter 16) |
-| `look` | `--set`, `--zoom`, `--size` | Turns the window into an image (chapter 16) |
+| `look` | `--set drive=12`, `--theme light\|dark`, `--zoom 2`, `--out <folder>` | Turns the window into an image (chapter 16) |
 | `explain <code>` | | Shows the cause, the fix and a corrected example |
 | `mcp` | `--root` | Connects to AI apps (chapter 17) |
 | `seal` | `--target macos\|windows\|aax`, `--dry-run` | Signs and verifies |
@@ -899,7 +899,16 @@ With `--compare` it returns only the differences from an earlier build, largest 
 
 ### 16.2 look
 
-Renders the window to a PNG with the settings and size you give, and returns a list of its parts as JSON (kind, parameter, position, name, current text). No DAW is needed.
+Has the finished plugin draw its own window into a PNG, and returns a list of its parts. It needs neither a DAW nor a computer with a screen. Run `volund forge` first.
+
+| Option | Meaning |
+| --- | --- |
+| `--set drive=12 shape=Hard` | Parameter values. Defaults if left out |
+| `--theme light\|dark` | Background. Both if left out |
+| `--zoom 2` | Size, 0.5 to 4 |
+| `--out <folder>` | Where to put the images. `build/look` if left out |
+
+In `--json`, each of the `parts` has `kind` (the names in 11.1), `param` (id), `name`, `text` (what it shows now), `x`, `y`, `width` and `height` (pixels at 100 %). The size of the image is in `width` and `height`.
 
 ## 17. Connecting AI
 

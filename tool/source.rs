@@ -54,6 +54,7 @@ pub const FILES: &[(&str, &[u8])] = files![
     "view/geist.bin"
     "view/line.rs"
     "view/mod.rs"
+    "view/motion.rs"
     "view/parts.rs"
 ];
 

@@ -3,4 +3,5 @@
 pub(crate) mod canvas;
 pub(crate) mod font;
 pub(crate) mod line;
+pub(crate) mod motion;
 pub(crate) mod parts;

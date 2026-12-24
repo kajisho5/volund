@@ -662,7 +662,7 @@ AU（バージョン 2、種類は `aufx`）の決まり：
 | `live` | `--isolate process\|off`・`--ui`・`--remove` | 差し替えながら開発する |
 | `temper` | `--quick`・`--only S01,R03`・`--record` | 検査する。`--quick` は 60 秒以内。`--record` は、今のバージョンの曲と音を残す（15 章） |
 | `listen` | `--set drive=12`・`--input a.wav`・`--compare <前のビルド>` | 音を測る（16 章） |
-| `look` | `--set`・`--zoom`・`--size` | 画面を画像にする（16 章） |
+| `look` | `--set drive=12`・`--theme light\|dark`・`--zoom 2`・`--out <フォルダ>` | 画面を画像にする（16 章） |
 | `explain <番号>` | | 原因、直し方、直した例を出す |
 | `mcp` | `--root` | AI アプリとつなぐ（17 章） |
 | `seal` | `--target macos\|windows\|aax`・`--dry-run` | 署名し、確かめる |
@@ -899,7 +899,16 @@ AU（バージョン 2、種類は `aufx`）の決まり：
 
 ### 16.2 look
 
-指定した設定と大きさの画面を PNG にし、部品の一覧（種類・結び付いたパラメータ・位置・名前・今の文字）を JSON で返す。DAW は要らない。
+できたプラグインに自分の画面を描かせて PNG にし、部品の一覧を返す。DAW も画面のある PC も要らない。先に `volund forge` しておく。
+
+| 指定 | 内容 |
+| --- | --- |
+| `--set drive=12 shape=Hard` | つまみの値。書かなければ既定値 |
+| `--theme light\|dark` | 地の色。書かなければ両方 |
+| `--zoom 2` | 大きさ。0.5〜4 |
+| `--out <フォルダ>` | 置く場所。書かなければ `build/look` |
+
+`--json` の `parts` は、部品ごとの `kind`（11.1 の名前）・`param`（ID）・`name`・`text`（今の文字）・`x`・`y`・`width`・`height`（等倍での画素）。絵の大きさは `width`・`height`。
 
 ## 17. AI とのつなぎ口
 

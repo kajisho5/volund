@@ -162,6 +162,30 @@ impl Pen {
         self.distance(p.x, p.y).abs() > self.line.half + 0.5 + r
     }
 
+    /// 横に並んだ画素 `from..to` のうち、線がかかるかもしれない所。外側は、必ず 0
+    pub(crate) fn span(&self, from: usize, to: usize, y: f32) -> std::ops::Range<usize> {
+        let line = &self.line;
+        if line.bend == 0.0 {
+            return from..to;
+        }
+        // 輪の外側の円の中で、内側の円の外。1 画素ずつ広めに取る
+        let r = 1.0 / line.bend.abs();
+        let (cx, cy) = (line.mid.x - self.sin / line.bend, line.mid.y + self.cos / line.bend);
+        let half = |r: f32| (r * r - (y - cy) * (y - cy)).max(0.0).sqrt();
+        let outer = half(r + line.half + 1.5);
+        let inner = half((r - line.half - 1.5).max(0.0)) - 1.0;
+        let (mut first, mut last) = (from.max((cx - outer - 1.0).max(0.0) as usize), to.min((cx + outer + 1.0).max(0.0) as usize));
+        if inner > 0.0 {
+            if first as f32 >= cx - inner {
+                first = first.max((cx + inner).max(0.0) as usize);
+            }
+            if last as f32 <= cx + inner {
+                last = last.min((cx - inner).max(0.0).ceil() as usize);
+            }
+        }
+        if first < last { first..last } else { from..from }
+    }
+
     /// 線の真ん中からの距離
     #[inline(always)]
     fn distance(&self, x: f32, y: f32) -> f32 {

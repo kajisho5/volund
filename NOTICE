@@ -7,3 +7,7 @@ CLAP と VST3 の口の定義（src/formats/clap/abi.rs と src/formats/vst3/abi
 - CLAP            Copyright (c) 2021 Alexandre BIQUE
 - clap-wrapper    Copyright (c) 2022 defiantnerd
 - VST 3 SDK       Copyright (c) 2025, Steinberg Media Technologies GmbH
+
+画面の文字（src/view/geist.bin）は、Geist の一部。SIL Open Font License 1.1。全文は third_party/geist/OFL.txt にある。
+
+- Geist           Copyright 2024 The Geist Project Authors (https://github.com/vercel/geist-font)

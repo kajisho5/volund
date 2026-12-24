@@ -168,6 +168,12 @@ impl Canvas {
         self.groups[group] = items;
     }
 
+    /// 全部を塗り直す
+    #[cfg(test)]
+    pub(crate) fn spoil_all(&mut self) {
+        self.stale.fill(true);
+    }
+
     fn spoil(&mut self, area: Area) {
         let columns = self.width.div_ceil(TILE);
         // 空の範囲（∞）は、始まりのほうが大きくなって、何も選ばれない
@@ -220,6 +226,16 @@ impl Canvas {
             let part = item.area.cut(&here);
             let (left, right) = (part.x0.floor() as usize - x, part.x1.ceil() as usize - x);
             for row in part.y0.floor() as usize - y..part.y1.ceil() as usize - y {
+                let (left, right) = match brush {
+                    Brush::Lines(pens) if pens.len() == 1 => {
+                        let span = pens[0].span(x + left, x + right, (y + row) as f32 + 0.5);
+                        (span.start - x, span.end - x)
+                    }
+                    _ => (left, right),
+                };
+                if left >= right {
+                    continue;
+                }
                 let mut cover = [0.0; TILE];
                 let cover = &mut cover[left..right];
                 brush.row(x + left, y + row, &near, cover);

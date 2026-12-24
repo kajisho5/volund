@@ -1,5 +1,5 @@
 //! 文字。輪郭の曲線を持ち、画素を覆う面積を直接計算する。どの大きさ・太さでも、同じ 1 組のデータから描く。
-//! 書体は Geist（SIL Open Font License 1.1、third_party/geist/）の一部。geist.bin の作り方も、そこに書いてある
+//! 書体は Geist（SIL Open Font License 1.1、third_party/geist/）の一部
 
 use crate::view::line::{Area, Point, at};
 use std::sync::LazyLock;
