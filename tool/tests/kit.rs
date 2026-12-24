@@ -1,7 +1,7 @@
 //! どの OS 用も Rust だけでつなぐための部品（tool/kit.rs）。本物のリンカーが読めるかは、tests/forge/systems.rs が見る
 
 use super::scene::Scene;
-use crate::kit::{Kit, NAMES, TARGETS, Target, cpu, learn, prepare, universal};
+use crate::kit::{Kit, NAMES, TARGETS, Target, cpu, is_math, learn, prepare, universal};
 use std::collections::HashSet;
 use std::fs;
 
@@ -25,7 +25,10 @@ fn each_name_is_in_one_place() {
                     assert!(name.bytes().all(|b| b.is_ascii_alphanumeric() || b"_$".contains(&b)) && seen.insert(name), "{os} {arch}: {name}");
                 }
             }
-            assert!(seen.len() > 200, "{os} {arch}");
+            assert!(seen.len() > 150, "{os} {arch}: {}", seen.len());
+            // 計算の関数は、OS のものを使わない。どの名前にも、f32 用（終わりに f）と、Mac の下線がある
+            let math = ["sin", "cosf", "__sincos_stret", "_powf", "fmaf", "floor", "roundf", "exp10", "tgammaf", "lgamma_r"];
+            assert_eq!(seen.iter().find(|name| math.contains(name) || is_math(name)), None, "{os} {arch}");
         }
     }
 }

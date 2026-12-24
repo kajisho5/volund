@@ -328,6 +328,8 @@ impl Forge<'_> {
             (_, Ok(text)) => text.split_whitespace().map(str::to_string).collect(),
             _ => Vec::new(),
         };
+        // 決まった数の sin などを、コンパイラが先に計算すると、作った PC の答えになる。できるものの中で計算させれば、どこでも同じ答え
+        flags.push("-Cllvm-args=-disable-fp-call-folding".to_string());
         if !self.debug {
             // この PC の場所や、作った人の名前を、できるものに入れない。どこで作っても同じものになる。両方に当たるときは、あとのほうが勝つ
             flags.extend(env::home_dir().map(|home| format!("--remap-path-prefix={}=~", home.display())));

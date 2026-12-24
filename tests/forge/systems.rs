@@ -109,9 +109,38 @@ fn library(cpu: u32, shows: [&str; 4], borrows: &[&str]) -> Library {
 
 // ---- 作る ----
 
+/// 計算の関数を全部使う製品にする。OS の関数は、つなぐための一覧にないので、VOLUND が 1 つでも持っていなければ、つなげない
+fn use_every_function(shop: &Shop) {
+    let one = "x.sin() + x.cos() + (x + 1.0).sin() + (x + 2.0).cos() + x.tan() + x.asin() + x.acos() + x.atan() + x.atan2(y) + x.sinh() + x.cosh() + x.tanh() \
+               + x.asinh() + x.acosh() + x.atanh() + x.exp() + x.exp2() + x.exp_m1() + x.ln() + x.log2() + x.log10() + x.ln_1p() + x.powf(y) + T::powf(10.0, x) \
+               + T::powf(2.0, x) + x.powi(y as i32) + x.cbrt() + x.hypot(y) + x.mul_add(y, x) + x % y + x.floor() + x.ceil() + x.round() + x.trunc() + x.round_ties_even()";
+    let both = ["f32", "f64"].map(|float| format!("\nfn {float}_all(x: {float}, y: {float}) -> {float} {{\n    {}\n}}\n", one.replace("T::", &format!("{float}::")))).concat();
+    let source = replaced(&shop.text(SOURCE), BENT, "f32_all(x, 0.3) + f64_all(x.into(), 0.3) as f32");
+    shop.put(SOURCE, source + &both);
+}
+
+/// この PC の道具でつなぐときは、OS の関数もつなげてしまう。それでも、使うのは VOLUND のもの
+#[test]
+fn math_with_the_linker_of_this_computer() {
+    let shop = Shop::new();
+    use_every_function(&shop);
+    shop.put("volund.toml", shop.text("volund.toml") + "\n[build]\nlinker = \"system\"\n");
+    for debug in [None, Some("--debug")] {
+        let args: Vec<&str> = ["forge", "--format", "clap"].into_iter().chain(debug).collect();
+        shop.json(&args, 0);
+        let made = shop.path(&format!("build/{}{NAME}.clap", debug.map_or("", |_| "debug/")));
+        let borrowed = finish(shop.command("nm").args(["-D", "--undefined-only"]).arg(made)).out;
+        let names: Vec<&str> = borrowed.lines().filter_map(|line| line.split_whitespace().last()).map(|name| name.split('@').next().unwrap()).collect();
+        assert!(names.contains(&"free"), "{names:?}");
+        let is_from = |name: &&&str| ["sin", "cos", "tan", "exp", "log", "pow", "cbrt", "hypot", "fma", "floor", "ceil", "round", "trunc", "rint", "nearby"].iter().any(|part| name.contains(part));
+        assert_eq!(names.iter().filter(is_from).collect::<Vec<_>>(), Vec::<&&str>::new());
+    }
+}
+
 #[test]
 fn every_system_from_here() {
     let shop = Shop::new();
+    use_every_function(&shop);
     let data = shop.json(&["forge", "--target", "all"], 0);
     for (target, clap, _) in PLACES {
         let end = if clap.contains('/') { ".clap" } else { clap };
@@ -155,6 +184,7 @@ fn every_system_from_here() {
     let folder = Scene { root: shop.parent.path("べつの 所") };
     fs::create_dir(&folder.root).unwrap();
     let other = super::product(&folder);
+    other.put(SOURCE, shop.text(SOURCE));
     other.json(&["forge", "--target", "windows", "macos", "--format", "clap", "vst3"], 0);
     for target in ["windows", "macos"] {
         assert!(read(&other, target) == read(&shop, target), "{target}");
@@ -184,6 +214,17 @@ fn a_name_the_list_does_not_have() {
     shop.json(&["temper", "--only", "S01"], 0);
     shop.put(SOURCE, replaced(&shop.text(SOURCE), " * alloc::one()", ""));
     assert_eq!(shop.json(&["forge"], 0).at("problems").list().len(), 0); // もう使っていない
+}
+
+/// 決まった数の計算は、コンパイラが、作る PC の関数で先に済ませることがある。それでは、作る PC で音が変わる。
+/// ここの数は、Linux の sinh と、答えの最後の桁が違う。違えば panic で音が止まり、検査に落ちる
+#[test]
+fn math_of_fixed_numbers() {
+    let shop = Shop::new();
+    let sums = [0.5625, 0.625, 0.9375, 1.375, 1.625, 1.6875, 1.75, 1.8125].map(|x| format!("assert_eq!({x}_f64.sinh(), std::hint::black_box({x}_f64).sinh()); ")).concat();
+    shop.put(SOURCE, replaced(&shop.text(SOURCE), BENT, &format!("{{ {sums}{BENT} }}")));
+    shop.json(&["forge", "--format", "clap"], 0);
+    shop.json(&["temper", "--only", "S01"], 0);
 }
 
 // ---- 足りない道具 ----

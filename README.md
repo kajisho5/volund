@@ -1,9 +1,9 @@
 # VOLUND
 
 **オーディオプラグインを作って検査する、Rust のフレームワーク。**
-音の処理を 1 回書けば、CLAP と VST3 のプラグインになる。Windows・macOS・Linux 用を、1 台の PC から作れる。正しく動くかは、コマンド 1 つで確かめられる。人が作っても AI が作っても、使う道具は同じ。
+音の処理を 1 回書けば、CLAP と VST3 のプラグインになる。Windows・macOS・Linux 用を、1 台の PC から作れて、どこで鳴らしても 1 ビットも違わない音になる。正しく動くかは、コマンド 1 つで確かめられる。人が作っても AI が作っても、使う道具は同じ。
 
-*A Rust framework for building and testing audio plug-ins. Write the DSP once, get CLAP and VST3 for Windows, macOS and Linux from a single machine with nothing but Rust, and check the result with one command, whether a person or an AI agent wrote it. Early stage: effects without a window. Tested on Linux; not yet on real Windows or macOS.*
+*A Rust framework for building and testing audio plug-ins. Write the DSP once, get CLAP and VST3 for Windows, macOS and Linux from a single machine with nothing but Rust, with bit-identical sound on every one of them, and check the result with one command, whether a person or an AI agent wrote it. Early stage: effects without a window. Tested on Linux; not yet on real Windows or macOS.*
 
 > **作っている途中。** 製品に使うのは、まだ早い。
 
@@ -55,7 +55,7 @@ DAW とのやりとり、つまみの動きのなめらかさ、設定の保存�
 
 ## 始め方
 
-[Rust](https://rustup.rs) 1.89 以上が要る。全部を Rust で書いていて、ほかの人のライブラリは使っていない。
+[Rust](https://rustup.rs) 1.91 以上が要る。全部を Rust で書いていて、ほかの人のライブラリは使っていない。
 
 ```bash
 cargo install --git https://github.com/kajisho5/volund
@@ -90,6 +90,7 @@ volund forge --target windows macos    # 選んで作る
 | 1 つのコードから CLAP・VST3・AU・AAX を作る | CLAP と VST3 はできた。AU と AAX はこれから |
 | Windows・macOS・Linux 用を、1 台の PC から作る | Linux の PC で作れた。本物の Windows と macOS で動かすのはこれから |
 | DAW が音を区切る長さが違っても、同じ音になる | できた |
+| OS と CPU が違っても、1 ビットも違わない音になる | できた。Linux（x64 と ARM）と Windows（x64）用で確かめた。macOS はこれから |
 | 重い処理は、同じ所を 2 回目に再生するときに計算しない | メモリに覚える分はできた。SSD に置く分はこれから |
 | AI が、自分で作って自分で確かめられる | 説明書と検査はできた。音と画面を AI に見せる道具はこれから |
 | 録音するときは、スイッチ 1 つで追加の遅延をなくす | これから |

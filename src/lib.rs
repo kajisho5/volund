@@ -34,6 +34,7 @@ compile_error!("Cargo.toml に panic = \"abort\" と書くと使えない。消�
 
 mod effect;
 mod formats;
+mod math;
 mod memory;
 mod params;
 #[cfg(all(volund_kit, target_os = "linux"))]

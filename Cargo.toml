@@ -2,7 +2,7 @@
 name = "volund"
 version = "0.1.0"
 edition = "2024"
-rust-version = "1.89"
+rust-version = "1.91"
 license = "Apache-2.0"
 description = "オーディオプラグインを作って検査する Rust のフレームワーク"
 repository = "https://github.com/kajisho5/volund"

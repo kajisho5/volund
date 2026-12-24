@@ -64,6 +64,18 @@ const WINDOWS: &str = include_str!("kit/windows.txt");
 const MACOS: &str = include_str!("kit/macos.txt");
 const LINUX: &str = include_str!("kit/linux.txt");
 
+/// 一覧に入れない名前。どれも計算の関数で、OS ごとに答えの端数が違う。VOLUND が自分で持つもの（src/math/）が使われる。
+/// だから、この名前が残っていたら、つなげずに止まるのが正しい。f32 用には、終わりに f が付く
+const MATH: [&str; 38] = [
+    "acos", "acosh", "asin", "asinh", "atan", "atan2", "atanh", "cbrt", "ceil", "cos", "cosh", "erf", "erfc", "exp", "exp10", "exp2", "expm1",
+    "floor", "fma", "hypot", "lgamma", "lgamma_r", "log", "log10", "log1p", "log2", "nearbyint", "pow", "rint", "round", "roundeven", "sin",
+    "sincos", "sinh", "tan", "tanh", "tgamma", "trunc",
+];
+pub fn is_math(name: &str) -> bool {
+    let plain = name.trim_start_matches('_').trim_end_matches("_stret");
+    MATH.contains(&plain) || plain.strip_suffix('f').is_some_and(|name| MATH.contains(&name)) || plain == "lgammaf_r"
+}
+
 /// 標準ライブラリが、ファイルとして探すもの。中身は kernel32 に全部入れるので、あとは空でよい
 const WINDOWS_FILES: [&str; 6] = ["kernel32", "ntdll", "userenv", "ws2_32", "synchronization", "dbghelp"];
 const MACOS_LIBRARY: &str = "/usr/lib/libSystem.B.dylib"; // macOS の関数は、全部ここにある
@@ -182,7 +194,7 @@ fn unlisted(text: &str) -> Vec<String> {
         let mut lines = part.lines();
         let name = lines.next().unwrap_or_default().trim().trim_start_matches("__declspec(dllimport) ");
         let is_standard = lines.take_while(|line| line.trim_start().starts_with(">>>")).any(|line| STANDARD.iter().any(|name| line.contains(name)));
-        if is_standard && !name.is_empty() && !found.iter().any(|one| one == name) {
+        if is_standard && !name.is_empty() && !is_math(name) && !found.iter().any(|one| one == name) {
             found.push(name.to_string());
         }
     }

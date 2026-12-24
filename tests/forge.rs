@@ -406,7 +406,7 @@ fn missing_tools() {
     let old = shop.put("tools/old cargo", old);
     fs::set_permissions(&old, PermissionsExt::from_mode(0o755)).unwrap();
     let data = told(shop.volund(&["forge", "--json"]).env("CARGO", old), 3);
-    assert_eq!((text(only(&data), "found"), text(only(&data), "expected")), ("cargo 1.88.0 (873a06493 2025-05-10)", "1.89 以上"));
+    assert_eq!((text(only(&data), "found"), text(only(&data), "expected")), ("cargo 1.88.0 (873a06493 2025-05-10)", "1.91 以上"));
 
     told(shop.volund(&["forge", "--json"]).env_remove("PATH"), 0); // 環境変数がないときは、ふつうの場所を見る
 }

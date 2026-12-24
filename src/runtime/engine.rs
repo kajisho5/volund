@@ -223,6 +223,7 @@ impl Engine {
 
     /// メインスレッド
     pub(crate) fn prepare(&mut self, rate: f64, channels: usize, offline: bool, host_values: &[f64]) -> Result<(), Trouble> {
+        crate::math::choose();
         self.replay = None;
         self.rate = rate;
         self.channels = channels;

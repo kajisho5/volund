@@ -6,6 +6,7 @@ mod frame;
 mod grid;
 mod host;
 mod knobs;
+mod math;
 mod realtime;
 mod replay;
 mod reset;

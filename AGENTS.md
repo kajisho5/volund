@@ -1,6 +1,6 @@
 # AGENTS.md — VOLUND
 
-オーディオプラグイン用のフレームワーク。全部を Rust（1.89 以上）で書き、ほかの人のライブラリは使わない。
+オーディオプラグイン用のフレームワーク。全部を Rust（1.91 以上）で書き、ほかの人のライブラリは使わない。
 
 ## 正
 
@@ -27,6 +27,7 @@
 | --- | --- |
 | `src/lib.rs`・`effect.rs`・`params.rs`・`memory.rs` | 製品が使う API。互換を約束するのは、ここと道具の使い方だけ |
 | `src/runtime/`・`src/formats/` | 音の土台（格子、つまみ、共通の枠、記憶、保存）と、CLAP・VST3 の口。`src/tests/` は、その試験 |
+| `src/math/` | 計算の関数（`sin`・`exp`・`pow` など）。どの OS・CPU でも、1 ビットも違わない答えになる |
 | `src/platform/` | OS の開発キットなしでつなぐときに足りない、小さな部品（`volund forge` のときだけ入る） |
 | `tool/` | `volund` コマンド。`host/` は検査のホスト、`kit/` は OS の関数の名前と置き場所の一覧、`template/` はひな形、`explain.toml` は検査番号の説明、`tests/` は中の部品の試験。`src/` を丸ごと中に持つので、ファイルを足したら `source.rs` にも足す |
 | `tests/` | `volund` を、使う人と同じように動かす試験。`temper/products/` は、わざと壊した見本 |
@@ -49,6 +50,7 @@ cargo test --test all                          # コマンド。`cargo test --te
 
 - `forge` の試験は、5 つの相手のプラグインを全部作る。先に 1 度だけ `rustup target add x86_64-pc-windows-msvc aarch64-pc-windows-msvc x86_64-apple-darwin aarch64-apple-darwin x86_64-unknown-linux-gnu aarch64-unknown-linux-gnu` を流す。
 - 音の土台を変えたら、`cargo test --lib --release` も流す（最適化で変わる間違いを見つける）。
+- `src/math/` を変えたら、`cargo test --release --lib 全部の入力 -- --ignored --nocapture` も流す（4 コアの PC で 30 分ほど）。答えの指紋（`src/tests/math.rs` の `PRINTS`）が変わるのは、どこかの製品の音が変わるということ。ARM と Windows でも同じ指紋になるか確かめる。
 - ほかの OS だけの所を変えたら、`RUSTFLAGS="--cfg volund_kit" cargo clippy --lib --bin volund --target <相手> -- -D warnings` も流す。
 - `unsafe` には、正しい理由（`SAFETY:`）を必ず書く。書かないと clippy が止める。製品のコードと見本では使わない。
 - 公式の検査は、`VOLUND_CLAP_VALIDATOR`・`VOLUND_VST3_VALIDATOR` で場所を教えると、一緒に動く。

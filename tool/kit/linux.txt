@@ -109,12 +109,9 @@ libc.so.6 GLIBC_2.17:
     clock_getcpuclockid clock_getres clock_gettime clock_nanosleep clock_settime
 
 libm.so.6 GLIBC_2.2.5:
-    acos acosf acosh acoshf asin asinf asinh asinhf atan atan2 atan2f atanf atanh atanhf cbrt cbrtf ceil ceilf copysign copysignf cos cosf
-    cosh coshf erf erfc erfcf erff exp exp10 exp10f exp2 exp2f expf expm1 expm1f fabs fabsf fdim fdimf floor floorf fma fmaf fmax fmaxf fmin
-    fminf fmod fmodf frexp frexpf hypot hypotf ilogb ilogbf ldexp ldexpf lgamma lgamma_r lgammaf lgammaf_r llrint llrintf llround llroundf
-    log log10 log10f log1p log1pf log2 log2f logb logbf logf lrint lrintf lround lroundf modf modff nearbyint nearbyintf nextafter
-    nextafterf pow powf remainder remainderf remquo remquof rint rintf round roundf scalbln scalblnf scalbn scalbnf sin sincos sincosf sinf
-    sinh sinhf sqrt sqrtf tan tanf tanh tanhf tgamma tgammaf trunc truncf
+    copysign copysignf fabs fabsf fdim fdimf fmax fmaxf fmin fminf fmod fmodf frexp frexpf ilogb ilogbf ldexp ldexpf llrint llrintf llround
+    llroundf logb logbf lrint lrintf lround lroundf modf modff nextafter nextafterf remainder remainderf remquo remquof scalbln scalblnf
+    scalbn scalbnf sqrt sqrtf
 
 libpthread.so.0 GLIBC_2.2.5:
     pthread_attr_getguardsize pthread_attr_getstack pthread_attr_getstacksize pthread_attr_setguardsize pthread_attr_setstack

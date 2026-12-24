@@ -17,7 +17,7 @@ volund forge              # ビルドする。build/ に .clap と .vst3 がで�
 volund temper             # できたものを検査する。--quick なら短い検査だけ
 ```
 
-- `volund` は、`cargo install --git https://github.com/kajisho5/volund` で入る。要るのは Rust 1.89 以上。`forge --target all` で、Windows・macOS・Linux 用を、この PC だけで作れる（`--target windows macos` のようにも選べる。`build/windows/` のように分けて置く）。足りないものがあれば、入れ方を出して終了コード 3 で止まる。
+- `volund` は、`cargo install --git https://github.com/kajisho5/volund` で入る。要るのは Rust 1.91 以上。`forge --target all` で、Windows・macOS・Linux 用を、この PC だけで作れる（`--target windows macos` のようにも選べる。`build/windows/` のように分けて置く）。足りないものがあれば、入れ方を出して終了コード 3 で止まる。
 - `forge` を 1 度動かせば、`cargo check`・`cargo test`・rust-analyzer も使える。`volund.toml` を変えたら、もう一度 `forge` を動かす（忘れると、コンパイルで止まる）。
 - `new` は、名前から `id`・`name` と構造体の名前を決める。`summary`・`features`・`[frame]`・`[[param]]` は見本のものなので、必ず書き換える。
 - `temper` は、公式の検査の `clap-validator` と `vst3-validator` も動かす。PATH に置くか、`VOLUND_CLAP_VALIDATOR`・`VOLUND_VST3_VALIDATOR` で場所を教える。
@@ -80,7 +80,7 @@ Rust では、`id` の「.」が `_` になる（`filter.type` は `p.filter_typ
 
 ## 3. Rust の API
 
-`use volund::prelude::*;` と `volund::params!();` を書く。構造体に `Default` を付け、`Effect` を実装し、`volund::plugin!(構造体の名前);` を 1 回だけ書く（形は 5 章の例）。
+`use volund::prelude::*;` と `volund::params!();` を書く。構造体に `Default` を付け、`Effect` を実装し、`volund::plugin!(構造体の名前);` を 1 回だけ書く（形は 5 章の例）。`sin`・`exp`・`powf` などは、標準ライブラリのものをふつうに使う。中では VOLUND のものが動き、どの OS・CPU でも 1 ビットも違わない。
 
 **格子**：32 サンプル（`GRID`）ごとの区切り。再生中は曲の頭から、止まっているときは鳴らし始めた所から数える。つまみの変化は、次の格子の頭から効く。
 
@@ -138,7 +138,7 @@ Rust では、`id` の「.」が `_` になる（`filter.type` は `p.filter_typ
 **記憶**
 - `reset()` のあとの音は、新しく作ったときとビット単位で同じにする。フィルター、ディレイ、揺れ（LFO）の位置、乱数の種、自分でなめらかにした値を、全部戻す。
 - 入力とサイドチェーンの無音が `memory()` 秒続くと、VOLUND は計算を休み、音が戻ったら `reset()` から始める。
-- 重い製品では、同じ所を同じ音と設定で通った 2 回目から、`process()` を呼ばずに覚えた音を返す。何かが変わったら、`reset()` してから `memory()` 秒前の音を通し直して追いつく。だから、音を決めてよいのは、入力・つまみ・`transport()` と、`reset()` で戻るものだけ。時刻、OS の乱数、`static` な変数、ほかの 1 個との共有で音を決めない。
+- 重い製品では、同じ所を同じ音と設定で通った 2 回目から、`process()` を呼ばずに覚えた音を返す。何かが変わったら、`reset()` してから `memory()` 秒前の音を通し直して追いつく。だから、音を決めてよいのは、入力・つまみ・`transport()` と、`reset()` で戻るものだけ。時刻、OS の乱数、`static` な変数、`HashMap` を回る順番、OS や CPU での場合分け、ほかの 1 個との共有で音を決めない。
 - 無音の間も揺れを進めたいなら、`memory()` で `f64::INFINITY` を返す。入力がなくても鳴る製品（雑音、発振）は、`tail()` でこれを返す。
 - `tail()` と `memory()` に、`latency()` の分を入れない（VOLUND が足す）。
 - 残る秒数の目安：T 秒ごとに g 倍で繰り返すなら T (1 + ln 0.0001 / ln g)（`memory()` は 0.000001）。時定数 t 秒で消えるなら 9.3 t（`memory()` は 13.9 t）。
