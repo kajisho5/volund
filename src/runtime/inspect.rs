@@ -1,9 +1,9 @@
-//! 検査（volund temper の S12・S16〜S18）だけが使う口。ホストはこの名前を知らないので、製品の動きは変わらない
+//! 検査（volund temper の S12・S16〜S18）と volund look だけが使う口。ホストはこの名前を知らないので、製品の動きは変わらない
 
 use std::ffi::{c_char, c_int, c_void};
 
 /// CLAP では拡張の名前、VST3 では 16 バイトの番号として使う。形を変えるときは、16 文字のまま別の名前にする
-pub const INSPECTOR: &[u8; 16] = b"volund.inspector";
+pub const INSPECTOR: &[u8; 16] = b"volund.inspect.2";
 
 #[repr(C)]
 #[allow(missing_docs)]
@@ -17,4 +17,36 @@ pub struct Inspector {
     pub spared: unsafe extern "C" fn(this: *mut c_void) -> i64,
     /// いちばん新しい panic の、場所と理由を書く。なければ空。終わりの 0 を入れて、size バイトまで
     pub trouble: unsafe extern "C" fn(this: *mut c_void, to: *mut c_char, size: usize),
+    /// 今の値での画面を、窓を開かずに描く。look の zoom と dark を読み、残りを書く。
+    /// to は、width × height 個の場所（1 個は 0x00RRGGBB）。null なら、大きさだけを書く
+    pub look: unsafe extern "C" fn(this: *mut c_void, look: *mut Look, to: *mut u32),
+    /// 画面の部品を、順に 1 つ書く。もうなければ 0 を返す
+    pub part: unsafe extern "C" fn(this: *mut c_void, index: c_int, to: *mut Place) -> c_int,
 }
+
+/// 画面の大きさ（画素）
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Default)]
+#[allow(missing_docs)]
+pub struct Look {
+    pub zoom: f32,
+    pub dark: c_int, // 0 なら白い地
+    pub width: c_int,
+    pub height: c_int,
+}
+
+/// 部品 1 つ。場所は、等倍での画素
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Default)]
+#[allow(missing_docs)]
+pub struct Place {
+    pub kind: c_int, // KINDS の何番目か
+    pub param: u32,  // volund.lock の番号
+    pub x: f32,
+    pub y: f32,
+    pub width: f32,
+    pub height: f32,
+}
+
+/// 部品の名前（docs/spec.md 11.1）
+pub const KINDS: [&str; 3] = ["v-knob", "v-switch", "v-select"];

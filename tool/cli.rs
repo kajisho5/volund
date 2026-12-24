@@ -2,7 +2,7 @@
 
 use crate::report::{Done, FAILED, OK, Problem, Report, STOPPED, Stop, USAGE};
 use crate::text::{nearest, pick, say, speak_english};
-use crate::{VERSION, check, explain, forge, new, process, temper};
+use crate::{VERSION, check, explain, forge, look, new, process, temper};
 use std::env;
 use std::ffi::{OsStr, OsString};
 use std::io::{ErrorKind, Write};
@@ -29,7 +29,7 @@ const COMMANDS: [Command; 12] = {
         command(&["live", "dev"], "DAW を開いたまま差し替えながら開発する", "develop with the DAW open", None),
         command(&["temper", "test"], "検査する", "test the plug-in", Some((temper::options, temper::run))),
         command(&["listen"], "音を測る", "measure the sound", None),
-        command(&["look"], "画面を画像にする", "render the window to an image", None),
+        command(&["look"], "画面を画像にする", "render the window to an image", Some((look::options, look::run))),
         command(&["explain"], "検査の番号の、原因と直し方を出す", "explain a check code", Some((explain::options, explain::run))),
         command(&["mcp"], "AI アプリとつなぐ", "connect to an AI app", None),
         command(&["seal", "sign"], "署名する", "sign and notarize", None),

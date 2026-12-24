@@ -1,7 +1,7 @@
 //! 描いたものの並びから、変わった所だけを塗る。絵は持たず、16×16 画素ごとに、そのつど式から計算する
 
 use crate::view::font::{self, Mask, Type};
-use crate::view::line::{Area, Line, Pen, Point, at, strip};
+use crate::view::line::{Area, Line, Pen, Point, at};
 
 /// 1 枚の幅と高さ（画素）
 pub(crate) const TILE: usize = 16;
@@ -19,9 +19,6 @@ pub(crate) struct Ink {
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) enum Shape {
     Line(Line),
-    Dot { mid: Point, r: f32 },
-    /// 四角い枠。線は内側へ `thick` だけ
-    Frame { area: Area, thick: f32 },
     /// 点をつないだ線
     Chain { points: Vec<Point>, thick: f32 },
     Text { text: String, from: Point, how: Type },
@@ -31,8 +28,6 @@ impl Shape {
     fn area(&self) -> Area {
         match self {
             Shape::Line(line) => line.area(),
-            Shape::Dot { mid, r } => Area { x0: mid.x - r, y0: mid.y - r, x1: mid.x + r, y1: mid.y + r }.grown(1.0),
-            Shape::Frame { area, .. } => area.grown(1.0),
             Shape::Chain { points, thick } => {
                 let mut area = Area::EMPTY;
                 points.iter().for_each(|&p| area.add(p));
@@ -57,8 +52,6 @@ impl Shape {
 /// 塗るための準備をした形
 enum Brush {
     Lines(Vec<Pen>),
-    Dot { mid: Point, r: f32 },
-    Frame { mid: Point, w: f32, h: f32, thick: f32 },
     Text(Mask),
 }
 
@@ -66,10 +59,6 @@ impl Brush {
     fn new(shape: &Shape, within: &Area) -> Self {
         match shape {
             Shape::Line(line) => Brush::Lines(vec![line.pen()]),
-            Shape::Dot { mid, r } => Brush::Dot { mid: *mid, r: *r },
-            Shape::Frame { area, thick } => Brush::Frame {
-                mid: at((area.x0 + area.x1) * 0.5, (area.y0 + area.y1) * 0.5), w: (area.x1 - area.x0) * 0.5, h: (area.y1 - area.y0) * 0.5, thick: *thick,
-            },
             Shape::Chain { points, thick } => {
                 // つなぎ目が欠けないように、少し伸ばす
                 let long = |line: Line| Line { from: line.from - thick * 0.25, to: line.to + thick * 0.25, ..line };
@@ -99,19 +88,6 @@ impl Brush {
                     let more = &mut more[..out.len()];
                     pen.row(px, py, more);
                     out.iter_mut().zip(more).for_each(|(a, b)| *a = a.max(*b));
-                }
-            }
-            Brush::Dot { mid, r } => {
-                for (i, to) in out.iter_mut().enumerate() {
-                    let (dx, dy) = (px + i as f32 - mid.x, py - mid.y);
-                    *to = (r + 0.5 - (dx * dx + dy * dy).sqrt()).clamp(0.0, 1.0);
-                }
-            }
-            Brush::Frame { mid, w, h, thick } => {
-                let (outer, inner) = (strip(py - mid.y, *h), strip(py - mid.y, h - thick));
-                for (i, to) in out.iter_mut().enumerate() {
-                    let dx = px + i as f32 - mid.x;
-                    *to = strip(dx, *w) * outer - strip(dx, w - thick) * inner;
                 }
             }
             Brush::Text(mask) => {

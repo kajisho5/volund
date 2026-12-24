@@ -45,20 +45,6 @@ impl Area {
     }
 }
 
-/// 線の太さの決まり方
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub(crate) enum Width {
-    /// どこも同じ
-    Flat,
-    /// `from` から終わりへ向かって細くなる（1 − x²）。動いている間のつまみ
-    Tip { from: f32 },
-    /// その場所より上に、音がいた時間の割合。段の並びは `SHARES`
-    Share([f32; 8]),
-}
-
-/// `Width::Share` の 8 つの数が表す割合
-pub(crate) const SHARES: [f32; 8] = [0.97, 0.85, 0.70, 0.50, 0.30, 0.15, 0.05, 0.0];
-
 /// 線 1 本。`mid` を通り、`way`（右が 0、下が 90 度）へ向かう。場所は、線の真ん中を 0 とした長さで表す
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) struct Line {
@@ -69,14 +55,13 @@ pub(crate) struct Line {
     pub from: f32,
     pub to: f32,
     pub half: f32,
-    pub width: Width,
 }
 
 impl Line {
     pub(crate) fn straight(a: Point, b: Point, thick: f32) -> Self {
         let (dx, dy) = (b.x - a.x, b.y - a.y);
         let half = 0.5 * dx.hypot(dy);
-        Line { mid: at((a.x + b.x) * 0.5, (a.y + b.y) * 0.5), way: dy.atan2(dx), bend: 0.0, from: -half, to: half, half: thick * 0.5, width: Width::Flat }
+        Line { mid: at((a.x + b.x) * 0.5, (a.y + b.y) * 0.5), way: dy.atan2(dx), bend: 0.0, from: -half, to: half, half: thick * 0.5 }
     }
 
     /// 輪の一部。`center` のまわりを、左下（135 度）から時計回りに 270 度。`from`・`to` は 0〜1
@@ -84,7 +69,7 @@ impl Line {
         let reach = 1.5 * PI * r;
         Line {
             mid: at(center.x, center.y - r), way: 0.0, bend: 1.0 / r, from: (from - 0.5) * reach, to: (to - 0.5) * reach,
-            half: thick * 0.5, width: Width::Flat,
+            half: thick * 0.5,
         }
     }
 
@@ -121,7 +106,7 @@ impl Line {
     /// 前に描いた線から変わる所の範囲。終わりの場所だけが違うなら、その間だけ
     pub(crate) fn change(&self, old: &Line) -> Area {
         let same = |a: &Line| Line { from: 0.0, to: 0.0, ..*a };
-        if same(self) != same(old) || self.width != Width::Flat {
+        if same(self) != same(old) {
             let (mut a, b) = (self.area(), old.area());
             a.join(b);
             return a;
@@ -174,31 +159,25 @@ pub(crate) fn strip(d: f32, half: f32) -> f32 {
 impl Pen {
     /// 半径 `r` の円の中に、線が 1 画素も入らないか
     pub(crate) fn misses(&self, p: Point, r: f32) -> bool {
-        self.distance(p.x, p.y).0.abs() > self.line.half + 0.5 + r
+        self.distance(p.x, p.y).abs() > self.line.half + 0.5 + r
     }
 
-    /// 線の真ん中からの距離と、線に沿った場所を求めるための 2 つの数
+    /// 線の真ん中からの距離
     #[inline(always)]
-    fn distance(&self, x: f32, y: f32) -> (f32, f32, f32) {
+    fn distance(&self, x: f32, y: f32) -> f32 {
         let k = self.line.bend;
         let (dx, dy) = (x - self.line.mid.x, y - self.line.mid.y);
         let (along, side) = (dx * self.cos + dy * self.sin, dy * self.cos - dx * self.sin);
         // 輪なら、円の中心からの距離から決まる
         let square = along * along + side * side;
         let round = (1.0 - 2.0 * k * side + k * k * square).max(0.0).sqrt();
-        ((2.0 * side - k * square) / (round + 1.0), along, 1.0 - k * side)
+        (2.0 * side - k * square) / (round + 1.0)
     }
 
     /// 横に並んだ画素を、線が覆う割合。`x`・`y` は、最初の画素の真ん中
     #[inline]
     pub(crate) fn row(&self, x: f32, y: f32, out: &mut [f32]) {
         let line = &self.line;
-        if line.width != Width::Flat {
-            for (i, to) in out.iter_mut().enumerate() {
-                *to = self.shaped(x + i as f32, y);
-            }
-            return;
-        }
         let [a, b] = self.cuts.map(|cut| (cut[0], cut[1] * y + cut[2] + 0.5));
         let ends = |x: f32| ((a.0 * x + a.1).clamp(0.0, 1.0), (b.0 * x + b.1).clamp(0.0, 1.0));
         if let Some(cut) = self.middle {
@@ -207,50 +186,13 @@ impl Pen {
                 let x = x + i as f32;
                 let (first, last) = ends(x);
                 let end = if m.0 * x + m.1 < 0.0 { first } else { last };
-                *to = end * strip(self.distance(x, y).0, line.half);
+                *to = end * strip(self.distance(x, y), line.half);
             }
         } else {
             for (i, to) in out.iter_mut().enumerate() {
                 let x = x + i as f32;
                 let (first, last) = ends(x);
-                *to = first * last * strip(self.distance(x, y).0, line.half);
-            }
-        }
-    }
-
-    /// 太さが場所で変わる線
-    fn shaped(&self, x: f32, y: f32) -> f32 {
-        let (line, k) = (&self.line, self.line.bend);
-        let (d, along, ahead) = self.distance(x, y);
-        if d.abs() >= line.half + 0.5 {
-            return 0.0;
-        }
-        let s = if k == 0.0 { along } else { (k * along).atan2(ahead) / k };
-        let ends = (0.5 + s - line.from).clamp(0.0, 1.0) * (0.5 + line.to - s).clamp(0.0, 1.0);
-        if ends == 0.0 { 0.0 } else { ends * strip(d, line.half * self.share(s)) }
-    }
-
-    /// その場所での太さの割合
-    #[inline]
-    fn share(&self, s: f32) -> f32 {
-        let line = &self.line;
-        match &line.width {
-            Width::Flat => 1.0,
-            Width::Tip { from } => {
-                let x = ((s - from) / (line.to - from).max(1.0e-4)).clamp(0.0, 1.0);
-                1.0 - x * x
-            }
-            Width::Share(levels) => {
-                let x = (s - line.from) / (line.to - line.from).max(1.0e-4);
-                let mut below = (0.0, 1.0);
-                for (&level, &share) in levels.iter().zip(&SHARES) {
-                    if x < level {
-                        let t = ((x - below.0) / (level - below.0).max(1.0e-4)).clamp(0.0, 1.0);
-                        return below.1 + (share - below.1) * t;
-                    }
-                    below = (level, share);
-                }
-                0.0
+                *to = first * last * strip(self.distance(x, y), line.half);
             }
         }
     }

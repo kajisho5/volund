@@ -1,0 +1,78 @@
+//! volund look：画面を PNG にし、部品の一覧を返す（docs/spec.md 16.2）
+
+use crate::cli::{Args, Opt};
+use crate::files::from;
+use crate::report::{Done, FAILED, Problem, Report, USAGE};
+use crate::temper::{ask_host, built, load};
+use crate::text::{nearest, pick, say};
+use crate::value::Value;
+use std::ffi::OsString;
+use std::path::PathBuf;
+
+const THEMES: &[&str] = &["light", "dark"];
+
+pub fn options() -> Vec<Opt> {
+    vec![
+        Opt::value("--set", "drive=12", pick("つまみの値。並べて書ける", "parameter values; more than one is fine")).many(),
+        Opt::choice("--theme", "light|dark", THEMES, pick("地の色。書かなければ両方", "background; both if left out")),
+        Opt::value("--zoom", "2", pick("大きさ。0.5〜4。書かなければ 1", "size, 0.5 to 4; 1 if left out")),
+        Opt::value("--out", "DIR", pick("絵を置くフォルダ。書かなければ build/look", "folder for the images; build/look if left out")),
+    ]
+}
+
+pub fn run(args: &Args, report: &mut Report) -> Done<()> {
+    let zoom = args.text("--zoom").unwrap_or("1".into());
+    if !zoom.parse::<f32>().is_ok_and(|zoom| (0.5..=4.0).contains(&zoom)) {
+        let title = say!("--zoom に {zoom} は使えない", "--zoom cannot be {zoom}");
+        return report.stop(USAGE, Problem::new("usage", title).expected(pick("0.5〜4 の数", "a number from 0.5 to 4")));
+    }
+    let (project, lock) = load(args, report)?;
+    let mut shared: Vec<OsString> = vec!["--zoom".into(), zoom.into()];
+    for one in args.texts("--set") {
+        let (id, value) = one.split_once('=').unwrap_or((&one, ""));
+        let Some(number) = lock.numbers.get(id).filter(|_| one.contains('=')) else {
+            let near = nearest(id, project.params.iter().map(|param| param.id.as_str()));
+            let title = say!("知らないつまみ：{one}", "unknown parameter: {one}");
+            let mut problem = Problem::new("usage", title).expected(pick("ID=値（例：drive=12）", "id=value, such as drive=12"));
+            problem.fix = near.map(|near| say!("{near} の書き間違いなら直す", "did you mean {near}?"));
+            return report.stop(USAGE, problem);
+        };
+        shared.extend(["--set".into(), format!("{number}={value}").into()]);
+    }
+    let Some((_, file)) = built(&project, report)?.into_iter().next() else { return Ok(()) };
+    let folder = args.value("--out").map_or(project.root.join("build/look"), |folder| args.root.join(PathBuf::from(folder)));
+    let mut looks = Vec::new();
+    for theme in THEMES.iter().filter(|theme| args.text("--theme").is_none_or(|wanted| wanted == **theme)) {
+        let image = folder.join(format!("{theme}.png"));
+        let mut words: Vec<OsString> = vec![file.clone().into(), "look".into(), "--out".into(), image.clone().into()];
+        words.extend(shared.iter().cloned());
+        if *theme == "dark" {
+            words.push("--dark".into());
+        }
+        let said = ask_host(words);
+        if said.at("state").text() != Some("passed") {
+            let text = |key: &str| said.at(key).text().unwrap_or_default().to_string();
+            return report.stop(FAILED, Problem::new("look", text("title")).found(text("found")).expected(text("expected")));
+        }
+        looks.push(said);
+        report.files.push((format!("{}（{theme}）", pick("画面", "window")), from(&args.root, &image)));
+    }
+    if let Some(look) = looks.first() {
+        let mut parts = look.at("parts").clone();
+        if let Value::List(parts) = &mut parts {
+            // ホストは番号しか知らないので、ID に直す
+            for part in parts.iter_mut() {
+                let number = part.at("param").whole();
+                let id = lock.numbers.iter().find(|(_, n)| Some(**n) == number).map(|(id, _)| id.clone()).unwrap_or_default();
+                if let Value::Table(table) = part
+                    && let Some(item) = table.items.iter_mut().find(|item| item.key == "param")
+                {
+                    item.value = id.into();
+                }
+            }
+            report.summary = say!("画面を描いた（部品 {} 個）", "drew the window ({} parts)", parts.len());
+        }
+        report.extra.extend([("width", look.at("width").clone()), ("height", look.at("height").clone()), ("parts", parts)]);
+    }
+    Ok(())
+}

@@ -1,5 +1,6 @@
 //! 検査の作業台：同じ音、同じつまみの動きを、いろいろな条件でプラグインに通す
 
+use super::look;
 use super::plugin::{Block, CHANNELS, Done, Module, Param, Plugin, Point, Stop, Transport};
 use crate::text::say;
 use super::watch::thread_time;
@@ -149,6 +150,7 @@ pub struct Options {
     pub songs: PathBuf,       // 前のバージョンの曲の記録があるフォルダ
     pub out: PathBuf,         // 新しい記録を書くフォルダ
     pub new: Option<String>,  // 新しく記録するバージョン
+    pub look: look::Wish,     // 描く画面
 }
 
 // ---- つまみの動きを、形式ごとの決まりで届ける -------------------------------

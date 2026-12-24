@@ -1,11 +1,11 @@
 //! 製品が使う VOLUND の中身。道具の中に入れておき、forge が製品の build/volund/ に書き出す
 
 macro_rules! files {
-    ($($name:literal)*) => { &[$(($name, include_str!(concat!("../src/", $name)))),*] };
+    ($($name:literal)*) => { &[$(($name, include_bytes!(concat!("../src/", $name)))),*] };
 }
 
 /// src/ のファイル。src/tests/ は、製品では使わない
-pub const FILES: &[(&str, &str)] = files![
+pub const FILES: &[(&str, &[u8])] = files![
     "effect.rs"
     "formats/au.rs"
     "formats/au/abi.rs"
@@ -49,6 +49,12 @@ pub const FILES: &[(&str, &str)] = files![
     "runtime/text.rs"
     "runtime/thread.rs"
     "runtime/values.rs"
+    "view/canvas.rs"
+    "view/font.rs"
+    "view/geist.bin"
+    "view/line.rs"
+    "view/mod.rs"
+    "view/parts.rs"
 ];
 
 /// 製品から見た VOLUND の Cargo.toml

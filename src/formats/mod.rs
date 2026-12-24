@@ -5,10 +5,11 @@ pub(crate) mod au;
 pub(crate) mod clap;
 pub(crate) mod vst3;
 
-use crate::runtime::inspect::Inspector;
+use crate::runtime::inspect::{Inspector, Look, Place};
 use crate::runtime::instance::{Instance, Product, Stage, last_panic, shielded};
 use crate::runtime::room::Room;
 use crate::runtime::text::copy_text;
+use crate::view::parts::{Face, Still};
 use std::ffi::{c_char, c_int, c_void};
 use std::ptr::null_mut;
 
@@ -71,7 +72,27 @@ impl<T> Unit<T> {
             // SAFETY: to には、size バイトの場所がある
             copy_text(unsafe { std::slice::from_raw_parts_mut(to, size) }, &text);
         }
-        Inspector { this: this.cast_mut().cast(), force: force::<T>, memory: memory::<T>, spared: spared::<T>, trouble }
+        unsafe extern "C" fn look<T>(this: *mut c_void, look: *mut Look, to: *mut u32) {
+            // SAFETY: 同じ。look は、呼んでいる間、読み書きできる
+            let (it, look) = unsafe { (&(*this.cast::<Unit<T>>()).it, &mut *look) };
+            let _ = shielded(|| {
+                let still = Still::new(it.info(), look);
+                if !to.is_null() {
+                    let values: Vec<f64> = (0..it.info().params.len()).map(|i| it.value(i)).collect();
+                    // SAFETY: to には、大きさのとおりの場所がある
+                    still.draw(&values, unsafe { std::slice::from_raw_parts_mut(to, look.width as usize * look.height as usize) });
+                }
+            });
+        }
+        unsafe extern "C" fn part<T>(this: *mut c_void, index: c_int, to: *mut Place) -> c_int {
+            // SAFETY: 同じ。to には 1 つ書ける
+            let (it, to) = unsafe { (&(*this.cast::<Unit<T>>()).it, &mut *to) };
+            let place = shielded(|| Face::standard(it.info()).place(usize::try_from(index).ok()?));
+            place.ok().flatten().map(|place| *to = place).is_some().into()
+        }
+        Inspector {
+            this: this.cast_mut().cast(), force: force::<T>, memory: memory::<T>, spared: spared::<T>, trouble, look: look::<T>, part: part::<T>,
+        }
     }
 }
 

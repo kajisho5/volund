@@ -101,11 +101,6 @@ impl Font {
     }
 }
 
-/// 書体にない文字
-pub(crate) fn missing(text: &str) -> impl Iterator<Item = char> {
-    text.chars().filter(|&c| FONT.find(c).is_none())
-}
-
 /// 書き方。長さの単位は画素
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) struct Type {
@@ -163,6 +158,8 @@ pub(crate) fn change(old: &str, new: &str, from: Point, how: Type) -> Area {
     }
 }
 
+const NOTHING: (usize, usize) = (usize::MAX, 0);
+
 /// 文字の並びが覆う割合。`x`・`y` から `width`×`height` 画素
 #[derive(Default)]
 pub(crate) struct Mask {
@@ -174,8 +171,8 @@ pub(crate) struct Mask {
     pub cover: Vec<f32>,
     /// 今の 1 文字の、辺ごとの面積の増え方。`cover` と同じ並び
     edges: Vec<f32>,
-    /// `edges` に書いた列
-    columns: std::ops::Range<usize>,
+    /// `edges` に書いた列の、始まりと終わり
+    columns: (usize, usize),
     /// 計算する行
     rows: std::ops::Range<usize>,
 }
@@ -192,7 +189,7 @@ impl Mask {
         self.cover.resize((self.width + 1) * self.height, 0.0);
         self.edges.clear();
         self.edges.resize(self.cover.len(), 0.0);
-        self.columns = usize::MAX..0;
+        self.columns = NOTHING;
         let (unit, heavy) = (how.size / 1000.0, (how.weight - LIGHT) / (HEAVY - LIGHT));
         let (left, base) = (from.x - self.x as f32, from.y - self.y as f32);
         for (glyph, x, wide) in placed(text, how) {
@@ -234,15 +231,15 @@ impl Mask {
 
     /// 1 文字ぶんの面積を足して、`edges` を空に戻す。文字ごとに分けるので、ほかの文字が変わっても、丸めまで同じになる
     fn fill(&mut self) {
-        let columns = std::mem::replace(&mut self.columns, usize::MAX..0);
-        if columns.is_empty() {
+        let (first, last) = std::mem::replace(&mut self.columns, NOTHING);
+        if first >= last {
             return;
         }
         let rows = self.rows.start * (self.width + 1)..self.rows.end * (self.width + 1);
         let pairs = self.edges[rows.clone()].chunks_exact_mut(self.width + 1).zip(self.cover[rows].chunks_exact_mut(self.width + 1));
         for (edges, cover) in pairs {
             let mut sum = 0.0;
-            for (step, to) in edges[columns.clone()].iter_mut().zip(&mut cover[columns.clone()]) {
+            for (step, to) in edges[first..last].iter_mut().zip(&mut cover[first..last]) {
                 sum += std::mem::take(step);
                 *to = (*to + sum.abs()).min(1.0);
             }
@@ -284,8 +281,8 @@ impl Mask {
             let row = &mut self.edges[y * (self.width + 1)..][..=self.width];
             let ends = [a.x + (top - a.y) * slope, a.x + (bottom - a.y) * slope];
             let (l, r) = (ends[0].min(ends[1]), ends[0].max(ends[1]));
-            self.columns.start = self.columns.start.min(l.max(0.0) as usize);
-            self.columns.end = self.columns.end.max((r.max(0.0) as usize + 2).min(self.width + 1));
+            self.columns.0 = self.columns.0.min(l.max(0.0) as usize);
+            self.columns.1 = self.columns.1.max((r.max(0.0) as usize + 2).min(self.width + 1));
             // 左にはみ出した分は、左の端に寄せる。右にはみ出した分は、ここには関係ない
             if r <= 0.0 {
                 row[0] += sign * high;

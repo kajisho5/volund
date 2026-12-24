@@ -1,9 +1,10 @@
 //! 標準の画面。つまみの一覧から、部品の並びと、その描き方を決める。寸法は等倍での画素
 
 use crate::glue::{Curve, ParamInfo, PluginInfo};
-use crate::view::canvas::{Ink, Rgb, Shape};
+use crate::runtime::inspect::{Look, Place};
+use crate::view::canvas::{Canvas, Ink, Rgb, Shape, TILE};
 use crate::view::font::{self, Type};
-use crate::view::line::{Area, Line, Point, Width, at};
+use crate::view::line::{Area, Line, Point, at};
 
 /// 色。地と墨と、手を出す必要がある所だけに使う色
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -120,7 +121,18 @@ impl Face {
         Face { info, width, height: y + FOOT, parts }
     }
 
-    /// 何番目の組か分からなくならないように、0 が窓の名前、1 からが `parts` の順
+    pub(crate) fn place(&self, index: usize) -> Option<Place> {
+        let part = self.parts.get(index)?;
+        let kind = match part.kind {
+            Kind::Knob => 0,
+            Kind::Switch => 1,
+            Kind::Pick | Kind::List => 2,
+        };
+        let a = part.area;
+        Some(Place { kind, param: self.info.params[part.param].n, x: a.x0, y: a.y0, width: a.x1 - a.x0, height: a.y1 - a.y0 })
+    }
+
+    /// 描くものの組の数。0 が窓の名前、1 からが `parts` の順
     pub(crate) fn groups(&self) -> usize {
         self.parts.len() + 1
     }
@@ -141,6 +153,38 @@ impl Face {
             Kind::List => to.list(part.area, info, value),
         }
         to.out
+    }
+}
+
+/// 窓を開かずに描く、1 枚の絵
+pub(crate) struct Still {
+    face: Face,
+    theme: Theme,
+    zoom: f32,
+    width: usize,
+}
+
+impl Still {
+    /// `look` に、絵の大きさを書く
+    pub(crate) fn new(info: &'static PluginInfo, look: &mut Look) -> Self {
+        let face = Face::standard(info);
+        let zoom = if look.zoom.is_finite() { look.zoom.clamp(0.5, 4.0) } else { 1.0 };
+        look.zoom = zoom;
+        (look.width, look.height) = ((face.width * zoom).ceil() as i32, (face.height * zoom).ceil() as i32);
+        Still { face, theme: if look.dark == 0 { LIGHT } else { DARK }, zoom, width: look.width as usize }
+    }
+
+    pub(crate) fn draw(&self, values: &[f64], to: &mut [u32]) {
+        let mut canvas = Canvas::new(self.width, to.len() / self.width, self.theme.ground);
+        for group in 0..self.face.groups() {
+            canvas.show(group, self.face.shapes(group, &self.theme, self.zoom, values));
+        }
+        canvas.paint(|tile| {
+            for y in 0..tile.height {
+                let from = (tile.y + y) * self.width + tile.x;
+                to[from..from + tile.width].copy_from_slice(&tile.pixels[y * TILE..][..tile.width]);
+            }
+        });
     }
 }
 
@@ -181,7 +225,7 @@ impl Sheet<'_> {
     fn ring(&mut self, mid: Point, from: f32, to: f32, thick: f32, dense: f32) {
         let thick = if thick > 2.0 { thick * self.theme.thick } else { thick };
         let line = Line::ring(self.at(mid), RING * self.zoom, from, to, (thick * self.zoom).max(1.0));
-        self.out.push((Shape::Line(Line { width: Width::Flat, ..line }), self.ink(dense)));
+        self.out.push((Shape::Line(line), self.ink(dense)));
     }
 
     fn text(&mut self, text: &str, p: Point, how: Type, dense: f32, side: Side) {
