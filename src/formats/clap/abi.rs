@@ -1,5 +1,7 @@
-//! CLAP の決まりのうち、使う部分だけ。`third_party/clap` のヘッダーと、同じ並びにしてある。
+//! CLAP の決まりのうち、使う部分だけ。公式のヘッダーと、同じ並びにしてある（`third_party/README.md`）。
 //! ホストの側の関数は、ないこともあるとみなして `Option` にする
+
+#![allow(missing_docs)]
 
 use std::ffi::{CStr, c_char, c_void};
 
@@ -11,7 +13,6 @@ pub const FRACTION: f64 = (1_u64 << 31) as f64; // 拍と秒は、これを掛�
 /// CLAP の決まりのバージョン
 #[repr(C)]
 #[derive(Clone, Copy)]
-#[allow(missing_docs)]
 pub struct Version {
     pub major: u32,
     pub minor: u32,
@@ -23,7 +24,6 @@ pub const VERSION: Version = Version { major: 1, minor: 2, revision: 10 };
 
 /// `clap_entry` という名前で外に見せるもの
 #[repr(C)]
-#[allow(missing_docs)]
 pub struct Entry {
     pub version: Version,
     pub init: unsafe extern "C" fn(path: *const c_char) -> bool,
@@ -39,7 +39,7 @@ pub struct PluginFactory {
     pub create: unsafe extern "C" fn(*const PluginFactory, *const Host, id: *const c_char) -> *const Plugin,
 }
 
-/// clap-wrapper が AU を作るときに読む（`third_party/clap-wrapper`）
+/// clap-wrapper が AU を作るときに読む
 pub const AU_FACTORY: &CStr = c"clap.plugin-factory-info-as-auv2.draft0";
 #[repr(C)]
 pub struct AuFactory {
@@ -247,6 +247,7 @@ pub struct PortsActivation {
 
 pub const PARAMS: &CStr = c"clap.params";
 pub const PARAM_IS_STEPPED: u32 = 1;
+pub const PARAM_IS_READONLY: u32 = 1 << 3;
 pub const PARAM_IS_BYPASS: u32 = 1 << 4;
 pub const PARAM_IS_AUTOMATABLE: u32 = 1 << 5;
 pub const PARAM_IS_ENUM: u32 = 1 << 16;
@@ -308,6 +309,7 @@ pub struct HostSamples {
 }
 
 pub const RENDER: &CStr = c"clap.render";
+pub const RENDER_REALTIME: i32 = 0;
 pub const RENDER_OFFLINE: i32 = 1;
 #[repr(C)]
 pub struct Render {
@@ -333,6 +335,7 @@ pub struct Page {
 
 pub const LOG: &CStr = c"clap.log";
 pub const LOG_ERROR: i32 = 3;
+pub const LOG_FATAL: i32 = 4;
 #[repr(C)]
 pub struct HostLog {
     pub log: Option<unsafe extern "C" fn(*const Host, severity: i32, *const c_char)>,
@@ -342,20 +345,39 @@ pub struct HostLog {
 mod tests {
     use super::*;
 
-    /// 数は、`third_party/clap` のヘッダーを C++ のコンパイラに通して出したもの（64 ビット）
+    /// 数は、公式のヘッダーを C のコンパイラに通して出したもの（64 ビット）
     #[test]
     fn the_layout_matches_the_header() {
         crate::formats::layout! {
-            Entry { 40, init 16, get_factory 32 }
+            Entry { 40, init 16, deinit 24, get_factory 32 }
+            PluginFactory { 24, count 0, descriptor 8, create 16 }
             Descriptor { 88, id 16, plugin_version 64, features 80 }
-            Host { 88, data 16, get_extension 56, request_callback 80 }
-            Plugin { 96, data 8, process 72, on_main_thread 88 }
+            Host { 88, data 16, get_extension 56, request_restart 64, request_process 72, request_callback 80 }
+            Plugin {
+                96, data 8, init 16, destroy 24, activate 32, deactivate 40, start_processing 48, stop_processing 56, reset 64, process 72,
+                get_extension 80, on_main_thread 88
+            }
             Process { 64, frames 8, transport 16, inputs 24, outputs 32, input_count 40, output_count 44, in_events 48, out_events 56 }
             AudioBuffer { 32, channels 16, constant_mask 24 }
             Header { 16, time 4, space 8, kind 10, flags 12 }
             ParamValue { 56, param 16, cookie 24, note 32, port 36, channel 38, key 40, value 48 }
             Gesture { 20, param 16 }
             Transport { 104, flags 16, song_beats 24, song_seconds 32, tempo 40, bar_start 88, bar_number 96, numerator 100, denominator 102 }
+            InputEvents { 24, size 8, get 16 }
+            OutputEvents { 16, try_push 8 }
+            AudioPorts { 16, count 0, get 8 }
+            ConfigurablePorts { 16, can_apply 0, apply 8 }
+            PortsActivation { 16, while_processing 0, set_active 8 }
+            Params { 48, count 0, info 8, value 16, to_text 24, from_text 32, flush 40 }
+            HostParams { 24, rescan 0, clear 8, request_flush 16 }
+            State { 16, save 0, load 8 }
+            InStream { 16, read 8 }
+            OutStream { 16, write 8 }
+            Samples { 8 }
+            HostSamples { 8 }
+            Render { 16, is_realtime_only 0, set 8 }
+            RemoteControls { 16, count 0, get 8 }
+            HostLog { 8 }
             PortInfo { 288, name 4, flags 260, channels 264, kind 272, in_place_pair 280 }
             PortRequest { 32, index 4, channels 8, kind 16 }
             ParamInfo { 1320, flags 4, cookie 8, name 16, module 272, min 1296, max 1304, default 1312 }

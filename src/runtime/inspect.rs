@@ -3,10 +3,11 @@
 use std::ffi::{c_char, c_int, c_void};
 
 /// CLAP では拡張の名前、VST3 では 16 バイトの番号として使う。形を変えるときは、16 文字のまま別の名前にする
-pub(crate) const INSPECTOR: &[u8; 16] = b"volund.inspector";
+pub const INSPECTOR: &[u8; 16] = b"volund.inspector";
 
 #[repr(C)]
-pub(crate) struct Inspector {
+#[allow(missing_docs)]
+pub struct Inspector {
     pub this: *mut c_void,
     /// 次に始めるときから、記憶を必ず使う。1 格子の間に、pace 格子ぶんまで計算し直す。0 なら使わない
     pub force: unsafe extern "C" fn(this: *mut c_void, pace: c_int),

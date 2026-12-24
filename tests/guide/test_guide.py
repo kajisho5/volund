@@ -93,7 +93,6 @@ class Builds(unittest.TestCase):
 
     @classmethod
     def setUpClass(cls) -> None:
-        cls.enterClassContext(mock.patch.dict(os.environ, {"CMAKE_BUILD_PARALLEL_LEVEL": os.environ.get("CMAKE_BUILD_PARALLEL_LEVEL", "2")}))
         cls.root = Path(cls.enterClassContext(tempfile.TemporaryDirectory(prefix="説明書 の 例 ")))
         cls.enterClassContext(mock.patch.dict(os.environ, {"VOLUND_CACHE": str(cls.root / "cache")}))
 

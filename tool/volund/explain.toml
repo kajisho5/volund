@@ -20,8 +20,8 @@ min = 0.0   # OK"""
 [C02]
 title = ["id か 4 文字コードの形が、決まりに合わない", "An id or a 4-character code has the wrong form"]
 why = [
-  "id は保存データと自動化の目印、4 文字コードは AU と AAX の目印になる。param の id は「.」を「_」に変えて C++ の名前にもするので、C++ の予約語と、_ が 2 つ続くものと、変えると同じになるものは使えない。",
-  "Ids mark saved data and automation, and the codes mark the product in AU and AAX. A param id also becomes a C++ name, with dots changed to underscores, so C++ keywords, names with two underscores in a row, and ids that become the same name are not allowed.",
+  "id は保存データと自動化の目印、4 文字コードは AU と AAX の目印になる。param の id は「.」を「_」に変えて Rust の名前にもするので、Rust の予約語と、変えると同じになるものは使えない。",
+  "Ids mark saved data and automation, and the codes mark the product in AU and AAX. A param id also becomes a Rust name, with dots changed to underscores, so Rust keywords and ids that become the same name are not allowed.",
 ]
 fix = [
   "plugin.id は小文字・数字・- を「.」でつなぐ。param の id は小文字・数字・_・「.」で、英字から始める。maker.code は英数字 4 文字で、大文字を 1 つ以上入れる。",
@@ -130,8 +130,8 @@ fix = [
   "Move it once per sample. Put work that is needed only once into control(), which always runs every 32 samples.",
 ]
 example = """
-phase_ += step_;                                              // NG
-for (int i = 0; i < b.frames; ++i) { phase_ += step_; /* */ } // OK"""
+self.phase += self.step;                                   // NG
+for i in 0..b.frames() { self.phase += self.step; /* */ }  // OK"""
 
 [S02]
 title = ["サンプルレートによって、音が変わるか、検査に落ちる", "The sound changes or a check fails at some sample rates"]
@@ -140,12 +140,12 @@ why = [
   "A coefficient, a length of time or a buffer size assumes 48 kHz.",
 ]
 fix = [
-  "係数と時間の長さは rate() から、置き場の大きさは prepare() の setup.rate から計算する。",
-  "Compute coefficients and lengths from rate(), and buffer sizes from setup.rate in prepare().",
+  "係数と時間の長さは cx.rate() から、置き場の大きさは prepare() の s.rate から計算する。",
+  "Compute coefficients and lengths from cx.rate(), and buffer sizes from s.rate in prepare().",
 ]
 example = """
-a_ = 1.0f - std::exp(-6.2831853f * hz / 48000.0f);  // NG
-a_ = 1.0f - std::exp(-6.2831853f * hz / rate());    // OK"""
+self.a = 1.0 - (-TAU * hz / 48000.0).exp();    // NG
+self.a = 1.0 - (-TAU * hz / cx.rate()).exp();  // OK"""
 
 [S03]
 title = ["報告した遅延と、実際の遅延が違う", "The reported latency differs from the real one"]
@@ -154,11 +154,11 @@ why = [
   "latency() does not return the number of samples the processing really adds. The DAW then lines the track up wrongly. A product that gives no sound at all fails here too.",
 ]
 fix = [
-  "先読みやフィルターの遅れを、全部足して返す。左右対称の FIR なら (長さ − 1) ÷ 2。音が出ないなら、b.out に書いているかを見る。",
-  "Return the sum of every delay, such as look-ahead and filters. A symmetric FIR adds (length - 1) / 2. If there is no sound, check that b.out is written.",
+  "先読みやフィルターの遅れを、全部足して返す。左右対称の FIR なら (長さ − 1) ÷ 2。音が出ないなら、b.io(c) の出力に書いているかを見る。",
+  "Return the sum of every delay, such as look-ahead and filters. A symmetric FIR adds (length - 1) / 2. If there is no sound, check that the output of b.io(c) is written.",
 ]
 example = """
-int latency() const override { return lookahead_ + (kTaps - 1) / 2; }"""
+fn latency(&self, _: &Params) -> usize { self.lookahead + (TAPS - 1) / 2 }"""
 
 [S04]
 title = ["報告した残響より、長く鳴る", "The sound lasts longer than the reported tail"]
@@ -171,7 +171,7 @@ fix = [
   "Return the seconds it takes to fall by 80 dB after the input stops. If a control changes it, compute it from the current value.",
 ]
 example = """
-double tail() const override { return seconds_ * std::log(1e-4) / std::log(feedback_); }"""
+fn tail(&self, _: &Params) -> f64 { self.seconds * 1e-4_f64.ln() / self.feedback.ln() }"""
 
 [S05]
 title = ["reset() のあとに、前の音が残る", "Old sound remains after reset()"]
@@ -184,9 +184,9 @@ fix = [
   "Put everything the sound changes back to its first value: filters, delays, positions of modulation.",
 ]
 example = """
-void reset() override {
-    z_[0] = z_[1] = phase_ = 0.0f;
-    std::fill_n(delay_, size_, 0.0f);
+fn reset(&mut self) {
+    (self.z, self.phase) = ([0.0; 2], 0.0);
+    self.delay.fill(0.0);
 }"""
 
 [S06]
@@ -200,8 +200,8 @@ fix = [
   "Limit what goes into the feedback to the range of normal audio. Make sure that loops driven by a value end for huge values too.",
 ]
 example = """
-while (phase_ >= 1.0f) phase_ -= 1.0f;  // NG
-phase_ -= std::floor(phase_);           // OK"""
+while self.phase >= 1.0 { self.phase -= 1.0; }  // NG
+self.phase -= self.phase.floor();               // OK"""
 
 [S07]
 title = ["無音に近いとき、重くなる", "Near silence costs more CPU time"]
@@ -214,8 +214,8 @@ fix = [
   "Put a limit on the number of rounds.",
 ]
 example = """
-while (std::fabs(error) > 1e-9f) refine();                                // NG
-for (int n = 0; n < 8 && std::fabs(error) > 1e-6f; ++n) refine();  // OK"""
+while error.abs() > 1e-9 { error = refine(error); }                          // NG
+for _ in 0..8 { if error.abs() < 1e-6 { break; } error = refine(error); }  // OK"""
 
 [S08]
 title = ["0・1 フレームや、約束より長いブロックに耐えない", "Blocks of 0 or 1 frames, or longer than announced, break it"]
@@ -224,12 +224,12 @@ why = [
   "VOLUND cuts the host's blocks into 1 to 32 samples. Code that assumes 32 every time breaks when only 1 arrives.",
 ]
 fix = [
-  "b.frames の数だけ回す。",
-  "Loop over b.frames.",
+  "b.frames() の数だけ回す。",
+  "Loop over b.frames().",
 ]
 example = """
-for (int i = 0; i < 32; ++i)        // NG
-for (int i = 0; i < b.frames; ++i)  // OK"""
+for i in 0..32 { /* */ }          // NG
+for i in 0..b.frames() { /* */ }  // OK"""
 
 [S09]
 title = ["サンプルレートやブロックの長さを変えて入れ直すと、音が変わる", "The sound changes after a restart with another rate or block size"]
@@ -242,22 +242,22 @@ fix = [
   "Compute everything that depends on the rate again in every prepare().",
 ]
 example = """
-if (size_ == 0) size_ = static_cast<int>(setup.rate * 0.1);  // NG
-size_ = static_cast<int>(setup.rate * 0.1);                  // OK"""
+if self.size == 0 { self.size = (s.rate * 0.1) as usize; }  // NG
+self.size = (s.rate * 0.1) as usize;                        // OK"""
 
 [S10]
 title = ["同じ書き出しを 2 回すると、結果が違う", "Two exports of the same song differ"]
 why = [
-  "毎回変わる乱数、時刻、初期化していない変数、別のスレッドの終わる時間のどれかが、音に混ざっている。",
-  "The sound depends on random numbers that differ each time, the clock, a variable without a first value, or when another thread finishes.",
+  "毎回変わる乱数、時刻、HashMap の並び順、別のスレッドの終わる時間のどれかが、音に混ざっている。",
+  "The sound depends on random numbers that differ each time, the clock, the order of a HashMap, or when another thread finishes.",
 ]
 fix = [
-  "乱数は決まった値から始め、reset() で最初に戻す。変数は宣言のときに値を入れる。",
-  "Start random numbers from a fixed value and restore it in reset(). Give every variable a value where it is declared.",
+  "乱数は決まった値から始め、reset() で最初に戻す。順番の要るものは、配列か Vec に置く。",
+  "Start random numbers from a fixed value and restore it in reset(). Keep things that need an order in an array or a Vec.",
 ]
 example = """
-std::mt19937 noise_{std::random_device{}()};  // NG
-std::uint32_t seed_ = 1;                      // OK"""
+self.seed = std::process::id();  // NG
+self.seed = 1;                   // OK"""
 
 [S11]
 title = ["変なテンポや小節の位置で、落ちるか止まる", "Odd tempos or bar positions crash or stall it"]
@@ -270,26 +270,26 @@ fix = [
   "Decide what happens when the tempo is 0. Find a position with a remainder, not by counting.",
 ]
 example = """
-const double tempo = transport().tempo > 0.0 ? transport().tempo : 120.0;"""
+let tempo = if cx.transport().tempo > 0.0 { cx.transport().tempo } else { 120.0 };"""
 
 [S12]
 title = ["モノや、サイドチェーンなしで壊れる", "It breaks in mono or without a side-chain"]
 why = [
-  "チャンネルを 2 つと決めつけているか、つながっていないサイドチェーン（nullptr）を読んでいる。モノのときの b.in[1] には、関係のない音が入っていることもある。",
-  "It assumes two channels, or reads a side-chain that is not connected (nullptr). In mono, b.in[1] may hold an unrelated sound.",
+  "チャンネルを 2 つと決めつけているか、サイドチェーンがいつもつながっていると決めつけている。モノのときの b.input(1) や、つながっていないときの unwrap() は、panic になって音が止まる。",
+  "It assumes two channels, or a side-chain that is always connected. In mono, b.input(1) panics and the sound stops, and so does unwrap() when nothing is connected.",
 ]
 fix = [
-  "b.channels の数だけ回す。b.side は、nullptr でないと確かめてから読む。",
-  "Loop over b.channels. Read b.side only after checking that it is not nullptr.",
+  "b.channels() の数だけ回す。b.side(c) が None のときの音を決めておく。",
+  "Loop over b.channels(). Decide what to use when b.side(c) is None.",
 ]
 example = """
-for (int c = 0; c < b.channels; ++c) sum += b.in[c][i];
-const float* const* key = b.side != nullptr ? b.side : b.in;"""
+for c in 0..b.channels() { sum += b.input(c)[i]; }
+let key = b.side(c).unwrap_or(b.input(c));"""
 
 [S13]
 title = ["Mix 0 % か Bypass の音が、原音と違う", "Mix 0 % or Bypass does not give the original sound"]
 why = [
-  "Mix と Bypass は VOLUND が受け持ち、原音を latency() の分だけ遅らせて出す。製品の C++ では変わらないので、違うなら VOLUND の不具合。",
+  "Mix と Bypass は VOLUND が受け持ち、原音を latency() の分だけ遅らせて出す。製品のコードでは変わらないので、違うなら VOLUND の不具合。",
   "VOLUND handles Mix and Bypass, and gives the original delayed by latency(). The product cannot change this, so a difference is a bug in VOLUND.",
 ]
 fix = [
@@ -316,15 +316,15 @@ git add tests/golden tests/states"""
 [S15]
 title = ["録音スイッチを入れても、遅延が残る", "Latency remains with the recording switch on"]
 why = [
-  "setup.live が true のときにも、先読みなどの遅れる処理を使っている。",
-  "Look-ahead or another delaying step still runs when setup.live is true.",
+  "s.live が true のときにも、先読みなどの遅れる処理を使っている。",
+  "Look-ahead or another delaying step still runs when s.live is true.",
 ]
 fix = [
-  "prepare() で setup.live を見て、遅れない処理に切り替える。作れない製品は audio.live = \"bypass\" にする。",
-  "Look at setup.live in prepare() and switch to processing without delay. If that is impossible, set audio.live = \"bypass\".",
+  "prepare() で s.live を見て、遅れない処理に切り替える。作れない製品は audio.live = \"bypass\" にする。",
+  "Look at s.live in prepare() and switch to processing without delay. If that is impossible, set audio.live = \"bypass\".",
 ]
 example = """
-void prepare(const volund::Setup& setup) override { lookahead_ = setup.live ? 0 : 64; }"""
+fn prepare(&mut self, _: &Params, s: &Setup) { self.lookahead = if s.live { 0 } else { 64 }; }"""
 
 [S16]
 title = ["記憶から返している途中で変えると、違う音になる", "A change during replay gives a different sound"]
@@ -337,9 +337,9 @@ fix = [
   "Pass S05 and S17 first. In reset(), put every delay line, filter state and position back to its first state.",
 ]
 example = """
-void reset() override {
-    std::fill_n(delay_, size_, 0.0f);
-    at_ = 0;
+fn reset(&mut self) {
+    self.delay.fill(0.0);
+    self.at = 0;
 }"""
 
 [S17]
@@ -353,8 +353,8 @@ fix = [
   "Return from memory() how many seconds back the sound still matters. Compute the position of a modulation from the position in the song.",
 ]
 example = """
-const double cycles = transport().beat / beatsPerCycle_;
-phase_ = static_cast<float>(cycles - std::floor(cycles));"""
+let cycles = cx.transport().beat / self.beats_per_cycle;
+self.phase = cycles.rem_euclid(1.0) as f32;"""
 
 [S18]
 title = ["記憶から返した音が、計算した音と違う", "Replayed sound differs from computed sound"]
@@ -382,7 +382,7 @@ fix = [
   "Limit the value to a safe range before you compute the coefficient.",
 ]
 example = """
-const float hz = std::min(p.tone.now(), 0.49f * rate());"""
+let hz = p.tone.now().min(0.49 * cx.rate());"""
 
 [P02]
 title = ["保存して読み込むと、値か音が変わる", "Saving and loading changes a value or the sound"]
@@ -391,11 +391,11 @@ why = [
   "The sound does not follow from the current parameters alone: the product keeps something else, such as an earlier position of a knob. VOLUND saves only the parameters.",
 ]
 fix = [
-  "音を決める値は、パラメータにする。学習した値は、write() でパラメータに書く。",
-  "Make every value that decides the sound a parameter. Write learned values to a parameter with write().",
+  "音を決める値は、パラメータにする。学習した値は、cx.write() でパラメータに書く。",
+  "Make every value that decides the sound a parameter. Write learned values to a parameter with cx.write().",
 ]
 example = """
-p.threshold.write(learned);"""
+cx.write(&p.threshold, learned);"""
 
 [P03]
 title = ["壊れた保存データで、落ちるか設定が変わる", "Broken saved data crashes it or changes the settings"]
@@ -404,11 +404,12 @@ why = [
   "VOLUND loads the data and refuses all of it when it is broken. If it crashes, the processing may not expect some combination of values.",
 ]
 fix = [
-  "「下限は上限より小さいはず」のような決めつけをせず、逆になっても動く計算にする。",
-  "Do not assume that, for example, the low limit is below the high limit. Make it work either way.",
+  "「下限は上限より小さいはず」のような決めつけをせず、逆になっても動く計算にする。clamp() は、逆のときに panic になる。",
+  "Do not assume that, for example, the low limit is below the high limit. Make it work either way: clamp() panics when they are swapped.",
 ]
 example = """
-const auto [low, high] = std::minmax({p.low.now(), p.high.now()});"""
+let y = x.clamp(p.low.now(), p.high.now());        // NG
+let y = x.max(p.low.now()).min(p.high.now());  // OK"""
 
 [P04]
 title = ["古いバージョンの保存データを読めない", "Data saved by an older version cannot be loaded"]
@@ -455,72 +456,72 @@ min_label = "Off"   # OK"""
 [R01]
 title = ["音声スレッドで、メモリを確保した", "Memory was allocated on the audio thread"]
 why = [
-  "process()・control()・reset() の中で、std::vector の大きさを変えた、std::string や std::function を作った、new を呼んだ、など。確保はときどき長く待たされ、音が途切れる。",
-  "process(), control() or reset() resized a std::vector, made a std::string or std::function, or called new. Allocation sometimes waits for long, and the sound drops out.",
+  "process()・control()・reset() の中で、Vec を作った、広げた、String や Box を作った、format! を使った、など。確保はときどき長く待たされ、音が途切れる。",
+  "process(), control() or reset() made or grew a Vec, made a String or a Box, or used format!. Allocation sometimes waits for long, and the sound drops out.",
 ]
 fix = [
-  "大きさが決まっているなら配列に、レートで変わるなら prepare() の setup.buffer() にする。",
-  "Use an array when the size is fixed, or setup.buffer() in prepare() when it depends on the rate.",
+  "大きさが決まっているなら配列に、レートで変わるなら prepare() の s.buffer() にする。",
+  "Use an array when the size is fixed, or s.buffer() in prepare() when it depends on the rate.",
 ]
 example = """
-std::vector<float> work(b.frames);  // NG
-float work[volund::kGrid];          // OK"""
+let mut work = vec![0.0; b.frames()];  // NG
+let mut work = [0.0; 32];              // OK"""
 
 [R02]
 title = ["音声スレッドで、ロックか待ちがあった", "The audio thread took a lock or waited"]
 why = [
-  "std::mutex、ファイル、画面への文字の出力、スレッドの終了待ちなど。相手が終わるまで音が止まる。",
-  "A std::mutex, a file, printed text, waiting for a thread and so on. The sound stops until the other side is done.",
+  "Mutex、ファイル、println!、スレッドの終了待ちなど。相手が終わるまで音が止まる。",
+  "A Mutex, a file, println!, waiting for a thread and so on. The sound stops until the other side is done.",
 ]
 fix = [
-  "1 つの数なら std::atomic で渡す。確かめるための出力は消す。",
-  "Pass a single number with std::atomic. Remove debugging output.",
+  "1 つの数なら AtomicU32 などで渡す（f32 は to_bits() で入れる）。確かめるための出力は消す。",
+  "Pass a single number with an atomic such as AtomicU32 (put an f32 in with to_bits()). Remove debugging output.",
 ]
 example = """
-std::lock_guard<std::mutex> lock(mutex_);  // NG
-std::atomic<float> level_{0.0f};           // OK"""
+let level = *self.level.lock().unwrap();                 // NG
+let level = f32::from_bits(self.level.load(Relaxed));  // OK"""
 
 [R03]
 title = ["2 つのスレッドが、同じ変数を同時に触った", "Two threads touched the same variable at once"]
 why = [
-  "音声スレッドが書いている変数を、ほかのスレッドが読んでいる。手元では正しく動いても、別の CPU で壊れることがある。",
-  "Another thread reads a variable while the audio thread writes it. It may work on your computer and fail on another CPU.",
+  "unsafe の中で、音声スレッドが書いている変数を、ほかのスレッドが読んでいる。手元では正しく動いても、別の CPU で壊れることがある。unsafe がなければ、Rust がコンパイルのときに止める。",
+  "Inside unsafe, another thread reads a variable while the audio thread writes it. It may work on your computer and fail on another CPU. Without unsafe, Rust refuses to compile it.",
 ]
 fix = [
-  "表示された変数を std::atomic にするか、片方のスレッドだけで使う。",
-  "Make the variable a std::atomic, or use it on one thread only.",
+  "unsafe をやめて、表示された変数を AtomicU32 などにするか、片方のスレッドだけで使う。",
+  "Remove the unsafe, and make the variable an atomic such as AtomicU32, or use it on one thread only.",
 ]
 example = """
-float level_ = 0.0f;              // NG
-std::atomic<float> level_{0.0f};  // OK"""
+static mut LEVEL: f32 = 0.0;                  // NG
+static LEVEL: AtomicU32 = AtomicU32::new(0);  // OK"""
 
 [R04]
 title = ["メモリの外を触ったか、結果の決まっていない計算をした", "Memory access out of bounds, or undefined behavior"]
 why = [
-  "配列の外の読み書き、値を入れる前の変数、整数のあふれ、大きすぎる小数を整数に直す計算など。",
-  "Reading or writing outside an array, a variable without a value, an integer overflow, or turning a huge float into an integer.",
+  "unsafe の中か、つないだ C のライブラリの中で、配列の外を読み書きした、値を入れる前の場所を読んだ、など。unsafe がなければ、添え字が外に出ても panic になり、VOLUND が音を止める。",
+  "Inside unsafe, or inside a C library, something was read or written outside an array, or read before it had a value. Without unsafe, an index out of bounds panics and VOLUND stops the sound.",
 ]
 fix = [
   "表示されたファイルと行を直す。遅延の位置は、進めるたびに大きさの中へ戻す。",
   "Fix the file and line shown. Wrap the position in a delay line every time it moves.",
 ]
 example = """
-delay_[at_++] = x;                         // NG
-delay_[at_] = x; at_ = (at_ + 1) % size_;  // OK"""
+unsafe { *self.delay.get_unchecked_mut(self.at) = x }; self.at += 1;  // NG
+self.delay[self.at] = x; self.at = (self.at + 1) % self.delay.len();  // OK"""
 
 [R05]
 title = ["開け閉めを繰り返すと、使うメモリが増え続ける", "Memory grows each time it is opened and closed"]
 why = [
-  "new で作ったものを消していないか、static の入れ物に足し続けている。",
-  "Something made with new is never deleted, or a static container keeps growing.",
+  "Box::leak() や std::mem::forget() で手放したものがあるか、お互いを持ち合う Rc があるか、static の入れ物に足し続けている。",
+  "Something was let go with Box::leak() or std::mem::forget(), two Rc hold each other, or a static container keeps growing.",
 ]
 fix = [
-  "クラスの中の配列か setup.buffer() を使う。どうしても要るなら std::unique_ptr で持つ。",
-  "Use arrays in the class or setup.buffer(). If you must allocate, hold it in a std::unique_ptr.",
+  "構造体の中の配列か s.buffer() を使う。どうしても要るなら Box で持つ。",
+  "Use arrays in the struct or s.buffer(). If you must allocate, hold it in a Box.",
 ]
 example = """
-Table* table_ = new Table;                                // NG
-std::unique_ptr<Table> table_ = std::make_unique<Table>();  // OK"""
+let table = Box::leak(Box::new(Table::new()));  // NG
+let table = Box::new(Table::new());             // OK"""
 
 # ---- U 画面 ------------------------------------------------------------------
 

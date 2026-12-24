@@ -41,7 +41,7 @@ def run(args: Namespace, report: Report) -> None:
     project, lock = check.inspect(args.root, report)
     report.skipped.clear()  # 検査のほうの「未実施」。ここで知らせるのは、作れない形式だけ
     formats = _formats(project, args.format, report)
-    env = _environment(report)
+    env = environment(report)
     build = args.root / "build"
     try:
         with _alone(build):
@@ -189,7 +189,7 @@ def _build(project: Project, debug: bool, env: dict[str, str], report: Report) -
     """cargo を動かす。戻り値は、できたライブラリの中身"""
     root = project.root
     work = root / "build" / "cargo"
-    command = [env["CARGO"], "build", "--manifest-path", root / "Cargo.toml", "--target-dir", work, "--message-format", "json"]
+    command = ["build", "--manifest-path", root / "Cargo.toml", "--target-dir", work]
     if not debug:  # この PC の場所や、作った人の名前を、できるものに入れない。どこで作っても同じものになる
         command += ["--release", *_flags("all()", f"--remap-path-prefix={Path.home()}=~", f"--remap-path-prefix={VOLUND}={INSIDE}")]
     if sys.platform == "win32":  # Visual C++ のランタイムを入れていない PC でも動くように
@@ -200,18 +200,7 @@ def _build(project: Project, debug: bool, env: dict[str, str], report: Report) -
         env = {"MACOSX_DEPLOYMENT_TARGET": "11.0"} | env
         command += ["--target", "aarch64-apple-darwin", "--target", "x86_64-apple-darwin"]
     _forget_if_missed(work)
-
-    log = root / "build" / "log" / "forge.log"
-    log.parent.mkdir(parents=True, exist_ok=True)
-    report.files["log"] = log.relative_to(root).as_posix()
-    with log.open("wb", buffering=0) as out:
-        code, printed = _cargo(command, root, env, out)
-        said = [json.loads(line) for line in printed.splitlines() if line.startswith(b"{")]
-        told = [line["message"] for line in said if line["reason"] == "compiler-message"]
-        out.write("\n".join(message["rendered"] for message in told).encode())
-    if code != 0:
-        _explain(told, log.read_text(encoding="utf-8", errors="replace"), root, env, report)
-
+    said = compile(command, root, root / "build" / "log" / "forge.log", env, report)
     made = [
         Path(name)
         for line in said
@@ -238,6 +227,20 @@ def _build(project: Project, debug: bool, env: dict[str, str], report: Report) -
 def _flags(when: str, *flags: str) -> list[str]:
     """rustc に渡す設定。利用者の .cargo/config.toml にある設定は、そのまま残る"""
     return ["--config", f"target.'cfg({when})'.rustflags = {json.dumps(flags, ensure_ascii=False)}"]
+
+
+def compile(command: list, root: Path, log: Path, env: dict[str, str], report: Report) -> list[dict]:
+    """cargo で root のものを作る。戻り値は、cargo の知らせの全部。失敗したら、理由を report に入れて止める"""
+    log.parent.mkdir(parents=True, exist_ok=True)
+    report.files["log"] = log.relative_to(root).as_posix() if log.is_relative_to(root) else str(log)
+    with log.open("wb", buffering=0) as out:
+        code, printed = _cargo([env["CARGO"], *command, "--message-format", "json"], root, env, out)
+        said = [json.loads(line) for line in printed.splitlines() if line.startswith(b"{")]
+        told = [line["message"] for line in said if line["reason"] == "compiler-message"]
+        out.write("\n".join(message["rendered"] for message in told).encode())
+    if code != 0:
+        _explain(told, log.read_text(encoding="utf-8", errors="replace"), root, env, report)
+    return said
 
 
 def _cargo(command: list, root: Path, env: dict[str, str], out) -> tuple[int, bytes]:
@@ -304,7 +307,7 @@ LINKER = {
 }.get(sys.platform, ("Ubuntu と Debian なら: sudo apt install gcc", "on Ubuntu or Debian: sudo apt install gcc"))
 
 
-def _environment(report: Report) -> dict[str, str]:
+def environment(report: Report) -> dict[str, str]:
     """ビルドに使う環境変数。CARGO に、cargo の場所を入れる"""
     env = {"PATH": os.defpath, **os.environ, "CARGO_TERM_COLOR": "never"}
     home = Path(env.get("CARGO_HOME") or Path.home() / ".cargo")

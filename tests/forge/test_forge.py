@@ -337,7 +337,7 @@ class Failures(Case):
 
         with mock.patch.dict(os.environ):
             del os.environ["PATH"]
-            self.assertTrue(forge._environment(Report("forge"))["PATH"].startswith(os.defpath))
+            self.assertTrue(forge.environment(Report("forge"))["PATH"].startswith(os.defpath))
 
         old = tools / "old-cargo"
         old.write_text('#!/bin/sh\n[ "$1" = --version ] && echo "cargo 1.87.0 (99624be96 2025-05-06)" && exit\necho "error: feature edition2024 is required" >&2; exit 101\n')

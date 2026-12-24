@@ -1,5 +1,12 @@
 //! `volund.toml` から作られるコードとマクロが使う入口。製品からは使わない
 
+/// 検査のホスト（temper）も使う、CLAP と VST3 の決まり
+pub mod abi {
+    pub use crate::formats::clap::abi as clap;
+    pub use crate::formats::vst3::abi as vst3;
+    pub use crate::runtime::inspect::{INSPECTOR, Inspector};
+}
+
 pub use crate::formats::clap::abi::Entry as ClapEntry;
 pub use crate::params::Seat;
 use crate::Effect;

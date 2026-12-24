@@ -1,6 +1,6 @@
 //! VST3 の口。変換の部品を通さず、VST3 の決まりに直接つなぐ
 
-pub(crate) mod abi;
+pub mod abi;
 
 use super::{Unit, apart, complain, hush, list};
 use crate::effect::Effect;

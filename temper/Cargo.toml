@@ -1,0 +1,19 @@
+[package]
+name = "volund-temper"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.88"
+license = "Apache-2.0"
+description = "volund temper が、できたプラグインを 1 項目ずつ検査するときに使うホスト"
+publish = false
+
+[dependencies]
+volund = { path = ".." }
+
+[lints.rust]
+unsafe_op_in_unsafe_fn = "deny"
+
+[lints.clippy]
+undocumented_unsafe_blocks = "deny"
+
+[workspace]

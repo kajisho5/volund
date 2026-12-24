@@ -1,0 +1,585 @@
+//! .vst3 を開いて動かす。音の側とつまみの側が 1 個になったものだけを見る
+
+use crate::clap::places;
+use crate::library::Library;
+use crate::plugin::{Block, CHANNELS, Done, Face, Fixed, Heard, Module, Param, Plugin, Point, read_text, refused};
+use crate::watch::Call;
+use abi::{Answer, Object};
+use std::cell::{Cell, RefCell};
+use std::ffi::{CStr, c_void};
+use std::mem::MaybeUninit;
+use std::path::Path;
+use std::ptr::{NonNull, null_mut};
+use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
+use volund::glue::abi::{INSPECTOR, vst3 as abi};
+
+/// 部品の関数を呼ぶ。初めの 1 つは、呼んでいる間の見張り
+macro_rules! call {
+    ($guard:expr, $object:expr => $($name:ident).+($($arg:expr),*)) => {{
+        let object = $object;
+        let _call = $guard;
+        // SAFETY: 部品は、release() を呼ぶまである。渡すものは、呼び終わるまである
+        unsafe { ((*(*object).table).$($name).+)(object.cast(), $($arg),*) }
+    }};
+    ($object:expr => $($name:ident).+($($arg:expr),*)) => { call!(Call::new(), $object => $($name).+($($arg),*)) };
+}
+/// 答えを書いてもらう。断られたら None。どの形も、全部 0 なら正しい値
+fn ask<T>(get: impl FnOnce(*mut T) -> Answer) -> Option<T> {
+    let mut to = MaybeUninit::zeroed();
+    // SAFETY: 書いてある。書き残しがあっても、もとは全部 0
+    (get(to.as_mut_ptr()) == Answer::OK).then(|| unsafe { to.assume_init() })
+}
+
+// ---- ホストの部品 -----------------------------------------------------------
+
+/// どれもプラグインより長く残るので、参照は数えない
+#[repr(C)]
+struct Piece<T: 'static, D> {
+    table: &'static T,
+    id: abi::Id,
+    data: D,
+}
+impl<T, D> Piece<T, D> {
+    const UNKNOWN: abi::Unknown = abi::Unknown { query: Self::query, add_ref: Self::count, release: Self::count };
+
+    fn of(table: &'static T, id: abi::Id, data: D) -> Fixed<Self> {
+        Fixed::new(Piece { table, id, data })
+    }
+    /// # Safety
+    /// `this` は、`object()` が返したもの
+    unsafe fn at<'a>(this: *mut c_void) -> &'a Self {
+        // SAFETY: 呼ぶ側の約束どおり
+        unsafe { &*this.cast() }
+    }
+    unsafe extern "system" fn query(this: *mut c_void, id: *const abi::Id, to: *mut *mut c_void) -> Answer {
+        // SAFETY: プラグインが渡す、正しいもの
+        unsafe {
+            let known = [abi::UNKNOWN, Self::at(this).id].contains(&*id);
+            to.write(if known { this } else { null_mut() });
+            if known { Answer::OK } else { Answer::NO_INTERFACE }
+        }
+    }
+    unsafe extern "system" fn count(_: *mut c_void) -> u32 {
+        1
+    }
+}
+impl<T, D> Fixed<Piece<T, D>> {
+    fn object(&self) -> *mut Object<T> {
+        self.as_ptr().cast()
+    }
+}
+
+/// ホストそのもの
+type Host = Piece<abi::Application, ()>;
+fn host() -> Fixed<Host> {
+    // SAFETY（ここから下の extern の全部）：this は、同じ関数が作ったもの。ほかは、プラグインが渡す正しいもの
+    unsafe extern "system" fn name(_: *mut c_void, to: *mut [u16; 128]) -> Answer {
+        // SAFETY: 上に書いたとおり
+        unsafe { to.write(wide("volund-temper")) };
+        Answer::OK
+    }
+    unsafe extern "system" fn create(_: *mut c_void, _: *const abi::Id, _: *const abi::Id, _: *mut *mut c_void) -> Answer {
+        Answer::NOT_IMPLEMENTED
+    }
+    static TABLE: abi::Application = abi::Application { unknown: Host::UNKNOWN, name, create };
+    Host::of(&TABLE, abi::APPLICATION, ())
+}
+
+/// 作り直しを頼まれたら true になる
+type Handler = Piece<abi::Handler, AtomicBool>;
+fn handler() -> Fixed<Handler> {
+    unsafe extern "system" fn edit(_: *mut c_void, _: u32) -> Answer {
+        Answer::OK
+    }
+    unsafe extern "system" fn perform(_: *mut c_void, _: u32, _: f64) -> Answer {
+        Answer::OK
+    }
+    unsafe extern "system" fn restart(this: *mut c_void, flags: i32) -> Answer {
+        if flags & (abi::LATENCY_CHANGED | abi::RELOAD_COMPONENT | abi::IO_CHANGED) != 0 {
+            // SAFETY: 上に書いたとおり
+            unsafe { Handler::at(this) }.data.store(true, Relaxed);
+        }
+        Answer::OK
+    }
+    static TABLE: abi::Handler = abi::Handler { unknown: Handler::UNKNOWN, begin_edit: edit, perform_edit: perform, end_edit: edit, restart };
+    Handler::of(&TABLE, abi::HANDLER, AtomicBool::new(false))
+}
+
+/// 保存の読み書き
+struct Bytes {
+    data: RefCell<Vec<u8>>,
+    piece: usize, // 1 回に渡す長さの上限
+    at: Cell<usize>,
+}
+type Stream = Piece<abi::Stream, Bytes>;
+fn stream(data: Vec<u8>, piece: usize) -> Fixed<Stream> {
+    unsafe extern "system" fn read(this: *mut c_void, to: *mut c_void, size: i32, done: *mut i32) -> Answer {
+        // SAFETY: 上に書いたとおり。to には size バイト書ける
+        unsafe {
+            let Bytes { data, piece, at } = &Stream::at(this).data;
+            let data = data.borrow();
+            let left = &data[at.get()..];
+            let n = left.len().min(*piece).min(size.max(0) as usize);
+            to.cast::<u8>().copy_from_nonoverlapping(left.as_ptr(), n);
+            at.set(at.get() + n);
+            if let Some(done) = done.as_mut() {
+                *done = n as i32;
+            }
+        }
+        Answer::OK
+    }
+    unsafe extern "system" fn write(this: *mut c_void, from: *mut c_void, size: i32, done: *mut i32) -> Answer {
+        // SAFETY: 上に書いたとおり。from からは size バイト読める
+        unsafe {
+            let Bytes { data, at, .. } = &Stream::at(this).data;
+            let mut data = data.borrow_mut();
+            if size > 0 {
+                data.extend_from_slice(std::slice::from_raw_parts(from.cast(), size as usize));
+            }
+            at.set(data.len());
+            if let Some(done) = done.as_mut() {
+                *done = size.max(0);
+            }
+        }
+        Answer::OK
+    }
+    unsafe extern "system" fn seek(this: *mut c_void, to: i64, mode: i32, result: *mut i64) -> Answer {
+        // SAFETY: 上に書いたとおり
+        unsafe {
+            let Bytes { data, at, .. } = &Stream::at(this).data;
+            let end = data.borrow().len() as i64;
+            let base = match mode {
+                abi::SEEK_SET => 0,
+                abi::SEEK_CURRENT => at.get() as i64,
+                _ => end,
+            };
+            at.set(base.saturating_add(to).clamp(0, end) as usize);
+            tell(this, result)
+        }
+    }
+    unsafe extern "system" fn tell(this: *mut c_void, to: *mut i64) -> Answer {
+        // SAFETY: 上に書いたとおり
+        unsafe {
+            if let Some(to) = to.as_mut() {
+                *to = Stream::at(this).data.at.get() as i64;
+            }
+        }
+        Answer::OK
+    }
+    static TABLE: abi::Stream = abi::Stream { unknown: Stream::UNKNOWN, read, write, seek, tell };
+    Stream::of(&TABLE, abi::STREAM, Bytes { data: data.into(), piece, at: Cell::new(0) })
+}
+
+/// つまみ 1 つの点の並び
+struct Line {
+    param: u32,
+    points: RefCell<Vec<Point>>,
+}
+type Queue = Piece<abi::Queue, Line>;
+fn queue(param: u32) -> Fixed<Queue> {
+    unsafe extern "system" fn param_of(this: *mut c_void) -> u32 {
+        // SAFETY: 上に書いたとおり
+        unsafe { Queue::at(this) }.data.param
+    }
+    unsafe extern "system" fn count(this: *mut c_void) -> i32 {
+        // SAFETY: 上に書いたとおり
+        unsafe { Queue::at(this) }.data.points.borrow().len() as i32
+    }
+    unsafe extern "system" fn get(this: *mut c_void, i: i32, time: *mut i32, value: *mut f64) -> Answer {
+        // SAFETY: 上に書いたとおり
+        unsafe {
+            let points = Queue::at(this).data.points.borrow();
+            let Some(point) = usize::try_from(i).ok().and_then(|i| points.get(i)) else { return Answer::INVALID };
+            time.write(point.time as i32);
+            value.write(point.value);
+        }
+        Answer::OK
+    }
+    /// プラグインから届く値。検査では使わない
+    unsafe extern "system" fn add(_: *mut c_void, _: i32, _: f64, index: *mut i32) -> Answer {
+        // SAFETY: 上に書いたとおり
+        if let Some(index) = unsafe { index.as_mut() } {
+            *index = 0;
+        }
+        Answer::OK
+    }
+    static TABLE: abi::Queue = abi::Queue { unknown: Queue::UNKNOWN, param: param_of, count, get, add };
+    Queue::of(&TABLE, abi::QUEUE, Line { param, points: RefCell::default() })
+}
+
+/// 1 ブロックの、つまみの変化の全部。届けるのと受け取るのを、1 つで済ませる
+struct Moved {
+    queues: Vec<Fixed<Queue>>, // つまみと同じ並び
+    used: RefCell<Vec<usize>>, // そのうち、点のあるもの
+    sink: Fixed<Queue>,        // プラグインから届く値の行き先
+    heard: Heard,
+}
+impl Moved {
+    fn clear(&self) {
+        self.used.borrow_mut().drain(..).for_each(|param| self.queues[param].data.points.borrow_mut().clear());
+    }
+    fn push(&self, point: Point) {
+        let mut points = self.queues[point.param].data.points.borrow_mut();
+        if points.is_empty() {
+            self.used.borrow_mut().push(point.param);
+        }
+        points.push(point);
+    }
+}
+type Changes = Piece<abi::Changes, Moved>;
+fn changes(params: &[Param]) -> Fixed<Changes> {
+    unsafe extern "system" fn count(this: *mut c_void) -> i32 {
+        // SAFETY: 上に書いたとおり
+        unsafe { Changes::at(this) }.data.used.borrow().len() as i32
+    }
+    unsafe extern "system" fn get(this: *mut c_void, i: i32) -> *mut Object<abi::Queue> {
+        // SAFETY: 上に書いたとおり
+        let Moved { queues, used, .. } = &unsafe { Changes::at(this) }.data;
+        usize::try_from(i).ok().and_then(|i| used.borrow().get(i).copied()).map_or(null_mut(), |param| queues[param].object())
+    }
+    unsafe extern "system" fn add(this: *mut c_void, param: *const u32, index: *mut i32) -> *mut Object<abi::Queue> {
+        // SAFETY: 上に書いたとおり
+        unsafe {
+            let Moved { heard, sink, .. } = &Changes::at(this).data;
+            heard.note(*param);
+            if let Some(index) = index.as_mut() {
+                *index = 0;
+            }
+            sink.object()
+        }
+    }
+    static TABLE: abi::Changes = abi::Changes { unknown: Changes::UNKNOWN, count, get, add };
+    let queues = params.iter().map(|p| queue(p.id)).collect();
+    Changes::of(&TABLE, abi::CHANGES, Moved { queues, used: RefCell::default(), sink: queue(0), heard: Heard::new(params) })
+}
+
+/// 終わりに 0 のある文字。入らない分は切る
+fn wide(text: &str) -> [u16; 128] {
+    let mut to = [0; 128];
+    to[..127].iter_mut().zip(text.encode_utf16()).for_each(|(to, x)| *to = x);
+    to
+}
+fn read_wide(from: &[u16]) -> String {
+    String::from_utf16_lossy(from.split(|x| *x == 0).next().unwrap_or_default())
+}
+
+// ---- プラグイン -------------------------------------------------------------
+
+struct Vst3Plugin {
+    component: *mut Object<abi::Component>,
+    processor: *mut Object<abi::Processor>,
+    controller: *mut Object<abi::Controller>,
+    face: Face,
+    waiting: Vec<Point>, // set() で入れた値。音の側には、次の process() で届ける
+    mode: i32,
+    rate: f64,
+    active: bool,
+    changes: Fixed<Changes>,
+    handler: Fixed<Handler>,
+    _host: Fixed<Host>,
+}
+
+/// 同じ部品の、別の形
+fn query<T, U>(from: *mut Object<T>, id: &abi::Id) -> Option<*mut Object<U>> {
+    let from = from.cast::<Object<abi::Unknown>>(); // どの部品も、表の初めに Unknown の 3 つがある
+    ask(|to| call!(from => query(id, to))).filter(|to: &*mut c_void| !to.is_null()).map(<*mut c_void>::cast)
+}
+
+impl Vst3Plugin {
+    fn new(factory: *mut Object<abi::Factory>, class: &abi::Id) -> Done<Self> {
+        let made = ask(|to| call!(factory => create(class, &abi::COMPONENT, to))).filter(|to: &*mut c_void| !to.is_null());
+        let Some(component) = made.map(<*mut c_void>::cast::<Object<abi::Component>>) else { return refused("createInstance") };
+        let host = host();
+        if call!(component => base.initialize(host.object().cast())) != Answer::OK {
+            return refused("initialize");
+        }
+        let (Some(processor), Some(controller)) = (query(component, &abi::PROCESSOR), query::<_, abi::Controller>(component, &abi::CONTROLLER)) else {
+            return refused("IAudioProcessor / IEditController");
+        };
+        let inspector = query::<_, abi::Inspect>(component, INSPECTOR).and_then(|ours| {
+            let inspector = call!(ours => inspector());
+            call!(ours => unknown.release()); // component がある間は使える
+            NonNull::new(inspector.cast_mut())
+        });
+        let handler = handler();
+        call!(controller => set_handler(handler.object()));
+        let mut it = Vst3Plugin {
+            component,
+            processor,
+            controller,
+            face: Face { inspector, ..Face::default() },
+            waiting: Vec::new(),
+            mode: abi::REALTIME,
+            rate: 48000.0,
+            active: false,
+            changes: changes(&[]),
+            handler,
+            _host: host,
+        };
+        it.connect(true);
+        it.read_buses()?;
+        it.read_params()?;
+        Ok(it)
+    }
+
+    fn connect(&self, side: bool) {
+        for direction in [abi::INPUT, abi::OUTPUT] {
+            call!(self.component => activate_bus(abi::AUDIO, direction, 0, 1));
+        }
+        if call!(self.component => bus_count(abi::AUDIO, abi::INPUT)) > 1 {
+            call!(self.component => activate_bus(abi::AUDIO, abi::INPUT, 1, side.into()));
+        }
+    }
+    fn read_buses(&mut self) -> Done<()> {
+        let [main, back, side] = [(abi::OUTPUT, 0), (abi::INPUT, 0), (abi::INPUT, 1)].map(|(direction, i)| {
+            let there = i < call!(self.component => bus_count(abi::AUDIO, direction));
+            let bus = there.then(|| ask::<abi::BusInfo>(|to| call!(self.component => bus_info(abi::AUDIO, direction, i, to)))).flatten();
+            bus.map_or(0, |bus| bus.channels.max(0) as usize)
+        });
+        if !(1..=CHANNELS).contains(&main) || back != main || side > CHANNELS {
+            return refused("getBusInfo");
+        }
+        (self.face.channels, self.face.side_channels) = (main, side);
+        Ok(())
+    }
+    fn read_params(&mut self) -> Done<()> {
+        for i in 0..call!(self.controller => param_count()) {
+            let Some(info) = ask::<abi::ParamInfo>(|to| call!(self.controller => param_info(i, to))) else { return refused("getParameterInfo") };
+            self.face.params.push(Param {
+                id: info.id,
+                name: read_wide(&info.title),
+                steps: if info.step_count > 0 { info.step_count as usize + 1 } else { 0 },
+                initial: info.default,
+                automate: info.flags & abi::CAN_AUTOMATE != 0,
+                bypass: info.flags & abi::IS_BYPASS != 0,
+                read_only: info.flags & abi::IS_READ_ONLY != 0,
+            });
+        }
+        self.changes = changes(&self.face.params);
+        Ok(())
+    }
+    fn id(&self, param: usize) -> u32 {
+        self.face.params[param].id
+    }
+}
+
+impl Plugin for Vst3Plugin {
+    fn face(&self) -> &Face {
+        &self.face
+    }
+    fn draws_lines(&self) -> bool {
+        true
+    }
+
+    fn layout(&mut self, channels: usize, side_channels: usize, connected: bool) -> Done<bool> {
+        let speakers = |n| if n == 2 { abi::STEREO } else { abi::MONO };
+        let (mut inputs, mut output) = ([speakers(channels), speakers(side_channels)], speakers(channels));
+        let count = if self.face.side_channels > 0 { 2 } else { 1 };
+        if call!(self.processor => set_bus_arrangements(inputs.as_mut_ptr(), count, &mut output, 1)) != Answer::OK {
+            return Ok(false);
+        }
+        self.connect(connected);
+        self.read_buses()?;
+        Ok((self.face.channels, self.face.side_channels) == (channels, side_channels))
+    }
+
+    fn set(&mut self, values: &[f64]) {
+        self.waiting.clear();
+        for (param, &value) in values.iter().enumerate().filter(|(i, _)| !self.face.params[*i].read_only) {
+            call!(self.controller => set_value(self.face.params[param].id, value));
+            self.waiting.push(Point { time: 0, param, value });
+        }
+    }
+
+    fn start(&mut self, rate: f64, max_frames: usize, offline: bool) -> bool {
+        self.mode = if offline { abi::OFFLINE } else { abi::REALTIME };
+        self.rate = rate;
+        let mut setup = abi::ProcessSetup { mode: self.mode, sample_size: abi::SAMPLE_32, max_frames: max_frames as i32, rate };
+        self.active = call!(self.processor => setup_processing(&mut setup)) == Answer::OK && call!(self.component => set_active(1)) == Answer::OK;
+        if self.active {
+            call!(Call::audio(), self.processor => set_processing(1));
+        }
+        self.active
+    }
+    fn stop(&mut self) {
+        if std::mem::take(&mut self.active) {
+            call!(Call::audio(), self.processor => set_processing(0));
+            call!(self.component => set_active(0));
+        }
+    }
+    /// VST3 では、止めて、もう一度始めることが「前の音を忘れる」の合図
+    fn reset(&mut self) {
+        for on in [0, 1] {
+            call!(Call::audio(), self.processor => set_processing(on));
+        }
+    }
+
+    fn process(&mut self, block: Block) -> Done<()> {
+        let Block { frames, input, side, output, points, transport: t } = block;
+        let playing = if t.playing { abi::IS_PLAYING } else { 0 };
+        let mut context = abi::Position {
+            state: abi::HAS_TEMPO | abi::HAS_BEATS | abi::HAS_BAR | abi::HAS_METER | playing,
+            rate: self.rate,
+            project_samples: t.sample,
+            system_time: 0,
+            continuous_samples: 0,
+            project_beats: t.beat,
+            bar_beats: t.bar,
+            cycle_start: 0.0,
+            cycle_end: 0.0,
+            tempo: t.tempo,
+            numerator: t.numerator,
+            denominator: t.denominator,
+            chord: [0; 4],
+            smpte: 0,
+            frame_rate: [0; 2],
+            next_clock: 0,
+        };
+
+        let moved = &self.changes.data;
+        moved.clear();
+        self.waiting.drain(..).for_each(|point| moved.push(point));
+        points.iter().for_each(|point| moved.push(*point));
+
+        let Face { channels, side_channels, .. } = self.face;
+        let bus = |to: &mut [*mut f32; CHANNELS], channels: usize| abi::BusBuffers { channels: channels as i32, silence: 0, buffers: to.as_mut_ptr() };
+        // つながっていない口には、場所のない並びを渡す決まり
+        let mut key = side.map_or([null_mut(); CHANNELS], |side| places(side, side_channels));
+        let (mut main, mut out) = (places(input, channels), output.map(<[f32]>::as_mut_ptr));
+        let (mut inputs, mut outputs) = ([bus(&mut main, channels), bus(&mut key, side_channels)], bus(&mut out, channels));
+        let mut data = abi::ProcessData {
+            mode: self.mode,
+            sample_size: abi::SAMPLE_32,
+            frames: frames as i32,
+            input_count: if side_channels > 0 { 2 } else { 1 },
+            output_count: 1,
+            inputs: inputs.as_mut_ptr(),
+            outputs: &mut outputs,
+            in_changes: self.changes.object(),
+            out_changes: self.changes.object(),
+            in_events: null_mut(),
+            out_events: null_mut(),
+            context: &mut context,
+        };
+        if call!(Call::audio(), self.processor => process(&mut data)) == Answer::OK { Ok(()) } else { Err(self.face.broke()) }
+    }
+
+    fn latency(&self) -> usize {
+        call!(self.processor => latency()) as usize
+    }
+    fn tail(&self) -> u32 {
+        call!(self.processor => tail())
+    }
+
+    fn value(&self, param: usize) -> f64 {
+        call!(self.controller => value(self.id(param)))
+    }
+    fn text(&self, param: usize, value: f64) -> String {
+        ask::<[u16; 128]>(|to| call!(self.controller => to_text(self.id(param), value, to))).map_or_else(String::new, |text| read_wide(&text))
+    }
+    fn parse(&self, param: usize, text: &str) -> Option<f64> {
+        let text = wide(text);
+        ask(|to| call!(self.controller => from_text(self.id(param), text.as_ptr(), to)))
+    }
+
+    fn save(&self) -> Option<Vec<u8>> {
+        let to = stream(Vec::new(), usize::MAX);
+        (call!(self.component => get_state(to.object())) == Answer::OK).then(|| to.data.data.take())
+    }
+    fn load(&mut self, data: &[u8], piece: usize) -> bool {
+        let from = stream(data.to_vec(), piece);
+        if call!(self.component => set_state(from.object())) != Answer::OK {
+            return false;
+        }
+        from.data.at.set(0);
+        call!(self.controller => set_component_state(from.object()));
+        true
+    }
+
+    fn take_restart(&self) -> bool {
+        if !self.face.params.is_empty() {
+            self.value(0); // 音声スレッドで決まったことは、メインスレッドで次に呼ばれたときに頼んでくる
+        }
+        self.handler.data.swap(false, Relaxed)
+    }
+    fn take_complaint(&self) -> bool {
+        false
+    }
+    fn wrote(&self, param: usize) -> bool {
+        self.changes.data.heard.wrote(param)
+    }
+}
+impl Drop for Vst3Plugin {
+    fn drop(&mut self) {
+        self.stop();
+        call!(self.controller => set_handler(null_mut()));
+        call!(self.component => base.terminate());
+        call!(self.controller => base.unknown.release());
+        call!(self.processor => unknown.release());
+        call!(self.component => base.unknown.release());
+    }
+}
+
+// ---- ファイル ---------------------------------------------------------------
+
+struct Vst3Module {
+    factory: *mut Object<abi::Factory>,
+    class: abi::Id,
+    library: Library,
+}
+impl Module for Vst3Module {
+    fn create(&self) -> Done<Box<dyn Plugin + '_>> {
+        Ok(Box::new(Vst3Plugin::new(self.factory, &self.class)?))
+    }
+}
+impl Drop for Vst3Module {
+    fn drop(&mut self) {
+        call!(self.factory => unknown.release());
+        const NAME: &CStr = if cfg!(windows) {
+            c"ExitDll"
+        } else if cfg!(target_os = "macos") {
+            c"bundleExit"
+        } else {
+            c"ModuleExit"
+        };
+        // SAFETY: VST3 の決まりで、この名前は、この形の関数を指す。ファイルは、まだ開いている
+        if let Some(exit) = unsafe { self.library.find::<unsafe extern "system" fn() -> bool>(NAME) } {
+            // SAFETY: 同じ
+            unsafe { exit() };
+        }
+    }
+}
+
+/// ファイルを開いたあと、初めに呼ぶもの
+fn enter(library: &Library) -> bool {
+    // SAFETY: VST3 の決まりで、これらの名前は、この形の関数を指す。ファイルは、まだ開いている
+    unsafe {
+        if cfg!(windows) {
+            return library.find::<unsafe extern "system" fn() -> bool>(c"InitDll").is_none_or(|enter| enter());
+        }
+        let name = if cfg!(target_os = "macos") { c"bundleEntry" } else { c"ModuleEntry" };
+        library.find::<unsafe extern "system" fn(*mut c_void) -> bool>(name).is_some_and(|enter| enter(library.native))
+    }
+}
+
+pub fn open(path: &Path) -> Done<Box<dyn Module>> {
+    let library = Library::open(path)?;
+    if !enter(&library) {
+        return refused("ModuleEntry");
+    }
+    // SAFETY: VST3 の決まりで、この名前は、この形の関数を指す
+    let get = unsafe { library.find::<unsafe extern "system" fn() -> *mut Object<abi::Factory>>(c"GetPluginFactory") };
+    // SAFETY: 同じ
+    let factory = get.map_or(null_mut(), |get| unsafe { get() });
+    if factory.is_null() {
+        return refused("GetPluginFactory");
+    }
+    let mut it = Vst3Module { factory, class: abi::UNKNOWN, library };
+    let mut classes = (0..call!(factory => count())).filter_map(|i| ask::<abi::ClassInfo>(|to| call!(factory => class_info(i, to))));
+    match classes.find(|class| read_text(&class.category) == abi::AUDIO_EFFECT) {
+        Some(class) => it.class = class.id,
+        None => return refused(abi::AUDIO_EFFECT),
+    }
+    drop(classes);
+    Ok(Box::new(it))
+}

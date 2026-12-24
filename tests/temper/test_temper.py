@@ -14,7 +14,6 @@ import subprocess
 import sys
 import tempfile
 import unittest
-from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from unittest import mock
 
@@ -104,14 +103,19 @@ default = "Soft"
 
 
 SIDECHAIN = ("good", "same_number", "sidechain")  # 2 つ目の入力のある見本
+RAW = [name for name in ("raw_none", *BROKEN_CLAP) if name.startswith("raw_")]
 
 
 def make(name: str) -> None:
     """products/<name>.rs を、forge が扱うのと同じ形の製品にする"""
     root = BASE / "products" / name
     (root / "src").mkdir(parents=True)
-    source = "good" if name == "same_number" else name  # 同じ中身で、2 つのつまみの番号が同じ
+    package = f'[package]\nname = "{name}"\nedition = "2024"\n\n[lib]\ncrate-type = ["cdylib"]\n\n[dependencies]\nvolund = {{ path = {json.dumps(str(VOLUND))} }}\n'
+    (root / "Cargo.toml").write_text(package, encoding="utf-8")
+    source = "good" if name == "same_number" else "raw" if name in RAW else name  # same_number は、同じ中身で、2 つのつまみの番号が同じ
     shutil.copy(HERE / "products" / f"{source}.rs", root / "src" / "lib.rs")
+    if name in RAW:
+        return
     shutil.copy(HERE / "products" / "delay.rs", root / "src")
     settings = SETTINGS
     if name in SIDECHAIN:
@@ -125,23 +129,17 @@ def make(name: str) -> None:
         code = code.replace("n: 5,", "n: 4,")
     (root / "build").mkdir()
     (root / "build" / "volund.rs").write_text(code, encoding="utf-8")
-    package = f'[package]\nname = "{name}"\nedition = "2024"\n\n[lib]\ncrate-type = ["cdylib"]\n\n[dependencies]\nvolund = {{ path = {json.dumps(str(VOLUND))} }}\n'
-    (root / "Cargo.toml").write_text(package, encoding="utf-8")
 
 
 def place(name: str) -> None:
     """できたものを、<name>.clap と <name>.vst3 として置く"""
     made = BASE / "cargo" / "release" / f"lib{name}.so"
     os.link(made, BASE / f"{name}.clap")
+    if name in RAW:
+        return
     inside = BASE / f"{name}.vst3" / "Contents" / f"{platform.machine()}-linux" / f"{name}.so"
     inside.parent.mkdir(parents=True)
     os.link(made, inside)
-
-
-def build(command: list) -> None:
-    done = subprocess.run(command, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, encoding="utf-8")
-    if done.returncode != 0:
-        raise RuntimeError(done.stdout)
 
 
 def setUpModule() -> None:
@@ -151,21 +149,18 @@ def setUpModule() -> None:
     holder = tempfile.TemporaryDirectory(prefix="検査 の テスト ")
     unittest.addModuleCleanup(holder.cleanup)
     BASE = Path(holder.name)
-    settings = {"VOLUND_CACHE": str(BASE / "cache"), "CMAKE_BUILD_PARALLEL_LEVEL": os.environ.get("CMAKE_BUILD_PARALLEL_LEVEL", "2")}
-    unittest.enterModuleContext(mock.patch.dict(os.environ, settings))
+    unittest.enterModuleContext(mock.patch.dict(os.environ, VOLUND_CACHE=str(BASE / "cache")))
 
-    names = ["same_number", *sorted(path.stem for path in (HERE / "products").glob("*.rs") if path.stem != "delay")]
+    names = ["same_number", *RAW, *sorted(path.stem for path in (HERE / "products").glob("*.rs") if path.stem not in ("delay", "raw"))]
     for name in names:
         make(name)
     (BASE / "products" / "Cargo.toml").write_text(f'[workspace]\nmembers = {json.dumps(names)}\nresolver = "3"\n', encoding="utf-8")
-    build(["cargo", "build", "--release", "--manifest-path", BASE / "products" / "Cargo.toml", "--target-dir", BASE / "cargo"])
+    command = ["cargo", "build", "--release", "--manifest-path", BASE / "products" / "Cargo.toml", "--target-dir", BASE / "cargo"]
+    done = subprocess.run(command, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, encoding="utf-8")
+    if done.returncode != 0:
+        raise RuntimeError(done.stdout)
     for name in names:
         place(name)
-    # CLAP を直接書いた見本。VOLUND の口と同じ間違いをしないように、公式のヘッダーで作る
-    raw = ["c++", "-std=c++17", "-O2", "-fPIC", "-shared", "-fvisibility=hidden", "-isystem", VOLUND / "third_party" / "clap" / "include", HERE / "products" / "raw.cpp"]
-    faults = [name.removeprefix("raw_") for name in ("raw_none", *BROKEN_CLAP) if name.startswith("raw_")]
-    with ThreadPoolExecutor(2) as pool:
-        list(pool.map(lambda fault: build([*raw, f"-DBROKEN={fault}", "-o", BASE / f"raw_{fault}.clap"]), faults))
 
 
 def inspect(name: str, codes: str = " ".join(temper.HOST), formats: tuple[str, ...] = ("clap", "vst3")) -> Report:

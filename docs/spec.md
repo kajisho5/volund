@@ -687,7 +687,7 @@ volund.action("learn", "start");   // [[action]] を呼ぶ
 
 - `relaxed` には、基準をゆるめた項目と理由が入る。空でないときは、`summary` にも必ず書く。
 - `where`・`why`・`fix` は、分かるときだけ入れる。推測で埋めない。
-- `code` は検査の番号。番号のないものは `usage`（使い方）・`tool`（道具が足りない）・`compile`・`link`・`cargo`・`build`（検査のホスト）・`file`（読み書き）・`person`（人の確認が要る）・`internal`（VOLUND の不具合）のどれか。
+- `code` は検査の番号。番号のないものは `usage`（使い方）・`tool`（道具が足りない）・`compile`・`link`・`cargo`・`file`（読み書き）・`person`（人の確認が要る）・`internal`（VOLUND の不具合）のどれか。
 - `temper` は、項目ごとの結果の全部を `build/temper/report.json` に書く。人が読む形のものは、見た目が決まってから作る。
 - 項目は足すことはあっても、消したり意味を変えたりしない。
 
@@ -959,7 +959,6 @@ dist/1.2.0/
 | Linux | gcc か clang（つなぐのに使う） | x64、GTK 3 と WebKitGTK。AAX と AU はない |
 
 - 作るのに要るもの：Rust 1.88 以上、Python 3.11 以上。Windows では、Rust が使う Visual Studio の C++ の部品も要る。
-- `temper` は、CMake 3.21 以上、ninja、C++17 のコンパイラ（GCC 11、Clang 15、Visual Studio 2022 以上）も使う。検査のホストを、CLAP と VST3 の公式のヘッダーから作るため。
 - Windows の ARM は対象外（今の clap-wrapper が、ARM では AAX を作れない）。
 
 ## 23. 上限

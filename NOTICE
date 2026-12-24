@@ -1,2 +1,9 @@
 VOLUND
 Copyright 2026 SEVENTHWELL
+
+CLAP と VST3 の口の定義（src/formats/clap/abi.rs と src/formats/vst3/abi.rs）は、
+次の公式のヘッダーを Rust に写したもの。どちらも MIT ライセンス。全文は third_party/ にある。
+
+- CLAP            Copyright (c) 2021 Alexandre BIQUE
+- clap-wrapper    Copyright (c) 2022 defiantnerd
+- VST 3 SDK       Copyright (c) 2025, Steinberg Media Technologies GmbH

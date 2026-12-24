@@ -17,10 +17,10 @@ volund forge              # ビルドする。build/ に .clap と .vst3 がで�
 volund temper             # できたものを検査する。--quick なら短い検査だけ
 ```
 
-- `volund` は、VOLUND のフォルダの `bin/volund`（Windows は `bin\volund.cmd`）。Rust 1.88 以上と Python 3.11 以上が要る。`temper` は、CMake 3.21 以上、ninja、C++17 のコンパイラも使う（検査のホストを作るため）。足りなければ、入れ方を出して終了コード 3 で止まる。
+- `volund` は、VOLUND のフォルダの `bin/volund`（Windows は `bin\volund.cmd`）。Rust 1.88 以上と Python 3.11 以上が要る。足りなければ、入れ方を出して終了コード 3 で止まる。
 - `forge` を 1 度動かせば、`cargo check`・`cargo test`・rust-analyzer も使える。`volund.toml` を変えたら、もう一度 `forge` を動かす（忘れると、コンパイルで止まる）。
 - `new` は、名前から `id`・`name` と構造体の名前を決める。`summary`・`features`・`[frame]`・`[[param]]` は見本のものなので、必ず書き換える。
-- `temper` は、公式の検査の `clap-validator` と `vst3-validator` も動かす。PATH に置くか、`VOLUND_CLAP_VALIDATOR`・`VOLUND_VST3_VALIDATOR` で場所を教える。検査のホストを作るコンパイラは `CXX`、できたホストを置くフォルダは `VOLUND_CACHE` で選べる。
+- `temper` は、公式の検査の `clap-validator` と `vst3-validator` も動かす。PATH に置くか、`VOLUND_CLAP_VALIDATOR`・`VOLUND_VST3_VALIDATOR` で場所を教える。検査のホストは初めて使うときに作り、いつもは `~/.cache/volund` に置く。`VOLUND_CACHE` で変えられる。
 - 問題には、見つかった値・正しい値・原因・直し方が付く。番号の意味と直した例は `volund explain S04`。「未実施」は合格ではない。不合格も未実施も、理由を付けて人に伝える。基準をゆるめて通さない。
 - どのコマンドにも `--json`・`--quiet`・`--lang ja|en`・`-C <フォルダ>` がある。ほかに `check --all <フォルダ>`（製品どうしの重なりも見る）、`forge --debug`・`--clean`・`--format clap`、`temper --only S01,R01`。
 - `--json` では、標準出力が JSON だけになる。`ok`、`summary`、`problems`（`severity`・`code`・`title`・`where`・`found`・`expected`・`why`・`fix`。分からない項目は出ない）、`skipped`（未実施の理由）、`files` を読む。

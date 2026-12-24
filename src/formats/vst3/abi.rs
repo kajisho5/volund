@@ -1,5 +1,7 @@
-//! VST3 の決まりのうち、使う部分だけ。`third_party/vst3` のヘッダーと、同じ並びにしてある。
+//! VST3 の決まりのうち、使う部分だけ。公式のヘッダーと、同じ並びにしてある（`third_party/README.md`）。
 //! どの部品も、頭に関数の表（`table`）へのポインターがあり、表の並びは、ヘッダーに書かれた関数の順
+
+#![allow(missing_docs)]
 
 use std::ffi::{c_char, c_void};
 
@@ -30,8 +32,12 @@ pub const COMPONENT: Id = id([0xE831_FF31, 0xF2D5_4301, 0x928E_BBEE, 0x2569_7802
 pub const PROCESSOR: Id = id([0x4204_3F99, 0xB7DA_453C, 0xA569_E79D, 0x9AAE_C33D]);
 pub const CONTROLLER: Id = id([0xDCD7_BBE3, 0x7742_448D, 0xA874_AACC, 0x979C_759E]);
 pub const NEEDS: Id = id([0x2A65_4303, 0xEF76_4E3D, 0x95B5_FE83, 0x730E_F6D0]);
-#[cfg(test)]
+// ここから下は、ホストの側の部品
+pub const APPLICATION: Id = id([0x58E5_95CC, 0xDB2D_4969, 0x8B6A_AF8C, 0x36A6_64E5]);
+pub const HANDLER: Id = id([0x93A0_BEA3, 0x0BD0_45DB, 0x8E89_0B0C, 0xC1E4_6AC6]);
 pub const STREAM: Id = id([0xC3BF_6EA2, 0x3099_4752, 0x9B6B_F990, 0x1EE3_3E9B]);
+pub const CHANGES: Id = id([0xA477_9663, 0x0BB6_4A56, 0xB443_84A8, 0x466F_EB9D]);
+pub const QUEUE: Id = id([0x0126_3A18, 0xED07_4F6F, 0x98C9_D356, 0x4686_F9BA]);
 
 /// 関数の答え（tresult）
 #[repr(transparent)]
@@ -153,7 +159,6 @@ pub struct Component {
 }
 pub const AUDIO: i32 = 0;
 pub const INPUT: i32 = 0;
-#[cfg(test)]
 pub const OUTPUT: i32 = 1;
 pub const IS_DEFAULT_ACTIVE: u32 = 1;
 #[repr(C)]
@@ -182,6 +187,7 @@ pub const NO_SPEAKERS: u64 = 0;
 pub const MONO: u64 = 1 << 19;
 pub const STEREO: u64 = 3;
 pub const SAMPLE_32: i32 = 0;
+pub const REALTIME: i32 = 0;
 pub const OFFLINE: i32 = 2;
 #[repr(C)]
 pub struct ProcessSetup {
@@ -272,6 +278,7 @@ pub struct Controller {
     pub create_view: unsafe extern "system" fn(This, name: *const c_char) -> *mut c_void,
 }
 pub const CAN_AUTOMATE: i32 = 1;
+pub const IS_READ_ONLY: i32 = 1 << 1;
 pub const IS_LIST: i32 = 1 << 3;
 pub const IS_BYPASS: i32 = 1 << 16;
 #[repr(C)]
@@ -288,6 +295,14 @@ pub struct ParamInfo {
 
 // ---- ホストの部品 ----
 
+/// ホストそのもの（IHostApplication）
+#[repr(C)]
+pub struct Application {
+    pub unknown: Unknown,
+    pub name: unsafe extern "system" fn(This, *mut [u16; 128]) -> Answer,
+    pub create: unsafe extern "system" fn(This, class: *const Id, id: *const Id, *mut *mut c_void) -> Answer,
+}
+
 /// つまみを動かしたことや、作り直しの頼みを受け取る（IComponentHandler）
 #[repr(C)]
 pub struct Handler {
@@ -298,8 +313,12 @@ pub struct Handler {
     pub restart: unsafe extern "system" fn(This, flags: i32) -> Answer,
 }
 pub const RELOAD_COMPONENT: i32 = 1;
+pub const IO_CHANGED: i32 = 1 << 1;
 pub const LATENCY_CHANGED: i32 = 1 << 3;
 
+pub const SEEK_SET: i32 = 0;
+pub const SEEK_CURRENT: i32 = 1;
+pub const SEEK_END: i32 = 2;
 /// 保存の読み書き（IBStream）
 #[repr(C)]
 pub struct Stream {
@@ -344,10 +363,31 @@ pub const fn class_id(info: &crate::glue::PluginInfo) -> Id {
 mod tests {
     use super::*;
 
-    /// 数は、`third_party/vst3` のヘッダーを C++ のコンパイラに通して出したもの（64 ビット）
+    /// 数は、公式のヘッダーを C++ のコンパイラに通して出したもの（64 ビット）
     #[test]
     fn the_layout_matches_the_header() {
         crate::formats::layout! {
+            Unknown { 24, query 0, add_ref 8, release 16 }
+            Factory { 80, info 24, count 32, class_info 40, create 48, class_info_2 56, class_info_unicode 64, set_host 72 }
+            Base { 40, initialize 24, terminate 32 }
+            Component {
+                112, controller_class 40, set_io_mode 48, bus_count 56, bus_info 64, routing_info 72, activate_bus 80, set_active 88, set_state 96,
+                get_state 104
+            }
+            Processor {
+                88, set_bus_arrangements 24, bus_arrangement 32, can_process_sample_size 40, latency 48, setup_processing 56, set_processing 64,
+                process 72, tail 80
+            }
+            Needs { 32, needs 24 }
+            Controller {
+                144, set_component_state 40, set_state 48, get_state 56, param_count 64, param_info 72, to_text 80, from_text 88, to_plain 96,
+                to_normal 104, value 112, set_value 120, set_handler 128, create_view 136
+            }
+            Handler { 56, begin_edit 24, perform_edit 32, end_edit 40, restart 48 }
+            Application { 40, name 24, create 32 }
+            Stream { 56, read 24, write 32, seek 40, tell 48 }
+            Changes { 48, count 24, get 32, add 40 }
+            Queue { 56, param 24, count 32, get 40, add 48 }
             FactoryInfo { 452, url 64, email 320, flags 448 }
             ClassInfo { 116, cardinality 16, category 20, name 52 }
             ClassInfo2 { 440, name 52, flags 116, sub_categories 120, vendor 248, version 312, sdk_version 376 }

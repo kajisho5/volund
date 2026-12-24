@@ -1,6 +1,6 @@
 //! CLAP の口。AU と AAX は、これを clap-wrapper が変換する
 
-pub(crate) mod abi;
+pub mod abi;
 
 use super::{Unit, apart, complain, hush, list};
 use crate::effect::{Effect, Transport};

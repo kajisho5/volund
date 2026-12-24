@@ -1,11 +1,10 @@
 """volund temper：できあがったプラグインを検査する（docs/spec.md 15 章）
 
-検査の中身は、temper/ の C++ の小さなホスト（volund-temper）。ここは、それを項目ごとに別のプロセスで動かして、結果をまとめる。
+検査の中身は、temper/ の小さなホスト（volund-temper）。ここは、それを項目ごとに別のプロセスで動かして、結果をまとめる。
 """
 
 from __future__ import annotations
 
-import contextlib
 import hashlib
 import json
 import os
@@ -25,7 +24,7 @@ from pathlib import Path
 from . import check, forge
 from .lock import Lock
 from .project import Project
-from .report import BUILD, MISSING, USAGE, Report, Stop, t
+from .report import BUILD, USAGE, Report, Stop, t
 
 CODES = tuple(f"{kind}{n:02}" for kind, count in zip("CSPRUF", (7, 18, 6, 5, 6, 5)) for n in range(1, count + 1))
 QUICK = (*check.CODES, "S01", "S03", "S06", "S15", "S16", "P02", "P03", "R01", "U01", "U02", "F01")
@@ -341,98 +340,29 @@ def _write(root: Path, results: list[dict], report: Report) -> None:
 
 def _host(report: Report) -> Path:
     """初めて使うときと、ソースが変わったときにビルドして、キャッシュに置く"""
+    source = forge.VOLUND / "temper"
     key = hashlib.sha256(f"{sys.platform} {platform.machine()}".encode())
-    sources = []
-    for top in ("temper", "third_party/clap", "third_party/vst3"):
-        sources += sorted(path for path in (forge.VOLUND / top).rglob("*") if path.is_file())
-    for path in sources:
+    parts = [forge.VOLUND / "Cargo.toml", source / "Cargo.toml", source / "Cargo.lock"]
+    for path in parts + sorted((forge.VOLUND / "src").rglob("*.rs")) + sorted((source / "src").rglob("*.rs")):
         key.update(path.relative_to(forge.VOLUND).as_posix().encode() + b"\0" + path.read_bytes())
-    suffix = ".exe" if sys.platform == "win32" else ""
     home = _cache() / "temper"
-    host = home / f"volund-temper-{key.hexdigest()[:16]}{suffix}"
+    host = home / f"volund-temper-{key.hexdigest()[:16]}{'.exe' if sys.platform == 'win32' else ''}"
     if host.exists():
         return host
-    env = _tools(report)
-    cmake = shutil.which("cmake", path=env["PATH"])  # Windows では、名前だけだと env の PATH を探さない
+    env = forge.environment(report)
     try:
         home.mkdir(parents=True, exist_ok=True)
         with tempfile.TemporaryDirectory(dir=home) as work:
-            for command in ([cmake, "-S", forge.VOLUND / "temper", "-B", work, "-G", "Ninja"], [cmake, "--build", work]):
-                done = subprocess.run(command, env=env, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, encoding="utf-8", errors="replace")
-                if done.returncode != 0:
-                    report.summary = t("検査の道具をビルドできない", "cannot build the test host")
-                    report.problem("build", report.summary, found="\n".join(done.stdout.splitlines()[-20:]))
-                    raise Stop(BUILD)
-            os.replace(Path(work) / f"volund-temper{suffix}", host)
+            command = ["build", "--release", "--manifest-path", source / "Cargo.toml", "--target-dir", work]
+            said = forge.compile(command, source, home / "build.log", env, report)
+            (made,) = [line["executable"] for line in said if line["reason"] == "compiler-artifact" and line["executable"]]
+            os.replace(made, host)
+        del report.files["log"]
     except OSError as e:
         report.summary = t("検査の道具を、キャッシュに置けない", "cannot put the test host in the cache")
         report.problem("file", report.summary, file=e.filename, why=e.strerror, fix=t("環境変数 VOLUND_CACHE で、書ける場所に変える", "point VOLUND_CACHE to a place you can write to"))
         raise Stop(BUILD) from None
     return host
-
-
-INSTALL = {
-    "linux": {
-        "cmake": ("Ubuntu と Debian なら: sudo apt install cmake", "on Ubuntu or Debian: sudo apt install cmake"),
-        "ninja": ("Ubuntu と Debian なら: sudo apt install ninja-build", "on Ubuntu or Debian: sudo apt install ninja-build"),
-        "C++": ("Ubuntu と Debian なら: sudo apt install g++", "on Ubuntu or Debian: sudo apt install g++"),
-    },
-    "darwin": {
-        "cmake": ("brew install cmake",) * 2,
-        "ninja": ("brew install ninja",) * 2,
-        "C++": ("xcode-select --install",) * 2,
-    },
-    "win32": dict.fromkeys(
-        ("cmake", "ninja", "C++"),
-        (
-            "Visual Studio Installer で「C++ によるデスクトップ開発」を入れる（CMake と ninja も入る）",
-            'add "Desktop development with C++" in the Visual Studio Installer (it brings CMake and ninja too)',
-        ),
-    ),
-}
-
-
-def _tools(report: Report) -> dict[str, str]:
-    """検査の道具のビルドに使う環境変数。足りないものがあれば、入れ方を出して止める"""
-    env = {"PATH": os.defpath, **os.environ, "LC_ALL": "C", "VSLANG": "1033", "CLICOLOR_FORCE": "0"}
-    candidates = ("c++", "g++", "clang++")
-    if sys.platform == "win32":
-        candidates = ("cl",)
-        _visual_studio(env)
-    found = [name for name in candidates if shutil.which(name, path=env["PATH"])]
-    if sys.platform == "darwin" and subprocess.run(["xcode-select", "-p"], capture_output=True).returncode != 0:
-        found = []  # /usr/bin/c++ はいつもあるが、中身は「入れてください」と出すだけ
-    if not env.get("CXX") and found:
-        env["CXX"] = found[0]
-    missing = [name for name in ("cmake", "ninja") if shutil.which(name, path=env["PATH"]) is None]
-    cxx = env.get("CXX", "")  # 空白のあるパスも、「ccache g++」のような書き方もある
-    if not any(shutil.which(name, path=env["PATH"]) for name in (cxx, *cxx.split()[:1])):
-        missing.append("C++")
-    for name in missing:
-        title = t(f"{name} がない", f"{name} not found") if name != "C++" else t("C++ のコンパイラがない", "no C++ compiler found")
-        report.problem("tool", title, found=(cxx or None) if name == "C++" else None, fix=t(*INSTALL.get(sys.platform, INSTALL["linux"])[name]))
-    if missing:
-        report.summary = t(f"検査の道具を作るのに、足りないものがある: {', '.join(missing)}", f"missing tools to build the test host: {', '.join(missing)}")
-        raise Stop(MISSING)
-    return env
-
-
-def _visual_studio(env: dict[str, str]) -> None:
-    """開発者用の端末でなくても cl を使えるように、Visual Studio の環境変数を足す"""
-    if shutil.which("cl", path=env["PATH"]):
-        return
-    programs = Path(env.get("PROGRAMFILES(X86)", r"C:\Program Files (x86)"))
-    query = [programs / "Microsoft Visual Studio" / "Installer" / "vswhere.exe", "-latest", "-products", "*", "-utf8"]
-    query += ["-requires", "Microsoft.VisualStudio.Component.VC.Tools.x86.x64", "-property", "installationPath"]
-    with contextlib.suppress(FileNotFoundError):
-        where = subprocess.run(query, capture_output=True, encoding="utf-8").stdout.strip()
-        batch = Path(where) / "VC" / "Auxiliary" / "Build" / "vcvars64.bat"
-        done = subprocess.run(f'cmd /d /u /s /c "call "{batch}" >nul && set"', capture_output=True, env=env)  # /u は、set に UTF-16 で書かせる
-        for line in done.stdout.decode("utf-16-le").splitlines():
-            name, equal, value = line.partition("=")
-            if equal and name:
-                env[name.upper()] = value
-        os.environ["PATH"] = env["PATH"]  # Windows は、子のプログラムを、渡した env でなく自分の PATH から探す
 
 
 def _cache() -> Path:

@@ -1,9 +1,9 @@
 # VOLUND
 
-**オーディオプラグインを作って検査する、C++17 のフレームワーク。**
+**オーディオプラグインを作って検査する、Rust のフレームワーク。**
 音の処理を 1 回書けば、CLAP と VST3 のプラグインになる。正しく動くかは、コマンド 1 つで確かめられる。人が作っても AI が作っても、使う道具は同じ。
 
-*A C++17 framework for building and testing audio plug-ins. Write the DSP once, get CLAP and VST3, and check the result with one command, whether a person or an AI agent wrote it. Early stage: effects without a window, on Linux. Windows and macOS are not tested yet.*
+*A Rust framework for building and testing audio plug-ins. Write the DSP once, get CLAP and VST3, and check the result with one command, whether a person or an AI agent wrote it. Early stage: effects without a window, on Linux. Windows and macOS are not tested yet.*
 
 > **作っている途中。** 製品に使うのは、まだ早い。
 
@@ -13,17 +13,28 @@
 
 音量を変えるプラグインなら、音の処理はこれで全部。
 
-```cpp
-#include "volund.gen.hpp"  // volund.toml から作られる
+```rust
+use volund::prelude::*;
 
-class PlainGain final : public volund::Effect<Params> {
-    void process(volund::Block& b) override {
-        for (int c = 0; c < b.channels; ++c)
-            for (int i = 0; i < b.frames; ++i) b.out[c][i] = b.in[c][i] * p.gain.gain(i);
+volund::params!(); // volund.toml から作られる
+
+#[derive(Default)]
+struct PlainGain;
+
+impl Effect for PlainGain {
+    type Params = Params;
+
+    fn process(&mut self, p: &Params, b: &mut Block) {
+        for c in 0..b.channels() {
+            let (x, y) = b.io(c);
+            for i in 0..x.len() {
+                y[i] = x[i] * p.gain.gain(i);
+            }
+        }
     }
-};
+}
 
-VOLUND_PLUGIN(PlainGain)
+volund::plugin!(PlainGain);
 ```
 
 つまみは、製品の名前などと一緒に `volund.toml` に書く。
@@ -39,12 +50,12 @@ max     = 12.0
 default = 0.0
 ```
 
-DAW とのやりとり、つまみの動きのなめらかさ、設定の保存と読み込み、バイパスは VOLUND が受け持つ。
+DAW とのやりとり、つまみの動きのなめらかさ、設定の保存と読み込み、バイパスは VOLUND が受け持つ。製品のコードに `unsafe` は要らない。音の計算が途中で止まっても（Rust の panic）、そのプラグインが無音になるだけで、DAW は落ちない。
 このプラグインの全体は [examples/plain-gain](examples/plain-gain) にある。
 
 ## 始め方
 
-Python 3.11 以上、CMake 3.21 以上、ninja、C++17 のコンパイラが要る。
+[Rust](https://rustup.rs) 1.88 以上と、Python 3.11 以上が要る。ほかの人のライブラリは使っていない。
 
 ```bash
 git clone https://github.com/kajisho5/volund
@@ -56,7 +67,7 @@ volund forge              # ビルドする。build/ に .clap と .vst3 がで�
 volund temper --quick     # 検査する
 ```
 
-直す所は、製品の情報とつまみを書く `volund.toml` と、音の処理を書く `src/first_blade.cpp` の 2 つ。
+直す所は、製品の情報とつまみを書く `volund.toml` と、音の処理を書く `src/lib.rs` の 2 つ。ふつうの Rust のプロジェクトなので、`cargo` もエディターの補完も、そのまま使える。
 
 | コマンド | すること |
 | --- | --- |
@@ -89,6 +100,6 @@ volund temper --quick     # 検査する
 
 ## ライセンス
 
-[Apache License 2.0](LICENSE)。VOLUND の名前の使用は、このライセンスに含まれない。使っている部品は [third_party](third_party/README.md)。
+[Apache License 2.0](LICENSE)。VOLUND の名前の使用は、このライセンスに含まれない。CLAP と VST3 の口の定義は、公式のヘッダーを写した（[third_party](third_party/README.md)）。
 
 AAX の SDK はこのリポジトリに含まれない。使う人が Avid から受け取る。
