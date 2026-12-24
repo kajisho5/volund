@@ -27,7 +27,8 @@
 | --- | --- |
 | `src/lib.rs`・`effect.rs`・`params.rs`・`memory.rs` | 製品が使う API。互換を約束するのは、ここと道具の使い方だけ |
 | `src/runtime/`・`src/formats/` | 音の土台（格子、つまみ、共通の枠、記憶、保存）と、CLAP・VST3 の口。`src/tests/` は、その試験 |
-| `tool/` | `volund` コマンド。`host/` は検査のホスト、`template/` はひな形、`explain.toml` は検査番号の説明、`tests/` は中の部品の試験。`src/` を丸ごと中に持つので、ファイルを足したら `source.rs` にも足す |
+| `src/platform/` | OS の開発キットなしでつなぐときに足りない、小さな部品（`volund forge` のときだけ入る） |
+| `tool/` | `volund` コマンド。`host/` は検査のホスト、`kit/` は OS の関数の名前と置き場所の一覧、`template/` はひな形、`explain.toml` は検査番号の説明、`tests/` は中の部品の試験。`src/` を丸ごと中に持つので、ファイルを足したら `source.rs` にも足す |
 | `tests/` | `volund` を、使う人と同じように動かす試験。`temper/products/` は、わざと壊した見本 |
 | `docs/ai.md` | 製品を作る AI 用の説明書。項目・コマンド・検査を変えたら直す（`guide` の試験が食い違いを見つける） |
 
@@ -46,7 +47,9 @@ cargo test --test all                          # コマンド。`cargo test --te
 #   guide    説明書の例と見本が、手順のとおりに作れて、検査に通るか
 ```
 
+- `forge` の試験は、5 つの相手のプラグインを全部作る。先に 1 度だけ `rustup target add x86_64-pc-windows-msvc aarch64-pc-windows-msvc x86_64-apple-darwin aarch64-apple-darwin x86_64-unknown-linux-gnu aarch64-unknown-linux-gnu` を流す。
 - 音の土台を変えたら、`cargo test --lib --release` も流す（最適化で変わる間違いを見つける）。
+- ほかの OS だけの所を変えたら、`RUSTFLAGS="--cfg volund_kit" cargo clippy --lib --bin volund --target <相手> -- -D warnings` も流す。
 - `unsafe` には、正しい理由（`SAFETY:`）を必ず書く。書かないと clippy が止める。製品のコードと見本では使わない。
 - 公式の検査は、`VOLUND_CLAP_VALIDATOR`・`VOLUND_VST3_VALIDATOR` で場所を教えると、一緒に動く。
 - 検査を足したら、それで落ちる見本を `tests/temper/products/` に足す。

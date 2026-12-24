@@ -32,10 +32,10 @@ fn target(path: &Path) -> PathBuf {
 }
 
 /// 中身が同じなら触らない。変えるときは、別の名前で書いてから置き換える（途中で止まっても、使っている最中でも、壊さない）。
-/// リンクなら、リンクを残して、指す先を書く
-pub fn put(path: &Path, data: &[u8], runs: bool) -> Result<(), Trouble> {
+/// リンクなら、リンクを残して、指す先を書く。戻り値は、書いたか
+pub fn put(path: &Path, data: &[u8], runs: bool) -> Result<bool, Trouble> {
     if fs::read(path).is_ok_and(|now| now == data) {
-        return Ok(());
+        return Ok(false);
     }
     let real = target(path);
     let folder = real.parent().unwrap_or(Path::new(""));
@@ -56,7 +56,7 @@ pub fn put(path: &Path, data: &[u8], runs: bool) -> Result<(), Trouble> {
         let _ = fs::remove_file(&temporary); // 書く前に失敗していれば、ない
     }
     let _ = runs; // Windows では使わない
-    done.at(path)
+    done.map(|()| true).at(path)
 }
 
 /// ファイルかフォルダを消す。なければ何もしない

@@ -128,7 +128,7 @@ pub fn run(args: &Args, report: &mut Report) -> Done<()> {
     }
     let settings = format!("{slug}/{}", project::FILE);
     report.summary = say!("{slug} を作った。次は: cd {slug} && volund check && volund forge", "created {slug}. next: cd {slug} && volund check && volund forge");
-    report.files = vec![("source", format!("{slug}/src/lib.rs")), ("settings", settings), ("root", slug)];
+    report.files = [("source", format!("{slug}/src/lib.rs")), ("settings", settings), ("root", slug)].map(|(name, path)| (name.to_string(), path)).into();
     report.files.reverse();
     Ok(())
 }

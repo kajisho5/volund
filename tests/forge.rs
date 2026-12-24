@@ -1,5 +1,7 @@
 //! volund forge（docs/spec.md 13 章）。本物の cargo で作る
 
+mod systems;
+
 use crate::scene::{Scene, replaced};
 use crate::value::Value;
 use crate::{finish, only, text, texts, told};
@@ -354,7 +356,8 @@ fn the_macro() {
     assert_eq!((places(&data), text(only(&data), "title")), (vec![("link", SOURCE, 0)], "volund::plugin! がない"));
     let twice = format!("{good}{call}\n");
     let data = shop.wrong(&twice);
-    assert_eq!(places(&data), [("compile", SOURCE, twice.lines().count())]);
+    let last = twice.lines().count();
+    assert!([last - 1, last].map(|line| ("compile", SOURCE, line)).contains(&places(&data)[0]) && places(&data).len() == 1); // どちらを指すかは、コンパイラ次第
     assert!(text(only(&data), "title").contains("already defined"));
 }
 
@@ -390,9 +393,14 @@ fn missing_tools() {
     for name in ["cargo", "rustc"] {
         symlink(format!("{real}/bin/{name}"), tools.join(name)).unwrap();
     }
+    told(shop.volund(&["forge", "--json"]).env("PATH", &tools).env("CARGO_HOME", &tools), 0); // Rust のほかには、何も要らない
+    let good = shop.text("volund.toml");
+    shop.put("volund.toml", format!("{good}\n[build]\nlinker = \"system\"\n"));
     let data = forge();
     assert_eq!(text(only(&data), "found"), "linker `cc` not found");
     assert!(text(only(&data), "fix").contains("apt install gcc"));
+    shop.json(&["forge"], 0); // cc があれば、この PC の道具でも作れる
+    shop.put("volund.toml", good);
 
     let old = "#!/bin/sh\n[ \"$1\" = --version ] && echo \"cargo 1.88.0 (873a06493 2025-05-10)\" && exit\necho \"error: feature edition2024 is required\" >&2; exit 101\n";
     let old = shop.put("tools/old cargo", old);

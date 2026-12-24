@@ -129,7 +129,7 @@ pub struct Report {
     pub problems: Vec<Problem>,
     pub skipped: Vec<(&'static str, String)>, // 見ていないものと、その理由
     pub relaxed: Vec<(&'static str, Value, String)>, // 基準をゆるめた番号、基準、理由
-    pub files: Vec<(&'static str, String)>,
+    pub files: Vec<(String, String)>, // 名前と、製品のフォルダからの場所
 }
 
 impl Report {
@@ -163,7 +163,7 @@ impl Report {
             table([("code", (*code).into()), ("value", value.clone()), ("reason", reason.as_str().into())])
         });
         let skipped = self.skipped.iter().map(|(code, reason)| table([("code", (*code).into()), ("reason", reason.as_str().into())]));
-        let files = self.files.iter().map(|(name, path)| (*name, Some(path.as_str().into())));
+        let files = self.files.iter().map(|(name, path)| (name.as_str(), Some(path.as_str().into())));
         let items = [
             ("volund", crate::VERSION.into()),
             ("command", self.command.as_str().into()),

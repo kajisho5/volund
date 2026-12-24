@@ -5,6 +5,7 @@ use crate::cli::{Args, Opt};
 use crate::code;
 use crate::files::{self, At, Trouble, from};
 use crate::json;
+use crate::kit::{self, TARGETS, Target};
 use crate::lock::Lock;
 use crate::process::{self, is_stopped, wait_for};
 use crate::project::{self, FORMATS, Project};
@@ -12,6 +13,7 @@ use crate::report::{BUILD, Done, MISSING, Problem, Report, STOPPED, Stop, USAGE}
 use crate::source;
 use crate::text::{pick, say};
 use crate::value::Value;
+use std::collections::BTreeSet;
 use std::env::{self, consts};
 use std::ffi::OsStr;
 use std::fs::{self, File, TryLockError};
@@ -24,6 +26,7 @@ const MAX_ERRORS: usize = 20; // コンパイルエラーは、最初のもの�
 
 pub fn options() -> Vec<Opt> {
     vec![
+        Opt::choice("--target", "OS", &kit::NAMES, pick("この OS 用に作る。build/<名前>/ に置く。書かなければ、この PC 用", "build for these systems, into build/<name>/; for this computer if omitted")).many(),
         Opt::choice("--format", "FORMAT", &FORMATS, pick("この形式だけ作る", "build only these formats")).many(),
         Opt::flag("--debug", pick("デバッグ用に作る。build/debug/ に置く", "build for debugging, into build/debug/")),
         Opt::flag("--clean", pick("前に作ったものを消してから作る", "delete earlier results first")),
@@ -34,13 +37,36 @@ pub fn run(args: &Args, report: &mut Report) -> Done<()> {
     let (project, lock) = check::inspect(&args.root, report, false)?;
     report.skipped.clear(); // 検査のほうの「未実施」。ここで知らせるのは、作れない形式だけ
     let formats = choose(&project, &args.texts("--format"), report)?;
+    let goals = aim(&args.texts("--target"), args.has("--debug"), report)?;
     let mut forge = Forge { build: args.root.join("build"), project: &project, debug: args.has("--debug"), report };
-    let made = forge.make(&lock, &formats, args.has("--clean"))?;
-    let names = made.iter().map(|(_, path, size)| format!("{} ({} KB)", from(&args.root, path), size.div_ceil(1024)));
-    let names = names.collect::<Vec<_>>().join(", ");
+    let made = forge.make(&lock, &goals, &formats, args.has("--clean"))?;
+    let names: Vec<_> = if goals.len() == 1 {
+        made.iter().map(|(_, path, size)| format!("{} ({} KB)", from(&args.root, path), size.div_ceil(1024))).collect()
+    } else {
+        goals.iter().map(|goal| from(&args.root, &args.root.join("build").join(&goal.1))).collect()
+    };
+    let names = names.join(", ");
     report.summary = say!("作ったもの: {names}", "built {names}");
-    report.files.extend(made.iter().map(|(format, path, _)| (*format, from(&args.root, path))));
+    report.files.extend(made.into_iter().map(|(name, path, _)| (name, from(&args.root, &path))));
     Ok(())
+}
+
+// ---- 相手の OS ----
+
+/// 作る相手と、build/ の中の置き場所
+type Goal = (&'static Target, PathBuf);
+
+fn aim(asked: &[String], debug: bool, report: &mut Report) -> Done<Vec<Goal>> {
+    let base = Path::new(if debug { "debug" } else { "" });
+    if !asked.is_empty() {
+        let is_asked = |target: &&Target| asked.iter().any(|name| name == "all" || name == target.name);
+        return Ok(TARGETS.iter().filter(is_asked).map(|target| (target, base.join(target.name))).collect());
+    }
+    let Some(here) = Target::here() else {
+        let title = say!("この PC（{0} {1}）用は作れない", "cannot build for this computer ({0} {1})", consts::OS, consts::ARCH);
+        return report.stop(USAGE, Problem::new("usage", title).fix(say!("相手を選ぶ：--target {}", "choose --target {}", kit::NAMES.join(" "))));
+    };
+    Ok(vec![(here, base.to_path_buf())])
 }
 
 // ---- 形式 ----
@@ -74,18 +100,18 @@ fn choose(project: &Project, asked: &[String], report: &mut Report) -> Done<Vec<
 }
 
 /// ホストが読む形。置く場所と、その中身。中のライブラリは、どの形式も同じ
-pub fn bundle(os: &str, project: &Project, format: &str, binary: &[u8]) -> Vec<(PathBuf, Vec<u8>)> {
+pub fn bundle(target: &Target, project: &Project, format: &str, binary: &[u8]) -> Vec<(PathBuf, Vec<u8>)> {
     let name = &project.name;
     let out = PathBuf::from(format!("{name}{}", suffix(format).unwrap_or_default()));
-    let contents = out.join("Contents");
-    match (os, format) {
+    let (contents, cpu) = (out.join("Contents"), kit::cpu(target.triples[0]));
+    match (target.os, format) {
         ("macos", _) => vec![
             (contents.join("Info.plist"), info(project, format).into_bytes()),
             (contents.join("PkgInfo"), b"BNDL????".to_vec()),
             (contents.join("MacOS").join(name), binary.to_vec()),
         ],
-        ("windows", "vst3") => vec![(contents.join("x86_64-win").join(&out), binary.to_vec())],
-        (_, "vst3") => vec![(contents.join(format!("{}-linux", consts::ARCH)).join(format!("{name}.so")), binary.to_vec())],
+        ("windows", "vst3") => vec![(contents.join(if cpu == "aarch64" { "arm64-win" } else { "x86_64-win" }).join(&out), binary.to_vec())],
+        (_, "vst3") => vec![(contents.join(format!("{cpu}-linux")).join(format!("{name}.so")), binary.to_vec())],
         _ => vec![(out, binary.to_vec())],
     }
 }
@@ -122,8 +148,8 @@ struct Forge<'a> {
     report: &'a mut Report,
 }
 
-/// 形式、できたもの、その大きさ
-type Made = (&'static str, PathBuf, usize);
+/// 名前（相手を選んだときは「windows/clap」の形）、場所、大きさ
+type Made = (String, PathBuf, usize);
 
 impl Forge<'_> {
     /// ファイルを読み書きできなければ、理由を report に入れて止まる
@@ -137,21 +163,24 @@ impl Forge<'_> {
         })
     }
 
-    fn make(&mut self, lock: &Lock, formats: &[&'static str], clean: bool) -> Done<Vec<Made>> {
+    fn make(&mut self, lock: &Lock, goals: &[Goal], formats: &[&str], clean: bool) -> Done<Vec<Made>> {
         let _alone = self.io(alone(&self.build))?;
         if clean {
             self.io(self.clean())?;
         }
         self.io(self.sweep())?;
         self.io(self.prepare(lock))?;
-        let binary = self.cargo()?;
-        let out = if self.debug { self.build.join("debug") } else { self.build.clone() };
+        let binaries = self.cargo(goals)?;
         let mut made = Vec::new();
-        for format in formats {
-            for (path, data) in bundle(consts::OS, self.project, format, &binary) {
-                self.io(files::put(&out.join(path), &data, true))?;
+        for ((target, folder), binary) in goals.iter().zip(&binaries) {
+            let out = self.build.join(folder);
+            for format in formats {
+                for (path, data) in bundle(target, self.project, format, binary) {
+                    self.io(files::put(&out.join(path), &data, true))?;
+                }
+                let name = if folder.ends_with(target.name) { format!("{}/{format}", target.name) } else { format.to_string() };
+                made.push((name, out.join(format!("{}{}", self.project.name, suffix(format).unwrap_or_default())), binary.len()));
             }
-            made.push((*format, out.join(format!("{}{}", self.project.name, suffix(format).unwrap_or_default())), binary.len()));
         }
         Ok(made)
     }
@@ -160,7 +189,8 @@ impl Forge<'_> {
     fn clean(&self) -> Result<(), Trouble> {
         for path in files::list(&self.build).at(&self.build)? {
             let name = path.file_name().unwrap_or_default().to_string_lossy();
-            if matches!(&*name, "cargo" | "volund" | "volund.rs" | "debug") || name.ends_with(".clap") || name.ends_with(".vst3") {
+            let is_mine = matches!(&*name, "cargo" | "volund" | "volund.rs" | "debug") || TARGETS.iter().any(|target| target.name == name);
+            if is_mine || name.ends_with(".clap") || name.ends_with(".vst3") {
                 files::remove(&path)?;
             }
         }
@@ -196,64 +226,142 @@ impl Forge<'_> {
         Ok(())
     }
 
-    /// cargo を動かす。戻り値は、できたライブラリの中身
-    fn cargo(&mut self) -> Done<Vec<u8>> {
+    /// cargo を動かす。戻り値は、相手ごとの、できたライブラリの中身
+    fn cargo(&mut self, goals: &[Goal]) -> Done<Vec<Vec<u8>>> {
         let (root, work) = (self.project.root.clone(), self.build.join("cargo"));
-        let mut command = cargo();
+        let triples: Vec<&str> = goals.iter().flat_map(|goal| goal.0.triples).copied().collect();
+        self.io(forget_if_missed(&work, &triples))?;
+        let mut command = tool("CARGO", "cargo");
         command.args(["build", "--message-format", "json", "--manifest-path"]).arg(root.join("Cargo.toml")).arg("--target-dir").arg(&work);
         if !self.debug {
             command.arg("--release");
-            // この PC の場所や、作った人の名前を、できるものに入れない。どこで作っても同じものになる。両方に当たるときは、あとのほうが勝つ
-            let home = env::home_dir().map(|home| format!("--remap-path-prefix={}=~", home.display()));
-            let here = format!("--remap-path-prefix={}=.", root.display());
-            command.args(flags("all()", &home.iter().map(String::as_str).chain([&*here]).collect::<Vec<_>>()));
         }
-        if cfg!(windows) {
-            command.args(flags("target_env = \"msvc\"", &["-Ctarget-feature=+crt-static"])); // Visual C++ のランタイムを入れていない PC でも動くように
+        let sources = if self.debug { None } else { self.standard_sources() };
+        for triple in &triples {
+            let flags = self.io(self.flags(&work, triple, sources.as_deref()))?;
+            command.args(["--target", triple, "--config"]).arg(format!("target.{triple}.rustflags = {}", Value::from(flags)));
         }
-        if cfg!(target_os = "linux") {
-            command.args(flags("target_os = \"linux\"", &["-Clink-arg=-Wl,-z,defs"])); // 中身のない関数を、DAW が開くときでなく、ここで見つける
-        }
-        if cfg!(target_os = "macos") {
-            command.args(["--target", "aarch64-apple-darwin", "--target", "x86_64-apple-darwin"]);
+        if triples.iter().any(|triple| triple.contains("apple")) {
             if env::var_os("MACOSX_DEPLOYMENT_TARGET").is_none() {
                 command.env("MACOSX_DEPLOYMENT_TARGET", "11.0");
             }
+            if !cfg!(target_os = "macos") {
+                command.env("SDKROOT", work.join("kit")); // rustc が、この PC にない Xcode を探さないように
+            }
         }
-        self.io(forget_if_missed(&work))?;
-        let said = self.compile(command.current_dir(&root))?;
+        command.env_remove("RUSTFLAGS").env_remove("CARGO_ENCODED_RUSTFLAGS").current_dir(&root); // 中身は flags に入れた
+
+        let said = loop {
+            let (is_done, lines, text) = self.compile(&mut command)?;
+            if is_done {
+                break lines;
+            }
+            let told: Vec<&Value> = messages(&lines).collect();
+            if !self.io(learn(&work, &triples, &told))? {
+                self.check_targets(&triples, &told)?;
+                return self.explain(&told, &text);
+            }
+        };
         let is_mine = |line: &&Value| {
             let target = line.at("target").at("crate_types").list();
             let manifest = Path::new(line.at("manifest_path").text().unwrap_or_default());
             line.at("reason").text() == Some("compiler-artifact") && target.contains(&"cdylib".into()) && manifest.parent() == Some(root.as_path())
         };
-        let names = said.iter().filter(is_mine).flat_map(|line| line.at("filenames").list()).filter_map(Value::text);
-        let mut made: Vec<PathBuf> = names.filter(|name| name.ends_with(consts::DLL_SUFFIX)).map(PathBuf::from).collect();
-        if made.is_empty() {
-            let title = pick("Cargo.toml が、プラグインの形のライブラリを作らない", "Cargo.toml does not build a library that can be a plug-in");
-            let fix = pick("[lib] に crate-type = [\"cdylib\"] と書く", "write crate-type = [\"cdylib\"] in [lib]");
-            return self.report.stop(BUILD, Problem::new("cargo", title).at("Cargo.toml", None).fix(fix));
+        let made: Vec<&Path> = said.iter().filter(is_mine).flat_map(|line| line.at("filenames").list()).filter_map(Value::text).map(Path::new).collect();
+        let (mut binaries, mut guessed) = (Vec::new(), BTreeSet::new());
+        for (target, _) in goals {
+            let mut parts = Vec::new();
+            for triple in target.triples {
+                let folder = work.join(triple);
+                let is_this = |path: &&&Path| path.starts_with(&folder) && path.to_string_lossy().ends_with(target.suffix());
+                let Some(library) = made.iter().find(is_this) else {
+                    let title = pick("Cargo.toml が、プラグインの形のライブラリを作らない", "Cargo.toml does not build a library that can be a plug-in");
+                    let fix = pick("[lib] に crate-type = [\"cdylib\"] と書く", "write crate-type = [\"cdylib\"] in [lib]");
+                    return self.report.stop(BUILD, Problem::new("cargo", title).at("Cargo.toml", None).fix(fix));
+                };
+                self.io(remember(&work, triple, library))?;
+                let data = self.io(fs::read(library).at(library))?;
+                if !self.project.system_linker {
+                    let names = self.io(kit::prepare(&work.join("kit").join(triple), triple))?.guessed;
+                    guessed.extend(names.into_iter().filter(|name| has(&data, format!("{name}\0").as_bytes())));
+                }
+                parts.push(data);
+            }
+            let binary = if let [one] = &mut parts[..] { std::mem::take(one) } else { kit::universal(&parts) };
+            if !has(&binary, b"clap_entry") {
+                let fix = pick("src/lib.rs の終わりに 1 度だけ書く: volund::plugin!(製品の型);", "write it once at the end of src/lib.rs: volund::plugin!(YourType);");
+                let problem = Problem::new("link", pick("volund::plugin! がない", "volund::plugin! is missing")).at("src/lib.rs", None);
+                return self.report.stop(BUILD, problem.fix(fix));
+            }
+            binaries.push(binary);
         }
-        self.io(remember(&work, &made))?;
-        if made.len() > 1 {
-            // macOS：2 種類の CPU の分を 1 つにする
-            let both = work.join(format!("both{}", consts::DLL_SUFFIX));
-            let joined = process::run(Command::new("lipo").arg("-create").args(&made).arg("-output").arg(&both), Duration::MAX);
-            let joined = joined.and_then(|said| if said.status.success() { Ok(()) } else { Err(std::io::Error::other(String::from_utf8_lossy(&said.err))) });
-            self.io(joined.at(&both))?;
-            made = vec![both];
+        if !guessed.is_empty() {
+            let title = pick("この Rust の標準ライブラリが、VOLUND の知らない名前を使う", "the standard library of this Rust uses names VOLUND does not know");
+            let fix = pick("新しい volund を入れる。今できたものは、その OS で volund temper をかけて確かめる", "install a newer volund; until then, run volund temper on that system");
+            self.report.problem(Problem::new("link", title).warning().found(Vec::from_iter(guessed).join(" ")).fix(fix));
         }
-        let binary = self.io(fs::read(&made[0]).at(&made[0]))?;
-        if !binary.windows(10).any(|part| part == b"clap_entry") {
-            let fix = pick("src/lib.rs の終わりに 1 度だけ書く: volund::plugin!(製品の型);", "write it once at the end of src/lib.rs: volund::plugin!(YourType);");
-            let problem = Problem::new("link", pick("volund::plugin! がない", "volund::plugin! is missing")).at("src/lib.rs", None);
-            return self.report.stop(BUILD, problem.fix(fix));
-        }
-        Ok(binary)
+        Ok(binaries)
     }
 
-    /// cargo を動かして、その知らせの全部を返す。失敗したら、理由を report に入れて止まる
-    fn compile(&mut self, command: &mut Command) -> Done<Vec<Value>> {
+    /// 使う Rust が入っている場所
+    fn sysroot(&self) -> Option<PathBuf> {
+        let said = process::run(tool("RUSTC", "rustc").args(["--print", "sysroot"]).current_dir(&self.project.root), Duration::from_secs(60)).ok()?;
+        let place = PathBuf::from(String::from_utf8(said.out).ok()?.trim());
+        place.join("lib").join("rustlib").is_dir().then_some(place)
+    }
+
+    /// 標準ライブラリのソースを入れてある PC では、その場所が、できるものに入る。入れていない PC と同じ、もとの名前に戻す指定
+    fn standard_sources(&self) -> Option<String> {
+        let place = self.sysroot()?.join("lib").join("rustlib").join("src").join("rust");
+        if !place.exists() {
+            return None;
+        }
+        let said = process::run(tool("RUSTC", "rustc").arg("-vV").current_dir(&self.project.root), Duration::from_secs(60)).ok()?;
+        let commit = String::from_utf8_lossy(&said.out).lines().find_map(|line| line.strip_prefix("commit-hash: ").map(str::to_string))?;
+        Some(format!("--remap-path-prefix={}=/rustc/{commit}", place.display()))
+    }
+
+    /// rustc に渡す設定。利用者の .cargo/config.toml や環境変数にある設定も、そのまま残る
+    fn flags(&self, work: &Path, triple: &str, sources: Option<&str>) -> Result<Vec<String>, Trouble> {
+        let mut flags: Vec<String> = match (env::var("CARGO_ENCODED_RUSTFLAGS"), env::var("RUSTFLAGS")) {
+            (Ok(text), _) => text.split('\x1f').filter(|word| !word.is_empty()).map(str::to_string).collect(),
+            (_, Ok(text)) => text.split_whitespace().map(str::to_string).collect(),
+            _ => Vec::new(),
+        };
+        if !self.debug {
+            // この PC の場所や、作った人の名前を、できるものに入れない。どこで作っても同じものになる。両方に当たるときは、あとのほうが勝つ
+            flags.extend(env::home_dir().map(|home| format!("--remap-path-prefix={}=~", home.display())));
+            flags.extend(sources.map(str::to_string));
+            flags.push(format!("--remap-path-prefix={}=.", self.project.root.display()));
+            if triple.contains("windows") {
+                flags.extend(["-Clink-arg=/DEBUG:NONE", "-Clink-arg=/BREPRO"].map(str::to_string)); // 作った時刻や、場所から決まる番号も入れない
+            }
+        }
+        // macOS のライブラリは、自分の名前を持つ。書かないと、この PC のフォルダの場所が入る
+        let own_name = format!("@rpath/{}", self.project.id);
+        if self.project.system_linker {
+            if triple.contains("windows") {
+                flags.push("-Ctarget-feature=+crt-static".to_string()); // Visual C++ のランタイムを入れていない PC でも動くように
+            } else if triple.contains("linux") {
+                flags.push("-Clink-arg=-Wl,-z,defs".to_string()); // 中身のない関数を、DAW が開くときでなく、ここで見つける
+            } else {
+                flags.push(format!("-Clink-arg=-Wl,-install_name,{own_name}"));
+            }
+            return Ok(flags);
+        }
+        if triple.contains("apple") {
+            flags.extend(["-install_name", &own_name].map(|word| format!("-Clink-arg={word}")));
+        }
+        let kit = kit::prepare(&work.join("kit").join(triple), triple)?;
+        if kit.is_new {
+            files::remove(&work.join(triple))?; // cargo は、つなぐ部品が変わったことに気づかない
+        }
+        flags.extend(kit.flags);
+        Ok(flags)
+    }
+
+    /// cargo を動かす。うまくいったか、知らせの全部、記録の文
+    fn compile(&mut self, command: &mut Command) -> Done<(bool, Vec<Value>, String)> {
         let log = self.build.join("log").join("forge.log");
         let name = from(&self.project.root, &log);
         let said = match process::run(command, Duration::MAX) {
@@ -265,13 +373,43 @@ impl Forge<'_> {
         };
         let lines = String::from_utf8_lossy(&said.out);
         let lines: Vec<Value> = lines.lines().filter(|line| line.starts_with('{')).filter_map(json::read).collect();
-        let told: Vec<&Value> = lines.iter().filter(|line| line.at("reason").text() == Some("compiler-message")).map(|line| line.at("message")).collect();
-        let rendered: String = told.iter().filter_map(|message| message.at("rendered").text()).collect();
+        let rendered: String = messages(&lines).filter_map(|message| message.at("rendered").text()).collect();
         let text = format!("$ {}\n{}{rendered}", shell(command), String::from_utf8_lossy(&said.err));
         self.io(files::put(&log, text.as_bytes(), false))?;
-        self.report.files.push(("log", name));
-        if said.status.success() { Ok(lines) } else { self.explain(&told, &text) }
+        self.report.files = vec![("log".to_string(), name)];
+        Ok((said.status.success(), lines, text))
     }
+}
+
+fn has(data: &[u8], word: &[u8]) -> bool {
+    data.windows(word.len()).any(|part| part == word)
+}
+
+/// つなげなかった理由が、標準ライブラリの使う名前が一覧にないことなら、足す。やり直せるか
+fn learn(work: &Path, triples: &[&str], told: &[&Value]) -> Result<bool, Trouble> {
+    let mut is_new = false;
+    for message in told {
+        let text = notes(message);
+        // どの相手の分かは、つなぐコマンドの中の、部品の場所で分かる
+        let place = text.replace('\\', "/").replace("//", "/");
+        for triple in triples.iter().filter(|triple| place.contains(&format!("/kit/{triple}"))) {
+            let kit = work.join("kit").join(triple);
+            if kit::learn(&kit, &text)? {
+                kit::prepare(&kit, triple)?;
+                is_new = true;
+            }
+        }
+    }
+    Ok(is_new)
+}
+
+/// cargo の知らせのうち、コンパイラの言葉
+fn messages(lines: &[Value]) -> impl Iterator<Item = &Value> {
+    lines.iter().filter(|line| line.at("reason").text() == Some("compiler-message")).map(|line| line.at("message"))
+}
+/// コンパイラの言葉に付いた、説明の全部
+fn notes(message: &Value) -> String {
+    message.at("children").list().iter().filter_map(|child| child.at("message").text()).collect::<Vec<_>>().join("\n")
 }
 
 /// 同じ製品の forge を 1 つずつ動かす。戻り値を捨てるか、途中で終わると、OS が鍵を外す
@@ -288,21 +426,17 @@ fn alone(build: &Path) -> Result<File, Trouble> {
     Ok(file)
 }
 
-fn cargo() -> Command {
+/// Rust の道具。環境変数で、別のものを指定できる
+fn tool(variable: &str, name: &str) -> Command {
     let mut path = env::var_os("PATH").unwrap_or(if cfg!(windows) { "." } else { "/usr/bin:/bin" }.into());
     let home = env::var_os("CARGO_HOME").map(PathBuf::from).or(env::home_dir().map(|home| home.join(".cargo")));
     if let Some(home) = home {
         path.push(if cfg!(windows) { ";" } else { ":" });
         path.push(home.join("bin")); // 入れたばかりだと、開いている端末の PATH にはまだない
     }
-    let mut command = Command::new(env::var_os("CARGO").unwrap_or("cargo".into()));
+    let mut command = Command::new(env::var_os(variable).unwrap_or(name.into()));
     command.env("PATH", path).env("CARGO_TERM_COLOR", "never");
     command
-}
-
-/// rustc に渡す設定。利用者の .cargo/config.toml にある設定は、そのまま残る
-fn flags(when: &str, flags: &[&str]) -> [String; 2] {
-    ["--config".to_string(), format!("target.'cfg({when})'.rustflags = {}", Value::from(flags.to_vec()))]
 }
 
 /// 端末にそのまま貼れる形のコマンド
@@ -318,35 +452,38 @@ fn shell(command: &Command) -> String {
 // cargo は、ファイルの日付が前のビルドより新しいかだけを見る。日付の古いファイルに差し替えると気づかないので、
 // 使ったファイルの日付を覚えておき、違っていたら最初から作り直す
 
-const USED: &str = "used.txt"; // 1 行目は、できたものの日付。これより新しいファイルなら、cargo も気づく。あとは、使ったファイルの日付と名前
+/// 1 行目は、できたものの日付。これより新しいファイルなら、cargo も気づく。あとは、使ったファイルの日付と名前
+fn used(work: &Path, triple: &str) -> PathBuf {
+    work.join(format!("used-{triple}.txt"))
+}
 
 fn date_of(path: impl AsRef<Path>) -> Option<u128> {
     let date = fs::metadata(path).and_then(|about| about.modified()).ok()?;
     Some(date.duration_since(UNIX_EPOCH).unwrap_or_default().as_nanos())
 }
 
-fn remember(work: &Path, made: &[PathBuf]) -> Result<(), Trouble> {
-    let mut text = format!("{}\n", made.iter().filter_map(date_of).max().unwrap_or(u128::MAX));
-    for library in made {
-        // 隣に、使ったファイルの一覧がある。名前の中の空白には、\ が付く
-        let listed = fs::read_to_string(library.with_extension("d")).unwrap_or_default();
-        let names = listed.trim().split_once(": ").map_or("", |two| two.1).replace("\\ ", "\0");
-        for name in names.split(' ').map(|name| name.replace('\0', " ")) {
-            text += &date_of(&name).map(|date| format!("{date} {name}\n")).unwrap_or_default();
-        }
+fn remember(work: &Path, triple: &str, library: &Path) -> Result<(), Trouble> {
+    let mut text = format!("{}\n", date_of(library).unwrap_or(u128::MAX));
+    // 隣に、使ったファイルの一覧がある。名前の中の空白には、\ が付く
+    let listed = fs::read_to_string(library.with_extension("d")).unwrap_or_default();
+    let names = listed.trim().split_once(": ").map_or("", |two| two.1).replace("\\ ", "\0");
+    for name in names.split(' ').map(|name| name.replace('\0', " ")) {
+        text += &date_of(&name).map(|date| format!("{date} {name}\n")).unwrap_or_default();
     }
-    files::put(&work.join(USED), text.as_bytes(), false)
+    files::put(&used(work, triple), text.as_bytes(), false).map(|_| ())
 }
 
-fn forget_if_missed(work: &Path) -> Result<(), Trouble> {
-    let Ok(before) = fs::read_to_string(work.join(USED)) else { return Ok(()) };
-    let mut lines = before.lines();
-    let end = lines.next().and_then(|line| line.parse().ok()).unwrap_or(u128::MAX);
-    let is_missed = |line: &str| {
-        let Some((date, name)) = line.split_once(' ') else { return true };
-        date_of(name).is_some_and(|now| now.to_string() != date && now <= end)
+fn forget_if_missed(work: &Path, triples: &[&str]) -> Result<(), Trouble> {
+    let is_stale = |triple: &&str| {
+        let Ok(before) = fs::read_to_string(used(work, triple)) else { return false };
+        let mut lines = before.lines();
+        let end = lines.next().and_then(|line| line.parse().ok()).unwrap_or(u128::MAX);
+        lines.any(|line| {
+            let Some((date, name)) = line.split_once(' ') else { return true };
+            date_of(name).is_some_and(|now| now.to_string() != date && now <= end)
+        })
     };
-    if lines.any(is_missed) { files::remove(work) } else { Ok(()) }
+    if triples.iter().any(is_stale) { files::remove(work) } else { Ok(()) }
 }
 
 // ---- 足りない道具 ----
@@ -433,7 +570,11 @@ impl Forge<'_> {
         for (title, spot, label, message) in errors.iter().take(MAX_ERRORS) {
             if title.starts_with("linker `") && title.ends_with("` not found") {
                 let problem = Problem::new("tool", pick("プログラムをつなぐ道具（リンカー）がない", "no linker found"));
-                return self.report.stop(MISSING, problem.found(*title).fix(linker()));
+                let own = pick(
+                    "https://rustup.rs の Rust には付いてくる。ほかの Rust を使うなら、volund.toml に [build] linker = \"system\" と書く",
+                    "it comes with Rust from https://rustup.rs; with another Rust, write [build] linker = \"system\" in volund.toml",
+                );
+                return self.report.stop(MISSING, problem.found(*title).fix(if title.contains("rust-lld") { own } else { linker() }));
             }
             if title.starts_with("linking with ") {
                 self.explain_linker(title, message);
@@ -452,10 +593,25 @@ impl Forge<'_> {
         Err(Stop(BUILD))
     }
 
+    /// 相手の OS 用の標準ライブラリがないのが理由なら、入れ方を出して止まる
+    fn check_targets(&mut self, triples: &[&str], told: &[&Value]) -> Done<()> {
+        if !told.iter().any(|message| message.at("code").at("code").text() == Some("E0463")) {
+            return Ok(()); // 「can't find crate」でなければ、別の理由
+        }
+        let Some(place) = self.sysroot() else { return Ok(()) };
+        let lost: Vec<&str> = triples.iter().copied().filter(|triple| !place.join("lib").join("rustlib").join(triple).join("lib").exists()).collect();
+        if lost.is_empty() {
+            return Ok(());
+        }
+        let lost = lost.join(" ");
+        let title = pick("相手の OS 用の標準ライブラリがない", "the standard library for the other system is not installed");
+        self.report.stop(MISSING, Problem::new("tool", title).found(&lost).fix(format!("rustup target add {lost}")))
+    }
+
     /// 古い Rust なら、直し方を出して止まる
     fn check_rust(&mut self) -> Done<()> {
         let needed = env!("CARGO_PKG_RUST_VERSION");
-        let said = process::run(cargo().arg("--version").current_dir(&self.project.root), Duration::from_secs(60));
+        let said = process::run(tool("CARGO", "cargo").arg("--version").current_dir(&self.project.root), Duration::from_secs(60));
         let told = said.map(|said| String::from_utf8_lossy(&said.out).trim().to_string()).unwrap_or_default();
         if version(&told).is_none_or(|now| Some(now) >= version(needed)) {
             return Ok(());
@@ -499,7 +655,7 @@ impl Forge<'_> {
         let lines: Vec<&str> = notes.flat_map(str::lines).filter(|line| !line.contains("\" \"")).map(str::trim).collect(); // 動かしたコマンドは除く
         let mut lost: Vec<&str> = Vec::new();
         for line in &lines {
-            let is_reason = ["undefined", "unresolved", "duplicate"].iter().any(|word| line.to_lowercase().contains(word));
+            let is_reason = ["undefined", "unresolved", "duplicate", "unable to find", "not found for", "could not open"].iter().any(|word| line.to_lowercase().contains(word));
             if is_reason && !lost.contains(line) {
                 lost.push(line);
             }
@@ -514,7 +670,18 @@ impl Forge<'_> {
             return self.report.problem(problem);
         }
         for line in lost.into_iter().take(MAX_ERRORS) {
-            self.report.problem(Problem::new("link", line));
+            if self.report.problems.iter().any(|problem| problem.title == line) {
+                continue; // ほかの OS 用でも、同じ理由
+            }
+            let mut problem = Problem::new("link", line);
+            if !self.project.system_linker && !line.contains("duplicate") {
+                let fix = pick(
+                    "名前が正しいか見る。C や C++ の部品を使うなら、volund.toml に [build] linker = \"system\" と書いて、この PC の道具でつなぐ",
+                    "check the name; if it is from a C or C++ library, write [build] linker = \"system\" in volund.toml to link with the tools of this computer",
+                );
+                problem = problem.fix(fix);
+            }
+            self.report.problem(problem);
         }
     }
 }

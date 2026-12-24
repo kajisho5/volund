@@ -5,6 +5,7 @@
 use crate::cli::{Args, Opt};
 use crate::files;
 use crate::json;
+use crate::kit::Target;
 use crate::lock::Lock;
 use crate::process::{self, Said};
 use crate::project::{self, Project};
@@ -143,28 +144,28 @@ fn limits(project: &Project, report: &mut Report) -> Done<Vec<(&'static str, f64
     Ok(limits)
 }
 
-/// build/ にあるプラグイン。形式と場所
+/// できているプラグイン。形式と場所
 type Files = Vec<(&'static str, PathBuf)>;
 
+/// build/ か、なければ build/<この PC の名前>/（forge --target で、ほかの PC で作ったとき）
 fn built(project: &Project, report: &mut Report) -> Done<Files> {
-    let name = |format| format!("{}{}", project.name, forge::suffix(format).unwrap_or_default());
     let wanted = VALIDATORS.map(|one| one.1).into_iter().filter(|format| project.formats.iter().any(|one| one == format));
-    let (made, lost): (Files, Files) = wanted.map(|format| (format, project.root.join("build").join(name(format)))).partition(|file| file.1.exists());
+    let wanted: Vec<_> = wanted.map(|format| (format, format!("{}{}", project.name, forge::suffix(format).unwrap_or_default()))).collect();
+    let own = Target::here().map(|target| format!("build/{}", target.name));
+    let has_any = |folder: &String| wanted.iter().any(|(_, name)| project.root.join(folder).join(name).exists());
+    let folder = ["build".to_string()].into_iter().chain(own).find(has_any).unwrap_or("build".to_string());
+    let places = wanted.into_iter().map(|(format, name)| (format, format!("{folder}/{name}")));
+    let (made, lost): (Vec<_>, Vec<_>) = places.partition(|(_, place)| project.root.join(place).exists());
     if made.is_empty() {
-        let expected: Vec<_> = lost.iter().map(|(format, _)| format!("build/{}", name(format))).collect();
+        let expected: Vec<_> = lost.iter().map(|(_, place)| place.as_str()).collect();
         let problem = Problem::new("usage", pick("検査するプラグインが、build/ にない", "there is no plug-in to test in build/"));
         let problem = problem.expected(if lost.is_empty() { "clap / vst3".to_string() } else { expected.join(" ") });
         return report.stop(USAGE, problem.fix("volund forge"));
     }
-    for (format, _) in lost {
-        let reason = say!(
-            "build/{0} がないので、この形式は検査していない",
-            "this format was not tested because build/{0} does not exist",
-            name(format)
-        );
-        report.skip(format, reason);
+    for (format, place) in lost {
+        report.skip(format, say!("{place} がないので、この形式は検査していない", "this format was not tested because {place} does not exist"));
     }
-    Ok(made)
+    Ok(made.into_iter().map(|(format, place)| (format, project.root.join(place))).collect())
 }
 
 /// ホストに教える、共通の枠のつまみの番号
@@ -534,7 +535,7 @@ fn summary(codes: &[&str], report: &Report) -> String {
 /// 合格した項目で測った値も残す
 fn write(project: &Project, results: &[Outcome], report: &mut Report) {
     const NAME: &str = "build/temper/report.json";
-    report.files.push(("report", NAME.to_string()));
+    report.files.push(("report".to_string(), NAME.to_string()));
     let mut data = report.data();
     data.set("results", Value::List(results.iter().map(Outcome::data).collect()));
     if let Err(trouble) = files::put(&project.root.join(NAME), format!("{}\n", data.pretty()).as_bytes(), false) {

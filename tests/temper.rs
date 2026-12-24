@@ -376,7 +376,18 @@ fn before_the_build() {
     assert_eq!(text(only(&Scene::with(SETTINGS).json(&["temper"], 2)), "fix"), "volund forge");
     let scene = product("good");
     fs::remove_dir_all(scene.path(&format!("build/{NAME}.vst3"))).unwrap();
-    assert_eq!(texts(scene.json(&["temper", "--only", "S01"], 0).at("skipped").list(), "code"), ["vst3"]);
+    let skipped = |scene: &Scene| {
+        let data = scene.json(&["temper", "--only", "S01"], 0);
+        assert_eq!(data.at("skipped").list().len(), 1);
+        text(&data.at("skipped").list()[0], "reason").to_string()
+    };
+    assert!(skipped(&scene).starts_with(&format!("build/{NAME}.vst3 がない")));
+
+    // ほかの PC で、この OS を選んで作ったもの
+    let here = if cfg!(target_arch = "aarch64") { "linux-arm" } else { "linux" };
+    fs::create_dir(scene.path(&format!("build/{here}"))).unwrap();
+    fs::rename(scene.path(&format!("build/{NAME}.clap")), scene.path(&format!("build/{here}/{NAME}.clap"))).unwrap();
+    assert!(skipped(&scene).starts_with(&format!("build/{here}/{NAME}.vst3 がない")));
 }
 
 #[test]

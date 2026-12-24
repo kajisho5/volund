@@ -36,6 +36,12 @@ mod effect;
 mod formats;
 mod memory;
 mod params;
+#[cfg(all(volund_kit, target_os = "linux"))]
+#[path = "platform/linux.rs"]
+mod platform;
+#[cfg(all(volund_kit, windows))]
+#[path = "platform/windows.rs"]
+mod platform;
 mod runtime;
 #[cfg(test)]
 mod tests;

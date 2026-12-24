@@ -298,7 +298,7 @@ fn write(root: &Path, content: &str, report: &mut Report) -> Done<()> {
     if fs::read_to_string(&path).is_ok_and(same) {
         return Ok(());
     }
-    files::put(&path, content.as_bytes(), false).map_err(|trouble| {
+    files::put(&path, content.as_bytes(), false).map(|_| ()).map_err(|trouble| {
         report.problem(Problem::new("C03", say!("{FILE} を書けない", "cannot write {FILE}")).at(FILE, None).why(trouble.why.to_string()));
         Stop(FAILED)
     })

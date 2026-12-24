@@ -16,6 +16,8 @@ pub const FILES: &[(&str, &str)] = files![
     "lib.rs"
     "memory.rs"
     "params.rs"
+    "platform/linux.rs"
+    "platform/windows.rs"
     "runtime/board.rs"
     "runtime/core.rs"
     "runtime/denormals.rs"
@@ -40,7 +42,7 @@ pub const FILES: &[(&str, &str)] = files![
 /// 製品から見た VOLUND の Cargo.toml
 pub fn manifest() -> String {
     format!(
-        "# volund forge が作った。中身は volund コマンドに入っている\n[package]\nname = \"volund\"\nversion = \"{}\"\nedition = \"2024\"\nrust-version = \"{}\"\n",
+        "# volund forge が作った。中身は volund コマンドに入っている\n[package]\nname = \"volund\"\nversion = \"{}\"\nedition = \"2024\"\nrust-version = \"{}\"\n\n[lints.rust]\nunexpected_cfgs = {{ level = \"warn\", check-cfg = [\"cfg(volund_kit)\"] }}\n",
         env!("CARGO_PKG_VERSION"),
         env!("CARGO_PKG_RUST_VERSION")
     )

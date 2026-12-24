@@ -2,6 +2,7 @@
 
 use super::good;
 use super::scene::{Scene, changed, replaced};
+use crate::kit::TARGETS;
 use crate::names::{TAKEN, is_usable, step_name, type_name};
 use crate::process::run;
 use crate::{code, files, forge, json, lock, report, source};
@@ -135,13 +136,13 @@ fn features() {
 #[test]
 fn bundles() {
     let project = good(&changed("First Blade", "A & B"));
-    let places = |os, format| forge::bundle(os, &project, format, b"library").into_iter().map(|(path, _)| path.to_str().unwrap().replace('\\', "/")).collect::<Vec<_>>();
-    assert_eq!(places("linux", "clap"), ["A & B.clap"]);
-    assert_eq!(places("linux", "vst3"), [format!("A & B.vst3/Contents/{}-linux/A & B.so", std::env::consts::ARCH)]);
-    assert_eq!(places("windows", "clap"), ["A & B.clap"]);
-    assert_eq!(places("windows", "vst3"), ["A & B.vst3/Contents/x86_64-win/A & B.vst3"]);
+    let target = |name: &str| TARGETS.iter().find(|target| target.name == name).unwrap();
+    let places = |name, format| forge::bundle(target(name), &project, format, b"library").into_iter().map(|(path, _)| path.to_str().unwrap().replace('\\', "/")).collect::<Vec<_>>();
+    for (name, inside) in [("linux", "x86_64-linux/A & B.so"), ("linux-arm", "aarch64-linux/A & B.so"), ("windows", "x86_64-win/A & B.vst3"), ("windows-arm", "arm64-win/A & B.vst3")] {
+        assert_eq!((places(name, "clap"), places(name, "vst3")), (vec!["A & B.clap".to_string()], vec![format!("A & B.vst3/Contents/{inside}")]));
+    }
     for format in ["clap", "vst3"] {
-        let made = forge::bundle("macos", &project, format, b"library");
+        let made = forge::bundle(target("macos"), &project, format, b"library");
         let top = format!("A & B.{format}/Contents");
         assert_eq!(places("macos", format), [format!("{top}/Info.plist"), format!("{top}/PkgInfo"), format!("{top}/MacOS/A & B")]);
         assert_eq!((&*made[1].1, &*made[2].1), (&b"BNDL????"[..], &b"library"[..]));

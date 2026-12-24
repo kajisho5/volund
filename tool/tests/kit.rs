@@ -1,0 +1,101 @@
+//! どの OS 用も Rust だけでつなぐための部品（tool/kit.rs）。本物のリンカーが読めるかは、tests/forge/systems.rs が見る
+
+use super::scene::Scene;
+use crate::kit::{Kit, NAMES, TARGETS, Target, cpu, learn, prepare, universal};
+use std::collections::HashSet;
+use std::fs;
+
+const LISTS: [(&str, &str); 3] =
+    [("windows", include_str!("../kit/windows.txt")), ("macos", include_str!("../kit/macos.txt")), ("linux", include_str!("../kit/linux.txt"))];
+
+/// 1 つの名前が 2 か所にあると、どちらにつながるか分からない
+#[test]
+fn each_name_is_in_one_place() {
+    for (os, list) in LISTS {
+        for arch in ["x86_64", "aarch64"] {
+            let (mut seen, mut is_mine) = (HashSet::new(), false);
+            for line in list.lines().filter(|line| !line.is_empty() && !line.starts_with('#')) {
+                if let Some(title) = line.strip_suffix(':') {
+                    let only = ["x86_64", "aarch64"].into_iter().find(|name| title.ends_with(name) && (os == "macos" || title.contains(' ')));
+                    is_mine = only.is_none_or(|only| only == arch);
+                    continue;
+                }
+                assert!(line.starts_with("    ") && line.chars().count() <= 145, "{os}: {line}");
+                for name in line.split_whitespace().filter(|_| is_mine) {
+                    assert!(name.bytes().all(|b| b.is_ascii_alphanumeric() || b"_$".contains(&b)) && seen.insert(name), "{os} {arch}: {name}");
+                }
+            }
+            assert!(seen.len() > 200, "{os} {arch}");
+        }
+    }
+}
+
+#[test]
+fn targets() {
+    assert_eq!(NAMES, ["windows", "windows-arm", "macos", "linux", "linux-arm", "all"]);
+    let here = Target::here().unwrap();
+    assert!(here.os == std::env::consts::OS && here.suffix() == std::env::consts::DLL_SUFFIX);
+}
+
+/// 部品を書くのは、変わったときだけ。書いたら、cargo に作り直させる
+#[test]
+fn parts_for_the_linker() {
+    let scene = Scene::new();
+    for triple in TARGETS.iter().flat_map(|target| target.triples) {
+        let folder = scene.path(triple);
+        let first = prepare(&folder, triple).unwrap();
+        assert!(first.is_new && first.flags[0] == "-Clinker=rust-lld" && first.flags.iter().any(|flag| flag.contains(folder.to_str().unwrap())));
+        assert_eq!(prepare(&folder, triple).unwrap(), Kit { is_new: false, ..first });
+        let has = |name: &str| fs::read_dir(&folder).unwrap().any(|one| fs::read(one.unwrap().path()).unwrap().windows(name.len()).any(|part| part == name.as_bytes()));
+        assert!(!has("NtBrandNew") && !has("brand_new"));
+        let listed = if triple.contains("windows") { "CloseHandle" } else if triple.contains("apple") { "_free" } else { "free" };
+        fs::write(folder.join("more.txt"), format!("NtBrandNew\n{listed}\nbrand_new\n")).unwrap();
+        let more = prepare(&folder, triple).unwrap();
+        assert_eq!((more.is_new, more.guessed), (true, vec!["NtBrandNew".to_string(), "brand_new".to_string()])); // 一覧に入ったものは、もう推し量らない
+        assert!(has("NtBrandNew\0ntdll.dll") == triple.contains("windows") && has("brand_new"));
+    }
+}
+
+/// 足すのは、標準ライブラリが使う名前だけ。製品の書き間違いは、エラーのまま
+#[test]
+fn names_from_the_messages() {
+    let scene = Scene::new();
+    let learned = |name: &str, text: &str| {
+        let folder = scene.path(name);
+        (learn(&folder, text).unwrap(), learn(&folder, text).unwrap(), fs::read_to_string(folder.join("more.txt")).unwrap_or_default())
+    };
+    let linux = "rust-lld: error: undefined symbol: statx2
+>>> referenced by std.cf5ed8c40caa2925-cgu.0
+>>>               std-9ebf.std.cf5ed8c40caa2925-cgu.0.rcgu.o:(std::fs::metadata) in archive /r/lib/rustlib/x86_64-unknown-linux-gnu/lib/libstd-9ebf.rlib
+
+rust-lld: error: undefined symbol: missing
+>>> referenced by lib.rs:3 (src/lib.rs:3)
+>>>               first_blade.first_blade.2126-cgu.0.rcgu.o:(<first_blade::FirstBlade as volund::effect::Effect>::process)";
+    let macos = "rust-lld: error: undefined symbol: __Unwind_New
+>>> referenced by gcc.rs:73 (library/panic_unwind/src/gcc.rs:73)
+>>>               /r/lib/rustlib/aarch64-apple-darwin/lib/libpanic_unwind-e983.rlib(panic_unwind-e983.cgu.0.rcgu.o):(symbol __RNvCs6d+0x70)";
+    let windows = "lld-link: error: undefined symbol: __declspec(dllimport) GetNewThing
+>>> referenced by /rustc/20dd/library\\std\\src\\sys.rs:279
+>>>               libstd-0bf9.rlib(std-0bf9.cgu.0.rcgu.o):(std::sys::new)
+>>> referenced 3 more times";
+    assert_eq!(learned("a", linux), (true, false, "statx2".to_string()));
+    assert_eq!(learned("b", macos), (true, false, "__Unwind_New".to_string()));
+    assert_eq!(learned("c", windows), (true, false, "GetNewThing".to_string()));
+    assert_eq!(learned("d", linux.split_once("\n\n").unwrap().1), (false, false, String::new()));
+}
+
+/// macOS の、2 種類の CPU 用をまとめたファイル
+#[test]
+fn two_kinds_of_mac() {
+    let part = |cpu: u32, size: usize| [&0xfeed_facf_u32.to_le_bytes()[..], &cpu.to_le_bytes(), &3_u32.to_le_bytes(), &vec![7; size]].concat();
+    let parts = [part(0x0100_0007, 20_000), part(0x0100_000c, 5)];
+    let both = universal(&parts);
+    let number = |i: usize| u32::from_be_bytes(both[4 * i..4 * i + 4].try_into().unwrap());
+    assert_eq!((number(0), number(1)), (0xcafe_babe, 2));
+    for (i, at) in [(0, 1 << 14), (1, 3 << 14)] {
+        let size = parts[i].len();
+        assert_eq!([2, 3, 4, 5, 6].map(|n| number(5 * i + n)), [[0x0100_0007, 0x0100_000c][i], 3, at, size as u32, 14]);
+        assert!(both[at as usize..at as usize + size] == parts[i]);
+    }
+    assert_eq!(cpu("aarch64-apple-darwin"), "aarch64");
+}

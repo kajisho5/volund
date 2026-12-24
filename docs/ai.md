@@ -17,7 +17,7 @@ volund forge              # ビルドする。build/ に .clap と .vst3 がで�
 volund temper             # できたものを検査する。--quick なら短い検査だけ
 ```
 
-- `volund` は、`cargo install --git https://github.com/kajisho5/volund` で入る。要るのは Rust 1.89 以上。足りないものがあれば、入れ方を出して終了コード 3 で止まる。
+- `volund` は、`cargo install --git https://github.com/kajisho5/volund` で入る。要るのは Rust 1.89 以上。`forge --target all` で、Windows・macOS・Linux 用を、この PC だけで作れる（`--target windows macos` のようにも選べる。`build/windows/` のように分けて置く）。足りないものがあれば、入れ方を出して終了コード 3 で止まる。
 - `forge` を 1 度動かせば、`cargo check`・`cargo test`・rust-analyzer も使える。`volund.toml` を変えたら、もう一度 `forge` を動かす（忘れると、コンパイルで止まる）。
 - `new` は、名前から `id`・`name` と構造体の名前を決める。`summary`・`features`・`[frame]`・`[[param]]` は見本のものなので、必ず書き換える。
 - `temper` は、公式の検査の `clap-validator` と `vst3-validator` も動かす。PATH に置くか、`VOLUND_CLAP_VALIDATOR`・`VOLUND_VST3_VALIDATOR` で場所を教える。
@@ -39,11 +39,11 @@ volund temper             # できたものを検査する。--quick なら短�
 | `maker.name`・`maker.code` | 必須 | 作者の名前（64 文字まで）と、英数字 4 文字の印（大文字を 1 つ以上。公開したら変えない） |
 | `maker.url` | なし | `https://` で始まる。255 文字まで |
 | `formats.build` | `["clap", "vst3", "au"]` | 今の OS で作れないものは、理由を出して飛ばす |
+| `build.linker` | `"volund"` | C や C++ の部品を使う製品だけ `"system"` にする。この PC の道具（Linux なら gcc）でつなぐ |
 | `audio.layouts` | `["mono", "stereo"]` | 使えるチャンネル数。入力と出力は同じ数になる。`["stereo"]` なら、いつも 2 チャンネル |
 | `audio.sidechain` | `false` | 2 つ目の入力（`b.side`）を付ける |
 | `audio.replay` | `true` | 重い製品では、同じ所の 2 回目から、覚えた音を返す（4 章の「記憶」）。`false` で、いつも計算する |
-| `frame.mix` | `false` | Mix（`volund.mix`、0〜100 %）を付ける。初めの値は 100 % で、変えられない |
-| `frame.output` | `false` | Output（`volund.output`、−24〜24 dB、初めは 0）を付ける |
+| `frame.mix`・`frame.output` | `false` | Mix（`volund.mix`、0〜100 %。初めの値は 100 % で、変えられない）と、Output（`volund.output`、−24〜24 dB、初めは 0）を付ける |
 | `frame.autogain`・`frame.delta` | `false` | 処理の前と後で聞こえる大きさをそろえるスイッチ（`volund.autogain`）と、処理で変わった分だけを聴くスイッチ（`volund.delta`）を付ける |
 
 ### 2.1 つまみ（`[[param]]`、1,024 個まで）
@@ -297,4 +297,4 @@ volund::plugin!(KeyDuck);
 - つまみでない値の保存、裏で行う重い計算、大きなデータを音声スレッドへ渡す部品、乱数の部品、フィルターや FFT などの音の部品。要るものは自分で書く。
 - AU、AAX、プリセットのファイル、署名、配布、ライセンス認証（`[sign]`・`[ship]`・`[license]`）、利用者の AI とのつなぎ口（`[ai]`）。
 - コマンドの `live`・`listen`・`look`・`mcp`・`seal`・`ship`・`doctor` と、`temper --record`。検査の S14・S15・P04・P05・R02〜R04・U の全部・F03〜F05。
-- Windows と macOS では、まだ動かして確かめていない。
+- 本物の Windows と macOS では、作ったものを、まだ動かして確かめていない。人に渡す前に、その OS で `volund temper` をかける。

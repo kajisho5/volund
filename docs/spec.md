@@ -116,6 +116,7 @@ size = [560, 320]
 | `maker.code` | ○ | | 英数字 4 文字、大文字を 1 つ以上。AU と AAX で使う |
 | `maker.url` | | | `https://` で始まる |
 | `formats.build` | | `clap`・`vst3`・`au` | `aax` を足すと AAX も作る。その OS で作れない形式は理由を出して飛ばす |
+| `build.linker` | | `volund` | `volund` は、Rust に付いてくる道具でつなぐ。`system` は、この PC の道具でつなぐ。C や C++ の部品を使う製品のため（13 章） |
 | `audio.layouts` | | `mono`・`stereo` | 入力と出力は同じ数 |
 | `audio.sidechain` | | `false` | `true` で 2 つ目の入力を付ける |
 | `audio.midi_in` | | `false` | `true` で MIDI を受け取る |
@@ -625,14 +626,14 @@ volund.action("learn", "start");   // [[action]] を呼ぶ
 | --- | --- | --- |
 | `new <名前>` | `--id`・`--maker` | ひな形を作る。空でないフォルダには作らない。名前は英小文字で始まる小文字・数字・`-`、64 文字まで |
 | `check` | `--all <フォルダ>`・`--break` | 検査 C だけ。10 秒以内 |
-| `forge` | `--format`・`--debug`・`--clean` | cargo でビルドして `build/` に置く（`--debug` は `build/debug/`）。`check` に落ちたら始めない |
+| `forge` | `--target`・`--format`・`--debug`・`--clean` | cargo でビルドして `build/` に置く（`--debug` は `build/debug/`）。`check` に落ちたら始めない |
 | `live` | `--isolate process\|off`・`--ui`・`--remove` | 差し替えながら開発する |
 | `temper` | `--quick`・`--only S01,R03`・`--record` | 検査する。`--quick` は 60 秒以内。`--record` は今の音と保存データを記録する |
 | `listen` | `--set drive=12`・`--input a.wav`・`--compare <前のビルド>` | 音を測る（16 章） |
 | `look` | `--set`・`--zoom`・`--size` | 画面を画像にする（16 章） |
 | `explain <番号>` | | 原因、直し方、直した例を出す |
 | `mcp` | `--root` | AI アプリとつなぐ（17 章） |
-| `seal` | `--target mac\|win\|aax`・`--dry-run` | 署名し、確かめる |
+| `seal` | `--target macos\|windows\|aax`・`--dry-run` | 署名し、確かめる |
 | `ship` | `--dry-run`・`--publish` | 配布物を作る |
 | `doctor` | | 足りない道具と、入れるコマンドか URL を出す。勝手に入れない |
 
@@ -649,9 +650,30 @@ volund.action("learn", "start");   // [[action]] を呼ぶ
 - エラーは標準エラー出力に出す。端末への出力は 60 行まで、続きは `build/log/` に書く。
 - `forge` は、変わった所だけを作り直す。途中のものは `build/cargo` に置く。`--clean` で、全部を作り直す。
 - 1 つのライブラリに CLAP と VST3 の両方の入口を入れ、同じファイルを両方の形で置く。
-- できるものに、作った PC のフォルダの場所は入らない。同じ Rust（入れてある部品も同じ）で作れば、どこで作っても同じファイルになる（確かめたのは Linux だけ）。
+- できるものに、作った PC のフォルダの場所は入らない。同じバージョンの Rust で作れば、どのフォルダで作っても同じファイルになる（確かめたのは、Linux の PC で作った場合だけ）。
 - `forge` を 1 度動かせば、`cargo check` や rust-analyzer も、そのまま使える。
 - 検査のホストは、`volund` の中に入っている。プラグインが落ちたり止まったりしても検査が続くように、項目ごとに別のプロセスで動かす。
+
+### ほかの OS 用を作る（`forge --target`）
+
+1 台の PC から、どの OS 用も作れる。Mac も Visual Studio も要らない。
+
+| 名前 | できるもの | 動く所 |
+| --- | --- | --- |
+| `windows` | x64 | Windows 10 から |
+| `windows-arm` | ARM64 | Windows 11 から |
+| `macos` | Apple シリコンと Intel の両方が入った 1 つ | macOS 11 から |
+| `linux` | x64 | glibc 2.17（2012 年）から |
+| `linux-arm` | ARM64 | glibc 2.17 から |
+
+- `--target windows macos` のように、いくつでも並べられる。`all` は 5 つ全部。同時に作る。
+- `build/windows/` のように、相手ごとのフォルダに置く。`--target` を付けなければ、この PC 用を `build/` に置く。どちらで作っても、同じ相手なら同じファイルになる。
+- 相手の OS 用の標準ライブラリがなければ、終了コード 3 で、入れるコマンド（`rustup target add …`）を出す。勝手に入れない。
+- つなぐのに使うのは、Rust に付いてくる道具（`rust-lld`）と、VOLUND が持っている「OS の関数の名前と、それが入っているライブラリ」の一覧だけ。OS の開発キットの中身は使わず、含めない。
+- 新しい Rust の標準ライブラリが、一覧にない名前を使うときは、置き場所を推し量って足し、警告で知らせる。製品が使った知らない名前は足さず、エラーにする。
+- C や C++ の部品を使う製品は `build.linker = "system"` にする。そのときは、相手の OS 用につなぐ道具を自分で用意する。
+- macOS 用には、動かすのに要る仮の署名だけが付く。配るための署名と公証は `seal` がする（19 章）。
+- 検査は、相手の OS の上でする。できたフォルダを `build/` ごと持っていけば、`temper` がその OS の分を見つける。
 
 ## 14. 機械向けの出力
 
@@ -952,14 +974,16 @@ dist/1.2.0/
 
 ## 22. 対応環境
 
-| OS | 作る | 動かす |
-| --- | --- | --- |
-| Windows | 10・11（x64） | 10・11（x64）、WebView2 |
-| macOS | Xcode 15 以上 | 11 以上、Apple シリコンと Intel の両対応 |
-| Linux | gcc か clang（つなぐのに使う） | x64、GTK 3 と WebKitGTK。AAX と AU はない |
+| OS | できたプラグインが動く所 |
+| --- | --- |
+| Windows | 10 から（x64）、11 から（ARM64）。画面は WebView2 |
+| macOS | 11 から。Apple シリコンと Intel の両対応 |
+| Linux | glibc 2.17 から（x64・ARM64）。画面は GTK 3 と WebKitGTK。AAX と AU はない |
 
-- 作るのに要るもの：Rust 1.89 以上。Windows では、Rust が使う Visual Studio の C++ の部品も要る。`volund` は、`cargo install --git https://github.com/kajisho5/volund` で入れる。
-- Windows の ARM は対象外（今の clap-wrapper が、ARM では AAX を作れない）。
+- 作るのに要るのは Rust 1.89 以上だけ。どの OS でも、どの OS 用も作れる（13 章）。
+- `volund` は、`cargo install --git https://github.com/kajisho5/volund` で入れる。`volund` 自身を組み立てるこのときだけは、Rust がふつうに使うつなぐ道具（Linux は gcc、macOS は Xcode のコマンドラインツール、Windows は Visual Studio の C++ の部品）が要る。
+- AAX は、Windows の ARM では対象外（今の clap-wrapper が作れない）。
+- 確かめたのは、Linux の PC で作ることと、x64 の Linux で動かすこと。Windows 用（x64）は Wine、Linux の ARM 用は CPU の真似をする道具（QEMU）の上で検査した。本物の Windows と macOS、Windows の ARM 用では、まだ動かしていない。
 
 ## 23. 上限
 

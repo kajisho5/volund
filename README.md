@@ -1,9 +1,9 @@
 # VOLUND
 
 **オーディオプラグインを作って検査する、Rust のフレームワーク。**
-音の処理を 1 回書けば、CLAP と VST3 のプラグインになる。正しく動くかは、コマンド 1 つで確かめられる。人が作っても AI が作っても、使う道具は同じ。
+音の処理を 1 回書けば、CLAP と VST3 のプラグインになる。Windows・macOS・Linux 用を、1 台の PC から作れる。正しく動くかは、コマンド 1 つで確かめられる。人が作っても AI が作っても、使う道具は同じ。
 
-*A Rust framework for building and testing audio plug-ins. Write the DSP once, get CLAP and VST3, and check the result with one command, whether a person or an AI agent wrote it. Early stage: effects without a window, on Linux. Windows and macOS are not tested yet.*
+*A Rust framework for building and testing audio plug-ins. Write the DSP once, get CLAP and VST3 for Windows, macOS and Linux from a single machine with nothing but Rust, and check the result with one command, whether a person or an AI agent wrote it. Early stage: effects without a window. Tested on Linux; not yet on real Windows or macOS.*
 
 > **作っている途中。** 製品に使うのは、まだ早い。
 
@@ -66,13 +66,20 @@ volund forge              # ビルドする。build/ に .clap と .vst3 がで�
 volund temper --quick     # 検査する
 ```
 
+ほかの OS 用も、同じ PC で作れる。Mac も Visual Studio も要らない。足りない Rust の部品があれば、入れるコマンドが出る。
+
+```bash
+volund forge --target all              # Windows・macOS・Linux 用を、build/windows/ のように分けて置く
+volund forge --target windows macos    # 選んで作る
+```
+
 直す所は、製品の情報とつまみを書く `volund.toml` と、音の処理を書く `src/lib.rs` の 2 つ。ふつうの Rust のプロジェクトなので、`cargo` もエディターの補完も、そのまま使える。
 
 | コマンド | すること |
 | --- | --- |
 | `volund new` | ひな形を作る |
 | `volund check` | 設定とつまみの番号を、数秒で確かめる |
-| `volund forge` | CLAP と VST3 をビルドする |
+| `volund forge` | CLAP と VST3 をビルドする。`--target` で、ほかの OS 用も |
 | `volund temper` | できたプラグインを 31 項目で検査する。`clap-validator` と `vst3-validator` があれば、一緒に流す |
 | `volund explain` | 検査の番号から、原因と直し方を出す |
 
@@ -81,6 +88,7 @@ volund temper --quick     # 検査する
 | 目指すこと | 今 |
 | --- | --- |
 | 1 つのコードから CLAP・VST3・AU・AAX を作る | CLAP と VST3 はできた。AU と AAX はこれから |
+| Windows・macOS・Linux 用を、1 台の PC から作る | Linux の PC で作れた。本物の Windows と macOS で動かすのはこれから |
 | DAW が音を区切る長さが違っても、同じ音になる | できた |
 | 重い処理は、同じ所を 2 回目に再生するときに計算しない | メモリに覚える分はできた。SSD に置く分はこれから |
 | AI が、自分で作って自分で確かめられる | 説明書と検査はできた。音と画面を AI に見せる道具はこれから |
@@ -89,7 +97,7 @@ volund temper --quick     # 検査する
 | 知らない作者のプラグインでも、中身を自分で確かめられる | 設計だけ |
 | 署名、配布、更新までコマンドで済ませる | これから |
 
-確かめたのは Linux（Ubuntu 24.04）だけ。見本は、CLAP と VST3 の公式の検査に合格し、DAW の Ardour でも音が出た。Windows と macOS では、まだ動かして確かめていない。
+確かめたのは Linux（Ubuntu 24.04）。見本は、CLAP と VST3 の公式の検査に合格し、DAW の Ardour でも音が出た。Windows 用は、Wine の上で VOLUND の検査に通った。本物の Windows と macOS では、まだ動かしていない。
 
 ## 文書
 

@@ -1,0 +1,39 @@
+# Windows の関数の名前と、それが入っている DLL。どれも Windows 10 から、OS に入っている
+
+kernel32.dll:
+    AddVectoredExceptionHandler CancelIo CloseHandle CompareStringOrdinal CopyFileExW CreateDirectoryW CreateEventW CreateFileW
+    CreateHardLinkW CreateMutexA CreatePipe CreateProcessW CreateSymbolicLinkW CreateThread CreateWaitableTimerExW DeleteFileW
+    DeleteProcThreadAttributeList DeviceIoControl DuplicateHandle ExitProcess FindClose FindFirstFileExW FindNextFileW FlsAlloc FlsFree
+    FlsSetValue FlushFileBuffers FormatMessageW FreeEnvironmentStringsW GetCommandLineW GetConsoleMode GetConsoleOutputCP
+    GetCurrentDirectoryW GetCurrentProcess GetCurrentProcessId GetCurrentThread GetCurrentThreadId GetEnvironmentStringsW
+    GetEnvironmentVariableW GetExitCodeProcess GetFileAttributesW GetFileInformationByHandle GetFileInformationByHandleEx GetFileSizeEx
+    GetFileType GetFinalPathNameByHandleW GetFullPathNameW GetLastError GetLogicalDrives GetModuleFileNameW GetModuleHandleA
+    GetModuleHandleExW GetModuleHandleW GetOverlappedResult GetProcAddress GetProcessHeap GetProcessId GetStdHandle GetSystemDirectoryW
+    GetSystemInfo GetSystemTimePreciseAsFileTime GetTempPathW GetWindowsDirectoryW HeapAlloc HeapFree HeapReAlloc
+    InitializeProcThreadAttributeList IsProcessorFeaturePresent IsThreadAFiber LoadLibraryA LockFileEx MoveFileExW MultiByteToWideChar
+    QueryDosDeviceW QueryPerformanceCounter QueryPerformanceFrequency ReadConsoleW ReadFile ReadFileEx ReleaseMutex RemoveDirectoryW
+    RtlCaptureContext RtlLookupFunctionEntry RtlVirtualUnwind SetCurrentDirectoryW SetEnvironmentVariableW SetFileAttributesW
+    SetFileInformationByHandle SetFilePointerEx SetFileTime SetHandleInformation SetLastError SetStdHandle SetThreadStackGuarantee
+    SetWaitableTimer Sleep SleepEx SwitchToThread TerminateProcess UnlockFile UpdateProcThreadAttribute WaitForMultipleObjects
+    WaitForSingleObject WaitForSingleObjectEx WideCharToMultiByte WriteConsoleW WriteFileEx lstrlenW
+
+ntdll.dll:
+    NtCreateFile NtCreateNamedPipeFile NtOpenFile NtReadFile NtSetInformationFile NtWriteFile RtlNtStatusToDosError
+
+api-ms-win-core-synch-l1-2-0.dll:
+    WaitOnAddress WakeByAddressAll WakeByAddressSingle
+
+userenv.dll:
+    GetUserProfileDirectoryW
+
+ws2_32.dll:
+    GetHostNameW WSACleanup WSADuplicateSocketW WSAGetLastError WSARecv WSASend WSASocketW WSAStartup accept bind closesocket connect
+    freeaddrinfo getaddrinfo getpeername getsockname getsockopt ioctlsocket listen recv recvfrom select send sendto setsockopt shutdown
+
+ucrtbase.dll:
+    _CxxThrowException __CxxFrameHandler3 _finite _hypot _hypotf _isnan abort acos acosf acosh acoshf asin asinf asinh asinhf atan atan2
+    atan2f atanf atanh atanhf cbrt cbrtf ceil ceilf copysign copysignf cos cosf cosh coshf erf erfc erfcf erff exp exp2 exp2f expf expm1
+    expm1f fabs fdim fdimf floor floorf fma fmaf fmax fmaxf fmin fminf fmod fmodf frexp hypot ilogb ilogbf ldexp lgamma lgammaf llrint
+    llrintf llround llroundf log log10 log10f log1p log1pf log2 log2f logb logbf logf lrint lrintf lround lroundf memchr memcmp memcpy
+    memmove memset modf modff nearbyint nearbyintf nextafter nextafterf pow powf remainder remainderf remquo remquof rint rintf round roundf
+    scalbln scalblnf scalbn scalbnf sin sinf sinh sinhf sqrt sqrtf strlen tan tanf tanh tanhf tgamma tgammaf trunc truncf wcslen

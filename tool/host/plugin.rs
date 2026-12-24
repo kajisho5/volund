@@ -168,6 +168,6 @@ impl<T> Drop for Fixed<T> {
 
 /// 0 で終わる文字。UTF-8 でない所は、置き換える
 pub fn read_text(from: &[c_char]) -> String {
-    let bytes: Vec<u8> = from.iter().take_while(|x| **x != 0).map(|x| *x as u8).collect();
+    let bytes: Vec<u8> = from.iter().take_while(|x| **x != 0).map(|x| x.to_ne_bytes()[0]).collect();
     String::from_utf8_lossy(&bytes).into_owned()
 }

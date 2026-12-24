@@ -62,6 +62,7 @@ pub struct Project {
     pub maker_code: String,
     pub maker_url: String,
     pub formats: Vec<String>,
+    pub system_linker: bool, // つなぐのに、この PC の道具を使うか
     pub mono: bool,
     pub stereo: bool,
     pub sidechain: bool,
@@ -245,6 +246,9 @@ pub const FORMATS: [&str; 4] = ["clap", "vst3", "au", "aax"];
 fn formats() -> Vec<Rule> {
     vec![several("build", &FORMATS, &FORMATS[..3])]
 }
+fn build() -> Vec<Rule> {
+    vec![choice("linker", &["volund", "system"]).or("volund")]
+}
 fn audio() -> Vec<Rule> {
     vec![
         several("layouts", &["mono", "stereo"], &["mono", "stereo"]),
@@ -313,8 +317,8 @@ fn allow() -> Vec<Rule> {
 }
 
 /// 1 つずつしか書けない表と、その項目
-pub fn tables() -> [(&'static str, Vec<Rule>); 7] {
-    [("plugin", plugin()), ("maker", maker()), ("formats", formats()), ("audio", audio()), ("frame", frame()), ("ui", ui()), ("ai", ai())]
+pub fn tables() -> [(&'static str, Vec<Rule>); 8] {
+    [("plugin", plugin()), ("maker", maker()), ("formats", formats()), ("build", build()), ("audio", audio()), ("frame", frame()), ("ui", ui()), ("ai", ai())]
 }
 
 // ---- 項目どうしの決まり ----
@@ -609,7 +613,7 @@ pub fn load(root: &Path, report: &mut Report) -> Done<Project> {
     source.unknown(&top, &known.iter().map(|table| table.0).chain(others).collect::<Vec<_>>());
     let tables = known.each_ref().map(|(name, _)| source.table(&top, name));
     let mut read = |i: usize| source.read(&tables[i], &known[i].1);
-    let (p, m, f, a, chosen) = (read(0), read(1), read(2), read(3), read(4));
+    let (p, m, f, build, a, chosen) = (read(0), read(1), read(2), read(3), read(4), read(5));
     let layouts = a.at("layouts");
     check_features(source, &tables[0], p.at("features"), (*layouts != Value::Null).then_some(layouts));
 
@@ -636,7 +640,7 @@ pub fn load(root: &Path, report: &mut Report) -> Done<Project> {
         let listed = source.tables(&top, name);
         check_ids(source, &listed, &rules);
     }
-    for i in [5, 6] {
+    for i in [6, 7] {
         source.read(&tables[i], &known[i].1);
     }
     let temper = source.table(&top, "temper");
@@ -668,6 +672,7 @@ pub fn load(root: &Path, report: &mut Report) -> Done<Project> {
         maker_code: string(m.at("code")),
         maker_url: string(m.at("url")),
         formats: strings(f.at("build")),
+        system_linker: build.at("linker").text() == Some("system"),
         mono: has("mono"),
         stereo: has("stereo"),
         sidechain: is_on(a.at("sidechain")),

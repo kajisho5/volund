@@ -10,6 +10,7 @@ mod git;
 mod hash;
 mod host;
 mod json;
+mod kit;
 mod lock;
 mod names;
 mod new;

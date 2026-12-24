@@ -1,6 +1,7 @@
 //! 中の部品の試験。コマンドとして動かす試験は tests/ にある
 
 mod guide;
+mod kit;
 mod lock;
 mod parts;
 mod project;
