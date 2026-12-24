@@ -1,0 +1,15 @@
+build/
+dist/
+target/
+.DS_Store
+
+# Secrets and SDKs stay out
+.env
+.env.*
+!.env.example
+*.p8
+*.p12
+*.pfx
+*.pem
+*.key
+[Aa][Aa][Xx]*[Ss][Dd][Kk]*/

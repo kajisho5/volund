@@ -1,7 +1,8 @@
 //! volund new（docs/spec.md 2 章）
 
+use crate::english::in_step;
 use crate::scene::{SPEC, Scene, between, replaced};
-use crate::{finish, only, places, summary, text, told};
+use crate::{finish, has_japanese, only, places, summary, text, told};
 use std::collections::BTreeMap;
 use std::fs;
 
@@ -27,6 +28,24 @@ fn a_new_product() {
         assert!(!text.split('@').any(|word| !word.is_empty() && word.bytes().all(|b| b.is_ascii_uppercase())), "{name}\n{text}"); // 埋め忘れ
     }
     assert_eq!(scene.json(&["check", "-C", "first-blade"], 0).at("problems").list(), []);
+}
+
+/// 表示が英語なら、中身の説明も英語。説明のほかは、日本語のときと同じ
+#[test]
+fn in_english() {
+    let scene = Scene::new();
+    scene.json(&["new", "first-blade", "--lang", "en"], 0);
+    let english = contents(&scene, "first-blade");
+    assert_eq!(scene.json(&["check", "-C", "first-blade"], 0).at("problems").list(), []);
+    fs::remove_dir_all(scene.path("first-blade")).unwrap();
+    scene.json(&["new", "first-blade", "--lang", "ja"], 0);
+    let japanese = contents(&scene, "first-blade");
+    assert_eq!(english.keys().collect::<Vec<_>>(), FILES.iter().collect::<Vec<_>>());
+    for (name, text) in &english {
+        assert!(!has_japanese(text), "{name}\n{text}");
+        in_step(name, &japanese[name], text);
+    }
+    assert_eq!(english["src/lib.rs"], between(include_str!("../docs/en/spec.md"), "```rust\n", "```")); // 仕様書の見本と同じ
 }
 
 /// 見本は短い（docs/design.md の G1。空行は除く）

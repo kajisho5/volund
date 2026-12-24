@@ -31,6 +31,8 @@ first-blade/
   .gitignore
 ```
 
+表示を英語にして作る（`--lang en`）と、中身の説明の文も英語になる。説明のほかは同じ。
+
 番号の記録（`volund.lock`、4 章）は、最初の `volund check` か `volund forge` が作る。ひな形のつまみを書き換えてから番号が付くように、`new` では作らない。
 
 `build/` は道具が作る場所で、コミットしない。VOLUND の本体も、`forge` が道具の中から `build/volund/` に書き出す。製品に入る VOLUND は、いつも道具と同じバージョンになる。

@@ -31,6 +31,8 @@ first-blade/
   .gitignore
 ```
 
+With `--lang en`, the comments and help texts in these files are in English. Everything else is the same.
+
 The record of the numbers (`volund.lock`, chapter 4) is made by the first `volund check` or `volund forge`. `new` does not make it, so that the numbers are assigned after you have rewritten the parameters of the template.
 
 `build/` is where the tool puts what it makes. Do not commit it. VOLUND itself also comes from inside the tool: `forge` writes it to `build/volund/`. The VOLUND in a product is always the same version as the tool.

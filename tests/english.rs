@@ -59,8 +59,8 @@ fn same_row(ja: &str, en: &str) -> bool {
     ja.len() == en.len() && ja.iter().zip(&en).all(same) && ticked(&ja[0]) == ticked(&en[0])
 }
 
-/// コードの 1 行。コメントと、日本語の文字列は比べない
-pub fn same_code(kind: &str, ja: &str, en: &str) -> bool {
+/// コードの 1 行。コメントと、日本語の文字列は比べない。英語のほうの手順には、--lang en が付いていてよい
+fn same_code(kind: &str, ja: &str, en: &str) -> bool {
     if kind == "text" {
         let name = |line: &str| line.split("  ").find(|word| !word.is_empty()).map(str::to_string); // 空白を空けて書いた説明は比べない
         return name(ja) == name(en);
@@ -81,7 +81,8 @@ pub fn same_code(kind: &str, ja: &str, en: &str) -> bool {
         }
         found
     };
-    let (ja, en) = (parts(ja), parts(en));
+    let en = if kind == "bash" { en.replace(" --lang en", "") } else { en.to_string() };
+    let (ja, en) = (parts(ja), parts(&en));
     let same = |(i, (ja, en)): (usize, (&String, &String))| ja == en || i % 2 == 1 && has_japanese(ja);
     ja.len() == en.len() && ja.iter().zip(&en).enumerate().all(same)
 }
@@ -99,6 +100,18 @@ fn compare(names: (&str, &str), ja: &[Line], en: &[Line]) {
         assert!(same(*ja, *en), "\n{}:{} {}\n{}:{} {}", names.0, ja.0, ja.2, names.1, en.0, en.2);
     }
     assert_eq!(ja.len(), en.len(), "{} と {} の、行の数", names.0, names.1);
+}
+
+/// 日本語と英語のファイルが、1 行ずつ対応しているか
+pub fn in_step(name: &str, ja: &str, en: &str) {
+    let kind = match name.rsplit_once('.') {
+        Some((_, "rs")) => Some("rust"),
+        Some((_, "toml")) => Some("toml"),
+        Some((_, "md")) => None,
+        _ => Some("bash"),
+    };
+    let all = |text| lines(text).into_iter().map(|line| (line.0, line.1.or(kind), line.2)).collect::<Vec<_>>();
+    compare((name, name), &all(ja), &all(en));
 }
 
 #[test]
@@ -136,14 +149,14 @@ fn the_examples() {
 /// 比べ方が、本当にずれを見つける
 #[test]
 fn differences_are_found() {
-    let ja = "## 1. 章\n\n文。\n\n| 名前 | 値 |\n| --- | --- |\n| `a` を使う | 1 |\n\n- 項目\n\n```toml\nid = \"x\" # 目印\nhelp = \"説明\"\n```\n";
-    let en = "## 1. Chapter\n\nText.\n\n| Name | Value |\n| --- | --- |\n| uses `a` | 1 |\n\n- item\n\n```toml\nid = \"x\" # a mark\nhelp = \"Help\"\n```\n";
+    let ja = "## 1. 章\n\n文。\n\n| 名前 | 値 |\n| --- | --- |\n| `a` を使う | 1 |\n\n- 項目\n\n```toml\nid = \"x\" # 目印\nhelp = \"説明\"\n```\n\n```bash\nvolund new a # 作る\n```\n";
+    let en = "## 1. Chapter\n\nText.\n\n| Name | Value |\n| --- | --- |\n| uses `a` | 1 |\n\n- item\n\n```toml\nid = \"x\" # a mark\nhelp = \"Help\"\n```\n\n```bash\nvolund new a --lang en # make\n```\n";
     let is_same = |en: &str| {
         let (ja, en) = (lines(ja), lines(en));
         ja.len() == en.len() && ja.iter().zip(&en).all(|(ja, en)| same(*ja, *en))
     };
     assert!(is_same(en));
-    for (old, new) in [("## 1.", "## 2."), ("## 1.", "### 1."), ("| 1 |\n", "| 2 |\n"), ("`a`", "`b`"), ("| uses `a` | 1 |\n", ""), ("- item", "item"), ("\"x\"", "\"y\""), ("id =", "ids ="), ("```toml", "```rust"), ("Text.\n", "")] {
+    for (old, new) in [("## 1.", "## 2."), ("## 1.", "### 1."), ("| 1 |\n", "| 2 |\n"), ("`a`", "`b`"), ("| uses `a` | 1 |\n", ""), ("- item", "item"), ("\"x\"", "\"y\""), ("id =", "ids ="), ("```toml", "```rust"), ("new a", "new b"), ("--lang en", "--quiet"), ("Text.\n", "")] {
         assert!(!is_same(&crate::scene::replaced(en, old, new)), "{old} → {new}");
     }
 }

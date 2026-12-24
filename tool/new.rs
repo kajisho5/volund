@@ -12,14 +12,15 @@ use crate::{lock, project};
 use std::fs;
 use std::path::Path;
 
-const TEMPLATE: [(&str, &str); 7] = [
-    ("volund.toml", include_str!("template/volund.toml")),
-    ("Cargo.toml", include_str!("template/package.toml")), // 同じ名前だと、cargo install が製品と間違えて警告を出す
-    ("src/lib.rs", include_str!("template/src/lib.rs")),
-    ("AGENTS.md", include_str!("template/AGENTS.md")),
-    ("CLAUDE.md", include_str!("template/CLAUDE.md")),
-    (".gitignore", include_str!("template/gitignore")),
-    ("tests/states/.gitkeep", ""), // 空のフォルダも git に残す
+/// 名前と、日本語・英語の中身
+const TEMPLATE: [(&str, &str, &str); 7] = [
+    ("volund.toml", include_str!("template/volund.toml"), include_str!("template/en/volund.toml")),
+    ("Cargo.toml", include_str!("template/package.toml"), include_str!("template/en/package.toml")), // 同じ名前だと、cargo install が製品と間違えて警告を出す
+    ("src/lib.rs", include_str!("template/src/lib.rs"), include_str!("template/en/src/lib.rs")),
+    ("AGENTS.md", include_str!("template/AGENTS.md"), include_str!("template/en/AGENTS.md")),
+    ("CLAUDE.md", include_str!("template/CLAUDE.md"), include_str!("template/CLAUDE.md")),
+    (".gitignore", include_str!("template/gitignore"), include_str!("template/en/gitignore")),
+    ("tests/states/.gitkeep", "", ""), // 空のフォルダも git に残す
 ];
 
 pub fn options() -> Vec<Opt> {
@@ -133,8 +134,8 @@ pub fn run(args: &Args, report: &mut Report) -> Done<()> {
 }
 
 fn write(work: &Path, root: &Path, values: &[(&str, &str)]) -> Result<(), Trouble> {
-    for (name, content) in TEMPLATE {
-        let content = values.iter().fold(content.to_string(), |content, (mark, value)| content.replace(mark, value));
+    for (name, ja, en) in TEMPLATE {
+        let content = values.iter().fold(pick(ja, en).to_string(), |content, (mark, value)| content.replace(mark, value));
         files::put(&work.join(name), content.as_bytes(), false)?;
     }
     if root.exists() {

@@ -60,13 +60,13 @@ You need [Rust](https://rustup.rs) 1.91 or later. VOLUND is written entirely in 
 ```bash
 cargo install --git https://github.com/kajisho5/volund
 
-volund new first-blade    # create a project: a distortion effect that already works
+volund new first-blade --lang en    # create a project: a distortion effect that already works
 cd first-blade
-volund forge              # build it; the .clap and .vst3 files appear in build/
-volund temper --quick     # test it
+volund forge                        # build it; the .clap and .vst3 files appear in build/
+volund temper --quick               # test it
 ```
 
-Messages are in Japanese unless you ask for English: add `--lang en` to any command.
+Messages are in Japanese unless you ask for English: add `--lang en` to any command. With `volund new`, it also puts the comments and help texts of your new project in English.
 
 You can also build for other systems on the same machine. You don't need a Mac or Visual Studio. If a Rust component is missing, VOLUND shows the command that installs it.
 

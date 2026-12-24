@@ -10,7 +10,7 @@ You write just the two files below. VOLUND takes care of talking to the host, sm
 ## 1. Steps
 
 ```bash
-volund new key-duck && cd key-duck   # create a project from the template, a distortion that already works
+volund new key-duck --lang en && cd key-duck   # create a project from the template, a distortion that already works
 # rewrite volund.toml and src/lib.rs into what you want to make
 volund check              # check the settings and write the parameter numbers to volund.lock
 volund forge              # build; the .clap and .vst3 files appear in build/
@@ -22,7 +22,7 @@ volund temper             # test the result; --quick runs only the short checks
 - `new` derives `id`, `name` and the name of the struct from the name you give it. `summary`, `features`, `[frame]` and `[[param]]` belong to the example, so always rewrite them.
 - `temper` also runs the official validators, `clap-validator` and `vst3-validator`. Put them on the PATH, or give their locations in `VOLUND_CLAP_VALIDATOR` and `VOLUND_VST3_VALIDATOR`.
 - Each problem comes with the value found, the expected value, the cause and the fix. `volund explain S04` tells you what a code means and shows a corrected example. "Skipped" does not mean passed. Report every failed or skipped check to a person, with the reason. Never relax a limit just to pass.
-- Every command takes `--json`, `--quiet`, `--lang ja|en` (messages are in Japanese unless you add `--lang en`) and `-C <folder>`. There are also `check --all <folder>` (also looks for clashes between products), `forge --debug`, `--clean` and `--format clap`, `temper --only S01,R01`, and `temper --record` (at release time, keeps songs of this version and their sound in `tests/states/`; once committed, S14 stops you if the sound of those songs ever changes).
+- Every command takes `--json`, `--quiet`, `--lang ja|en` (messages, and the texts in the template of `new`, are in Japanese unless you add `--lang en`) and `-C <folder>`. There are also `check --all <folder>` (also looks for clashes between products), `forge --debug`, `--clean` and `--format clap`, `temper --only S01,R01`, and `temper --record` (at release time, keeps songs of this version and their sound in `tests/states/`; once committed, S14 stops you if the sound of those songs ever changes).
 - With `--json`, standard output is JSON and nothing else. Read `ok`, `summary`, `problems` (`severity`, `code`, `title`, `where`, `found`, `expected`, `why`, `fix`; items that are not known are left out), `skipped` (with the reason) and `files`.
 - Exit codes: 0 success, 1 a check failed, 2 wrong usage or settings, 3 a tool is missing, 4 the build failed, 5 a person has to confirm, 130 interrupted.
 
