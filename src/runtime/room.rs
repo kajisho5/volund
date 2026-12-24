@@ -22,7 +22,8 @@ impl<T> Room<T> {
     /// 音声スレッドから。だれかがいれば、待たずに None
     #[inline]
     pub(crate) fn try_enter(&self) -> Option<Guest<'_, T>> {
-        (!self.busy.swap(true, Ordering::Acquire)).then_some(Guest(self))
+        // then_some だと、入れなかったときも Guest ができて、捨てるときに、中にいる人の分まで空けてしまう
+        (!self.busy.swap(true, Ordering::Acquire)).then(|| Guest(self))
     }
 
     /// メインスレッドから。音声スレッドの 1 ブロックが終わるのを待つ。2 秒待っても空かなければ None

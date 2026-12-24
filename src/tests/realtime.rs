@@ -2,6 +2,7 @@
 
 use super::*;
 use crate::effect::GRID;
+use crate::runtime::room::Room;
 use std::hint::black_box;
 use std::sync::atomic::AtomicBool;
 use std::time::{Duration, Instant};
@@ -103,6 +104,32 @@ fn スレッド_音を処理しながら保存と読み込みと表示を続け�
     let (input, mut now) = (Audio::noise(96000), busy.settings());
     now[SIZE as usize - 1].1 = 0.0; // 作り直していないので、音は前の size のまま
     assert_eq!(busy.run(&input).part(72000..).differs_at(&rig::<Busy>(&now).run(&input).part(72000..)), None);
+}
+
+#[test]
+fn スレッド_部屋には_1_人しか入れず入れなかった人が空けることもない() {
+    let room = Room::new(0_u64);
+    let first = room.try_enter();
+    assert!(first.is_some());
+    for _ in 0..3 {
+        assert!(room.try_enter().is_none());
+    }
+    drop(first);
+    // 4 本のスレッドが、入れるまで何度でも試しながら、中の数を 1 つずつ増やす
+    std::thread::scope(|scope| {
+        for _ in 0..4 {
+            scope.spawn(|| {
+                for _ in 0..20_000 {
+                    loop {
+                        let Some(mut count) = room.try_enter() else { continue };
+                        *count = black_box(*count) + 1;
+                        break;
+                    }
+                }
+            });
+        }
+    });
+    assert_eq!(*room.enter().unwrap(), 80_000);
 }
 
 #[test]
