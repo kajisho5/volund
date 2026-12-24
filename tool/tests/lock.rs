@@ -450,7 +450,7 @@ fn a_merge() {
     case.numbers(&before("[ui]", &width()));
     for (here, incoming, side) in [("main", "other", "--ours"), ("other", "main", "--theirs")] {
         git(&["checkout", "-q", "-f", here]);
-        assert!(!case.scene.try_git(&["merge", "-q", incoming]));
+        assert!(case.scene.try_git(&["merge", "-q", incoming]).is_err());
         let (_, report) = case.update(&text, false);
         assert!(fix(errors(&report)[0]).contains(side));
         git(&["checkout", side, FILE]);
@@ -459,6 +459,6 @@ fn a_merge() {
             assert!(told(&report).is_empty());
             assert_eq!(numbers(&lock.unwrap()), format!("{FIRST}, width 7, pan 8"));
         }
-        git(&["merge", "--abort"]);
+        git(&["reset", "-q", "--hard"]); // merge --abort は、同じ中身でも、merge のあとに書き直したファイルがあると断ることがある
     }
 }

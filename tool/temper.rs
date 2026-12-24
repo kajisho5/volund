@@ -19,7 +19,7 @@ use std::env;
 use std::ffi::OsString;
 use std::fs::File;
 use std::io::{self, ErrorKind, Read as _};
-use std::path::{Path, PathBuf};
+use std::path::{self, Path, PathBuf};
 use std::process::Command;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::thread;
@@ -375,13 +375,19 @@ impl Session<'_> {
     }
 
     /// F01・F02：公式の検査道具
-    fn validate(&self, code: &str, format: &str, file: &PathBuf) -> Value {
+    fn validate(&self, code: &str, format: &str, file: &Path) -> Value {
         let (variable, name) = (format!("VOLUND_{}_VALIDATOR", format.to_uppercase()), format!("{format}-validator"));
-        let mut tool = Command::new(env::var_os(&variable).unwrap_or(OsString::from(&name)));
+        // 下で動かす場所を変えるので、道具の場所が今いる所からの指定なら、先に直しておく
+        let program = env::var_os(&variable).map_or(PathBuf::from(&name), PathBuf::from);
+        let program = if program.components().count() > 1 { path::absolute(&program).unwrap_or(program) } else { program };
+        let mut tool = Command::new(program);
         if format == "clap" {
             tool.args(["validate", "--json"]);
         }
-        let (out, failure) = match run_tool(tool.arg(file)) {
+        // Windows の vst3-validator は、英数字だけの場所しか開けない。隣から、名前だけで渡す
+        let folder = file.parent().filter(|folder| !folder.as_os_str().is_empty()).unwrap_or(Path::new("."));
+        let file = file.file_name().unwrap_or(file.as_os_str());
+        let (out, failure) = match run_tool(tool.current_dir(folder).arg(file)) {
             Ok(said) => said,
             Err(e) if e.kind() == ErrorKind::NotFound => {
                 let title = say!("{name} がない。環境変数 {variable} で場所を指定できる", "{name} not found; {variable} can point to it");

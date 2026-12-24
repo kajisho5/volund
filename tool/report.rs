@@ -1,5 +1,6 @@
 //! 全コマンド共通の結果。人向けの表示と、--json の形（docs/spec.md 13・14 章）
 
+use crate::files::from;
 use crate::text::{pick, say};
 use crate::value::{Value, table};
 use std::fs;
@@ -201,7 +202,7 @@ impl Report {
         let more;
         if lines.len() > room {
             let rest = lines.len() - room;
-            let name = log.display();
+            let name = from(Path::new(""), log);
             let saved = log.parent().map_or(Ok(()), fs::create_dir_all).and_then(|()| fs::write(log, format!("{text}\n")));
             more = match saved {
                 Ok(()) => say!("ほか {rest} 行。全部は {name}", "{rest} more lines; all of them are in {name}"),

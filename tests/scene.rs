@@ -104,12 +104,13 @@ impl Scene {
         command
     }
 
-    /// git を動かす。うまくいったか
-    pub fn try_git(&self, words: &[&str]) -> bool {
-        self.command("git").args(words).output().unwrap().status.success()
+    /// git を動かす。うまくいかなければ、git の言い分を返す
+    pub fn try_git(&self, words: &[&str]) -> Result<(), String> {
+        let done = self.command("git").args(words).output().unwrap();
+        if done.status.success() { Ok(()) } else { Err(String::from_utf8_lossy(&done.stderr).into_owned()) }
     }
     pub fn git(&self, words: &[&str]) {
-        assert!(self.try_git(words), "git {words:?}");
+        self.try_git(words).unwrap_or_else(|said| panic!("git {words:?}: {said}"));
     }
     /// 全部をコミットする
     pub fn commit(&self) {
