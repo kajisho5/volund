@@ -246,15 +246,18 @@ fn options() {
     assert_eq!((shop.path("build/debug").exists(), other.exists()), (false, true));
 }
 
+/// まだ作れない AAX と、macOS 用だけの AU
 #[test]
-fn formats_to_come() {
+fn formats_that_are_skipped() {
     let shop = Shop::new();
     shop.put("volund.toml", shop.text("volund.toml") + "\n[formats]\nbuild = [\"clap\", \"au\", \"aax\"]\n");
     let data = shop.json(&["forge"], 0);
-    assert_eq!(texts(data.at("skipped").list(), "code"), ["au", "aax"]);
+    let skipped = data.at("skipped").list();
+    assert_eq!(texts(skipped, "code"), ["au", "aax"]);
+    assert!(text(&skipped[0], "reason").contains("--target macos"), "{}", text(&skipped[0], "reason"));
     assert_eq!(shop.made("build").map(|made| made.is_some()), [true, false]);
-    for words in [&["forge", "--format", "au", "aax"][..], &["forge", "--format", "vst3"]] {
-        assert_eq!(text(only(&shop.json(words, 2)), "code"), "usage");
+    for words in [&["--format", "au", "aax"][..], &["--format", "vst3"], &["--target", "windows", "linux", "--format", "au"]] {
+        assert_eq!(text(only(&shop.json(&[&["forge"], words].concat(), 2)), "code"), "usage", "{words:?}");
     }
 }
 

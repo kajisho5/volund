@@ -3,7 +3,7 @@
 use super::{BENT, NAME, SOURCE, Shop, symlink};
 use crate::scene::{Scene, replaced};
 use crate::value::Value;
-use crate::{finish, only, text, told};
+use crate::{finish, only, text, texts, told};
 use std::fs;
 use std::path::Path;
 
@@ -20,6 +20,8 @@ fn read(at: &Scene, target: &str) -> Vec<u8> {
     let (_, clap, vst3) = PLACES.into_iter().find(|place| place.0 == target).unwrap();
     let [clap, vst3] = [clap, vst3].map(|end| fs::read(at.path(&format!("build/{target}/{NAME}{}", end.replace('@', NAME)))).unwrap());
     assert!(clap == vst3, "{target}");
+    let au = at.path(&format!("build/{target}/{NAME}.component/Contents/MacOS/{NAME}"));
+    assert!(if target == "macos" { fs::read(au).unwrap() == clap } else { !au.exists() });
     clap
 }
 
@@ -103,8 +105,11 @@ fn newest_glibc(d: &[u8]) -> u32 {
     found.map(|text| text.split('.').next().unwrap().parse().unwrap()).max().unwrap()
 }
 
-fn library(cpu: u32, shows: [&str; 4], borrows: &[&str]) -> Library {
-    Library { cpu, shows: shows.map(str::to_string).to_vec(), borrows: borrows.iter().map(|name| name.to_string()).collect() }
+fn strings(names: &[&str]) -> Vec<String> {
+    names.iter().map(|name| name.to_string()).collect()
+}
+fn library(cpu: u32, shows: &[&str], borrows: &[&str]) -> Library {
+    Library { cpu, shows: strings(shows), borrows: strings(borrows) }
 }
 
 // ---- 作る ----
@@ -142,6 +147,8 @@ fn every_system_from_here() {
     let shop = Shop::new();
     use_every_function(&shop);
     let data = shop.json(&["forge", "--target", "all"], 0);
+    assert_eq!(texts(data.at("skipped").list(), "code"), Vec::<&str>::new());
+    assert_eq!(text(data.at("files"), "macos/au"), format!("build/macos/{NAME}.component"));
     for (target, clap, _) in PLACES {
         let end = if clap.contains('/') { ".clap" } else { clap };
         assert_eq!(text(data.at("files"), &format!("{target}/clap")), format!("build/{target}/{NAME}{end}"));
@@ -154,7 +161,7 @@ fn every_system_from_here() {
         made.borrows.retain(|name| !["kernel32.dll", "ntdll.dll", "ucrtbase.dll", "api-ms-win-core-synch-l1-2-0.dll"].contains(&&**name));
         let mut shows = entries;
         shows.sort_unstable();
-        assert_eq!(made, library(cpu, shows, &[]), "{target}");
+        assert_eq!(made, library(cpu, &shows, &[]), "{target}");
     }
 
     let both = read(&shop, "macos");
@@ -163,8 +170,8 @@ fn every_system_from_here() {
     for (i, cpu) in [(0, 0x0100_0007), (1, 0x0100_000c)] {
         let (at, size) = (big(8 + 20 * i + 8), big(8 + 20 * i + 12));
         assert_eq!((big(8 + 20 * i), at % (1 << big(8 + 20 * i + 16))), (cpu, 0));
-        let shows = ["_GetPluginFactory", "_bundleEntry", "_bundleExit", "_clap_entry"];
-        assert_eq!(macos(&both[at..at + size]), library(cpu as u32, shows, &["/usr/lib/libSystem.B.dylib"]));
+        let shows = ["_GetPluginFactory", "_bundleEntry", "_bundleExit", "_clap_entry", "_volund_au_factory"];
+        assert_eq!(macos(&both[at..at + size]), library(cpu as u32, &shows, &["/usr/lib/libSystem.B.dylib"]));
     }
 
     for (target, cpu) in [("linux", 62), ("linux-arm", 183)] {
@@ -172,7 +179,7 @@ fn every_system_from_here() {
         let mut made = linux(&data);
         // どれも、2012 年からの Linux に入っている
         made.borrows.retain(|name| !["libc.so.6", "libm.so.6", "libdl.so.2", "libpthread.so.0", "libgcc_s.so.1"].contains(&&**name) && !name.starts_with("ld-linux"));
-        assert_eq!(made, library(cpu, ["GetPluginFactory", "ModuleEntry", "ModuleExit", "clap_entry"], &[]), "{target}");
+        assert_eq!(made, library(cpu, &["GetPluginFactory", "ModuleEntry", "ModuleExit", "clap_entry"], &[]), "{target}");
         assert!(newest_glibc(&data) <= 17, "{target}");
     }
 
@@ -185,7 +192,7 @@ fn every_system_from_here() {
     fs::create_dir(&folder.root).unwrap();
     let other = super::product(&folder);
     other.put(SOURCE, shop.text(SOURCE));
-    other.json(&["forge", "--target", "windows", "macos", "--format", "clap", "vst3"], 0);
+    other.json(&["forge", "--target", "windows", "macos", "--format", "clap", "vst3", "au"], 0);
     for target in ["windows", "macos"] {
         assert!(read(&other, target) == read(&shop, target), "{target}");
     }

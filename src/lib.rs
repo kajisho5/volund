@@ -63,12 +63,12 @@ macro_rules! params {
     };
 }
 
-/// 製品を、CLAP と VST3 のプラグインとしてホストに見せる。1 つの製品に 1 度だけ書く
+/// 製品を、CLAP・VST3・AU のプラグインとしてホストに見せる。1 つの製品に 1 度だけ書く
 #[macro_export]
 macro_rules! plugin {
     ($effect:ty) => {
         const _: () = {
-            // 名前は、CLAP と VST3 の決まり
+            // 名前は、AU のもののほかは、CLAP と VST3 の決まり
             #[unsafe(no_mangle)]
             #[allow(non_upper_case_globals)]
             pub static clap_entry: $crate::glue::ClapEntry = $crate::glue::clap_entry::<$effect>();
@@ -86,6 +86,11 @@ macro_rules! plugin {
             #[unsafe(no_mangle)]
             pub extern "system" fn ExitDll() -> bool {
                 true
+            }
+            #[cfg(target_os = "macos")]
+            #[unsafe(no_mangle)]
+            pub extern "C" fn volund_au_factory(_: *const ::std::ffi::c_void) -> *mut ::std::ffi::c_void {
+                $crate::glue::au_factory::<$effect>()
             }
             #[cfg(target_os = "macos")]
             #[unsafe(no_mangle)]

@@ -88,7 +88,7 @@
 | # | 決めたこと | 選ばなかった案 | 理由 |
 | --- | --- | --- | --- |
 | D1 | 言語は Rust。ほかの人のライブラリは使わない | C++17 | 配列の外を読む、消したものを使う、スレッドどうしで取り合う、といった間違いを、コンパイラが止める。製品のコードに `unsafe` は要らない。作るのに要る道具も Rust だけで済む。初めは C++17 で作り、2026-12-24 に替えた（前のものは `cpp` ブランチに残す） |
-| D2 | CLAP と VST3 は、VOLUND の口で直接つなぐ。AU と AAX は、CLAP から clap-wrapper（MIT）で作る | 全部を clap-wrapper で作る、全部を自前で書く | clap-wrapper の VST3 は、1 個で約 0.54 MB を使い、1 ブロックに届いたつまみの変化の最後の 1 点しか渡さない（v0.16.0 で確認済み）。AU と AAX は、足りない機能を補い、本家にも提案する |
+| D2 | CLAP・VST3・AU は、VOLUND の口で直接つなぐ。AAX は、CLAP から clap-wrapper（MIT）で作る | 全部を clap-wrapper で作る、全部を自前で書く | clap-wrapper の VST3 は、1 個で約 0.54 MB を使い、1 ブロックに届いたつまみの変化の最後の 1 点しか渡さない。AU では、動作中の作り直しができず、書き出し中の知らせも届かない（どちらも v0.16.0 で確認済み）。直接つなげば、Rust だけで済み、Mac のない PC でも AU を作れる（D15）。AU は、初めは clap-wrapper の予定で、2026-12-24 に替えた。AAX は、足りない機能を補い、本家にも提案する |
 | D3 | 画面は HTML で書く。標準部品だけなら VOLUND が直接描き、自由な HTML は OS の WebView で出す | 全部 WebView、全部自前の描画 | WebView は窓 1 つで約 430 MB 使う（11.1）。全部を自前で描くと、自由な画面が作れない |
 | D4 | 製品の情報は `volund.toml` だけに書く | コードの中の表と設定の両方に書く | コンパイルせずに検査でき、画面・操作卓の表・番号を同じ元から作れる |
 | D5 | 番号は道具が `volund.lock` で管理する | 人が気をつける | 一度出した番号が動くと、利用者の作品が壊れる |
@@ -113,7 +113,7 @@ flowchart LR
   C["ui/index.html<br/>画面（任意）"] --> F
   F --> K["CLAP"]
   F --> V["VST3"]
-  K --> U["AU"]
+  F --> U["AU"]
   K --> X["AAX"]
   K --> T["volund temper"]
   V --> T
@@ -128,7 +128,7 @@ flowchart LR
 
 ```mermaid
 flowchart TB
-  H["DAW"] <--> W["形式の口<br/>CLAP・VST3 は直接、AU・AAX は clap-wrapper"]
+  H["DAW"] <--> W["形式の口<br/>CLAP・VST3・AU は直接、AAX は clap-wrapper"]
   W <--> R["VOLUND ランタイム<br/>番号・保存・枠・格子"]
   R <--> M["記憶<br/>2 回目の再生はここから返す"]
   R <--> E["製品の音の処理"]
@@ -142,7 +142,7 @@ flowchart TB
 ```text
 src/              製品が使うもの：Effect、Block、つまみの型。約束する API はここだけ
 src/runtime/      どの形式でも同じ部分：格子、番号、保存、プリセット、共通の枠、画面の橋渡し
-src/formats/      形式ごとの口：CLAP と VST3
+src/formats/      形式ごとの口：CLAP・VST3・AU
 src/platform/     Windows・macOS・Linux の窓
 src/draw/         標準部品を直接描く（軽い窓）
 src/replay/       記憶（2 回目の再生は計算しない）
@@ -251,10 +251,10 @@ VOLUND は、この関数を自分で持つ。
 | --- | --- | --- |
 | CLAP | 直接 | Windows・macOS・Linux |
 | VST3 | 直接 | Windows・macOS・Linux |
-| AU（v2） | clap-wrapper | macOS |
+| AU（v2） | 直接 | macOS |
 | AAX | clap-wrapper ＋ VOLUND の追加分 | Windows・macOS |
 
-AU にも足りない所がある（v0.16.0 のコードで確認済み）。動作中の作り直しの依頼が空の関数で、書き出し中の知らせも渡していない。遅延が変わる設定に要るので、AAX と同じ段階で足す。
+AU で macOS から借りる関数（CoreFoundation・AudioToolbox・libdispatch）は、DAW が AU として開いたときに探す。CLAP や VST3 として開かれたときは、触らない。代わりの関数を渡せるので、AU の口の試験は、どの OS でもできる。
 
 依存のライセンスは CLAP・clap-wrapper・VST3 SDK が MIT（確認済み：v0.16.0 が取得する VST3 SDK の LICENSE）。Apache 2.0 と一緒に使える。
 
@@ -262,7 +262,7 @@ AU にも足りない所がある（v0.16.0 のコードで確認済み）。動
 
 - 形式ごとの製品番号と、パラメータの番号を `volund.lock` に記録し、コミットする。
 - パラメータの番号は「初めて現れた順」に 1 から振る。バイパスや Mix のような共通のものも同じ列に並べる。消した番号は使い回さない。
-- 理由：AU では、番号順の並びが Logic と GarageBand の自動化に影響する（clap-wrapper のヘッダーに記載。実機では未確認）。新しい番号が必ず最後に来れば、並びが動かない。
+- 理由：AU では、番号順の並びが Logic と GarageBand の自動化に影響する（clap-wrapper のヘッダーに記載。実機では未確認）。新しい番号が必ず最後に来れば、並びが動かない。AU の口は、つまみをいつも番号の順に見せる。
 - 範囲・曲線・段階の数を変えると、保存済みの自動化の意味が変わる。`volund check` が止める。
 
 ## 9. AAX
@@ -600,7 +600,7 @@ SW AUDIO 側のコードは、この作業では変えない。
 | 0 設計 | この設計書と仕様書 | 承認 | 読んで決める |
 | 1 骨組み | `new`・`check`・`forge`・`explain`、見本、AI 用の説明書、`--json` | 見本が CLAP と VST3 で動き、両方の検査に合格。G1・G2 | なし |
 | 2 検査 | `temper`・`listen`・`look`・`mcp`、わざと壊した見本、AI の課題集、安全の確かめ（14 章） | G3・G9・G15 | AI の課題を流す費用を認める |
-| 3 AAX | 9.1 の「足す」すべてと、AU の足りない所 | G4。auval に合格 | SDK を置き、Pro Tools で確認表を埋める |
+| 3 AU と AAX | AU の口と、9.1 の「足す」すべて | G4。auval に合格 | SDK を置き、Pro Tools で確認表を埋める |
 | 4 速さ・軽さ・遅延 | 記憶、標準部品の見た目（3 案を画像で見せる）、軽い窓、録音スイッチ | G11・G12・G13 | 見た目を選ぶ。普段の DAW で試す |
 | 5 差し替えと隔離 | `live`、鞘、権限を絞った中での `assay --run` | G5・G6 | 普段の DAW で試す |
 | 6 出荷 | `seal`・`ship`、ライセンスの部品、利用者の AI とのつなぎ口 | G7・G10 | 証明書を用意する |
@@ -612,6 +612,7 @@ SW AUDIO 側のコードは、この作業では変えない。
 | --- | --- | --- |
 | 1 骨組み | 全部。見本 2 つと説明書の例が、Linux で両方の公式検査に合格。Linux の PC から、Windows・macOS・Linux 用を 1 回で作れる。Linux の x86-64・ARM64 と Windows の x86-64 で、1 ビットも違わない音になる | 本物の Windows と macOS で動かして確かめる（G17 も）。Windows と macOS の PC で作る（G16） |
 | 2 検査 | `temper`（47 項目のうち 31）、わざと壊した見本 31 個 | `listen`・`look`・`mcp`、課題集、残りの項目、14 章の全部 |
+| 3 AU と AAX | AU の口。Linux の PC から、Mac 用の AU を作れる。口の動きは、macOS の代わりをする部品を相手に試した | 本物の Mac で確かめる（auval と DAW）。AAX の全部 |
 | 4 速さ・軽さ・遅延 | 記憶（メモリの分）。先に作って、API の約束が足りることを確かめた | SSD に置く分、全プラグインの合計での管理、画面、録音スイッチ |
 
 G14 は、どの段階でも、速さに関わる変更のたびに確かめる。

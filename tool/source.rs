@@ -7,6 +7,9 @@ macro_rules! files {
 /// src/ のファイル。src/tests/ は、製品では使わない
 pub const FILES: &[(&str, &str)] = files![
     "effect.rs"
+    "formats/au.rs"
+    "formats/au/abi.rs"
+    "formats/au/mac.rs"
     "formats/clap.rs"
     "formats/clap/abi.rs"
     "formats/mod.rs"

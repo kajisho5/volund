@@ -39,20 +39,6 @@ pub struct PluginFactory {
     pub create: unsafe extern "C" fn(*const PluginFactory, *const Host, id: *const c_char) -> *const Plugin,
 }
 
-/// clap-wrapper が AU を作るときに読む
-pub const AU_FACTORY: &CStr = c"clap.plugin-factory-info-as-auv2.draft0";
-#[repr(C)]
-pub struct AuFactory {
-    pub maker: *const c_char,
-    pub maker_name: *const c_char,
-    pub info: unsafe extern "C" fn(*const AuFactory, index: u32, *mut AuInfo) -> bool,
-}
-#[repr(C)]
-pub struct AuInfo {
-    pub kind: [c_char; 5],
-    pub subtype: [c_char; 5],
-}
-
 #[repr(C)]
 pub struct Descriptor {
     pub version: Version,
@@ -382,8 +368,6 @@ mod tests {
             PortRequest { 32, index 4, channels 8, kind 16 }
             ParamInfo { 1320, flags 4, cookie 8, name 16, module 272, min 1296, max 1304, default 1312 }
             Page { 552, id 256, name 260, params 516, is_for_preset 548 }
-            AuInfo { 10, subtype 5 }
-            AuFactory { 24 }
         }
     }
 }

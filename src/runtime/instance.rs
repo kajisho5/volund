@@ -243,6 +243,10 @@ impl Instance {
         self.side.store(side as u8, Ordering::Relaxed);
         true
     }
+    #[cfg(any(test, target_os = "macos"))] // AU だけが、今どちらかを聞かれる
+    pub(crate) fn is_offline(&self) -> bool {
+        self.offline.load(Ordering::Relaxed)
+    }
     pub(crate) fn offline(&self, on: bool) {
         if self.offline.swap(on, Ordering::Relaxed) != on && self.is_active() {
             self.ask(ASK_RESTART);

@@ -36,8 +36,8 @@ pub fn options() -> Vec<Opt> {
 pub fn run(args: &Args, report: &mut Report) -> Done<()> {
     let (project, lock) = check::inspect(&args.root, report, false)?;
     report.skipped.clear(); // 検査のほうの「未実施」。ここで知らせるのは、作れない形式だけ
-    let formats = choose(&project, &args.texts("--format"), report)?;
     let goals = aim(&args.texts("--target"), args.has("--debug"), report)?;
+    let formats = choose(&project, &args.texts("--format"), &goals, report)?;
     let mut forge = Forge { build: args.root.join("build"), project: &project, debug: args.has("--debug"), report };
     let made = forge.make(&lock, &goals, &formats, args.has("--clean"))?;
     let names: Vec<_> = if goals.len() == 1 {
@@ -76,22 +76,32 @@ pub fn suffix(format: &str) -> Option<&'static str> {
     match format {
         "clap" => Some(".clap"),
         "vst3" => Some(".vst3"),
+        "au" => Some(".component"),
         _ => None,
     }
 }
+/// その OS に、その形式があるか
+fn has_format(target: &Target, format: &str) -> bool {
+    format != "au" || target.os == "macos"
+}
 
 /// 今回作る形式。作れないものは、理由を report に入れて飛ばす
-fn choose(project: &Project, asked: &[String], report: &mut Report) -> Done<Vec<&'static str>> {
+fn choose(project: &Project, asked: &[String], goals: &[Goal], report: &mut Report) -> Done<Vec<&'static str>> {
     if let Some(format) = asked.iter().find(|format| !project.formats.contains(format)) {
         let title = say!("{format} は、この製品の形式に入っていない", "{format} is not one of the formats of this product");
         let problem = Problem::new("usage", title).at(project::FILE, None).found(project.formats.join(" "));
         return report.stop(USAGE, problem.fix(say!("[formats] の build に \"{format}\" を足す", "add \"{format}\" to build in [formats]")));
     }
     let wanted = if asked.is_empty() { &project.formats } else { asked };
-    let (can, cannot): (Vec<_>, Vec<_>) = FORMATS.into_iter().filter(|format| wanted.iter().any(|one| one == format)).partition(|format| suffix(format).is_some());
+    let can_make = |format: &&str| suffix(format).is_some() && goals.iter().any(|goal| has_format(goal.0, format));
+    let (can, cannot): (Vec<_>, Vec<_>) = FORMATS.into_iter().filter(|format| wanted.iter().any(|one| one == format)).partition(can_make);
     for format in cannot {
         let name = format.to_uppercase();
-        report.skip(format, say!("{name} を作る部分は、まだない", "building {name} is not implemented yet"));
+        let why = match suffix(format) {
+            None => say!("{name} を作る部分は、まだない", "building {name} is not implemented yet"),
+            Some(_) => say!("{name} は macOS だけの形式。--target macos で、この PC でも作れる", "{name} exists only on macOS; --target macos builds it on this computer too"),
+        };
+        report.skip(format, why);
     }
     if can.is_empty() {
         return report.stop(USAGE, Problem::new("usage", pick("作れる形式がない", "none of the formats can be built")));
@@ -100,13 +110,13 @@ fn choose(project: &Project, asked: &[String], report: &mut Report) -> Done<Vec<
 }
 
 /// ホストが読む形。置く場所と、その中身。中のライブラリは、どの形式も同じ
-pub fn bundle(target: &Target, project: &Project, format: &str, binary: &[u8]) -> Vec<(PathBuf, Vec<u8>)> {
+pub fn bundle(target: &Target, project: &Project, lock: &Lock, format: &str, binary: &[u8]) -> Vec<(PathBuf, Vec<u8>)> {
     let name = &project.name;
     let out = PathBuf::from(format!("{name}{}", suffix(format).unwrap_or_default()));
     let (contents, cpu) = (out.join("Contents"), kit::cpu(target.triples[0]));
     match (target.os, format) {
         ("macos", _) => vec![
-            (contents.join("Info.plist"), info(project, format).into_bytes()),
+            (contents.join("Info.plist"), info(project, lock, format).into_bytes()),
             (contents.join("PkgInfo"), b"BNDL????".to_vec()),
             (contents.join("MacOS").join(name), binary.to_vec()),
         ],
@@ -117,7 +127,7 @@ pub fn bundle(target: &Target, project: &Project, format: &str, binary: &[u8]) -
 }
 
 /// macOS の Info.plist
-fn info(project: &Project, format: &str) -> String {
+fn info(project: &Project, lock: &Lock, format: &str) -> String {
     let entries = [
         ("CFBundleDevelopmentRegion", "en"),
         ("CFBundleExecutable", &project.name),
@@ -130,12 +140,34 @@ fn info(project: &Project, format: &str) -> String {
         ("CFBundleVersion", &project.version),
     ];
     let plain = |text: &str| text.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;");
-    let rows = entries.map(|(key, value)| format!("\t<key>{key}</key>\n\t<string>{}</string>\n", plain(value)));
+    let rows = |entries: &[(&str, &str)], tabs: &str| -> String {
+        entries.iter().map(|(key, value)| format!("{tabs}<key>{key}</key>\n{tabs}<string>{}</string>\n", plain(value))).collect()
+    };
+    // macOS は、この表で AU を見つける
+    let component = if format == "au" {
+        let entries = [
+            ("name", &*format!("{}: {}", project.maker_name, project.name)),
+            ("description", if project.summary.is_empty() { &project.name } else { &project.summary }),
+            ("type", lock.id("au_type")),
+            ("subtype", lock.id("au_subtype")),
+            ("manufacturer", &project.maker_code),
+            ("factoryFunction", "volund_au_factory"),
+        ];
+        // 1.2.3 は 0x010203。1 つの数は 255 まで
+        let version = project.version.split('.').fold(0, |sum, part| sum << 8 | part.parse().unwrap_or(255).min(255_u32));
+        format!(
+            "\t<key>AudioComponents</key>\n\t<array>\n\t\t<dict>\n{}\t\t\t<key>version</key>\n\t\t\t<integer>{version}</integer>\n\
+             \t\t\t<key>sandboxSafe</key>\n\t\t\t<true/>\n\t\t</dict>\n\t</array>\n",
+            rows(&entries, "\t\t\t")
+        )
+    } else {
+        String::new()
+    };
     format!(
         "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n\
          <!DOCTYPE plist PUBLIC \"-//Apple//DTD PLIST 1.0//EN\" \"http://www.apple.com/DTDs/PropertyList-1.0.dtd\">\n\
-         <plist version=\"1.0\">\n<dict>\n{}\t<key>NSHighResolutionCapable</key>\n\t<true/>\n</dict>\n</plist>\n",
-        rows.concat()
+         <plist version=\"1.0\">\n<dict>\n{}{component}\t<key>NSHighResolutionCapable</key>\n\t<true/>\n</dict>\n</plist>\n",
+        rows(&entries, "\t")
     )
 }
 
@@ -174,8 +206,8 @@ impl Forge<'_> {
         let mut made = Vec::new();
         for ((target, folder), binary) in goals.iter().zip(&binaries) {
             let out = self.build.join(folder);
-            for format in formats {
-                for (path, data) in bundle(target, self.project, format, binary) {
+            for format in formats.iter().filter(|format| has_format(target, format)) {
+                for (path, data) in bundle(target, self.project, lock, format, binary) {
                     self.io(files::put(&out.join(path), &data, true))?;
                 }
                 let name = if folder.ends_with(target.name) { format!("{}/{format}", target.name) } else { format.to_string() };
@@ -190,7 +222,7 @@ impl Forge<'_> {
         for path in files::list(&self.build).at(&self.build)? {
             let name = path.file_name().unwrap_or_default().to_string_lossy();
             let is_mine = matches!(&*name, "cargo" | "volund" | "volund.rs" | "debug") || TARGETS.iter().any(|target| target.name == name);
-            if is_mine || name.ends_with(".clap") || name.ends_with(".vst3") {
+            if is_mine || FORMATS.into_iter().filter_map(suffix).any(|end| name.ends_with(end)) {
                 files::remove(&path)?;
             }
         }

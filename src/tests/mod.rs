@@ -2,6 +2,7 @@
 #![allow(clippy::needless_range_loop)] // 音の計算は、チャンネルと位置の番号で書いたほうが読みやすい
 
 mod alloc;
+mod au;
 mod frame;
 mod grid;
 mod host;

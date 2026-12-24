@@ -6,7 +6,7 @@ use std::cell::RefCell;
 
 /// mode が B の間、壊れた値を出す。level は、変わったときだけ読む
 #[derive(Default)]
-struct Crack {
+pub(super) struct Crack {
     size: f32,
     ready: bool,
 }
@@ -83,7 +83,7 @@ impl Effect for Hooked {
 }
 
 /// 作れない
-struct Refuses;
+pub(super) struct Refuses;
 impl Default for Refuses {
     fn default() -> Self {
         panic!("作りたくない")
@@ -107,10 +107,10 @@ impl Effect for Trips {
 
 /// 言われたときに、言われた値を write() する
 #[derive(Default)]
-struct Pen {
+pub(super) struct Pen {
     grid: usize,
 }
-thread_local! { static PLAN: RefCell<Vec<(usize, f32)>> = const { RefCell::new(Vec::new()) }; } // 何番目の格子で、いくつに
+thread_local! { pub(super) static PLAN: RefCell<Vec<(usize, f32)>> = const { RefCell::new(Vec::new()) }; } // 何番目の格子で、いくつに
 impl Effect for Pen {
     type Params = Params;
     fn reset(&mut self) {

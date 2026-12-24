@@ -1,4 +1,4 @@
-//! CLAP の口。AU と AAX は、これを clap-wrapper が変換する
+//! CLAP の口
 
 pub mod abi;
 
@@ -556,11 +556,10 @@ static REMOTE_CONTROLS: abi::RemoteControls = abi::RemoteControls {
 
 const MOST_FEATURES: usize = 16;
 
-/// 製品 1 つの、入口の中身。ホストには、中の `plugins` や `au` を指すポインターを渡す
+/// 製品 1 つの、入口の中身。ホストには、中の `plugins` を指すポインターを渡す
 #[repr(C)]
 struct Factory {
     plugins: abi::PluginFactory,
-    au: abi::AuFactory,
     descriptor: abi::Descriptor,
     product: Product,
 }
@@ -570,7 +569,6 @@ impl Factory {
         let i = product.info;
         Factory {
             plugins: abi::PluginFactory { count: Self::count, descriptor: Self::descriptor, create: Self::create },
-            au: abi::AuFactory { maker: i.au_maker.as_ptr(), maker_name: i.vendor.as_ptr(), info: Self::au_info },
             descriptor: abi::Descriptor {
                 version: abi::VERSION,
                 id: i.id.as_ptr(),
@@ -593,13 +591,6 @@ impl Factory {
     unsafe extern "C" fn descriptor(this: *const abi::PluginFactory, index: u32) -> *const abi::Descriptor {
         // SAFETY: ホストは、get_factory() が返したものを渡す。plugins は Factory の頭にある
         if index == 0 { unsafe { &raw const (*this.cast::<Factory>()).descriptor } } else { null() }
-    }
-    unsafe extern "C" fn au_info(this: *const abi::AuFactory, index: u32, to: *mut abi::AuInfo) -> bool {
-        // SAFETY: 同じく。au は Factory の中にある
-        let info = unsafe { (*this.byte_sub(std::mem::offset_of!(Factory, au)).cast::<Factory>()).product.info };
-        let four = |x: &CStr| text(&x.to_string_lossy());
-        // SAFETY: to には書ける
-        index == 0 && unsafe { give(to, Some(abi::AuInfo { kind: four(info.au_type), subtype: four(info.au_subtype) })) }
     }
     unsafe extern "C" fn create(this: *const abi::PluginFactory, host: *const abi::Host, wanted: *const c_char) -> *const abi::Plugin {
         // SAFETY: descriptor() と同じ
@@ -708,15 +699,6 @@ impl<E: Effect> Mouth<E> {
         }
         let factory = std::ptr::from_ref(Self::FACTORY);
         // SAFETY: id は、終わりに 0 のある文字。factory は、いつまでもある
-        unsafe {
-            let id = CStr::from_ptr(id);
-            if id == abi::PLUGIN_FACTORY {
-                (&raw const (*factory).plugins).cast()
-            } else if id == abi::AU_FACTORY {
-                (&raw const (*factory).au).cast()
-            } else {
-                null()
-            }
-        }
+        unsafe { if CStr::from_ptr(id) == abi::PLUGIN_FACTORY { (&raw const (*factory).plugins).cast() } else { null() } }
     }
 }

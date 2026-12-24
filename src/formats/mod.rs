@@ -1,5 +1,7 @@
 //! ホストの形式ごとの口。どれも、同じ `Instance` を動かす
 
+#[cfg(any(test, target_os = "macos"))]
+pub(crate) mod au;
 pub(crate) mod clap;
 pub(crate) mod vst3;
 

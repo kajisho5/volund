@@ -10,6 +10,8 @@ pub mod abi {
 pub use crate::formats::clap::abi::Entry as ClapEntry;
 pub use crate::params::Seat;
 use crate::Effect;
+#[cfg(target_os = "macos")]
+use crate::formats::au;
 use crate::formats::{clap, vst3};
 use std::ffi::{CStr, c_void};
 
@@ -21,6 +23,12 @@ pub const fn clap_entry<E: Effect>() -> ClapEntry {
 /// VST3 の `GetPluginFactory` が返すもの
 pub fn vst3_factory<E: Effect>() -> *mut c_void {
     vst3::Mouth::<E>::factory()
+}
+
+/// AU の `volund_au_factory` が返すもの。名前は、Info.plist に書いてある
+#[cfg(target_os = "macos")]
+pub fn au_factory<E: Effect>() -> *mut c_void {
+    au::factory::<E>()
 }
 
 /// つまみの曲線
