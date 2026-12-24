@@ -100,7 +100,7 @@ fn frame_params() -> [(&'static str, Param); 5] {
 }
 
 /// effect が名乗れる CLAP の分類
-const FEATURES: &str = "audio-effect analyzer filter phaser equalizer de-esser phase-vocoder granular frequency-shifter pitch-shifter \
+pub const FEATURES: &str = "audio-effect analyzer filter phaser equalizer de-esser phase-vocoder granular frequency-shifter pitch-shifter \
     distortion transient-shaper compressor expander gate limiter flanger chorus delay reverb tremolo glitch utility pitch-correction \
     restoration multi-effects mixing mastering mono stereo";
 
@@ -110,7 +110,7 @@ pub fn is_kind(feature: &str) -> bool {
 }
 
 /// 書き方は決まっているが、まだ動かないもの。動くようになったら、ここから消す
-const NOT_YET: [Later; 10] = [
+pub const NOT_YET: [Later; 10] = [
     ("audio.midi_in", "MIDI の受け取り", "MIDI input"),
     ("audio.live", "録音スイッチ", "the recording switch"),
     ("param.short", "操作卓の短い表示", "short names on control surfaces"),
@@ -257,7 +257,7 @@ fn audio() -> Vec<Rule> {
 fn frame() -> Vec<Rule> {
     frame_params().into_iter().skip(1).map(|(key, _)| flag(key, false)).collect()
 }
-fn param() -> Vec<Rule> {
+pub fn param() -> Vec<Rule> {
     let steps = pick("2〜128 個の名前。1 つ 32 文字まで", "2 to 128 names of up to 32 characters");
     let short = pick("1 つ以上の名前を、長い順に。1 つ 32 文字まで", "one or more names, longest first, up to 32 characters each");
     let names = |value: &Value| value.list().iter().all(|one| is_text(one, 32));
@@ -310,6 +310,11 @@ fn allow() -> Vec<Rule> {
         Rule::new("value", relaxed, "-100", is_number_or_text).need(),
         text("reason", 200, pick("ゆるめる理由", "why it is relaxed")).need(),
     ]
+}
+
+/// 1 つずつしか書けない表と、その項目
+pub fn tables() -> [(&'static str, Vec<Rule>); 7] {
+    [("plugin", plugin()), ("maker", maker()), ("formats", formats()), ("audio", audio()), ("frame", frame()), ("ui", ui()), ("ai", ai())]
 }
 
 // ---- 項目どうしの決まり ----
@@ -425,10 +430,11 @@ fn continuous(source: &mut Source, at: &Section, v: &Value, param: &mut Param) {
         source.bad(at, "default", Problem::new("", title).found(shown(default)).expected(finite()).fix(fix));
     }
     let curve = param.curve.as_str();
-    if curve == "skew" && !at.data.has("k") {
-        if let Some(k) = rule("k") {
-            source.lack(at, k, pick("。大きいほど、小さい値を細かく動かせる", "; a larger k gives finer control near min"));
-        }
+    if let Some(k) = rule("k")
+        && curve == "skew"
+        && !at.data.has("k")
+    {
+        source.lack(at, k, pick("。大きいほど、小さい値を細かく動かせる", "; a larger k gives finer control near min"));
     }
     if matches!(curve, "lin" | "log" | "fader")
         && let Some(found) = at.data.get("k")
@@ -595,7 +601,7 @@ pub fn load(root: &Path, report: &mut Report) -> Done<Project> {
     let (mut source, top) = Source::open(FILE, &raw, report, "C01", None)?;
     let source = &mut source;
     source.later = NOT_YET.to_vec();
-    let known = [("plugin", plugin()), ("maker", maker()), ("formats", formats()), ("audio", audio()), ("frame", frame()), ("ui", ui()), ("ai", ai())];
+    let known = tables();
     source.homes = known.iter().map(|(name, rules)| (*name, rules.iter().map(|rule| rule.key).collect())).collect();
 
     let top = outside(&top);

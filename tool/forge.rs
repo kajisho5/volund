@@ -18,7 +18,7 @@ use std::fs::{self, File, TryLockError};
 use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 use std::process::Command;
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use std::time::{Duration, UNIX_EPOCH};
 
 const MAX_ERRORS: usize = 20; // コンパイルエラーは、最初のもの以外は巻き添えのことが多い
 
@@ -74,7 +74,7 @@ fn choose(project: &Project, asked: &[String], report: &mut Report) -> Done<Vec<
 }
 
 /// ホストが読む形。置く場所と、その中身。中のライブラリは、どの形式も同じ
-fn bundle(os: &str, project: &Project, format: &str, binary: &[u8]) -> Vec<(PathBuf, Vec<u8>)> {
+pub fn bundle(os: &str, project: &Project, format: &str, binary: &[u8]) -> Vec<(PathBuf, Vec<u8>)> {
     let name = &project.name;
     let out = PathBuf::from(format!("{name}{}", suffix(format).unwrap_or_default()));
     let contents = out.join("Contents");
@@ -142,6 +142,7 @@ impl Forge<'_> {
         if clean {
             self.io(self.clean())?;
         }
+        self.io(self.sweep())?;
         self.io(self.prepare(lock))?;
         let binary = self.cargo()?;
         let out = if self.debug { self.build.join("debug") } else { self.build.clone() };
@@ -161,6 +162,19 @@ impl Forge<'_> {
             let name = path.file_name().unwrap_or_default().to_string_lossy();
             if matches!(&*name, "cargo" | "volund" | "volund.rs" | "debug") || name.ends_with(".clap") || name.ends_with(".vst3") {
                 files::remove(&path)?;
+            }
+        }
+        Ok(())
+    }
+
+    /// 前の forge が、書いている途中で止められたときの残りを消す。配るもののフォルダに、混ざらないように
+    fn sweep(&self) -> Result<(), Trouble> {
+        let mut rest = files::list(&self.build).at(&self.build)?;
+        while let Some(path) = rest.pop() {
+            if path.extension().is_some_and(|x| x == "tmp") {
+                files::remove(&path)?;
+            } else if path.is_dir() && !path.is_symlink() && !["cargo", "log", "temper"].iter().any(|name| path.ends_with(name)) {
+                rest.extend(files::list(&path).at(&path)?);
             }
         }
         Ok(())
@@ -275,7 +289,7 @@ fn alone(build: &Path) -> Result<File, Trouble> {
 }
 
 fn cargo() -> Command {
-    let mut path = env::var_os("PATH").unwrap_or_default();
+    let mut path = env::var_os("PATH").unwrap_or(if cfg!(windows) { "." } else { "/usr/bin:/bin" }.into());
     let home = env::var_os("CARGO_HOME").map(PathBuf::from).or(env::home_dir().map(|home| home.join(".cargo")));
     if let Some(home) = home {
         path.push(if cfg!(windows) { ";" } else { ":" });
@@ -304,17 +318,15 @@ fn shell(command: &Command) -> String {
 // cargo は、ファイルの日付が前のビルドより新しいかだけを見る。日付の古いファイルに差し替えると気づかないので、
 // 使ったファイルの日付を覚えておき、違っていたら最初から作り直す
 
-const USED: &str = "used.txt"; // 1 行目はビルドが終わった時刻。あとは、使ったファイルの日付と名前
+const USED: &str = "used.txt"; // 1 行目は、できたものの日付。これより新しいファイルなら、cargo も気づく。あとは、使ったファイルの日付と名前
 
-fn date(time: SystemTime) -> u128 {
-    time.duration_since(UNIX_EPOCH).unwrap_or_default().as_nanos()
-}
-fn date_of(name: &str) -> Option<u128> {
-    fs::metadata(name).and_then(|about| about.modified()).ok().map(date)
+fn date_of(path: impl AsRef<Path>) -> Option<u128> {
+    let date = fs::metadata(path).and_then(|about| about.modified()).ok()?;
+    Some(date.duration_since(UNIX_EPOCH).unwrap_or_default().as_nanos())
 }
 
 fn remember(work: &Path, made: &[PathBuf]) -> Result<(), Trouble> {
-    let mut text = format!("{}\n", date(SystemTime::now()));
+    let mut text = format!("{}\n", made.iter().filter_map(date_of).max().unwrap_or(u128::MAX));
     for library in made {
         // 隣に、使ったファイルの一覧がある。名前の中の空白には、\ が付く
         let listed = fs::read_to_string(library.with_extension("d")).unwrap_or_default();

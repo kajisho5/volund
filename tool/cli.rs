@@ -270,7 +270,7 @@ fn attempt(words: &[OsString], args: &mut Args, report: &mut Report) -> Done<()>
 fn is_english(words: &[OsString]) -> bool {
     let after = words.windows(2).filter(|two| two[0] == "--lang").map(|two| (&two[1], "en", "ja"));
     let joined = words.iter().map(|word| (word, "--lang=en", "--lang=ja"));
-    after.chain(joined).filter(|(word, en, ja)| *word == en || *word == ja).next_back().is_some_and(|(word, en, _)| word == en)
+    after.chain(joined).rfind(|(word, en, ja)| *word == en || *word == ja).is_some_and(|(word, en, _)| word == en)
 }
 
 pub fn main(words: &[OsString]) -> ExitCode {

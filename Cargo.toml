@@ -15,6 +15,10 @@ include = ["/src", "/tool", "/LICENSE", "/NOTICE", "/README.md"]
 name = "volund"
 path = "tool/main.rs"
 
+[[test]]
+name = "all"
+path = "tests/main.rs"
+
 # 依存ライブラリは使わない。増やすときは docs/design.md 5 章の D1 を先に変える
 [dependencies]
 

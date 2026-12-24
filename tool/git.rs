@@ -7,7 +7,7 @@ use std::time::Duration;
 
 /// git の答え。git がないか、失敗したら、その理由
 fn ask(root: &Path, args: &[&str]) -> Result<Vec<u8>, String> {
-    let said = process::run(Command::new("git").arg("-C").arg(root).args(args), Duration::from_secs(30)).map_err(|e| e.to_string())?;
+    let said = process::run(Command::new("git").arg("-C").arg(root).args(args), Duration::from_secs(30)).map_err(|e| format!("git: {e}"))?;
     if said.status.success() {
         return Ok(said.out);
     }

@@ -67,8 +67,8 @@ fn blocks(data: &[u8]) -> Vec<[u32; 16]> {
     all.push(0x80);
     all.resize((all.len() + 8).next_multiple_of(64) - 8, 0);
     all.extend((data.len() as u64 * 8).to_be_bytes());
-    let word = |bytes: &[u8]| u32::from_be_bytes([bytes[0], bytes[1], bytes[2], bytes[3]]);
-    all.chunks_exact(64).map(|block| std::array::from_fn(|i| word(&block[i * 4..]))).collect()
+    let words = |block: &[u8; 64]| std::array::from_fn(|i| u32::from_be_bytes(block.as_chunks().0[i]));
+    all.as_chunks().0.iter().map(words).collect()
 }
 
 /// URL の名前空間の UUID バージョン 5（RFC 9562）

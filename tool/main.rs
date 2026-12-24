@@ -23,6 +23,9 @@ mod text;
 mod toml;
 mod value;
 
+#[cfg(test)]
+mod tests;
+
 use std::ffi::OsString;
 use std::process::ExitCode;
 

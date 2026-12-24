@@ -1,0 +1,219 @@
+//! Rust の名前、できたものの置き方、道具に入っている VOLUND、読み書きの部品
+
+use super::good;
+use super::scene::{Scene, changed, replaced};
+use crate::names::{TAKEN, is_usable, step_name, type_name};
+use crate::process::run;
+use crate::{code, files, forge, json, lock, report, source};
+use std::collections::BTreeSet;
+use std::fs;
+use std::io::{ErrorKind, Write};
+use std::path::Path;
+use std::process::{Command, Stdio};
+use std::sync::Mutex;
+use std::time::Duration;
+
+// ---- 名前 ----
+
+#[test]
+fn names_of_steps() {
+    let names = [
+        ("Soft Clip", "SoftClip"),
+        ("1/4", "_1_4"),
+        ("-6 dB", "Minus6DB"),
+        ("+6 dB", "Plus6DB"),
+        ("C#", "CSharp"),
+        ("B♭", "BFlat"),
+        ("∞", "Infinity"),
+        ("なめらか", "なめらか"),
+        ("★", "Step8"),
+        ("×2", "_2"),
+        ("A-B", "AB"),
+        ("é", "É"),
+        ("D・E", "DE"),
+        ("x²", "X"),
+        ("E -6", "EMinus6"),
+        ("14", "_14"),
+        ("Ａ ﾊﾞ", "Step16"),
+    ];
+    for (i, (text, name)) in names.into_iter().enumerate() {
+        assert_eq!(step_name(text, i), name);
+    }
+    assert_eq!((&*type_name("filter.type"), &*type_name("a_1.2")), ("FilterType", "A1_2"));
+}
+
+/// source を、警告もなしにコンパイルできるか
+fn compiles(source: &str) -> Result<(), String> {
+    let scene = Scene::new();
+    let mut command = scene.command("rustc");
+    command.args(["--edition", "2024", "--crate-type", "lib", "--emit", "metadata", "-D", "warnings", "-"]);
+    let mut child = command.stdin(Stdio::piped()).stderr(Stdio::piped()).spawn().unwrap();
+    child.stdin.take().unwrap().write_all(source.as_bytes()).unwrap();
+    let done = child.wait_with_output().unwrap();
+    if done.status.success() { Ok(()) } else { Err(String::from_utf8_lossy(&done.stderr).into_owned()) }
+}
+/// いくつかを並べて試す
+fn all_compile(sources: Vec<String>) -> Vec<(String, Result<(), String>)> {
+    let (rest, done) = (Mutex::new(sources), Mutex::new(Vec::new()));
+    std::thread::scope(|scope| {
+        for _ in 0..4 {
+            scope.spawn(|| {
+                loop {
+                    let Some(source) = rest.lock().unwrap().pop() else { break };
+                    let result = compiles(&source);
+                    done.lock().unwrap().push((source, result));
+                }
+            });
+        }
+    });
+    done.into_inner().unwrap()
+}
+
+/// 段階の名前に使うと決めた文字は、どれも rustc が受け付ける
+#[test]
+fn every_letter_of_the_names() {
+    let texts = ('\0'..=char::MAX).flat_map(|c| [c.to_string(), format!("a{c}")]);
+    let names: Vec<_> = texts.map(|text| step_name(&text, 0)).collect::<BTreeSet<_>>().into_iter().collect();
+    assert!(names.len() > 60_000, "{}", names.len());
+    let sources = names.chunks(3000).map(|names| {
+        let constants: String = names.iter().map(|name| format!("pub const {name}: u8 = 0;\n")).collect();
+        format!("#![allow(non_upper_case_globals, uncommon_codepoints, confusable_idents, mixed_script_confusables)]\n{constants}")
+    });
+    for (_, result) in all_compile(sources.collect()) {
+        result.unwrap();
+    }
+}
+
+/// 使えないと決めた名前は、本当に使えない。使えると決めた名前は使える
+#[test]
+fn words_the_compiler_keeps() {
+    let words = "Self abstract as async await become box break const continue crate do dyn else enum extern false final fn for gen if impl in let \
+                 loop macro match mod move mut override priv pub ref return self static struct super trait true try type typeof unsafe unsized use \
+                 virtual where while yield auto default float raw register safe union";
+    let sources = words.split_whitespace().map(|word| format!("pub struct P {{ pub {word}: u8 }}")).collect();
+    for (source, result) in all_compile(sources) {
+        let word = source.split_whitespace().nth(5).unwrap().trim_end_matches(':');
+        assert_eq!(is_usable(word), result.is_ok(), "{word}");
+    }
+}
+
+/// 段階の型に付けると困る名前が、断る一覧に全部ある。下の 4 つは、製品のコードにはまず出てこないので許す
+#[test]
+fn names_of_the_prelude() {
+    let library = source::FILES.iter().find(|(name, _)| *name == "lib.rs").unwrap().1;
+    let prelude = library.split_once("pub mod prelude {").unwrap().1;
+    let is_type = |word: &&str| word.starts_with(|c: char| c.is_ascii_uppercase()) && word.chars().nth(1).is_some_and(|c| c.is_ascii_lowercase());
+    let names: BTreeSet<_> = prelude.split(|c: char| !c.is_ascii_alphanumeric()).filter(is_type).filter(|name| !TAKEN.contains(name)).collect();
+    assert_eq!(names, ["Choice", "Level", "Range", "Transport"].into());
+}
+
+// ---- できたもの ----
+
+/// 形式と分類を、生成コードに出たとおりに見る
+#[test]
+fn features() {
+    let one = |features: &str, layouts: &str| {
+        let project = good(&replaced(&changed("[\"distortion\"]", features), "layouts   = [\"mono\", \"stereo\"]", &format!("layouts = {layouts}")));
+        let lock = lock::update(&project, &mut report::Report::new("check"), false).unwrap_or_else(|_| panic!("{features}"));
+        let code = code::code(&project, &lock);
+        let line = |start: &str| code.lines().find_map(|line| line.trim().strip_prefix(start)).unwrap_or_else(|| panic!("{start}がない\n{code}")).to_string();
+        (line("vst3_features: "), line("features: "))
+    };
+    let clap = |names: &str| format!("&[{}],", names.split(' ').map(|name| format!("c\"{name}\"")).collect::<Vec<_>>().join(", "));
+    let both = "[\"mono\", \"stereo\"]";
+    for (features, layouts, vst3, names) in [
+        ("[\"distortion\"]", both, "Fx|Distortion", "audio-effect distortion stereo mono"),
+        ("[\"compressor\", \"limiter\", \"mastering\"]", "[\"mono\"]", "Fx|Dynamics|Mastering|Mono", "audio-effect compressor limiter mastering mono"),
+        ("[\"granular\", \"example-audio:odd\"]", "[\"stereo\"]", "Fx|Stereo", "audio-effect granular example-audio:odd stereo"),
+        ("[\"stereo\", \"reverb\"]", "[\"stereo\", \"mono\"]", "Fx|Reverb", "audio-effect stereo reverb mono"),
+    ] {
+        assert_eq!(one(features, layouts), (format!("\"{vst3}\","), clap(names)));
+    }
+}
+
+/// どの OS のものも、中身の置き方だけは、ここで確かめられる
+#[test]
+fn bundles() {
+    let project = good(&changed("First Blade", "A & B"));
+    let places = |os, format| forge::bundle(os, &project, format, b"library").into_iter().map(|(path, _)| path.to_str().unwrap().replace('\\', "/")).collect::<Vec<_>>();
+    assert_eq!(places("linux", "clap"), ["A & B.clap"]);
+    assert_eq!(places("linux", "vst3"), [format!("A & B.vst3/Contents/{}-linux/A & B.so", std::env::consts::ARCH)]);
+    assert_eq!(places("windows", "clap"), ["A & B.clap"]);
+    assert_eq!(places("windows", "vst3"), ["A & B.vst3/Contents/x86_64-win/A & B.vst3"]);
+    for format in ["clap", "vst3"] {
+        let made = forge::bundle("macos", &project, format, b"library");
+        let top = format!("A & B.{format}/Contents");
+        assert_eq!(places("macos", format), [format!("{top}/Info.plist"), format!("{top}/PkgInfo"), format!("{top}/MacOS/A & B")]);
+        assert_eq!((&*made[1].1, &*made[2].1), (&b"BNDL????"[..], &b"library"[..]));
+        let info = str::from_utf8(&made[0].1).unwrap();
+        let value = |key: &str| info.split_once(&format!("<key>{key}</key>\n\t<string>")).unwrap().1.split_once("</string>").unwrap().0;
+        assert_eq!(value("CFBundleIdentifier"), format!("com.example.first-blade.{format}"));
+        assert_eq!((value("CFBundleExecutable"), value("CFBundleVersion")), ("A &amp; B", "0.1.0"));
+    }
+}
+
+/// 道具に入れた VOLUND のファイルに、抜けも余りもない
+#[test]
+fn the_library_inside() {
+    let here = Path::new(env!("CARGO_MANIFEST_DIR"));
+    if !here.join("tests").exists() {
+        return; // 配った 1 つのファイルの中には、src/ がない
+    }
+    fn look(at: &Path, found: &mut Vec<std::path::PathBuf>) {
+        for path in fs::read_dir(at).unwrap().map(|one| one.unwrap().path()) {
+            if path.is_dir() { look(&path, found) } else { found.push(path) }
+        }
+    }
+    let mut found = Vec::new();
+    look(&here.join("src"), &mut found);
+    let names: BTreeSet<_> = found.iter().map(|path| files::from(&here.join("src"), path)).filter(|name| !name.starts_with("tests/")).collect();
+    assert_eq!(names, source::FILES.iter().map(|(name, _)| name.to_string()).collect());
+    assert!(source::manifest().contains(&format!("version = \"{}\"", env!("CARGO_PKG_VERSION"))));
+}
+
+// ---- 読み書きと、別のプログラム ----
+
+#[test]
+fn json() {
+    let read = |text| json::read(text).map(|value| value.pretty().split_whitespace().collect::<String>());
+    for text in ["[]", "{}", "[1,-2.5,true,null,\"a\"]", "{\"a\":{\"b\":[\"あ🗡\"]}}"] {
+        assert_eq!(read(text).as_deref(), Some(text));
+    }
+    assert_eq!(read(r#" "\u3042\ud83d\udde1\n\"\\\/" "#).as_deref(), Some(r#""あ🗡\n\"\\/""#));
+    for text in ["", "[", "[1,]", "{\"a\"}", "{a:1}", "\"a", "nul", "1 2", "\"\\ud83d\"", "\"\\x\""] {
+        assert_eq!(read(text), None, "{text}");
+    }
+    assert_eq!(json::read(&"[".repeat(1_000_000)), None); // 深すぎても落ちない
+}
+
+#[cfg(unix)]
+#[test]
+fn other_programs() {
+    let shell = |line: &str, patience| run(Command::new("sh").args(["-c", line]), patience);
+    let long = Duration::from_secs(60);
+    let said = shell("yes 1234567 | head -c 3000000; yes | head -c 3000000 >&2; exit 3", long).unwrap(); // 両方にたくさん出しても、詰まらない
+    assert_eq!((said.out.len(), said.err.len(), said.status.code()), (3_000_000, 3_000_000, Some(3)));
+    let start = std::time::Instant::now();
+    let late = shell("sleep 50 & sleep 50; echo x", Duration::from_millis(100)).err().unwrap(); // 動かしたものの、その先も止める
+    assert_eq!((late.kind(), start.elapsed() < Duration::from_secs(20)), (ErrorKind::TimedOut, true));
+    assert_eq!(run(&mut Command::new("no-such-program"), long).err().unwrap().kind(), ErrorKind::NotFound);
+}
+
+#[test]
+fn files_change_only_when_needed() {
+    let scene = Scene::new();
+    let path = scene.path("深い 所/a.txt");
+    files::put(&path, b"1", false).unwrap();
+    let date = || fs::metadata(&path).unwrap().modified().unwrap();
+    let before = date();
+    files::put(&path, b"1", false).unwrap();
+    assert_eq!(date(), before);
+    files::put(&path, b"2", false).unwrap();
+    assert_eq!((fs::read(&path).unwrap(), scene.files("")), (b"2".to_vec(), vec!["深い 所/a.txt".to_string()])); // 一時ファイルが残らない
+    fs::create_dir(scene.path("b")).unwrap();
+    assert!(files::put(&scene.path("b"), b"1", false).is_err());
+    assert_eq!(scene.files(""), ["深い 所/a.txt"]);
+    files::remove(&scene.path("深い 所")).unwrap();
+    files::remove(&scene.path("ない")).unwrap();
+    assert_eq!(fs::read_dir(&scene.root).unwrap().count(), 1);
+}
