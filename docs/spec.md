@@ -34,7 +34,7 @@ first-blade/
 
 番号の記録（`volund.lock`、4 章）は、最初の `volund check` か `volund forge` が作る。ひな形のつまみを書き換えてから番号が付くように、`new` では作らない。
 
-`build/` は道具が作る場所で、コミットしない。VOLUND 本体は製品に写さず、`forge` が書く `build/volund/Cargo.toml` が、その PC の VOLUND を指す。
+`build/` は道具が作る場所で、コミットしない。VOLUND の本体も、`forge` が道具の中から `build/volund/` に書き出す。製品に入る VOLUND は、いつも道具と同じバージョンになる。
 
 ## 3. volund.toml
 
@@ -147,7 +147,7 @@ size = [560, 320]
 
 - 製品の名前には、ファイルの名前にできない文字（`/` や `:` など）、先頭と末尾の「.」、`con` のような Windows の機器の名前を使えない。
 - `param.id` は英字で始める。`volund.` で始まるものは、共通の枠が使う。Rust では「.」を「_」に変えた名前になるので、予約語や、変えると重なるものは断る。
-- 段階は、Rust の enum になる。型の名前は id から（`filter.type` → `FilterType`）、段階の名前は文字から作る（Soft Clip → `SoftClip`、1/4 → `_1_4`、-6 dB → `Minus6DB`、C# → `CSharp`）。作った名前が重なるものと、`Params`・`Block`・`Option` など、製品のコードが使う名前になるものは断る。
+- 段階は、Rust の enum になる。型の名前は id から（`filter.type` → `FilterType`）、段階の名前は文字から作る（Soft Clip → `SoftClip`、1/4 → `_1_4`、-6 dB → `Minus6DB`、C# → `CSharp`）。使う文字は、数字、ラテン・ギリシャ・キリルの文字、かな、漢字、ハングル。ほかは空白と同じに扱い、何も残らなければ `Step2` のように、0 から数えた順番で呼ぶ。作った名前が重なるものと、`Params`・`Block`・`Option` など、製品のコードが使う名前になるものは断る。
 - 数は、0 か、大きさが 1.2e-38〜3.4e38 のもの。音の処理に `f32` で渡すため。
 - `unit` は 16 文字、段階・ページ・端の表示は 32 文字まで。`steps` を書いたら、`min`・`max`・`curve`・`unit`・`smooth_ms` などは書けない。
 - `skew` には `k` が要る。`fader` の範囲は −100〜10 dB に決まっている。
@@ -651,7 +651,7 @@ volund.action("learn", "start");   // [[action]] を呼ぶ
 - 1 つのライブラリに CLAP と VST3 の両方の入口を入れ、同じファイルを両方の形で置く。
 - できるものに、作った PC のフォルダの場所は入らない。同じ Rust（入れてある部品も同じ）で作れば、どこで作っても同じファイルになる（確かめたのは Linux だけ）。
 - `forge` を 1 度動かせば、`cargo check` や rust-analyzer も、そのまま使える。
-- `temper` が使う検査のホストは、PC ごとに 1 回だけビルドして `~/.cache/volund`（`VOLUND_CACHE` で変えられる）に置く。壊れていたら作り直す。
+- 検査のホストは、`volund` の中に入っている。プラグインが落ちたり止まったりしても検査が続くように、項目ごとに別のプロセスで動かす。
 
 ## 14. 機械向けの出力
 
@@ -836,7 +836,7 @@ volund.action("learn", "start");   // [[action]] を呼ぶ
 
 `docs/ai.md`。300 行以内、1 ファイルで完結させる。`volund new` が作る `AGENTS.md` から案内する。
 
-自動テスト（`tests/guide`）が毎回、次を確かめる。古くなった説明書は、AI にない機能を使わせてしまうため。
+自動テスト（`tests/guide.rs` と `tool/tests/guide.rs`）が毎回、次を確かめる。古くなった説明書は、AI にない機能を使わせてしまうため。
 
 - 載せた例を、書いてある手順のとおりに作ると、検査に全部通る。
 - 設定の項目、コマンド、検査の番号の一覧が、今の道具と同じ。
@@ -958,7 +958,7 @@ dist/1.2.0/
 | macOS | Xcode 15 以上 | 11 以上、Apple シリコンと Intel の両対応 |
 | Linux | gcc か clang（つなぐのに使う） | x64、GTK 3 と WebKitGTK。AAX と AU はない |
 
-- 作るのに要るもの：Rust 1.88 以上、Python 3.11 以上。Windows では、Rust が使う Visual Studio の C++ の部品も要る。
+- 作るのに要るもの：Rust 1.89 以上。Windows では、Rust が使う Visual Studio の C++ の部品も要る。`volund` は、`cargo install --git https://github.com/kajisho5/volund` で入れる。
 - Windows の ARM は対象外（今の clap-wrapper が、ARM では AAX を作れない）。
 
 ## 23. 上限

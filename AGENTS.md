@@ -1,6 +1,6 @@
 # AGENTS.md — VOLUND
 
-オーディオプラグイン用のフレームワーク。Rust 1.88 以上、ほかの人のライブラリは使わない。`volund` コマンドは Python 3.11 以上（標準ライブラリだけ）で、Rust に書き直している途中。
+オーディオプラグイン用のフレームワーク。全部を Rust（1.89 以上）で書き、ほかの人のライブラリは使わない。
 
 ## 正
 
@@ -27,21 +27,23 @@
 | --- | --- |
 | `src/lib.rs`・`effect.rs`・`params.rs`・`memory.rs` | 製品が使う API。互換を約束するのは、ここと道具の使い方だけ |
 | `src/runtime/`・`src/formats/` | 音の土台（格子、つまみ、共通の枠、記憶、保存）と、CLAP・VST3 の口。`src/tests/` は、その試験 |
-| `tool/volund/` | `volund` コマンド。ひな形は `template/`、検査番号の説明は `explain.toml` |
-| `temper/` | 検査で使うホスト。製品には入らない |
-| `docs/ai.md` | 製品を作る AI 用の説明書。項目・コマンド・検査を変えたら直す（`tests/guide` が食い違いを見つける） |
+| `tool/` | `volund` コマンド。`host/` は検査のホスト、`template/` はひな形、`explain.toml` は検査番号の説明、`tests/` は中の部品の試験。`src/` を丸ごと中に持つので、ファイルを足したら `source.rs` にも足す |
+| `tests/` | `volund` を、使う人と同じように動かす試験。`temper/products/` は、わざと壊した見本 |
+| `docs/ai.md` | 製品を作る AI 用の説明書。項目・コマンド・検査を変えたら直す（`guide` の試験が食い違いを見つける） |
 
 ## 確かめ方
 
 変えた所に合わせて流す。push の前には全部流す。
 
 ```bash
+cargo clippy --all-targets -- -D warnings      # 書き方
 cargo test --lib                               # 音の土台
-cargo clippy --all-targets -- -D warnings      # 書き方。temper/ の中でも流す
-python3 -m unittest discover -s tests/tool     # 設定、番号、コマンド
-python3 -m unittest discover -s tests/forge    # ビルド
-python3 -m unittest discover -s tests/temper   # 検査：わざと壊した見本が、狙った番号で落ちるか
-python3 -m unittest discover -s tests/guide    # 説明書の例と見本が、手順のとおりに作れて、検査に通るか
+cargo test --bin volund                        # 道具の中の部品
+cargo test --test all                          # コマンド。`cargo test --test all forge::` のように、下の名前で絞れる
+#   check、cli、code（作るコード）、new、project（設定）
+#   forge    ビルド
+#   temper   わざと壊した見本が、狙った番号で落ちるか
+#   guide    説明書の例と見本が、手順のとおりに作れて、検査に通るか
 ```
 
 - 音の土台を変えたら、`cargo test --lib --release` も流す（最適化で変わる間違いを見つける）。

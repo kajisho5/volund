@@ -17,10 +17,10 @@ volund forge              # ビルドする。build/ に .clap と .vst3 がで�
 volund temper             # できたものを検査する。--quick なら短い検査だけ
 ```
 
-- `volund` は、VOLUND のフォルダの `bin/volund`（Windows は `bin\volund.cmd`）。Rust 1.88 以上と Python 3.11 以上が要る。足りなければ、入れ方を出して終了コード 3 で止まる。
+- `volund` は、`cargo install --git https://github.com/kajisho5/volund` で入る。要るのは Rust 1.89 以上。足りないものがあれば、入れ方を出して終了コード 3 で止まる。
 - `forge` を 1 度動かせば、`cargo check`・`cargo test`・rust-analyzer も使える。`volund.toml` を変えたら、もう一度 `forge` を動かす（忘れると、コンパイルで止まる）。
 - `new` は、名前から `id`・`name` と構造体の名前を決める。`summary`・`features`・`[frame]`・`[[param]]` は見本のものなので、必ず書き換える。
-- `temper` は、公式の検査の `clap-validator` と `vst3-validator` も動かす。PATH に置くか、`VOLUND_CLAP_VALIDATOR`・`VOLUND_VST3_VALIDATOR` で場所を教える。検査のホストは初めて使うときに作り、いつもは `~/.cache/volund` に置く。`VOLUND_CACHE` で変えられる。
+- `temper` は、公式の検査の `clap-validator` と `vst3-validator` も動かす。PATH に置くか、`VOLUND_CLAP_VALIDATOR`・`VOLUND_VST3_VALIDATOR` で場所を教える。
 - 問題には、見つかった値・正しい値・原因・直し方が付く。番号の意味と直した例は `volund explain S04`。「未実施」は合格ではない。不合格も未実施も、理由を付けて人に伝える。基準をゆるめて通さない。
 - どのコマンドにも `--json`・`--quiet`・`--lang ja|en`・`-C <フォルダ>` がある。ほかに `check --all <フォルダ>`（製品どうしの重なりも見る）、`forge --debug`・`--clean`・`--format clap`、`temper --only S01,R01`。
 - `--json` では、標準出力が JSON だけになる。`ok`、`summary`、`problems`（`severity`・`code`・`title`・`where`・`found`・`expected`・`why`・`fix`。分からない項目は出ない）、`skipped`（未実施の理由）、`files` を読む。
@@ -295,6 +295,6 @@ volund::plugin!(KeyDuck);
 - 画面。つまみは、ホストの標準の画面で動かす。`[ui]`・`[[action]]`（画面のボタン）・`[[readout]]`（測った値の表示）は、書いても動かない。
 - MIDI の受け取り（`audio.midi_in`）、楽器、3 チャンネル以上、64 ビットの音、録音スイッチ（`audio.live`）、操作卓の短い名前（`param.short`）。
 - つまみでない値の保存、裏で行う重い計算、大きなデータを音声スレッドへ渡す部品、乱数の部品、フィルターや FFT などの音の部品。要るものは自分で書く。
-- AAX、プリセットのファイル、署名、配布、ライセンス認証（`[sign]`・`[ship]`・`[license]`）、利用者の AI とのつなぎ口（`[ai]`）。
+- AU、AAX、プリセットのファイル、署名、配布、ライセンス認証（`[sign]`・`[ship]`・`[license]`）、利用者の AI とのつなぎ口（`[ai]`）。
 - コマンドの `live`・`listen`・`look`・`mcp`・`seal`・`ship`・`doctor` と、`temper --record`。検査の S14・S15・P04・P05・R02〜R04・U の全部・F03〜F05。
-- Windows と macOS では、まだ動かして確かめていない。macOS の AU も同じ。
+- Windows と macOS では、まだ動かして確かめていない。

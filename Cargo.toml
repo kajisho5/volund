@@ -29,9 +29,6 @@ missing_docs = "warn"
 [lints.clippy]
 undocumented_unsafe_blocks = "deny"
 
-[profile.release]
-codegen-units = 1
-
 # 音の計算が多いので、最適化なしだと 8 倍かかる
 [profile.test]
 opt-level = 1

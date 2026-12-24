@@ -203,10 +203,10 @@ impl Forge<'_> {
         command.args(["build", "--message-format", "json", "--manifest-path"]).arg(root.join("Cargo.toml")).arg("--target-dir").arg(&work);
         if !self.debug {
             command.arg("--release");
-            // この PC の場所や、作った人の名前を、できるものに入れない。どこで作っても同じものになる
-            if let Some(home) = env::home_dir() {
-                command.args(flags("all()", &[&format!("--remap-path-prefix={}=~", home.display())]));
-            }
+            // この PC の場所や、作った人の名前を、できるものに入れない。どこで作っても同じものになる。両方に当たるときは、あとのほうが勝つ
+            let home = env::home_dir().map(|home| format!("--remap-path-prefix={}=~", home.display()));
+            let here = format!("--remap-path-prefix={}=.", root.display());
+            command.args(flags("all()", &home.iter().map(String::as_str).chain([&*here]).collect::<Vec<_>>()));
         }
         if cfg!(windows) {
             command.args(flags("target_env = \"msvc\"", &["-Ctarget-feature=+crt-static"])); // Visual C++ のランタイムを入れていない PC でも動くように
@@ -506,7 +506,12 @@ impl Forge<'_> {
         }
         if lost.is_empty() {
             let last = lines[lines.len().saturating_sub(5)..].iter().copied().filter(|line| !line.is_empty()).collect::<Vec<_>>();
-            return self.report.problem(Problem::new("link", title).found(last.join("\n")));
+            let mut problem = Problem::new("link", title).found(last.join("\n"));
+            if lines.iter().any(|line| line.contains("cannot open output file")) && self.build.to_string_lossy().contains('%') {
+                let fix = pick("% の入ったフォルダの名前を変える。lld は、そういう場所に書けない", "rename the folder that has % in its name; lld cannot write there");
+                problem = problem.fix(fix);
+            }
+            return self.report.problem(problem);
         }
         for line in lost.into_iter().take(MAX_ERRORS) {
             self.report.problem(Problem::new("link", line));

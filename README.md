@@ -55,11 +55,10 @@ DAW とのやりとり、つまみの動きのなめらかさ、設定の保存�
 
 ## 始め方
 
-[Rust](https://rustup.rs) 1.88 以上と、Python 3.11 以上が要る。ほかの人のライブラリは使っていない。
+[Rust](https://rustup.rs) 1.89 以上が要る。全部を Rust で書いていて、ほかの人のライブラリは使っていない。
 
 ```bash
-git clone https://github.com/kajisho5/volund
-export PATH="$PWD/volund/bin:$PATH"
+cargo install --git https://github.com/kajisho5/volund
 
 volund new first-blade    # ひな形を作る。中身は、動く歪みのエフェクト
 cd first-blade
@@ -81,7 +80,7 @@ volund temper --quick     # 検査する
 
 | 目指すこと | 今 |
 | --- | --- |
-| 1 つのコードから CLAP・VST3・AU・AAX を作る | CLAP と VST3 はできた。AU は macOS で確かめていない。AAX はこれから |
+| 1 つのコードから CLAP・VST3・AU・AAX を作る | CLAP と VST3 はできた。AU と AAX はこれから |
 | DAW が音を区切る長さが違っても、同じ音になる | できた |
 | 重い処理は、同じ所を 2 回目に再生するときに計算しない | メモリに覚える分はできた。SSD に置く分はこれから |
 | AI が、自分で作って自分で確かめられる | 説明書と検査はできた。音と画面を AI に見せる道具はこれから |

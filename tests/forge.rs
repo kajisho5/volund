@@ -454,10 +454,14 @@ fn dates_in_the_future() {
 fn hard_names() {
     let mut shop = Shop::new();
     let first = shop.ok(&[]);
-    for name in ["a\"b;c [2026] *?", "a\\b ${HOME} #1 'x' %s"] {
+    for name in ["a\"b;c [2026] *?", "a\\b ${HOME} #1 'x' &~", "100%"] {
         let next = shop.parent.path(name);
         fs::rename(&shop.product.root, &next).unwrap();
         shop.product.root = next;
+        if name.contains('%') && shop.run(&["forge", "--quiet"]).code == Some(4) {
+            assert!(text(only(&shop.json(&["forge"], 4)), "fix").contains('%')); // lld は、% の入った場所に書けない
+            continue;
+        }
         assert!(shop.ok(&[]) == first, "{name}");
     }
 }

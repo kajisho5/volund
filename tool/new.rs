@@ -14,7 +14,7 @@ use std::path::Path;
 
 const TEMPLATE: [(&str, &str); 8] = [
     ("volund.toml", include_str!("template/volund.toml")),
-    ("Cargo.toml", include_str!("template/Cargo.toml")),
+    ("Cargo.toml", include_str!("template/package.toml")), // 同じ名前だと、cargo install が製品と間違えて警告を出す
     ("src/lib.rs", include_str!("template/src/lib.rs")),
     ("AGENTS.md", include_str!("template/AGENTS.md")),
     ("CLAUDE.md", include_str!("template/CLAUDE.md")),

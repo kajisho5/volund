@@ -7,7 +7,7 @@ publish = false
 crate-type = ["cdylib"]
 
 [dependencies]
-volund = { path = "build/volund" } # volund forge が作る。この PC の VOLUND を指す
+volund = { path = "build/volund" } # volund forge が作る
 
 [profile.release]
 codegen-units = 1
