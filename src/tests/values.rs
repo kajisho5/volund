@@ -169,7 +169,7 @@ fn 文字_入りきらないときも必ず終わりがあり文字の途中で�
         copy_text(&mut text[..capacity], from);
         assert_eq!(text[capacity], b'#' as c_char, "はみ出した");
         if let Some(to) = to {
-            let bytes = text.map(|x| x as u8);
+            let bytes = text.map(|x| x.to_ne_bytes()[0]);
             assert_eq!(CStr::from_bytes_until_nul(&bytes[..capacity]).unwrap().to_str(), Ok(to), "{capacity} バイトの場所");
         }
     }
