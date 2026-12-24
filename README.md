@@ -5,7 +5,7 @@
 **A Rust framework for building and testing audio plugins.**
 Write your DSP once and get CLAP, VST3 and AU plugins. Build for Windows, macOS and Linux on a single machine, and get sound that is bit-identical on all of them. One command tells you whether the result really works. The tools are the same whether a person or an AI agent writes the code.
 
-> **Early stage.** Not ready for real products yet. VOLUND makes effects that have no window of their own, and they have only been tested on Linux, not yet on a real Windows or macOS machine.
+> **Early stage.** Not ready for real products yet. VOLUND makes effects that have no window of their own, and they have only been tried in a DAW on Linux, not yet on Windows or macOS.
 
 The name comes from the legendary smith who made famous swords. You `forge` a plugin, then `temper` it to test it.
 
@@ -89,10 +89,10 @@ You edit two files: `volund.toml` for the product and its knobs, and `src/lib.rs
 
 | Goal | Now |
 | --- | --- |
-| CLAP, VST3, AU and AAX from one code base | CLAP, VST3 and AU work (AU has not run on a Mac yet). AAX is still to come |
-| Build for Windows, macOS and Linux on one machine | Works on a Linux PC. Running the results on real Windows and macOS machines is still to come |
+| CLAP, VST3, AU and AAX from one code base | CLAP, VST3 and AU work (AU has not been tried in a DAW or with Apple's own check yet). AAX is still to come |
+| Build for Windows, macOS and Linux on one machine | Works on a Linux PC. On Windows and macOS PCs, building for that system works; building for the others has not been tried yet |
 | The same sound, however the DAW splits the audio into blocks | Done |
-| Sound that is bit-identical on every OS and CPU | Done. Confirmed with the builds for Linux (x64 and ARM) and Windows (x64). macOS is still to come |
+| Sound that is bit-identical on every OS and CPU | Done. Confirmed on Windows, macOS and Linux, on both x86 and ARM |
 | A new version of your plugin does not change the sound of existing songs | Done. If the sound changes, the test stops you. If you meant it, a person has to approve it |
 | Heavy processing is not computed again when the same passage plays a second time | Done for results kept in memory. Keeping them on the SSD is still to come |
 | An AI agent can build a plugin and check its own work | The guide and the checks are done. Tools that show an AI the sound and the window are still to come |
@@ -101,7 +101,7 @@ You edit two files: `volund.toml` for the product and its knobs, and `src/lib.rs
 | You can check for yourself what is inside a plugin by someone you don't know | Design only |
 | Signing, distribution and updates, all from the command line | Still to come |
 
-All of this was tested on Linux (Ubuntu 24.04). The example plugins pass the official CLAP and VST3 validators and also play in the Ardour DAW. The Windows builds pass VOLUND's own checks under Wine. Nothing has run on a real Windows or macOS machine yet. The AU build has only passed tests against a stand-in for macOS.
+Every change is tested on 6 machines from GitHub: Windows, macOS and Linux, each on x86 and ARM. On all of them the example plugins are built, pass VOLUND's checks and the official CLAP and VST3 validators, and sound exactly the same as when they were recorded on Linux, down to the last bit. In a DAW they have only been played on Linux, in Ardour. The AU build has only passed tests against a stand-in for macOS.
 
 ## Documentation
 

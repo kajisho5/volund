@@ -87,10 +87,10 @@ volund forge --target windows macos    # 選んで作る
 
 | 目指すこと | 今 |
 | --- | --- |
-| 1 つのコードから CLAP・VST3・AU・AAX を作る | CLAP・VST3・AU はできた（AU は、まだ Mac で動かしていない）。AAX はこれから |
-| Windows・macOS・Linux 用を、1 台の PC から作る | Linux の PC で作れた。本物の Windows と macOS で動かすのはこれから |
+| 1 つのコードから CLAP・VST3・AU・AAX を作る | CLAP・VST3・AU はできた（AU は、DAW でも Apple の検査でも、まだ試していない）。AAX はこれから |
+| Windows・macOS・Linux 用を、1 台の PC から作る | Linux の PC で作れた。Windows と macOS の PC では、その OS 用を作れた。そこからほかの OS 用を作るのは、まだ試していない |
 | DAW が音を区切る長さが違っても、同じ音になる | できた |
-| OS と CPU が違っても、1 ビットも違わない音になる | できた。Linux（x64 と ARM）と Windows（x64）用で確かめた。macOS はこれから |
+| OS と CPU が違っても、1 ビットも違わない音になる | できた。Windows・macOS・Linux の、x86 と ARM の両方で確かめた |
 | バージョンを上げても、前に作った曲の音が変わらない | できた。変わったら検査で止まり、わざとなら人が認める |
 | 重い処理は、同じ所を 2 回目に再生するときに計算しない | メモリに覚える分はできた。SSD に置く分はこれから |
 | AI が、自分で作って自分で確かめられる | 説明書と検査はできた。音と画面を AI に見せる道具はこれから |
@@ -99,7 +99,7 @@ volund forge --target windows macos    # 選んで作る
 | 知らない作者のプラグインでも、中身を自分で確かめられる | 設計だけ |
 | 署名、配布、更新までコマンドで済ませる | これから |
 
-確かめたのは Linux（Ubuntu 24.04）。見本は、CLAP と VST3 の公式の検査に合格し、DAW の Ardour でも音が出た。Windows 用は、Wine の上で VOLUND の検査に通った。本物の Windows と macOS では、まだ動かしていない。Mac 用の AU は、macOS の代わりをする部品を相手にした試験だけに通っている。
+直すたびに、GitHub の PC 6 台（Windows・macOS・Linux の、x86 と ARM）で試している。どの PC でも、見本をその場で作れて、VOLUND の検査と、CLAP と VST3 の公式の検査に合格し、音は Linux で録っておいたものと 1 ビットも違わない。DAW で音を出したのは、Linux の Ardour だけ。Mac 用の AU は、macOS の代わりをする部品を相手にした試験だけに通っている。
 
 ## 文書
 

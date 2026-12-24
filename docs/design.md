@@ -611,7 +611,7 @@ SW AUDIO 側のコードは、この作業では変えない。
 
 | 段階 | できたこと | まだのこと |
 | --- | --- | --- |
-| 1 骨組み | 全部。見本 2 つと説明書の例が、Linux で両方の公式検査に合格。Linux の PC から、Windows・macOS・Linux 用を 1 回で作れる。Linux の x86-64・ARM64 と Windows の x86-64 で、1 ビットも違わない音になる | 本物の Windows と macOS で動かして確かめる（G17 も）。Windows と macOS の PC で作る（G16） |
+| 1 骨組み | 全部。GitHub の PC 6 台（Windows・macOS・Linux の、x86-64 と ARM64）で、見本 2 つと説明書の例を作れて、両方の公式検査に合格し、1 ビットも違わない音になる（G17）。Linux の PC から、Windows・macOS・Linux 用を 1 回で作れる | Windows と macOS の DAW で動かす。Windows と macOS の PC から、ほかの OS 用を作る。Linux で作ったものを、本物の Windows と macOS で検査する（G16） |
 | 2 検査 | `temper`（47 項目のうち 33）、わざと壊した見本 32 個。前のバージョンの曲の音が変わったら止まる | `listen`・`look`・`mcp`、課題集、残りの項目、14 章の全部 |
 | 3 AU と AAX | AU の口。Linux の PC から、Mac 用の AU を作れる。口の動きは、macOS の代わりをする部品を相手に試した | 本物の Mac で確かめる（auval と DAW）。AAX の全部 |
 | 4 速さ・軽さ・遅延 | 記憶（メモリの分）。先に作って、API の約束が足りることを確かめた | SSD に置く分、全プラグインの合計での管理、画面、録音スイッチ |
@@ -648,7 +648,7 @@ AAX を段階 3 に置くのは、チャンネル構成と番号の決まりが 
 - DAW がプラグインを別のプロセスに分けるとき、録音スイッチが届くか。
 - G9 の合格率。8 割は目標で、まだ測っていない。
 - Windows と macOS の PC で作っても、同じファイルになるか。署名を外せば元のファイルに戻るか。
-- 1 台で作った Windows・macOS 用が、本物の OS で動くか（Windows の x64 用は Wine、Linux の ARM 用は QEMU で検査に通った。macOS 用は、ファイルの形だけを確かめた）。
+- Linux の PC で作った Windows・macOS 用が、本物の OS で動くか（Windows の x64 用は Wine、Linux の ARM 用は QEMU で検査に通った。macOS 用は、ファイルの形だけを確かめた。その OS の上で作ったものは、本物の Windows と macOS で検査に通った）。
 - Windows と macOS で、権限を絞ってプラグインを動かす方法。
 
 ## 21. 承認の記録

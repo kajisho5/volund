@@ -1032,7 +1032,7 @@ Included only when you write `[license]`.
 - To make products you only need Rust 1.91 or later. On any OS you can build for any OS (chapter 13).
 - Install `volund` with `cargo install --git https://github.com/kajisho5/volund`. Only for this step, building `volund` itself, you need the linker Rust normally uses (gcc on Linux, the Xcode command line tools on macOS, the C++ components of Visual Studio on Windows).
 - AAX is not available on Windows on ARM (the current clap-wrapper cannot build it).
-- What has been confirmed is building on a Linux PC and running on x64 Linux. The Windows build (x64) was tested on Wine, and the Linux ARM build on a CPU emulator (QEMU). Nothing has run on real Windows or macOS or on Windows on ARM yet.
+- What has been confirmed is building for the system itself and passing the checks, on Windows, macOS and Linux PCs, x64 and ARM64 (machines from GitHub). Only Linux has been tried in a DAW. Building for the other systems has only been tried on a Linux PC: Windows x64 was tested on Wine, and Linux ARM on a CPU emulator (QEMU). Those files have not been run on real Windows or macOS yet.
 
 ## 23. Limits
 

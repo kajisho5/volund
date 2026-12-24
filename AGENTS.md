@@ -57,6 +57,7 @@ cargo test --test all                          # コマンド。`cargo test --te
 - `unsafe` には、正しい理由（`SAFETY:`）を必ず書く。書かないと clippy が止める。製品のコードと見本では使わない。
 - 公式の検査は、`VOLUND_CLAP_VALIDATOR`・`VOLUND_VST3_VALIDATOR` で場所を教えると、一緒に動く。
 - 検査を足したら、それで落ちる見本を `tests/temper/products/` に足す。
+- PR を出すと、GitHub の PC 6 台（Windows・macOS・Linux の、x86 と ARM）で全部流れる（`.github/workflows/check.yml`）。全部通ってから main に入れる。
 
 ## 入れてはいけないもの
 

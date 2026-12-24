@@ -297,4 +297,4 @@ volund::plugin!(KeyDuck);
 - つまみでない値の保存、裏で行う重い計算、大きなデータを音声スレッドへ渡す部品、乱数の部品、フィルターや FFT などの音の部品。要るものは自分で書く。
 - AAX、プリセットのファイル、署名、配布、ライセンス認証（`[sign]`・`[ship]`・`[license]`）、利用者の AI とのつなぎ口（`[ai]`）。
 - コマンドの `live`・`listen`・`look`・`mcp`・`seal`・`ship`・`doctor`。検査の S15・P05・R02〜R04・U の全部・F03〜F05。
-- 本物の Windows と macOS では、作ったものを、まだ動かして確かめていない（AU は、どこでも動かしていない）。人に渡す前に、その OS で `volund temper` をかける。
+- Windows と macOS の DAW では、まだ動かして確かめていない（AU は、どこの DAW でも動かしていない）。人に渡す前に、その OS で `volund temper` をかける。

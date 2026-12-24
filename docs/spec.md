@@ -1032,7 +1032,7 @@ dist/1.2.0/
 - 作るのに要るのは Rust 1.91 以上だけ。どの OS でも、どの OS 用も作れる（13 章）。
 - `volund` は、`cargo install --git https://github.com/kajisho5/volund` で入れる。`volund` 自身を組み立てるこのときだけは、Rust がふつうに使うつなぐ道具（Linux は gcc、macOS は Xcode のコマンドラインツール、Windows は Visual Studio の C++ の部品）が要る。
 - AAX は、Windows の ARM では対象外（今の clap-wrapper が作れない）。
-- 確かめたのは、Linux の PC で作ることと、x64 の Linux で動かすこと。Windows 用（x64）は Wine、Linux の ARM 用は CPU の真似をする道具（QEMU）の上で検査した。本物の Windows と macOS、Windows の ARM 用では、まだ動かしていない。
+- 確かめたのは、Windows・macOS・Linux の、x64 と ARM64 の PC（GitHub のもの）で、その OS 用を作って検査に通すこと。DAW で動かしたのは Linux だけ。ほかの OS 用を作ったのも Linux の PC だけで、Windows の x64 用は Wine、Linux の ARM 用は CPU の真似をする道具（QEMU）の上で検査した。それを本物の Windows と macOS で動かすのは、まだ試していない。
 
 ## 23. 上限
 

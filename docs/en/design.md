@@ -611,7 +611,7 @@ As of 2026-12-24:
 
 | Stage | Done | Still to do |
 | --- | --- | --- |
-| 1 Skeleton | Everything. The 2 examples and the example in the guide pass both official validators on Linux. A Linux PC builds for Windows, macOS and Linux in one go. On Linux x86-64 and ARM64 and on Windows x86-64, the sound is bit-identical | Running on real Windows and macOS (G17 as well). Building on Windows and macOS PCs (G16) |
+| 1 Skeleton | Everything. On 6 machines from GitHub (Windows, macOS and Linux, each on x86-64 and ARM64), the 2 examples and the example in the guide are built, pass both official validators, and sound bit-identical (G17). A Linux PC builds for Windows, macOS and Linux in one go | Running in DAWs on Windows and macOS. Building for the other systems on Windows and macOS PCs. Checking what Linux made on real Windows and macOS (G16) |
 | 2 Checks | `temper` (33 of 47 checks) and 32 examples broken on purpose. It stops when the sound of songs from previous versions changes | `listen`, `look`, `mcp`, the task collection, the remaining checks, all of chapter 14 |
 | 3 AU and AAX | The AU interface. A Linux PC can build AU for the Mac. The behavior of the interface was tested against a stand-in for macOS | Testing on a real Mac (auval and DAWs). All of AAX |
 | 4 Speed, weight, latency | Replay memory (the part in RAM). It was made early to make sure that the promises of the API are enough | The part on the SSD, managing the total of all plugins, the window, the recording switch |
@@ -648,7 +648,7 @@ Not confirmed yet:
 - Whether the recording switch reaches the others when a DAW puts plugins into separate processes.
 - The pass rate of G9. 80 % is the goal and has not been measured.
 - Whether building on a Windows or macOS PC gives the same file, and whether removing the signature gives back the original file.
-- Whether the builds for Windows and macOS made on one computer run on the real OS (the x64 build for Windows passed the checks on Wine, and the ARM build for Linux on QEMU; for macOS only the form of the files was checked).
+- Whether the builds for Windows and macOS made on a Linux PC run on the real OS (the x64 build for Windows passed the checks on Wine, and the ARM build for Linux on QEMU; for macOS only the form of the files was checked; builds made on the OS itself passed the checks on real Windows and macOS).
 - How to run a plugin with restricted permissions on Windows and macOS.
 
 ## 21. Record of approvals

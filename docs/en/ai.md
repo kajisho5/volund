@@ -297,4 +297,4 @@ The checks cannot tell that a parameter works the wrong way round or differently
 - Saving values that are not parameters, heavy work in the background, a part that hands large data to the audio thread, a random number part, and DSP parts such as filters and FFTs. Write what you need yourself.
 - AAX, preset files, signing, distribution and license activation (`[sign]`, `[ship]`, `[license]`), and the connection to the user's own AI (`[ai]`).
 - The commands `live`, `listen`, `look`, `mcp`, `seal`, `ship` and `doctor`. The checks S15, P05, R02 to R04, all of U, and F03 to F05.
-- The results have not been run on real Windows or macOS yet (AU has not been run anywhere). Before you give a product to anyone, run `volund temper` on that OS.
+- The results have not been tried in a DAW on Windows or macOS yet (AU has not been tried in any DAW). Before you give a product to anyone, run `volund temper` on that OS.
