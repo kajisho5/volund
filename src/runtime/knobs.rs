@@ -33,17 +33,19 @@ struct Wish {
     info: &'static ParamInfo,
     wanted: f64,       // 最後に指されたホスト値
     at: Option<usize>, // 届いた変化が、changes の何番目か
+    line: (f64, f64),  // 今つながっている線の、動いた量と長さ
 }
 
 impl Inbox {
     pub(crate) fn add(&mut self, info: &'static ParamInfo) {
-        self.seats.push(Wish { info, wanted: info.tidy_host(info.default_host()), at: None });
+        self.seats.push(Wish { info, wanted: info.tidy_host(info.default_host()), at: None, line: (0.0, 0.0) });
         self.changes.reserve_exact(self.seats.len());
     }
 
     fn change(&mut self, i: usize) -> &mut Change {
         let seat = &mut self.seats[i];
         let at = *seat.at.get_or_insert_with(|| {
+            seat.line = (0.0, 0.0);
             self.changes.push(Change { knob: i as u32, goal: seat.wanted, ..Change::default() });
             self.changes.len() - 1
         });
@@ -65,13 +67,17 @@ impl Inbox {
         if moved == 0.0 {
             return;
         }
+        self.change(i);
+        let line = &mut self.seats[i].line;
+        if (moved * line.1 - line.0 * samples).abs() <= SAME_SLOPE * (line.0 * samples).abs() {
+            *line = (line.0 + moved, line.1 + samples);
+        } else {
+            *line = (moved, samples);
+        }
+        let line = *line;
         let c = self.change(i);
-        if (moved * c.length - c.moved * samples).abs() <= SAME_SLOPE * (c.moved * samples).abs() {
-            c.moved += moved;
-            c.length += samples;
-        } else if samples > c.length {
-            c.moved = moved;
-            c.length = samples;
+        if line.1 > c.length {
+            (c.moved, c.length) = line;
         }
     }
 

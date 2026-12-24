@@ -67,6 +67,30 @@ fn つなぎ方_線には格子_1_つの遅れでそのまま付いていく() {
     }
 }
 
+/// 折れ目のある格子の途中に、ブロックの切れ目も来ると、線は細切れで届く
+#[test]
+fn つなぎ方_線が細切れで届いてもつながって届いたときと同じに動く() {
+    let play = |cut: usize| {
+        let (mut t, mut x) = (Turner::new(0.5), 0.502);
+        let mut fall = |t: &mut Turner, samples: usize| {
+            let from = x;
+            x -= 0.0005 * samples as f64;
+            t.line(from, x, samples);
+        };
+        // 初めの格子は、上りが 12 サンプル、下りが 20 サンプル。下りは、cut の所で切れて届く
+        t.line(0.5, 0.502, 12);
+        fall(&mut t, cut);
+        fall(&mut t, 20 - cut);
+        let first = t.next();
+        std::iter::once(first).chain((0..SPAN).map(|_| (fall(&mut t, GRID), t.next()).1)).collect::<Vec<_>>()
+    };
+    let whole = play(0);
+    for cut in 1..20 {
+        let gap = whole.iter().zip(play(cut)).map(|(a, b)| (a.1 - b.1).abs()).fold(0.0, f64::max);
+        assert!(gap < 1e-9, "{cut}: {gap}");
+    }
+}
+
 #[test]
 fn つなぎ方_線でも全範囲を_20ms_で動くより速い分はなめらかにする() {
     let mut t = Turner::new(0.0);

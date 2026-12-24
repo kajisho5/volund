@@ -558,6 +558,33 @@ fn vst3_点と点のあいだは直線で同じ時刻の_2_点は跳ぶ() {
 }
 
 #[test]
+fn vst3_折れ目がどこにあってもブロックの長さで動きが変わらない() {
+    let mut dice = Dice(63);
+    for song in 0..20 {
+        let (mut bends, mut x) = (vec![(0, 0.5)], 0);
+        while x < 20000 {
+            let most = [60, 900][dice.below(2)];
+            x += 1 + dice.below(most) as i32;
+            bends.push((x, (dice.below(1001) as f64) / 1000.0));
+        }
+        let curve = Drawn(bends);
+        let play = |cut: usize| {
+            let (mut host, input, mut out) = (host::<Scope>(&[]), Audio::new(20000), Audio::new(20000));
+            for at in (0..20000).step_by(cut) {
+                let frames = cut.min(20000 - at);
+                host.block(&input, &mut out, at, frames, Some(&changes([(GAIN, curve.points(at as i32, frames as i32))])));
+            }
+            out
+        };
+        let whole = play(20000);
+        for cut in [32, 37, 100, 480, 1024] {
+            let worst = play(cut).worst_db(&whole);
+            assert!(worst < -90.0, "{song} 曲目、{cut} ずつ：{worst} dB");
+        }
+    }
+}
+
+#[test]
 fn vst3_折れ目の点しか送らないホストでもブロックの長さで音が変わらない() {
     let bends = [(700, 0.2), (1500, 0.6), (5000, 0.9), (5021, 0.7), (9333, 0.4), (12288, 0.5), (12800, 0.3), (15001, 1.0), (20481, 0.0)];
     let input = Audio::noise_of(24000, 0.5, 5);
