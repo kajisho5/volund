@@ -1,15 +1,18 @@
 //! The window on macOS. Puts an NSView inside the parent. The functions of AppKit are looked up on the spot when the window opens
 
+mod ax;
+
 use super::{BEAT, Beat, Event, pixels};
 use crate::formats::au::mac::borrowed;
 use crate::runtime::instance::shielded;
 use crate::view::canvas::{TILE, Tile};
 use crate::view::piece::Key;
-use std::cell::{Cell, RefCell};
+use crate::view::screen::aloud::Aloud;
+use std::cell::{Cell, OnceCell, RefCell};
 use std::ffi::{CStr, CString, c_char, c_void};
 use std::io::{Error, Result};
 use std::ptr::{null, null_mut};
-use std::sync::OnceLock;
+use std::sync::{Arc, OnceLock};
 
 /// An object, a class or a selector of Objective-C
 pub(crate) type Id = *mut c_void;
@@ -82,20 +85,23 @@ pub(crate) use send_up;
 
 impl Cocoa {
     pub(crate) fn here() -> Result<&'static Self> {
+        static HERE: OnceLock<Option<Cocoa>> = OnceLock::new();
+        // SAFETY: the functions and values have the forms in the headers of macOS
+        HERE.get_or_init(|| unsafe { Cocoa::new(Self::find) })
+        .as_ref()
+        .ok_or_else(|| Error::other("the functions of AppKit were not found"))
+    }
+    /// Where a function or a value of AppKit is. null if there is none of that name
+    fn find(name: &CStr) -> *mut c_void {
         unsafe extern "C" {
             fn dlopen(path: *const c_char, mode: i32) -> *mut c_void;
             fn dlsym(library: *mut c_void, name: *const c_char) -> *mut c_void;
         }
-        static HERE: OnceLock<Option<Cocoa>> = OnceLock::new();
-        HERE.get_or_init(|| {
-            // SAFETY: text that ends in 0 is passed. A host with a window has already loaded it. CoreGraphics and others are found from here too
-            unsafe {
-                let library = dlopen(c"/System/Library/Frameworks/AppKit.framework/AppKit".as_ptr(), 1);
-                (!library.is_null()).then(|| Cocoa::new(|name| dlsym(library, name.as_ptr()))).flatten()
-            }
-        })
-        .as_ref()
-        .ok_or_else(|| Error::other("the functions of AppKit were not found"))
+        // SAFETY: text that ends in 0 is passed. A host with a window has already loaded it. CoreGraphics and others are found from here too
+        unsafe {
+            let library = dlopen(c"/System/Library/Frameworks/AppKit.framework/AppKit".as_ptr(), 1);
+            if library.is_null() { null_mut() } else { dlsym(library, name.as_ptr()) }
+        }
     }
     pub(crate) fn name(&self, name: &CStr) -> Name {
         // SAFETY: text that ends in 0 is passed. The same below
@@ -169,6 +175,7 @@ struct Inside {
     height: Cell<u32>, // points. On macOS, the vertical axis has 0 at the bottom
     keys: Cell<bool>,  // wants the keyboard focus
     beat: Beat,
+    reader: OnceCell<ax::Reader>,
 }
 #[derive(Default)]
 struct Picture {
@@ -185,7 +192,7 @@ impl Surface {
             return Err(Error::other("there is no parent window"));
         }
         let inside = Box::new(Inside {
-            mac, events: RefCell::default(), picture: RefCell::default(), dots: Cell::new(1.0), height: Cell::new(height), keys: Cell::new(false), beat,
+            mac, events: RefCell::default(), picture: RefCell::default(), dots: Cell::new(1.0), height: Cell::new(height), keys: Cell::new(false), beat, reader: OnceCell::new(),
         });
         let area = Area { at: Spot::default(), width: width.into(), height: height.into() };
         // SAFETY: the selectors and forms follow the rules of AppKit. inside lives longer than the window
@@ -247,6 +254,10 @@ impl Surface {
         }
     }
 
+    /// What a screen reader is to find in this window
+    pub(crate) fn lend(&self, aloud: Arc<Aloud>) {
+        let _ = self.inside.reader.set(ax::Reader::new(self.mac, aloud, self.view));
+    }
     pub(crate) fn show(&mut self, on: bool) {
         // SAFETY: view lives until drop(). The same below
         unsafe { send!(self.mac, self.view, c"setHidden:", !on => bool; ()) };
@@ -320,6 +331,7 @@ impl Drop for Surface {
     fn drop(&mut self) {
         let mac = self.mac;
         self.take_keys(false);
+        self.inside.reader.get().inspect(|reader| reader.close());
         // SAFETY: the functions of the window are first kept from looking at inside, then it is released. Others may still retain view
         unsafe {
             mac.put_inside(self.view, null_mut());
@@ -358,7 +370,7 @@ fn view_class(mac: &'static Cocoa) -> Result<Id> {
         ];
         // SAFETY: the names and forms follow the rules of AppKit
         unsafe {
-            let class = mac.make_class(c"NSView", "VolundView", draw as *const c_void, &methods);
+            let class = mac.make_class(c"NSView", "VolundView", draw as *const c_void, &[&methods[..], &ax::OF_WINDOW].concat());
             if !class.is_null() {
                 (mac.objc_registerClassPair)(class);
             }
@@ -462,6 +474,7 @@ unsafe extern "C" fn draw(view: Id, _: Name, area: Area) {
     });
 }
 unsafe extern "C" fn beat(view: Id, _: Name, _timer: Id) {
+    with(view, |inside| inside.reader.get().map_or((), |reader| reader.tell()));
     // inside is not used after this. The window may close in what is called
     // SAFETY: whoever opened the window passed something that lives longer than the window
     with(view, |inside| unsafe { (inside.beat.call)(inside.beat.to) });

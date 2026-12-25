@@ -1146,7 +1146,47 @@ fn knob(english: bool) -> (Paper, Say) {
 const MARKS_HEAD: Type = Type { size: 13.0, weight: 560.0, gap: 0.0 };
 
 type Figure = fn(bool) -> (Paper, Say);
-const FIGURES: [(&str, Figure); 23] = [("make", make), ("install", install), ("inside", inside), ("paths", paths), ("notes", notes), ("keys", keys), ("weight", weight), ("rests", rests), ("job", job), ("saved", saved), ("touch", touch), ("press", press), ("help", help), ("sounds", sounds), ("letters", letters_from), ("meters", meters), ("change", change), ("button", button), ("piece", piece), ("list", list), ("place", place), ("sheath", sheath), ("knob", knob)];
+const FIGURES: [(&str, Figure); 24] = [("aloud", aloud), ("make", make), ("install", install), ("inside", inside), ("paths", paths), ("notes", notes), ("keys", keys), ("weight", weight), ("rests", rests), ("job", job), ("saved", saved), ("touch", touch), ("press", press), ("help", help), ("sounds", sounds), ("letters", letters_from), ("meters", meters), ("change", change), ("button", button), ("piece", piece), ("list", list), ("place", place), ("sheath", sheath), ("knob", knob)];
+
+// ---- What lies between the window and a screen reader (docs/spec.md 11.7) ----
+
+fn aloud(english: bool) -> (Paper, Say) {
+    let mut to = Paper::new(english, 330.0);
+    let (list, reader) = (300.0, 566.0); // where the two begin that are to the right of the window
+    let (now, wish, news) = (108.0, 210.0, 284.0); // the heights of what goes between them
+    to.head(Say("窓", "The window"), at(EDGE, 24.0), Left);
+    to.head(Say("書いたもの", "What is written down"), at(list, 24.0), Left);
+    to.head(Say("読み上げソフト", "The screen reader"), at(reader, 24.0), Left);
+    // The knob as it is drawn, at a quarter of its way
+    let (mid, r) = (at(EDGE + 48.0, now), 34.0);
+    let on = |turn: f32| at(mid.x + r * (turn * std::f32::consts::TAU).sin(), mid.y - r * (turn * std::f32::consts::TAU).cos());
+    let arc = |from: f32, to: f32| format!("M{:.1} {:.1}A{r} {r} 0 {} 1 {:.1} {:.1}", on(from).x, on(from).y, u8::from(to - from > 0.5), on(to).x, on(to).y);
+    to.line(&arc(-0.375, 0.375), THIN, 0.4);
+    to.line(&arc(-0.375, -0.1875), BOLD, 1.0);
+    to.text(Say("6.0 dB", "6.0 dB"), at(mid.x, mid.y + 5.0), BODY, 1.0, Middle);
+    to.note(Say("Drive", "Drive"), at(mid.x, mid.y + 56.0), Middle);
+    for (i, says) in [Say("Drive：6.0 dB", "Drive: 6.0 dB"), Say("Room：Large Hall", "Room: Large Hall"), Say("Bypass：切", "Bypass: off"), Say("Learn：ボタン", "Learn: a button")].into_iter().enumerate() {
+        let y = 66.0 + 26.0 * i as f32;
+        to.text(says, at(list, y), BODY, 1.0, Left);
+        to.line(&format!("M{list} {}H{}", y + 8.0, list + 150.0), THIN, 0.3);
+    }
+    to.text(Say("「Drive、スライダー、\n6.0 dB」", "“Drive, slider,\n6.0 dB”"), at(reader, now - 6.0), BODY, 1.0, Left);
+    let mut way = |from: f32, till: f32, y: f32, seconds: f32| {
+        let path = format!("M{from} {y}H{till}");
+        to.line(&path, THIN, 1.0);
+        to.dot(at(from, y), 4.0);
+        to.flow(&path, 6.0, seconds, 0.0);
+    };
+    way(EDGE + 112.0, list - 24.0, now, 1.6);
+    way(list + 174.0, reader - 24.0, now, 1.6);
+    way(reader + 150.0, EDGE + 4.0, wish, 4.0);
+    way(EDGE + 4.0, reader + 150.0, news, 4.0);
+    to.note(Say("コマごと", "Every frame"), at(EDGE + 114.0, now - 16.0), Left);
+    to.note(Say("いつでも", "Any time"), at(list + 174.0, now - 16.0), Left);
+    to.note(Say("頼みごと：動かす、押す、キーを移す。次のコマで、キーで操作したときと同じに行う", "What it asks for: move, press, bring the keys here. Done at the next frame, the same as with the keys"), at(EDGE, wish - 14.0), Left);
+    to.note(Say("知らせ：キーの行き先と、そこで変わった値。オートメーションの動きは知らせない", "What it is told: where the keys went, and what changed there. Automation does not make it speak"), at(EDGE, news - 14.0), Left);
+    (to, Say("窓は、いま何があるかをコマごとに書き、読み上げソフトはそれを読む。頼みごとは次のコマで、キーと同じに行う。キーの行き先と、そこで変わった値だけを知らせる", "Every frame the window writes down what is there, and the screen reader reads that. What it asks for is done at the next frame, the same as with the keys. It is told only where the keys went and what changed there"))
+}
 
 // ---- A window put together by hand (docs/spec.md 11.2) ----
 

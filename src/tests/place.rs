@@ -28,7 +28,7 @@ const PHASE: usize = 8;
 pub(super) fn leak(info: PluginInfo) -> &'static PluginInfo {
     Box::leak(Box::new(info))
 }
-fn placed(info: &'static PluginInfo, places: Vec<PlaceInfo>) -> &'static PluginInfo {
+pub(super) fn placed(info: &'static PluginInfo, places: Vec<PlaceInfo>) -> &'static PluginInfo {
     leak(PluginInfo { ui: UiInfo { places: places.leak(), ..info.ui }, ..*info })
 }
 pub(super) fn put(what: What, x: f32, y: f32) -> PlaceInfo {

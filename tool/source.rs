@@ -130,8 +130,11 @@ const FILES: &[(&str, &[u8])] = files![
     "view/sheet.rs"
     "view/parts.rs"
     "view/screen.rs"
+    "view/screen/aloud.rs"
     "window/cocoa.rs"
+    "window/cocoa/ax.rs"
     "window/mod.rs"
+    "window/uia.rs"
     "window/win32.rs"
     "window/x11.rs"
 ];

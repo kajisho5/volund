@@ -12,11 +12,15 @@ use std::time::{Duration, Instant};
 #[cfg(target_os = "macos")]
 mod cocoa;
 #[cfg(windows)]
+mod uia;
+#[cfg(windows)]
 mod win32;
 #[cfg(target_os = "linux")]
 mod x11;
 #[cfg(target_os = "macos")]
 pub(super) use cocoa::*;
+#[cfg(windows)]
+use uia::Reader;
 #[cfg(windows)]
 pub(super) use win32::*;
 #[cfg(target_os = "linux")]
@@ -378,6 +382,99 @@ fn window_clap_takes_the_keys_only_while_a_number_is_typed() {
     clap.beat();
     clap.beat();
     assert!((clap.rig.value(LEVEL) - 0.25).abs() < 1e-9, "{}", clap.rig.value(LEVEL));
+    clap.close();
+}
+
+/// One thing that a screen reader found in the window. Its place is in pixels from the top left of the window
+#[cfg(any(windows, target_os = "macos"))]
+#[derive(Clone, Debug, PartialEq)]
+struct Found {
+    name: String,
+    help: String,
+    value: Option<String>,
+    number: Option<(f64, f64)>, // now, and the most. The least is 0
+    on: Option<bool>,
+    area: [f32; 4],
+}
+
+/// Through the interface of the OS, a screen reader finds the same things that are drawn, moves them, and hears what changed
+#[cfg(any(windows, target_os = "macos"))]
+#[test]
+fn window_a_screen_reader_finds_moves_and_hears() {
+    use crate::view::screen::aloud::Is;
+    let _server = Server::start();
+    let mut peer = Peer::new();
+    let mut rig = rig::<Scope>(&[]);
+    let clap = Clap::open(&mut rig, peer.parent);
+    clap.settle();
+    let window = peer.children()[0];
+    let (reader, (width, height)) = (Reader::new(window), clap.size());
+    let want = |clap: &Clap| -> Vec<Found> {
+        let mut screen = Screen::new(&INFO, LIGHT, 1.0, &(0..INFO.params.len()).map(|i| clap.rig.value(INFO.params[i].n)).collect::<Vec<_>>());
+        screen.resize(width as usize, height as usize);
+        screen.name("Default", false);
+        let one = |item: &crate::view::screen::aloud::Item| Found {
+            name: item.title(),
+            help: item.help.clone(),
+            value: (item.is == Is::Value).then(|| item.value.clone()),
+            number: item.way.filter(|_| item.is == Is::Value).map(|way| (way.now, way.end)),
+            on: (item.is == Is::Switch).then_some(item.on),
+            area: item.area.map(f32::round),
+        };
+        screen.aloud().items.iter().map(one).collect()
+    };
+    let near = |found: &[Found], want: &[Found]| {
+        assert_eq!(found.iter().map(|x| &x.name).collect::<Vec<_>>(), want.iter().map(|x| &x.name).collect::<Vec<_>>());
+        for (x, y) in found.iter().zip(want) {
+            assert!(x.area.iter().zip(y.area).all(|(a, b)| (a - b).abs() <= 1.0), "{x:?} is not at {:?}", y.area);
+            assert_eq!(x, &Found { area: x.area, ..y.clone() });
+        }
+    };
+    reader.all(); // from here on it is kept up to date
+    clap.beat();
+    assert_eq!(reader.title(), "Unit");
+    near(&reader.all(), &want(&clap));
+    let level = INFO.params.iter().find(|p| p.n == LEVEL).unwrap().name;
+
+    // By number, in words, and by pressing
+    reader.put(level, 25.0);
+    clap.beat();
+    assert!((clap.rig.value(LEVEL) - 0.25).abs() < 1e-9, "{}", clap.rig.value(LEVEL));
+    reader.write(level, "0.72");
+    clap.beat();
+    assert!((clap.rig.value(LEVEL) - 0.72).abs() < 1e-9, "{}", clap.rig.value(LEVEL));
+    reader.press("Bypass");
+    clap.beat();
+    assert_eq!(clap.rig.value(BYPASS).to_bits(), 1.0_f64.to_bits());
+    clap.beat();
+    near(&reader.all(), &want(&clap));
+    let place = want(&clap).iter().find(|x| x.name == level).unwrap().area;
+    assert_eq!(reader.at((place[0] + place[2]) * 0.5, (place[1] + place[3]) * 0.5), level);
+
+    // The keys go to what the reader is at, and back to the host with Escape
+    let before = peer.focus();
+    assert_eq!(reader.focused(), None);
+    let heard = reader.hears(|| {
+        reader.focus(level);
+        clap.beat();
+        reader.put(level, 50.0);
+        clap.beat();
+    });
+    if let Some(heard) = heard {
+        assert!(heard.contains(&format!("focus {level}")), "{heard:?}");
+        assert!(heard.contains(&format!("{level} number 50.0")) && heard.contains(&format!("{level} value 0.500")), "{heard:?}");
+    }
+    assert!(!peer.has_focus() || peer.focus() == window);
+    assert_eq!(reader.focused().as_deref(), Some(level));
+    peer.escape(window);
+    clap.beat();
+    clap.beat();
+    assert_eq!((peer.focus(), reader.focused()), (before, None));
+
+    // Automation does not make it speak
+    clap.rig.flush(&[(LEVEL, 0.1)]);
+    let heard = reader.hears(|| clap.wait(100));
+    assert!(heard.is_none_or(|heard| heard.is_empty()));
     clap.close();
 }
 
