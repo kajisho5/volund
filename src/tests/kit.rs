@@ -155,6 +155,26 @@ fn 部品_一覧() {
     assert_eq!(names.len(), 195 * 2);
 }
 
+/// つかんだまま、離した知らせが来ずに、続けて 2 回押したことになっても落ちない。点や音符が、つかんでいる間に減ることがある
+#[test]
+fn 部品_離した知らせが来なくても落ちない() {
+    for entry in entries() {
+        let mut piece = (entry.make)();
+        let (w, h) = piece.size();
+        let mut poke = |phase, spot, taps| piece.touch(&Touch { phase, at: spot, from: spot, turn: at(0.0, 0.0), taps, fine: false });
+        for x in 0..(w / 23.0) as i32 {
+            for y in 0..(h / 19.0) as i32 {
+                let spot = at(x as f32 * 23.0 + 11.0, y as f32 * 19.0 + 9.0);
+                for (first, taps) in [(at(w * 0.5, h - spot.y), 1), (at(w - spot.x, h - spot.y), 2)] {
+                    poke(Phase::Down, first, 1);
+                    poke(Phase::Down, spot, taps);
+                    poke(Phase::Move, at(spot.x, h * 0.5), 1);
+                }
+            }
+        }
+    }
+}
+
 fn sine(hertz: f32, rate: f32, seconds: f32) -> Vec<f32> {
     (0..(rate * seconds) as usize).map(|i| (TAU * (hertz / rate * i as f32).fract()).sin()).collect()
 }

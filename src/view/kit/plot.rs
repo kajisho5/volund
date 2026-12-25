@@ -641,6 +641,7 @@ impl Roll {
         self.notes.remove(i);
         self.shown.remove(i);
         self.pops.remove(i);
+        self.held = None; // つかんでいる番号が、ずれている
     }
     fn place(p: Point) -> (f32, i32) {
         ((p.x - LEFT) / LONG * 16.0, ((p.y - 12.0) / 16.0).floor() as i32)
@@ -819,7 +820,7 @@ impl Piece for Patch {
                     // 入りの側をつかむと、線が抜ける
                     if let Some(i) = self.wires.iter().rposition(|w| w.1 == row(touch.at.y)) {
                         let (a, ..) = self.wires.remove(i);
-                        self.held = Some((a, touch.at));
+                        (self.held, self.drag) = (Some((a, touch.at)), None);
                     }
                 } else {
                     let near = self.wires.iter().enumerate().map(|(i, w)| {
@@ -1039,6 +1040,7 @@ impl Piece for Lane {
                         self.points.remove(i);
                         self.now.remove(i);
                         self.grow.remove(i);
+                        self.held = None;
                     }
                     Some(i) => self.held = Some(i),
                     None if self.points.len() < 14 => {
