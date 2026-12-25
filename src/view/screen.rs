@@ -130,7 +130,7 @@ impl Screen {
         self.paper = Paper { zoom, shift, ..self.paper };
         self.canvas = Canvas::new(width, height, self.paper.theme.ground);
         self.canvas.show(0, self.face.title(&self.paper));
-        self.canvas.show(self.face.parts.len() + 2, self.tabs());
+        self.canvas.show(1, self.tabs());
         self.stale.fill(true);
         self.redraw();
     }
@@ -255,7 +255,7 @@ impl Screen {
                 moving = true;
             }
             if self.tab.step(self.face.tab_line(self.page), true, seconds) {
-                self.canvas.show(self.face.parts.len() + 2, self.tabs());
+                self.canvas.show(1, self.tabs());
                 moving = true;
             }
         }
@@ -286,7 +286,7 @@ impl Screen {
                     let paper = Paper { shift: at(self.paper.shift.x + off, self.paper.shift.y), ..self.paper };
                     self.face.shapes(i, &paper, &self.shown, &self.poses[i], mood)
                 });
-                self.canvas.show(i + 1, marks);
+                self.canvas.show(2 + i, marks);
             }
         }
     }
@@ -294,7 +294,7 @@ impl Screen {
     /// 開いた一覧を描き直す
     fn unroll(&mut self) {
         let marks = self.open.as_ref().map_or(Vec::new(), |open| self.list(open));
-        self.canvas.show(self.face.parts.len() + 1, marks);
+        self.canvas.show(2 + self.face.parts.len(), marks); // いちばん上
     }
 
     // ---- 描く ----

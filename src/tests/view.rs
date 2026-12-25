@@ -511,6 +511,29 @@ fn 画面_ページをめくる() {
     }
 }
 
+/// 開いた一覧は、ページの名前も隠す。名前だけが違う 2 つの製品で、一覧を開いた絵が同じになる
+#[test]
+fn 画面_開いた一覧がページの名前を隠す() {
+    const MANY: &[&str] = &["One", "Two", "Three", "Four", "Five", "Six", "Seven"];
+    let open = |names: [&'static str; 2]| {
+        let plain = with_pages(7, false);
+        let mut params = plain.params.to_vec();
+        params[3] = ParamInfo { slot: Some(0), ..stepped(100, "x", "Shape", MANY) };
+        let pages: Vec<PageInfo> = plain.pages.iter().zip(names).map(|(page, name)| PageInfo { name, params: page.params }).collect();
+        let info = Box::leak(Box::new(PluginInfo { params: params.leak(), pages: pages.leak(), ..*plain }));
+        let mut hands = Hands::of("pages", info, LIGHT, 1.0);
+        let closed = hands.picture.clone();
+        let spot = hands.place(3, 20.0, 15.0);
+        hands.touch(Phase::Down, spot, 1);
+        hands.touch(Phase::Up, spot, 1);
+        (0..90).for_each(|_| _ = hands.frame());
+        (closed, hands.picture)
+    };
+    let ((closed, opened), (other_closed, other_opened)) = (open(["Main", "Tone"]), open(["Wide", "Echo"]));
+    assert!(closed != other_closed && closed != opened);
+    assert!(opened == other_opened, "ページの名前が、一覧の上に残っている");
+}
+
 /// 線がかかる所の見積もり（span）は、1 画素も落とさない
 #[test]
 fn 画面_線がかかる所を落とさない() {
