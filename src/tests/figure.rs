@@ -1,7 +1,10 @@
 //! 設計書の図を、窓の部品と同じ線と書体で描く（SVG）。太い線は 1 つの図に 1 本の道だけで、あとは細い。
 //! 順番の図は、order.rs の手順を動かした結果から作るので、手順が変われば図も変わる
 
+use super::cost::{BUDGET, Case};
+use super::notes::{EVENTS, situations};
 use super::order::{self, Chip, Step, Way};
+use crate::runtime::keys::{Event, Key, Now, Tell, next};
 use crate::view::font::{Type, letters, outline, width};
 use crate::view::line::{Point, at};
 use crate::view::sheet::Side::{Left, Middle, Right};
@@ -335,6 +338,105 @@ fn notes(english: bool) -> (Paper, Say) {
     (to, Say("鍵とペダルが、サンプルちょうどの所で製品に届く", "Keys and the pedal reach the product on the exact sample"))
 }
 
+// ---- 鍵に起こりうることの全部（docs/design.md 7.7） ----
+
+/// 中身はどれも、本物のコードが引く表（src/runtime/keys.rs の next()）から
+fn keys(english: bool) -> (Paper, Say) {
+    let events = [
+        (Event::Press, Say("鍵を\n押す", "Key\ndown")),
+        (Event::Lift, Say("鍵を\n離す", "Key\nup")),
+        (Event::PedalDown, Say("ペダルを\n踏む", "Pedal\ndown")),
+        (Event::PedalUp, Say("ペダルを\n上げる", "Pedal\nup")),
+        (Event::Cut, Say("音を\n切る", "Sound\noff")),
+        (Event::Stop, Say("再生を\n止める", "Playback\nstops")),
+        (Event::Bypass, Say("Bypass を\n入れる", "Bypass\non")),
+        (Event::Return, Say("Bypass を\n切る", "Bypass\noff")),
+    ];
+    assert_eq!(events.map(|e| e.0), EVENTS);
+    let all = situations();
+    let (side, step, row, top) = (186.0, 68.5, 40.0, 92.0);
+    let mut to = Paper::new(english, top + row * all.len() as f32 + 44.0);
+    // 上の線が鍵、下の線がペダル。太ければ押している。鍵の細い線は、ペダルで伸びている音
+    let icon = |to: &mut Paper, now: Now, x: f32, y: f32, shade: f32| {
+        const LONG: f32 = 26.0;
+        let line = |to: &mut Paper, y: f32, on: bool, faint: f32| to.line(&format!("M{x} {y}h{LONG}"), if on { 5.0 } else { THIN }, if on { shade } else { faint });
+        if now.bypass {
+            to.line(&format!("M{x} {}l{LONG} -8", y - 1.0), THIN, shade);
+        } else {
+            line(to, y - 5.0, now.key == Key::Held, if now.key == Key::Kept { shade } else { shade * 0.2 });
+        }
+        line(to, y + 6.0, now.pedal, shade * 0.2);
+    };
+    let ring = |to: &mut Paper, x: f32, y: f32| to.line(&format!("M{} {y}a3.5 3.5 0 1 0 7 0a3.5 3.5 0 1 0 -7 0", x - 3.5), THIN, 1.0);
+    let name = |now: Now| match (now.bypass, now.key, now.pedal) {
+        (true, _, false) => Say("Bypass", "Bypass"),
+        (true, _, true) => Say("Bypass、ペダル", "Bypass, pedal"),
+        (false, Key::Free, false) => Say("静か", "Quiet"),
+        (false, Key::Free, true) => Say("静か、ペダル", "Quiet, pedal"),
+        (false, Key::Held, false) => Say("鍵", "Key"),
+        (false, Key::Held, true) => Say("鍵、ペダル", "Key and pedal"),
+        (false, Key::Kept, _) => Say("ペダルで伸びる", "Pedal holds it"),
+    };
+    to.head(Say("今の様子", "Now"), at(EDGE, 32.0), Left);
+    for (i, (_, what)) in events.iter().enumerate() {
+        to.text(*what, at(EDGE + side + step * i as f32, 32.0), BODY, 1.0, Left);
+    }
+    to.line(&format!("M{EDGE} {}H{}", top - 28.0, WIDE - EDGE), THIN, 0.5);
+    for (j, now) in all.into_iter().enumerate() {
+        let y = top + row * j as f32;
+        icon(&mut to, now, EDGE, y, 1.0);
+        to.text(name(now), at(EDGE + 40.0, y + 5.0), BODY, 1.0, Left);
+        for (i, (event, _)) in events.iter().enumerate() {
+            let x = EDGE + side + step * i as f32;
+            let (next, tell) = next(now, *event);
+            icon(&mut to, next, x, y, if next == now { 0.3 } else { 1.0 });
+            match tell {
+                Tell::Nothing => {}
+                Tell::On => to.dot(at(x + 38.0, y), 4.0),
+                Tell::Off => ring(&mut to, x + 38.0, y),
+                Tell::Again => {
+                    ring(&mut to, x + 38.0, y);
+                    to.dot(at(x + 49.0, y), 4.0);
+                }
+            }
+        }
+    }
+    let y = to.tall - 18.0;
+    to.dot(at(EDGE + 4.0, y - 4.0), 4.0);
+    to.note(Say("押されたと知らせる", "Tells: pressed"), at(EDGE + 16.0, y), Left);
+    ring(&mut to, EDGE + 190.0, y - 4.0);
+    to.note(Say("離れたと知らせる", "Tells: released"), at(EDGE + 202.0, y), Left);
+    to.note(Say("薄いものは、様子が変わらない", "Faint ones stay as they are"), at(WIDE - EDGE, y), Right);
+    (to, Say("鍵 1 つに起こりうることの全部。空いたマスはない", "Everything that can happen to a key. No cell is empty"))
+}
+
+// ---- 重さの予算（docs/design.md 7.8） ----
+
+fn weight(english: bool) -> (Paper, Say) {
+    let (row, gap, from, till) = (26.0, 18.0, 250.0, WIDE - EDGE - 56.0);
+    let mut to = Paper::new(english, 40.0 + 9.0 * row + 2.0 * gap);
+    let most = BUDGET.iter().flat_map(|(_, cases)| cases.iter().map(|case| case.1)).max().unwrap() as f32;
+    let mut y = 40.0;
+    for (format, cases) in BUDGET {
+        to.head(Say(format, format), at(EDGE, y), Left);
+        for (case, budget) in cases {
+            let what = match case {
+                Case::Still => Say("つまみは止まっている", "Knobs at rest"),
+                Case::Moving => Say("つまみが動いている", "A knob moving"),
+                Case::Silent => Say("無音", "Silence"),
+            };
+            let end = from + (till - from) * budget as f32 / most;
+            to.note(what, at(from - 16.0, y), Right);
+            to.line(&format!("M{from} {}H{end:.1}", y - 4.5), if case == Case::Silent { THIN } else { 6.0 }, 1.0);
+            let number: &'static str = if budget < 1000 { budget.to_string() } else { format!("{},{:03}", budget / 1000, budget % 1000) }.leak();
+            to.text(Say(number, number), at((end + 12.0).round(), y), BODY, 1.0, Left);
+            y += row;
+        }
+        y += gap;
+    }
+    (to, Say("64 サンプルを 1 回処理する、命令の数の上限", "The most instructions one call of 64 samples may take"))
+}
+
 // ---- 名前を 1 つ足すと入る所（docs/window.md 3.2） ----
 
 fn list(english: bool) -> (Paper, Say) {
@@ -605,7 +707,7 @@ fn knob(english: bool) -> (Paper, Say) {
 const MARKS_HEAD: Type = Type { size: 13.0, weight: 560.0, gap: 0.0 };
 
 type Figure = fn(bool) -> (Paper, Say);
-const FIGURES: [(&str, Figure); 11] = [("make", make), ("inside", inside), ("paths", paths), ("notes", notes), ("meters", meters), ("change", change), ("button", button), ("piece", piece), ("list", list), ("sheath", sheath), ("knob", knob)];
+const FIGURES: [(&str, Figure); 13] = [("make", make), ("inside", inside), ("paths", paths), ("notes", notes), ("keys", keys), ("weight", weight), ("meters", meters), ("change", change), ("button", button), ("piece", piece), ("list", list), ("sheath", sheath), ("knob", knob)];
 
 /// 図の全部：（ファイルの名前、中身）
 fn figures() -> Vec<(String, String)> {

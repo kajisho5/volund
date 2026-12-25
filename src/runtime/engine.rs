@@ -6,7 +6,7 @@ use crate::memory::NoMemory;
 use crate::runtime::board::Socket;
 use crate::runtime::core::{Body, Core, Lanes};
 use crate::runtime::frame::Frame;
-use crate::runtime::keys::{Keys, Message, Wheels};
+use crate::runtime::keys::{Event, Keys, Message, Wheels};
 use crate::runtime::reels::NOWHERE;
 use crate::runtime::replay::{Plan, Replay, Rest, Rows, Use, WORTH};
 use crate::runtime::samples::{LOUD, average, bits_of, copy_bits, has_broken, read_bits, remove_broken};
@@ -283,14 +283,12 @@ impl Engine {
             return;
         }
         self.core.wheels().take(message, self.rate);
-        if self.state == State::Bypassed {
-            return; // 押したことにしない。離した知らせも、押していない鍵のものとして捨てられる
-        }
         if self.notes.len() > NOTES {
             self.tell_notes(); // 1 サンプルの間に、これほどは来ない。それでもなくさないように、先に届ける
         }
+        let bypass = self.state == State::Bypassed;
         let Some(keys) = &mut self.keys else { return };
-        keys.take(message, |note| self.notes.push(note));
+        keys.take(message, bypass, |note| self.notes.push(note));
         self.sounding = keys.sounding();
         self.noted = !self.notes.is_empty();
     }
@@ -300,17 +298,17 @@ impl Engine {
             self.wake();
         }
         if self.state != State::Running {
-            return self.forget_notes();
+            return self.forget_notes(Event::Bypass);
         }
         self.notes.drain(..).for_each(|note| self.core.note(&note));
         self.noted = false;
     }
-    /// 押していた鍵を忘れる。製品の音も消したとき
-    fn forget_notes(&mut self) {
+    /// 製品の音も消したとき。押していた鍵を忘れる
+    fn forget_notes(&mut self, event: Event) {
         self.notes.clear();
-        (self.noted, self.sounding) = (false, 0);
         if let Some(keys) = &mut self.keys {
-            keys.forget();
+            keys.all(event, self.state == State::Bypassed);
+            (self.noted, self.sounding) = (false, keys.sounding());
         }
     }
 
@@ -370,9 +368,8 @@ impl Engine {
         (self.grid_quiet, self.trusted) = (true, true);
         (self.cut, self.placed, self.broken) = (false, false, false);
         self.state = if self.frame.is_resting() { State::Bypassed } else { State::Running };
-        self.forget_notes();
-        if let Some(keys) = &mut self.keys {
-            keys.reset();
+        if self.keys.is_some() {
+            self.forget_notes(Event::Stop);
             *self.core.wheels() = Wheels::default();
         }
         self.read_tail();
@@ -519,7 +516,7 @@ impl Engine {
             let returns = self.state == State::Bypassed;
             self.state = if self.frame.is_resting() { State::Bypassed } else { State::Running };
             if self.state == State::Bypassed && self.sounding | u32::from(self.noted) != 0 {
-                self.forget_notes();
+                self.forget_notes(Event::Bypass);
             }
             if returns && self.state == State::Running {
                 self.core.knobs.tell_all(true);

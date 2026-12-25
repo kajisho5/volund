@@ -3,6 +3,7 @@
 
 mod alloc;
 mod au;
+mod cost;
 mod dsp;
 mod frame;
 mod gauge;

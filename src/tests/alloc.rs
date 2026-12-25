@@ -52,12 +52,41 @@ pub(super) struct NoMemory(());
 impl NoMemory {
     pub(super) fn new() -> Self {
         WATCHING.set(true);
+        stop(false);
         NoMemory(())
     }
 }
 impl Drop for NoMemory {
     fn drop(&mut self) {
+        stop(true);
         WATCHING.set(false);
+    }
+}
+
+// ---- 命令を数える試験（cost.rs）に、音の処理の始まりと終わりを知らせる ----
+
+thread_local! {
+    static SKIP: Cell<Option<usize>> = const { Cell::new(None) }; // あと何回、知らせずに通すか
+}
+/// このスレッドで、`skip` 回のあとから、始まりと終わりごとに止まる
+#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+pub(super) fn stops(skip: usize) {
+    SKIP.set(Some(skip));
+}
+fn stop(ends: bool) {
+    match SKIP.get() {
+        None => {}
+        Some(0) => {
+            #[cfg(target_os = "linux")]
+            {
+                unsafe extern "C" {
+                    fn raise(signal: i32) -> i32;
+                }
+                // SAFETY: 数えている親が、すぐに続きへ進める
+                unsafe { raise(19) }; // SIGSTOP
+            }
+        }
+        Some(left) => SKIP.set(Some(left - usize::from(ends))),
     }
 }
 

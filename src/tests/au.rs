@@ -466,6 +466,13 @@ impl std::ops::Deref for Host {
         &self.face
     }
 }
+/// 命令を数える試験（cost.rs）に貸す。形式の口を通して鳴らすだけ
+#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+pub(super) fn player(product: Product) -> impl FnMut(&Audio, &[Event], isize) {
+    let mut host = Host::new(product, &[]);
+    assert_eq!(host.start(), Answer::OK);
+    move |input, events, cut| drop(host.play(input, events, cut))
+}
 fn host<E: Effect>(settings: &[(u32, f64)]) -> Host {
     let host = Host::new(Product::of::<E>(), settings);
     assert_eq!(host.start(), Answer::OK);

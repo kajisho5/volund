@@ -33,3 +33,8 @@ undocumented_unsafe_blocks = "deny"
 # 音の計算が多いので、最適化なしだと 8 倍かかる
 [profile.test]
 opt-level = 1
+
+# 命令の数を数える試験（src/tests/cost.rs）。製品と同じ組み立て方にする。分けて組み立てると、関係のない所を足しただけで数が動く
+[profile.weight]
+inherits = "release"
+codegen-units = 1

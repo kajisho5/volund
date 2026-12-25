@@ -104,16 +104,16 @@ struct Notes {
 const MOST_HANDS: usize = 4096;
 
 impl Notes {
-    fn new(notes: bool) -> Self {
-        Notes { events: null_mut(), next: 0, count: 0, note: None, hands: Vec::with_capacity(if notes { MOST_HANDS } else { 0 }), used: 0 }
+    fn new() -> Self {
+        Notes { events: null_mut(), next: 0, count: 0, note: None, hands: Vec::with_capacity(MOST_HANDS), used: 0 }
     }
     /// # Safety
     /// `events` は、null か、ホストが用意した正しいもの
-    unsafe fn take(&mut self, events: *mut Object<abi::Events>, notes: bool) {
+    unsafe fn take(&mut self, events: *mut Object<abi::Events>) {
         self.hands.clear();
         (self.used, self.next, self.count, self.note) = (0, 0, 0, None);
         self.events = events;
-        if notes && !events.is_null() {
+        if !events.is_null() {
             // SAFETY: 呼ぶ側の約束どおり
             self.count = unsafe { ((*(*events).table).count)(events.cast()) };
             self.read();
@@ -243,12 +243,12 @@ struct Feeds {
     list: Vec<Feed>,
     tied: Box<[u32]>, // つまみごとに、最後のサンプルに点が来た、いちばん新しいブロックの番号
     block: u32,       // 今のブロックの番号。tied の初めの 0 とは、隣り合わない
-    notes: Notes,
+    notes: Option<Notes>, // 音符を受け取る製品だけ。使わない製品では、ないので何もしない
 }
 
 impl Feeds {
     fn new(params: usize, notes: bool) -> Self {
-        Feeds { list: Vec::with_capacity(params), tied: vec![0; params].into(), block: 1, notes: Notes::new(notes) }
+        Feeds { list: Vec::with_capacity(params), tied: vec![0; params].into(), block: 1, notes: notes.then(Notes::new) }
     }
 
     /// # Safety
@@ -273,9 +273,9 @@ impl Feeds {
             // SAFETY: 同じ
             let (param, count) = unsafe { (((*(*queue).table).param)(queue.cast()), ((*(*queue).table).count)(queue.cast())) };
             let Some(param) = it.index_of(param) else {
-                if let Some(hand) = hand_of(it, param) {
+                if let (Some(hand), Some(notes)) = (hand_of(it, param), &mut self.notes) {
                     // SAFETY: 同じ
-                    unsafe { self.notes.take_hand(hand, queue, count) };
+                    unsafe { notes.take_hand(hand, queue, count) };
                 }
                 continue;
             };
@@ -532,10 +532,14 @@ impl Component {
         }
         // SAFETY: 同じく
         unsafe {
-            feeds.notes.take(d.in_events, it.info().notes);
+            if let Some(notes) = &mut feeds.notes {
+                notes.take(d.in_events);
+            }
             feeds.take(d.in_changes, d.frames, stage, it);
         }
-        feeds.notes.sort();
+        if let Some(notes) = &mut feeds.notes {
+            notes.sort();
+        }
         let mut answer = Answer::OK;
         if frames > 0 && d.sample_size == abi::SAMPLE_32 {
             let mut heard = false;
@@ -583,8 +587,8 @@ impl Component {
                     self.send_writes(stage, d.out_changes, from.min(frames - 1));
                 }
             };
-            let piece = |stage: &mut Stage, notes: &mut Notes, mut from: usize, to| {
-                while let Some((time, message)) = notes.before(to) {
+            let piece = |stage: &mut Stage, notes: &mut Option<Notes>, mut from: usize, to| {
+                while let Some((time, message)) = notes.as_mut().and_then(|notes| notes.before(to)) {
                     run(stage, from, time);
                     from = from.max(time);
                     stage.note(message);
@@ -648,8 +652,8 @@ impl Component {
 }
 
 /// ブロックの終わりより後の時刻が付いていた音符。なくさずに、次の頭で届ける
-fn rest(stage: &mut Stage, notes: &mut Notes) {
-    while let Some((_, message)) = notes.before(usize::MAX) {
+fn rest(stage: &mut Stage, notes: &mut Option<Notes>) {
+    while let Some((_, message)) = notes.as_mut().and_then(|notes| notes.before(usize::MAX)) {
         stage.note(message);
     }
 }

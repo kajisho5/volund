@@ -1,0 +1,180 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 416" width="760" height="416" fill="none" color="#111317" style="--alarm:#ed3b17" font-family="Geist,'Hiragino Sans','Noto Sans JP','Noto Sans CJK JP','Yu Gothic UI',sans-serif" role="img">
+<title>鍵 1 つに起こりうることの全部。空いたマスはない</title>
+<style></style>
+<defs>
+<path id="n34" d="m87 0l0-710l253 0q127 0 193 46q64 46 64 145q0 46-19 81q-20 34-56 53q-37 19-87 21l0-6q90 2 141 49q51 48 51 126q0 97-64 146q-66 49-185 49l-291 0m104-95l185 0q68 0 107-27q37-28 37-82q0-52-37-82q-39-30-107-30l-185 0l0 221m0-311l148 0q72 0 112-28q39-28 39-78q0-52-38-78q-38-25-113-25l-148 0l0 209"/>
+<path id="n65" d="m223 12q-82 0-131-38q-50-38-50-106q0-69 42-108q40-39 127-56l185-35q0-62-30-94q-30-31-87-31q-52 0-82 23q-30 23-40 67l-106-7q15-78 75-125q59-46 153-46q107 0 163 57q55 58 55 161l0 210q0 19 6 27q8 7 23 7l19 0l0 82q-4 1-15 2q-12 1-22 1q-36 0-59-12q-24-10-36-36q-12-25-12-67l11 4q-8 34-34 62q-27 27-67 43q-40 15-88 15m16-82q49 0 84-18q35-20 54-53q19-33 19-76l0-35l-159 31q-50 9-69 28q-20 20-20 51q0 34 24 54q24 18 67 18"/>
+<path id="n80" d="m77 150l0-682l95 0l2 114l-12-6q20-59 66-89q46-31 107-31q78 0 129 39q50 38 75 101q25 64 25 139q0 73-25 136q-26 64-76 102q-50 39-128 39q-41 0-76-14q-35-14-60-39q-24-25-34-60l13-13l0 264l-101 0m241-228q65 0 102-50q38-49 38-137q0-90-38-139q-37-50-102-50q-43 0-75 21q-31 21-48 62q-17 43-17 106q0 61 17 104q16 41 48 63q32 20 75 20"/>
+<path id="n83" d="m279 12q-77 0-128-23q-51-23-78-64q-27-40-31-92l105-6q8 45 38 71q29 27 94 27q50 0 77-16q28-17 28-53q0-19-10-33q-9-13-35-22q-27-11-78-20q-77-14-120-35q-44-21-62-51q-17-31-17-74q0-72 55-118q53-47 156-47q73 0 119 24q46 25 71 65q24 40 28 85l-104 6q-2-25-14-46q-13-22-37-34q-25-13-65-13q-53 0-78 20q-26 21-26 53q0 25 10 40q10 16 36 25q25 10 68 18q80 13 126 33q45 20 64 50q19 31 19 74q0 75-59 115q-58 41-152 41"/>
+<path id="n89" d="m105 150l0-84l64 0q27 0 40-9q13-8 20-27l18-45l-33 0l-192-517l108 0l148 423l142-423l108 0l-212 595q-16 45-47 67q-31 20-86 20l-78 0"/>
+</defs>
+<text x="20" y="32" font-size="15" font-weight="600" text-anchor="start" fill="currentColor">今の様子</text>
+<text x="206" y="32" font-size="13" font-weight="400" text-anchor="start" fill="currentColor">鍵を</text>
+<text x="206" y="50" font-size="13" font-weight="400" text-anchor="start" fill="currentColor">押す</text>
+<text x="274.5" y="32" font-size="13" font-weight="400" text-anchor="start" fill="currentColor">鍵を</text>
+<text x="274.5" y="50" font-size="13" font-weight="400" text-anchor="start" fill="currentColor">離す</text>
+<text x="343" y="32" font-size="13" font-weight="400" text-anchor="start" fill="currentColor">ペダルを</text>
+<text x="343" y="50" font-size="13" font-weight="400" text-anchor="start" fill="currentColor">踏む</text>
+<text x="411.5" y="32" font-size="13" font-weight="400" text-anchor="start" fill="currentColor">ペダルを</text>
+<text x="411.5" y="50" font-size="13" font-weight="400" text-anchor="start" fill="currentColor">上げる</text>
+<text x="480" y="32" font-size="13" font-weight="400" text-anchor="start" fill="currentColor">音を</text>
+<text x="480" y="50" font-size="13" font-weight="400" text-anchor="start" fill="currentColor">切る</text>
+<text x="548.5" y="32" font-size="13" font-weight="400" text-anchor="start" fill="currentColor">再生を</text>
+<text x="548.5" y="50" font-size="13" font-weight="400" text-anchor="start" fill="currentColor">止める</text>
+<text x="617" y="32" font-size="13" font-weight="400" text-anchor="start" fill="currentColor">Bypass を</text>
+<text x="617" y="50" font-size="13" font-weight="400" text-anchor="start" fill="currentColor">入れる</text>
+<text x="685.5" y="32" font-size="13" font-weight="400" text-anchor="start" fill="currentColor">Bypass を</text>
+<text x="685.5" y="50" font-size="13" font-weight="400" text-anchor="start" fill="currentColor">切る</text>
+<path d="M20 64H740" stroke="currentColor" stroke-width="1.2" stroke-opacity="0.5"/>
+<path d="M20 87h26" stroke="currentColor" stroke-width="1.2" stroke-opacity="0.2"/>
+<path d="M20 98h26" stroke="currentColor" stroke-width="1.2" stroke-opacity="0.2"/>
+<text x="60" y="97" font-size="13" font-weight="400" text-anchor="start" fill="currentColor">静か</text>
+<path d="M206 87h26" stroke="currentColor" stroke-width="5"/>
+<path d="M206 98h26" stroke="currentColor" stroke-width="1.2" stroke-opacity="0.2"/>
+<circle cx="244" cy="92" r="4" fill="currentColor"/>
+<path d="M274.5 87h26" stroke="currentColor" stroke-width="1.2" stroke-opacity="0.060000002"/>
+<path d="M274.5 98h26" stroke="currentColor" stroke-width="1.2" stroke-opacity="0.060000002"/>
+<path d="M343 87h26" stroke="currentColor" stroke-width="1.2" stroke-opacity="0.2"/>
+<path d="M343 98h26" stroke="currentColor" stroke-width="5"/>
+<path d="M411.5 87h26" stroke="currentColor" stroke-width="1.2" stroke-opacity="0.060000002"/>
+<path d="M411.5 98h26" stroke="currentColor" stroke-width="1.2" stroke-opacity="0.060000002"/>
+<path d="M480 87h26" stroke="currentColor" stroke-width="1.2" stroke-opacity="0.060000002"/>
+<path d="M480 98h26" stroke="currentColor" stroke-width="1.2" stroke-opacity="0.060000002"/>
+<path d="M548.5 87h26" stroke="currentColor" stroke-width="1.2" stroke-opacity="0.060000002"/>
+<path d="M548.5 98h26" stroke="currentColor" stroke-width="1.2" stroke-opacity="0.060000002"/>
+<path d="M617 91l26 -8" stroke="currentColor" stroke-width="1.2"/>
+<path d="M617 98h26" stroke="currentColor" stroke-width="1.2" stroke-opacity="0.2"/>
+<path d="M685.5 87h26" stroke="currentColor" stroke-width="1.2" stroke-opacity="0.060000002"/>
+<path d="M685.5 98h26" stroke="currentColor" stroke-width="1.2" stroke-opacity="0.060000002"/>
+<path d="M20 127h26" stroke="currentColor" stroke-width="1.2" stroke-opacity="0.2"/>
+<path d="M20 138h26" stroke="currentColor" stroke-width="5"/>
+<text x="60" y="137" font-size="13" font-weight="400" text-anchor="start" fill="currentColor">静か、ペダル</text>
+<path d="M206 127h26" stroke="currentColor" stroke-width="5"/>
+<path d="M206 138h26" stroke="currentColor" stroke-width="5"/>
+<circle cx="244" cy="132" r="4" fill="currentColor"/>
+<path d="M274.5 127h26" stroke="currentColor" stroke-width="1.2" stroke-opacity="0.060000002"/>
+<path d="M274.5 138h26" stroke="currentColor" stroke-width="5" stroke-opacity="0.3"/>
+<path d="M343 127h26" stroke="currentColor" stroke-width="1.2" stroke-opacity="0.060000002"/>
+<path d="M343 138h26" stroke="currentColor" stroke-width="5" stroke-opacity="0.3"/>
+<path d="M411.5 127h26" stroke="currentColor" stroke-width="1.2" stroke-opacity="0.2"/>
+<path d="M411.5 138h26" stroke="currentColor" stroke-width="1.2" stroke-opacity="0.2"/>
+<path d="M480 127h26" stroke="currentColor" stroke-width="1.2" stroke-opacity="0.060000002"/>
+<path d="M480 138h26" stroke="currentColor" stroke-width="5" stroke-opacity="0.3"/>
+<path d="M548.5 127h26" stroke="currentColor" stroke-width="1.2" stroke-opacity="0.2"/>
+<path d="M548.5 138h26" stroke="currentColor" stroke-width="1.2" stroke-opacity="0.2"/>
+<path d="M617 131l26 -8" stroke="currentColor" stroke-width="1.2"/>
+<path d="M617 138h26" stroke="currentColor" stroke-width="5"/>
+<path d="M685.5 127h26" stroke="currentColor" stroke-width="1.2" stroke-opacity="0.060000002"/>
+<path d="M685.5 138h26" stroke="currentColor" stroke-width="5" stroke-opacity="0.3"/>
+<path d="M20 167h26" stroke="currentColor" stroke-width="5"/>
+<path d="M20 178h26" stroke="currentColor" stroke-width="1.2" stroke-opacity="0.2"/>
+<text x="60" y="177" font-size="13" font-weight="400" text-anchor="start" fill="currentColor">鍵</text>
+<path d="M206 167h26" stroke="currentColor" stroke-width="5" stroke-opacity="0.3"/>
+<path d="M206 178h26" stroke="currentColor" stroke-width="1.2" stroke-opacity="0.060000002"/>
+<path d="M240.5 172a3.5 3.5 0 1 0 7 0a3.5 3.5 0 1 0 -7 0" stroke="currentColor" stroke-width="1.2"/>
+<circle cx="255" cy="172" r="4" fill="currentColor"/>
+<path d="M274.5 167h26" stroke="currentColor" stroke-width="1.2" stroke-opacity="0.2"/>
+<path d="M274.5 178h26" stroke="currentColor" stroke-width="1.2" stroke-opacity="0.2"/>
+<path d="M309 172a3.5 3.5 0 1 0 7 0a3.5 3.5 0 1 0 -7 0" stroke="currentColor" stroke-width="1.2"/>
+<path d="M343 167h26" stroke="currentColor" stroke-width="5"/>
+<path d="M343 178h26" stroke="currentColor" stroke-width="5"/>
+<path d="M411.5 167h26" stroke="currentColor" stroke-width="5" stroke-opacity="0.3"/>
+<path d="M411.5 178h26" stroke="currentColor" stroke-width="1.2" stroke-opacity="0.060000002"/>
+<path d="M480 167h26" stroke="currentColor" stroke-width="1.2" stroke-opacity="0.2"/>
+<path d="M480 178h26" stroke="currentColor" stroke-width="1.2" stroke-opacity="0.2"/>
+<path d="M514.5 172a3.5 3.5 0 1 0 7 0a3.5 3.5 0 1 0 -7 0" stroke="currentColor" stroke-width="1.2"/>
+<path d="M548.5 167h26" stroke="currentColor" stroke-width="1.2" stroke-opacity="0.2"/>
+<path d="M548.5 178h26" stroke="currentColor" stroke-width="1.2" stroke-opacity="0.2"/>
+<path d="M617 171l26 -8" stroke="currentColor" stroke-width="1.2"/>
+<path d="M617 178h26" stroke="currentColor" stroke-width="1.2" stroke-opacity="0.2"/>
+<path d="M685.5 167h26" stroke="currentColor" stroke-width="5" stroke-opacity="0.3"/>
+<path d="M685.5 178h26" stroke="currentColor" stroke-width="1.2" stroke-opacity="0.060000002"/>
+<path d="M20 207h26" stroke="currentColor" stroke-width="5"/>
+<path d="M20 218h26" stroke="currentColor" stroke-width="5"/>
+<text x="60" y="217" font-size="13" font-weight="400" text-anchor="start" fill="currentColor">鍵、ペダル</text>
+<path d="M206 207h26" stroke="currentColor" stroke-width="5" stroke-opacity="0.3"/>
+<path d="M206 218h26" stroke="currentColor" stroke-width="5" stroke-opacity="0.3"/>
+<path d="M240.5 212a3.5 3.5 0 1 0 7 0a3.5 3.5 0 1 0 -7 0" stroke="currentColor" stroke-width="1.2"/>
+<circle cx="255" cy="212" r="4" fill="currentColor"/>
+<path d="M274.5 207h26" stroke="currentColor" stroke-width="1.2"/>
+<path d="M274.5 218h26" stroke="currentColor" stroke-width="5"/>
+<path d="M343 207h26" stroke="currentColor" stroke-width="5" stroke-opacity="0.3"/>
+<path d="M343 218h26" stroke="currentColor" stroke-width="5" stroke-opacity="0.3"/>
+<path d="M411.5 207h26" stroke="currentColor" stroke-width="5"/>
+<path d="M411.5 218h26" stroke="currentColor" stroke-width="1.2" stroke-opacity="0.2"/>
+<path d="M480 207h26" stroke="currentColor" stroke-width="1.2" stroke-opacity="0.2"/>
+<path d="M480 218h26" stroke="currentColor" stroke-width="5"/>
+<path d="M514.5 212a3.5 3.5 0 1 0 7 0a3.5 3.5 0 1 0 -7 0" stroke="currentColor" stroke-width="1.2"/>
+<path d="M548.5 207h26" stroke="currentColor" stroke-width="1.2" stroke-opacity="0.2"/>
+<path d="M548.5 218h26" stroke="currentColor" stroke-width="1.2" stroke-opacity="0.2"/>
+<path d="M617 211l26 -8" stroke="currentColor" stroke-width="1.2"/>
+<path d="M617 218h26" stroke="currentColor" stroke-width="5"/>
+<path d="M685.5 207h26" stroke="currentColor" stroke-width="5" stroke-opacity="0.3"/>
+<path d="M685.5 218h26" stroke="currentColor" stroke-width="5" stroke-opacity="0.3"/>
+<path d="M20 247h26" stroke="currentColor" stroke-width="1.2"/>
+<path d="M20 258h26" stroke="currentColor" stroke-width="5"/>
+<text x="60" y="257" font-size="13" font-weight="400" text-anchor="start" fill="currentColor">ペダルで伸びる</text>
+<path d="M206 247h26" stroke="currentColor" stroke-width="5"/>
+<path d="M206 258h26" stroke="currentColor" stroke-width="5"/>
+<path d="M240.5 252a3.5 3.5 0 1 0 7 0a3.5 3.5 0 1 0 -7 0" stroke="currentColor" stroke-width="1.2"/>
+<circle cx="255" cy="252" r="4" fill="currentColor"/>
+<path d="M274.5 247h26" stroke="currentColor" stroke-width="1.2" stroke-opacity="0.3"/>
+<path d="M274.5 258h26" stroke="currentColor" stroke-width="5" stroke-opacity="0.3"/>
+<path d="M343 247h26" stroke="currentColor" stroke-width="1.2" stroke-opacity="0.3"/>
+<path d="M343 258h26" stroke="currentColor" stroke-width="5" stroke-opacity="0.3"/>
+<path d="M411.5 247h26" stroke="currentColor" stroke-width="1.2" stroke-opacity="0.2"/>
+<path d="M411.5 258h26" stroke="currentColor" stroke-width="1.2" stroke-opacity="0.2"/>
+<path d="M446 252a3.5 3.5 0 1 0 7 0a3.5 3.5 0 1 0 -7 0" stroke="currentColor" stroke-width="1.2"/>
+<path d="M480 247h26" stroke="currentColor" stroke-width="1.2" stroke-opacity="0.2"/>
+<path d="M480 258h26" stroke="currentColor" stroke-width="5"/>
+<path d="M514.5 252a3.5 3.5 0 1 0 7 0a3.5 3.5 0 1 0 -7 0" stroke="currentColor" stroke-width="1.2"/>
+<path d="M548.5 247h26" stroke="currentColor" stroke-width="1.2" stroke-opacity="0.2"/>
+<path d="M548.5 258h26" stroke="currentColor" stroke-width="1.2" stroke-opacity="0.2"/>
+<path d="M617 251l26 -8" stroke="currentColor" stroke-width="1.2"/>
+<path d="M617 258h26" stroke="currentColor" stroke-width="5"/>
+<path d="M685.5 247h26" stroke="currentColor" stroke-width="1.2" stroke-opacity="0.3"/>
+<path d="M685.5 258h26" stroke="currentColor" stroke-width="5" stroke-opacity="0.3"/>
+<path d="M20 291l26 -8" stroke="currentColor" stroke-width="1.2"/>
+<path d="M20 298h26" stroke="currentColor" stroke-width="1.2" stroke-opacity="0.2"/>
+<g transform="translate(60 297)scale(0.013)" fill="currentColor"><use href="#n34" x="0"/><use href="#n89" x="654"/><use href="#n80" x="1180"/><use href="#n65" x="1785"/><use href="#n83" x="2341"/><use href="#n83" x="2864"/></g>
+<path d="M206 291l26 -8" stroke="currentColor" stroke-width="1.2" stroke-opacity="0.3"/>
+<path d="M206 298h26" stroke="currentColor" stroke-width="1.2" stroke-opacity="0.060000002"/>
+<path d="M274.5 291l26 -8" stroke="currentColor" stroke-width="1.2" stroke-opacity="0.3"/>
+<path d="M274.5 298h26" stroke="currentColor" stroke-width="1.2" stroke-opacity="0.060000002"/>
+<path d="M343 291l26 -8" stroke="currentColor" stroke-width="1.2"/>
+<path d="M343 298h26" stroke="currentColor" stroke-width="5"/>
+<path d="M411.5 291l26 -8" stroke="currentColor" stroke-width="1.2" stroke-opacity="0.3"/>
+<path d="M411.5 298h26" stroke="currentColor" stroke-width="1.2" stroke-opacity="0.060000002"/>
+<path d="M480 291l26 -8" stroke="currentColor" stroke-width="1.2" stroke-opacity="0.3"/>
+<path d="M480 298h26" stroke="currentColor" stroke-width="1.2" stroke-opacity="0.060000002"/>
+<path d="M548.5 291l26 -8" stroke="currentColor" stroke-width="1.2" stroke-opacity="0.3"/>
+<path d="M548.5 298h26" stroke="currentColor" stroke-width="1.2" stroke-opacity="0.060000002"/>
+<path d="M617 291l26 -8" stroke="currentColor" stroke-width="1.2" stroke-opacity="0.3"/>
+<path d="M617 298h26" stroke="currentColor" stroke-width="1.2" stroke-opacity="0.060000002"/>
+<path d="M685.5 287h26" stroke="currentColor" stroke-width="1.2" stroke-opacity="0.2"/>
+<path d="M685.5 298h26" stroke="currentColor" stroke-width="1.2" stroke-opacity="0.2"/>
+<path d="M20 331l26 -8" stroke="currentColor" stroke-width="1.2"/>
+<path d="M20 338h26" stroke="currentColor" stroke-width="5"/>
+<text x="60" y="337" font-size="13" font-weight="400" text-anchor="start" fill="currentColor">Bypass、ペダル</text>
+<path d="M206 331l26 -8" stroke="currentColor" stroke-width="1.2" stroke-opacity="0.3"/>
+<path d="M206 338h26" stroke="currentColor" stroke-width="5" stroke-opacity="0.3"/>
+<path d="M274.5 331l26 -8" stroke="currentColor" stroke-width="1.2" stroke-opacity="0.3"/>
+<path d="M274.5 338h26" stroke="currentColor" stroke-width="5" stroke-opacity="0.3"/>
+<path d="M343 331l26 -8" stroke="currentColor" stroke-width="1.2" stroke-opacity="0.3"/>
+<path d="M343 338h26" stroke="currentColor" stroke-width="5" stroke-opacity="0.3"/>
+<path d="M411.5 331l26 -8" stroke="currentColor" stroke-width="1.2"/>
+<path d="M411.5 338h26" stroke="currentColor" stroke-width="1.2" stroke-opacity="0.2"/>
+<path d="M480 331l26 -8" stroke="currentColor" stroke-width="1.2" stroke-opacity="0.3"/>
+<path d="M480 338h26" stroke="currentColor" stroke-width="5" stroke-opacity="0.3"/>
+<path d="M548.5 331l26 -8" stroke="currentColor" stroke-width="1.2"/>
+<path d="M548.5 338h26" stroke="currentColor" stroke-width="1.2" stroke-opacity="0.2"/>
+<path d="M617 331l26 -8" stroke="currentColor" stroke-width="1.2" stroke-opacity="0.3"/>
+<path d="M617 338h26" stroke="currentColor" stroke-width="5" stroke-opacity="0.3"/>
+<path d="M685.5 327h26" stroke="currentColor" stroke-width="1.2" stroke-opacity="0.2"/>
+<path d="M685.5 338h26" stroke="currentColor" stroke-width="5"/>
+<circle cx="24" cy="394" r="4" fill="currentColor"/>
+<text x="36" y="398" font-size="13" font-weight="400" text-anchor="start" fill="currentColor" fill-opacity="0.6">押されたと知らせる</text>
+<path d="M206.5 394a3.5 3.5 0 1 0 7 0a3.5 3.5 0 1 0 -7 0" stroke="currentColor" stroke-width="1.2"/>
+<text x="222" y="398" font-size="13" font-weight="400" text-anchor="start" fill="currentColor" fill-opacity="0.6">離れたと知らせる</text>
+<text x="740" y="398" font-size="13" font-weight="400" text-anchor="end" fill="currentColor" fill-opacity="0.6">薄いものは、様子が変わらない</text>
+</svg>

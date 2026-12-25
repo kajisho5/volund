@@ -4,9 +4,16 @@ use super::*;
 use crate::effect::Note;
 use crate::runtime::core::make;
 use crate::runtime::engine::{Engine, Io, Place};
-use crate::runtime::keys::{Keys, Message};
+use crate::runtime::keys::{Event, Key, Keys, Message, Now, Tell, next};
 
-pub(super) static SYNTH: PluginInfo = PluginInfo { notes: true, instrument: true, params: INFO.params.split_at(4).1, ..info(false) };
+/// 楽器の枠は、Bypass と Output だけ
+const fn synth_params() -> [ParamInfo; 6] {
+    let [bypass, _, output, _, _, gain, level, mode, size] = params();
+    [bypass, output, gain, level, mode, size]
+}
+pub(super) static SYNTH: PluginInfo = PluginInfo { notes: true, instrument: true, params: &const { synth_params() }, ..info(false) };
+/// 音と音符の両方を受け取るエフェクト
+static BOTH: PluginInfo = PluginInfo { notes: true, params: &const { synth_params() }, ..info(false) };
 
 /// 押している鍵ごとに、高さの違う波を足す。離すと、10 ms で消える
 #[derive(Default)]
@@ -77,9 +84,22 @@ struct Deck {
 }
 impl Deck {
     fn new() -> Self {
-        let mut engine = Engine::new(&SYNTH, make::<Chimes>());
+        Self::with::<Chimes>(&SYNTH)
+    }
+    fn with<E: Effect>(info: &'static PluginInfo) -> Self {
+        let mut engine = Engine::new(info, make::<E>());
         engine.prepare(48000.0, 2, false, &SYNTH.params.iter().map(|p| p.default_host()).collect::<Vec<_>>()).unwrap();
         Deck { engine, at: 0 }
+    }
+    /// 出る音を見ないで、`frames` 進める。`x` は、入れ続ける音の大きさ
+    fn go(&mut self, frames: usize, x: f32) {
+        let (mut out, input) = ([[0.0_f32; 1024]; 2], [[x; 1024]; 2]);
+        let to = out.each_mut().map(|x| x.as_mut_ptr());
+        let from = input.each_ref().map(|x| x.as_ptr());
+        // SAFETY: 1024 までで、この関数が終わるまで動かない
+        let io = unsafe { Io::new(if x == 0.0 { &[] } else { &from }, &[], &to) };
+        self.engine.begin_block(frames);
+        self.run(&io, 0, frames);
     }
     /// `frames` 進める。`notes` は、頭からの時刻と知らせ。ブロックは `length` ずつ
     fn play(&mut self, frames: usize, notes: &[(usize, Message)], length: usize) -> Vec<f32> {
@@ -113,9 +133,125 @@ impl Deck {
 
 fn told(messages: &[Message]) -> Vec<(u8, bool)> {
     let (mut keys, mut out) = (Keys::new(), Vec::new());
-    messages.iter().for_each(|m| keys.take(*m, |note| out.push((note.key, note.on))));
+    messages.iter().for_each(|m| keys.take(*m, false, |note| out.push((note.key, note.on))));
     assert_eq!(keys.sounding() as usize, out.iter().filter(|n| n.1).count() - out.iter().filter(|n| !n.1).count());
     out
+}
+
+// ---- 設計の表 ----
+
+pub(super) const EVENTS: [Event; 8] = [Event::Press, Event::Lift, Event::PedalDown, Event::PedalUp, Event::Cut, Event::Stop, Event::Bypass, Event::Return];
+
+/// ありうる様子の全部。ペダルで伸びているのはペダルを踏んでいる間だけで、Bypass の間は何も鳴っていない
+pub(super) fn situations() -> Vec<Now> {
+    let all = [false, true].into_iter().flat_map(|bypass| [Key::Free, Key::Held, Key::Kept].into_iter().flat_map(move |key| [false, true].map(|pedal| Now { key, pedal, bypass })));
+    all.filter(|now| (now.key != Key::Kept || now.pedal) && (!now.bypass || now.key == Key::Free)).collect()
+}
+
+/// どのマスも、約束を守っているか。表そのものの書き間違いを見つける
+#[test]
+fn 音符_表の約束() {
+    let all = situations();
+    assert_eq!(all.len(), 7);
+    for now in all.iter().copied() {
+        for event in EVENTS {
+            let (to, tell) = next(now, event);
+            let what = format!("{now:?} で {event:?} → {to:?} {tell:?}");
+            assert!(all.contains(&to), "ありえない様子になる：{what}");
+            let (was, is) = (now.key != Key::Free, to.key != Key::Free);
+            // 製品が覚えている鍵と、いつも合っている。Stop と Bypass では、製品も忘れる
+            let told = match tell {
+                Tell::Nothing => was == is || (!is && matches!(event, Event::Stop | Event::Bypass)),
+                Tell::On => !was && is,
+                Tell::Off => was && !is,
+                Tell::Again => was && is,
+            };
+            assert!(told, "製品の思っている鍵とずれる：{what}");
+            assert!(!now.bypass || tell == Tell::Nothing, "Bypass の間に知らせる：{what}");
+            // 指もペダルも離れていれば、必ず静か。どちらかが残っていれば、勝手に切らない
+            let pedal = match event {
+                Event::PedalDown => true,
+                Event::PedalUp | Event::Stop => false,
+                _ => now.pedal,
+            };
+            assert_eq!(to.pedal, pedal, "ペダルを見失う：{what}");
+            let keeps = matches!(event, Event::PedalDown | Event::Return) || (event == Event::PedalUp && now.key == Key::Held) || (event == Event::Lift && now.pedal);
+            assert!(!keeps || was == is, "勝手に切れる：{what}");
+        }
+    }
+}
+
+/// 押していると思っている鍵の数と、届いた知らせを覚えるだけの製品
+#[derive(Default)]
+struct Listener;
+thread_local! {
+    static HEARD: std::cell::RefCell<(i32, Vec<bool>)> = const { std::cell::RefCell::new((0, Vec::new())) };
+}
+impl Effect for Listener {
+    type Params = Params;
+    fn reset(&mut self) {
+        HEARD.with_borrow_mut(|heard| heard.0 = 0);
+    }
+    fn note(&mut self, _: &Params, _: &Context, note: &Note) {
+        HEARD.with_borrow_mut(|heard| {
+            heard.0 += if note.on { 1 } else { -1 };
+            heard.1.push(note.on);
+        });
+    }
+    fn process(&mut self, _: &Params, b: &mut Block) {
+        (0..b.frames()).for_each(|i| b.put(i, [0.0; 2]));
+    }
+}
+
+/// 5 つの出来事の、全部の順番（32,768 通り）を本物に通して、どの一歩でも表のとおりか
+#[test]
+fn 音符_全部の順番で_表のとおり() {
+    // 音が入り続けると、Bypass の間も休まない。休むときとは、通る道が違う
+    std::thread::scope(|s| {
+        s.spawn(|| every_order(&SYNTH, 0.0));
+        s.spawn(|| every_order(&BOTH, 0.1));
+    });
+}
+fn every_order(info: &'static PluginInfo, x: f32) {
+    const LONG: u32 = 5;
+    let bypass = SYNTH.params.iter().position(|p| p.id == "volund.bypass").unwrap();
+    HEARD.with_borrow_mut(|heard| heard.1.reserve(1 << 10));
+    let mut deck = Deck::with::<Listener>(info);
+    let count = EVENTS.len() as u32;
+    for order in 0..count.pow(LONG) {
+        let mut now = Now { key: Key::Free, pedal: false, bypass: false };
+        deck.engine.set(bypass, 0.0);
+        deck.go(64, x);
+        deck.engine.reset();
+        let events = (0..LONG).map(|i| EVENTS[(order / count.pow(i) % count) as usize]);
+        for (i, event) in events.clone().enumerate() {
+            HEARD.with_borrow_mut(|heard| heard.1.clear());
+            match event {
+                Event::Press => deck.engine.note(on(60)),
+                Event::Lift => deck.engine.note(off(60)),
+                Event::PedalDown | Event::PedalUp => deck.engine.note(Message::Pedal { channel: 0, down: event == Event::PedalDown }),
+                Event::Cut => deck.engine.note(Message::Cut { channel: Some(0), key: None }),
+                Event::Stop => deck.engine.reset(),
+                Event::Bypass | Event::Return => deck.engine.set(bypass, f64::from(u8::from(event == Event::Bypass))),
+            }
+            deck.go(if event == Event::Bypass { 1024 } else { 32 }, x); // Bypass は、なめらかに入りきってから
+            let (to, tell) = next(now, event);
+            let told: &[bool] = match tell {
+                Tell::Nothing => &[],
+                Tell::On => &[true],
+                Tell::Off => &[false],
+                Tell::Again => &[false, true],
+            };
+            HEARD.with_borrow(|heard| {
+                let what = || format!("{:?} の {} つ目、{now:?}", events.clone().collect::<Vec<_>>(), i + 1);
+                assert_eq!(heard.1, told, "知らせが違う：{}", what());
+                // 計算を休んでいる間（Bypass と、音がないとき）は、製品は前のまま。計算に戻るときに、忘れさせる
+                let asleep = to.bypass || deck.engine.is_resting();
+                assert!(asleep || heard.0 == i32::from(to.key != Key::Free), "製品の鍵が、押したまま残るか、勝手に切れた：{}", what());
+            });
+            now = to;
+        }
+    }
 }
 
 #[test]
@@ -150,10 +286,10 @@ fn 音符_midi_から読む() {
     for i in 0..1_u32 << 20 {
         let x = i.wrapping_mul(0x9e37_79b1).rotate_left(9);
         if let Some(message) = Message::from_midi([(x >> 16) as u8 | 0x80, (x >> 8) as u8, x as u8]) {
-            keys.take(message, |note| assert!(note.key < 128 && note.channel < 16 && (0.0..=1.0).contains(&note.force)));
+            keys.take(message, false, |note| assert!(note.key < 128 && note.channel < 16 && (0.0..=1.0).contains(&note.force)));
         }
     }
-    keys.take(Message::Cut { channel: None, key: None }, |_| {});
+    keys.take(Message::Cut { channel: None, key: None }, false, |_| {});
     assert_eq!(keys.sounding(), 0);
 }
 

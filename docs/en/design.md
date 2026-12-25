@@ -275,7 +275,36 @@ An instrument starts to sound on the exact sample of the note. VOLUND splits `pr
 - CLAP, VST3 and AU each hand over notes in their own way. All three are turned into the same shape (`Note`) first, so the sound does not differ by a single bit between formats.
 - VOLUND takes care of the pedal, of a key pressed again, and of the cleaning up when playback stops. For every key pressed, one release arrives, once.
 - Pitch bend is smoothed for every sample, so it never moves in steps.
-- A product that takes no notes does no extra work for them.
+- A product that takes no notes only pays for asking whether it does (about 10 instructions in a block of 64 samples, or about 30 with a knob moving).
+
+The figure above is one example, of ordinary playing. Miss a case, such as letting go of the pedal during Bypass, or stopping playback with a key down, and a note hangs forever. So everything that can happen to a key is in one table:
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="../images/figures/keys-en-dark.svg">
+  <img src="../images/figures/keys-en-light.svg" width="760" alt="Eight events across, seven situations down. Each of the 56 cells holds the next situation and what the product is told. A key pressed during Bypass does not sound, but the pedal is still followed. Letting go of a key with the pedal down leaves the note held by the pedal, and the release is told when the pedal comes up. When playback stops, both keys and pedal are forgotten">
+</picture>
+
+This table is not a copy made for explaining (`next()` in `src/runtime/keys.rs`).
+
+1. The real code looks it up for every key. The figure above is drawn from the same table, so the figure and the code cannot drift apart.
+2. An empty cell does not compile. Add a situation or an event, and you cannot go on until every cell is decided.
+3. Mistakes in the table itself are caught by rules, such as "with finger and pedal both up, it is always quiet" and "nothing is told during Bypass".
+4. Every order of five events (32,768 of them) runs through the real code, and each step is checked against the table.
+
+### 7.8 A budget for weight
+
+Weight is part of the design, not only behavior. Measuring time does not show when each new feature adds a little, because the same work can take twice as long on a busy machine. The number of instructions is the same every time. The counting uses the same build settings as a product, so adding something unrelated does not move it.
+
+One block (64 samples in stereo) has an upper limit of instructions. They are counted with the smallest product, about one knob:
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="../images/figures/weight-en-dark.svg">
+  <img src="../images/figures/weight-en-light.svg" width="760" alt="Bars for CLAP, VST3 and AU, showing the most instructions allowed with the knobs at rest, with a knob moving, and in silence. In every format silence is the lightest and a moving knob the heaviest">
+</picture>
+
+- The automatic checks step through one instruction at a time while a block is processed, and stop at 1 % over the limit (`src/tests/cost.rs`). They also stop at more than 3 % under it, so that the limit gets lowered.
+- To raise a limit, the pull request has to say what the extra work is for. Nothing gets heavier unnoticed.
+- Counting works on Linux with x86-64 only. Other systems and processors run the same code, so growth is similar, but the numbers differ.
 
 ## 8. Formats and numbers
 
