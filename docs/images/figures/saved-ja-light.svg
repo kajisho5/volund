@@ -1,0 +1,37 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 336" width="760" height="336" fill="none" color="#111317" style="--alarm:#ed3b17" font-family="Geist,'Hiragino Sans','Noto Sans JP','Noto Sans CJK JP','Yu Gothic UI',sans-serif" role="img">
+<title>製品が覚えた数は次の格子から使え、プロジェクトに入る。開いたプロジェクトの数も、次の格子から使える</title>
+<style>@keyframes go{to{offset-distance:100%}}.go{offset-rotate:0deg;animation:go linear infinite}@media(prefers-reduced-motion:reduce){.go{display:none}}</style>
+<defs>
+<path id="n14" d="m42 0l0-124l126 0l0 124l-126 0"/>
+<path id="n67" d="m293 12q-77 0-132-34q-57-34-88-97q-31-62-31-146q0-85 31-147q31-62 88-97q55-35 132-35q63 0 113 23q50 22 82 65q31 42 40 103l-106 6q-9-52-44-79q-34-28-85-28q-69 0-107 50q-38 50-38 139q0 87 38 137q38 50 107 50q51 0 86-28q35-30 43-88l106 6q-9 61-40 106q-31 45-81 70q-50 24-114 24"/>
+<path id="n69" d="m292 12q-77 0-132-34q-57-34-87-97q-31-62-31-146q0-85 31-147q30-62 86-97q55-35 130-35q72 0 127 34q55 33 85 95q30 63 30 153l0 26l-383 0q5 79 43 119q38 40 102 40q48 0 80-23q31-22 44-60l106 8q-21 73-82 119q-62 45-149 45m-144-327l274 0q-5-72-41-106q-36-34-92-34q-57 0-94 36q-37 35-47 104"/>
+<path id="n75" d="m77 0l0-710l101 0l0 446l242-268l130 0l-209 224l218 308l-119 0l-166-243l-96 102l0 141l-101 0"/>
+<path id="n8" d="m182 110q-137-210-137-430q0-221 137-430l91 0q-125 216-125 430q0 107 31 214q32 108 94 216l-91 0"/>
+<path id="n80" d="m77 150l0-682l95 0l2 114l-12-6q20-59 66-89q46-31 107-31q78 0 129 39q50 38 75 101q25 64 25 139q0 73-25 136q-26 64-76 102q-50 39-128 39q-41 0-76-14q-35-14-60-39q-24-25-34-60l13-13l0 264l-101 0m241-228q65 0 102-50q38-49 38-137q0-90-38-139q-37-50-102-50q-43 0-75 21q-31 21-48 62q-17 43-17 106q0 61 17 104q16 41 48 63q32 20 75 20"/>
+<path id="n88" d="m47 0l194-272l-186-260l115 0l132 193l129-193l117 0l-184 262l192 270l-115 0l-139-206l-139 206l-116 0"/>
+<path id="n9" d="m105 110l-90 0q62-108 93-216q32-107 32-214q0-214-125-430l90 0q138 209 138 430q0 220-138 430"/>
+</defs>
+<path d="M188 84V160" stroke="currentColor" stroke-width="1.2" stroke-opacity="0.3"/>
+<path d="M298 84V160" stroke="currentColor" stroke-width="1.2" stroke-opacity="0.3"/>
+<path d="M408 84V160" stroke="currentColor" stroke-width="1.2" stroke-opacity="0.3"/>
+<path d="M518 84V160" stroke="currentColor" stroke-width="1.2" stroke-opacity="0.3"/>
+<path d="M628 84V160" stroke="currentColor" stroke-width="1.2" stroke-opacity="0.3"/>
+<path d="M738 84V160" stroke="currentColor" stroke-width="1.2" stroke-opacity="0.3"/>
+<text x="334" y="24" font-size="13" font-weight="400" text-anchor="middle" fill="currentColor">製品が覚える</text>
+<g transform="translate(306.99 42)scale(0.013)" fill="currentColor"><use href="#n67" x="0"/><use href="#n88" x="508"/><use href="#n14" x="1091"/><use href="#n75" x="1301"/><use href="#n69" x="1852"/><use href="#n69" x="2415"/><use href="#n80" x="2977"/><use href="#n8" x="3582"/><use href="#n9" x="3869"/></g>
+<text x="683" y="76" font-size="13" font-weight="400" text-anchor="middle" fill="currentColor" fill-opacity="0.6">格子</text>
+<text x="20" y="135" font-size="15" font-weight="600" text-anchor="start" fill="currentColor">製品が読む数</text>
+<text x="20" y="245" font-size="15" font-weight="600" text-anchor="start" fill="currentColor">プロジェクト</text>
+<path d="M188 148H408V112H628V130H740" stroke="currentColor" stroke-width="6.5"/>
+<path d="M188 258H376V222H558V240H740" stroke="currentColor" stroke-width="6.5"/>
+<path d="M334 148V192Q334 240 376 240" stroke="currentColor" stroke-width="1.2"/>
+<circle cx="334" cy="148" r="6" fill="currentColor"/>
+<circle class="go" r="6" fill="currentColor" style="offset-path:path('M334 148V192Q334 240 376 240');animation-duration:3s;animation-delay:-0s"/>
+<path d="M558 240V192Q558 130 628 130" stroke="currentColor" stroke-width="1.2"/>
+<circle cx="558" cy="240" r="6" fill="currentColor"/>
+<circle class="go" r="6" fill="currentColor" style="offset-path:path('M558 240V192Q558 130 628 130');animation-duration:3s;animation-delay:-1.5s"/>
+<text x="376" y="288" font-size="13" font-weight="400" text-anchor="middle" fill="currentColor" fill-opacity="0.6">ブロックの終わりに入る。</text>
+<text x="376" y="306" font-size="13" font-weight="400" text-anchor="middle" fill="currentColor" fill-opacity="0.6">保存すると、この数が残る</text>
+<text x="614" y="288" font-size="13" font-weight="400" text-anchor="middle" fill="currentColor" fill-opacity="0.6">プロジェクトを開く。</text>
+<text x="614" y="306" font-size="13" font-weight="400" text-anchor="middle" fill="currentColor" fill-opacity="0.6">つまみと一緒に、次の格子から変わる</text>
+</svg>

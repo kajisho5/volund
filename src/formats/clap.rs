@@ -9,7 +9,7 @@ use crate::runtime::denormals::NoDenormals;
 use crate::runtime::engine::{Io, Place};
 use crate::runtime::inspect::{INSPECTOR, Inspector};
 use crate::runtime::keys::Message;
-use crate::runtime::instance::{ASK_REPORT, ASK_RESTART, Note, Product, Stage, catch_panics, shielded};
+use crate::runtime::instance::{ASK_DIRTY, ASK_REPORT, ASK_RESTART, Note, Product, Stage, catch_panics, shielded};
 use crate::runtime::room::Room;
 use crate::runtime::state::read_state;
 use crate::runtime::text::copy_text;
@@ -30,6 +30,7 @@ struct Plugin {
     host: *const abi::Host,
     known: OnceLock<Known>,
     side_on: AtomicBool, // whether the side-chain is connected. In CLAP, all ports are connected at first
+    dirty: AtomicBool,   // on_main_thread() has to tell the host that the project has changed
     window: Room<Option<gui::Opened>>, // only the main thread uses it
 }
 
@@ -39,6 +40,7 @@ struct Known {
     tail: *const abi::HostSamples,
     params: *const abi::HostParams,
     log: *const abi::HostLog,
+    state: *const abi::HostState,
     #[cfg_attr(not(target_os = "linux"), expect(dead_code, reason = "on other systems the window has its own clock"))]
     timer: *const abi::HostTimer,
 }
@@ -121,7 +123,7 @@ impl Plugin {
         unsafe { (*self.host).get_extension.map_or(null(), |get| get(self.host, id.as_ptr()).cast()) }
     }
     fn known(&self) -> &Known {
-        self.known.get_or_init(|| Known { latency: null(), tail: null(), params: null(), log: null(), timer: null() })
+        self.known.get_or_init(|| Known { latency: null(), tail: null(), params: null(), log: null(), state: null(), timer: null() })
     }
     fn tell_changed(&self, what: *const abi::HostSamples) {
         // SAFETY: received from the host in init()
@@ -134,7 +136,7 @@ impl Plugin {
     /// Tells the host about the requests that have piled up. They may be made on any thread
     #[inline]
     fn serve(&self) {
-        if self.unit.it.asks(ASK_RESTART | ASK_REPORT) {
+        if self.unit.it.asks(ASK_RESTART | ASK_REPORT | ASK_DIRTY) {
             self.ask();
         }
     }
@@ -142,13 +144,29 @@ impl Plugin {
     fn ask(&self) {
         // SAFETY: host lives until the plugin goes away
         let host = unsafe { &*self.host };
-        for (what, request) in [(ASK_RESTART, host.request_restart), (ASK_REPORT, host.request_callback)] {
-            if self.unit.it.takes(what)
+        for (what, request) in [(ASK_RESTART, host.request_restart), (ASK_REPORT, host.request_callback), (ASK_DIRTY, host.request_callback)] {
+            let asked = self.unit.it.takes(what);
+            if asked && what == ASK_DIRTY {
+                self.dirty.store(true, Ordering::Release);
+            }
+            if asked
                 && let Some(request) = request
             {
                 // SAFETY: the same
                 unsafe { request(self.host) };
             }
+        }
+    }
+
+    /// The product kept something in [[saved]]. Without this, the host would close the project without asking whether to save it
+    fn tell_dirty(&self) {
+        // SAFETY: received from the host in init()
+        let mark = unsafe { self.known().state.as_ref() }.and_then(|x| x.mark_dirty);
+        if self.dirty.swap(false, Ordering::Acquire)
+            && let Some(mark) = mark
+        {
+            // SAFETY: the same
+            unsafe { mark(self.host) };
         }
     }
 
@@ -673,7 +691,7 @@ impl Factory {
             desc: &raw const self.descriptor,
             data: null_mut(),
             init: answer!(|me| -> bool {
-                let known = Known { latency: me.find(abi::LATENCY), tail: me.find(abi::TAIL), params: me.find(abi::PARAMS), log: me.find(abi::LOG), timer: me.find(abi::TIMER) };
+                let known = Known { latency: me.find(abi::LATENCY), tail: me.find(abi::TAIL), params: me.find(abi::PARAMS), log: me.find(abi::LOG), state: me.find(abi::STATE), timer: me.find(abi::TIMER) };
                 let _ = me.known.set(known);
                 true
             }),
@@ -698,6 +716,7 @@ impl Factory {
             get_extension: Self::get_extension,
             on_main_thread: answer!(|me| -> () {
                 me.report();
+                me.tell_dirty();
                 #[cfg(target_os = "linux")]
                 me.beat();
             }),
@@ -706,7 +725,7 @@ impl Factory {
         // SAFETY: it is made again below in its real place. Nobody uses it until then
         let inspector = unsafe { Unit::inspector(&raw const unit) };
         let plugin = Box::into_raw(Box::new(Plugin {
-            clap, inspector, unit, host, known: OnceLock::new(), side_on: AtomicBool::new(true),
+            clap, inspector, unit, host, known: OnceLock::new(), side_on: AtomicBool::new(true), dirty: AtomicBool::new(false),
             window: Room::new(None),
         }));
         // SAFETY: it has only just been made and cannot be seen from elsewhere. Its place does not change until destroy()

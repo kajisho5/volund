@@ -176,6 +176,7 @@ fn make(root: &Path, name: &str, sources: &Path, here: &Path) {
         "window_long" => replaced(SETTINGS, "[\"Soft\", \"Hard\"]", "[\"Soft\", \"Hard\", \"A Name Longer Than the Window\"]"),
         "window_strange" => replaced(SETTINGS, "name = \"Drive\"", "name = \"เสียง\""),
         "button" | "button_unread" | "button_uneven" | "button_allocates" => buttoned(),
+        "button_keeps" | "button_forgets" => buttoned() + "\n[[saved]]\nid = \"level\"\ndefault = 0.5\n",
         "first" => first(),
         _ if name.starts_with("next_") => {
             let before = Scene::with(&first());
@@ -248,7 +249,7 @@ fn fails(name: &str, wanted: &str) {
         assert!(found.contains("CLAP") && (is_clap || found.contains("VST3")), "{found}");
     }
     let unseen: &[&str] = match name {
-        "job" => &["S16", "S18"],
+        "job" | "button_keeps" | "button_forgets" => &["S16", "S18"],
         _ if is_raw(name) || name == "writes" => &REPLAY,
         _ => &[],
     };
@@ -270,6 +271,7 @@ samples! { GOOD good:
     full_scale "",
     writes "",
     button "",
+    button_keeps "",
     job "",
     bare "",
     raw_none "",
@@ -280,6 +282,7 @@ samples! { BROKEN broken:
     bounce "S10",
     button_allocates "R01",
     button_uneven "S19",
+    button_forgets "P02",
     button_unread "S19",
     latency "S03",
     latency_setting "S03",

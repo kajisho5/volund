@@ -199,6 +199,9 @@ fn hints(project: &Project, lock: &Lock) -> Vec<OsString> {
     if let Some(mix) = lock.numbers.get("volund.mix") {
         hints.extend(["--mix".into(), mix.to_string().into()]);
     }
+    if !project.saved.is_empty() {
+        hints.push("--saves".into());
+    }
     if !project.actions.is_empty() {
         let ids = project.actions.iter().map(|action| action.id.as_str()).collect::<Vec<_>>().join(",");
         hints.extend(["--actions".into(), ids.into()]);

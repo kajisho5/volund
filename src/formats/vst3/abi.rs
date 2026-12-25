@@ -42,6 +42,7 @@ pub const FRAME: Id = id([0x367F_AF01, 0xAFA9_4693, 0x8D4D_A2A0, 0xED08_82A3]);
 pub const RUN_LOOP: Id = id([0x18C3_5366, 0x9776_4F1A, 0x9C5B_8385, 0x7A87_1389]);
 pub const APPLICATION: Id = id([0x58E5_95CC, 0xDB2D_4969, 0x8B6A_AF8C, 0x36A6_64E5]);
 pub const HANDLER: Id = id([0x93A0_BEA3, 0x0BD0_45DB, 0x8E89_0B0C, 0xC1E4_6AC6]);
+pub const HANDLER_2: Id = id([0xF040_B4B3, 0xA360_45EC, 0xABCD_C045, 0xB4D5_A2CC]);
 pub const STREAM: Id = id([0xC3BF_6EA2, 0x3099_4752, 0x9B6B_F990, 0x1EE3_3E9B]);
 pub const CHANGES: Id = id([0xA477_9663, 0x0BB6_4A56, 0xB443_84A8, 0x466F_EB9D]);
 pub const QUEUE: Id = id([0x0126_3A18, 0xED07_4F6F, 0x98C9_D356, 0x4686_F9BA]);
@@ -321,6 +322,15 @@ pub struct Handler {
     pub end_edit: unsafe extern "system" fn(This, param: u32) -> Answer,
     pub restart: unsafe extern "system" fn(This, flags: i32) -> Answer,
 }
+/// The second part of it, which not every host has (IComponentHandler2)
+#[repr(C)]
+pub struct Handler2 {
+    pub unknown: Unknown,
+    pub set_dirty: unsafe extern "system" fn(This, dirty: u8) -> Answer,
+    pub open_editor: unsafe extern "system" fn(This, name: *const c_char) -> Answer,
+    pub start_group: unsafe extern "system" fn(This) -> Answer,
+    pub finish_group: unsafe extern "system" fn(This) -> Answer,
+}
 pub const RELOAD_COMPONENT: i32 = 1;
 pub const IO_CHANGED: i32 = 1 << 1;
 pub const LATENCY_CHANGED: i32 = 1 << 3;
@@ -486,6 +496,7 @@ mod tests {
                 to_normal 104, value 112, set_value 120, set_handler 128, create_view 136
             }
             Handler { 56, begin_edit 24, perform_edit 32, end_edit 40, restart 48 }
+            Handler2 { 56, set_dirty 24, open_editor 32, start_group 40, finish_group 48 }
             Application { 40, name 24, create 32 }
             Stream { 56, read 24, write 32, seek 40, tell 48 }
             Changes { 48, count 24, get 32, add 40 }

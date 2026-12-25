@@ -1,6 +1,7 @@
 //! P: the checks of parameters and of saving
 
 use super::bench::{Bench, Curve, Random, Setting, Values, decibels, play};
+use super::buttons::press;
 use super::check::{Items, Verdict, dbfs, dbfs_to, difference, failed, is_quiet, passed, quiet_text};
 use super::plugin::{Done, Plugin};
 use crate::text::{count, say};
@@ -107,7 +108,51 @@ fn round_trip(b: &Bench) -> Done<Verdict> {
             return Ok(failed(title, say!("差 {}（{}）", "difference {} ({})", dbfs(gap.level), s.name), quiet_text(b)));
         }
     }
+    // the last button may put everything back, so each of them is saved right after it did its work
+    for button in (0..b.options.actions.len()).filter(|_| b.options.saves) {
+        for s in &settings {
+            let (level, trouble) = learned(b, button, s, &settings[0])?;
+            if let Some(trouble) = trouble {
+                return Ok(trouble);
+            }
+            top = top.max(level);
+        }
+    }
     Ok(passed(say!("音の差 {}", "sound difference {}", dbfs(top))))
+}
+/// What the product keeps itself ([[saved]]) comes back too, and it is heard the same way whether the product has just learned it with that button or read it from a project
+fn learned(b: &Bench, button: usize, s: &Setting, other: &Setting) -> Done<(f64, Option<Verdict>)> {
+    let mut original = b.ready(&s.values)?;
+    let listen = b.take(b.noise(0.3, 3));
+    play(&mut *original, &listen)?;
+    press(&*original, button);
+    play(&mut *original, &listen)?;
+    let Some(data) = original.save() else { return Ok((0.0, Some(cannot_save(&s.name)))) };
+    let mut fresh = b.create()?;
+    let mut playing = b.ready(&other.values)?;
+    play(&mut *playing, &listen)?;
+    if !fresh.load(&data, 7) || !playing.load(&data, 7) {
+        return Ok((0.0, Some(cannot_load(&s.name))));
+    }
+    b.start(&mut *fresh, b.rate(), 4096, false)?;
+    let take = b.take(b.noise(0.5, 1));
+    original.reset();
+    let sound = play(&mut *original, &take)?;
+    let mut top = 0.0_f64;
+    let restarts = (0..b.restarts.len()).any(|i| b.restarts[i] && s.values[i] != other.values[i]);
+    let places = [(&mut fresh, true, say!("新しく作って読み込み", "loaded into a new instance")), (&mut playing, !restarts, say!("鳴らしながら読み込み", "loaded while playing"))];
+    for (p, _, place) in places.into_iter().filter(|(_, comparable, _)| *comparable) {
+        p.reset();
+        let gap = difference(&sound, &play(&mut **p, &take)?);
+        top = top.max(gap.level);
+        if !is_quiet(b, gap) {
+            let title = say!("製品が覚えた値（[[saved]]）を読み込んだあとの音が違う", "The sound after loading what the product has kept ([[saved]]) is different");
+            let name = &b.options.actions[button];
+            let found = say!("差 {}（{name} を押したあと、{}、{}）", "difference {} (after pressing {name}, {}, {})", dbfs(gap.level), place, s.name);
+            return Ok((top, Some(failed(title, found, quiet_text(b)))));
+        }
+    }
+    Ok((top, None))
 }
 fn cannot_save(found: &str) -> Verdict {
     failed(say!("保存できない", "The state cannot be saved"), found, say!("保存できる", "a saved state"))

@@ -1,7 +1,7 @@
 //! Are chapters 2 and 8 of the guide for AI (docs/ai.md) the same as the lists the tool has (docs/spec.md 17.1)? The tests that make the examples and check them are in tests/guide.rs
 
 use super::scene::{between, chapter, ticked};
-use crate::project::{FEATURES, NOT_YET, action, param, readout, tables};
+use crate::project::{FEATURES, NOT_YET, action, param, readout, saved, tables};
 use volund::glue::{beat, gauge, look};
 
 /// Is it an item that does not work yet?
@@ -27,7 +27,7 @@ fn every_setting() {
         let is_there = if is_later(&name) { later.contains(&&*name) } else { usable.contains(&rule.key) };
         missing.extend((!is_there).then_some(name));
     }
-    for (table, rules) in [("readout", readout()), ("action", action())] {
+    for (table, rules) in [("readout", readout()), ("action", action()), ("saved", saved())] {
         let names = rules.iter().map(|rule| format!("{table}.{}", rule.key));
         missing.extend(names.filter(|name| !usable.contains(&&**name)));
     }

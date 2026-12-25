@@ -301,6 +301,33 @@ fn job(english: bool) -> (Paper, Say) {
     (to, Say("重い計算は裏で行い、答えは 20 ms あとに届き、20 ms かけて移る", "Heavy computing runs in the background, its answer arrives after 20 ms, and the sound goes over to it in 20 ms"))
 }
 
+// ---- Numbers that are not knobs (docs/spec.md, 6.6) ----
+
+fn saved(english: bool) -> (Paper, Say) {
+    let mut to = Paper::new(english, 336.0);
+    let cell = |i: usize| 188.0 + 110.0 * i as f32;
+    let (kept, block, opened) = (cell(1) + 36.0, cell(1) + 78.0, cell(3) + 40.0);
+    let (own, project) = (130.0, 240.0); // the heights of the two rows
+    for i in 0..=5 {
+        to.line(&format!("M{} 84V160", cell(i)), THIN, 0.3);
+    }
+    to.text(Say("製品が覚える\ncx.keep()", "The product keeps\ncx.keep()"), at(kept, 24.0), BODY, 1.0, Middle);
+    to.note(Say("格子", "Grid cell"), at((cell(4) + cell(5)) / 2.0, 76.0), Middle);
+    to.head(Say("製品が読む数", "The product reads"), at(EDGE, own + 5.0), Left);
+    to.head(Say("プロジェクト", "The project"), at(EDGE, project + 5.0), Left);
+    // three levels: what was there, what the product kept, what the opened project holds
+    to.line(&format!("M{} {}H{}V{}H{}V{own}H{}", cell(0), own + 18.0, cell(2), own - 18.0, cell(4), WIDE - EDGE), BOLD, 1.0);
+    to.line(&format!("M{} {}H{block}V{}H{opened}V{project}H{}", cell(0), project + 18.0, project - 18.0, WIDE - EDGE), BOLD, 1.0);
+    for (path, dot, late) in [(format!("M{kept} {}V{}Q{kept} {project} {block} {}", own + 18.0, own + 62.0, project), at(kept, own + 18.0), 0.0), (format!("M{opened} {project}V{}Q{opened} {own} {} {own}", project - 48.0, cell(4)), at(opened, project), 1.5)] {
+        to.line(&path, THIN, 1.0);
+        to.dot(dot, 6.0);
+        to.flow(&path, 6.0, 3.0, late);
+    }
+    to.note(Say("ブロックの終わりに入る。\n保存すると、この数が残る", "Arrives at the end of the block.\nThis is what gets saved"), at(block, project + 48.0), Middle);
+    to.note(Say("プロジェクトを開く。\nつまみと一緒に、次の格子から変わる", "A project is opened. It changes from\nthe next grid cell, together with the knobs"), at(opened + 56.0, project + 48.0), Middle);
+    (to, Say("製品が覚えた数は次の格子から使え、プロジェクトに入る。開いたプロジェクトの数も、次の格子から使える", "What the product keeps is there from the next grid cell and goes into the project, and what an opened project holds is there from the next grid cell"))
+}
+
 // ---- What --install does with what is already there (docs/spec.md, chapter 13) ----
 
 fn install(english: bool) -> (Paper, Say) {
@@ -1070,7 +1097,7 @@ fn knob(english: bool) -> (Paper, Say) {
 const MARKS_HEAD: Type = Type { size: 13.0, weight: 560.0, gap: 0.0 };
 
 type Figure = fn(bool) -> (Paper, Say);
-const FIGURES: [(&str, Figure); 20] = [("make", make), ("install", install), ("inside", inside), ("paths", paths), ("notes", notes), ("keys", keys), ("weight", weight), ("rests", rests), ("job", job), ("touch", touch), ("press", press), ("sounds", sounds), ("letters", letters_from), ("meters", meters), ("change", change), ("button", button), ("piece", piece), ("list", list), ("sheath", sheath), ("knob", knob)];
+const FIGURES: [(&str, Figure); 21] = [("make", make), ("install", install), ("inside", inside), ("paths", paths), ("notes", notes), ("keys", keys), ("weight", weight), ("rests", rests), ("job", job), ("saved", saved), ("touch", touch), ("press", press), ("sounds", sounds), ("letters", letters_from), ("meters", meters), ("change", change), ("button", button), ("piece", piece), ("list", list), ("sheath", sheath), ("knob", knob)];
 
 /// All the figures: (file name, contents)
 fn figures() -> Vec<(String, String)> {

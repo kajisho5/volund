@@ -8,7 +8,7 @@ pub mod abi {
 }
 
 pub use crate::formats::clap::abi::Entry as ClapEntry;
-pub use crate::params::Seat;
+pub use crate::params::{Held, Seat};
 pub use crate::runtime::sounds::{self, SoundInfo};
 pub use crate::view::font::unexpected as unexpected_letter;
 pub use crate::view::button::Feel;
@@ -130,6 +130,15 @@ pub struct ActionInfo {
     pub feel: Feel,
 }
 
+/// Numbers that are saved and are not a knob
+#[derive(Clone, Copy, Debug)]
+#[allow(missing_docs)]
+pub struct SavedInfo {
+    pub id: &'static str,
+    pub count: usize,
+    pub default: f32,
+}
+
 /// The description of a product. What goes to the host as a pointer is text that ends in 0
 #[derive(Debug)]
 #[allow(missing_docs)]
@@ -149,6 +158,7 @@ pub struct PluginInfo {
     pub params: &'static [ParamInfo],
     pub readouts: &'static [ReadoutInfo],
     pub actions: &'static [ActionInfo], // up to 32
+    pub saved: &'static [SavedInfo], // up to 8
     pub pages: &'static [PageInfo],
     pub auto_pages: bool, // split into groups of 8 by itself, because no [[page]] was written
     pub mono: bool,
@@ -193,4 +203,6 @@ pub trait Knobs: Send + Sized + 'static {
     fn new() -> Self;
     /// Shows the knobs one by one, in the order of `slot`
     fn each(&mut self, visit: &mut dyn FnMut(Seat<'_>));
+    /// Shows the numbers of `[[saved]]` one by one, in the order of `slot`
+    fn saved(&mut self, _visit: &mut dyn FnMut(&mut Held)) {}
 }

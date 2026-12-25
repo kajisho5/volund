@@ -18,14 +18,14 @@ pub(super) fn chunk(kind: &[u8], body: &[u8]) -> Vec<u8> {
 fn head(size: u32) -> Vec<u8> {
     [b"VOLUND", &1_u16.to_le_bytes()[..], &size.to_le_bytes()].concat()
 }
-fn file(chunks: &[u8]) -> Vec<u8> {
+pub(super) fn file(chunks: &[u8]) -> Vec<u8> {
     [&head(chunks.len() as u32), chunks].concat()
 }
 fn body(values: &[(u32, f64)]) -> Vec<u8> {
     let each = values.iter().flat_map(|(n, plain)| [&n.to_le_bytes()[..], &plain.to_le_bytes()].concat());
     (values.len() as u32).to_le_bytes().into_iter().chain(each).collect()
 }
-fn parm(values: &[(u32, f64)]) -> Vec<u8> {
+pub(super) fn parm(values: &[(u32, f64)]) -> Vec<u8> {
     chunk(b"PARM", &body(values))
 }
 

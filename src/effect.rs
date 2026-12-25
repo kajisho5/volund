@@ -1,7 +1,8 @@
 //! What the audio processing of a product implements and receives
 
+use crate::glue::SavedInfo;
 use crate::memory::{Buffer, NoMemory, Number};
-use crate::params::{Button, Shown, Writable};
+use crate::params::{Button, Saved, Shown, Writable};
 use crate::runtime::keys::Wheels;
 use std::cell::Cell;
 
@@ -125,16 +126,21 @@ pub struct Context {
     pub(crate) grid: i64,
     pub(crate) counted: Cell<bool>, // has grid() ever been read?
     pub(crate) wrote: Cell<bool>, // there was a write()
-    pub(crate) deaf: Cell<bool>,  // write() is not accepted
+    pub(crate) deaf: Cell<bool>,  // write() and keep() are not accepted
     pub(crate) requests: Box<[Cell<Option<f64>>]>, // values asked for with write(), one per knob
     pub(crate) shown: Box<[Cell<f32>]>, // values given to show(), for this cell
     pub(crate) pressed: u32, // buttons pressed in this cell, one bit each
     pub(crate) wheels: Wheels, // pitch bend and wheel
     pub(crate) heeded: Cell<u32>, // buttons the product asked about. The checks use it to find one that is never read
+    pub(crate) kept: Box<[Box<[Cell<f32>]>]>, // numbers given to keep(), one row per [[saved]]
+    pub(crate) arrived: Cell<u32>, // which of them the product has not been shown yet, one bit each
+    pub(crate) unsaved: Cell<u32>, // which of them are not in the vault yet
+    pub(crate) lively: Cell<bool>, // the next control() has something to do with [[saved]]
+    pub(crate) loading: Cell<bool>, // what is in kept was loaded, and the product has not been shown it yet
 }
 
 impl Context {
-    pub(crate) fn new(knobs: usize, shown: usize) -> Self {
+    pub(crate) fn new(knobs: usize, shown: usize, saved: &[SavedInfo]) -> Self {
         Context {
             rate: 48000.0,
             transport: Transport::default(),
@@ -148,6 +154,11 @@ impl Context {
             pressed: 0,
             wheels: Wheels::default(),
             heeded: Cell::new(0),
+            kept: saved.iter().map(|one| (0..one.count).map(|_| Cell::new(one.default)).collect()).collect(),
+            arrived: Cell::new(0),
+            unsaved: Cell::new(0),
+            lively: Cell::new(false),
+            loading: Cell::new(false),
         }
     }
 
@@ -187,6 +198,19 @@ impl Context {
         let (slot, value) = knob.request(value);
         self.requests[slot].set(Some(value));
         self.wrote.set(true);
+    }
+    /// Changes numbers that are saved with the product (`[[saved]]`): what it learned, for example. They take effect from the next cell.
+    /// A number that is NaN or infinite is left as it was
+    pub fn keep<const N: usize>(&self, to: &Saved<N>, values: &[f32; N]) {
+        if self.deaf.get() || self.loading.get() {
+            return; // it was decided from what is about to go away
+        }
+        for ((cell, x), old) in self.kept[to.slot()].iter().zip(values).zip(to.now()) {
+            cell.set(if x.is_finite() { *x } else { *old });
+        }
+        self.arrived.set(self.arrived.get() | 1 << to.slot());
+        self.unsaved.set(self.unsaved.get() | 1 << to.slot());
+        self.lively.set(true);
     }
     /// Whether a button in the window was pressed. One press makes this true once, in `control` of the next cell.
     /// A press while the product rests for lack of sound arrives when sound comes
@@ -334,6 +358,10 @@ impl<'a> Block<'a> {
     /// The same as [`Context::write`]
     pub fn write<K: Writable>(&self, knob: &K, value: K::Value) {
         self.cx.write(knob, value);
+    }
+    /// The same as [`Context::keep`]
+    pub fn keep<const N: usize>(&self, to: &Saved<N>, values: &[f32; N]) {
+        self.cx.keep(to, values);
     }
 }
 

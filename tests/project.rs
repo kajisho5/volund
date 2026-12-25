@@ -143,6 +143,12 @@ static MISTAKES: LazyLock<Vec<Mistake>> = LazyLock::new(|| {
         ("a button with an unknown look", "[ui]", "[[action]]\nid = \"a\"\nname = \"A\"\nhelp = \"h\"\nlook = \"tap\"\n[ui]".into(), "C01", "tap", "eclipse"),
         ("hold is neither true nor false", "[ui]", "[[action]]\nid = \"a\"\nname = \"A\"\nhelp = \"h\"\nhold = 0.9\n[ui]".into(), "C01", "0.9", "true or false"),
         ("9 buttons", "[ui]", (0..9).map(|i| format!("[[action]]\nid = \"a{i}\"\nname = \"A\"\nhelp = \"h\"\n")).collect::<String>() + "[ui]", "C01", "[[action]]", "up to 8"),
+        ("repeated saved ids", "[ui]", "[[saved]]\nid = \"a\"\n[[saved]]\nid = \"a\" # 2\n[ui]".into(), "C02", "# 2", "repeated"),
+        ("a saved id that is the same as a knob", "[ui]", "[[saved]]\nid = \"drive\" # 2\n[ui]".into(), "C02", "# 2", "the same as"),
+        ("no saved numbers at all", "[ui]", "[[saved]]\nid = \"a\"\ncount = 0\n[ui]".into(), "C01", "count = 0", "1 to 4096"),
+        ("half a saved number", "[ui]", "[[saved]]\nid = \"a\"\ncount = 1.5\n[ui]".into(), "C01", "count = 1.5", "whole number"),
+        ("too many saved numbers", "[ui]", "[[saved]]\nid = \"a\"\ncount = 4097\n[ui]".into(), "C01", "count = 4097", "1 to 4096"),
+        ("9 rows of saved numbers", "[ui]", (0..9).map(|i| format!("[[saved]]\nid = \"a{i}\"\n")).collect::<String>() + "[ui]", "C01", "[[saved]]", "up to 8"),
     ];
     rows.into_iter().map(|(name, old, new, code, line, said)| (name, old.to_string(), new, code, line, said)).collect()
 });
@@ -309,8 +315,8 @@ fn every_problem_at_once() {
 fn what_must_be_written() {
     let top = "plugin.id plugin.name plugin.version plugin.summary plugin.features maker.name maker.code";
     let more = "param.id param.name param.help param.min param.max param.default page.name page.params readout.id readout.name \
-                action.id action.name action.help temper.allow.check temper.allow.value temper.allow.reason";
-    for (text, items) in [("", top.to_string()), ("[[param]]\n[[page]]\n[[readout]]\n[[action]]\n[[temper.allow]]\n", format!("{top} {more}"))] {
+                action.id action.name action.help saved.id temper.allow.check temper.allow.value temper.allow.reason";
+    for (text, items) in [("", top.to_string()), ("[[param]]\n[[page]]\n[[readout]]\n[[action]]\n[[saved]]\n[[temper.allow]]\n", format!("{top} {more}"))] {
         let data = Scene::with(text).json(&["check"], 2);
         let mut said: Vec<_> = errors(&data).into_iter().map(|problem| crate::text(problem, "title").to_string()).collect();
         let mut wanted: Vec<_> = items.split_whitespace().map(|item| format!("{item} is missing")).collect();
@@ -382,7 +388,7 @@ fn items_to_come() {
     let text = changed("sidechain = false", "sidechain = true\nmidi_in = true\nlive = \"bypass\"\nreplay = true");
     let text = replaced(&text, "unit    = \"dB\"", "unit = \"dB\"\nshort = [\"Drive\", \"Drv\"]")
         + "engine = \"light\"\n[[readout]]\nid = \"gr\"\nname = \"GR\"\nkind = \"gain-reduction\"\n[[action]]\nid = \"learn\"\nname = \"Learn\"\nhelp = \"聴く\"\n\
-           [ai]\nconnect = true\n[sign]\na = 1\n[ship]\n[license]\n";
+           [[saved]]\nid = \"profile\"\ncount = 64\n[ai]\nconnect = true\n[sign]\na = 1\n[ship]\n[license]\n";
     let data = Scene::with(&text).json(&["check"], 0);
     let mut said: Vec<_> = texts(data.at("problems").list(), "title").into_iter().map(|title| title.split(' ').next().unwrap()).collect();
     said.sort_unstable();

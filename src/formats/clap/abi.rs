@@ -367,6 +367,12 @@ pub struct Page {
     pub is_for_preset: bool,
 }
 
+/// The host's side of `clap.state`. From the main thread
+#[repr(C)]
+pub struct HostState {
+    pub mark_dirty: Option<unsafe extern "C" fn(*const Host)>,
+}
+
 pub const LOG: &CStr = c"clap.log";
 pub const LOG_ERROR: i32 = 3;
 pub const LOG_FATAL: i32 = 4;
@@ -468,6 +474,7 @@ mod tests {
             Render { 16, is_realtime_only 0, set 8 }
             RemoteControls { 16, count 0, get 8 }
             HostLog { 8 }
+            HostState { 8 }
             PortInfo { 288, name 4, flags 260, channels 264, kind 272, in_place_pair 280 }
             PortRequest { 32, index 4, channels 8, kind 16 }
             ParamInfo { 1320, flags 4, cookie 8, name 16, module 272, min 1296, max 1304, default 1312 }

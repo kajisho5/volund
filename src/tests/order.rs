@@ -430,6 +430,35 @@ fn order_loaded_settings_are_never_mixed() {
     same("take", receive, &spots, || stage.begin(&it, 32));
 }
 
+/// `load()` and `receive()` in instance.rs for a product with `[[saved]]`. Places: twice the number of loads (0), is anyone in the vault (1), the value of a knob (2),
+/// the numbers in the vault (3; a plain variable, not compared). The knobs and the numbers of two projects are never mixed.
+/// In the code the main thread waits until it can enter. Here the turns in which it finds somebody inside are left out
+#[test]
+fn order_saved_numbers_come_with_the_knobs_of_the_same_project() {
+    let knob = swap(2, Is(7), 2, Release);
+    let numbers = |leave| [swap(1, Is(1), 1, Acquire), when(1, 0, write(3, 7, Relaxed)), when(1, 0, write(1, 0, leave))];
+    let load = |leave| [&[swap(0, Add(1), 0, Relaxed)][..], &numbers(leave), &[knob, swap(0, Add(1), 3, Release)]].concat();
+    let late = [&[swap(0, Add(1), 0, Relaxed), knob, swap(0, Add(1), 3, Release)][..], &numbers(Release)].concat();
+    let look = [read(2, 6, Acquire), fence(Acquire), read(0, 8, Relaxed)];
+    let (enter, take, leave) = (swap(1, Is(1), 5, Acquire), when(5, 0, read(3, 7, Relaxed)), when(5, 0, write(1, 0, Release)));
+    let receive = [&[read(0, 4, Acquire), enter][..], &look, &[take, leave]].concat();
+    let hasty = [&[read(0, 4, Acquire)][..], &look, &[enter, take, leave]].concat(); // looks at the count before it goes in
+    let slips: &[Slip] = &[
+        ("no promise when leaving", &[&load(Relaxed), &receive], ARM), ("puts the numbers in after the count", &[&late, &receive], BOTH),
+        ("looks at the count before going in", &[&load(Release), &hasty], BOTH),
+    ];
+    check("loading numbers", &[0, 0, 3, 3], &[&load(Release), &receive], slips, |_, kept| {
+        let both_entered = kept[1] == 0 && kept[5] == 0;
+        let used = kept[4] == kept[8] && kept[4].is_multiple_of(2);
+        !both_entered || !used || ((kept[6] == 7) == (kept[4] == 2) && (kept[7] == 7) == (kept[4] == 2))
+    });
+    let (it, mut stage) = Instance::new(Product::of::<super::saved::Learns>());
+    let ([_, loads, ..], data) = (it.spots(), it.save());
+    let spots = [loads[0], it.vault_spot(), loads[1]];
+    same("load numbers", &load(Release), &spots, || assert!(it.load(&data)));
+    same("take numbers", &receive, &spots, || stage.begin(&it, 32));
+}
+
 /// `turn()` and `follow()` in instance.rs. Places: the state of each knob (0), one of them changed (1), the value (2). A 2 in the state marks a changed value
 #[test]
 fn order_nothing_is_left_behind_of_a_value_moved_in_the_window() {

@@ -69,6 +69,13 @@ pub struct Action {
     pub look: &'static beat::Look,
     pub hold: bool, // takes effect when held down to the end
 }
+/// `[[saved]]`: numbers that are saved with the product and are not a knob
+#[derive(Clone, Debug)]
+pub struct Saved {
+    pub id: String,
+    pub count: usize,
+    pub default: f64,
+}
 
 #[derive(Clone, Debug)]
 pub struct Page {
@@ -110,6 +117,7 @@ pub struct Project {
     pub params: Vec<Param>,  // in this order: Bypass, those chosen in the frame, those of the product
     pub readouts: Vec<Readout>,
     pub actions: Vec<Action>,
+    pub saved: Vec<Saved>,
     pub pages: Vec<Page>,
     pub auto_pages: bool, // divided automatically, without writing [[page]]
     pub allows: Vec<Allow>,
@@ -353,6 +361,11 @@ pub fn readout() -> Vec<Rule> {
 }
 pub fn action() -> Vec<Rule> {
     vec![id("learn"), text("name", 32, "Learn").need(), help(), choice("look", beat::NAMES).or(beat::NAMES[0]), flag("hold", false)]
+}
+pub fn saved() -> Vec<Rule> {
+    let count = pick("1〜4096 の整数", "a whole number from 1 to 4096");
+    let test = |value: &Value| value.number().is_some_and(|n| n.fract() == 0.0 && (1.0..=4096.0).contains(&n));
+    vec![id("profile"), Rule::new("count", count, "64", test).or(1.0), Rule::new("default", finite(), "0.0", is_finite).or(0.0)]
 }
 fn ui() -> Vec<Rule> {
     let size = pick("[幅, 高さ]。どちらも 200〜4000", "[width, height], from 200 to 4000");
@@ -663,7 +676,7 @@ fn read_pages(source: &mut Source, tables: &[Section], params: &[Param]) -> Vec<
     pages
 }
 
-/// The number of measured values that can be shown in the window. The same number for buttons
+/// The number of measured values that can be shown in the window. The same number for buttons and for [[saved]]
 const MAX_READOUTS: usize = 8;
 
 fn count_up(source: &mut Source, tables: &[Section], name: &str) {
@@ -748,6 +761,23 @@ fn read_actions(source: &mut Source, tables: &[Section], members: &mut Owners) -
     actions
 }
 
+fn read_saved(source: &mut Source, tables: &[Section], members: &mut Owners) -> Vec<Saved> {
+    count_up(source, tables, "saved");
+    let mut all: Vec<Saved> = Vec::new();
+    for at in tables {
+        let v = source.read(at, &saved());
+        let Some(id) = v.at("id").text() else { continue };
+        if all.iter().any(|other| other.id == id) {
+            repeated(source, at, id);
+            continue;
+        }
+        take(source, at, names::member(id), members); // goes into Params
+        let number = |key| v.at(key).number().unwrap_or_default();
+        all.push(Saved { id: id.into(), count: number("count") as usize, default: number("default") });
+    }
+    all
+}
+
 /// Reads volund.toml and checks it. All problems are collected into report, and with even one error it stops
 pub fn load(root: &Path, report: &mut Report) -> Done<Project> {
     let before = report.problems.len();
@@ -772,7 +802,7 @@ pub fn load(root: &Path, report: &mut Report) -> Done<Project> {
     source.homes = known.iter().map(|(name, rules)| (*name, rules.iter().map(|rule| rule.key).collect())).collect();
 
     let top = outside(&top);
-    let others = ["param", "page", "readout", "action", "temper", "sign", "ship", "license"];
+    let others = ["param", "page", "readout", "action", "saved", "temper", "sign", "ship", "license"];
     source.unknown(&top, &known.iter().map(|table| table.0).chain(others).collect::<Vec<_>>());
     let tables = known.each_ref().map(|(name, _)| source.table(&top, name));
     let mut read = |i: usize| source.read(&tables[i], &known[i].1);
@@ -822,6 +852,8 @@ pub fn load(root: &Path, report: &mut Report) -> Done<Project> {
     let readouts = read_readouts(source, &measured, &mut members);
     let buttons = source.tables(&top, "action");
     let actions = read_actions(source, &buttons, &mut members);
+    let kept = source.tables(&top, "saved");
+    let saved = read_saved(source, &kept, &mut members);
     let window = source.read(&tables[6], &known[6].1);
     source.read(&tables[7], &known[7].1);
     let temper = source.table(&top, "temper");
@@ -868,6 +900,7 @@ pub fn load(root: &Path, report: &mut Report) -> Done<Project> {
         params,
         readouts,
         actions,
+        saved,
         pages,
         auto_pages: listed.is_empty(),
         allows,

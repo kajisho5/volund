@@ -4,8 +4,7 @@ use crate::effect::Effect;
 use crate::glue::{Knobs, ParamInfo, PluginInfo};
 use crate::memory::NoMemory;
 use crate::runtime::atom::{AtomicBool, AtomicU8, AtomicU32, AtomicU64, fence};
-use crate::runtime::board::Socket;
-use crate::runtime::core::{Body, make};
+use crate::runtime::core::{Fresh, make};
 use crate::runtime::denormals::NoDenormals;
 use crate::runtime::engine::{Engine, Io, Place, Trouble};
 use crate::runtime::keys::Message;
@@ -13,6 +12,7 @@ use crate::runtime::replay::{Plan, Use, WORTH};
 use crate::runtime::sounds::{Now, Origin};
 use crate::runtime::state::{Extra, load_state, save_state};
 use crate::runtime::taste::{self, Taste};
+use crate::runtime::vault::Vault;
 use crate::runtime::wire::{News, Watch, Wire};
 use crate::view::screen::Listen;
 use std::any::Any;
@@ -25,7 +25,7 @@ use std::sync::{Arc, Mutex, MutexGuard, Once, PoisonError};
 #[derive(Clone, Copy)]
 pub(crate) struct Product {
     pub info: &'static PluginInfo,
-    pub create: fn() -> (Box<dyn Body>, Vec<Socket>),
+    pub create: fn() -> Fresh,
 }
 
 impl Product {
@@ -37,6 +37,7 @@ impl Product {
 /// What it wants to ask of the host
 pub(crate) const ASK_RESTART: u8 = 1; // wants to be stopped and started again
 pub(crate) const ASK_REPORT: u8 = 2; // wants report() to be called on the main thread
+pub(crate) const ASK_DIRTY: u8 = 4; // the product kept something, so the project is no longer the one that was saved
 
 /// What is in `Instance::hands`
 const HELD: u8 = 1; // it is held
@@ -95,6 +96,7 @@ pub(crate) struct Instance {
     trouble: Mutex<Option<String>>, // why the sound could not start
     sounds: Mutex<Now>, // which of the sounds with names it is. The audio thread does not look at it
     wire: Option<Arc<Wire>>, // the wire from the sound to the window. Only for products with values to show in the window
+    vault: Option<Arc<Vault>>, // the numbers of [[saved]]. Only for products that have them
 }
 
 /// The part the audio thread uses. Only at the start and at the end does the main thread use it
@@ -179,7 +181,7 @@ impl Instance {
             loads: AtomicU32::new(0), asks: AtomicU8::new(0), restarting: AtomicBool::new(false), active: AtomicBool::new(false),
             failed: AtomicBool::new(false), offline: AtomicBool::new(false), main: AtomicU8::new(main), side: AtomicU8::new(if info.sidechain { main } else { 0 }),
             starts: AtomicU32::new(0), faults: AtomicU32::new(0), latency: AtomicU32::new(0), tail: AtomicU32::new(0),
-            plan: Mutex::default(), trouble: Mutex::new(None), sounds: Mutex::new(Now::new(info)), wire: Wire::new(info),
+            plan: Mutex::default(), trouble: Mutex::new(None), sounds: Mutex::new(Now::new(info)), wire: Wire::new(info), vault: Vault::new(info.saved).map(Arc::new),
         };
         let values: Vec<f64> = info.params.iter().map(ParamInfo::default_host).collect();
         let stage = Stage {
@@ -191,12 +193,12 @@ impl Instance {
 
     /// For hearing the shape of the sound with the knobs as they are now. Made separately from the instance that is sounding
     pub(crate) fn taste(&self) -> Listen {
-        let mut taste = Taste::new(self.product);
+        let mut taste = Taste::new(self.product, self.vault.clone());
         Box::new(move |values| taste.wave(values))
     }
     /// Plays the sample sound on a separate instance, and hands over what would reach the window
     pub(crate) fn play(&self, values: &[f64], hear: &mut dyn FnMut(&News, f32)) {
-        taste::play(self.product, values, hear);
+        taste::play(self.product, self.vault.as_deref(), values, hear);
     }
     /// A window begins to watch the sound and the values. None for a product with no values to show in the window
     pub(crate) fn watch(&self) -> Option<Watch> {
@@ -236,6 +238,11 @@ impl Instance {
     pub(crate) fn spots(&self) -> [Vec<usize>; 4] {
         let value = |i: usize| self.values[i].0.place();
         [vec![self.failed.place(), self.asks.place()], vec![self.loads.place(), value(0), value(1)], vec![self.hands[0].place(), self.handed.place(), value(0)], self.presses.iter().map(AtomicU32::place).chain([self.handed.place()]).collect()]
+    }
+
+    #[cfg(test)]
+    pub(crate) fn vault_spot(&self) -> usize {
+        self.vault.as_ref().unwrap().spots()[0]
     }
 
     // ---- requests to the host ----
@@ -353,9 +360,13 @@ impl Instance {
         for (to, from) in stage.values.iter_mut().zip(&self.values) {
             *to = from.load(Ordering::Relaxed);
         }
+        if let Some(mut chest) = self.vault.as_ref().and_then(|vault| vault.open()) {
+            stage.engine.fill(&chest.now);
+            chest.loaded = false;
+        }
         let offline = self.offline.load(Ordering::Relaxed);
         let mut plan = *lock(&self.plan);
-        if !self.info().replay {
+        if !self.info().replay || self.vault.is_some() {
             plan.usage = Use::Never;
         } else if !offline && plan.usage == Use::WhenHeavy {
             plan.cost = weigh(self.product, rate, self.main_channels(), &stage.values);
@@ -367,6 +378,12 @@ impl Instance {
     pub(crate) fn deactivate(&self, stage: &mut Stage) {
         if self.is_active() {
             stage.collect_writes(self); // keep the values the product decided last, too
+            if stage.engine.has_unsaved()
+                && let Some(mut chest) = self.vault.as_ref().and_then(|vault| vault.open())
+                && stage.engine.drain(&mut chest)
+            {
+                self.ask(ASK_DIRTY);
+            }
         }
         self.active.store(false, Ordering::Relaxed);
     }
@@ -416,7 +433,7 @@ impl Instance {
         let changed = now.is_changed(self.info(), |i| self.value(i));
         // The default does not need a name. Which knobs have moved can be seen from the values
         let sound = (now.sound.from != Origin::Default).then(|| (now.sound.clone(), changed));
-        save_state(self.info(), |i| self.value(i), &Extra { zoom: self.zoom(), sound })
+        save_state(self.info(), |i| self.value(i), &Extra { zoom: self.zoom(), sound, saved: self.vault.as_ref().map(|vault| vault.copy().0) })
     }
 
     pub(crate) fn load(&self, data: &[u8]) -> bool {
@@ -425,6 +442,9 @@ impl Instance {
         self.sounds().opened(self.info(), extra.sound, &values);
         let mut restart = false;
         self.loads.fetch_add(1, Ordering::Relaxed); // while it is odd, writing is under way
+        if let Some(vault) = &self.vault {
+            vault.load(extra.saved);
+        }
         for (i, x) in values.into_iter().enumerate() {
             let before = self.values[i].swap(x, Ordering::Release);
             restart |= self.param(i).restart && !self.param(i).same_host(before, x);
@@ -526,6 +546,14 @@ impl Stage {
 
     #[cold]
     fn receive(&mut self, it: &Instance, now: u32) {
+        // If the main thread is inside, everything waits for the next block, so that the knobs and the numbers of [[saved]] change together
+        let mut chest = None;
+        if let Some(vault) = &it.vault {
+            chest = vault.try_open();
+            if chest.is_none() {
+                return;
+            }
+        }
         for (i, to) in self.incoming.iter_mut().enumerate() {
             // settings that need a rebuild keep sounding as before until it is rebuilt
             *to = if it.param(i).restart { self.values[i] } else { it.values[i].load(Ordering::Acquire) };
@@ -535,19 +563,40 @@ impl Stage {
             self.seen_loads = now;
             std::mem::swap(&mut self.values, &mut self.incoming);
             self.engine.jump(&self.values);
+            if let Some(chest) = &mut chest {
+                self.engine.deliver(&chest.now);
+                chest.loaded = false;
+            }
+        }
+    }
+    /// Puts what the product kept where saving finds it. If the main thread is inside, at the end of the next block
+    fn hand_in(&mut self, it: &Instance) {
+        if let Some(mut chest) = it.vault.as_ref().and_then(|vault| vault.try_open())
+            && self.engine.drain(&mut chest)
+        {
+            it.ask(ASK_DIRTY);
         }
     }
 
     /// Call it at the end of a block
     #[inline]
     pub(crate) fn end(&mut self, it: &Instance) {
+        if self.engine.has_news() {
+            self.tell(it);
+        }
+        if self.engine.tail() != self.tail {
+            it.show_tail(self);
+        }
+    }
+    #[cold]
+    fn tell(&mut self, it: &Instance) {
         let faults = self.engine.take_faults();
         if faults > 0 {
             it.faults.fetch_add(faults, Ordering::Relaxed);
             it.ask(ASK_REPORT);
         }
-        if self.engine.tail() != self.tail {
-            it.show_tail(self);
+        if self.engine.has_unsaved() {
+            self.hand_in(it);
         }
     }
 

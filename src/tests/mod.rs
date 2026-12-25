@@ -25,6 +25,7 @@ mod realtime;
 mod replay;
 mod reset;
 mod rest;
+mod saved;
 mod screen;
 mod song;
 mod sounds;
@@ -135,7 +136,7 @@ const fn info(sidechain: bool) -> PluginInfo {
         features: &[c"audio-effect", c"stereo", c"mono"], vst3_features: "Fx", au_type: c"aufx", au_subtype: c"Unit", au_maker: c"Exmp",
         vst3_id: [0x10, 0x32, 0x54, 0x76, 0x98, 0xba, 0xdc, 0xfe, 1, 2, 3, 4, 5, 6, 7, 8],
         params: &const { params() },
-        readouts: &[], actions: &[], pages: &[], auto_pages: false, mono: true, stereo: true, sidechain, notes: false, instrument: false, live_bypass: false, replay: false,
+        readouts: &[], actions: &[], saved: &[], pages: &[], auto_pages: false, mono: true, stereo: true, sidechain, notes: false, instrument: false, live_bypass: false, replay: false,
         ui: UiInfo { dark: Some(false), ..UiInfo::STANDARD }, // the same picture on every PC
         sounds: &[],
     }
@@ -426,6 +427,7 @@ struct Desk {
     host: abi::Host,
     restarts: AtomicUsize,
     callbacks: AtomicUsize,
+    dirty: AtomicUsize, // how many times it was told that the project has changed
     log: Mutex<String>,
 }
 impl Desk {
@@ -528,6 +530,9 @@ impl Front {
     fn callbacks(&self) -> usize {
         self.desk().callbacks.load(Ordering::Relaxed)
     }
+    fn dirty(&self) -> usize {
+        self.desk().dirty.load(Ordering::Relaxed)
+    }
     /// What was left in the log of the host. Reading it empties it
     fn take_log(&self) -> String {
         std::mem::take(&mut *self.desk().log.lock().unwrap())
@@ -599,9 +604,15 @@ impl Rig {
                 // SAFETY: valid, passed by the plugin
                 unsafe { Desk::of(host).log.lock().unwrap().push_str(&CStr::from_ptr(text).to_string_lossy()) };
             }
+            unsafe extern "C" fn mark_dirty(host: *const abi::Host) {
+                // SAFETY: the same
+                unsafe { Desk::of(host) }.dirty.fetch_add(1, Ordering::Relaxed);
+            }
             static LOG: abi::HostLog = abi::HostLog { log: Some(log) };
+            static STATE: abi::HostState = abi::HostState { mark_dirty: Some(mark_dirty) };
             // SAFETY: the same
-            if unsafe { CStr::from_ptr(id) } == abi::LOG { (&raw const LOG).cast() } else { null() }
+            let id = unsafe { CStr::from_ptr(id) };
+            if id == abi::LOG { (&raw const LOG).cast() } else if id == abi::STATE { (&raw const STATE).cast() } else { null() }
         }
         unsafe extern "C" fn restart(host: *const abi::Host) {
             // SAFETY: the same
@@ -616,7 +627,7 @@ impl Rig {
             version, data: null_mut(), name, vendor: empty, url: empty, host_version: c"1".as_ptr(), get_extension: Some(extension),
             request_restart: Some(restart), request_process: None, request_callback: Some(callback),
         };
-        let desk = Box::into_raw(Box::new(Desk { host, restarts: AtomicUsize::new(0), callbacks: AtomicUsize::new(0), log: Mutex::default() }));
+        let desk = Box::into_raw(Box::new(Desk { host, restarts: AtomicUsize::new(0), callbacks: AtomicUsize::new(0), dirty: AtomicUsize::new(0), log: Mutex::default() }));
         let factory = factory_of(product);
         // SAFETY: factory is always there. desk lives longer than the plugin. The same holds everywhere in this function
         let plugin = unsafe {

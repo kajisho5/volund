@@ -210,6 +210,14 @@ pub fn code(project: &Project, lock: &Lock) -> String {
     });
     let made = project.actions.iter().enumerate().map(|(i, a)| format!("                {}: volund::Button::new({i}, {}),\n", member(&a.id), given.len() + i));
 
+    let saved: String = project.saved.iter().map(|s| format!("                volund::glue::SavedInfo {{ id: {:?}, count: {}, default: {:?} }},\n", s.id, s.count, s.default)).collect();
+    let numbers = project.saved.iter().map(|s| {
+        format!("    /// Numbers saved with the product. Read them with `p.{0}.now()`, change them with `cx.keep(&p.{0}, &x)`\n    pub {0}: volund::Saved<{1}>,\n", member(&s.id), s.count)
+    });
+    let shelves = project.saved.iter().enumerate().map(|(i, s)| format!("                {}: volund::Saved::new({i}, {:?}),\n", member(&s.id), s.default));
+    let held: String = project.saved.iter().map(|s| format!("            visit(self.{}.held());\n", member(&s.id))).collect();
+    let held = if held.is_empty() { held } else { format!("        fn saved(&mut self, visit: &mut dyn FnMut(&mut volund::glue::Held)) {{\n{held}        }}\n") };
+
     let sounds = project.presets.iter().map(|sound| {
         let values: Vec<_> = sound.values.iter().map(|(id, value)| (number(id), value)).collect();
         format!("                volund::glue::SoundInfo {{ name: {:?}, values: &{values:?} }},\n", sound.name)
@@ -251,6 +259,8 @@ const _: () = {{
 {readouts}            ],
             actions: &[
 {actions}            ],
+            saved: &[
+{saved}            ],
             pages: &[
 {pages}            ],
             sounds: &[
@@ -271,7 +281,7 @@ const _: () = {{
         }}
         fn each(&mut self, visit: &mut dyn FnMut(Seat<'_>)) {{
 {seats}{unused}        }}
-    }}
+{held}    }}
 }};
 ",
         low = zoom.0 / 100.0,
@@ -279,7 +289,7 @@ const _: () = {{
         toml = project::FILE,
         record = lock::FILE,
         enums = choices(&steps),
-        fields = all(&field) + &more.chain(buttons).collect::<String>(),
+        fields = all(&field) + &more.chain(buttons).chain(numbers).collect::<String>(),
         guard = guard(project),
         indexes = choices(&index),
         au_type = lock.id("au_type"),
@@ -289,7 +299,7 @@ const _: () = {{
         vst3 = vst3.join(", "),
         pages = pages.collect::<String>(),
         auto_pages = project.auto_pages,
-        news = all(&|p| format!("                {}: volund::{}::new({}),\n", member(&p.id), kind(p), slot(p).unwrap_or_default())) + &makes.chain(made).collect::<String>(),
+        news = all(&|p| format!("                {}: volund::{}::new({}),\n", member(&p.id), kind(p), slot(p).unwrap_or_default())) + &makes.chain(made).chain(shelves).collect::<String>(),
         seats = all(&|p| format!("            visit(self.{}.seat());\n", member(&p.id))),
     )
 }

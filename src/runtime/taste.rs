@@ -7,7 +7,9 @@ use crate::runtime::instance::{Product, shielded};
 use crate::runtime::keys::Message;
 use crate::runtime::replay::{Plan, Use};
 use crate::runtime::wire::{News, Watch, Wire};
+use crate::runtime::vault::Vault;
 use std::f64::consts::TAU;
+use std::sync::Arc;
 
 /// The number of samples in one period
 pub(crate) const CYCLE: usize = 64;
@@ -23,12 +25,14 @@ pub(crate) struct Taste {
     product: Product,
     engine: Option<Engine>,
     values: Vec<f64>, // the host values given to engine
+    vault: Option<Arc<Vault>>,
+    count: u32, // how often the numbers in the vault had changed when engine got them
     gone: bool,       // it panicked on the way. No more sound from it
 }
 
 impl Taste {
-    pub(crate) fn new(product: Product) -> Self {
-        Taste { product, engine: None, values: Vec::new(), gone: false }
+    pub(crate) fn new(product: Product, vault: Option<Arc<Vault>>) -> Self {
+        Taste { product, engine: None, values: Vec::new(), vault, count: 0, gone: false }
     }
 
     /// The shape of the sound with the knobs as they are now. None if the product panics on the way
@@ -46,7 +50,9 @@ impl Taste {
         let values: Vec<f64> = self.product.info.params.iter().zip(values).map(own).collect();
         let product = self.product;
         let engine = self.engine.take();
-        let anew = product.info.params.iter().enumerate().any(|(i, p)| p.restart && self.values.get(i) != values.get(i));
+        let saved = self.vault.as_ref().map(|vault| vault.copy());
+        let count = saved.as_ref().map_or(0, |saved| saved.1);
+        let anew = count != self.count || product.info.params.iter().enumerate().any(|(i, p)| p.restart && self.values.get(i) != values.get(i));
         let (engine, wave) = shielded(|| {
             let _quick = NoDenormals::new();
             let engine = match engine {
@@ -58,6 +64,9 @@ impl Taste {
                 _ => {
                     let mut engine = Engine::new(product.info, (product.create)());
                     engine.plan(PATIENT);
+                    if let Some((all, _)) = &saved {
+                        engine.fill(all);
+                    }
                     engine.prepare(RATE, 2, false, &values).ok()?;
                     engine
                 }
@@ -70,13 +79,13 @@ impl Taste {
             self.gone = true;
             None
         })?;
-        (self.engine, self.values) = (Some(engine), values);
+        (self.engine, self.values, self.count) = (Some(engine), values, count);
         Some(wave)
     }
 }
 
 /// Passes 3 seconds of sample sound (a drum every 0.5 seconds, tones of 3 pitches, short noise) through the product, and hands over what would reach the window, 1/60 of a second at a time
-pub(crate) fn play(product: Product, values: &[f64], hear: &mut dyn FnMut(&News, f32)) {
+pub(crate) fn play(product: Product, vault: Option<&Vault>, values: &[f64], hear: &mut dyn FnMut(&News, f32)) {
     const FRAME: usize = 800;
     let Some(wire) = Wire::new(product.info) else { return };
     // if it panics on the way, the picture shows what came before that
@@ -85,6 +94,9 @@ pub(crate) fn play(product: Product, values: &[f64], hear: &mut dyn FnMut(&News,
         let mut engine = Engine::new(product.info, (product.create)());
         engine.connect(Some(wire.clone()));
         engine.plan(PATIENT);
+        if let Some(vault) = vault {
+            engine.fill(&vault.copy().0);
+        }
         if engine.prepare(RATE, 2, false, values).is_err() {
             return;
         }

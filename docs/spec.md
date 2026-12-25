@@ -172,6 +172,10 @@ An unknown item is an error, so that a typo is never missed.
 | `action.help` | yes | | 1 to 500 characters. What happens when it is pressed |
 | `action.look` | | `lap` | Look and movement (table in 11.1) |
 | `action.hold` | | `false` | `false` counts when you press and let go. `true` counts when you keep pressing for 0.9 seconds |
+| `saved` | | none | Numbers that are saved with the product and are not a knob. Up to 8 (6.6) |
+| `saved.id` | yes | | Same rules as `param.id`. Its name in Rust must not repeat that of a parameter either. Never changes after release |
+| `saved.count` | | `1` | How many numbers. A whole number from 1 to 4096 |
+| `saved.default` | | `0.0` | What each of them is at first. A finite number |
 | `ui.size` | | automatic | Width and height at 100 %, 200 to 4000. The parts are drawn in the middle, as large as they fit |
 | `ui.theme` | | `auto` | `light`, `dark`, or `auto`, which follows the setting of the OS (11.5) |
 | `ui.engine` | | `auto` | `light` is the light window, `web` the WebView. `auto` chooses (11.4) |
@@ -442,6 +446,7 @@ Also available inside a product (`control()` receives `cx`, `process()` receives
 | `cx.transport()`, `b.transport()` | Tempo and position of the song, as of the start of the grid cell. What the host does not tell is 0 (4/4 for the time signature) |
 | `cx.grid()` | The number of the current grid cell. During playback it is counted from the start of the song; while stopped, from when the audio started to run. If movement and random numbers depend on it, the same place sounds the same wherever playback starts |
 | `cx.write(&p.drive, v)`, `b.write(…)` | The product decides a value itself and has the host record it (for learn buttons and the like; 7.5) |
+| `cx.keep(&p.profile, &numbers)`, `b.keep(…)` | Changes numbers that are saved with the product and are not a knob (`[[saved]]`, 6.6) |
 | `b.show(&p.gr, v)`, `cx.show(…)` | Hands a measured value to a meter in the window (5.4). For a button, hands over a progress of 0 to 1 |
 | `cx.pressed(&p.learn)` | Whether a button in the window was pressed (5.5) |
 | `b.bend(i)`, `cx.bend()` | Pitch bend, −2 to +2 semitones (5.6) |
@@ -545,7 +550,46 @@ fn process(&mut self, _: &Params, b: &mut Block) {
 | `work` | The same question must give the same answer. It may allocate memory and keep buffers of its own. If it panics, the product stops as after a panic in `process()` |
 | Replay memory | Products with a `Job` do not use it (8.3), because the sound does not decide when an answer arrives |
 
-`Saved<T>`, for values that are saved with the product and are not knobs, is still to come. Files that the user chooses, such as an impulse response, come together with the window for choosing them.
+`[[saved]]` is a row of numbers that is saved with the product and is not a knob: the noise profile that a Learn button heard, for example. Up to 8 of them, each with up to 4,096 numbers.
+
+```toml
+[[saved]]
+id = "profile"
+count = 64
+default = 0.0
+```
+
+```rust
+fn control(&mut self, p: &Params, cx: &Context) {
+    if self.has_heard_enough {
+        cx.keep(&p.profile, &self.heard); // &[f32; 64]
+    }
+    if p.profile.changed() {
+        self.design(p.profile.now());
+    }
+}
+```
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="images/figures/saved-en-dark.svg">
+  <img alt="What the product keeps is there from the next grid cell and goes into the project, and what an opened project holds is there from the next grid cell" src="images/figures/saved-en-light.svg">
+</picture>
+
+| Item | Rules |
+| --- | --- |
+| Reading | `p.profile.now()` is `&[f32; 64]`. It does not change in the middle of a grid cell. In `prepare()` it is there too |
+| `p.profile.changed()` | Whether the numbers differ from those at the last `control()`: the product kept them, or a project was opened. Also `true` the first time after `reset()` |
+| Writing | `cx.keep(&p.profile, &numbers)`, or `b.keep(…)` in `process()`. It takes effect from the next grid cell. When called more than once in a grid cell, the last one counts |
+| NaN and ∞ | That number stays as it was |
+| `reset()`, stopping, another sample rate | The numbers stay, as the values of the knobs do |
+| Opening a project | The knobs and these numbers change together. What the product was about to keep at that moment is dropped |
+| When a new version has another `count`, or a row is new | The numbers of that `id` become the default. An `id` the product no longer has is skipped |
+| Telling the host | The project counts as changed, so that the host asks before closing it (`mark_dirty` in CLAP, `setDirty` in VST3. AU has nothing for it) |
+| Automation, presets, undo | Not part of them. Use a parameter and `write()` for a value that the user should see, record or turn |
+| The audio thread | Never waits, and never allocates or frees memory |
+| Replay memory | Products with `[[saved]]` do not use it (8.3) |
+
+Files that the user chooses, such as an impulse response, come together with the window for choosing them.
 
 ### 6.7 Math functions
 
@@ -683,7 +727,7 @@ The order is: input → the product → Auto gain → Mix → Output → Delta �
 | When it catches up in time | If it catches up within the same grid cell, the computed sound is output as it is, without a crossfade |
 | When the remembered sound is about to end | It catches up before the end and moves to computing without a crossfade |
 | Where it is kept | Up to 256 MB in memory, and up to 4 GB on the SSD for what does not fit (totals for all plugins). The oldest goes first. What works today is up to 256 MB for each plugin file. The management of the total and the SSD are still to come |
-| Products that are not remembered | Those that need less than 0.8 µs per grid cell (there is little to gain), those that cannot catch up within the times above, those with a `memory()` of 30 seconds or more, those that use `write()`, those with a `Job` (6.6), and those with `audio.replay = false` |
+| Products that are not remembered | Those that need less than 0.8 µs per grid cell (there is little to gain), those that cannot catch up within the times above, those with a `memory()` of 30 seconds or more, those that use `write()`, those with a `Job` or `[[saved]]` (6.6), and those with `audio.replay = false` |
 | When it is not used | During an export, while the recording switch is on, while the song is stopped, and when the host does not give the position |
 | Cleaning up | The file can be read only by its owner. It is deleted when the DAW closes. What a crash leaves behind is deleted at the next start |
 
@@ -704,12 +748,13 @@ All numbers are little-endian.
 | `PARM` | The count in 4 bytes, then pairs of a number in 4 bytes and a value in 8 (not the host value but the value in the unit people read). Of all the numbers that load back to the same setting, the roundest one is chosen |
 | `VIEW` | The size of the window that the user chose, in 4 bytes (`f32`, 1 is 100 %). Only there once it was resized |
 | `NAME` | The name of the sound (chapter 10): where it is from in 1 byte (0 Default, 1 the product, 2 the user), 1 in the next byte if a knob has moved since, then the name (UTF-8). Only there for a sound other than an unchanged Default |
+| `SAVE` | The numbers of `[[saved]]` (6.6), one row after the other: the `id` (UTF-8, ending in a 0), the count in 4 bytes, and the numbers (`f32`). Only there if the product has any |
 
 Rules for loading:
 
 - If the length or the CRC does not match, loading fails and nothing changes. Nothing is applied in part.
 - If the product id in `INFO` differs, it is refused. Settings of another product are never read just because the numbers match.
-- Chunks of an unknown kind and unknown numbers are skipped. Missing parameters get their default.
+- Chunks of an unknown kind and unknown numbers are skipped. Missing parameters and missing numbers of `[[saved]]` get their default.
 - A newer version of the format is refused, not guessed at.
 - If the beginning differs, the conversion provided by the product (`legacy()`) is tried once. This is for moving existing products over.
 
@@ -1295,7 +1340,7 @@ The shape of `--json` is the same for all commands. Standard output contains thi
 | Code | What is checked | Passes when |
 | --- | --- | --- |
 | P01 | All extreme values, and random settings | Finite values that never exceed +24 dBFS |
-| P02 | Saving and loading | The same values and the same sound |
+| P02 | Saving and loading. In products with `[[saved]]`, also after pressing each button | The same values and the same sound |
 | P03 | Saved data that is cut short, has 1 broken byte, or is nonsense | No crash. The settings do not change |
 | P04 | Songs saved by previous versions | All of them open |
 | P05 | Recording of parameter movements | Every start has an end |

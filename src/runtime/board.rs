@@ -1,6 +1,6 @@
 //! Where the knob values are kept. Products borrow them with &, and only while they are not lent out does the knob part (knobs.rs) rewrite them
 
-use crate::params::{Knob, Line, Seat};
+use crate::params::{Held, Knob, Line, Seat};
 use std::ptr::NonNull;
 
 /// `P` is `Params`, made by `volund::params!()`, and the like
@@ -18,28 +18,51 @@ pub(crate) struct Socket {
 // SAFETY: the same owner holds it and the Board it points to, and they move to another thread together
 unsafe impl Send for Socket {}
 
+/// Where the numbers of one `[[saved]]` are written
+#[derive(Clone, Copy)]
+pub(crate) struct Shelf(NonNull<Held>);
+// SAFETY: the same as Socket
+unsafe impl Send for Shelf {}
+impl Shelf {
+    /// # Safety
+    /// The same as [`Socket::knob`]
+    pub(crate) unsafe fn held<'a>(self) -> &'a mut Held {
+        // SAFETY: as the caller promised
+        unsafe { &mut *self.0.as_ptr() }
+    }
+}
+
+/// At which byte of P a part of it is
+fn within<P, T>(root: NonNull<P>, part: &mut T) -> usize {
+    let offset = (std::ptr::from_mut(part) as usize).wrapping_sub(root.as_ptr() as usize);
+    assert!(offset <= size_of::<P>() && size_of::<T>() <= size_of::<P>() - offset, "a part is outside Params");
+    offset
+}
+fn part<P, T>(root: NonNull<P>, offset: usize) -> NonNull<T> {
+    // SAFETY: within() has checked that all of T is inside P
+    unsafe { root.cast::<u8>().add(offset) }.cast()
+}
+
 impl<P> Board<P> {
     /// `each` is a function that shows the knobs one by one. Returns where to write, in the same order
     pub(crate) fn new(params: P, each: impl FnOnce(&mut P, &mut dyn FnMut(Seat<'_>))) -> (Self, Vec<Socket>) {
         let root = NonNull::from(Box::leak(Box::new(params)));
         let board = Board { root };
         // Remember only at which byte of P the knob is, and make the pointer again from root, so that it can be used after the &mut given to each has ended
-        fn within<P, T>(root: NonNull<P>, part: &mut T) -> usize {
-            let offset = (std::ptr::from_mut(part) as usize).wrapping_sub(root.as_ptr() as usize);
-            assert!(offset <= size_of::<P>() && size_of::<T>() <= size_of::<P>() - offset, "a knob is outside Params");
-            offset
-        }
         let mut offsets = Vec::new();
         // SAFETY: root was made just now and nobody else can see it
         each(unsafe { &mut *root.as_ptr() }, &mut |seat| {
             offsets.push((within(root, seat.knob), seat.line.map(|x| within(root, x)), seat.gains.map(|x| within(root, x))));
         });
-        fn part<P, T>(root: NonNull<P>, offset: usize) -> NonNull<T> {
-            // SAFETY: within() has checked that all of T is inside P
-            unsafe { root.cast::<u8>().add(offset) }.cast()
-        }
         let sockets = offsets.into_iter().map(|(knob, line, gains)| Socket { knob: part(root, knob), line: line.map(|x| part(root, x)), gains: gains.map(|x| part(root, x)) });
         (board, sockets.collect())
+    }
+    /// Where to write the numbers of `[[saved]]`. `each` is the same as in new()
+    pub(crate) fn shelves(&mut self, each: impl FnOnce(&mut P, &mut dyn FnMut(&mut Held))) -> Vec<Shelf> {
+        let (root, mut offsets) = (self.root, Vec::new());
+        // SAFETY: with &mut self, it is not lent out
+        each(unsafe { &mut *root.as_ptr() }, &mut |held| offsets.push(within(root, held)));
+        offsets.into_iter().map(|offset| Shelf(part(root, offset))).collect()
     }
 
     #[inline]

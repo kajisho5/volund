@@ -171,9 +171,30 @@ fn stream(data: &[u8], step: usize) -> Box<Stream> {
     Stream::of(&TABLE, Bytes { data: data.to_vec().into(), step, at: Cell::new(0) })
 }
 
+/// The second part of the handler. How many times it was told that the project has changed
+type Second = Piece<abi::Handler2, AtomicU32>;
+impl Default for Box<Second> {
+    fn default() -> Self {
+        unsafe extern "system" fn set_dirty(this: *mut c_void, dirty: u8) -> Answer {
+            // SAFETY: as written in queue()
+            unsafe { Second::at(this) }.data.fetch_add(u32::from(dirty), Ordering::Relaxed);
+            Answer::OK
+        }
+        unsafe extern "system" fn open(_: *mut c_void, _: *const c_char) -> Answer {
+            Answer::NO
+        }
+        unsafe extern "system" fn group(_: *mut c_void) -> Answer {
+            Answer::NO
+        }
+        static TABLE: abi::Handler2 = abi::Handler2 { unknown: Second::UNKNOWN, set_dirty, open_editor: open, start_group: group, finish_group: group };
+        Second::of(&TABLE, AtomicU32::new(0))
+    }
+}
+
 /// What the plugin asked for on the main thread
 #[derive(Default)]
 struct Asked {
+    second: Box<Second>,
     flags: Mutex<Vec<i32>>,           // how a restart was asked for
     edits: Mutex<Vec<(u32, f64)>>,    // notices about knobs. The value is −1 when a movement starts and −2 when it ends
     processing: AtomicBool,
@@ -208,7 +229,19 @@ fn handler() -> Box<Handler> {
         }
         Answer::OK
     }
-    static TABLE: abi::Handler = abi::Handler { unknown: Handler::UNKNOWN, begin_edit: begin, perform_edit: perform, end_edit: end, restart };
+    unsafe extern "system" fn query(this: *mut c_void, id: *const abi::Id, to: *mut *mut c_void) -> Answer {
+        // SAFETY: as written in queue(). id and to are valid, passed by the plugin
+        unsafe {
+            if *id != abi::HANDLER_2 {
+                return (Handler::UNKNOWN.query)(this, id, to);
+            }
+            let second = &Handler::at(this).data.second;
+            second.refs.fetch_add(1, Ordering::Relaxed);
+            to.write(second.object().cast());
+        }
+        Answer::OK
+    }
+    static TABLE: abi::Handler = abi::Handler { unknown: abi::Unknown { query, ..Handler::UNKNOWN }, begin_edit: begin, perform_edit: perform, end_edit: end, restart };
     Handler::of(&TABLE, Asked::default())
 }
 impl Asked {
@@ -1318,4 +1351,23 @@ fn vst3_instrument_interface() {
     let plain = self::host::<Gain>(&[]);
     assert_eq!((hand(&plain, 0, 64), call!(plain.component => bus_count(abi::EVENT, abi::INPUT))), (None, 0));
     assert_eq!(call!(plain.controller => param_count()), INFO.params.len() as i32);
+}
+
+/// What the product keeps in [[saved]] is not a knob, so the host cannot see it. It is told through the second part of the handler, on the main thread
+#[test]
+fn vst3_host_is_told_when_the_product_keeps_something() {
+    let mut host = host::<super::saved::Learns>(&[(LEVEL, 0.75)]);
+    let told = |host: &Host| {
+        let _ = host.value(LEVEL); // anything the host calls on the main thread
+        host.asked().second.data.load(Ordering::Relaxed)
+    };
+    host.run(&Audio::new(200));
+    assert_eq!(told(&host), 0);
+    host.play(&Audio::new(200), &[(0, MODE, 1.0)], 64);
+    assert_eq!(host.asked().second.data.load(Ordering::Relaxed), 0, "not from the audio thread");
+    assert_eq!((told(&host), told(&host)), (1, 1));
+    let mut other = self::host::<super::saved::Learns>(&[]);
+    assert!(other.load(&host.save()));
+    assert_eq!(other.run(&Audio::new(200)).0[0][199], 0.75);
+    assert_eq!(host.asked().second.refs.load(Ordering::Relaxed), 1);
 }

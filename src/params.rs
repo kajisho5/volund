@@ -200,6 +200,45 @@ impl Button {
     }
 }
 
+/// Numbers that are saved with the product and are not knobs, such as a learned profile (`[[saved]]` in `volund.toml`).
+/// Change them with [`Context::keep`](crate::Context::keep)
+#[derive(Clone, Debug)]
+pub struct Saved<const N: usize>(Held);
+
+/// What every length has in common
+#[doc(hidden)]
+#[derive(Clone, Debug)]
+pub struct Held {
+    pub(crate) slot: usize,
+    pub(crate) now: Box<[f32]>,
+    pub(crate) changed: bool,
+}
+
+impl<const N: usize> Saved<N> {
+    #[doc(hidden)]
+    pub fn new(slot: usize, default: f32) -> Self {
+        Saved(Held { slot, now: vec![default; N].into(), changed: true })
+    }
+    #[doc(hidden)]
+    pub fn held(&mut self) -> &mut Held {
+        &mut self.0
+    }
+    pub(crate) fn slot(&self) -> usize {
+        self.0.slot
+    }
+
+    /// The numbers as they are now. They do not change in the middle of a cell
+    #[inline]
+    pub fn now(&self) -> &[f32; N] {
+        self.0.now.first_chunk().expect("new() made N of them")
+    }
+    /// Whether they changed since the last `control()`: the product kept them, or a project was loaded. Also true the first time after `reset()`
+    #[inline]
+    pub fn changed(&self) -> bool {
+        self.0.changed
+    }
+}
+
 /// What can show a value in the window through `show()`
 #[diagnostic::on_unimplemented(message = "`{Self}` is not something the window shows a value on", label = "pass the name of a `[[readout]]` or an `[[action]]`, as `&p.id`")]
 pub trait Shown {

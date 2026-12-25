@@ -15,40 +15,41 @@
 <path id="n16" d="m305 16q-83 0-143-45q-59-45-91-128q-33-83-33-197q0-114 33-198q32-83 91-129q60-45 143-45q84 0 143 45q60 46 92 129q31 83 31 198q0 114-31 197q-32 83-92 128q-59 45-143 45m0-95q80 0 119-72q40-71 40-203q0-133-40-205q-39-72-119-72q-79 0-119 72q-40 72-40 205q0 132 40 203q40 72 119 72"/>
 <path id="n17" d="m100 0l0-95l410 0l0 95l-410 0m158 0l0-510l-158 0l0-84l68 0q41 0 65-11q25-10 35-36q11-25 11-69l83 0l0 710l-104 0"/>
 <path id="n18" d="m51 0q0-80 23-141q24-63 83-117q58-54 161-109q48-26 78-46q30-22 43-46q13-23 13-57q0-34-14-59q-15-26-44-40q-29-16-73-16q-69 0-109 38q-40 37-51 106l-107-8q11-106 81-169q68-62 186-62q75 0 129 26q53 26 82 73q28 48 28 109q0 55-18 94q-18 39-60 72q-42 33-114 72q-94 49-141 98q-47 49-51 87l384 0l0 95l-509 0"/>
+<path id="n19" d="m301 16q-122 0-188-57q-66-57-71-149l107-6q6 62 47 89q41 28 105 28q43 0 79-12q36-13 58-39q22-27 22-71q0-66-43-97q-44-31-116-31l-59 0l0-92l59 0q58 0 97-23q38-24 38-81q0-51-32-78q-33-28-99-28q-67 0-100 26q-33 26-40 70l-106-7q10-82 73-133q63-51 173-51q75 0 128 24q54 23 82 66q28 44 28 104q0 65-41 105q-42 42-121 56l0-17q87 10 137 61q50 51 50 129q0 68-34 116q-33 48-94 73q-60 25-139 25"/>
 <path id="n20" d="m389 0l0-149l-358 0l0-89l346-472l116 0l0 465l87 0l0 96l-87 0l0 149l-104 0m-239-245l239 0l0-318l-239 318"/>
 <path id="n21" d="m305 16q-79 0-135-25q-56-25-88-71q-31-46-36-106l107-6q8 55 48 83q40 29 104 29q70 0 111-39q42-41 42-111q0-47-19-81q-18-35-53-53q-35-19-83-19q-48 0-85 21q-38 20-53 55l-108 0l47-403l413 0l0 95l-320 0l-30 248l-17-16q16-29 42-49q26-20 61-31q34-10 74-10q71 0 125 31q54 32 84 87q29 54 29 125q0 73-33 128q-32 56-91 87q-59 31-136 31"/>
-<path id="n22" d="m306 16q-83 0-141-37q-57-37-87-109q-30-72-30-173q0-89 15-165q15-77 50-135q33-57 87-90q55-33 134-33q96 0 150 47q55 48 76 126l-104 8q-12-39-39-63q-29-23-84-23q-84 0-131 71q-48 71-51 217l-19-4q11-34 38-63q26-29 66-47q40-18 90-18q71 0 124 30q54 30 83 84q30 54 30 125q0 79-33 135q-32 56-90 87q-58 30-134 30m2-94q65 0 107-42q42-42 42-115q0-46-18-80q-18-34-50-53q-32-18-75-18q-45 0-80 18q-36 19-56 53q-21 34-21 80q0 46 19 81q18 36 52 56q34 20 80 20"/>
+<path id="n23" d="m204 0q0-110 30-217q29-109 84-209q55-101 132-189l-400 0l0-95l510 0l0 89q-86 97-141 193q-56 97-82 202q-27 104-27 226l-106 0"/>
 <path id="n24" d="m305 16q-80 0-141-24q-62-24-96-71q-35-47-35-116q0-77 48-128q46-50 125-68l2 20q-64-16-102-55q-39-39-39-105q0-56 30-100q29-44 82-70q52-25 126-25q73 0 126 25q54 26 82 70q29 44 29 100q0 66-38 105q-37 39-102 55l2-20q80 18 126 68q46 51 46 128q0 69-34 116q-34 47-95 71q-62 24-142 24m0-96q74 0 120-31q44-31 44-94q0-57-41-94q-39-35-123-35q-83 0-124 35q-40 37-40 94q0 63 44 94q44 31 120 31m0-340q61 0 96-27q34-27 34-80q0-47-33-75q-33-29-97-29q-64 0-97 29q-33 28-33 75q0 53 34 80q33 27 96 27"/>
 <path id="n25" d="m283 16q-91 0-147-44q-58-44-79-115l105-7q12 34 42 52q31 19 79 19q85 0 130-67q44-67 45-218l20 6q-25 62-75 97q-51 34-120 34q-69 0-122-31q-53-30-84-86q-30-56-30-129q0-78 32-135q33-57 90-87q57-31 130-31q91 0 150 41q58 41 86 115q28 75 28 178q0 89-15 165q-14 75-48 129q-32 54-86 84q-53 30-131 30m13-335q46 0 81-18q34-18 54-53q20-33 20-82q0-46-18-83q-18-36-52-57q-34-20-80-20q-46 0-79 20q-32 20-51 56q-17 36-17 82q0 48 18 82q19 35 50 54q32 19 74 19"/>
 </defs>
 <g transform="translate(20 40)scale(0.015)" fill="currentColor"><use href="#b35" x="0"/><use href="#b44" x="715"/><use href="#b33" x="1281"/><use href="#b48" x="1970"/></g>
 <text x="234" y="40" font-size="13" font-weight="400" text-anchor="end" fill="currentColor" fill-opacity="0.6">つまみは止まっている</text>
-<path d="M250 35.5H527.1" stroke="currentColor" stroke-width="6"/>
-<g transform="translate(539 40)scale(0.013)" fill="currentColor"><use href="#n17" x="0"/><use href="#n12" x="610"/><use href="#n21" x="820"/><use href="#n25" x="1430"/><use href="#n16" x="2039"/></g>
+<path d="M250 35.5H523.6" stroke="currentColor" stroke-width="6"/>
+<g transform="translate(536 40)scale(0.013)" fill="currentColor"><use href="#n17" x="0"/><use href="#n12" x="610"/><use href="#n21" x="820"/><use href="#n23" x="1430"/><use href="#n16" x="2039"/></g>
 <text x="234" y="66" font-size="13" font-weight="400" text-anchor="end" fill="currentColor" fill-opacity="0.6">つまみが動いている</text>
-<path d="M250 61.5H579.4" stroke="currentColor" stroke-width="6"/>
-<g transform="translate(591 66)scale(0.013)" fill="currentColor"><use href="#n17" x="0"/><use href="#n12" x="610"/><use href="#n24" x="820"/><use href="#n25" x="1430"/><use href="#n16" x="2039"/></g>
+<path d="M250 61.5H577.7" stroke="currentColor" stroke-width="6"/>
+<g transform="translate(590 66)scale(0.013)" fill="currentColor"><use href="#n17" x="0"/><use href="#n12" x="610"/><use href="#n24" x="820"/><use href="#n24" x="1430"/><use href="#n16" x="2039"/></g>
 <text x="234" y="92" font-size="13" font-weight="400" text-anchor="end" fill="currentColor" fill-opacity="0.6">無音</text>
-<path d="M250 87.5H396.4" stroke="currentColor" stroke-width="1.2"/>
-<g transform="translate(408 92)scale(0.013)" fill="currentColor"><use href="#n24" x="0"/><use href="#n20" x="610"/><use href="#n16" x="1219"/></g>
+<path d="M250 87.5H392.9" stroke="currentColor" stroke-width="1.2"/>
+<g transform="translate(405 92)scale(0.013)" fill="currentColor"><use href="#n24" x="0"/><use href="#n18" x="610"/><use href="#n16" x="1219"/></g>
 <g transform="translate(20 136)scale(0.015)" fill="currentColor"><use href="#b54" x="0"/><use href="#b51" x="676"/><use href="#b52" x="1304"/><use href="#b19" x="1888"/></g>
 <text x="234" y="136" font-size="13" font-weight="400" text-anchor="end" fill="currentColor" fill-opacity="0.6">つまみは止まっている</text>
-<path d="M250 131.5H528.9" stroke="currentColor" stroke-width="6"/>
-<g transform="translate(541 136)scale(0.013)" fill="currentColor"><use href="#n17" x="0"/><use href="#n12" x="610"/><use href="#n22" x="820"/><use href="#n16" x="1430"/><use href="#n16" x="2039"/></g>
+<path d="M250 131.5H527.1" stroke="currentColor" stroke-width="6"/>
+<g transform="translate(539 136)scale(0.013)" fill="currentColor"><use href="#n17" x="0"/><use href="#n12" x="610"/><use href="#n21" x="820"/><use href="#n25" x="1430"/><use href="#n16" x="2039"/></g>
 <text x="234" y="162" font-size="13" font-weight="400" text-anchor="end" fill="currentColor" fill-opacity="0.6">つまみが動いている</text>
-<path d="M250 157.5H633.5" stroke="currentColor" stroke-width="6"/>
-<g transform="translate(645 162)scale(0.013)" fill="currentColor"><use href="#n18" x="0"/><use href="#n12" x="610"/><use href="#n18" x="820"/><use href="#n16" x="1430"/><use href="#n16" x="2039"/></g>
+<path d="M250 157.5H630.0" stroke="currentColor" stroke-width="6"/>
+<g transform="translate(642 162)scale(0.013)" fill="currentColor"><use href="#n18" x="0"/><use href="#n12" x="610"/><use href="#n17" x="820"/><use href="#n24" x="1430"/><use href="#n16" x="2039"/></g>
 <text x="234" y="188" font-size="13" font-weight="400" text-anchor="end" fill="currentColor" fill-opacity="0.6">無音</text>
-<path d="M250 183.5H398.2" stroke="currentColor" stroke-width="1.2"/>
-<g transform="translate(410 188)scale(0.013)" fill="currentColor"><use href="#n24" x="0"/><use href="#n21" x="610"/><use href="#n16" x="1219"/></g>
+<path d="M250 183.5H394.7" stroke="currentColor" stroke-width="1.2"/>
+<g transform="translate(407 188)scale(0.013)" fill="currentColor"><use href="#n24" x="0"/><use href="#n19" x="610"/><use href="#n16" x="1219"/></g>
 <g transform="translate(20 232)scale(0.015)" fill="currentColor"><use href="#b33" x="0"/><use href="#b53" x="693"/></g>
 <text x="234" y="232" font-size="13" font-weight="400" text-anchor="end" fill="currentColor" fill-opacity="0.6">つまみは止まっている</text>
-<path d="M250 227.5H649.1" stroke="currentColor" stroke-width="6"/>
-<g transform="translate(661 232)scale(0.013)" fill="currentColor"><use href="#n18" x="0"/><use href="#n12" x="610"/><use href="#n18" x="820"/><use href="#n25" x="1430"/><use href="#n16" x="2039"/></g>
+<path d="M250 227.5H645.7" stroke="currentColor" stroke-width="6"/>
+<g transform="translate(658 232)scale(0.013)" fill="currentColor"><use href="#n18" x="0"/><use href="#n12" x="610"/><use href="#n18" x="820"/><use href="#n23" x="1430"/><use href="#n16" x="2039"/></g>
 <text x="234" y="258" font-size="13" font-weight="400" text-anchor="end" fill="currentColor" fill-opacity="0.6">つまみが動いている</text>
 <path d="M250 253.5H684.0" stroke="currentColor" stroke-width="6"/>
 <g transform="translate(696 258)scale(0.013)" fill="currentColor"><use href="#n18" x="0"/><use href="#n12" x="610"/><use href="#n20" x="820"/><use href="#n25" x="1430"/><use href="#n16" x="2039"/></g>
 <text x="234" y="284" font-size="13" font-weight="400" text-anchor="end" fill="currentColor" fill-opacity="0.6">無音</text>
-<path d="M250 279.5H518.4" stroke="currentColor" stroke-width="1.2"/>
-<g transform="translate(530 284)scale(0.013)" fill="currentColor"><use href="#n17" x="0"/><use href="#n12" x="610"/><use href="#n21" x="820"/><use href="#n20" x="1430"/><use href="#n16" x="2039"/></g>
+<path d="M250 279.5H514.9" stroke="currentColor" stroke-width="1.2"/>
+<g transform="translate(527 284)scale(0.013)" fill="currentColor"><use href="#n17" x="0"/><use href="#n12" x="610"/><use href="#n21" x="820"/><use href="#n18" x="1430"/><use href="#n16" x="2039"/></g>
 </svg>

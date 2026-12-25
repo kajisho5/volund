@@ -59,7 +59,7 @@ fn worst(wave: &Wave, wanted: impl Fn(f32) -> f32) -> f32 {
 #[test]
 fn shape_of_the_sound_is_what_really_passed_through() {
     MADE.take();
-    let mut taste = Taste::new(Product::of::<Clip>());
+    let mut taste = Taste::new(Product::of::<Clip>(), None);
     let plain = taste.wave(&settings(&[])).unwrap();
     assert!(worst(&plain, |x| x) < 0.002, "{}", worst(&plain, |x| x));
     // Even with a product that comes out late, the starts line up. Settings of the common frame (Bypass, Mix, Output, Auto Gain, Delta) do not change it
@@ -83,7 +83,7 @@ fn shape_of_the_sound_is_what_really_passed_through() {
 /// A product that panics on the way is given up after one try. It does not bring down the DAW either
 #[test]
 fn shape_of_the_sound_of_a_product_that_cannot_be_heard() {
-    let mut taste = Taste::new(Product::of::<Clip>());
+    let mut taste = Taste::new(Product::of::<Clip>(), None);
     assert!(taste.wave(&settings(&[(LEVEL, 1.0)])).is_none());
     MADE.take();
     assert!(taste.wave(&settings(&[])).is_none() && MADE.take().is_empty(), "played a product again that had failed");

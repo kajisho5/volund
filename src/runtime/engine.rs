@@ -3,14 +3,14 @@
 use crate::effect::{GRID, MAX_CHANNELS, Note, Transport};
 use crate::glue::{PluginInfo, Reading};
 use crate::memory::NoMemory;
-use crate::runtime::board::Socket;
-use crate::runtime::core::{Body, Core, Lanes};
+use crate::runtime::core::{Core, Fresh, Lanes};
 use crate::runtime::frame::Frame;
 use crate::runtime::keys::{Event, Keys, Message, Wheels};
 use crate::runtime::reels::NOWHERE;
 use crate::runtime::replay::{Plan, Replay, Rest, Rows, Use, WORTH};
 use crate::runtime::rest::{self, Do, State, Turn};
 use crate::runtime::samples::{LOUD, average, bits_of, copy_bits, has_broken, read_bits, remove_broken};
+use crate::runtime::vault::Chest;
 use crate::runtime::wire::Wire;
 use std::cell::Cell;
 use std::sync::Arc;
@@ -146,7 +146,7 @@ fn grid_of(sample: i64) -> i64 {
 }
 
 impl Engine {
-    pub(crate) fn new(info: &'static PluginInfo, body: (Box<dyn Body>, Vec<Socket>)) -> Self {
+    pub(crate) fn new(info: &'static PluginInfo, body: Fresh) -> Self {
         let (mut core, mut frame) = (Core::new(body, info), Frame::new());
         let drop = info.readouts.iter().find(|r| matches!(r.reading, Reading::Drop { .. })).and_then(|r| r.reading.slot());
         let (mut homes, mut params) = (Vec::new(), Vec::new());
@@ -160,7 +160,7 @@ impl Engine {
             });
         }
         Engine {
-            core, frame, homes, params, sidechain: info.sidechain, can_replay: info.replay && !info.notes, plan: Plan::default(),
+            core, frame, homes, params, sidechain: info.sidechain, can_replay: info.replay && !info.notes && info.saved.is_empty(), plan: Plan::default(),
             rate: 48000.0, beats_per_sample: 0.0, channels: 2, phase: 0, quiet: 0, state: State::Running,
             grid_quiet: true, side_on: false, sounded: false, broken: false, cut: false, placed: false, trusted: true,
             bar: 0.0, song: 0, count: -1, transport: Transport::default(), stale: false, tail: 0.0, tail_tempo: 0.0, faults: 0,
@@ -229,6 +229,27 @@ impl Engine {
                 Home::Frame(i) => self.frame.inbox.jump(i, *x),
             }
         }
+    }
+    /// Shows the product numbers of [[saved]] that were loaded, from the next cell
+    pub(crate) fn deliver(&mut self, all: &[f32]) {
+        self.core.deliver(all);
+    }
+    /// The same, right now. For before prepare()
+    pub(crate) fn fill(&mut self, all: &[f32]) {
+        self.core.fill(all);
+    }
+    /// Whether the product kept something that is not in the vault yet
+    pub(crate) fn has_unsaved(&self) -> bool {
+        self.core.unsaved() != 0
+    }
+    /// Whether there is anything to tell after a block: a broken value, or something the product kept. One look for both, since every block asks
+    #[inline]
+    pub(crate) fn has_news(&self) -> bool {
+        self.faults | self.core.unsaved() != 0
+    }
+    /// Puts it there. True if it differs from what was there
+    pub(crate) fn drain(&mut self, chest: &mut Chest) -> bool {
+        self.core.drain(chest)
     }
     /// Whether any of the values the product gave to write() is due now
     #[inline]

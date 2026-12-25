@@ -9,7 +9,7 @@ use crate::glue::{Curve, Knobs, ParamInfo};
 use crate::runtime::denormals::NoDenormals;
 use crate::runtime::engine::{Io, Place};
 use crate::runtime::inspect::{INSPECTOR, Inspector};
-use crate::runtime::instance::{ASK_REPORT, ASK_RESTART, Instance, Product, Stage, catch_panics, lock, shielded};
+use crate::runtime::instance::{ASK_DIRTY, ASK_REPORT, ASK_RESTART, Instance, Product, Stage, catch_panics, lock, shielded};
 use crate::runtime::keys::Message;
 use crate::runtime::state::read_state;
 use crate::runtime::text::{copy_text, to_utf16};
@@ -356,6 +356,19 @@ impl Handler {
         // SAFETY: the same as table()
         unsafe { (self.table().restart)(self.this(), flags) };
     }
+    /// The project has changed in a way the host cannot see from the knobs. Hosts without the second interface are not told
+    fn dirty(&self) {
+        let mut to = null_mut();
+        // SAFETY: the same as table(). What query() returns is a correct one, whose count it has raised
+        unsafe {
+            if (self.table().unknown.query)(self.this(), &abi::HANDLER_2, &mut to) == Answer::OK
+                && let Some(second) = to.cast::<Object<abi::Handler2>>().as_ref()
+            {
+                ((*second.table).set_dirty)(to, 1);
+                ((*second.table).unknown.release)(to);
+            }
+        }
+    }
 }
 impl Clone for Handler {
     fn clone(&self) -> Self {
@@ -445,7 +458,7 @@ impl Component {
                 complain(&text);
             }
         }
-        if !self.edits.load(Ordering::Relaxed) && !it.asks(ASK_RESTART) {
+        if !self.edits.load(Ordering::Relaxed) && !it.asks(ASK_RESTART | ASK_DIRTY) {
             return;
         }
         let Some(handler) = lock(&self.handler).clone() else { return };
@@ -455,6 +468,9 @@ impl Component {
                     handler.edit(it.param(i).n, to_normal(it.param(i), it.value(i)));
                 }
             }
+        }
+        if it.takes(ASK_DIRTY) {
+            handler.dirty();
         }
         if it.takes(ASK_RESTART) {
             let before = it.starts();

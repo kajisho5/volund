@@ -59,7 +59,7 @@ pub mod glue;
 pub use effect::{Block, Context, Effect, GRID, MAX_CHANNELS, Note, Setup, Transport};
 pub use job::{Job, Mix};
 pub use memory::{Buffer, Number};
-pub use params::{Button, Choice, Level, Range, Readout, Shown, Steps, Writable, gain};
+pub use params::{Button, Choice, Level, Range, Readout, Saved, Shown, Steps, Writable, gain};
 
 /// Brings in what is made from `volund.toml`: the set of parameters (`Params`) and the types of the steps.
 /// `volund forge` writes the source of it to `build/volund.rs`

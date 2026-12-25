@@ -2,9 +2,10 @@
 
 use crate::effect::{Block, Context, Effect, GRID, MAX_CHANNELS, Note, Setup, Transport};
 use crate::glue::{Knobs as _, ParamInfo, PluginInfo, Reading};
-use crate::runtime::board::{Board, Socket};
+use crate::runtime::board::{Board, Shelf, Socket};
 use crate::runtime::keys::Wheels;
 use crate::runtime::knobs::{Inbox, Knobs};
+use crate::runtime::vault::Chest;
 use std::cell::Cell;
 use std::time::Instant;
 
@@ -25,10 +26,16 @@ struct Made<E: Effect> {
     board: Board<E::Params>,
 }
 
-/// Makes one product. Along with it, returns where to write the knob values, in the order of the product's knobs
-pub(crate) fn make<E: Effect>() -> (Box<dyn Body>, Vec<Socket>) {
-    let (board, sockets) = Board::new(E::Params::new(), |p, visit| p.each(visit));
-    (Box::new(Made { effect: E::default(), board }), sockets)
+/// One product, and where to write what it reads in Params
+pub(crate) struct Fresh {
+    body: Box<dyn Body>,
+    sockets: Vec<Socket>, // the knob values, in the order of the product's knobs
+    shelves: Vec<Shelf>,  // the numbers of [[saved]]
+}
+pub(crate) fn make<E: Effect>() -> Fresh {
+    let (mut board, sockets) = Board::new(E::Params::new(), |p, visit| p.each(visit));
+    let shelves = board.shelves(|p, visit| p.saved(visit));
+    Fresh { body: Box::new(Made { effect: E::default(), board }), sockets, shelves }
 }
 
 impl<E: Effect> Body for Made<E> {
@@ -82,15 +89,17 @@ pub(crate) struct Core {
     wrote: bool,
     rolls: bool,       // whether the product takes notes
     drops: Vec<usize>, // of the values given with show(), those that start at 0 in every cell
+    shelves: Vec<Shelf>,
+    anew: bool, // at the next control(), all numbers of [[saved]] count as changed
 }
 
 impl Core {
-    pub(crate) fn new((body, sockets): (Box<dyn Body>, Vec<Socket>), info: &PluginInfo) -> Self {
+    pub(crate) fn new(Fresh { body, sockets, shelves }: Fresh, info: &PluginInfo) -> Self {
         let drops = readings(info).filter_map(|r| if let Reading::Drop { slot, .. } = r { Some(slot) } else { None }).collect();
         let count = readings(info).filter(|r| r.slot().is_some()).count();
         Core {
-            inbox: Inbox::default(), knobs: Knobs::default(), body, cx: Context::new(sockets.len(), count), sockets, slots: Vec::new(),
-            channels: 2, latency: 0, background: false, writes: Vec::new(), read: 0, wrote: false, rolls: info.notes, drops,
+            inbox: Inbox::default(), knobs: Knobs::default(), body, cx: Context::new(sockets.len(), count, info.saved), sockets, slots: Vec::new(),
+            channels: 2, latency: 0, background: false, writes: Vec::new(), read: 0, wrote: false, rolls: info.notes, drops, shelves, anew: false,
         }
     }
 
@@ -153,9 +162,11 @@ impl Core {
     /// Hands over the knobs as they are now, then makes it forget the sound. A product whose tail depends on its settings can then answer correctly right away
     pub(crate) fn start_over(&mut self) {
         self.cx.deaf.set(true); // values the product decided from the sound before forgetting are not accepted
+        self.renew();
         self.control();
         self.cx.deaf.set(false);
         self.reset();
+        self.renew();
     }
     pub(crate) fn note(&mut self, note: &Note) {
         self.body.note(&self.cx, note);
@@ -163,10 +174,79 @@ impl Core {
     pub(crate) fn wheels(&mut self) -> &mut Wheels {
         &mut self.cx.wheels
     }
+    /// Shows the product numbers that were loaded, from the next cell. What it kept before that is dropped
+    pub(crate) fn deliver(&mut self, all: &[f32]) {
+        for (to, x) in self.cx.kept.iter().flatten().zip(all) {
+            to.set(*x);
+        }
+        self.cx.arrived.set((1 << self.shelves.len()) - 1);
+        self.cx.unsaved.set(0);
+        self.cx.loading.set(true);
+        self.cx.lively.set(true);
+    }
+    /// The same, right now. For before prepare()
+    pub(crate) fn fill(&mut self, all: &[f32]) {
+        self.deliver(all);
+        self.turn_shelves();
+        self.renew();
+    }
+    /// All numbers of [[saved]] count as changed at the next control()
+    fn renew(&mut self) {
+        self.anew = true;
+        self.cx.lively.set(!self.shelves.is_empty());
+    }
+    /// What the product kept and is not in the vault yet. One bit for each `[[saved]]`
+    #[inline]
+    pub(crate) fn unsaved(&self) -> u32 {
+        self.cx.unsaved.get()
+    }
+    /// Puts what the product kept into the vault. True if it differs from what was there
+    #[cold]
+    pub(crate) fn drain(&mut self, chest: &mut Chest) -> bool {
+        let unsaved = self.cx.unsaved.replace(0);
+        if chest.loaded {
+            return false; // a loaded state is on its way here, and it wins
+        }
+        let (mut at, mut differs) = (0, false);
+        for (slot, row) in self.cx.kept.iter().enumerate() {
+            if unsaved >> slot & 1 != 0 {
+                for (to, x) in chest.now[at..].iter_mut().zip(row) {
+                    differs |= to.to_bits() != x.get().to_bits();
+                    *to = x.get();
+                }
+            }
+            at += row.len();
+        }
+        chest.count = chest.count.wrapping_add(differs.into());
+        differs
+    }
+    /// The start of a cell in which numbers of [[saved]] change, or of the one after it
+    #[cold]
+    fn turn_shelves(&mut self) {
+        let (arrived, anew, mut changed) = (self.cx.arrived.replace(0), std::mem::take(&mut self.anew), false);
+        for (slot, shelf) in self.shelves.iter().enumerate() {
+            // SAFETY: self.body holds the Board. By the time a method of body returns, the & it lent has ended
+            let held = unsafe { shelf.held() };
+            held.changed = anew;
+            if arrived >> slot & 1 != 0 {
+                for (to, x) in held.now.iter_mut().zip(&self.cx.kept[slot]) {
+                    held.changed |= to.to_bits() != x.get().to_bits();
+                    *to = x.get();
+                }
+            }
+            changed |= held.changed;
+        }
+        self.cx.loading.set(false);
+        self.cx.lively.set(changed); // once more, to take it back
+    }
+
     #[inline]
     pub(crate) fn control(&mut self) {
         for &slot in &self.drops {
             self.cx.shown[slot].set(0.0);
+        }
+        if self.cx.lively.get() {
+            self.turn_shelves();
         }
         self.body.control(&self.cx);
     }

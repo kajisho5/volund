@@ -2,6 +2,7 @@
 
 use crate::glue::{ParamInfo, PluginInfo};
 use crate::runtime::sounds::Sound;
+use crate::runtime::vault::defaults;
 
 const HEAD: usize = 12;
 const CHUNK_HEAD: usize = 12;
@@ -82,6 +83,42 @@ pub(crate) struct Extra {
     pub zoom: Option<f32>,
     /// Which sound it is, and whether a knob has moved since. None for the default
     pub sound: Option<(Sound, bool)>,
+    /// All numbers of [[saved]] in a row, if the product has any
+    pub saved: Option<Vec<f32>>,
+}
+
+/// One after the other: the id, ending in 0, the count, and the numbers
+fn shelves_to_bytes(info: &PluginInfo, mut all: &[f32]) -> Vec<u8> {
+    let mut out = Vec::new();
+    for one in info.saved {
+        let (own, rest) = all.split_at(one.count);
+        out.extend_from_slice(one.id.as_bytes());
+        out.push(0);
+        out.extend_from_slice(&(one.count as u32).to_le_bytes());
+        own.iter().for_each(|x| out.extend_from_slice(&x.to_le_bytes()));
+        all = rest;
+    }
+    out
+}
+/// Rows the product does not have, or of another length, are skipped, and what is missing gets its default. None if it is cut short
+fn shelves_from_bytes(info: &PluginInfo, mut body: &[u8]) -> Option<Vec<f32>> {
+    let mut all = defaults(info.saved);
+    while !body.is_empty() {
+        let end = body.iter().position(|byte| *byte == 0)?;
+        let (count, rest) = body[end + 1..].split_first_chunk()?;
+        let (numbers, rest) = rest.split_at_checked((u32::from_le_bytes(*count) as usize).checked_mul(4)?)?;
+        let (id, mut at) = (&body[..end], 0);
+        for one in info.saved {
+            if one.id.as_bytes() == id && one.count * 4 == numbers.len() {
+                for (to, x) in all[at..].iter_mut().zip(numbers.as_chunks().0) {
+                    *to = Some(f32::from_le_bytes(*x)).filter(|x| x.is_finite()).unwrap_or(one.default);
+                }
+            }
+            at += one.count;
+        }
+        body = rest;
+    }
+    Some(all)
 }
 
 pub(crate) fn save_state(info: &PluginInfo, host_values: impl Fn(usize) -> f64, extra: &Extra) -> Vec<u8> {
@@ -98,6 +135,9 @@ pub(crate) fn save_state(info: &PluginInfo, host_values: impl Fn(usize) -> f64, 
     }
     if let Some((sound, changed)) = &extra.sound {
         chunk(&mut chunks, b"NAME", &sound.to_bytes(*changed));
+    }
+    if let Some(all) = &extra.saved {
+        chunk(&mut chunks, b"SAVE", &shelves_to_bytes(info, all));
     }
     [&MARK[..], &FORMAT.to_le_bytes(), &(chunks.len() as u32).to_le_bytes(), &chunks].concat()
 }
@@ -138,6 +178,7 @@ pub(crate) fn load_state(info: &PluginInfo, data: &[u8]) -> Option<(Vec<f64>, Ex
             }
             b"VIEW" => extra.zoom = Some(f32::from_le_bytes(body.try_into().ok()?)).filter(|zoom| zoom.is_finite() && *zoom > 0.0),
             b"NAME" => extra.sound = Sound::from_bytes(body),
+            b"SAVE" => extra.saved = Some(shelves_from_bytes(info, body)?),
             _ => {}
         }
         rest = next;
