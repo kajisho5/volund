@@ -4,7 +4,9 @@
 use super::cost::{BUDGET, Case};
 use super::notes::{EVENTS, situations};
 use super::order::{self, Chip, Step, Way};
+use super::rest::{STATES, TURNS};
 use crate::runtime::keys::{Event, Key, Now, Tell, next};
+use crate::runtime::rest::{self, Do, State, Turn};
 use crate::view::font::{Type, letters, outline, width};
 use crate::view::line::{Point, at};
 use crate::view::sheet::Side::{Left, Middle, Right};
@@ -410,6 +412,58 @@ fn keys(english: bool) -> (Paper, Say) {
     (to, Say("鍵 1 つに起こりうることの全部。空いたマスはない", "Everything that can happen to a key. No cell is empty"))
 }
 
+// ---- 計算の休み方の全部（docs/design.md 7.4） ----
+
+/// 中身はどれも、本物のコードが引く表（src/runtime/rest.rs の next()）から
+fn rests(english: bool) -> (Paper, Say) {
+    let turns = [
+        (Turn::Start, Say("始める、\n止める、飛ぶ", "Start,\nstop, jump")),
+        (Turn::Grid, Say("格子の頭に\n来る", "The next\ngrid begins")),
+        (Turn::Over, Say("音が何も\n残っていない", "No sound\nis left")),
+        (Turn::Sound, Say("音か音符が\n来る", "Sound or a\nnote arrives")),
+    ];
+    assert_eq!(turns.map(|t| t.0), TURNS);
+    let (side, step, row, top) = (212.0, 130.0, 38.0, 92.0);
+    let mut to = Paper::new(english, top + row * 6.0 + 12.0);
+    // 波は計算、斜めの線は素通し、まっすぐな線は休み
+    let icon = |to: &mut Paper, state: State, x: f32, y: f32, shade: f32| match state {
+        State::Running => to.line(&format!("M{x} {y}q4.5 -14 9 0t9 0t9 0"), 2.6, shade),
+        State::Bypassed => to.line(&format!("M{x} {}l27 -9", y + 4.5), THIN, shade),
+        State::Silent => to.line(&format!("M{x} {y}h27"), THIN, shade),
+    };
+    for (i, (_, what)) in turns.iter().enumerate() {
+        to.text(*what, at(EDGE + side + step * i as f32, 32.0), BODY, 1.0, Left);
+    }
+    to.line(&format!("M{EDGE} {}H{}", top - 28.0, WIDE - EDGE), THIN, 0.5);
+    for (j, (bypass, state)) in [false, true].iter().flat_map(|b| STATES.map(|s| (*b, s))).enumerate() {
+        let y = top + row * j as f32 + if bypass { 16.0 } else { 0.0 };
+        if j % 3 == 0 {
+            to.head(if bypass { Say("Bypass", "Bypass") } else { Say("ふだん", "Normal") }, at(EDGE, y + 5.0), Left);
+        }
+        icon(&mut to, state, EDGE + 72.0, y, 1.0);
+        let name = match state {
+            State::Running => Say("計算する", "Running"),
+            State::Bypassed => Say("素通し", "Passing"),
+            State::Silent => Say("休み", "Resting"),
+        };
+        to.text(name, at(EDGE + 110.0, y + 5.0), BODY, 1.0, Left);
+        for (i, (turn, _)) in turns.iter().enumerate() {
+            let x = EDGE + side + step * i as f32;
+            let (next, act) = rest::next(state, bypass, *turn);
+            icon(&mut to, next, x, y, if next == state && act == Do::Nothing { 0.3 } else { 1.0 });
+            let act = match act {
+                Do::Nothing => continue,
+                Do::Empty => Say("空から", "from empty"),
+                Do::CatchUp => Say("さかのぼる", "catching up"),
+                Do::Forget => Say("音符を忘れる", "drops notes"),
+                Do::Sleep => Say("枠も空に", "clears up"),
+            };
+            to.text(act, at(x + 38.0, y + 5.0), BODY, 1.0, Left);
+        }
+    }
+    (to, Say("計算の休み方の全部。空いたマスはない", "Every way of resting. No cell is empty"))
+}
+
 // ---- 重さの予算（docs/design.md 7.8） ----
 
 fn weight(english: bool) -> (Paper, Say) {
@@ -707,7 +761,7 @@ fn knob(english: bool) -> (Paper, Say) {
 const MARKS_HEAD: Type = Type { size: 13.0, weight: 560.0, gap: 0.0 };
 
 type Figure = fn(bool) -> (Paper, Say);
-const FIGURES: [(&str, Figure); 13] = [("make", make), ("inside", inside), ("paths", paths), ("notes", notes), ("keys", keys), ("weight", weight), ("meters", meters), ("change", change), ("button", button), ("piece", piece), ("list", list), ("sheath", sheath), ("knob", knob)];
+const FIGURES: [(&str, Figure); 14] = [("make", make), ("inside", inside), ("paths", paths), ("notes", notes), ("keys", keys), ("weight", weight), ("rests", rests), ("meters", meters), ("change", change), ("button", button), ("piece", piece), ("list", list), ("sheath", sheath), ("knob", knob)];
 
 /// 図の全部：（ファイルの名前、中身）
 fn figures() -> Vec<(String, String)> {

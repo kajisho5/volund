@@ -14,6 +14,7 @@ pub(crate) mod knobs;
 pub(crate) mod print;
 pub(crate) mod reels;
 pub(crate) mod replay;
+pub(crate) mod rest;
 pub(crate) mod room;
 pub(crate) mod samples;
 pub(crate) mod state;

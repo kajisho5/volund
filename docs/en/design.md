@@ -208,6 +208,15 @@ In a song, a single track often plays only part of the time. Once the input has 
 
 People who write products do not have to do anything. A product that never stops sounding only has to answer "never ends" in `tail()`, and it will not rest.
 
+What happens when is all in one table (`next()` in `src/runtime/rest.rs`). It is made like the table of keys in 7.7: the real code and this figure both look it up:
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="../images/figures/rests-en-dark.svg">
+  <img src="../images/figures/rests-en-light.svg" width="760" alt="Down the side, running, passing the sound through and resting, once for normal use and once for Bypass. Across, four things: starting, stopping or jumping; the next grid beginning; no sound being left; sound or a note arriving. All 24 cells hold the next situation and what to do. Running always starts again from empty. Resting begins only when no sound is left. Sound arriving during Bypass does not start the processing">
+</picture>
+
+Every order of "sound starts, sound stops, Bypass on, Bypass off, playback stops, a knob moves" happens to a product that may rest and to one that may not, at the same time, and the two have to sound the same (less than −120 dB apart). That includes the next thing happening before the last one has settled.
+
 Even while there is sound, neither the parameters nor the song position do anything unusual in most grid cells, so checks that are not needed there are skipped. Whichever path is taken, not a single bit of the sound differs:
 
 <picture>

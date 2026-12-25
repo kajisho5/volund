@@ -9,6 +9,7 @@ use crate::runtime::frame::Frame;
 use crate::runtime::keys::{Event, Keys, Message, Wheels};
 use crate::runtime::reels::NOWHERE;
 use crate::runtime::replay::{Plan, Replay, Rest, Rows, Use, WORTH};
+use crate::runtime::rest::{self, Do, State, Turn};
 use crate::runtime::samples::{LOUD, average, bits_of, copy_bits, has_broken, read_bits, remove_broken};
 use crate::runtime::wire::Wire;
 use std::cell::Cell;
@@ -71,13 +72,6 @@ impl From<NoMemory> for Trouble {
     fn from(_: NoMemory) -> Self {
         Trouble::NoMemory
     }
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum State {
-    Running,
-    Bypassed,
-    Silent,
 }
 
 /// つまみの置き場所
@@ -294,9 +288,7 @@ impl Engine {
     }
     #[cold]
     fn tell_notes(&mut self) {
-        if self.state == State::Silent {
-            self.wake();
-        }
+        self.turn(Turn::Sound);
         if self.state != State::Running {
             return self.forget_notes(Event::Bypass);
         }
@@ -367,7 +359,7 @@ impl Engine {
         (self.phase, self.quiet, self.count) = (0, 0, -1);
         (self.grid_quiet, self.trusted) = (true, true);
         (self.cut, self.placed, self.broken) = (false, false, false);
-        self.state = if self.frame.is_resting() { State::Bypassed } else { State::Running };
+        self.state = rest::next(self.state, self.frame.is_resting(), Turn::Start).0; // 空にするのは、上で済んでいる
         if self.keys.is_some() {
             self.forget_notes(Event::Stop);
             *self.core.wheels() = Wheels::default();
@@ -472,10 +464,8 @@ impl Engine {
     }
 
     fn can_rest(&self) -> bool {
-        match self.state {
-            State::Silent => return false,
-            State::Bypassed => return self.quiet_for(0.0),
-            State::Running => {}
+        if self.state != State::Running {
+            return self.quiet_for(0.0);
         }
         if !self.quiet_for(self.frame.memory()) {
             return false;
@@ -501,8 +491,7 @@ impl Engine {
         let grid = self.number();
         let before = self.state;
         if self.quiet != 0 && self.can_rest() {
-            self.state = State::Silent;
-            self.frame.sleep();
+            self.turn(Turn::Over);
         }
 
         let turned = self.frame.knobs.take(&mut self.frame.inbox);
@@ -512,20 +501,7 @@ impl Engine {
         if turned || self.frame.is_busy() {
             self.frame.grid();
         }
-        if self.state != State::Silent {
-            let returns = self.state == State::Bypassed;
-            self.state = if self.frame.is_resting() { State::Bypassed } else { State::Running };
-            if self.state == State::Bypassed && self.sounding | u32::from(self.noted) != 0 {
-                self.forget_notes(Event::Bypass);
-            }
-            if returns && self.state == State::Running {
-                self.core.knobs.tell_all(true);
-                self.core.start_over();
-                if let Some(replay) = &mut self.replay {
-                    replay.restart(&self.core);
-                }
-            }
-        }
+        self.turn(Turn::Grid);
         let running = self.state == State::Running;
         if running && self.pressing {
             self.hand_over();
@@ -555,14 +531,35 @@ impl Engine {
         }
     }
 
+    /// 起きたことに合わせて、休み方を変える。どの場面で何をするかは、[`rest::next`] の表にある
+    #[inline]
+    fn turn(&mut self, turn: Turn) {
+        let act;
+        (self.state, act) = rest::next(self.state, self.frame.is_resting(), turn);
+        match act {
+            Do::Nothing => {}
+            Do::Empty => self.empty(),
+            Do::CatchUp => self.catch_up(),
+            Do::Forget => {
+                if self.sounding | u32::from(self.noted) != 0 {
+                    self.forget_notes(Event::Bypass);
+                }
+            }
+            Do::Sleep => self.frame.sleep(),
+        }
+    }
+    #[cold]
+    fn empty(&mut self) {
+        self.core.knobs.tell_all(true);
+        self.core.start_over();
+        if let Some(replay) = &mut self.replay {
+            replay.restart(&self.core);
+        }
+    }
     /// 音が戻った。休みに入った時点で音の記憶は −120 dB 以下なので、空の状態から始める。
     /// 格子の途中なら、頭までさかのぼって無音を入れ、区切り方が違っても同じ音にする
     #[inline(never)]
-    fn wake(&mut self) {
-        self.state = if self.frame.is_resting() { State::Bypassed } else { State::Running };
-        if self.state == State::Bypassed {
-            return;
-        }
+    fn catch_up(&mut self) {
         self.core.knobs.tell_all(false);
         self.core.start_over();
         let grid = self.grid();
@@ -612,8 +609,8 @@ impl Engine {
         }
         if sound != 0 {
             self.grid_quiet = false;
-            if !CALM && self.state == State::Silent {
-                self.wake();
+            if !CALM {
+                self.turn(Turn::Sound);
             }
         }
         if !CALM && self.noted {
@@ -877,6 +874,10 @@ impl Engine {
         if let Some(replay) = &mut self.replay {
             replay.begin_block(frames);
         }
+    }
+    #[cfg(test)]
+    pub(crate) fn state(&self) -> State {
+        self.state
     }
     /// 今は計算を休んでいる
     pub(crate) fn is_resting(&self) -> bool {

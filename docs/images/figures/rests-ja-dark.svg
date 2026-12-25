@@ -1,0 +1,71 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 332" width="760" height="332" fill="none" color="#eceef1" style="--alarm:#ff522e" font-family="Geist,'Hiragino Sans','Noto Sans JP','Noto Sans CJK JP','Yu Gothic UI',sans-serif" role="img">
+<title>計算の休み方の全部。空いたマスはない</title>
+<style></style>
+<defs>
+<path id="b34" d="m80 0l0-710l266 0q130 0 198 46q67 46 67 146q0 45-19 78q-18 34-54 53q-35 19-85 21l0-3q90 4 139 50q49 47 49 123q0 99-67 148q-68 48-192 48l-302 0m130-111l166 0q61 0 97-25q36-24 36-74q0-48-36-74q-35-26-97-26l-166 0l0 199m0-301l133 0q63 0 100-24q36-25 36-70q0-48-35-71q-36-23-101-23l-133 0l0 188"/>
+<path id="b65" d="m225 12q-83 0-134-38q-52-39-52-108q0-69 44-108q43-39 130-56l177-35q0-57-26-86q-26-28-76-28q-47 0-74 22q-26 21-35 61l-131-7q15-84 78-130q62-45 162-45q114 0 172 57q58 58 58 164l0 195q0 21 7 29q8 8 23 8l17 0l0 93q-6 2-19 4q-14 1-27 1q-34 0-59-12q-26-10-41-37q-14-26-14-72l11 8q-8 35-34 63q-27 27-67 42q-40 15-90 15m26-93q43 0 74-17q31-17 49-47q16-31 16-71l0-30l-138 28q-43 9-61 26q-19 18-19 46q0 31 21 48q20 17 58 17"/>
+<path id="b80" d="m71 150l0-684l122 0l2 113l-12-5q20-59 66-89q45-31 106-31q76 0 127 37q50 38 75 101q25 64 25 141q0 76-25 140q-26 63-76 101q-50 38-127 38q-40 0-74-14q-35-14-59-40q-25-26-35-61l13-10l0 263l-128 0m253-242q58 0 92-47q34-46 34-128q0-82-34-129q-34-47-92-47q-38 0-67 20q-28 19-43 58q-15 40-15 98q0 57 14 97q16 39 44 59q29 19 67 19"/>
+<path id="b83" d="m288 12q-82 0-136-23q-53-23-81-64q-28-41-32-93l131-6q7 42 34 65q27 23 84 23q45 0 68-14q25-15 25-46q0-18-9-30q-9-13-33-21q-25-10-72-18q-81-15-127-35q-46-20-64-52q-19-31-19-76q0-75 58-121q57-47 169-47q76 0 126 24q49 25 75 65q25 41 29 90l-129 6q-2-25-13-45q-11-20-33-31q-22-12-57-12q-46 0-69 18q-24 19-24 48q0 22 10 36q9 14 32 22q23 10 63 16q82 12 131 32q47 22 68 53q20 32 20 76q0 77-61 118q-61 42-164 42"/>
+<path id="b89" d="m108 150l0-99l67 0q27 0 40-8q13-8 19-27l15-37l-38 0l-190-513l133 0l134 393l128-393l133 0l-209 591q-17 49-50 72q-33 21-91 21l-91 0"/>
+</defs>
+<text x="232" y="32" font-size="13" font-weight="400" text-anchor="start" fill="currentColor">始める、</text>
+<text x="232" y="50" font-size="13" font-weight="400" text-anchor="start" fill="currentColor">止める、飛ぶ</text>
+<text x="362" y="32" font-size="13" font-weight="400" text-anchor="start" fill="currentColor">格子の頭に</text>
+<text x="362" y="50" font-size="13" font-weight="400" text-anchor="start" fill="currentColor">来る</text>
+<text x="492" y="32" font-size="13" font-weight="400" text-anchor="start" fill="currentColor">音が何も</text>
+<text x="492" y="50" font-size="13" font-weight="400" text-anchor="start" fill="currentColor">残っていない</text>
+<text x="622" y="32" font-size="13" font-weight="400" text-anchor="start" fill="currentColor">音か音符が</text>
+<text x="622" y="50" font-size="13" font-weight="400" text-anchor="start" fill="currentColor">来る</text>
+<path d="M20 64H740" stroke="currentColor" stroke-width="1.2" stroke-opacity="0.5"/>
+<text x="20" y="97" font-size="15" font-weight="600" text-anchor="start" fill="currentColor">ふだん</text>
+<path d="M92 92q4.5 -14 9 0t9 0t9 0" stroke="currentColor" stroke-width="2.6"/>
+<text x="130" y="97" font-size="13" font-weight="400" text-anchor="start" fill="currentColor">計算する</text>
+<path d="M232 92q4.5 -14 9 0t9 0t9 0" stroke="currentColor" stroke-width="2.6"/>
+<text x="270" y="97" font-size="13" font-weight="400" text-anchor="start" fill="currentColor">空から</text>
+<path d="M362 92q4.5 -14 9 0t9 0t9 0" stroke="currentColor" stroke-width="2.6" stroke-opacity="0.3"/>
+<path d="M492 92h27" stroke="currentColor" stroke-width="1.2"/>
+<text x="530" y="97" font-size="13" font-weight="400" text-anchor="start" fill="currentColor">枠も空に</text>
+<path d="M622 92q4.5 -14 9 0t9 0t9 0" stroke="currentColor" stroke-width="2.6" stroke-opacity="0.3"/>
+<path d="M92 134.5l27 -9" stroke="currentColor" stroke-width="1.2"/>
+<text x="130" y="135" font-size="13" font-weight="400" text-anchor="start" fill="currentColor">素通し</text>
+<path d="M232 130q4.5 -14 9 0t9 0t9 0" stroke="currentColor" stroke-width="2.6"/>
+<text x="270" y="135" font-size="13" font-weight="400" text-anchor="start" fill="currentColor">空から</text>
+<path d="M362 130q4.5 -14 9 0t9 0t9 0" stroke="currentColor" stroke-width="2.6"/>
+<text x="400" y="135" font-size="13" font-weight="400" text-anchor="start" fill="currentColor">空から</text>
+<path d="M492 130h27" stroke="currentColor" stroke-width="1.2"/>
+<text x="530" y="135" font-size="13" font-weight="400" text-anchor="start" fill="currentColor">枠も空に</text>
+<path d="M622 134.5l27 -9" stroke="currentColor" stroke-width="1.2" stroke-opacity="0.3"/>
+<path d="M92 168h27" stroke="currentColor" stroke-width="1.2"/>
+<text x="130" y="173" font-size="13" font-weight="400" text-anchor="start" fill="currentColor">休み</text>
+<path d="M232 168q4.5 -14 9 0t9 0t9 0" stroke="currentColor" stroke-width="2.6"/>
+<text x="270" y="173" font-size="13" font-weight="400" text-anchor="start" fill="currentColor">空から</text>
+<path d="M362 168h27" stroke="currentColor" stroke-width="1.2" stroke-opacity="0.3"/>
+<path d="M492 168h27" stroke="currentColor" stroke-width="1.2" stroke-opacity="0.3"/>
+<path d="M622 168q4.5 -14 9 0t9 0t9 0" stroke="currentColor" stroke-width="2.6"/>
+<text x="660" y="173" font-size="13" font-weight="400" text-anchor="start" fill="currentColor">さかのぼる</text>
+<g transform="translate(20 227)scale(0.015)" fill="currentColor"><use href="#b34" x="0"/><use href="#b89" x="663"/><use href="#b80" x="1209"/><use href="#b65" x="1830"/><use href="#b83" x="2403"/><use href="#b83" x="2946"/></g>
+<path d="M92 222q4.5 -14 9 0t9 0t9 0" stroke="currentColor" stroke-width="2.6"/>
+<text x="130" y="227" font-size="13" font-weight="400" text-anchor="start" fill="currentColor">計算する</text>
+<path d="M232 226.5l27 -9" stroke="currentColor" stroke-width="1.2"/>
+<text x="270" y="227" font-size="13" font-weight="400" text-anchor="start" fill="currentColor">空から</text>
+<path d="M362 226.5l27 -9" stroke="currentColor" stroke-width="1.2"/>
+<text x="400" y="227" font-size="13" font-weight="400" text-anchor="start" fill="currentColor">音符を忘れる</text>
+<path d="M492 222h27" stroke="currentColor" stroke-width="1.2"/>
+<text x="530" y="227" font-size="13" font-weight="400" text-anchor="start" fill="currentColor">枠も空に</text>
+<path d="M622 222q4.5 -14 9 0t9 0t9 0" stroke="currentColor" stroke-width="2.6" stroke-opacity="0.3"/>
+<path d="M92 264.5l27 -9" stroke="currentColor" stroke-width="1.2"/>
+<text x="130" y="265" font-size="13" font-weight="400" text-anchor="start" fill="currentColor">素通し</text>
+<path d="M232 264.5l27 -9" stroke="currentColor" stroke-width="1.2"/>
+<text x="270" y="265" font-size="13" font-weight="400" text-anchor="start" fill="currentColor">空から</text>
+<path d="M362 264.5l27 -9" stroke="currentColor" stroke-width="1.2" stroke-opacity="0.3"/>
+<path d="M492 260h27" stroke="currentColor" stroke-width="1.2"/>
+<text x="530" y="265" font-size="13" font-weight="400" text-anchor="start" fill="currentColor">枠も空に</text>
+<path d="M622 264.5l27 -9" stroke="currentColor" stroke-width="1.2" stroke-opacity="0.3"/>
+<path d="M92 298h27" stroke="currentColor" stroke-width="1.2"/>
+<text x="130" y="303" font-size="13" font-weight="400" text-anchor="start" fill="currentColor">休み</text>
+<path d="M232 302.5l27 -9" stroke="currentColor" stroke-width="1.2"/>
+<text x="270" y="303" font-size="13" font-weight="400" text-anchor="start" fill="currentColor">空から</text>
+<path d="M362 298h27" stroke="currentColor" stroke-width="1.2" stroke-opacity="0.3"/>
+<path d="M492 298h27" stroke="currentColor" stroke-width="1.2" stroke-opacity="0.3"/>
+<path d="M622 302.5l27 -9" stroke="currentColor" stroke-width="1.2"/>
+</svg>
