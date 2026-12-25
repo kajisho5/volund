@@ -52,7 +52,7 @@ fn what_people_see() {
         let said = scene.run(words);
         assert_eq!((said.code, &*said.out, &*said.err), (Some(code), out, err), "{words:?}");
     };
-    let note = "volund.toml:56: 注意 C01: ui はまだ使えない\n  原因: 画面が、まだできていない\n  直し方: 書いたままでよい。今は何も変わらない\n\
+    let note = "volund.toml:57: 注意 C01: ui はまだ使えない\n  原因: 窓の大きさや描き方の指定が、まだできていない\n  直し方: 書いたままでよい。今は何も変わらない\n\
                 未実施 C04: ほかの製品との重なりは、--all <フォルダ> で調べる\n";
     shows(&["check"], 0, "7 項目中 6 合格、0 不合格、1 未実施\n", note);
     shows(&["check", "--quiet"], 0, "", "");

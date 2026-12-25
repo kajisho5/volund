@@ -5,7 +5,7 @@ use crate::runtime::inspect::Look;
 use crate::view::canvas::{Canvas, Mark, TILE, Tile};
 use crate::view::font;
 use crate::view::line::{Area, Point, at};
-use crate::view::motion::{Leap, Spring, ease, mix, span};
+use crate::view::motion::{Spring, ease, mix, span};
 use crate::runtime::taste::{CYCLE, Wave};
 use crate::view::parts::{Face, HEAD, Heard, Kind, MARGIN, Mood, Paper, Pose, Typing};
 use crate::view::piece::{Key, Phase, Touch, far};
@@ -82,11 +82,7 @@ impl Screen {
     pub(crate) fn new(info: &'static PluginInfo, theme: Theme, zoom: f32, values: &[f64]) -> Self {
         let face = Face::standard(info);
         let size = ((face.width * zoom).ceil() as usize, (face.height * zoom).ceil() as usize);
-        let pose = |part| match face.walk(part, values) {
-            Some(walk) => Pose::Walk { walk, wave: Box::new(Heard::new(sine())) },
-            None => Pose::Leap(Leap::at(face.goal(part, values))),
-        };
-        let poses = face.parts.iter().map(pose).collect();
+        let poses = face.parts.iter().map(|part| face.pose(part, values, sine)).collect();
         let stale = vec![true; face.parts.len()];
         let mut screen = Screen {
             face, width: 0, height: 0, paper: Paper { theme, zoom, shift: at(0.0, 0.0) }, poses, taste: None, shown: values.into(), turned: false, stale, hold: None, open: None,
@@ -135,6 +131,15 @@ impl Screen {
     /// 窓の画素を、等倍での場所にする
     pub(crate) fn place(&self, x: f32, y: f32) -> Point {
         at(x / self.paper.zoom - self.paper.shift.x, y / self.paper.zoom - self.paper.shift.y)
+    }
+
+    #[cfg(test)]
+    pub(crate) fn theme(&self) -> Theme {
+        self.paper.theme
+    }
+    #[cfg(test)]
+    pub(crate) fn zoom(&self) -> f32 {
+        self.paper.zoom
     }
 
     /// 押している途中か
@@ -186,6 +191,15 @@ impl Screen {
                         heard |= wave.due || wave.is_moving();
                     }
                     walked || heard
+                }
+                Pose::Dial { dial, turn } => {
+                    turn.hold(held == Some(part.param));
+                    dial.go(turn, self.shown[part.param] as f32);
+                    dial.step(turn, seconds)
+                }
+                Pose::Latch { latch, flip } => {
+                    (flip.on, flip.down) = (self.shown[part.param] >= 0.5, self.hold == Some(Hold::Press(i)));
+                    latch.step(flip, seconds)
                 }
             };
             if went {
@@ -313,24 +327,45 @@ impl Screen {
         self.look_at(None);
         let Some(part) = self.face.hit(touch.at) else { return };
         let param = self.face.parts[part].param;
-        if self.face.parts[part].kind != Kind::Knob || self.face.is_label(part, touch.at) {
+        let info = self.face.param(part);
+        if !matches!(self.face.parts[part].kind, Kind::Knob | Kind::Turn) || self.face.is_label(part, touch.at) {
             self.hold = Some(Hold::Press(part));
         } else if touch.taps == 2 {
-            self.set(param, self.face.param(part).default_host(), acts);
+            self.set(param, info.default_host(), acts);
         } else {
-            self.hold = Some(Hold::Drag { part, last: touch.at, exact: self.shown[param] });
+            let mut exact = self.shown[param] / info.host_max();
             acts.push(Act::Grab(param));
+            // 押した所へ飛ぶ見た目もある
+            if let Pose::Dial { dial, turn } = &mut self.poses[part] {
+                let (fit, from) = self.face.fit(part, dial);
+                if let Some(to) = dial.press(turn, &fit, at(touch.at.x - from.x, touch.at.y - from.y)) {
+                    exact = to;
+                    let to = dial.snapped(turn, exact);
+                    self.turn_to(param, to, acts);
+                }
+            }
+            self.hold = Some(Hold::Drag { part, last: touch.at, exact });
         }
     }
 
     fn pull(&mut self, touch: &Touch, acts: &mut Vec<Act>) {
         match &mut self.hold {
             Some(Hold::Drag { part, last, exact }) => {
-                let moved = f64::from(touch.at.x - last.x - (touch.at.y - last.y));
-                *exact = (*exact + moved / LONG * if touch.fine { FINE } else { 1.0 }).clamp(0.0, 1.0);
+                let (param, info) = (self.face.parts[*part].param, self.face.param(*part));
+                // 段階のあるものは、1 段ぶんを 36 画素で
+                let long = if info.curve == Curve::Step { LONG.min(36.0 * info.host_max()) } else { LONG };
+                let to = if let Pose::Dial { dial, turn } = &mut self.poses[*part] {
+                    let (fit, from) = self.face.fit(*part, dial);
+                    let near = |p: Point| at(p.x - from.x, p.y - from.y);
+                    *exact = dial.pull(turn, &fit, (near(*last), near(touch.at)), *exact, long as f32, touch.fine);
+                    dial.snapped(turn, *exact)
+                } else {
+                    let moved = f64::from(touch.at.x - last.x - (touch.at.y - last.y));
+                    *exact = (*exact + moved / long * if touch.fine { FINE } else { 1.0 }).clamp(0.0, 1.0);
+                    *exact
+                };
                 *last = touch.at;
-                let (param, exact) = (self.face.parts[*part].param, *exact);
-                self.turn(param, exact, acts);
+                self.turn_to(param, to, acts);
             }
             Some(Hold::Choose) => {
                 if let (Some(i), Some(open)) = (self.row(touch.at), &mut self.open) {
@@ -348,7 +383,7 @@ impl Screen {
                 let param = self.face.parts[part].param;
                 match self.face.parts[part].kind {
                     Kind::Knob if far(touch.at, touch.from) < CLICK => self.type_into(part, ""),
-                    Kind::Knob => {}
+                    Kind::Knob | Kind::Turn => {}
                     Kind::Switch => self.set(param, 1.0 - self.shown[param], acts),
                     Kind::Pick => self.set(param, self.face.word(part, touch.at) as f64, acts),
                     Kind::List => self.unfold(part),
@@ -376,9 +411,8 @@ impl Screen {
         if self.hold.is_none()
             && let Some(part) = self.face.hit(touch.at)
         {
-            let info = self.face.param(part);
             // 選ぶものは、上に回すと前へ、下に回すと次へ
-            let way = if info.curve == Curve::Step && self.face.parts[part].kind != Kind::Switch { -turn } else { turn };
+            let way = if matches!(self.face.parts[part].kind, Kind::Pick | Kind::List) { -turn } else { turn };
             self.nudge(part, f64::from(way), touch.fine, acts);
         }
     }
@@ -434,7 +468,7 @@ impl Screen {
             Key::Enter => match kind {
                 Kind::Knob => self.type_into(part, ""),
                 Kind::Switch => self.set(param, 1.0 - self.shown[param], acts),
-                Kind::Pick => self.set(param, (self.shown[param] + 1.0) % (info.host_max() + 1.0), acts),
+                Kind::Turn | Kind::Pick => self.set(param, (self.shown[param] + 1.0) % (info.host_max() + 1.0), acts),
                 Kind::List => self.unfold(part),
             },
             Key::Char(c) if kind == Kind::Knob && (c.is_ascii_digit() || "+-.".contains(c)) => self.type_into(part, c.encode_utf8(&mut [0; 4])),
@@ -550,6 +584,12 @@ impl Screen {
         let from = acts.len();
         acts.push(Act::Grab(param));
         if self.turn(param, to, acts) { acts.push(Act::Free(param)) } else { acts.truncate(from) }
+    }
+    /// 0〜1 の場所へ。段階のあるものは、いちばん近い段
+    fn turn_to(&mut self, param: usize, to: f64, acts: &mut Vec<Act>) {
+        let info = &self.face.info().params[param];
+        let to = if info.curve == Curve::Step { (to * info.host_max()).round() } else { to };
+        self.turn(param, to, acts);
     }
     /// 値が変わったら true
     fn turn(&mut self, param: usize, to: f64, acts: &mut Vec<Act>) -> bool {

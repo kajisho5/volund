@@ -1,10 +1,13 @@
 //! 画面（docs/spec.md 11 章）。絵を持たず、式と数字だけで描く
 
 pub(crate) mod canvas;
+pub mod dial;
 pub(crate) mod font;
 pub mod gait;
 pub mod kit;
+pub mod latch;
 pub(crate) mod line;
+pub mod look;
 pub mod motion;
 pub(crate) mod parts;
 pub mod piece;

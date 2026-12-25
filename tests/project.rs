@@ -40,6 +40,7 @@ static MISTAKES: LazyLock<Vec<Mistake>> = LazyLock::new(|| {
         ("同じ表が 2 回", "[ui]", "[maker]\nname = \"x\"\n[ui]".into(), "C01", "[maker]", "2 回"),
         ("配列が閉じていない", "[\"distortion\"]", "[\"distortion\"".into(), "C01", "[\"distortion\"", "閉じて"),
         ("数のつまみに look", "default = 6.0", "default = 6.0\nlook = \"chase\"".into(), "C01", "look = \"chase\"", "steps を書く"),
+        ("連続するつまみに段の見た目", "default = 6.0", "default = 6.0\nlook = \"notch\"".into(), "C01", "look = \"notch\"", "look を消す"),
         ("ない動き", "\"waveform\"", "\"wavefrom\"".into(), "C01", "look    = \"wavefrom\"", "waveform"),
         ("型違い", "min     = 0.0", "min = \"0\"".into(), "C01", "min = \"0\"", "有限の数"),
         ("数ではなく真偽", "min     = 0.0", "min = true".into(), "C01", "min = true", "有限の数"),
@@ -165,23 +166,32 @@ fn mistakes_in_english() {
     }
 }
 
-/// 線の動きを決めても、名前が横に並ばないつまみでは何も起きない。使えるので、止めずに知らせる
+/// 段階のあるつまみに、使えない見た目を書いても何も起きない。使えるので、止めずに知らせて、使えるものを並べる
 #[test]
 fn a_look_without_effect() {
     let scene = Scene::new();
     let steps = "[\"Soft\", \"Hard\"]\ndefault = \"Soft\"";
-    for (new, why) in [
-        ("[\"Off\", \"On\"]\ndefault = \"On\"", "切り替え"),
-        ("[\"Soft\", \"A Rather Long Name Of A Step\"]\ndefault = \"Soft\"", "開いて選ぶ"),
-        ("[\"Soft\", \"Warm\", \"Hard\", \"Fold\"]\ndefault = \"Soft\"", ""),
+    let (long, four) = ("[\"Soft\", \"A Rather Long Name Of A Step\"]\ndefault = \"Soft\"", "[\"Soft\", \"Warm\", \"Hard\", \"Fold\"]\ndefault = \"Soft\"");
+    let two = "[\"Off\", \"On\"]\ndefault = \"On\"";
+    for (new, look, why, usable) in [
+        (two, "waveform", "切り替え", "\"lever\""),
+        (two, "notch", "切り替え", "\"check\""),
+        (two, "check", "", ""),
+        (long, "waveform", "開いて選ぶ", "\"notch\""),
+        (long, "notch", "", ""),
+        (four, "swell", "段階から選ぶ", "\"dock\""),
+        (four, "power", "段階から選ぶ", "\"chase\""),
+        (four, "waveform", "", ""),
+        (four, "dock", "", ""),
     ] {
-        scene.put("volund.toml", changed(steps, new));
+        scene.put("volund.toml", changed(steps, new).replace("\"waveform\"", &format!("\"{look}\"")));
         let said = scene.json(&["check"], 0);
         let found: Vec<_> = said.at("problems").list().iter().filter(|problem| text(problem, "title").contains("look")).collect();
         if why.is_empty() {
             assert!(found.is_empty(), "{said}");
         } else {
             assert!(found.len() == 1 && text(found[0], "severity") == "warning" && text(found[0], "why").contains(why), "{said}");
+            assert!(text(found[0], "expected").contains(usable), "{said}");
         }
     }
 }

@@ -1,6 +1,8 @@
 //! スライダー。まっすぐな線の上を、2 つの端が動く
 
+use super::knob::Dialed;
 use super::{Entry, Grip, LARGE, digits, hertz, hertz_text};
+use crate::view::dial;
 use crate::view::line::{Point, at};
 use crate::view::motion::{Pose, Spring, mix, span};
 use crate::view::piece::{Key, Phase, Piece, Sound, Touch};
@@ -8,13 +10,13 @@ use crate::view::sheet::{ALARM, FAINT, HINT, INK, MARKS, NAME, Sheet, Side, UNIT
 use std::f32::consts::PI;
 
 pub const ALL: &[Entry] = &[
-    Entry { name: ["Line", "線"], say: ["The end sharpens while it moves", "動いている間だけ、先が尖る"], make: || Box::new(Line::new()) },
+    Entry { name: ["Line", "線"], say: ["The end sharpens while it moves", "動いている間だけ、先が尖る"], make: || Box::new(line()) },
     Entry { name: ["Fader", "フェーダー"], say: ["The cap spreads under your finger", "持つと、つまみが広がる"], make: || Box::new(Fader::new()) },
-    Entry { name: ["String", "弦"], say: ["Pull it off centre and let it ring", "まんなかから引っぱると、離したあと鳴る"], make: || Box::new(Bow::new()) },
+    Entry { name: ["String", "弦"], say: ["Pull it off centre and let it ring", "まんなかから引っぱると、離したあと鳴る"], make: || Box::new(string()) },
     Entry { name: ["Range", "はんい"], say: ["Both ends move, and the middle carries both", "両端と、まんなか"], make: || Box::new(Range::new()) },
     Entry { name: ["Crossfade", "まぜる"], say: ["Each side is as thick as it is loud", "太さが、そのまま大きさ"], make: || Box::new(Cross::new()) },
     Entry { name: ["Ruler", "物差し"], say: ["The scale moves, the needle stays. Flick it", "目盛りのほうが動く。はじくと流れる"], make: || Box::new(Ruler::new()) },
-    Entry { name: ["Dock", "せり上がり"], say: ["Steps rise around your finger", "指のまわりの段が、せり上がる"], make: || Box::new(Dock::new()) },
+    Entry { name: ["Dock", "せり上がり"], say: ["Steps rise around your finger", "指のまわりの段が、せり上がる"], make: || Box::new(dock()) },
     Entry { name: ["Wheel", "ホイール"], say: ["Springs home when you let go", "離すと、まんなかへ戻る"], make: || Box::new(Bend::new()) },
     Entry { name: ["Live fader", "生きたフェーダー"], say: ["The sound runs inside the fader", "線の中を、いまの音が走る"], make: || Box::new(Live::new()) },
     Entry { name: ["Wire", "針金"], say: ["Along for the place, down for the amount", "横で場所、下へ引いて深さ"], make: || Box::new(Wire::new()) },
@@ -38,13 +40,6 @@ fn title(to: &mut Sheet, name: &str, value: &str) {
     to.text(name, at(LEFT, 28.0), NAME, INK, Side::Left);
     to.text(value, at(RIGHT, 28.0), NAME, INK, Side::Right);
 }
-/// 線の上で押したら、まずそこへ飛ぶ
-fn jump(grip: &mut Grip, touch: &Touch) {
-    if touch.phase == Phase::Down && touch.taps == 1 {
-        grip.set((touch.at.x - LEFT) / LONG);
-    }
-}
-
 macro_rules! one_grip {
     ($size:expr) => {
         fn size(&self) -> (f32, f32) {
@@ -62,53 +57,20 @@ macro_rules! one_grip {
     };
 }
 
-// ---- 線
+// ---- 製品の窓でも使える見た目（`view::dial`）
 
-struct Line {
-    grip: Grip,
-    end: Spring,
-    slow: Spring,
-    thick: Spring,
+fn line() -> Dialed {
+    Dialed::new(dial::LINE, (0.45, 0.0), 0, "Tone", |v| (format!("{:.0}%", v * 100.0), ""))
 }
-
-impl Line {
-    fn new() -> Self {
-        Line { grip: Grip::new(0.45), end: Spring::new(0.45), slow: Spring::new(0.45), thick: Spring::new(BOLD) }
-    }
+fn string() -> Dialed {
+    Dialed::new(dial::STRING, (0.5, 0.5), 0, "Pan", |v| {
+        let v = (v * 200.0 - 100.0).round();
+        (if v == 0.0 { "Centre".into() } else { format!("{} {:.0}", if v < 0.0 { "L" } else { "R" }, v.abs()) }, "")
+    })
 }
-
-impl Piece for Line {
-    one_grip!(LOW);
-    fn grabs(&self, at: Point) -> bool {
-        (30.0..74.0).contains(&at.y)
-    }
-    fn draw(&self, to: &mut Sheet) {
-        title(to, "Tone", &format!("{:.0}%", self.grip.value * 100.0));
-        to.line(at(LEFT, Y), at(RIGHT, Y), THIN, FAINT);
-        // 遅れて付いてくる点との差が、先の尖りになる
-        let (end, slow) = (self.end.at, self.slow.at);
-        let (a, b) = (end.min(slow), end.max(slow));
-        if b - a > 0.004 {
-            let t = self.thick.at;
-            to.line(at(LEFT, Y), at(x_of(a), Y), t, INK);
-            to.taper((0..=16).map(|i| i as f32 / 16.0).map(|s| (at(mix(x_of(a), x_of(b), s), Y), t * (1.0 - s * s) + 0.01)), INK);
-        } else {
-            to.line(at(LEFT, Y), at(x_of(end.max(0.012)), Y), self.thick.at, INK);
-        }
-    }
-    fn step(&mut self, seconds: f32) -> bool {
-        let a = self.end.go(self.grip.value, 0.016, 0.0004, seconds);
-        let b = self.slow.go(self.grip.value, 0.085, 0.0004, seconds);
-        let c = self.thick.go(if self.grip.held() { 9.0 } else { BOLD }, 0.04, 0.02, seconds);
-        a || b || c
-    }
-    fn touch(&mut self, touch: &Touch) {
-        jump(&mut self.grip, touch);
-        self.grip.drag(touch, ACROSS, LONG);
-    }
-    fn says(&self) -> String {
-        format!("Tone {:.0}%", self.grip.value * 100.0)
-    }
+fn dock() -> Dialed {
+    const NOTES: [&str; 9] = ["1/64", "1/32", "1/16", "1/8", "1/4", "1/2", "1", "2", "4"];
+    Dialed::new(dial::DOCK, (0.5, 0.0), 9, "Rate", |i| (NOTES[i as usize].into(), ""))
 }
 
 // ---- フェーダー
@@ -166,58 +128,6 @@ impl Piece for Fader {
     }
     fn says(&self) -> String {
         format!("Level {} dB", digits(fader_db(self.grip.value)))
-    }
-}
-
-// ---- 弦
-
-struct Bow {
-    grip: Grip,
-    end: Spring,
-    ring: f32, // 鳴っている揺れの大きさ
-    time: f32,
-}
-
-impl Bow {
-    fn new() -> Self {
-        Bow { grip: Grip::new(0.5), end: Spring::new(0.5), ring: 0.0, time: 0.0 }
-    }
-}
-
-impl Piece for Bow {
-    one_grip!(LOW);
-    fn grabs(&self, at: Point) -> bool {
-        (30.0..74.0).contains(&at.y)
-    }
-    fn draw(&self, to: &mut Sheet) {
-        let v = (self.grip.value * 200.0 - 100.0).round();
-        title(to, "Pan", &if v == 0.0 { "Centre".into() } else { format!("{} {:.0}", if v < 0.0 { "L" } else { "R" }, v.abs()) });
-        let (a, b) = (self.end.at.min(0.5), self.end.at.max(0.5));
-        let wave = |x: f32| self.ring * 7.0 * (PI * x).sin() * (self.time * 58.0).cos() + self.ring * 2.4 * (PI * 3.0 * x).sin() * (self.time * 141.0).cos();
-        to.path((0..=64).map(|i| i as f32 / 64.0).map(|x| at(x_of(x), Y + wave(x))), THIN, FAINT);
-        let (a, b) = (a - 0.008, b + 0.008);
-        to.path((0..=32).map(|i| mix(a, b, i as f32 / 32.0)).map(|x| at(x_of(x), Y + wave(x))), BOLD, INK);
-        to.line(at(80.0, Y - 12.0), at(80.0, Y - 8.0), 1.4, INK);
-    }
-    fn step(&mut self, seconds: f32) -> bool {
-        self.time += seconds;
-        self.ring *= (-seconds / 0.22).exp();
-        if self.ring < 0.01 {
-            (self.ring, self.time) = (0.0, 0.0);
-        }
-        self.end.go(self.grip.value, 0.02, 0.0004, seconds) || self.ring > 0.0
-    }
-    fn touch(&mut self, touch: &Touch) {
-        if touch.phase == Phase::Up && self.grip.held() {
-            (self.ring, self.time) = ((self.grip.value - 0.5).abs() * 2.0, 0.0);
-        }
-        self.grip.drag(touch, ACROSS, LONG);
-        if touch.phase == Phase::Move && (self.grip.value - 0.5).abs() < 0.012 {
-            self.grip.value = 0.5;
-        }
-    }
-    fn says(&self) -> String {
-        format!("Pan {:.0}", self.grip.value * 200.0 - 100.0)
     }
 }
 
@@ -452,77 +362,6 @@ impl Piece for Ruler {
     }
     fn says(&self) -> String {
         format!("Delay {:.1} ms", self.calm.unwrap_or(self.at.at))
-    }
-}
-
-// ---- せり上がり
-
-struct Dock {
-    index: usize,
-    spot: Spring,
-    over: Option<f32>,
-    rise: Spring,
-}
-
-const NOTES: [&str; 9] = ["1/64", "1/32", "1/16", "1/8", "1/4", "1/2", "1", "2", "4"];
-
-impl Dock {
-    fn new() -> Self {
-        Dock { index: 4, spot: Spring::new(4.0), over: None, rise: Spring::new(0.0) }
-    }
-}
-
-impl Piece for Dock {
-    fn size(&self) -> (f32, f32) {
-        LOW
-    }
-    fn grabs(&self, at: Point) -> bool {
-        at.y > 26.0
-    }
-    fn draw(&self, to: &mut Sheet) {
-        title(to, "Rate", NOTES[self.index]);
-        let place = |i: f32| x_of((i + 0.5) / 9.0);
-        for i in 0..9 {
-            let near = (-(i as f32 - self.spot.at).powi(2) / 1.4).exp();
-            let on = (1.0 - (i as f32 - self.spot.at).abs()).clamp(0.0, 1.0);
-            let high = 7.0 + 22.0 * near * self.rise.at + 6.0 * on;
-            to.line(at(place(i as f32), 68.0), at(place(i as f32), 68.0 - high), mix(1.6, 9.0, on), INK.times(0.5 + 0.5 * on));
-        }
-    }
-    fn step(&mut self, seconds: f32) -> bool {
-        let goal = self.over.unwrap_or(self.index as f32);
-        let a = self.spot.go(goal, 0.03, 0.003, seconds);
-        self.rise.swing(f32::from(self.over.is_some()), 3.4, 0.09, 0.004, seconds) || a
-    }
-    fn touch(&mut self, touch: &Touch) {
-        let i = ((touch.at.x - LEFT) / LONG * 9.0 - 0.5).clamp(0.0, 8.0);
-        match touch.phase {
-            Phase::Down if touch.taps == 2 => self.reset(),
-            Phase::Down | Phase::Move => (self.over, self.index) = (Some(i), i.round() as usize),
-            Phase::Up | Phase::Leave => self.over = None,
-            Phase::Wheel => self.index = (self.index as f32 + (touch.turn.x - touch.turn.y).signum()).clamp(0.0, 8.0) as usize,
-            Phase::Over => {}
-        }
-    }
-    fn key(&mut self, key: Key, _: bool) -> bool {
-        self.index = match key {
-            Key::Left | Key::Down => self.index.saturating_sub(1),
-            Key::Right | Key::Up => (self.index + 1).min(8),
-            Key::Home => 0,
-            Key::End => 8,
-            Key::Delete => 4,
-            _ => return false,
-        };
-        true
-    }
-    fn changed(&self) -> bool {
-        self.index != 4
-    }
-    fn reset(&mut self) {
-        (self.index, self.over) = (4, None);
-    }
-    fn says(&self) -> String {
-        format!("Rate {}", NOTES[self.index])
     }
 }
 

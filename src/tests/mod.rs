@@ -90,7 +90,7 @@ impl Knobs for Params {
 const fn knob(n: u32, id: &'static str, name: &'static str, min: f64, max: f64, default: f64) -> ParamInfo {
     ParamInfo {
         n, id, name, help: "", unit: "", min, max, default, k: 1.0, smooth_ms: 0.0, curve: Curve::Lin, automate: true, restart: false,
-        min_label: None, max_label: None, steps: &[], slot: None, gait: None,
+        min_label: None, max_label: None, steps: &[], slot: None, look: None,
     }
 }
 const fn stepped(n: u32, id: &'static str, name: &'static str, steps: &'static [&'static str]) -> ParamInfo {

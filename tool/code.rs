@@ -4,6 +4,7 @@ use crate::lock::{self, Lock};
 use crate::names::{member, step_name, type_name};
 use crate::project::{self, Param, Project};
 use volund::glue::fingerprint;
+use volund::glue::look::{self, Look};
 
 /// CLAP の分類に近い、VST3 の分類。なければ「Fx」だけになる
 fn vst3_feature(clap: &str) -> Option<&'static str> {
@@ -120,11 +121,19 @@ fn info(p: &Param, n: i64, slot: Option<usize>) -> String {
     };
     let Param { id, name, help, unit, default, automate, restart, min_label, max_label, steps, look, .. } = p;
     // 標準の動きは、もう窓に入っている
-    let gait = look.as_ref().filter(|look| *look != "gather").map_or("None".to_string(), |look| format!("Some(&volund::glue::gait::{})", look.to_uppercase()));
+    let look = look.as_ref().filter(|look| *look != "gather").and_then(|name| {
+        let kind = match look::find(name)? {
+            Look::Gait(_) => "Gait",
+            Look::Dial(_) => "Dial",
+            Look::Latch(_) => "Latch",
+        };
+        Some(format!("Some(&volund::glue::look::Look::{kind}(volund::glue::look::{}))", name.to_uppercase()))
+    });
+    let look = look.unwrap_or("None".into());
     format!(
         "                ParamInfo {{ n: {n}, id: {id:?}, name: {name:?}, help: {help:?}, unit: {unit:?}, min: {min:?}, max: {max:?}, \
          default: {default:?}, k: {k:?}, smooth_ms: {smooth:?}, curve: Curve::{curve}, automate: {automate}, restart: {restart}, \
-         min_label: {min_label:?}, max_label: {max_label:?}, steps: &{steps:?}, slot: {slot:?}, gait: {gait} }},\n"
+         min_label: {min_label:?}, max_label: {max_label:?}, steps: &{steps:?}, slot: {slot:?}, look: {look} }},\n"
     )
 }
 

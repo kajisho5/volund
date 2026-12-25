@@ -1,20 +1,21 @@
 //! 切り替え。2 つか 3 つの、決まった状態の間を動く
 
 use super::{Entry, Push, enters};
+use crate::view::latch::{self, Flip, Latch};
 use crate::view::line::{Point, at};
-use crate::view::motion::{Pose, Spring, mix, span};
-use crate::view::piece::{Key, Phase, Piece, Touch, around};
+use crate::view::motion::{Pose, Spring, mix};
+use crate::view::piece::{Key, Phase, Piece, Touch};
 use crate::view::sheet::{FAINT, INK, NAME, Sheet, Side};
 use std::f32::consts::TAU;
 
 pub const ALL: &[Entry] = &[
-    Entry { name: ["Switch", "スイッチ"], say: ["The weight slides across the line", "太い所が、線の上を滑る"], make: || Box::new(Switch::new()) },
-    Entry { name: ["Check", "チェック"], say: ["Drawn in one stroke, wiped in one", "ひと筆で書いて、ひと筆で消える"], make: || Box::new(Check::new()) },
+    Entry { name: ["Switch", "スイッチ"], say: ["The weight slides across the line", "太い所が、線の上を滑る"], make: || Box::new(slide()) },
+    Entry { name: ["Check", "チェック"], say: ["Drawn in one stroke, wiped in one", "ひと筆で書いて、ひと筆で消える"], make: || Box::new(check()) },
     Entry { name: ["Radio", "1 つだけ"], say: ["The dot travels, the rings make room", "点が移動し、輪が場所を空ける"], make: || Box::new(Radio::new()) },
-    Entry { name: ["Power", "電源"], say: ["The ring closes when the current flows", "電気が通ると、輪が閉じる"], make: || Box::new(Power::new()) },
+    Entry { name: ["Power", "電源"], say: ["The ring closes when the current flows", "電気が通ると、輪が閉じる"], make: || Box::new(power()) },
     Entry { name: ["Three way", "3 段"], say: ["Low, off, high", "低い・切・高い"], make: || Box::new(Three::new()) },
-    Entry { name: ["Lever", "レバー"], say: ["It tips over the top with a snap", "山を越えて、ぱたんと倒れる"], make: || Box::new(Lever::new()) },
-    Entry { name: ["Polarity", "極性"], say: ["The wave turns itself over", "波が、自分でひっくり返る"], make: || Box::new(Polarity::new()) },
+    Entry { name: ["Lever", "レバー"], say: ["It tips over the top with a snap", "山を越えて、ぱたんと倒れる"], make: || Box::new(lever()) },
+    Entry { name: ["Polarity", "極性"], say: ["The wave turns itself over", "波が、自分でひっくり返る"], make: || Box::new(polarity()) },
     Entry { name: ["Link", "つなぐ"], say: ["Two rings lock, two values move as one", "2 つの輪がつながり、値もそろう"], make: || Box::new(Link::new()) },
 ];
 
@@ -46,83 +47,81 @@ macro_rules! latch {
     };
 }
 
-// ---- スイッチ
+// ---- 製品の窓でも使える見た目（`view::latch`）
 
-struct Switch {
+/// 入り切り 1 つの部品。描き方と動き方は `latch` が決める
+struct Latched {
+    latch: Latch,
+    flip: Flip,
     push: Push,
-    on: bool,
-    line: Pose,
+    size: (f32, f32),
+    /// 左の端の、高さのまんなかと、幅
+    from: (Point, f32),
+    name: &'static str,
+    words: fn(&Flip, &mut Sheet),
 }
 
-impl Switch {
-    fn new() -> Self {
-        Switch { push: Push::new(10.0, 12.0, 150.0, 62.0), on: false, line: Pose::at((24.0, 38.0)) }
+impl Latched {
+    /// 名前を右に書く、低い形
+    fn low(latch: Latch, x: f32, wide: f32, name: &'static str, words: fn(&Flip, &mut Sheet)) -> Self {
+        Latched { latch, flip: latch.start(false), push: Push::new(10.0, 12.0, 150.0, 62.0), size: LOW, from: (at(x, Y), wide), name, words }
+    }
+    /// 大きく見せる形
+    fn tall(latch: Latch, from: Point, wide: f32, name: &'static str, words: fn(&Flip, &mut Sheet)) -> Self {
+        Latched { latch, flip: latch.start(false), push: Push::new(10.0, 8.0, 150.0, 104.0), size: (160.0, 112.0), from: (from, wide), name, words }
     }
 }
 
-impl Piece for Switch {
-    latch!("Limiter", LOW);
+impl Piece for Latched {
+    fn size(&self) -> (f32, f32) {
+        self.size
+    }
     fn draw(&self, to: &mut Sheet) {
-        to.line(at(24.0, Y), at(60.0, Y), 1.2, FAINT);
-        let (a, b) = self.line.ends();
-        to.line(at(a, Y), at(b, Y), if self.push.down { 13.0 } else { 9.0 }, INK);
-        to.text("Limiter", at(72.0, Y + 5.0), NAME, INK, Side::Left);
+        let (from, wide) = self.from;
+        to.shifted(from.x, from.y, |to| self.latch.draw(&self.flip, wide, to));
+        (self.words)(&self.flip, to);
     }
     fn step(&mut self, seconds: f32) -> bool {
-        self.line.step(if self.on { (24.0, 60.0) } else { (24.0, 32.0) }, seconds)
+        self.flip.down = self.push.down;
+        self.latch.step(&mut self.flip, seconds)
+    }
+    fn touch(&mut self, touch: &Touch) {
+        self.flip.on ^= self.push.touch(touch);
+    }
+    fn key(&mut self, key: Key, _: bool) -> bool {
+        self.flip.on ^= enters(key);
+        enters(key)
+    }
+    fn changed(&self) -> bool {
+        self.flip.on
+    }
+    fn reset(&mut self) {
+        self.flip.on = false;
+    }
+    fn says(&self) -> String {
+        format!("{} {}", self.name, if self.flip.on { "on" } else { "off" })
     }
 }
 
-// ---- チェック
-
-struct Check {
-    push: Push,
-    on: bool,
-    line: Pose, // 書いた所の、始まりと終わり
-    thick: Spring,
+fn slide() -> Latched {
+    Latched::low(latch::SLIDE, 24.0, 36.0, "Limiter", |_, to| to.text("Limiter", at(72.0, Y + 5.0), NAME, INK, Side::Left))
 }
-
-impl Check {
-    fn new() -> Self {
-        Check { push: Push::new(10.0, 12.0, 150.0, 62.0), on: false, line: Pose::at((0.0, 0.0)), thick: Spring::new(1.2) }
-    }
+fn check() -> Latched {
+    Latched::low(latch::CHECK, 22.0, 22.0, "Snap to beat", |_, to| to.text("Snap to beat", at(56.0, Y + 5.0), NAME, INK, Side::Left))
 }
-
-impl Piece for Check {
-    latch!("Snap to beat", LOW);
-    fn draw(&self, to: &mut Sheet) {
-        let area = crate::view::Area { x0: 22.0, y0: Y - 11.0, x1: 44.0, y1: Y + 11.0 };
-        to.frame(area, self.thick.at.max(1.0), INK);
-        let points = [at(26.5, Y - 0.5), at(31.5, Y + 5.0), at(47.0, Y - 13.0)];
-        let on = |s: f32| if s < 0.28 { mix_point(points[0], points[1], s / 0.28) } else { mix_point(points[1], points[2], (s - 0.28) / 0.72) };
-        let (a, b) = self.line.ends();
-        if b - a > 0.01 {
-            let mut path = vec![on(a)];
-            if a < 0.28 && b > 0.28 {
-                path.push(points[1]);
-            }
-            path.push(on(b));
-            to.path(path, 4.4, INK);
-        }
-        to.text("Snap to beat", at(56.0, Y + 5.0), NAME, INK, Side::Left);
-    }
-    fn step(&mut self, seconds: f32) -> bool {
-        // 消えるときは、書き始めの側から消える
-        let (a, b) = self.line.ends();
-        if !self.on && a > 0.985 {
-            self.line = Pose::at((0.0, 0.0));
-        }
-        let goal = if self.on { (0.0, 1.0) } else if b > 0.01 { (1.0, 1.0) } else { (0.0, 0.0) };
-        if self.on && a > 0.01 {
-            self.line = Pose::at((0.0, 0.0));
-        }
-        let x = self.line.step_at(goal, (0.045, 0.045), 0.002, seconds);
-        self.thick.go(if self.push.down { 4.0 } else { 1.2 }, 0.03, 0.02, seconds) || x
-    }
+fn power() -> Latched {
+    Latched::tall(latch::POWER, at(52.5, 58.0), 55.0, "Power", |_, _| {})
 }
-
-fn mix_point(a: Point, b: Point, t: f32) -> Point {
-    at(mix(a.x, b.x, t), mix(a.y, b.y, t))
+fn lever() -> Latched {
+    Latched::tall(latch::LEVER, at(48.0, 54.0), 64.0, "Boost", |flip, to| {
+        to.text("Off", at(40.0, 98.0), NAME, INK.times(1.0 - 0.4 * flip.lit()), Side::Middle);
+        to.text("On", at(120.0, 98.0), NAME, INK.times(0.6 + 0.4 * flip.lit()), Side::Middle);
+    })
+}
+fn polarity() -> Latched {
+    Latched::tall(latch::POLARITY, at(16.0, 48.0), 128.0, "Polarity inverted", |flip, to| {
+        to.text(if flip.on { "Inverted" } else { "Normal" }, at(80.0, 98.0), NAME, INK, Side::Middle);
+    })
 }
 
 // ---- 1 つだけ
@@ -188,48 +187,6 @@ impl Piece for Radio {
     }
     fn says(&self) -> String {
         MODES[self.index].into()
-    }
-}
-
-// ---- 電源
-
-struct Power {
-    push: Push,
-    on: bool,
-    ring: Pose,
-    time: f32,
-}
-
-impl Power {
-    fn new() -> Self {
-        Power { push: Push::new(40.0, 10.0, 120.0, 102.0), on: false, ring: Pose::at((0.12, 0.88)), time: 9.0 }
-    }
-}
-
-impl Piece for Power {
-    latch!("Power", (160.0, 112.0));
-    fn draw(&self, to: &mut Sheet) {
-        let mid = at(80.0, 58.0);
-        let (a, b) = self.ring.ends();
-        let lit = ((0.38 - (b - a - 0.76).abs()) / 0.38).clamp(0.0, 1.0);
-        let on = 1.0 - lit;
-        to.arc(mid, 26.0, a, b, mix(3.4, 7.5, on), INK);
-        let top = mix(30.0, 48.0, on);
-        to.line(at(80.0, 28.0 + (top - 30.0) * 0.4), at(80.0, top + mix(26.0, 12.0, on)), mix(3.4, 6.0, on), INK);
-        // 入った瞬間だけ、外へ輪が 1 つ広がる
-        if self.time < 0.5 {
-            let t = self.time / 0.5;
-            to.arc(mid, 26.0 + 20.0 * (1.0 - (1.0 - t) * (1.0 - t)), 0.0, 1.0, 3.0 * (1.0 - t), INK.times(1.0 - t));
-        }
-    }
-    fn step(&mut self, seconds: f32) -> bool {
-        let before = self.ring.ends().0;
-        let moving = self.ring.step_at(if self.on { (0.0, 1.0) } else { (0.12, 0.88) }, (0.05, 0.05), 0.0008, seconds);
-        if self.on && before > 0.02 && self.ring.ends().0 <= 0.02 {
-            self.time = 0.0;
-        }
-        self.time += seconds;
-        moving || self.time < 0.5 + seconds
     }
 }
 
@@ -305,76 +262,6 @@ impl Piece for Three {
     }
     fn says(&self) -> String {
         ["Low", "Off", "High"][self.index].into()
-    }
-}
-
-// ---- レバー
-
-struct Lever {
-    push: Push,
-    on: bool,
-    turn: Spring,
-}
-
-impl Lever {
-    fn new() -> Self {
-        Lever { push: Push::new(30.0, 8.0, 130.0, 104.0), on: false, turn: Spring::new(-1.0) }
-    }
-}
-
-impl Piece for Lever {
-    latch!("Boost", (160.0, 112.0));
-    fn draw(&self, to: &mut Sheet) {
-        let turn = self.turn.at * 0.125;
-        let foot = at(80.0, 74.0);
-        to.arc(foot, 11.0, -0.25, 0.25, 1.2, FAINT);
-        let tip = around(foot, 46.0, turn);
-        to.taper([(foot, 6.0), (tip, 11.0)], INK);
-        to.dot(foot, 5.0, INK);
-        to.line(at(48.0, 80.0), at(112.0, 80.0), 1.6, INK);
-        let on = (self.turn.at * 0.5 + 0.5).clamp(0.0, 1.0);
-        to.text("Off", at(40.0, 98.0), NAME, INK.times(1.0 - 0.4 * on), Side::Middle);
-        to.text("On", at(120.0, 98.0), NAME, INK.times(0.6 + 0.4 * on), Side::Middle);
-    }
-    fn step(&mut self, seconds: f32) -> bool {
-        let goal = if self.on { 1.0 } else { -1.0 } * if self.push.down { 0.82 } else { 1.0 };
-        // 山を越えるまでは重く、越えたら軽い
-        let before = self.turn.at;
-        let moving = self.turn.swing(goal, 2.8, 0.13, 0.004, seconds * mix(0.55, 1.5, span(before * goal.signum(), -1.0, 0.4)));
-        if self.turn.at.abs() > 1.0 && self.turn.at.signum() == goal.signum() {
-            // 台にぶつかって、はね返る
-            (self.turn.at, self.turn.speed) = (self.turn.at.signum(), -self.turn.speed * 0.42);
-        }
-        moving
-    }
-}
-
-// ---- 極性
-
-struct Polarity {
-    push: Push,
-    on: bool,
-    turn: Spring,
-}
-
-impl Polarity {
-    fn new() -> Self {
-        Polarity { push: Push::new(10.0, 10.0, 150.0, 102.0), on: false, turn: Spring::new(1.0) }
-    }
-}
-
-impl Piece for Polarity {
-    latch!("Polarity inverted", (160.0, 112.0));
-    fn draw(&self, to: &mut Sheet) {
-        let form = |x: f32| (x * TAU).sin() * 0.72 + (x * TAU * 2.0).sin() * 0.36;
-        to.line(at(16.0, 48.0), at(144.0, 48.0), 1.2, FAINT);
-        let t = self.turn.at;
-        // 紙をめくるように、軸のまわりで裏返る。太さは奥行き
-        to.taper((0..=64).map(|i| i as f32 / 64.0).map(|x| (at(16.0 + 128.0 * x, 48.0 - 30.0 * form(x) * t), 4.0 * (1.0 + 0.45 * form(x) * (1.0 - t * t).max(0.0).sqrt()))), INK);
-        to.text(if self.on { "Inverted" } else { "Normal" }, at(80.0, 98.0), NAME, INK, Side::Middle);
-    }
-    fn step(&mut self, seconds: f32) -> bool {
-        self.turn.swing(if self.on { -1.0 } else { 1.0 }, 1.9, 0.13, 0.003, seconds)
     }
 }
 

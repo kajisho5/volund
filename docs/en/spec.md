@@ -151,7 +151,7 @@ An unknown item is an error, so that a typo is never missed.
 | `param.curve`, `k` | | `lin` | 5.1 |
 | `param.unit` | | none | Used for display |
 | `param.min_label`, `max_label` | | none | What to show at the ends (`Off`, `∞` and so on) |
-| `param.look` | | `gather` | How the line under the chosen name moves in the window: one of the 12 in the table of 11.1. Only for a parameter whose names stand side by side |
+| `param.look` | | the standard form | The look and movement in the window. What can be used depends on the kind of parameter (tables in 11.1) |
 | `param.short` | | automatic | Short names for control surfaces, longest first |
 | `param.smooth_ms` | | `20` | 0 to 1000 |
 | `param.automate` | | `true` | `false` is for monitoring, such as a listen switch. It is always `false` for parameters with `restart = true` |
@@ -173,7 +173,7 @@ An unknown item is an error, so that a typo is never missed.
 - Steps become a Rust enum. The name of the type comes from the id (`filter.type` → `FilterType`), the names of the steps from their text (Soft Clip → `SoftClip`, 1/4 → `_1_4`, -6 dB → `Minus6DB`, C# → `CSharp`). Digits, Latin, Greek and Cyrillic letters, kana, kanji and hangul are used. Everything else is treated as a space, and if nothing remains the step is called by its position counted from 0, as in `Step2`. Steps whose names would be the same, and names that product code uses, such as `Params`, `Block` and `Option`, are refused.
 - Numbers are 0, or between 1.2e-38 and 3.4e38 in size, because they are given to the DSP as `f32`.
 - `unit` is up to 16 characters; steps, pages and end labels are up to 32. With `steps`, items such as `min`, `max`, `curve`, `unit` and `smooth_ms` cannot be used.
-- `look` can only be written together with `steps`. It has no effect when the names do not stand side by side (11.1), and `check` warns about that.
+- Writing a `look` that draws a choice between steps for a continuous value is an error. Writing one that cannot be used for the given steps has no effect, and `check` warns about it. Both messages list the ones you can use.
 - `skew` needs `k`. The range of `fader` is fixed at −100 to 10 dB.
 - Without `page`, the product's parameters come first and the frame's after them (without Bypass), 8 to a page.
 - The features `audio-effect`, `mono` and `stereo` are added automatically. Instrument features are refused.
@@ -633,7 +633,39 @@ Every part with a value can be dragged, turned with the wheel, set to its defaul
 
 The window takes the keyboard only after a press inside it, and only while it needs it. It does not use the space bar, which stays with the DAW for playback.
 
-If the names of the steps fit side by side, all of them are shown, with a thick line under the chosen one. Off and On alone become a switch, and names that do not fit become a list that opens. `param.look` sets how the line moves to the next name. The value always changes the moment you press.
+If the names of the steps fit side by side, all of them are shown, with a thick line under the chosen one. Off and On alone become a switch, and names that do not fit become a list that opens. The value always changes the moment you press.
+
+`param.look` chooses the look of each parameter. Leave it out for the standard form. For a continuous value:
+
+| `look` | Look and movement |
+| --- | --- |
+| `uncurl` | Hold it and the ring uncurls into a ruler |
+| `swell` | Swells when you press, overshoots a little and settles |
+| `centre` | A mark at zero, where it catches slightly |
+| `hand` | A clock hand. The marks grow where it points |
+| `coil` | A spiral. Three turns around the centre cover the whole range |
+| `vernier` | Pull away from the centre for a scale up to 10 times finer |
+| `line` | A straight line. It jumps to where you press, and its end sharpens while it moves |
+| `string` | A straight string. It catches slightly at zero, and rings when you let go |
+
+For steps that are turned in the place of a knob. Long names can be chosen without opening a list:
+
+| `look` | Look and movement |
+| --- | --- |
+| `notch` | The ring is cut into steps, and the chosen one grows |
+| `dock` | The steps stand in a row and rise around your finger |
+
+For a switch, when the steps are just Off and On:
+
+| `look` | Look and movement |
+| --- | --- |
+| `slide` | The weight slides across the line |
+| `check` | Drawn in one stroke, wiped in one |
+| `power` | The ring closes when it is on |
+| `lever` | Tips over the top |
+| `polarity` | The wave turns itself over |
+
+For the line under names that stand side by side:
 
 | `look` | Movement |
 | --- | --- |

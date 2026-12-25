@@ -2,6 +2,7 @@
 
 use super::scene::{between, chapter, ticked};
 use crate::project::{FEATURES, NOT_YET, param, tables};
+use volund::glue::look::NAMES;
 
 /// まだ動かない項目か
 fn is_later(name: &str) -> bool {
@@ -35,4 +36,17 @@ fn every_feature() {
     let listed: Vec<_> = between(chapter(2), "次から 1 つ以上：", "\n").split('`').skip(1).step_by(2).collect();
     let own = ["audio-effect", "mono", "stereo"]; // この 3 つは、道具が足す
     assert_eq!(listed, FEATURES.split(' ').filter(|name| !own.contains(name)).collect::<Vec<_>>());
+}
+
+/// `look` に書ける名前は、仕様書の表に 1 回ずつ、日本語でも英語でも、同じ並びで載っている。足したのに書き忘れたら落ちる
+#[test]
+fn every_look() {
+    for (spec, next) in [(include_str!("../../docs/spec.md"), "\n### 11.2"), (include_str!("../../docs/en/spec.md"), "\n### 11.2")] {
+        let part = between(spec, "\n### 11.1", next);
+        let mut listed: Vec<_> = part.lines().filter_map(|line| line.strip_prefix("| `")).filter_map(|line| line.split('`').next()).filter(|name| !name.starts_with("v-") && *name != "look").collect();
+        let mut names = NAMES.to_vec();
+        listed.sort_unstable();
+        names.sort_unstable();
+        assert_eq!(listed, names);
+    }
 }

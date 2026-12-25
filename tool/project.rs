@@ -9,7 +9,7 @@ use std::collections::HashMap;
 use std::fs;
 use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
-use volund::glue::gait;
+use volund::glue::look::{self, Look};
 
 pub const FILE: &str = "volund.toml";
 const MAX_PARAMS: usize = 1024;
@@ -29,7 +29,7 @@ pub struct Param {
     pub k: f64,
     pub min_label: Option<String>,
     pub max_label: Option<String>,
-    pub look: Option<String>, // 窓で選んだときの動き
+    pub look: Option<String>, // 窓での見た目
     pub short: Vec<String>, // 操作卓に出す名前。長い順
     pub smooth_ms: f64,
     pub automate: bool,
@@ -266,17 +266,6 @@ fn frame() -> Vec<Rule> {
     let others = frame_params().into_iter().map(|(key, _)| key).filter(|key| !matches!(*key, "bypass" | "mix"));
     std::iter::once(mix.or(false)).chain(others.map(|key| flag(key, false))).collect()
 }
-/// 選ぶつまみの、`look` に書ける名前
-const LOOKS: &[&str] = &{
-    let mut names = [""; gait::ALL.len()];
-    let mut i = 0;
-    while i < names.len() {
-        names[i] = gait::ALL[i].0;
-        i += 1;
-    }
-    names
-};
-
 pub fn param() -> Vec<Rule> {
     let steps = pick("2〜128 個の名前。1 つ 32 文字まで", "2 to 128 names of up to 32 characters");
     let short = pick("1 つ以上の名前を、長い順に。1 つ 32 文字まで", "one or more names, longest first, up to 32 characters each");
@@ -300,7 +289,7 @@ pub fn param() -> Vec<Rule> {
         Rule::new("smooth_ms", pick("0〜1000 の数", "a number from 0 to 1000"), "20", smooth).or(20.0),
         flag("automate", true),
         flag("restart", false),
-        choice("look", LOOKS),
+        choice("look", look::NAMES),
     ]
 }
 fn page() -> Vec<Rule> {
@@ -410,18 +399,30 @@ fn check_steps(source: &mut Source, at: &Section, steps: &[String]) {
 /// 線の動きが見えるのは、窓で名前が横に並ぶつまみだけ。ほかでは何も起きないので、知らせておく
 fn check_look(source: &mut Source, at: &Section, steps: &[String]) {
     let Some(found) = at.data.get("look") else { return };
+    let Some(look) = found.text().and_then(look::find) else { return }; // ない名前。もう知らせてある
     let steps: Vec<&str> = steps.iter().map(String::as_str).collect();
-    if gait::fits(&steps) {
+    if look.suits(&steps) {
         return;
     }
-    let (why, fix) = if steps == ["Off", "On"] {
-        (pick("Off と On だけのつまみは、切り替えになる", "Off and On become a switch"), pick("look を消す", "remove look"))
+    let usable = look::NAMES.iter().filter(|name| look::find(name).is_some_and(|look| look.suits(&steps)));
+    let expected = usable.map(|name| format!("\"{name}\"")).collect::<Vec<_>>().join(pick("、", ", "));
+    if steps.is_empty() {
+        let title = say!("連続するパラメータに、この {0} は使えない", "this {0} cannot be used for a continuous parameter", at.label("look"));
+        let why = pick("段階から選ぶつまみの見た目なので", "it draws a choice between steps");
+        let fix = pick("使えるものにするか、look を消す。段階のある値なら steps を書く", "use one of these, remove look, or add steps for a stepped value");
+        return source.bad(at, "look", Problem::new("", title).found(shown(found)).expected(expected).why(why).fix(fix));
+    }
+    // 段階を足したり、名前を変えたりしただけで止まると困るので、段階のあるものは注意だけ
+    let why = if look::is_switch(&steps) {
+        pick("Off と On だけのつまみは、切り替えになる", "Off and On become a switch")
+    } else if matches!(look, Look::Gait(_)) {
+        pick("名前が横に入りきらないので、開いて選ぶ形になる", "the names do not fit side by side, so they become a list")
     } else {
-        let why = pick("名前が横に入りきらないので、開いて選ぶ形になる", "the names do not fit side by side, so they become a list");
-        (why, pick("look を消すか、段階の名前を短くする", "remove look, or shorten the step names"))
+        pick("段階から選ぶつまみの見た目ではない", "it does not draw a choice between steps")
     };
     let title = say!("このつまみでは、{0} は何もしない", "{0} has no effect on this parameter", at.label("look"));
-    source.bad(at, "look", Problem::new("", title).warning().found(shown(found)).why(why).fix(fix));
+    let fix = pick("使えるものにするか、look を消す", "use one of these, or remove look");
+    source.bad(at, "look", Problem::new("", title).warning().found(shown(found)).expected(expected).why(why).fix(fix));
 }
 
 /// 段階のあるつまみの、値の決まり
@@ -455,12 +456,7 @@ fn stepped(source: &mut Source, at: &Section, v: &Value, param: &mut Param) {
 
 /// 連続するつまみの、値の決まり（5.1）
 fn continuous(source: &mut Source, at: &Section, v: &Value, param: &mut Param) {
-    if let Some(found) = at.data.get("look") {
-        let title = say!("連続するパラメータに {0} は使えない", "{0} cannot be used for a continuous parameter", at.label("look"));
-        let why = pick("名前を並べて選ぶつまみの、下の線の動きを決めるもの", "it sets how the line under the chosen name moves");
-        let fix = pick("look を消すか、steps を書く", "remove look, or add steps");
-        source.bad(at, "look", Problem::new("", title).found(shown(found)).why(why).fix(fix));
-    }
+    check_look(source, at, &[]);
     let rules = self::param();
     let rule = |key: &str| rules.iter().find(|rule| rule.key == key);
     for rule in ["min", "max", "default"].into_iter().filter_map(rule) {

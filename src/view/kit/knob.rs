@@ -1,25 +1,27 @@
 //! つまみ。輪は、まっすぐな線を曲げたもの
 
 use super::{Entry, Grip, SMALL, digits, hertz, hertz_text};
+use crate::view::Type;
+use crate::view::dial::{self, Dial, Fit, Form, Turn};
 use crate::view::line::{Point, at};
-use crate::view::motion::{Pose, Spring, ease, mix, span};
+use crate::view::motion::{Spring, mix};
 use crate::view::piece::{Key, Phase, Piece, Sound, Touch, around, far, turn_of};
 use crate::view::sheet::{FAINT, INK, MARKS, NAME, SOFT, Sheet, Side, UNIT, VALUE};
-use std::f32::consts::{PI, TAU};
+use std::f32::consts::TAU;
 
 pub const ALL: &[Entry] = &[
-    Entry { name: ["Ring", "輪"], say: ["Hold it and the ring uncurls into a ruler", "つかむと、輪がほどけて物差しになる"], make: || Box::new(Ring::new()) },
-    Entry { name: ["Swell", "太る輪"], say: ["It swells when you press, then the ends chase", "押すと太り、2 つの端が追いかける"], make: || Box::new(Swell::new()) },
-    Entry { name: ["Centre", "まんなか"], say: ["Plus and minus from the top. It clicks at zero", "上が 0。0 で少し引っかかる"], make: || Box::new(Centre::new()) },
-    Entry { name: ["Notch", "段"], say: ["Steps. The chosen one grows, its neighbours lean in", "段で選ぶ。選んだ段がふくらむ"], make: || Box::new(Notch::new()) },
+    Entry { name: ["Ring", "輪"], say: ["Hold it and the ring uncurls into a ruler", "つかむと、輪がほどけて物差しになる"], make: || Box::new(uncurl()) },
+    Entry { name: ["Swell", "太る輪"], say: ["It swells when you press, then the ends chase", "押すと太り、2 つの端が追いかける"], make: || Box::new(swell()) },
+    Entry { name: ["Centre", "まんなか"], say: ["Plus and minus from the top. It clicks at zero", "上が 0。0 で少し引っかかる"], make: || Box::new(centre()) },
+    Entry { name: ["Notch", "段"], say: ["Steps. The chosen one grows, its neighbours lean in", "段で選ぶ。選んだ段がふくらむ"], make: || Box::new(notch()) },
     Entry { name: ["Span", "はば"], say: ["Two ends on one ring. Drag an end, or the middle", "両端を別々に。まんなかで両方"], make: || Box::new(Span::new()) },
     Entry { name: ["Depth", "ゆれ幅"], say: ["Outside sets the value, inside sets how far it moves", "外側で値、内側でゆれ幅"], make: || Box::new(Depth::new()) },
     Entry { name: ["Endless", "終わりなし"], say: ["Spin it round and round. Flick and let it coast", "何周でも回る。はじくと惰性で回る"], make: || Box::new(Endless::new()) },
-    Entry { name: ["Coil", "うずまき"], say: ["Three turns for one range, three times finer", "3 周で 1 つの範囲。その分だけ細かい"], make: || Box::new(Coil::new()) },
+    Entry { name: ["Coil", "うずまき"], say: ["Three turns for one range, three times finer", "3 周で 1 つの範囲。その分だけ細かい"], make: || Box::new(coil()) },
     Entry { name: ["Nest", "入れ子"], say: ["Three values in one knob. Pick a ring", "1 つに 3 つの値。輪を選んで回す"], make: || Box::new(Nest::new()) },
-    Entry { name: ["Hand", "時計の針"], say: ["The marks grow where the hand points", "針の先の目盛りが大きくなる"], make: || Box::new(Hand::new()) },
+    Entry { name: ["Hand", "時計の針"], say: ["The marks grow where the hand points", "針の先の目盛りが大きくなる"], make: || Box::new(hand()) },
     Entry { name: ["Threshold", "しきい値"], say: ["Thick where the sound has been. Set the line in it", "太い所が、音のいた大きさ。そこに線を引く"], make: || Box::new(Threshold::new()) },
-    Entry { name: ["Vernier", "拡大鏡"], say: ["Pull away from the centre for a ten times finer scale", "中心から離すほど、10 倍まで細かくなる"], make: || Box::new(Vernier::new()) },
+    Entry { name: ["Vernier", "拡大鏡"], say: ["Pull away from the centre for a ten times finer scale", "中心から離すほど、10 倍まで細かくなる"], make: || Box::new(vernier()) },
 ];
 
 const MID: Point = at(80.0, 62.0);
@@ -65,232 +67,144 @@ macro_rules! one_grip {
     };
 }
 
-// ---- 輪：つかむと、ほどける
+// ---- 製品の窓でも使える見た目（`view::dial`）
 
-struct Ring {
-    grip: Grip,
-    end: Spring,
-    curl: Spring, // 1 が輪、0 がまっすぐ
+/// 値 1 つの部品。描き方と動き方は `dial` が決める
+pub(super) struct Dialed {
+    dial: Dial,
+    turn: Turn,
+    name: &'static str,
+    /// 値（段階なら番号）を、数と単位にする
+    show: fn(f32) -> (String, &'static str),
+    exact: f64, // 0〜1。段階や 0 に引き寄せる前
+    usual: f64,
+    last: Option<Point>,
 }
 
-impl Ring {
-    fn new() -> Self {
-        Ring { grip: Grip::new(0.62), end: Spring::new(0.62), curl: Spring::new(1.0) }
+impl Dialed {
+    /// `zero` は、太い線が伸び始める所。`count` は、段階の数
+    pub(super) fn new(dial: Dial, (usual, zero): (f32, f32), count: usize, name: &'static str, show: fn(f32) -> (String, &'static str)) -> Self {
+        let value = if count > 0 { (usual * (count as f32 - 1.0)).round() } else { usual };
+        Dialed { dial, turn: Turn::new(value, zero, count), name, show, exact: usual.into(), usual: usual.into(), last: None }
     }
-    /// 線の上の場所（0〜1）。曲がり具合だけを変えて、輪からまっすぐまで
-    fn on(&self, s: f32) -> Point {
-        let k = self.curl.at.clamp(0.0, 1.0);
-        let long = mix(136.0, 1.5 * PI * R, k);
-        let (s, bend) = ((s - 0.5) * long, k / R);
-        let turn = s * bend;
-        let (x, y) = if turn.abs() < 1.0e-3 { (s, 0.5 * s * turn) } else { (turn.sin() / bend, (1.0 - turn.cos()) / bend) };
-        at(MID.x + x, MID.y - R + y + 8.0 * (1.0 - k))
-    }
-}
-
-impl Piece for Ring {
-    one_grip!();
-    fn draw(&self, to: &mut Sheet) {
-        to.path((0..=48).map(|i| self.on(i as f32 / 48.0)), THIN, FAINT);
-        let end = self.end.at.max(0.012);
-        // 動いている間は、先が細く長く伸びる
-        let tip = (self.end.speed * 0.02).clamp(-0.12, 0.12).abs();
-        let n = (end * 60.0).ceil().max(2.0);
-        to.taper((0..=n as u32).map(|i| i as f32 / n * end).map(|s| (self.on(s), BOLD * (1.0 - (span(s, end - tip, end) * if tip > 0.004 { 1.0 } else { 0.0 }).powi(2) * 0.85))), INK);
-        let open = 1.0 - self.curl.at.clamp(0.0, 1.0);
-        for i in 0..=10 {
-            let p = self.on(i as f32 / 10.0);
-            to.line(at(p.x, p.y + 8.0), at(p.x, p.y + if i % 5 == 0 { 15.0 } else { 12.0 }), 1.0, FAINT.times(open * open));
+    /// 大きさと、(0, 0) の場所
+    fn fit(&self) -> (Fit, Point) {
+        match self.dial.form {
+            Form::Flat => (Fit { size: 128.0, long: 128.0, low: false }, at(16.0, 52.0)),
+            Form::Round | Form::Tight => (Fit { size: R, long: 136.0, low: false }, MID),
         }
-        label(to, &digits(self.grip.value * 24.0), "dB", "Drive");
     }
-    fn step(&mut self, seconds: f32) -> bool {
-        let a = self.end.go(self.grip.value, 0.022, 0.0004, seconds);
-        let b = self.curl.go(if self.grip.held() { 0.0 } else { 1.0 }, if self.grip.held() { 0.05 } else { 0.07 }, 0.001, seconds);
-        a || b
+    fn top(&self) -> f64 {
+        self.turn.count as f64 - 1.0
     }
-    fn touch(&mut self, touch: &Touch) {
-        self.grip.drag(touch, TURN, LONG);
+    fn value(&self, exact: f64) -> f32 {
+        if self.dial.steps { (exact * self.top()).round() as f32 } else { self.dial.snapped(&self.turn, exact) as f32 }
     }
-    fn says(&self) -> String {
-        format!("Drive {} dB", digits(self.grip.value * 24.0))
-    }
-}
-
-// ---- 太る輪：押すと太り、2 つの端が追いかける
-
-struct Swell {
-    grip: Grip,
-    end: Spring,
-    thick: Spring,
-}
-
-impl Swell {
-    fn new() -> Self {
-        Swell { grip: Grip::new(0.4), end: Spring::new(0.4), thick: Spring::new(BOLD) }
+    fn add(&mut self, by: f64) {
+        // 段階のあるものは、1 段ずつ
+        let to = if self.dial.steps { ((self.exact * self.top()).round() + by.signum()) / self.top() } else { self.exact + by };
+        self.exact = to.clamp(0.0, 1.0);
     }
 }
 
-impl Piece for Swell {
-    one_grip!();
-    fn draw(&self, to: &mut Sheet) {
-        to.arc(MID, R, place(self.end.at.clamp(0.0, 1.0)), place(1.0), THIN, FAINT);
-        to.arc(MID, R - (self.thick.at - BOLD) * 0.5, place(0.0), place(self.end.at.max(0.012)), self.thick.at.max(1.0), INK);
-        label(to, &format!("{:.0}%", self.grip.value * 100.0), "", "Mix");
-    }
-    fn step(&mut self, seconds: f32) -> bool {
-        let a = self.end.swing(self.grip.value, 3.2, 0.09, 0.0006, seconds);
-        let b = self.thick.swing(if self.grip.held() { 14.0 } else { BOLD }, 4.0, 0.08, 0.03, seconds);
-        a || b
-    }
-    fn touch(&mut self, touch: &Touch) {
-        self.grip.drag(touch, TURN, LONG);
-    }
-    fn says(&self) -> String {
-        format!("Mix {:.0}%", self.grip.value * 100.0)
-    }
-}
-
-// ---- まんなか：上が 0
-
-struct Centre {
-    grip: Grip,
-    raw: f32,
-    line: Pose,
-    click: Spring,
-}
-
-impl Centre {
-    fn new() -> Self {
-        Centre { grip: Grip::new(0.5), raw: 0.5, line: Pose::at((0.5, 0.5)), click: Spring::new(0.0) }
-    }
-    fn goal(&self) -> (f32, f32) {
-        let v = self.grip.value;
-        (v.min(0.5) - 0.006, v.max(0.5) + 0.006)
-    }
-}
-
-impl Piece for Centre {
+impl Piece for Dialed {
     fn size(&self) -> (f32, f32) {
-        SMALL
+        if self.dial.form == Form::Flat { (160.0, 84.0) } else { SMALL }
     }
     fn grabs(&self, at: Point) -> bool {
-        on_knob(at)
+        if self.dial.form == Form::Flat { (26.0..80.0).contains(&at.y) } else { on_knob(at) }
     }
     fn draw(&self, to: &mut Sheet) {
-        to.arc(MID, R, place(0.0), place(1.0), THIN, FAINT);
-        let (a, b) = self.line.ends();
-        to.arc(MID, R, place(a), place(b), BOLD, INK);
-        let long = 5.0 + 9.0 * self.click.at;
-        to.line(at(MID.x, MID.y - R - 6.0 - long), at(MID.x, MID.y - R - 6.0), 1.6, INK);
-        let v = (self.grip.value - 0.5) * 24.0;
-        label(to, &if v.abs() < 0.005 { "0".into() } else { format!("{}{}", if v > 0.0 { "+" } else { "" }, digits(v)) }, "dB", "Gain");
+        let (fit, from) = self.fit();
+        to.shifted(from.x, from.y, |to| self.dial.draw(&self.turn, &fit, to));
+        let (number, unit) = (self.show)(self.value(self.exact));
+        match self.dial.form {
+            Form::Round => label(to, &number, unit, self.name),
+            Form::Tight => {
+                to.fitted(&number, at(MID.x, MID.y + 6.0), Type { size: 18.0, ..VALUE }, INK, Side::Middle, 44.0);
+                to.text(unit, at(MID.x, MID.y + 19.0), MARKS, SOFT, Side::Middle);
+                to.text(self.name, at(MID.x, 134.0), NAME, INK, Side::Middle);
+            }
+            Form::Flat => {
+                to.text(self.name, at(16.0, 28.0), NAME, INK, Side::Left);
+                to.text(&format!("{number}{unit}"), at(144.0, 28.0), NAME, INK, Side::Right);
+            }
+        }
     }
     fn step(&mut self, seconds: f32) -> bool {
-        let a = self.line.step_at(self.goal(), (0.02, 0.05), 0.0004, seconds);
-        let b = self.click.swing(0.0, 5.0, 0.07, 0.004, seconds);
-        a || b
+        let value = self.value(self.exact);
+        self.turn.hold(self.last.is_some());
+        self.dial.go(&mut self.turn, value);
+        self.dial.step(&mut self.turn, seconds)
     }
     fn touch(&mut self, touch: &Touch) {
-        // 手の動きは別に覚えて、0 の近くだけ 0 に引き寄せる
-        let shown = self.grip.value;
-        self.grip.value = self.raw;
-        self.grip.drag(touch, TURN, LONG);
-        self.raw = self.grip.value;
-        if (self.raw - 0.5).abs() < 0.022 {
-            self.grip.value = 0.5;
-        }
-        if shown != 0.5 && self.grip.value == 0.5 {
-            self.click = Spring { at: 1.0, speed: 0.0 };
+        let (fit, from) = self.fit();
+        let near = |p: Point| at(p.x - from.x, p.y - from.y);
+        match touch.phase {
+            Phase::Down if touch.taps == 2 => self.reset(),
+            Phase::Down => {
+                self.last = Some(touch.at);
+                self.exact = self.dial.press(&mut self.turn, &fit, near(touch.at)).unwrap_or(self.exact);
+            }
+            Phase::Move => {
+                if let Some(last) = self.last {
+                    self.exact = self.dial.pull(&mut self.turn, &fit, (near(last), near(touch.at)), self.exact, LONG, touch.fine);
+                    self.last = Some(touch.at);
+                }
+            }
+            Phase::Up | Phase::Leave => self.last = None,
+            Phase::Wheel => self.add(f64::from(touch.turn.x - touch.turn.y) * if touch.fine { 0.002 } else { 0.01 }),
+            Phase::Over => {}
         }
     }
     fn key(&mut self, key: Key, fine: bool) -> bool {
-        let used = self.grip.key(key, fine);
-        self.raw = self.grip.value;
-        used
-    }
-    fn changed(&self) -> bool {
-        self.grip.changed()
-    }
-    fn reset(&mut self) {
-        self.grip.reset();
-        self.raw = 0.5;
-    }
-    fn says(&self) -> String {
-        format!("Gain {} dB", digits((self.grip.value - 0.5) * 24.0))
-    }
-}
-
-// ---- 段：選んだ段がふくらむ
-
-struct Notch {
-    grip: Grip,
-    spot: Spring,
-}
-
-const RATIOS: [&str; 7] = ["1.5", "2", "3", "4", "6", "10", "20"];
-
-impl Notch {
-    fn new() -> Self {
-        Notch { grip: Grip::new(0.5), spot: Spring::new(3.0) }
-    }
-    fn index(&self) -> usize {
-        (self.grip.value * 6.0).round() as usize
-    }
-}
-
-impl Piece for Notch {
-    fn size(&self) -> (f32, f32) {
-        SMALL
-    }
-    fn grabs(&self, at: Point) -> bool {
-        on_knob(at)
-    }
-    fn draw(&self, to: &mut Sheet) {
-        // 段ごとの幅を、選んだ所からの近さで分け合う
-        let near = |i: usize| (-(i as f32 - self.spot.at).powi(2) / 0.45).exp();
-        let total: f32 = (0..7).map(|i| 1.0 + 1.6 * near(i)).sum();
-        let mut from = 0.0;
-        for i in 0..7 {
-            let (n, wide) = (near(i), (1.0 + 1.6 * near(i)) / total);
-            to.arc(MID, R, place(from + 0.008), place(from + wide - 0.008), mix(1.6, 9.0, n), if n > 0.5 { INK } else { SOFT.times(0.85 + n) });
-            from += wide;
-        }
-        label(to, RATIOS[self.index()], ": 1", "Ratio");
-    }
-    fn step(&mut self, seconds: f32) -> bool {
-        self.spot.go(self.index() as f32, 0.04, 0.003, seconds)
-    }
-    fn touch(&mut self, touch: &Touch) {
-        self.grip.drag(touch, TURN, LONG);
-        if touch.phase == Phase::Wheel {
-            self.grip.set((self.index() as f32 + (touch.turn.x - touch.turn.y).signum()) / 6.0);
-        }
-        if matches!(touch.phase, Phase::Up) {
-            self.grip.set(self.index() as f32 / 6.0);
-        }
-    }
-    fn key(&mut self, key: Key, _: bool) -> bool {
-        let to = match key {
-            Key::Left | Key::Down => self.index().saturating_sub(1),
-            Key::Right | Key::Up => self.index() + 1,
-            Key::Home => 0,
-            Key::End => 6,
-            Key::Delete => 3,
+        let step = if fine { 0.001 } else { 0.01 };
+        match key {
+            Key::Left | Key::Down => self.add(-step),
+            Key::Right | Key::Up => self.add(step),
+            Key::Home => self.exact = 0.0,
+            Key::End => self.exact = 1.0,
+            Key::Delete | Key::Backspace => self.reset(),
             _ => return false,
-        };
-        self.grip.set(to as f32 / 6.0);
+        }
         true
     }
     fn changed(&self) -> bool {
-        self.index() != 3
+        (self.value(self.exact) - self.value(self.usual)).abs() > 1.0e-4
     }
     fn reset(&mut self) {
-        self.grip.reset();
+        self.exact = self.usual;
     }
     fn says(&self) -> String {
-        format!("Ratio {} to 1", RATIOS[self.index()])
+        let (number, unit) = (self.show)(self.value(self.exact));
+        format!("{} {number} {unit}", self.name).trim_end().into()
     }
+}
+
+fn signed(v: f32) -> String {
+    if v.abs() < 0.005 { "0".into() } else { format!("{}{}", if v > 0.0 { "+" } else { "" }, digits(v)) }
+}
+fn uncurl() -> Dialed {
+    Dialed::new(dial::UNCURL, (0.62, 0.0), 0, "Drive", |v| (digits(v * 24.0), "dB"))
+}
+fn swell() -> Dialed {
+    Dialed::new(dial::SWELL, (0.4, 0.0), 0, "Mix", |v| (format!("{:.0}%", v * 100.0), ""))
+}
+fn centre() -> Dialed {
+    Dialed::new(dial::CENTRE, (0.5, 0.5), 0, "Gain", |v| (signed((v - 0.5) * 24.0), "dB"))
+}
+fn notch() -> Dialed {
+    const RATIOS: [&str; 7] = ["1.5", "2", "3", "4", "6", "10", "20"];
+    Dialed::new(dial::NOTCH, (0.5, 0.0), 7, "Ratio", |i| (RATIOS[i as usize].into(), ": 1"))
+}
+fn coil() -> Dialed {
+    Dialed::new(dial::COIL, (0.66, 0.0), 0, "Cutoff", |v| hertz_text(hertz(v)))
+}
+fn hand() -> Dialed {
+    Dialed::new(dial::HAND, (0.35, 0.0), 0, "Attack", |v| (digits(10.0_f32.powf(v * 3.0 - 1.0)), "ms"))
+}
+fn vernier() -> Dialed {
+    Dialed::new(dial::VERNIER, (0.5, 0.0), 0, "Fine", |v| (signed(((v - 0.5) * 2000.0).round() / 10.0), "cents"))
 }
 
 // ---- はば：両端を別々に
@@ -551,77 +465,6 @@ impl Piece for Endless {
     }
 }
 
-// ---- うずまき：3 周で 1 つの範囲
-
-struct Coil {
-    grip: Grip,
-    end: Spring,
-    last: Option<f32>,
-    thick: Spring,
-}
-
-const COILS: f32 = 3.0;
-
-impl Coil {
-    fn new() -> Self {
-        Coil { grip: Grip::new(0.66), end: Spring::new(0.66), last: None, thick: Spring::new(4.6) }
-    }
-    fn on(s: f32) -> Point {
-        around(MID, mix(27.0, 55.0, s), s * COILS + 0.5)
-    }
-}
-
-impl Piece for Coil {
-    fn size(&self) -> (f32, f32) {
-        SMALL
-    }
-    fn grabs(&self, at: Point) -> bool {
-        on_knob(at)
-    }
-    fn draw(&self, to: &mut Sheet) {
-        to.path((0..=150).map(|i| Self::on(i as f32 / 150.0)), 1.0, FAINT);
-        let end = self.end.at.clamp(0.004, 1.0);
-        let n = (end * 150.0).ceil();
-        to.path((0..=n as u32).map(|i| Self::on(i as f32 / n * end)), self.thick.at, INK);
-        let (number, unit) = hertz_text(hertz(self.grip.value));
-        to.fitted(&number, at(MID.x, MID.y + 4.0), crate::view::Type { size: 17.0, ..VALUE }, INK, Side::Middle, 44.0);
-        to.text(unit, at(MID.x, MID.y + 16.0), MARKS, SOFT, Side::Middle);
-        to.text("Cutoff", at(MID.x, 134.0), NAME, INK, Side::Middle);
-    }
-    fn step(&mut self, seconds: f32) -> bool {
-        let a = self.end.go(self.grip.value, 0.03, 0.0002, seconds);
-        let b = self.thick.go(if self.last.is_some() { 6.4 } else { 4.6 }, 0.04, 0.02, seconds);
-        a || b
-    }
-    fn touch(&mut self, touch: &Touch) {
-        match touch.phase {
-            Phase::Down if touch.taps == 2 => self.grip.reset(),
-            Phase::Down => self.last = Some(turn_of(MID, touch.at)),
-            Phase::Move => {
-                let now = turn_of(MID, touch.at);
-                if let Some(last) = self.last.replace(now) {
-                    self.grip.add(((now - last + 0.5).rem_euclid(1.0) - 0.5) / COILS * if touch.fine { 0.125 } else { 1.0 });
-                }
-            }
-            Phase::Up | Phase::Leave => self.last = None,
-            _ => self.grip.drag(touch, TURN, LONG),
-        }
-    }
-    fn key(&mut self, key: Key, fine: bool) -> bool {
-        self.grip.key(key, fine)
-    }
-    fn changed(&self) -> bool {
-        self.grip.changed()
-    }
-    fn reset(&mut self) {
-        self.grip.reset();
-    }
-    fn says(&self) -> String {
-        let (number, unit) = hertz_text(hertz(self.grip.value));
-        format!("Cutoff {number} {unit}")
-    }
-}
-
 // ---- 入れ子：1 つに 3 つの値
 
 struct Nest {
@@ -700,48 +543,6 @@ impl Piece for Nest {
     }
 }
 
-// ---- 針：先の目盛りが大きくなる
-
-struct Hand {
-    grip: Grip,
-    end: Spring,
-}
-
-impl Hand {
-    fn new() -> Self {
-        Hand { grip: Grip::new(0.35), end: Spring::new(0.35) }
-    }
-}
-
-impl Piece for Hand {
-    one_grip!();
-    fn draw(&self, to: &mut Sheet) {
-        let v = self.end.at;
-        for i in 0..=40 {
-            let s = i as f32 / 40.0;
-            let near = (-((s - v) * 9.0).powi(2)).exp();
-            let main = i % 10 == 0;
-            let long = if main { 9.0 } else { 5.0 } + 9.0 * near;
-            to.line(around(MID, R - 1.0, place(s)), around(MID, R - 1.0 + long, place(s)), 1.1 + 2.2 * near, INK.times(0.4 + 0.6 * near.max(if main { 0.5 } else { 0.0 })));
-        }
-        let turn = place(v);
-        to.taper([(around(MID, 20.0, turn), 7.0), (around(MID, R - 6.0, turn), 1.6)], INK);
-        let ms = 10.0_f32.powf(self.grip.value * 3.0 - 1.0);
-        to.text(&digits(ms), at(MID.x, MID.y + 7.0), crate::view::Type { size: 18.0, ..VALUE }, INK, Side::Middle);
-        to.text("ms", at(MID.x, MID.y + 20.0), MARKS, SOFT, Side::Middle);
-        to.text("Attack", at(MID.x, 134.0), NAME, INK, Side::Middle);
-    }
-    fn step(&mut self, seconds: f32) -> bool {
-        self.end.swing(self.grip.value, 3.6, 0.11, 0.0006, seconds)
-    }
-    fn touch(&mut self, touch: &Touch) {
-        self.grip.drag(touch, TURN, LONG);
-    }
-    fn says(&self) -> String {
-        format!("Attack {} ms", digits(10.0_f32.powf(self.grip.value * 3.0 - 1.0)))
-    }
-}
-
 // ---- しきい値：太さは、その大きさより上に音がいた時間の割合
 
 const LEVELS: usize = 60;
@@ -800,61 +601,3 @@ impl Piece for Threshold {
     }
 }
 
-// ---- 拡大鏡：中心から離すほど細かい
-
-struct Vernier {
-    grip: Grip,
-    end: Spring,
-    zoom: Spring, // 1〜10 倍
-    far: f32,
-}
-
-impl Vernier {
-    fn new() -> Self {
-        Vernier { grip: Grip::new(0.5), end: Spring::new(0.5), zoom: Spring::new(1.0), far: 1.0 }
-    }
-}
-
-impl Piece for Vernier {
-    one_grip!();
-    fn draw(&self, to: &mut Sheet) {
-        let (v, zoom) = (self.end.at, self.zoom.at.max(1.0));
-        to.arc(MID, R - 6.0, place(0.0), place(1.0), THIN, FAINT);
-        to.arc(MID, R - 6.0, place(0.0), place(v.max(0.012)), BOLD, INK);
-        // 外側の目盛りは、今の値を中心に拡大される。隣の目盛りとの間が開いたら、細かい目盛りが生える
-        let open = ease((zoom - 1.0) / 3.0);
-        let mid = place(v);
-        let (coarse, fine) = (20, 200);
-        for i in 0..=fine {
-            let s = i as f32 / fine as f32;
-            let turn = mid + (place(s) - mid) * zoom;
-            if turn.abs() > 0.375 {
-                continue;
-            }
-            let main = i % (fine / coarse) == 0;
-            let dense = if main { 1.0 } else { open };
-            let long = if main { 7.0 } else { 4.0 };
-            to.line(around(MID, R + 3.0, turn), around(MID, R + 3.0 + long, turn), if main { 1.6 } else { 1.0 }, FAINT.times(dense * (0.6 + 0.8 * open)));
-        }
-        to.line(around(MID, R - 1.0, mid), around(MID, R + 12.0, mid), 2.4, INK);
-        let hz = self.grip.value * 200.0 - 100.0;
-        let sign = if hz > 0.0 { "+" } else { "" };
-        label(to, &format!("{sign}{hz:.*}", if zoom > 2.5 { 1 } else { 0 }), "cents", "Fine");
-    }
-    fn step(&mut self, seconds: f32) -> bool {
-        let a = self.end.go(self.grip.value, 0.025, 0.0002, seconds);
-        let b = self.zoom.go(if self.grip.held() { self.far } else { 1.0 }, 0.06, 0.004, seconds);
-        a || b
-    }
-    fn touch(&mut self, touch: &Touch) {
-        if touch.phase == Phase::Move {
-            self.far = 1.0 + 9.0 * ease(span(far(touch.at, MID), 60.0, 150.0));
-        } else {
-            self.far = 1.0;
-        }
-        self.grip.drag(touch, TURN, LONG * self.far);
-    }
-    fn says(&self) -> String {
-        format!("Fine {:.1} cents", self.grip.value * 200.0 - 100.0)
-    }
-}

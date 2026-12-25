@@ -3,11 +3,12 @@
 use crate::glue::{Curve, ParamInfo, PluginInfo};
 use crate::runtime::taste::{CYCLE, Wave};
 use crate::tests::{BYPASS, INFO, MIX, OFF_ON, OUTPUT, knob, stepped};
-use crate::view::gait::{self, Gait};
-use crate::view::line::{Line, at};
+use crate::view::line::{Line, Point, at};
+use crate::view::look::{self, Look};
 use crate::view::motion::{Leap, Pose};
 use crate::view::parts::HEAD;
-use crate::view::screen::Screen;
+use crate::view::piece::{Phase, Touch};
+use crate::view::screen::{Act, Screen};
 use crate::view::sheet::{DARK, LIGHT};
 use std::collections::BTreeMap;
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -141,13 +142,17 @@ fn 画面_選ぶ線は太くなってから動く() {
     assert!(knob.ends().1 > from.1 && knob.thick() == 1.0);
 }
 
-/// 選ぶ部品の動きを、全部同じ 1 つにした製品
-fn with_gait(gait: &'static Gait) -> &'static PluginInfo {
-    static MADE: Mutex<BTreeMap<usize, &'static PluginInfo>> = Mutex::new(BTreeMap::new());
-    MADE.lock().unwrap().entry(std::ptr::from_ref(gait).addr()).or_insert_with(|| {
-        let params: Vec<ParamInfo> = SAMPLE.params.iter().map(|p| ParamInfo { gait: gait::fits(p.steps).then_some(gait), ..*p }).collect();
+/// どのつまみも、使えるものなら同じ 1 つの見た目にした製品
+fn with_look(name: &'static str) -> &'static PluginInfo {
+    static MADE: Mutex<BTreeMap<&str, &'static PluginInfo>> = Mutex::new(BTreeMap::new());
+    MADE.lock().unwrap().entry(name).or_insert_with(|| {
+        let look: &'static Look = Box::leak(Box::new(look::find(name).unwrap()));
+        let params: Vec<ParamInfo> = SAMPLE.params.iter().map(|p| ParamInfo { look: (!p.is_bypass()).then_some(look), ..*p }).collect();
         Box::leak(Box::new(PluginInfo { params: params.leak(), ..SAMPLE }))
     })
+}
+fn named(kind: impl Fn(&Look) -> bool) -> Vec<&'static str> {
+    look::NAMES.iter().copied().filter(|name| kind(&look::find(name).unwrap())).collect()
 }
 /// drive が大きいほど、選んだものが後ろほど、角ばる音
 fn square(values: &[f64]) -> Option<Wave> {
@@ -158,9 +163,11 @@ fn square(values: &[f64]) -> Option<Wave> {
 /// どの動きも、途中のどのコマでも塗り残しがなく、選んだものの下で止まり、続けて押しても最後に押したものに着く
 #[test]
 fn 画面_選ぶ線の動き_全部() {
-    for (name, gait) in gait::ALL {
+    let names = named(|look| matches!(look, Look::Gait(_)));
+    assert_eq!(names.len(), 12);
+    for name in names {
         for (theme, zoom) in [(LIGHT, 1.0), (DARK, 1.37)] {
-            let info = with_gait(gait);
+            let info = with_look(name);
             let mut values = defaults(info);
             let mut kept = Screen::new(info, theme, zoom, &values);
             kept.listen(|| Box::new(square));
@@ -201,7 +208,7 @@ fn 画面_選ぶ線の動き_全部() {
 fn 画面_波形の線は聞き直す() {
     let heard = Arc::new(AtomicUsize::new(0));
     let count = heard.clone();
-    let info = with_gait(&gait::WAVEFORM);
+    let info = with_look("waveform");
     let mut values = defaults(info);
     let mut screen = Screen::new(info, LIGHT, 1.0, &values);
     screen.listen(|| {
@@ -228,6 +235,201 @@ fn 画面_波形の線は聞き直す() {
     assert_eq!(heard.load(Ordering::Relaxed), 0);
     // 波形の線がない窓は、製品をもう 1 つ作ることもしない
     Screen::new(&SAMPLE, LIGHT, 1.0, &values).listen(|| panic!("聞こうとした"));
+}
+
+/// 窓を、利用者の手で動かす。途中のどのコマでも、塗り残しがないことを確かめる
+struct Hands {
+    name: &'static str,
+    info: &'static PluginInfo,
+    screen: Screen,
+    values: Vec<f64>,
+    picture: Vec<u32>,
+    all: usize,
+    from: Point,
+    acts: Vec<Act>,
+    frame: usize,
+}
+
+impl Hands {
+    fn new(name: &'static str, theme: crate::view::sheet::Theme, zoom: f32) -> Self {
+        let info = with_look(name);
+        let values = defaults(info);
+        let mut screen = Screen::new(info, theme, zoom, &values);
+        let mut picture = blank(&screen);
+        let all = screen.paint_into(&mut picture);
+        Hands { name, info, screen, values, picture, all, from: at(0.0, 0.0), acts: Vec::new(), frame: 0 }
+    }
+    /// つまみ `param` の部品の左上から
+    fn place(&self, param: usize, x: f32, y: f32) -> Point {
+        let area = self.screen.face.parts.iter().find(|part| part.param == param).unwrap().area;
+        at(area.x0 + x, area.y0 + y)
+    }
+    fn touch(&mut self, phase: Phase, to: Point, taps: u32) {
+        if phase == Phase::Down {
+            self.from = to;
+        }
+        let from = self.acts.len();
+        self.screen.touch(&Touch { phase, at: to, from: self.from, turn: at(0.0, 0.0), taps, fine: false }, &mut self.acts);
+        for act in &self.acts[from..] {
+            if let Act::Turn(param, to) = act {
+                self.values[*param] = *to;
+            }
+        }
+    }
+    /// 1 コマ。まだ動いていれば true
+    fn frame(&mut self) -> bool {
+        let moving = self.screen.step(&self.values, FRAME);
+        let count = self.screen.paint_into(&mut self.picture);
+        assert!(count * 3 < self.all, "{}：{} 枚のうち {count} 枚も塗った", self.name, self.all);
+        self.frame += 1;
+        if self.frame.is_multiple_of(3) {
+            let mut whole = blank(&self.screen);
+            self.screen.canvas.spoil_all();
+            self.screen.paint_into(&mut whole);
+            assert!(self.picture == whole, "{} の {} コマ目に、塗り残しがある", self.name, self.frame);
+        }
+        moving
+    }
+    /// 止まるまで待って、初めからその値だった絵と同じことを確かめる
+    fn rest(&mut self) {
+        assert!((0..600).any(|_| !self.frame()), "{} が止まらない", self.name);
+        self.frame();
+        let mut fresh = blank(&self.screen);
+        Screen::new(self.info, self.screen_theme(), self.zoom(), &self.values).paint_into(&mut fresh);
+        assert!(self.picture == fresh, "{} が、値の所で止まらない", self.name);
+    }
+    fn screen_theme(&self) -> crate::view::sheet::Theme {
+        self.screen.theme()
+    }
+    fn zoom(&self) -> f32 {
+        self.screen.zoom()
+    }
+}
+
+const DRIVE: usize = 3;
+const OUT: usize = 2;
+const PHASE: usize = 8;
+const LIMIT: usize = 7;
+
+/// つまみの見た目はどれも、押して引けば動き、離すと止まり、2 回押すと既定に戻る。ホストには、つかんだ・動いた・離した、の順で届く
+#[test]
+fn 画面_つまみの見た目_全部() {
+    let names = named(|look| look.suits(&[]));
+    assert_eq!(names.len(), 8, "{names:?}");
+    for name in names {
+        for (theme, zoom) in [(LIGHT, 1.0), (DARK, 1.37)] {
+            let mut hands = Hands::new(name, theme, zoom);
+            for param in [DRIVE, OUT] {
+                let before = hands.values[param];
+                hands.acts.clear();
+                // うずまきは回す、線は横へ引く、ほかは上へ引く
+                let path = |i: f32| match name {
+                    "coil" => at(49.0 + 40.0 * (i * 0.4).sin(), 49.0 - 40.0 * (i * 0.4).cos()),
+                    "line" | "string" => at(40.0 + 6.0 * i, 76.0),
+                    _ => at(49.0, 49.0 - 8.0 * i),
+                };
+                let start = hands.place(param, path(0.0).x, path(0.0).y);
+                hands.touch(Phase::Down, start, 1);
+                for i in 1..=8 {
+                    let to = hands.place(param, path(i as f32).x, path(i as f32).y);
+                    hands.touch(Phase::Move, to, 1);
+                    hands.frame();
+                }
+                let after = hands.values[param];
+                assert!((after - before).abs() > 0.05, "{name}：引いても動かない {before} → {after}");
+                (0..40).for_each(|_| _ = hands.frame());
+                let end = hands.place(param, path(8.0).x, path(8.0).y);
+                hands.touch(Phase::Up, end, 1);
+                assert!(hands.acts.first() == Some(&Act::Grab(param)) && hands.acts.last() == Some(&Act::Free(param)), "{name} {:?}", hands.acts);
+                assert_eq!(hands.acts.iter().filter(|act| matches!(act, Act::Grab(_) | Act::Free(_))).count(), 2);
+                hands.rest();
+                assert_eq!(hands.values[param], after, "{name}：離したあとに値が動いた");
+                // 自動化で動いても、途中の絵が崩れない
+                hands.values[param] = 0.03;
+                (0..7).for_each(|_| _ = hands.frame());
+                hands.values[param] = 0.98;
+                hands.rest();
+                hands.touch(Phase::Down, start, 2);
+                hands.touch(Phase::Up, start, 2);
+                assert_eq!(hands.values[param], hands.info.params[param].default_host(), "{name}：2 回押しても戻らない");
+                hands.rest();
+            }
+        }
+    }
+}
+
+/// 0 で引っかかる見た目は、0 の近くで 0 になり、通り過ぎれば離れる
+#[test]
+fn 画面_まんなかで引っかかる() {
+    for (name, y) in [("centre", 49.0), ("string", 76.0)] {
+        let mut hands = Hands::new(name, LIGHT, 1.0);
+        hands.values[OUT] = 0.4;
+        hands.rest();
+        let start = hands.place(OUT, 20.0, y);
+        hands.touch(Phase::Down, start, 1);
+        let mut seen = Vec::new();
+        for i in 1..=80 {
+            hands.touch(Phase::Move, at(start.x + 0.5 * i as f32, start.y), 1);
+            hands.frame();
+            seen.push(hands.values[OUT]);
+        }
+        assert!(seen.iter().filter(|x| **x == 0.5).count() >= 2 && seen[79] > 0.53, "{name} {seen:?}");
+        assert!(seen.windows(2).all(|two| two[0] <= two[1]), "{name} {seen:?}");
+    }
+}
+
+/// 段階を回して選ぶ見た目。長い名前でも、開かずに選べる。引くと 1 段ずつ、いちばん近い段に止まる
+#[test]
+fn 画面_段を回して選ぶ_全部() {
+    let names = named(|look| look.suits(&["Low", "High"]) && matches!(look, Look::Dial(_)));
+    assert_eq!(names, ["notch", "dock"]);
+    for name in names {
+        for (theme, zoom) in [(LIGHT, 1.0), (DARK, 1.37)] {
+            let mut hands = Hands::new(name, theme, zoom);
+            for (param, last) in [(PHASE, 2.0), (6, 3.0)] {
+                let (from, by) = if name == "dock" { (at(4.0, 80.0), 90.0) } else { (at(40.0, 49.0), 36.0 * last) };
+                let start = hands.place(param, from.x, from.y);
+                hands.touch(Phase::Down, start, 1);
+                let mut seen = Vec::new();
+                for i in 1..=30 {
+                    hands.touch(Phase::Move, at(start.x + by * i as f32 / 30.0, start.y), 1);
+                    hands.frame();
+                    seen.push(hands.values[param]);
+                }
+                seen.dedup();
+                assert_eq!(seen, (0..=last as usize).map(|i| i as f64).collect::<Vec<_>>(), "{name}");
+                (0..40).for_each(|_| _ = hands.frame());
+                hands.touch(Phase::Up, at(start.x + by, start.y), 1);
+                hands.rest();
+                assert_eq!(hands.values[param], f64::from(last));
+                hands.touch(Phase::Down, start, 2);
+                hands.touch(Phase::Up, start, 2);
+                assert_eq!(hands.values[param], 0.0);
+                hands.rest();
+            }
+        }
+    }
+}
+
+/// 切り替えの見た目はどれも、押すと入り、もう 1 度押すと切れる。動いている途中で押し直しても、最後の値の形で止まる
+#[test]
+fn 画面_切り替えの見た目_全部() {
+    let names = named(|look| look.suits(&["Off", "On"]));
+    assert_eq!(names.len(), 5, "{names:?}");
+    for name in names {
+        for (theme, zoom) in [(LIGHT, 1.0), (DARK, 1.37)] {
+            let mut hands = Hands::new(name, theme, zoom);
+            assert_eq!(hands.values[LIMIT], 1.0);
+            let spot = hands.place(LIMIT, 12.0, 14.0);
+            for (turn, frames) in [600, 600, 4, 9, 2, 600].into_iter().enumerate() {
+                hands.touch(Phase::Down, spot, 1);
+                (0..3).for_each(|_| _ = hands.frame());
+                hands.touch(Phase::Up, spot, 1);
+                assert_eq!(hands.values[LIMIT], (turn % 2) as f64, "{name}");
+                if frames == 600 { hands.rest() } else { (0..frames).for_each(|_| _ = hands.frame()) }
+            }
+        }
+    }
 }
 
 /// 線がかかる所の見積もり（span）は、1 画素も落とさない

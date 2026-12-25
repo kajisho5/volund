@@ -59,7 +59,7 @@ volund temper             # test the result; --quick runs only the short checks
 | `curve`, `k` | `"lin"` | How the position of the knob maps to the value. See the table below |
 | `smooth_ms` | `20` | After a sudden change, the value reaches the new one in a straight line in this time. 0 to 1000. With 0 it changes at the next grid cell |
 | `min_label`, `max_label` | none | What to show at the ends (such as `"Off"`). Up to 32 characters |
-| Stepped values: `steps` | required | The names of the steps: 2 to 128 of them, up to 32 characters each. Write `default` as the name of a step. The items for continuous values cannot be used. `look` sets how the line under the chosen name moves in the window. With `"waveform"` it takes the shape of that sound (12 kinds, spec 11.1) |
+| Stepped values: `steps` | required | The names of the steps: 2 to 128 of them, up to 32 characters each. Write `default` as the name of a step. The items for continuous values cannot be used. `look` sets the look and movement in the window (also for continuous values; 27 kinds in all, spec 11.1). With `"waveform"` the line takes the shape of the chosen sound |
 
 | `curve` | Value at x (0 to 1) | Good for | Condition |
 | --- | --- | --- | --- |
