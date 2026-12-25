@@ -1,6 +1,8 @@
 //! Opens a window on the real OS and touches it. On Linux, each test uses an X11 server of its own (Xvfb)
 
+use super::sounds::Home;
 use super::*;
+use crate::runtime::sounds::{self, Now};
 use crate::view::parts::Face;
 use crate::view::screen::Screen;
 use crate::view::sheet::{DARK, LIGHT};
@@ -46,8 +48,11 @@ impl Clap<'_> {
     }
     /// Until the movement ends
     fn settle(&self) {
+        self.wait(900);
+    }
+    fn wait(&self, milliseconds: u64) {
         let start = Instant::now();
-        while start.elapsed() < Duration::from_millis(900) {
+        while start.elapsed() < Duration::from_millis(milliseconds) {
             self.beat();
         }
     }
@@ -100,6 +105,7 @@ fn fresh(rig: &Rig, width: u32, height: u32) -> Vec<u32> {
 }
 pub(super) fn fresh_of(values: &[f64], width: u32, height: u32) -> Vec<u32> {
     let mut screen = Screen::new(&INFO, LIGHT, 1.0, values);
+    screen.name("Default", Now::new(&INFO).is_changed(&INFO, |i| values[i]));
     screen.resize(width as usize, height as usize);
     let mut to = vec![0; (width * height) as usize];
     screen.paint_into(&mut to);
@@ -438,4 +444,42 @@ fn window_clap_strange_ends_do_not_crash_or_leave_a_knob_held() {
         (gui.destroy)(rig.plugin);
     }
     rig.run(&Audio::new(64));
+}
+
+/// From the first press to the file, and from the list back to the knobs, in a real window
+#[test]
+fn window_keeps_a_sound_and_brings_it_back() {
+    let _server = Server::start();
+    let _home = Home::new();
+    let mut peer = Peer::new();
+    let mut rig = rig::<Scope>(&[(LEVEL, 0.25)]);
+    let clap = Clap::open(&mut rig, peer.parent);
+    let window = peer.children()[0];
+    let values: Vec<f64> = INFO.params.iter().map(|p| clap.rig.value(p.n)).collect();
+    let bar = Screen::new(&INFO, LIGHT, 1.0, &values).face.bar.unwrap();
+    let click = |peer: &mut Peer, x: f32, y: f32| {
+        #[cfg(target_os = "linux")]
+        peer.brush(window);
+        peer.press(window, x, y);
+        peer.release(window, x, y);
+        clap.wait(200);
+    };
+    let (name, y) = (0.5 * (bar.x0 + bar.x1), 0.5 * (bar.y0 + bar.y1));
+    let row = |n: usize| 70.0 + 26.0 * n as f32;
+    click(&mut peer, name, y);
+    click(&mut peer, 60.0, row(0)); // Save as…
+    #[cfg(target_os = "linux")]
+    peer.brush(window);
+    peer.type_in(window, "a 1\n");
+    clap.wait(200);
+    let file = sounds::folder(&INFO).unwrap().join("a 1.vpreset");
+    assert!(std::fs::read_to_string(&file).is_ok_and(|text| text.contains("\nlevel=0.25\n")), "{file:?}");
+
+    click(&mut peer, bar.x0 + 6.0, y); // the one before it is Default
+    assert_eq!(clap.rig.value(LEVEL), INFO.params[LEVEL as usize - 1].default_host());
+    click(&mut peer, name, y);
+    click(&mut peer, 60.0, row(3)); // Save as…, Back to a 1, Default, a 1
+    assert_eq!(clap.rig.value(LEVEL), 0.25);
+    clap.close();
+    assert!(rig.save().windows(5).any(|five| five == b"\x02\x00a 1"), "the project knows its name");
 }

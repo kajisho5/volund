@@ -4,7 +4,7 @@
 # ---- C 設定と番号 ------------------------------------------------------------
 
 [C01]
-title = ["volund.toml の書き方・型・範囲が、決まりに合わない", "volund.toml breaks a rule about form, type or range"]
+title = ["volund.toml か presets/ の書き方・型・範囲が、決まりに合わない", "volund.toml or a file in presets/ breaks a rule about form, type or range"]
 why = [
   "項目の名前の書き間違い、\"\" で囲んだ数、範囲の外の値など。知らない項目も、書き間違いを見逃さないためにエラーにする。",
   "A misspelled item, a number inside quotes, a value out of range and so on. Unknown items are errors too, so that a typo is never missed.",

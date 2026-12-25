@@ -9,7 +9,9 @@ mod win32;
 pub(crate) mod x11;
 
 use crate::runtime::instance::Instance;
+use crate::runtime::sounds::{Now, Refusal, Sound, Values};
 use crate::runtime::wire::Watch;
+use crate::view::bar::Want;
 use crate::view::line::at;
 use crate::view::piece::{Key, Phase, Touch};
 use crate::view::screen::{Act, Screen, natural};
@@ -58,6 +60,8 @@ impl Pace {
 pub(crate) const KIND: (&CStr, &CStr) = (c"x11", c"X11EmbedWindowID");
 #[cfg(windows)]
 pub(crate) const KIND: (&CStr, &CStr) = (c"win32", c"HWND");
+#[cfg(all(windows, not(test)))]
+pub(crate) use win32::documents;
 #[cfg(target_os = "macos")]
 pub(crate) const KIND: (&CStr, &CStr) = (c"cocoa", c"NSView");
 
@@ -117,6 +121,9 @@ impl Window {
         let theme = if ui.dark.unwrap_or_else(Surface::dark) { DARK } else { LIGHT };
         let mut screen = Screen::new(it.info(), theme, 1.0, &values);
         screen.listen(|| it.taste());
+        let now = it.sounds();
+        screen.name(&now.sound.name, now.is_changed(it.info(), |i| values[i]));
+        drop(now);
         let own = natural(&screen.face);
         let chosen = it.zoom().unwrap_or(1.0).clamp(ui.zoom.0, ui.zoom.1);
         let size = (screen.width as u32, screen.height as u32);
@@ -275,6 +282,7 @@ impl Window {
                 self.values[*i] = *x;
             }
         }
+        self.sounds(it, &mut acts);
         if let Some(watch) = &mut self.watch {
             self.screen.hear(watch.read(seconds));
         } else {
@@ -293,6 +301,67 @@ impl Window {
         self.surface = Some(surface);
         self.pace.drew(now, Instant::now());
         acts
+    }
+
+    // ---- The sounds with names ----
+
+    /// Does what was asked about the sounds, and shows which one it is now
+    fn sounds(&mut self, it: &Instance, acts: &mut Vec<Act>) {
+        let info = it.info();
+        for want in self.screen.wants() {
+            match want {
+                Want::Names => {
+                    let (all, now) = (Now::all(info), it.sounds());
+                    let place = all.iter().position(|sound| *sound == now.sound);
+                    let back = now.way_back(info).map(|(name, changed)| if changed { format!("{name} •") } else { name.into() });
+                    self.screen.unfold_sounds(all, place, back);
+                }
+                Want::Step(by) => {
+                    let to = it.sounds().next(&Now::all(info), by);
+                    to.into_iter().for_each(|sound| self.load(it, sound, acts));
+                }
+                Want::Load(sound) => self.load(it, sound, acts),
+                Want::Back => {
+                    let values = it.sounds().back(info);
+                    values.into_iter().for_each(|values| self.turn_to(it, &values, acts));
+                }
+                Want::Save(name) => {
+                    if let Err(why) = it.sounds().save(info, &name, &self.values) {
+                        self.screen.say(format!("Not saved: {why}"));
+                    }
+                }
+            }
+        }
+        let now = it.sounds();
+        self.screen.name(&now.sound.name, now.is_changed(info, |i| self.values[i]));
+    }
+    fn load(&mut self, it: &Instance, sound: Sound, acts: &mut Vec<Act>) {
+        match Now::read(it.info(), &sound) {
+            Ok((values, skipped)) => {
+                let old = self.values.clone();
+                self.turn_to(it, &values, acts);
+                it.sounds().became(it.info(), sound, &old, self.values.clone());
+                if skipped > 0 {
+                    self.screen.say(format!("{skipped} not used"));
+                }
+            }
+            Err(why) => self.screen.say(match why {
+                Refusal::Unread(why) => format!("Not loaded: {why}"),
+                Refusal::TooBig => "Not loaded: too big".into(),
+                Refusal::Unknown => "Not loaded: not a preset".into(),
+                Refusal::Newer => "Not loaded: made by a newer version".into(),
+                Refusal::Other(id) => format!("Not loaded: for {id}"),
+            }),
+        }
+    }
+    /// Moves every knob that differs, one after the other, as if by hand. So every host is told in the way it knows
+    fn turn_to(&mut self, it: &Instance, values: &Values, acts: &mut Vec<Act>) {
+        for (i, (to, now)) in values.iter().zip(&mut self.values).enumerate() {
+            if let Some(x) = to.filter(|x| !it.info().params[i].same_host(*x, *now)) {
+                *now = x;
+                acts.extend([Act::Grab(i), Act::Turn(i, x), Act::Free(i)]);
+            }
+        }
     }
 
     /// The window is gone. Lets go of the knob that was held

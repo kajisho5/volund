@@ -169,3 +169,18 @@ fn numbers_follow_the_lock() {
     let moved = replaced(rest, "[[page]]", &format!("[[param]]{drive}\n\n[[page]]"));
     assert_eq!(run(&product, &format!("{head}{moved}"), COUNT), row(2, 0, 1));
 }
+
+/// The sounds in presets/, in the order of their names, with the numbers of volund.lock
+#[test]
+fn sounds_arrive_unchanged() {
+    let product = product("sounds");
+    let head = "VOLUND-PRESET 1\nplugin=com.example.first-blade\n";
+    for (name, text) in [("夜 é", "tone=500\n\ndrive=0.1"), ("Air", "shape=Hard\r\nvolund.mix=35\n"), ("Zero", "")] {
+        product.put(&format!("presets/{name}.vpreset"), format!("{head}{text}"));
+    }
+    product.put("presets/notes.txt", "not a sound");
+    product.put("presets/.hidden.vpreset", "not a sound");
+    let dump = COUNT.replace("println!(\"{}", "println!(\"{:?}\", it.sounds.iter().map(|s| (s.name, s.values)).collect::<Vec<_>>());\n    println!(\"{}");
+    let shown = run(&product, example(), &dump);
+    assert_eq!(shown.lines().next(), Some(r#"[("Air", [(6, 1.0), (2, 35.0)]), ("Zero", []), ("夜 é", [(5, 500.0), (4, 0.1)])]"#));
+}

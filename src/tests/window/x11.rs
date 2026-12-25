@@ -92,6 +92,10 @@ impl Peer {
     pub fn drag(&mut self, window: usize, x: f32, y: f32) {
         self.tell(window, MOVE, 0, x, y, 1 << 8);
     }
+    /// The keys went from a window of the DAW to another one of its own, while the mouse was on this window
+    pub fn brush(&mut self, window: usize) {
+        self.tell(window, 10, 5, 0.0, 0.0, 0);
+    }
     pub fn release(&mut self, window: usize, x: f32, y: f32) {
         self.tell(window, UP, 1, x, y, 1 << 8);
     }

@@ -1,0 +1,94 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 458" width="760" height="458" fill="none" color="#111317" style="--alarm:#ed3b17" font-family="Geist,'Hiragino Sans','Noto Sans JP','Noto Sans CJK JP','Yu Gothic UI',sans-serif" role="img">
+<title>いちばん上の行の音色の名前。空いたマスはない</title>
+<style></style>
+<defs>
+</defs>
+<path d="M256 26h12" stroke="currentColor" stroke-width="1.2"/>
+<text x="276" y="30" font-size="13" font-weight="400" text-anchor="start" fill="currentColor">名前だけ</text>
+<path d="M377 21.5h12M377 26h8M377 30.5h8" stroke="currentColor" stroke-width="1.2"/>
+<text x="397" y="30" font-size="13" font-weight="400" text-anchor="start" fill="currentColor">一覧が</text>
+<text x="397" y="48" font-size="13" font-weight="400" text-anchor="start" fill="currentColor">開いている</text>
+<path d="M498 30.5h12M504 19.5v9" stroke="currentColor" stroke-width="1.2"/>
+<text x="518" y="30" font-size="13" font-weight="400" text-anchor="start" fill="currentColor">名前を</text>
+<text x="518" y="48" font-size="13" font-weight="400" text-anchor="start" fill="currentColor">書いている</text>
+<path d="M619 30.5h12M625 19.5v9" stroke="var(--alarm)" stroke-width="2"/>
+<text x="639" y="30" font-size="13" font-weight="400" text-anchor="start" fill="currentColor">入れ替えるか</text>
+<text x="639" y="48" font-size="13" font-weight="400" text-anchor="start" fill="currentColor">聞いている</text>
+<path d="M20 68H740" stroke="currentColor" stroke-width="1.2" stroke-opacity="0.5"/>
+<text x="20" y="97" font-size="13" font-weight="400" text-anchor="start" fill="currentColor">名前を押す</text>
+<path d="M256 87.5h12M256 92h8M256 96.5h8" stroke="currentColor" stroke-width="1.2"/>
+<text x="276" y="97" font-size="13" font-weight="400" text-anchor="start" fill="currentColor">一覧を開く</text>
+<path d="M377 92h12" stroke="currentColor" stroke-width="1.2"/>
+<text x="397" y="97" font-size="13" font-weight="400" text-anchor="start" fill="currentColor">一覧を閉じる</text>
+<path d="M498 96.5h12M504 85.5v9" stroke="currentColor" stroke-width="1.2" stroke-opacity="0.3"/>
+<path d="M619 96.5h12M625 85.5v9" stroke="var(--alarm)" stroke-width="2" stroke-opacity="0.3"/>
+<text x="20" y="129" font-size="13" font-weight="400" text-anchor="start" fill="currentColor">矢印を押す</text>
+<path d="M256 124h12" stroke="currentColor" stroke-width="1.2"/>
+<text x="276" y="129" font-size="13" font-weight="400" text-anchor="start" fill="currentColor">隣の音色へ</text>
+<path d="M377 124h12" stroke="currentColor" stroke-width="1.2"/>
+<text x="397" y="129" font-size="13" font-weight="400" text-anchor="start" fill="currentColor">一覧を閉じる</text>
+<path d="M498 128.5h12M504 117.5v9" stroke="currentColor" stroke-width="1.2" stroke-opacity="0.3"/>
+<path d="M619 128.5h12M625 117.5v9" stroke="var(--alarm)" stroke-width="2" stroke-opacity="0.3"/>
+<text x="20" y="161" font-size="13" font-weight="400" text-anchor="start" fill="currentColor">一覧の音色を選ぶ</text>
+<path d="M256 156h12" stroke="currentColor" stroke-width="1.2" stroke-opacity="0.3"/>
+<path d="M377 156h12" stroke="currentColor" stroke-width="1.2"/>
+<text x="397" y="161" font-size="13" font-weight="400" text-anchor="start" fill="currentColor">その音色に</text>
+<path d="M498 160.5h12M504 149.5v9" stroke="currentColor" stroke-width="1.2" stroke-opacity="0.3"/>
+<path d="M619 160.5h12M625 149.5v9" stroke="var(--alarm)" stroke-width="2" stroke-opacity="0.3"/>
+<text x="20" y="193" font-size="13" font-weight="400" text-anchor="start" fill="currentColor">「Back to …」を選ぶ</text>
+<path d="M256 188h12" stroke="currentColor" stroke-width="1.2" stroke-opacity="0.3"/>
+<path d="M377 188h12" stroke="currentColor" stroke-width="1.2"/>
+<text x="397" y="193" font-size="13" font-weight="400" text-anchor="start" fill="currentColor">元に戻す</text>
+<path d="M498 192.5h12M504 181.5v9" stroke="currentColor" stroke-width="1.2" stroke-opacity="0.3"/>
+<path d="M619 192.5h12M625 181.5v9" stroke="var(--alarm)" stroke-width="2" stroke-opacity="0.3"/>
+<text x="20" y="225" font-size="13" font-weight="400" text-anchor="start" fill="currentColor">「Save as…」を選ぶ</text>
+<path d="M256 220h12" stroke="currentColor" stroke-width="1.2" stroke-opacity="0.3"/>
+<path d="M377 224.5h12M383 213.5v9" stroke="currentColor" stroke-width="1.2"/>
+<text x="397" y="225" font-size="13" font-weight="400" text-anchor="start" fill="currentColor">書き始める</text>
+<path d="M498 224.5h12M504 213.5v9" stroke="currentColor" stroke-width="1.2" stroke-opacity="0.3"/>
+<path d="M619 224.5h12M625 213.5v9" stroke="var(--alarm)" stroke-width="2" stroke-opacity="0.3"/>
+<text x="20" y="257" font-size="13" font-weight="400" text-anchor="start" fill="currentColor">文字を打つ、消す</text>
+<path d="M256 252h12" stroke="currentColor" stroke-width="1.2" stroke-opacity="0.3"/>
+<path d="M377 247.5h12M377 252h8M377 256.5h8" stroke="currentColor" stroke-width="1.2" stroke-opacity="0.3"/>
+<path d="M498 256.5h12M504 245.5v9" stroke="currentColor" stroke-width="1.2"/>
+<text x="518" y="257" font-size="13" font-weight="400" text-anchor="start" fill="currentColor">文字が変わる</text>
+<path d="M619 256.5h12M625 245.5v9" stroke="currentColor" stroke-width="1.2"/>
+<text x="639" y="257" font-size="13" font-weight="400" text-anchor="start" fill="currentColor">文字が変わる</text>
+<text x="20" y="289" font-size="13" font-weight="400" text-anchor="start" fill="currentColor">決める：新しい名前</text>
+<path d="M256 284h12" stroke="currentColor" stroke-width="1.2" stroke-opacity="0.3"/>
+<path d="M377 279.5h12M377 284h8M377 288.5h8" stroke="currentColor" stroke-width="1.2" stroke-opacity="0.3"/>
+<path d="M498 284h12" stroke="currentColor" stroke-width="1.2"/>
+<text x="518" y="289" font-size="13" font-weight="400" text-anchor="start" fill="currentColor">保存する</text>
+<path d="M619 284h12" stroke="currentColor" stroke-width="1.2"/>
+<text x="639" y="289" font-size="13" font-weight="400" text-anchor="start" fill="currentColor">保存する</text>
+<text x="20" y="321" font-size="13" font-weight="400" text-anchor="start" fill="currentColor">決める：もうある名前</text>
+<path d="M256 316h12" stroke="currentColor" stroke-width="1.2" stroke-opacity="0.3"/>
+<path d="M377 311.5h12M377 316h8M377 320.5h8" stroke="currentColor" stroke-width="1.2" stroke-opacity="0.3"/>
+<path d="M498 320.5h12M504 309.5v9" stroke="var(--alarm)" stroke-width="2"/>
+<text x="518" y="321" font-size="13" font-weight="400" text-anchor="start" fill="currentColor">聞く</text>
+<path d="M619 316h12" stroke="currentColor" stroke-width="1.2"/>
+<text x="639" y="321" font-size="13" font-weight="400" text-anchor="start" fill="currentColor">保存する</text>
+<text x="20" y="353" font-size="13" font-weight="400" text-anchor="start" fill="currentColor">決める：使えない名前</text>
+<path d="M256 348h12" stroke="currentColor" stroke-width="1.2" stroke-opacity="0.3"/>
+<path d="M377 343.5h12M377 348h8M377 352.5h8" stroke="currentColor" stroke-width="1.2" stroke-opacity="0.3"/>
+<path d="M498 352.5h12M504 341.5v9" stroke="currentColor" stroke-width="1.2"/>
+<text x="518" y="353" font-size="13" font-weight="400" text-anchor="start" fill="currentColor">赤い線で断る</text>
+<path d="M619 352.5h12M625 341.5v9" stroke="currentColor" stroke-width="1.2"/>
+<text x="639" y="353" font-size="13" font-weight="400" text-anchor="start" fill="currentColor">赤い線で断る</text>
+<text x="20" y="385" font-size="13" font-weight="400" text-anchor="start" fill="currentColor">Escape を押す</text>
+<path d="M256 380h12" stroke="currentColor" stroke-width="1.2" stroke-opacity="0.3"/>
+<path d="M377 380h12" stroke="currentColor" stroke-width="1.2"/>
+<text x="397" y="385" font-size="13" font-weight="400" text-anchor="start" fill="currentColor">一覧を閉じる</text>
+<path d="M498 380h12" stroke="currentColor" stroke-width="1.2"/>
+<text x="518" y="385" font-size="13" font-weight="400" text-anchor="start" fill="currentColor">書くのをやめる</text>
+<path d="M619 384.5h12M625 373.5v9" stroke="currentColor" stroke-width="1.2"/>
+<text x="639" y="385" font-size="13" font-weight="400" text-anchor="start" fill="currentColor">名前に戻る</text>
+<text x="20" y="417" font-size="13" font-weight="400" text-anchor="start" fill="currentColor">ほかの所を押す、窓を離れる</text>
+<path d="M256 412h12" stroke="currentColor" stroke-width="1.2" stroke-opacity="0.3"/>
+<path d="M377 412h12" stroke="currentColor" stroke-width="1.2"/>
+<text x="397" y="417" font-size="13" font-weight="400" text-anchor="start" fill="currentColor">一覧を閉じる</text>
+<path d="M498 412h12" stroke="currentColor" stroke-width="1.2"/>
+<text x="518" y="417" font-size="13" font-weight="400" text-anchor="start" fill="currentColor">書くのをやめる</text>
+<path d="M619 412h12" stroke="currentColor" stroke-width="1.2"/>
+<text x="639" y="417" font-size="13" font-weight="400" text-anchor="start" fill="currentColor">書くのをやめる</text>
+</svg>

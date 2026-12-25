@@ -47,3 +47,9 @@ gdi32.dll:
 
 advapi32.dll:
     RegGetValueW
+
+shell32.dll:
+    SHGetKnownFolderPath
+
+ole32.dll:
+    CoTaskMemFree

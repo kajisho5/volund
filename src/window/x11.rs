@@ -474,7 +474,8 @@ impl Surface {
             },
             5 if detail == 1 => give(Event::Up { x, y, fine }),
             6 => give(Event::Move { x, y, fine }),
-            10 => give(Event::KeysGone),
+            // 5 to 7 only say that they went away from around the mouse. Windows of the DAW do that at every press
+            10 if detail < 5 => give(Event::KeysGone),
             12 => give(Event::Expose),
             17 => return Err(bad("the host destroyed the window")),
             34 => self.keys = Keys::load(&mut self.pipe, self.keys.first, (self.keys.table.len() / self.keys.wide.max(1) + usize::from(self.keys.first) - 1).min(255) as u8)?,

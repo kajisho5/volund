@@ -3,6 +3,8 @@
 use crate::effect::GRID;
 use crate::glue::{Curve, PluginInfo, Reading};
 use crate::runtime::inspect::Look;
+use crate::runtime::sounds;
+use crate::view::bar::{self, Bar, Spot as On, Stand, Want};
 use crate::view::button::Button;
 use crate::view::canvas::{Canvas, Mark, Said, TILE, Tile};
 use crate::view::font;
@@ -13,7 +15,7 @@ use crate::runtime::taste::{CYCLE, Wave};
 use crate::runtime::wire::News;
 use crate::view::parts::{Face, HEAD, Heard, Kind, MARGIN, Mood, Paper, Pose, Typing};
 use crate::view::piece::{Change, Key, Phase, Piece, Sound, Touch, far};
-use crate::view::sheet::{DARK, GROUND, INK, LIGHT, NAME, Side, THIN, Theme};
+use crate::view::sheet::{DARK, GROUND, HINT, INK, LIGHT, NAME, Side, THIN, Theme};
 
 const LONG: f64 = 200.0; // dragging this far moves it from end to end
 const FINE: f64 = 0.125; // how fine it is while Shift is pressed
@@ -45,6 +47,8 @@ enum Hold {
     /// On a meter
     Meter(usize),
     Button(usize),
+    /// On the name of the sound, or beside it
+    Bar(On),
     /// On an opened list
     Choose,
 }
@@ -52,7 +56,7 @@ impl Hold {
     fn hand(self) -> Hand {
         match self {
             Hold::Drag { .. } => Hand::Drag,
-            Hold::Press(_) | Hold::Page(_) | Hold::Choose => Hand::Press,
+            Hold::Press(_) | Hold::Page(_) | Hold::Bar(_) | Hold::Choose => Hand::Press,
             Hold::Meter(_) | Hold::Button(_) => Hand::Pass,
         }
     }
@@ -60,7 +64,10 @@ impl Hold {
 
 /// An opened list
 struct Open {
-    part: usize,
+    part: Option<usize>, // None for the sounds
+    rows: Vec<String>,
+    lead: usize, // how many rows at the top are not choices but things to do
+    from: Area, // what it opens from
     over: usize, // the marked row
     way: Spring, // the shape is closed at 0 and open at 1
     mark: Spring,
@@ -96,6 +103,8 @@ pub(crate) struct Screen {
     open: Option<Open>,
     focus: Option<usize>, // what the keys move. If it is larger than the number of parts, the buttons that follow them
     typing: Option<Typing>,
+    bar: Option<Bar>, // the name of the sound
+    wants: Vec<Want>, // what was asked about the sounds and has not been handed over yet
     pub canvas: Canvas,
 }
 
@@ -117,13 +126,14 @@ impl Screen {
         let size = ((own.0 * zoom).ceil() as usize, (own.1 * zoom).ceil() as usize);
         let zoom = zoom * zoom_for(&face, own.0, own.1);
         let poses = face.parts.iter().map(|part| face.pose(part, values, sine)).collect();
-        let stale = vec![true; face.parts.len() + face.buttons.len()];
+        let stale = vec![true; face.parts.len() + face.buttons.len() + 1];
+        let bar = face.bar.map(Bar::new);
         let tab = Leap::at(face.tab_line(0));
         let meters = face.meters.iter().map(|meter| (&info.readouts[meter.readout], meter.area)).map(|(r, area)| r.look.gauge(r, area.x1 - area.x0)).collect();
         let buttons = info.actions.iter().zip(&face.buttons).map(|(action, &area)| Button::new(action.name, action.look, action.feel, area)).collect();
         let mut screen = Screen {
             face, width: 0, height: 0, paper: Paper { theme, zoom, shift: at(0.0, 0.0) }, poses, meters, buttons, pressed: Vec::new(), over: None, page: 0, slide: Spring::new(0.0), tab, taste: None, shown: values.into(), turned: false, stale, hold: None, open: None,
-            focus: None, typing: None, canvas: Canvas::new(0, 0, theme.ground),
+            focus: None, typing: None, bar, wants: Vec::new(), canvas: Canvas::new(0, 0, theme.ground),
         };
         screen.lay(size, zoom);
         screen
@@ -250,6 +260,15 @@ impl Screen {
         self.paper.theme
     }
     #[cfg(test)]
+    pub(crate) fn stand(&self) -> Stand {
+        self.bar.as_ref().map_or(Stand::Shut, |bar| bar.stand)
+    }
+    /// Is the list of sounds open, and not closing?
+    #[cfg(test)]
+    pub(crate) fn is_listing(&self) -> bool {
+        self.open.as_ref().is_some_and(|open| open.part.is_none() && !open.closing)
+    }
+    #[cfg(test)]
     pub(crate) fn page(&self) -> usize {
         self.page
     }
@@ -260,7 +279,7 @@ impl Screen {
 
     /// Is text being typed? Only during this are the keys taken from the host
     pub(crate) fn writes(&self) -> bool {
-        self.typing.is_some()
+        self.typing.is_some() || self.bar.as_ref().is_some_and(Bar::writes)
     }
     /// The knob that is being moved
     fn held(&self) -> Option<usize> {
@@ -337,8 +356,13 @@ impl Screen {
                 moving = true;
             }
         }
+        if let Some(bar) = &mut self.bar {
+            let (waits, gone) = bar.step(seconds);
+            *self.stale.last_mut().unwrap_or(&mut false) |= gone;
+            moving |= waits;
+        }
         if let Some(open) = &mut self.open {
-            let (columns, rows) = grid(&self.face, open.part);
+            let (columns, rows) = grid(&self.face, open.rows.len());
             let fit = shown_columns(&self.face);
             let column = open.over / rows;
             let slide = (column as f32 - fit as f32 + 1.0).max(0.0).min((columns.max(fit) - fit) as f32);
@@ -380,6 +404,10 @@ impl Screen {
                 self.canvas.show(2 + from + self.meters.len() + i, marks);
             }
         }
+        if let (true, Some(bar)) = (self.stale.last_mut().is_some_and(std::mem::take), &self.bar) {
+            let marks = self.paper.draw(|to| bar.draw(to, self.focus == Some(from + self.buttons.len())));
+            self.canvas.show(3 + from + self.meters.len() + self.buttons.len(), marks);
+        }
     }
 
     /// Draws the opened list again
@@ -407,18 +435,17 @@ impl Screen {
 
     /// The list. The line under the name grows to the width of the window, and the names line up below it
     fn list(&self, open: &Open) -> Vec<Mark> {
-        let (part, info) = (&self.face.parts[open.part], self.face.param(open.part));
-        let (_, rows) = grid(&self.face, open.part);
-        let (t, wide) = (open.way.at.clamp(0.0, 1.0), column_width(&self.face, open.part));
+        let (_, rows) = grid(&self.face, open.rows.len());
+        let (t, wide) = (open.way.at.clamp(0.0, 1.0), column_width(&self.face, &open.rows));
         let (width, height) = (self.face.width, self.face.height);
         self.paper.draw(|to| {
             let top = HEAD - 8.0;
             to.faded(span(t, 0.0, 0.45), |to| to.block(Area { x0: 0.0, y0: top - 6.0, x1: width, y1: height }, GROUND));
-            let y = mix(part.area.y0 + 32.0, top, ease(t));
-            let (x0, x1) = (mix(part.area.x0, MARGIN, ease(t)), mix(part.area.x1, width - MARGIN, ease(t)));
+            let y = mix(open.from.y0 + 32.0, top, ease(t));
+            let (x0, x1) = (mix(open.from.x0, MARGIN, ease(t)), mix(open.from.x1, width - MARGIN, ease(t)));
             to.line(at(x0, y), at(x1, y), mix(THIN, 4.0, t), INK.times(mix(0.5, 1.0, t)));
             to.within(Area { x0: MARGIN - 14.0, y0: top, x1: width - MARGIN + 14.0, y1: height }, |to| {
-                for (i, step) in info.steps.iter().enumerate() {
+                for (i, step) in open.rows.iter().enumerate() {
                     let (column, row) = (i / rows, i % rows);
                     let come = span(t, 0.2 + 0.05 * row as f32, 0.6 + 0.05 * row as f32);
                     let on = (1.0 - (open.mark.at - i as f32).abs()).clamp(0.0, 1.0);
@@ -429,6 +456,9 @@ impl Screen {
                     }
                     to.fitted(step, at(x + 13.0 * on, y - 8.0 * (1.0 - ease(come))), NAME, INK.times((0.6 + 0.4 * on) * come), Side::Left, wide - 18.0);
                     to.line(at(x, y - 4.5 - 7.0 * on), at(x, y - 4.5 + 7.0 * on), 4.0, INK.times(on * come));
+                    if i + 1 == open.lead {
+                        to.line(at(x, y + 8.5), at(x + wide - 18.0, y + 8.5), THIN, HINT.times(come)); // what can be done, and below it the choices
+                    }
                 }
             });
         })
@@ -442,7 +472,7 @@ impl Screen {
         let turn = match touch.phase {
             Phase::Down => {
                 if self.hold.is_none() {
-                    self.settle_keys(acts);
+                    self.settle_keys(touch.at, acts);
                 }
                 aim = self.aim(touch.at);
                 Turn::Down(match aim.map(Hold::hand) {
@@ -492,12 +522,15 @@ impl Screen {
     }
 
     /// Something else was touched. Settles the number that was being typed, and the keys no longer go to the part
-    fn settle_keys(&mut self, acts: &mut Vec<Act>) {
+    fn settle_keys(&mut self, p: Point, acts: &mut Vec<Act>) {
         if self.open.as_ref().is_some_and(|open| !open.closing) {
             return;
         }
         if !self.finish_typing(acts) {
             self.typing = None; // something else was touched while it still could not be read
+        }
+        if self.bar.as_ref().is_some_and(|bar| bar.writes() && bar.spot(p).is_none()) {
+            self.turn_bar(bar::Turn::Away);
         }
         self.look_at(None);
     }
@@ -505,6 +538,9 @@ impl Screen {
     fn aim(&self, p: Point) -> Option<Hold> {
         if self.open.as_ref().is_some_and(|open| !open.closing) {
             return Some(Hold::Choose);
+        }
+        if let Some(on) = self.bar.as_ref().and_then(|bar| bar.spot(p)) {
+            return Some(Hold::Bar(on));
         }
         let other = || self.face.tab(p).map(Hold::Page).or_else(|| self.face.over(p).map(Hold::Meter)).or_else(|| self.face.button(p).map(Hold::Button));
         other().or_else(|| {
@@ -572,6 +608,7 @@ impl Screen {
     fn decide(&mut self, hold: Hold, touch: &Touch, acts: &mut Vec<Act>) {
         match hold {
             Hold::Page(page) if self.face.tab(touch.at) == Some(page) => self.leaf(page),
+            Hold::Bar(on) if self.bar.as_ref().and_then(|bar| bar.spot(touch.at)) == Some(on) => self.press_bar(on),
             Hold::Press(part) if self.hit(touch.at) == Some(part) => {
                 let param = self.face.parts[part].param;
                 match self.face.parts[part].kind {
@@ -587,7 +624,7 @@ impl Screen {
                 if let Some(i) = self.row(touch.at) {
                     self.choose(i, acts);
                 } else if !self.on_list(touch.at) {
-                    self.fold();
+                    self.shut();
                 }
             }
             _ => {}
@@ -597,7 +634,7 @@ impl Screen {
     fn wheel(&mut self, touch: &Touch, acts: &mut Vec<Act>) {
         let turn = touch.turn.x - touch.turn.y;
         if let Some(open) = self.open.as_mut().filter(|open| !open.closing) {
-            let last = self.face.param(open.part).steps.len() - 1;
+            let last = open.rows.len() - 1;
             open.over = if turn < 0.0 { (open.over + 1).min(last) } else { open.over.saturating_sub(1) };
             return;
         }
@@ -623,8 +660,12 @@ impl Screen {
         if self.typing.is_some() {
             return self.write(key, fine, acts);
         }
+        if self.bar.as_ref().is_some_and(Bar::writes) {
+            self.write_name(key);
+            return true;
+        }
         if let Some(open) = self.open.as_mut().filter(|open| !open.closing) {
-            let (last, rows) = (self.face.param(open.part).steps.len() - 1, grid(&self.face, open.part).1);
+            let (last, rows) = (open.rows.len() - 1, grid(&self.face, open.rows.len()).1);
             match key {
                 Key::Up => open.over = open.over.saturating_sub(1),
                 Key::Down => open.over = (open.over + 1).min(last),
@@ -636,13 +677,13 @@ impl Screen {
                     let over = open.over;
                     self.choose(over, acts);
                 }
-                Key::Escape => self.fold(),
+                Key::Escape => self.shut(),
                 _ => return false,
             }
             return true;
         }
         if key == Key::Tab {
-            let count = self.face.parts.len() + self.buttons.len();
+            let count = self.face.parts.len() + self.buttons.len() + usize::from(self.bar.is_some());
             let next = self.focus.map_or(if fine { count - 1 } else { 0 }, |i| (i + if fine { count - 1 } else { 1 }) % count);
             if let Some(page) = self.face.parts.get(next).and_then(|part| part.page) {
                 self.leaf(page);
@@ -652,6 +693,16 @@ impl Screen {
         }
         let Some(part) = self.focus else { return false };
         if let Some(i) = part.checked_sub(self.face.parts.len()) {
+            if i == self.buttons.len() {
+                match key {
+                    Key::Up | Key::Left => self.press_bar(On::Previous),
+                    Key::Down | Key::Right => self.press_bar(On::Next),
+                    Key::Enter => self.press_bar(On::Name),
+                    Key::Escape => self.look_at(None),
+                    _ => return false,
+                }
+                return true;
+            }
             match key {
                 Key::Enter if self.buttons[i].enter() => self.pressed.push(i),
                 Key::Enter => {}
@@ -683,8 +734,8 @@ impl Screen {
     fn look_at(&mut self, part: Option<usize>) {
         for i in [std::mem::replace(&mut self.focus, part), part].into_iter().flatten() {
             self.stale[i] = true;
-            if let Some(button) = i.checked_sub(self.face.parts.len()) {
-                self.buttons[button].leave(); // a hold that was started with Enter
+            if let Some(button) = i.checked_sub(self.face.parts.len()).and_then(|i| self.buttons.get_mut(i)) {
+                button.leave(); // a hold that was started with Enter
             }
         }
     }
@@ -706,8 +757,105 @@ impl Screen {
         if let Some(typing) = self.typing.take() {
             self.stale[typing.part] = true;
         }
+        if self.bar.as_ref().is_some_and(Bar::writes) {
+            self.turn_bar(bar::Turn::Away);
+        }
         self.look_at(None);
         self.redraw();
+    }
+
+    // ---- The name of the sound ----
+
+    /// Hands over what was asked about the sounds, in order
+    pub(crate) fn wants(&mut self) -> Vec<Want> {
+        std::mem::take(&mut self.wants)
+    }
+    /// Which sound it is now, and whether a knob has moved since
+    pub(crate) fn name(&mut self, name: &str, changed: bool) {
+        self.refresh_bar(|bar| bar.show(name, changed));
+    }
+    /// Something about the sounds that the user has to know
+    pub(crate) fn say(&mut self, message: String) {
+        self.refresh_bar(|bar| {
+            bar.say(message);
+            true
+        });
+    }
+    /// The answer to [`Want::Names`]: opens the list. `back` is the name of the sound it can go back to
+    pub(crate) fn unfold_sounds(&mut self, all: Vec<sounds::Sound>, now: Option<usize>, back: Option<String>) {
+        let Some(bar) = self.bar.as_mut().filter(|bar| bar.stand == Stand::Open) else { return };
+        (bar.all, bar.back) = (all, back);
+        let (rows, lead, from) = (bar.rows(), bar.lead(), bar.area);
+        let over = now.map_or(0, |now| lead + now);
+        self.open = Some(Open { part: None, rows, lead, from, over, way: Spring::new(0.0), mark: Spring::new(over as f32), slide: Spring::new(0.0), closing: false });
+    }
+    fn refresh_bar(&mut self, change: impl FnOnce(&mut Bar) -> bool) {
+        if let (Some(bar), Some(stale)) = (&mut self.bar, self.stale.last_mut()) {
+            *stale |= change(bar);
+        }
+    }
+    fn press_bar(&mut self, on: On) {
+        match on {
+            On::Previous => self.want_after(bar::Turn::Arrow, Want::Step(-1)),
+            On::Next => self.want_after(bar::Turn::Arrow, Want::Step(1)),
+            On::Name => self.want_after(bar::Turn::Name, Want::Names),
+            On::Finish => self.finish_name(),
+        }
+    }
+    /// What to do in which situation is in the table of [`bar::next`]. Returns what is left to do
+    fn turn_bar(&mut self, turn: bar::Turn) -> bar::Do {
+        let Some(bar) = &mut self.bar else { return bar::Do::Nothing };
+        let (stand, act) = bar::next(bar.stand, turn);
+        bar.stand = stand;
+        match act {
+            bar::Do::Refuse => bar.refuse(),
+            bar::Do::Fold => self.fold(),
+            _ => {}
+        }
+        self.refresh_bar(|_| true);
+        act
+    }
+    fn want_after(&mut self, turn: bar::Turn, want: Want) {
+        if matches!(self.turn_bar(turn), bar::Do::Step | bar::Do::Unfold | bar::Do::Load | bar::Do::Back | bar::Do::Save) {
+            self.wants.push(want);
+        }
+    }
+    fn finish_name(&mut self) {
+        if let Some((turn, name)) = self.bar.as_ref().map(|bar| (bar.finished(), bar.to_save())) {
+            self.want_after(turn, Want::Save(name));
+        }
+    }
+    fn write_name(&mut self, key: Key) {
+        let c = match key {
+            Key::Char(c) => Some(c),
+            Key::Backspace | Key::Delete => None,
+            Key::Enter => return self.finish_name(),
+            Key::Escape => {
+                self.turn_bar(bar::Turn::Escape);
+                return;
+            }
+            _ => return,
+        };
+        if self.turn_bar(bar::Turn::Type) == bar::Do::Edit {
+            self.refresh_bar(|bar| {
+                bar.edit(c);
+                true
+            });
+        }
+    }
+    /// A row of the list of sounds was chosen
+    fn choose_sound(&mut self, row: usize) {
+        let Some(bar) = &self.bar else { return };
+        let (turn, sound) = (bar.chosen(row), row.checked_sub(bar.lead()).and_then(|i| bar.all.get(i)).cloned());
+        match (turn, sound) {
+            (bar::Turn::Sound, Some(sound)) => self.want_after(turn, Want::Load(sound)),
+            (bar::Turn::Back, _) => self.want_after(turn, Want::Back),
+            _ if self.turn_bar(turn) == bar::Do::Begin => self.refresh_bar(|bar| {
+                bar.begin();
+                true
+            }),
+            _ => {}
+        }
     }
 
     // ---- Typing numbers ----
@@ -760,7 +908,15 @@ impl Screen {
 
     fn unfold(&mut self, part: usize) {
         let now = self.shown[self.face.parts[part].param] as usize;
-        self.open = Some(Open { part, over: now, way: Spring::new(0.0), mark: Spring::new(now as f32), slide: Spring::new(0.0), closing: false });
+        let rows = self.face.param(part).steps.iter().map(|step| step.to_string()).collect();
+        self.open = Some(Open { part: Some(part), rows, lead: 0, from: self.face.parts[part].area, over: now, way: Spring::new(0.0), mark: Spring::new(now as f32), slide: Spring::new(0.0), closing: false });
+    }
+    /// Closes it without choosing
+    fn shut(&mut self) {
+        match &self.open {
+            Some(Open { part: None, .. }) => _ = self.turn_bar(bar::Turn::Away),
+            _ => self.fold(),
+        }
     }
     fn fold(&mut self) {
         if let Some(open) = &mut self.open {
@@ -770,8 +926,10 @@ impl Screen {
     fn choose(&mut self, row: usize, acts: &mut Vec<Act>) {
         if let Some(open) = &mut self.open {
             open.over = row;
-            let param = self.face.parts[open.part].param;
-            self.set(param, row as f64, acts);
+            match open.part {
+                Some(part) => self.set(self.face.parts[part].param, row as f64, acts),
+                None => self.choose_sound(row),
+            }
         }
         self.fold();
     }
@@ -781,12 +939,12 @@ impl Screen {
     /// The row at that place in the opened list
     fn row(&self, p: Point) -> Option<usize> {
         let open = self.open.as_ref().filter(|open| !open.closing)?;
-        let (_, rows) = grid(&self.face, open.part);
-        let (column, row) = (((p.x - MARGIN + 6.0) / column_width(&self.face, open.part) + open.slide.at).floor(), ((p.y - HEAD) / ROW).floor());
+        let (_, rows) = grid(&self.face, open.rows.len());
+        let (column, row) = (((p.x - MARGIN + 6.0) / column_width(&self.face, &open.rows) + open.slide.at).floor(), ((p.y - HEAD) / ROW).floor());
         if column < 0.0 || !(0.0..rows as f32).contains(&row) || !(0.0..self.face.width).contains(&p.x) {
             return None;
         }
-        Some(column as usize * rows + row as usize).filter(|i| *i < self.face.param(open.part).steps.len())
+        Some(column as usize * rows + row as usize).filter(|i| *i < open.rows.len())
     }
 
     // ---- Values ----
@@ -827,18 +985,18 @@ impl Screen {
 }
 
 /// How many columns and rows an opened list has. As many rows as fit in the height of the window, then the next column
-fn grid(face: &Face, part: usize) -> (usize, usize) {
+fn grid(face: &Face, count: usize) -> (usize, usize) {
     let rows = (((face.height - HEAD - 6.0) / ROW) as usize).max(1);
-    (face.param(part).steps.len().div_ceil(rows), rows)
+    (count.div_ceil(rows), rows)
 }
 fn shown_columns(face: &Face) -> usize {
     (((face.width - MARGIN * 2.0) / COLUMN) as usize).max(1)
 }
 /// If the names are long, the columns get wider. If there is only one column, it may use up to the width of the window
-fn column_width(face: &Face, part: usize) -> f32 {
-    let (columns, _) = grid(face, part);
+fn column_width(face: &Face, names: &[String]) -> f32 {
+    let (columns, _) = grid(face, names.len());
     let most = (face.width - MARGIN * 2.0) / columns.min(shown_columns(face)) as f32;
-    let need = face.param(part).steps.iter().map(|step| font::width(step, NAME)).fold(0.0, f32::max) + 34.0;
+    let need = names.iter().map(|step| font::width(step, NAME)).fold(0.0, f32::max) + 34.0;
     need.clamp(COLUMN.min(most), most)
 }
 
@@ -867,10 +1025,10 @@ impl Screen {
         }
     }
 
-    /// Reads back all the text drawn now with its place (pixels at 100 %). The first number is that of Face::place(), or None for the product and page names
+    /// Reads back all the text drawn now with its place (pixels at 100 %). The first number is that of Face::place(), or None for the names of the product, the sound and the pages
     pub(crate) fn words(&self) -> Vec<(Option<usize>, Said)> {
         let list = 2 + self.face.parts.len() + self.meters.len() + self.buttons.len();
-        let of = |group: usize| if group == list { self.open.as_ref().map(|open| open.part) } else { group.checked_sub(2) };
+        let of = |group: usize| if group >= list { self.open.as_ref().filter(|_| group == list).and_then(|open| open.part) } else { group.checked_sub(2) };
         self.canvas.words().map(|(group, said)| (of(group), Said { area: self.near(said.area), ..said })).collect()
     }
     fn near(&self, area: Area) -> Area {

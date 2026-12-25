@@ -2,6 +2,7 @@
 
 use crate::glue::{Curve, ParamInfo, PluginInfo};
 use crate::runtime::inspect::Place;
+use crate::runtime::sounds::counts;
 use crate::runtime::taste::{CYCLE, Wave};
 use crate::view::canvas::Mark;
 use crate::view::dial::{Dial, Fit, Form, Turn};
@@ -24,6 +25,7 @@ const TALL: f32 = 660.0; // the height up to which everything is shown on one sh
 const KNOB: f32 = 142.0; // the height of a row of knobs
 const ROW: f32 = 58.0; // the height of a row of choices
 const PRESS: (f32, f32) = (36.0, 48.0); // the height of a button, and how far to the next row
+const NAMED: (f32, f32) = (124.0, 224.0); // how wide the name of the sound may be in the top row, at least and at most
 const FOOT: f32 = 8.0;
 const CAPTION: f32 = 20.0; // the row of a meter's name
 const COLUMNS: usize = 6;
@@ -154,6 +156,8 @@ pub(crate) struct Face {
     pub meters: Vec<Meter>,
     /// The places of the buttons. In the same order as `PluginInfo::actions`. They can be seen on every page
     pub buttons: Vec<Area>,
+    /// The name of the sound. None for a product without knobs
+    pub bar: Option<Area>,
     top: f32, // where the knobs, or the row of the page names, begin
     /// The names of the pages, with their left ends and widths. Empty if there is only one
     pub tabs: Vec<Word>,
@@ -303,14 +307,18 @@ impl Face {
             every = (0..info.params.len()).filter(is_shown(true)).chain((0..info.params.len()).filter(is_shown(false))).collect();
         }
         let own = columns(info, &every);
-        let mut count = own.max(spread(info));
+        let named = info.params.iter().any(|p| counts(p.id));
+        // The name of the product, that of the sound and Bypass go side by side
+        let title = font::width(info.name.to_str().unwrap_or_default(), TITLE);
+        let least = if named { (1..=COLUMNS).find(|&count| across(count) >= MARGIN * 2.0 + title + 32.0 + NAMED.0 + WIDE).unwrap_or(COLUMNS) } else { 1 };
+        let mut count = own.max(spread(info)).max(least);
         let (mut meters, mut top) = shelf(info, count);
         let (mut parts, mut height, room) = rows(info, &every, own, None, top);
         let (mut buttons, mut end) = bottom(info, count, height, room);
         let mut tabs = Vec::new();
         // If the pages were only split automatically, everything is shown on one sheet as long as it fits
         if pages.len() > 1 && !(info.auto_pages && end <= TALL) {
-            count = pages.iter().map(|page| columns(info, page)).max().unwrap_or(own).max(spread(info));
+            count = pages.iter().map(|page| columns(info, page)).max().unwrap_or(own).max(spread(info)).max(least);
             (meters, top) = shelf(info, count);
             tabs = side_by_side(info.pages.iter().map(|page| page.name), across(count) - MARGIN * 2.0);
             (parts, height) = (Vec::new(), 0.0);
@@ -325,7 +333,12 @@ impl Face {
         if let Some(param) = info.params.iter().position(ParamInfo::is_bypass) {
             parts.push(Part { kind: Kind::Switch, param, page: None, area: Area::of(width - MARGIN - WIDE, 14.0, WIDE, 32.0) });
         }
-        Face { info, width, height: end + FOOT, parts, meters, buttons, top, tabs }
+        // In the middle of the window, as long as it does not touch what is on either side
+        let (from, till) = (MARGIN + title + 16.0, width - MARGIN - WIDE - 16.0);
+        let wide = (till - from).clamp(NAMED.0, NAMED.1);
+        let x = (0.5 * (width - wide)).min(till - wide).max(from.min(till - wide));
+        let bar = named.then(|| Area::of(x, 14.0, wide, 34.0));
+        Face { info, width, height: end + FOOT, parts, meters, buttons, bar, top, tabs }
     }
 
     pub(crate) fn place(&self, index: usize) -> Option<Place> {
@@ -392,7 +405,8 @@ impl Face {
 
     /// The name of the product
     pub(crate) fn title(&self, paper: &Paper) -> Vec<Mark> {
-        let most = self.width - MARGIN * 3.0 - WIDE; // Bypass is on the right
+        // The name of the sound is on the right, or else Bypass
+        let most = self.bar.map_or(self.width - MARGIN * 3.0 - WIDE, |bar| bar.x0 - 16.0 - MARGIN);
         paper.draw(|to| to.fitted(self.info.name.to_str().unwrap_or_default(), at(MARGIN, 36.0), TITLE, INK, Side::Left, most))
     }
 

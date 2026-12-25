@@ -9,6 +9,7 @@ pub mod abi {
 
 pub use crate::formats::clap::abi::Entry as ClapEntry;
 pub use crate::params::Seat;
+pub use crate::runtime::sounds::{self, SoundInfo};
 pub use crate::view::button::Feel;
 pub use crate::view::{beat, gauge, look};
 use crate::Effect;
@@ -157,6 +158,7 @@ pub struct PluginInfo {
     pub live_bypass: bool, // bypasses while the recording switch is on (stage 4 in the design document; not used yet)
     pub replay: bool,      // does not compute the second time through (audio.replay)
     pub ui: UiInfo,
+    pub sounds: &'static [SoundInfo], // those that come with the product, in the order of the list
 }
 
 /// How the window opens (`[ui]`)

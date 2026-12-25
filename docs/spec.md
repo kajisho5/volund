@@ -25,6 +25,7 @@ first-blade/
   Cargo.toml         an ordinary Rust project, so any IDE can open it
   src/lib.rs         the DSP
   ui/index.html      optional; without it you get the standard window
+  presets/           optional; the sounds that come with the product (chapter 10)
   tests/states/      songs of each released version, and fingerprints of their sound (chapter 15)
   AGENTS.md          rules and commands for AI agents
   CLAUDE.md          one line, "@AGENTS.md"
@@ -674,6 +675,7 @@ All numbers are little-endian.
 | `INFO` | Id and version of the product (UTF-8) |
 | `PARM` | The count in 4 bytes, then pairs of a number in 4 bytes and a value in 8 (not the host value but the value in the unit people read). Of all the numbers that load back to the same setting, the roundest one is chosen |
 | `VIEW` | The size of the window that the user chose, in 4 bytes (`f32`, 1 is 100 %). Only there once it was resized |
+| `NAME` | The name of the sound (chapter 10): where it is from in 1 byte (0 Default, 1 the product, 2 the user), 1 in the next byte if a knob has moved since, then the name (UTF-8). Only there for a sound other than an unchanged Default |
 | `SAVE` | The contents of `Saved<T>`, with a version number for each type |
 
 Rules for loading:
@@ -686,20 +688,67 @@ Rules for loading:
 
 ## 10. Presets
 
-The extension is `.vpreset`. A preset is a UTF-8 text file, kept in `Documents/<maker>/<product>/Presets`.
+A preset is one sound with a name. The user makes them in the window, and the product can come with some.
+
+### 10.1 The file
+
+The extension is `.vpreset`, and it is UTF-8 text. **The name of the file is the name of the sound**, so renaming the file renames the sound.
 
 ```text
 VOLUND-PRESET 1
 plugin=com.example.first-blade
-name=Warm Bus
 drive=9.5
 tone=8000
 shape=Soft
+volund.mix=100
 ```
 
-- Up to 256 KB, 8,192 lines, and 1,024 bytes per line (the same values as in the code base VOLUND grew out of). It is treated as a file received from someone else and is not trusted.
-- Parameters that are not in it get their default. Unknown ids and invalid values are skipped, and you are told how many.
-- It is written to a temporary file first, which then replaces the old one.
+- The first two lines come first, in this order. After them, one parameter per line as `id=value`, in any order. A number has a `.` and no unit; for a parameter with steps, it is the name of the step.
+- Every parameter goes in except Bypass and Delta. Those two are for listening, not part of the sound, so loading a preset leaves them as they are.
+- A parameter that is not in the file gets its default. A number outside the range becomes the nearest end. A line that cannot be used (an unknown id, a value that is not a number or not the name of a step) is skipped, and the window says how many were.
+- A number is written with as many digits as it takes to come back as the same value. So a file saved in one format or DAW gives exactly the same sound in another.
+- Up to 256 KB, 8,192 lines, and 1,024 bytes per line (the same values as in the code base VOLUND grew out of). It is treated as a file received from someone else and is not trusted: if it is over the limits, or is for another product, it is not loaded.
+- It is written to a temporary file first, which then takes the place of the old one. If the power goes out in the middle, the old one is still there.
+
+### 10.2 Where they are
+
+| OS | Folder |
+|---|---|
+| Windows | `Presets` in `<maker>\<product>` in the Documents folder |
+| macOS | `~/Library/Audio/Presets/<maker>/<product>` |
+| Linux | `$XDG_DATA_HOME/<maker>/<product>/Presets` (`~/.local/share` without the variable) |
+
+- On macOS it is not in Documents, because reading that folder makes macOS ask the user for permission in the name of the DAW.
+- In the names of the maker and the product, a character that cannot be used in a file name becomes `_`.
+- The folder is made when the first sound is saved. If there is none, nothing is written on the computer.
+
+### 10.3 In the window
+
+The name of the current sound is in the top row, between the name of the product and Bypass. A dot after it means that a knob has moved since. The arrows on both sides go to the previous and the next sound. Pressing the name opens the list, from the top:
+
+1. **Save as…** Writes a name, then saves. If you already have a sound with that name, it asks before replacing it.
+2. **Back to …** Only after changing to another sound. Goes back to how it was before, including what had not been saved. After going through several sounds, that is the last one you saved or changed.
+3. **Default**, where every parameter has its default.
+4. The sounds that come with the product.
+5. The user's own sounds.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="images/figures/sounds-en-dark.svg">
+  <img src="images/figures/sounds-en-light.svg" width="760" alt="What each action does in each of four situations: nothing open, the list open, writing a name, and asked whether to replace. No cell is empty.">
+</picture>
+
+- A name can have up to 40 characters. The characters that cannot be used in a file name on some OS (`< > : " / \ | ? *`), a dot at the start, and the names Windows keeps for itself (such as `CON`) cannot be used on any OS, so that the file can be handed to anyone.
+- If the file cannot be written or read, the window says so in the same place.
+- Which sound it is, and whether a knob has moved since, are saved with the project.
+- To the DAW, changing the sound looks like moving each knob that differs. So it can be undone in the DAW, and it is recorded if automation is being written.
+- To take a sound out, remove its file from the folder.
+- With the keys, Tab reaches the row after the last button, before it goes back to the first knob. Left and right go to the previous and the next sound, and Enter opens the list. There, the arrows mark a row and Enter chooses it.
+
+### 10.4 Sounds that come with the product
+
+Put `.vpreset` files in `presets/` of the project folder. `volund check` reads them all, and `volund forge` puts them inside the plugin, so no file has to be installed. They are listed in the order of their names. Here a line that cannot be used, a number outside the range and a parameter written twice are errors (C01), since they can still be corrected. There can be up to 512 files, directly in that folder.
+
+The easiest way to make one is to save it in the window, then copy the file from the folder in 10.2.
 
 ## 11. The window
 
@@ -1011,6 +1060,8 @@ Only this API is promised. The text that the page and VOLUND exchange is not.
 | Pages for control surfaces | direct | none | shown as groups of parameters | added |
 | Gain reduction | an extension still in draft | none | none | added |
 
+Many DAWs keep the values of parameters in 32 bits. In every format, when one is written back exactly as it was read, the original, finer value stays. So a sound with a name (chapter 10) is the same to the last bit in every DAW.
+
 Rules for AU (version 2, type `aufx`):
 
 | Situation | What happens |
@@ -1018,11 +1069,10 @@ Rules for AU (version 2, type `aufx`):
 | Audio format | 32-bit, with separate memory for each channel. If input and output have different channel counts, it does not start |
 | Parameter values | The same as in CLAP (0 to 1 for continuous ones, the number of the step for stepped ones). They are listed in the order of their numbers |
 | Parameters moved in the notice just before rendering, and changes and ramps scheduled for a time | Take effect from the grid cell after the given time in that block (7.2) |
-| A 32-bit value is written back exactly as it was read | The original, finer value stays |
 | Saving | `data` in the property list macOS prescribes holds the same contents as in CLAP and VST3 (chapter 9). Data of another product or broken data is not read, and the current settings do not change |
 | A tail that never ends | It answers 3600 seconds, because infinity breaks hosts that turn it into a whole number |
 | Failure in the middle (panic) | It goes silent from that block and returns an error. It sounds again after a stop and a start |
-| Factory presets, and processing in place | Not yet |
+| The DAW's own menu of factory presets (the window has the list, chapter 10), and processing in place | Not yet |
 
 ## 13. Commands
 
@@ -1148,7 +1198,7 @@ The shape of `--json` is the same for all commands. Standard output contains thi
 
 | Code | What is checked | Passes when |
 | --- | --- | --- |
-| C01 | Form, types and ranges in `volund.toml` | It follows the same rules as the JSON Schema |
+| C01 | Form, types and ranges in `volund.toml`, and the sounds in `presets/` (10.4) | It follows the same rules as the JSON Schema |
 | C02 | Form of ids and 4-character codes | As in 3.2 |
 | C03 | Compatibility of the numbers | 0 numbers disappeared or changed |
 | C04 | Clashes between products (`--all`) | 0 |

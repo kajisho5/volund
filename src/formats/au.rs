@@ -574,10 +574,9 @@ impl Au {
 
     // ---- Knobs ----
 
-    /// Values in AU are 32 bits, so when a value that was read is written back unchanged, the original finer value stays
+    /// Values in AU are always 32 bits
     fn precise(&self, i: usize, x: f32) -> f64 {
-        let now = self.it().value(i);
-        if now as f32 == x { now } else { x.into() }
+        ParamInfo::finer(self.it().value(i), x.into())
     }
 
     fn turn(&self, i: usize, x: f32, time: u32) -> Done {

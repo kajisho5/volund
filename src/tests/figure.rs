@@ -7,8 +7,10 @@ use super::hand::{HANDS, TURNS as TOUCHES};
 use super::notes::{EVENTS, situations};
 use super::order::{self, Chip, Step, Way};
 use super::rest::{STATES, TURNS};
+use super::sounds::{STANDS, TURNS as BAR};
 use crate::runtime::keys::{Event, Key, Now, Tell, next};
 use crate::runtime::rest::{self, Do, State, Turn};
+use crate::view::bar::{self, Stand};
 use crate::view::button::{self, Feel, Push};
 use crate::view::font::{Type, letters, outline, width};
 use crate::view::hand::{self, Hand, Spot};
@@ -51,7 +53,11 @@ impl Paper {
         writeln!(self.body, "<path d=\"{path}\" stroke=\"currentColor\" stroke-width=\"{thick}\"{tone}/>").unwrap();
     }
     fn alarm(&mut self, path: &str) {
-        writeln!(self.body, "<path d=\"{path}\" stroke=\"var(--alarm)\" stroke-width=\"{BOLD}\"/>").unwrap();
+        self.red(path, BOLD, 1.0);
+    }
+    fn red(&mut self, path: &str, thick: f32, shade: f32) {
+        let tone = if shade < 1.0 { format!(" stroke-opacity=\"{shade}\"") } else { String::new() };
+        writeln!(self.body, "<path d=\"{path}\" stroke=\"var(--alarm)\" stroke-width=\"{thick}\"{tone}/>").unwrap();
     }
     fn block(&mut self, x: f32, y: f32, wide: f32, tall: f32) {
         writeln!(self.body, "<rect x=\"{x}\" y=\"{y}\" width=\"{wide}\" height=\"{tall}\" fill=\"currentColor\"/>").unwrap();
@@ -569,6 +575,73 @@ fn touch(english: bool) -> (Paper, Say) {
     (to, Say("窓の上の指とマウスの全部。空いたマスはない", "Every way of touching the window. No cell is empty"))
 }
 
+// ---- The name of the sound in the top row (docs/spec.md 10.3) ----
+
+/// All of it comes from the table that the real code looks up (next() in src/view/bar.rs)
+fn sounds(english: bool) -> (Paper, Say) {
+    let (side, step, row, top) = (236.0, 121.0, 32.0, 92.0);
+    let mut to = Paper::new(english, top + row * 11.0 + 14.0);
+    // The top row, small: the name alone, with the list under it, with a cursor, and with a red line
+    let mark = |to: &mut Paper, stand: Stand, x: f32, y: f32, shade: f32| match stand {
+        Stand::Shut => to.line(&format!("M{x} {y}h12"), THIN, shade),
+        Stand::Open => to.line(&format!("M{x} {}h12M{x} {y}h8M{x} {}h8", y - 4.5, y + 4.5), THIN, shade),
+        Stand::Write => to.line(&format!("M{x} {}h12M{} {}v9", y + 4.5, x + 6.0, y - 6.5), THIN, shade),
+        Stand::Ask => to.red(&format!("M{x} {}h12M{} {}v9", y + 4.5, x + 6.0, y - 6.5), 2.0, shade),
+    };
+    for (i, stand) in STANDS.iter().enumerate() {
+        let x = EDGE + side + step * i as f32;
+        mark(&mut to, *stand, x, 26.0, 1.0);
+        let name = match stand {
+            Stand::Shut => Say("名前だけ", "Only\nthe name"),
+            Stand::Open => Say("一覧が\n開いている", "The list\nis open"),
+            Stand::Write => Say("名前を\n書いている", "Writing\na name"),
+            Stand::Ask => Say("入れ替えるか\n聞いている", "Asking to\nreplace"),
+        };
+        to.text(name, at(x + 20.0, 30.0), BODY, 1.0, Left);
+    }
+    to.line(&format!("M{EDGE} {}H{}", top - 24.0, WIDE - EDGE), THIN, 0.5);
+    for (j, turn) in BAR.iter().enumerate() {
+        let y = top + row * j as f32;
+        let name = match turn {
+            bar::Turn::Name => Say("名前を押す", "Presses the name"),
+            bar::Turn::Arrow => Say("矢印を押す", "Presses an arrow"),
+            bar::Turn::Sound => Say("一覧の音色を選ぶ", "Chooses a sound in the list"),
+            bar::Turn::Back => Say("「Back to …」を選ぶ", "Chooses Back to …"),
+            bar::Turn::Save => Say("「Save as…」を選ぶ", "Chooses Save as…"),
+            bar::Turn::Type => Say("文字を打つ、消す", "Types or erases"),
+            bar::Turn::New => Say("決める：新しい名前", "Finishes: a new name"),
+            bar::Turn::Taken => Say("決める：もうある名前", "Finishes: a name already there"),
+            bar::Turn::Unfit => Say("決める：使えない名前", "Finishes: not a possible name"),
+            bar::Turn::Escape => Say("Escape を押す", "Presses Escape"),
+            bar::Turn::Away => Say("ほかの所を押す、窓を離れる", "Presses elsewhere, or leaves"),
+        };
+        to.text(name, at(EDGE, y + 5.0), BODY, 1.0, Left);
+        for (i, now) in STANDS.iter().enumerate() {
+            let x = EDGE + side + step * i as f32;
+            let (next, act) = bar::next(*now, *turn);
+            let still = act == bar::Do::Nothing;
+            mark(&mut to, next, x, y, if still { 0.3 } else { 1.0 });
+            let act = match act {
+                bar::Do::Nothing => continue,
+                bar::Do::Unfold => Say("一覧を開く", "opens the list"),
+                bar::Do::Fold => Say("一覧を閉じる", "closes the list"),
+                bar::Do::Step => Say("隣の音色へ", "to the next"),
+                bar::Do::Load => Say("その音色に", "loads it"),
+                bar::Do::Back => Say("元に戻す", "goes back"),
+                bar::Do::Begin => Say("書き始める", "starts to write"),
+                bar::Do::Edit => Say("文字が変わる", "changes it"),
+                bar::Do::Ask => Say("聞く", "asks"),
+                bar::Do::Resume => Say("名前に戻る", "back to name"),
+                bar::Do::Refuse => Say("赤い線で断る", "refuses"),
+                bar::Do::Save => Say("保存する", "saves"),
+                bar::Do::Drop => Say("書くのをやめる", "gives it up"),
+            };
+            to.text(act, at(x + 20.0, y + 5.0), BODY, 1.0, Left);
+        }
+    }
+    (to, Say("いちばん上の行の音色の名前。空いたマスはない", "The name of the sound in the top row. No cell is empty"))
+}
+
 // ---- Every way of pressing a button (docs/design.md 11.1) ----
 
 /// All of it comes from the table that the real code looks up (next() in src/view/button.rs)
@@ -926,7 +999,7 @@ fn knob(english: bool) -> (Paper, Say) {
 const MARKS_HEAD: Type = Type { size: 13.0, weight: 560.0, gap: 0.0 };
 
 type Figure = fn(bool) -> (Paper, Say);
-const FIGURES: [(&str, Figure); 17] = [("make", make), ("install", install), ("inside", inside), ("paths", paths), ("notes", notes), ("keys", keys), ("weight", weight), ("rests", rests), ("touch", touch), ("press", press), ("meters", meters), ("change", change), ("button", button), ("piece", piece), ("list", list), ("sheath", sheath), ("knob", knob)];
+const FIGURES: [(&str, Figure); 18] = [("make", make), ("install", install), ("inside", inside), ("paths", paths), ("notes", notes), ("keys", keys), ("weight", weight), ("rests", rests), ("touch", touch), ("press", press), ("sounds", sounds), ("meters", meters), ("change", change), ("button", button), ("piece", piece), ("list", list), ("sheath", sheath), ("knob", knob)];
 
 /// All the figures: (file name, contents)
 fn figures() -> Vec<(String, String)> {

@@ -1,5 +1,6 @@
 //! The screen (docs/spec.md, chapter 11). Holds no pictures and draws with formulas and numbers alone
 
+pub(crate) mod bar;
 pub mod beat;
 pub(crate) mod canvas;
 pub mod dial;

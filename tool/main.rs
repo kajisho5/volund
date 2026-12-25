@@ -18,6 +18,7 @@ mod look;
 mod names;
 mod new;
 mod png;
+mod presets;
 mod process;
 mod project;
 mod report;

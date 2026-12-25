@@ -2,7 +2,7 @@
 
 This one file is enough to make an audio plugin. You can make an effect that takes audio in and gives audio back, mono or stereo, as CLAP and VST3, plus AU for the Mac. Only what works today is described here. What does not exist yet is listed in chapter 8.
 
-You write just the two files below. VOLUND takes care of talking to the host, smoothing parameter changes, saving and loading, and Bypass, Mix and Output.
+You write just the two files below. VOLUND takes care of talking to the host, smoothing parameter changes, saving and loading, the list of sounds in the window, and Bypass, Mix and Output. To give the product sounds of its own, save them in the window and put the files in `presets/` (`volund docs presets`).
 
 - `volund.toml`: the product and its parameters. This is the only place to add or change a parameter. Unknown items are errors
 - `src/lib.rs`: the DSP. Implement `Effect` for one Rust struct and end the file with `volund::plugin!(NameOfTheStruct);`. It is an ordinary Rust project, so you can split it with `mod` and use other crates. Working examples are in `examples/`
@@ -296,5 +296,5 @@ The checks cannot tell that a parameter works the wrong way round or differently
 
 - A window you design yourself (`ui/index.html`). What opens in the DAW is a standard window that lines up the parameters by itself. `volund look` draws what it is like into `build/look/`. `words` in `--json` is every text it drew, with its place. `ui.engine` can be written but does nothing.
 - Changes of pitch or level per note (MPE), a part that plays samples, 3 or more channels, 64-bit audio, the recording switch (`audio.live`), and short names for control surfaces (`param.short`). Saving values that are not parameters, heavy work in the background, a part that hands large data to the audio thread, and a convolution part. Write what you need yourself.
-- AAX, preset files, signing, distribution and license activation (`[sign]`, `[ship]`, `[license]`), and the connection to the user's own AI (`[ai]`). The commands `live`, `listen`, `mcp`, `seal`, `ship` and `doctor`. The checks S15, P05, R02 to R04, U01, U03, U05, U06, and F03 to F05.
+- AAX, signing, distribution and license activation (`[sign]`, `[ship]`, `[license]`), and the connection to the user's own AI (`[ai]`). The commands `live`, `listen`, `mcp`, `seal`, `ship` and `doctor`. The checks S15, P05, R02 to R04, U01, U03, U05, U06, and F03 to F05.
 - The results have not been tried in a DAW on Windows or macOS yet (AU has not been tried in any DAW). Before you give a product to anyone, run `volund temper` on that OS.

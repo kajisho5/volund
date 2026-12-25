@@ -477,7 +477,8 @@ fn button_keys() {
     assert!(key(&mut desk, Key::Enter));
     desk.wait(1.0);
     assert_eq!(desk.presses(), [1]);
-    assert!(key(&mut desk, Key::Tab) && key(&mut desk, Key::End), "after that, back to the first knob");
+    assert!(key(&mut desk, Key::Tab) && !key(&mut desk, Key::End), "after that, the row with the name of the sound");
+    assert!(key(&mut desk, Key::Tab) && key(&mut desk, Key::End), "and back to the first knob");
 }
 
 /// Even touched at random, the number of presses matches the number that count, and in the end it rests on the first picture

@@ -40,6 +40,13 @@ impl ParamInfo {
         if self.is_step() { x } else { tidy(x) }
     }
 
+    /// Many DAWs keep values in 32 bits. When one sends back the value it was told, the original finer value stays.
+    /// Without this, only choosing a sound would leave every knob a little off from it
+    #[inline]
+    pub(crate) fn finer(now: f64, sent: f64) -> f64 {
+        if f64::from(now as f32) == sent { now } else { sent }
+    }
+
     /// Whether they differ only by rounding in the computing, which does not reach the sound
     pub(crate) fn same_host(&self, a: f64, b: f64) -> bool {
         self.tidy_host(a) == self.tidy_host(b)

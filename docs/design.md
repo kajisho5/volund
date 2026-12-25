@@ -624,7 +624,7 @@ It works on plugins by other makers too.
 
 The maker writes the features used and the reasons in `volund.toml`. What VOLUND itself uses is added automatically. If a feature that was not declared is found, check F06 fails it.
 
-A volume plugin without a window, made with the current foundation (Linux), borrows 87 functions from the outside. Those for networking, other programs, files and loading later were 0, and they were also 0 when it was run and recorded (confirmed). With a window and presets there will be more.
+A volume plugin without a window, made with the current foundation (Linux), borrows 87 functions from the outside. Those for networking, other programs, files and loading later were 0, and they were also 0 when it was run and recorded (confirmed). Since then, saving a sound (`docs/spec.md`, chapter 10) borrows the ones for files too: a plugin reads and writes only in the folder of its own presets.
 
 ### 14.4 Sound you cannot hear
 

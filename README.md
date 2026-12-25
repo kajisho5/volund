@@ -9,7 +9,7 @@ Write your DSP once and get CLAP, VST3 and AU plugins. Build for Windows, macOS 
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/first-blade-dark.png">
-  <img src="docs/images/first-blade-light.png" width="532" alt="The window of the example plugin First Blade: knobs for Drive, Tone, Mix and Output, and a choice between Soft and Hard">
+  <img src="docs/images/first-blade-light.png" width="532" alt="The window of the example plugin First Blade: the name of the sound at the top, knobs for Drive, Tone, Mix and Output, and a choice between Soft and Hard">
 </picture>
 
 The window VOLUND makes for the example [First Blade](examples/first-blade). There is no drawing code in the product: the window is built from the parameters.
@@ -107,6 +107,7 @@ You edit two files: `volund.toml` for the product and its knobs, and `src/lib.rs
 | No need to write filters and reverbs from scratch | 34 DSP parts are done: filters, distortion, compressor, reverb, echo, modulation, measurement, voices for a synth and more. Convolution is still to come |
 | Heavy processing is not computed again when the same passage plays a second time | Done for results kept in memory. Keeping them on the SSD is still to come |
 | An AI agent can build a plugin and check its own work | The guide, the checks and `volund look`, which draws the window into an image, are done. Tools that let an AI hear the sound are still to come |
+| Save a sound under a name, and get it back in any DAW | Done: the window has the list, and a product can come with sounds of its own. Confirmed in one DAW on Linux |
 | One switch removes the added latency while recording | Still to come |
 | Opening the window takes little memory | A window that lines up the parameters and meters by itself is done (it opened and worked in Ardour on Linux; not tried yet in DAWs on Windows and macOS). Its memory has not been measured yet |
 | You can check for yourself what is inside a plugin by someone you don't know | Design only |

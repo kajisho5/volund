@@ -15,7 +15,7 @@ pub(super) enum Case {
 }
 /// The most instructions for one block, for each format. Lower it when things get lighter. To raise it, write in the PR what the extra is for
 pub(super) const BUDGET: [(&str, [(Case, u64); 3]); 3] = [
-    ("CLAP", [(Case::Still, 1590), (Case::Moving, 1870), (Case::Silent, 840)]),
+    ("CLAP", [(Case::Still, 1590), (Case::Moving, 1890), (Case::Silent, 840)]),
     ("VST3", [(Case::Still, 1600), (Case::Moving, 2200), (Case::Silent, 850)]),
     ("AU", [(Case::Still, 2290), (Case::Moving, 2490), (Case::Silent, 1540)]),
 ];

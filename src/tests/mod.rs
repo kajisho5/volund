@@ -25,6 +25,7 @@ mod reset;
 mod rest;
 mod screen;
 mod song;
+mod sounds;
 mod state;
 mod taste;
 mod values;
@@ -134,6 +135,7 @@ const fn info(sidechain: bool) -> PluginInfo {
         params: &const { params() },
         readouts: &[], actions: &[], pages: &[], auto_pages: false, mono: true, stereo: true, sidechain, notes: false, instrument: false, live_bypass: false, replay: false,
         ui: UiInfo { dark: Some(false), ..UiInfo::STANDARD }, // the same picture on every PC
+        sounds: &[],
     }
 }
 

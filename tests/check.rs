@@ -2,6 +2,7 @@
 
 use crate::scene::{SPEC, Scene, between, changed, example, replaced};
 use crate::{errors, finish, only, places, summary, text, texts, told};
+use crate::value::Value;
 use std::fs;
 
 const KEY: &str = concat!("-----BEGIN ", "PRIVATE KEY-----\n");
@@ -9,6 +10,9 @@ const KEY: &str = concat!("-----BEGIN ", "PRIVATE KEY-----\n");
 /// It does not make AAX, so C05 is skipped
 fn free() -> String {
     changed(", \"aax\"", "")
+}
+fn texts_of<'a>(problems: &[&'a Value], key: &str) -> Vec<&'a str> {
+    problems.iter().map(|one| text(one, key)).collect()
 }
 fn second() -> String {
     replaced(&changed("com.example.first-blade", "com.example.second-blade"), "First Blade", "Second Blade")
@@ -33,6 +37,49 @@ fn wrong_settings_and_a_broken_record() {
     let data = scene.json(&["check"], 1);
     assert_eq!(places(&errors(&data)), ["C03 volund.lock"]);
     assert_eq!(summary(&data), "7 checks: 4 passed, 1 failed, 2 skipped");
+}
+
+// ---- The sounds in presets/ ----
+
+#[test]
+fn sounds_that_come_with_the_product() {
+    let scene = Scene::with(&free());
+    let head = "VOLUND-PRESET 1\nplugin=com.example.first-blade\n";
+    scene.put("presets/Good.vpreset", format!("{head}drive=24\ntone=500\nshape=Hard\nvolund.mix=0\n"));
+    assert_eq!(summary(&scene.json(&["check"], 0)), "7 checks: 5 passed, 0 failed, 2 skipped");
+
+    // each line that cannot be used, with its number
+    scene.put("presets/Lines.vpreset", format!("{head}drive=24.5\ntone=loud\nshape=Medium\n\nspeed=3\nvolund.bypass=On\ndrive=1\ndrive=2\nwords\n"));
+    let data = scene.json(&["check"], 1);
+    let found = errors(&data);
+    let told: Vec<_> = found.iter().map(|one| (one.at("where").at("line").number().unwrap() as usize, text(one, "title"), text(one, "fix"))).collect();
+    let (value, none) = ("a value that cannot be used", "this product has no such parameter");
+    let remove = "remove the line";
+    assert_eq!(told, [
+        (3, value, "write a number from 0 to 24"), (4, value, "write a number from 500 to 20000"), (5, value, "write one of: Soft, Hard"), (7, none, remove),
+        (8, "Bypass and Delta are not part of a sound", remove), (10, "the same parameter is written twice", remove), (11, none, remove),
+    ]);
+    assert!(found.iter().all(|one| text(one.at("where"), "file") == "presets/Lines.vpreset" && text(one, "code") == "C01"));
+    assert_eq!(text(found[0], "found"), "drive=24.5");
+    fs::remove_file(scene.path("presets/Lines.vpreset")).unwrap();
+
+    // files that are not the sound of this product at all
+    let long = "x".repeat(41);
+    let files = [
+        ("CON", head.to_string(), "a file name that cannot be the name of a sound"), (&long, head.to_string(), "a file name that cannot be the name of a sound"),
+        ("It", head.replace("first", "second"), "a sound for another product"), ("It", head.replace(" 1", " 2"), "a sound in a format newer than this volund"),
+        ("It", "drive=1\n".into(), "not the file of a sound"), ("It", head.to_string() + &"\n".repeat(9000), "the file of a sound is too big"),
+    ];
+    for (name, body, title) in files {
+        let path = scene.put(&format!("presets/{name}.vpreset"), body);
+        assert_eq!(texts_of(&errors(&scene.json(&["check"], 1)), "title"), [title], "{name}");
+        fs::remove_file(path).unwrap();
+    }
+    for i in 0..512 {
+        scene.put(&format!("presets/{i}.vpreset"), head);
+    }
+    let data = scene.json(&["check"], 1);
+    assert_eq!((texts_of(&errors(&data), "found"), texts_of(&errors(&data), "expected")), (vec!["513"], vec!["up to 512"]));
 }
 
 // ---- C06 ----

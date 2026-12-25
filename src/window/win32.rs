@@ -5,8 +5,10 @@ use crate::runtime::instance::shielded;
 use crate::view::canvas::{TILE, Tile};
 use crate::view::piece::Key;
 use std::cell::{Cell, RefCell};
-use std::ffi::c_void;
+use std::ffi::{OsString, c_void};
 use std::io::{Error, Result};
+use std::os::windows::ffi::OsStringExt;
+use std::path::PathBuf;
 use std::ptr::{null, null_mut};
 
 type Handle = *mut c_void;
@@ -51,9 +53,35 @@ unsafe extern "system" {
 unsafe extern "system" {
     fn RegGetValueW(root: isize, key: *const u16, name: *const u16, flags: u32, kind: *mut u32, data: *mut c_void, size: *mut u32) -> i32;
 }
+#[link(name = "shell32")]
+unsafe extern "system" {
+    fn SHGetKnownFolderPath(id: *const [u32; 4], flags: u32, user: Handle, path: *mut *mut u16) -> i32;
+}
+#[link(name = "ole32")]
+unsafe extern "system" {
+    fn CoTaskMemFree(at: *const c_void);
+}
 #[link(name = "kernel32")]
 unsafe extern "system" {
     fn GetModuleHandleExW(flags: u32, name: *const c_void, module: *mut Handle) -> i32;
+}
+
+/// The folder that the user calls Documents. It may have been moved, to another drive or into a cloud folder
+#[cfg_attr(test, expect(dead_code, reason = "the tests do not touch the user's files"))]
+pub(crate) fn documents() -> Option<PathBuf> {
+    // FOLDERID_Documents: FDD39AD0-238F-46AF-ADB4-6C85480369C7, as it lies in memory
+    const DOCUMENTS: [u32; 4] = [0xFDD3_9AD0, 0x46AF_238F, 0x856C_B4AD, 0xC769_0348];
+    let mut path = null_mut();
+    // SAFETY: the id has the 16 bytes of a GUID, and path is where the address of the text goes
+    let failed = unsafe { SHGetKnownFolderPath(&DOCUMENTS, 0, null_mut(), &raw mut path) };
+    let found = (failed == 0 && !path.is_null()).then(|| {
+        // SAFETY: when it succeeds, there is a text that ends in 0
+        let text = unsafe { std::slice::from_raw_parts(path, (0..).take_while(|&i| *path.add(i) != 0).count()) };
+        PathBuf::from(OsString::from_wide(text))
+    });
+    // SAFETY: the text has been copied. It is to be given back whether it succeeded or not, and it may be null
+    unsafe { CoTaskMemFree(path.cast()) };
+    found
 }
 
 /// WNDCLASSEXW

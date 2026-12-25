@@ -158,7 +158,9 @@ fn every_system_from_here() {
     for (target, cpu) in [("windows", 0x8664), ("windows-arm", 0xaa64)] {
         let mut made = windows(&read(&shop, target));
         // all of them come with Windows (user32, gdi32 and advapi32 are for the window). The Visual C++ runtime is not needed
-        const OWN: [&str; 7] = ["kernel32.dll", "ntdll.dll", "ucrtbase.dll", "api-ms-win-core-synch-l1-2-0.dll", "user32.dll", "gdi32.dll", "advapi32.dll"];
+        const OWN: [&str; 9] = [
+            "kernel32.dll", "ntdll.dll", "ucrtbase.dll", "api-ms-win-core-synch-l1-2-0.dll", "user32.dll", "gdi32.dll", "advapi32.dll", "shell32.dll", "ole32.dll",
+        ];
         made.borrows.retain(|name| !OWN.contains(&&**name));
         let mut shows = entries;
         shows.sort_unstable();

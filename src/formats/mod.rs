@@ -79,7 +79,7 @@ impl<T> Unit<T> {
             let (it, look) = unsafe { (&(*this.cast::<Unit<T>>()).it, &mut *look) };
             let _ = shielded(|| {
                 let values: Vec<f64> = (0..it.info().params.len()).map(|i| it.value(i)).collect();
-                let mut screen = Screen::of(it.info(), look, &values);
+                let mut screen = screen_of(it, look, &values);
                 (look.width, look.height) = (screen.width as c_int, screen.height as c_int);
                 if !to.is_null() {
                     screen.settle(look, &values, || it.taste(), |hear| it.play(&values, hear));
@@ -93,7 +93,7 @@ impl<T> Unit<T> {
             let (it, look) = unsafe { (&(*this.cast::<Unit<T>>()).it, &*look) };
             let words = shielded(|| {
                 let values: Vec<f64> = (0..it.info().params.len()).map(|i| it.value(i)).collect();
-                let mut screen = Screen::of(it.info(), look, &values);
+                let mut screen = screen_of(it, look, &values);
                 screen.settle(look, &values, || it.taste(), |hear| it.play(&values, hear));
                 screen.words()
             });
@@ -131,6 +131,14 @@ impl<T> Unit<T> {
             press: press::<T>, heeded: heeded::<T>,
         }
     }
+}
+
+/// The window as it would be now, without opening it
+fn screen_of(it: &Instance, look: &Look, values: &[f64]) -> Screen {
+    let mut screen = Screen::of(it.info(), look, values);
+    let now = it.sounds();
+    screen.name(&now.sound.name, now.is_changed(it.info(), |i| values[i]));
+    screen
 }
 
 /// The output buffers the host passed. If left and right overlap, right counts as not there (two sounds cannot be written to the same place)

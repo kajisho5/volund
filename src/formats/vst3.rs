@@ -984,7 +984,7 @@ methods! {
     fn set_value(me, param: u32, value: f64) -> Answer {
         let it = &me.unit.it;
         let Some(i) = it.index_of(param) else { return if hand_of(it, param).is_some() { Answer::OK } else { Answer::INVALID } };
-        it.show(i, from_normal(it.param(i), value));
+        it.show(i, ParamInfo::finer(it.value(i), from_normal(it.param(i), value)));
         me.serve();
         Answer::OK
     }

@@ -4,6 +4,7 @@ use crate::cli::{Args, Opt};
 use crate::files::{self, from};
 use crate::git::{self, git};
 use crate::lock::{self, Lock};
+use crate::presets;
 use crate::process::wait_for;
 use crate::project::{self, Project};
 use crate::report::{Done, FAILED, PERSON, Problem, Report, STOPPED, Stop, USAGE};
@@ -31,7 +32,8 @@ pub fn is_made(name: &str) -> bool {
 /// Checks one product. forge and temper call this too before they start. force is the same as in lock::update
 pub fn inspect(root: &Path, report: &mut Report, force: bool) -> Done<(Project, Lock)> {
     let before = report.errors();
-    let product = project::load(root, report)?;
+    let mut product = project::load(root, report)?;
+    product.presets = presets::read(&product, report);
     look_for_forbidden(root, report);
     let numbers = lock::update(&product, report, force);
     if numbers.is_ok() {

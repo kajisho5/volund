@@ -9,7 +9,7 @@
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/first-blade-dark.png">
-  <img src="docs/images/first-blade-light.png" width="532" alt="見本のプラグイン First Blade の窓。Drive・Tone・Mix・Output のつまみと、Soft と Hard の選択">
+  <img src="docs/images/first-blade-light.png" width="532" alt="見本のプラグイン First Blade の窓。いちばん上に音色の名前、Drive・Tone・Mix・Output のつまみと、Soft と Hard の選択">
 </picture>
 
 見本の [First Blade](examples/first-blade) の窓。製品に画面のコードは 1 行もなく、つまみの一覧から VOLUND が作る。
@@ -107,6 +107,7 @@ volund forge --target windows macos    # 選んで作る
 | フィルターや残響を、いちから書かなくてよい | 音の部品が 34 個できた（フィルター、歪み、コンプレッサー、残響、こだま、揺れ、測定、シンセの声など）。畳み込みはこれから |
 | 重い処理は、同じ所を 2 回目に再生するときに計算しない | メモリに覚える分はできた。SSD に置く分はこれから |
 | AI が、自分で作って自分で確かめられる | 説明書と検査と、画面を絵にする `volund look` はできた。音を AI に聴かせる道具はこれから |
+| 音色に名前を付けて保存し、どの DAW でも呼び出せる | できた。窓に一覧があり、製品に音色を付けておくこともできる。Linux の DAW 1 つで確かめた |
 | 録音するときは、スイッチ 1 つで追加の遅延をなくす | これから |
 | 画面を開いても、メモリをあまり使わない | つまみとメーターを自動で並べた窓はできた（Linux の Ardour で開いて動いた。Windows と macOS の DAW ではまだ試していない）。メモリの量は、まだ測っていない |
 | 知らない作者のプラグインでも、中身を自分で確かめられる | 設計だけ |

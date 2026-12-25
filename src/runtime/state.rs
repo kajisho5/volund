@@ -1,6 +1,7 @@
 //! The saved format (docs/spec.md, chapter 9)
 
 use crate::glue::{ParamInfo, PluginInfo};
+use crate::runtime::sounds::Sound;
 
 const HEAD: usize = 12;
 const CHUNK_HEAD: usize = 12;
@@ -63,7 +64,7 @@ pub(crate) fn read_state(mut read: impl FnMut(&mut [u8]) -> Option<usize>) -> Op
 }
 
 /// The value to save, as people read it. Of the numbers that load back to the same host value, picks one without a long fraction (-12.5, not -12.500000000016)
-fn saved_plain(info: &ParamInfo, host_value: f64) -> f64 {
+pub(crate) fn saved_plain(info: &ParamInfo, host_value: f64) -> f64 {
     let x = info.tidy_host(host_value);
     let plain = info.to_plain(x);
     if plain == 0.0 {
@@ -74,8 +75,16 @@ fn saved_plain(info: &ParamInfo, host_value: f64) -> f64 {
     if info.to_host(round) == x { round } else { plain }
 }
 
-/// `zoom` is the size of the window, if the user changed it
-pub(crate) fn save_state(info: &PluginInfo, host_values: impl Fn(usize) -> f64, zoom: Option<f32>) -> Vec<u8> {
+/// What is saved besides the values
+#[derive(Clone, Debug, Default, PartialEq)]
+pub(crate) struct Extra {
+    /// The size of the window, if the user changed it
+    pub zoom: Option<f32>,
+    /// Which sound it is, and whether a knob has moved since. None for the default
+    pub sound: Option<(Sound, bool)>,
+}
+
+pub(crate) fn save_state(info: &PluginInfo, host_values: impl Fn(usize) -> f64, extra: &Extra) -> Vec<u8> {
     let mut chunks = Vec::new();
     chunk(&mut chunks, b"INFO", &[info.id.to_bytes_with_nul(), info.version.to_bytes_with_nul()].concat());
     let mut params = (info.params.len() as u32).to_le_bytes().to_vec();
@@ -84,20 +93,23 @@ pub(crate) fn save_state(info: &PluginInfo, host_values: impl Fn(usize) -> f64, 
         params.extend_from_slice(&saved_plain(p, host_values(i)).to_le_bytes());
     }
     chunk(&mut chunks, b"PARM", &params);
-    if let Some(zoom) = zoom {
+    if let Some(zoom) = extra.zoom {
         chunk(&mut chunks, b"VIEW", &zoom.to_le_bytes());
+    }
+    if let Some((sound, changed)) = &extra.sound {
+        chunk(&mut chunks, b"NAME", &sound.to_bytes(*changed));
     }
     [&MARK[..], &FORMAT.to_le_bytes(), &(chunks.len() as u32).to_le_bytes(), &chunks].concat()
 }
 
-/// Checks everything and returns the row of host values, and the size of the window if there is one. None if anything is wrong
-pub(crate) fn load_state(info: &PluginInfo, data: &[u8]) -> Option<(Vec<f64>, Option<f32>)> {
+/// Checks everything and returns the row of host values and the rest. None if anything is wrong
+pub(crate) fn load_state(info: &PluginInfo, data: &[u8]) -> Option<(Vec<f64>, Extra)> {
     let (head, mut rest) = data.split_first_chunk()?;
     if size_of_state(head)? != data.len() {
         return None;
     }
     let mut values: Vec<f64> = info.params.iter().map(ParamInfo::default_host).collect();
-    let (mut found, mut zoom) = (false, None);
+    let (mut found, mut extra) = (false, Extra::default());
     while !rest.is_empty() {
         let (head, after) = rest.split_first_chunk::<CHUNK_HEAD>()?;
         let (kind, len, sum) = (&head[..4], &head[4..8], &head[8..]);
@@ -124,10 +136,11 @@ pub(crate) fn load_state(info: &PluginInfo, data: &[u8]) -> Option<(Vec<f64>, Op
                     }
                 }
             }
-            b"VIEW" => zoom = Some(f32::from_le_bytes(body.try_into().ok()?)).filter(|zoom| zoom.is_finite() && *zoom > 0.0),
+            b"VIEW" => extra.zoom = Some(f32::from_le_bytes(body.try_into().ok()?)).filter(|zoom| zoom.is_finite() && *zoom > 0.0),
+            b"NAME" => extra.sound = Sound::from_bytes(body),
             _ => {}
         }
         rest = next;
     }
-    found.then_some((values, zoom))
+    found.then_some((values, extra))
 }

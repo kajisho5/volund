@@ -244,7 +244,7 @@ fn create(product: Product, id: &abi::Id) -> Option<*mut Object<abi::Component>>
 
 /// The part used from the main thread. It can be used while sound is being processed too. Not used after Host is gone
 #[derive(Clone, Copy)]
-struct Face {
+pub(super) struct Face {
     component: *mut Object<abi::Component>,
     processor: *mut Object<abi::Processor>,
     controller: *mut Object<abi::Controller>,
@@ -252,10 +252,10 @@ struct Face {
 // SAFETY: apart from processing sound, it may be called from any thread
 unsafe impl Send for Face {}
 impl Face {
-    fn value(&self, param: u32) -> f64 {
+    pub(super) fn value(&self, param: u32) -> f64 {
         call!(self.controller => value(param))
     }
-    fn set(&self, param: u32, value: f64) -> bool {
+    pub(super) fn set(&self, param: u32, value: f64) -> bool {
         call!(self.controller => set_value(param, value)) == Answer::OK
     }
     fn text(&self, param: u32, value: f64) -> Option<String> {
@@ -269,7 +269,7 @@ impl Face {
     fn latency(&self) -> u32 {
         call!(self.processor => latency())
     }
-    fn save(&self) -> Vec<u8> {
+    pub(super) fn save(&self) -> Vec<u8> {
         self.save_by(usize::MAX)
     }
     fn save_by(&self, step: usize) -> Vec<u8> {
@@ -277,7 +277,7 @@ impl Face {
         assert_eq!(call!(self.component => get_state(to.object())), Answer::OK);
         to.data.data.take()
     }
-    fn load(&self, data: &[u8]) -> bool {
+    pub(super) fn load(&self, data: &[u8]) -> bool {
         self.load_by(data, usize::MAX).0
     }
     /// Whether it could be read, and how much was read
@@ -287,7 +287,7 @@ impl Face {
     }
 }
 
-struct Host {
+pub(super) struct Host {
     face: Face,
     handler: Box<Handler>,
     told: Option<Box<Changes>>, // receives the values the product decides
@@ -327,7 +327,7 @@ fn blank(frames: i32) -> abi::ProcessData {
     }
 }
 impl Host {
-    fn new(product: Product, settings: &[(u32, f64)]) -> Host {
+    pub(super) fn new(product: Product, settings: &[(u32, f64)]) -> Host {
         let component = create(product, &abi::COMPONENT).unwrap();
         let face = Face { component, processor: query(component, &abi::PROCESSOR).unwrap(), controller: query(component, &abi::CONTROLLER).unwrap() };
         assert_eq!(call!(component => base.initialize(null_mut())), Answer::OK);
@@ -392,7 +392,7 @@ impl Host {
         self.play(input, &[], 64)
     }
     /// The same as `Rig::play()`. A value jumps by 2 points at the same time (the value before and the new one)
-    fn play(&mut self, input: &Audio, events: &[Event], cut: isize) -> Audio {
+    pub(super) fn play(&mut self, input: &Audio, events: &[Event], cut: isize) -> Audio {
         let (mut dice, mut out) = (Dice(cut.unsigned_abs() as u64), Audio::new(input.len()));
         let (mut at, mut events) = (0, events.iter().peekable());
         while at < input.len() {

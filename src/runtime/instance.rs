@@ -10,7 +10,8 @@ use crate::runtime::denormals::NoDenormals;
 use crate::runtime::engine::{Engine, Io, Place, Trouble};
 use crate::runtime::keys::Message;
 use crate::runtime::replay::{Plan, Use, WORTH};
-use crate::runtime::state::{load_state, save_state};
+use crate::runtime::sounds::{Now, Origin};
+use crate::runtime::state::{Extra, load_state, save_state};
 use crate::runtime::taste::{self, Taste};
 use crate::runtime::wire::{News, Watch, Wire};
 use crate::view::screen::Listen;
@@ -92,6 +93,7 @@ pub(crate) struct Instance {
     tail: AtomicU32,
     plan: Mutex<Plan>,              // whether to use the replay memory. Normally the cost of computing decides
     trouble: Mutex<Option<String>>, // why the sound could not start
+    sounds: Mutex<Now>, // which of the sounds with names it is. The audio thread does not look at it
     wire: Option<Arc<Wire>>, // the wire from the sound to the window. Only for products with values to show in the window
 }
 
@@ -177,7 +179,7 @@ impl Instance {
             loads: AtomicU32::new(0), asks: AtomicU8::new(0), restarting: AtomicBool::new(false), active: AtomicBool::new(false),
             failed: AtomicBool::new(false), offline: AtomicBool::new(false), main: AtomicU8::new(main), side: AtomicU8::new(if info.sidechain { main } else { 0 }),
             starts: AtomicU32::new(0), faults: AtomicU32::new(0), latency: AtomicU32::new(0), tail: AtomicU32::new(0),
-            plan: Mutex::default(), trouble: Mutex::new(None), wire: Wire::new(info),
+            plan: Mutex::default(), trouble: Mutex::new(None), sounds: Mutex::new(Now::new(info)), wire: Wire::new(info),
         };
         let values: Vec<f64> = info.params.iter().map(ParamInfo::default_host).collect();
         let stage = Stage {
@@ -410,12 +412,17 @@ impl Instance {
     }
 
     pub(crate) fn save(&self) -> Vec<u8> {
-        save_state(self.info(), |i| self.value(i), self.zoom())
+        let now = self.sounds();
+        let changed = now.is_changed(self.info(), |i| self.value(i));
+        // The default does not need a name. Which knobs have moved can be seen from the values
+        let sound = (now.sound.from != Origin::Default).then(|| (now.sound.clone(), changed));
+        save_state(self.info(), |i| self.value(i), &Extra { zoom: self.zoom(), sound })
     }
 
     pub(crate) fn load(&self, data: &[u8]) -> bool {
-        let Some((values, zoom)) = load_state(self.info(), data) else { return false };
-        zoom.into_iter().for_each(|zoom| self.keep_zoom(zoom));
+        let Some((values, extra)) = load_state(self.info(), data) else { return false };
+        extra.zoom.into_iter().for_each(|zoom| self.keep_zoom(zoom));
+        self.sounds().opened(self.info(), extra.sound, &values);
         let mut restart = false;
         self.loads.fetch_add(1, Ordering::Relaxed); // while it is odd, writing is under way
         for (i, x) in values.into_iter().enumerate() {
@@ -427,6 +434,11 @@ impl Instance {
             self.ask_restart();
         }
         true
+    }
+
+    /// Which of the sounds with names it is. Not for the audio thread
+    pub(crate) fn sounds(&self) -> MutexGuard<'_, Now> {
+        lock(&self.sounds)
     }
 
     /// The size of the window that the user chose. 1 is 100 %. None if it was never changed
@@ -541,15 +553,18 @@ impl Stage {
         self.end(it);
     }
 
-    /// Sets the knob to this value from the start of the next cell
+    /// The host sets the knob to this value, from the start of the next cell
     pub(crate) fn change(&mut self, it: &Instance, i: usize, x: f64) {
-        let p = it.param(i);
-        let x = p.clean_host(x);
+        let (p, shown) = (it.param(i), &it.values[i]);
+        // In VST3, what was turned in the window comes back this way, so compare with what is shown and not with the sound so far
+        // (the same as finer(), but what is shown is clean already. This saves half of the instructions)
+        let now = shown.load(Ordering::Relaxed);
+        let x = if f64::from(now as f32) == x { now } else { p.clean_host(x) };
         if p.restart && it.is_active() {
             it.show(i, x);
             return;
         }
-        it.values[i].store(x, Ordering::Relaxed);
+        shown.store(x, Ordering::Relaxed);
         self.values[i] = x;
         self.engine.set(i, x);
     }

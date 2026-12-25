@@ -1,6 +1,7 @@
 //! The settings of a product (volund.toml). The rules for writing it are in docs/spec.md, chapter 3
 
 use crate::names::{self, TAKEN};
+use crate::presets::Preset;
 use crate::report::{Done, Problem, Report, Stop, USAGE};
 use crate::rules::{Later, Rule, Section, Source, choice, flag, is_text, outside, shown, text};
 use crate::text::{half, nearest, pick, say};
@@ -112,6 +113,7 @@ pub struct Project {
     pub pages: Vec<Page>,
     pub auto_pages: bool, // divided automatically, without writing [[page]]
     pub allows: Vec<Allow>,
+    pub presets: Vec<Preset>, // those in presets/. volund check reads them after this
     pub data: Vec<u8>, // the contents exactly as read
 }
 
@@ -869,6 +871,7 @@ pub fn load(root: &Path, report: &mut Report) -> Done<Project> {
         pages,
         auto_pages: listed.is_empty(),
         allows,
+        presets: Vec::new(),
         data: raw,
     })
 }
