@@ -233,7 +233,9 @@ const MOST_NOTES: usize = 1024;
 /// ホストが弾いた音符。描画のスレッドのほか、画面の鍵盤からも届く
 pub(crate) struct Struck {
     list: Room<Played>, // 場所は初めに取ってあり、増えない
-    lost: AtomicBool,   // 受け取れなかったものがある。離した知らせかもしれないので、全部を離して、ペダルも戻す
+    /// 受け取れなかったものがある。離した知らせかもしれないので、全部を離して、ペダルも戻す。
+    /// 消すのは、部屋の中で、列を空にするときだけ。別々にすると、押した知らせだけが残って、鳴り続けることがある（src/tests/order.rs）
+    lost: AtomicBool,
 }
 
 impl Struck {
@@ -246,7 +248,7 @@ impl Struck {
     /// 試験で、読み書きの場所を見分ける。手順（src/tests/order.rs）の番号の順
     #[cfg(test)]
     pub(crate) fn spots(&self) -> Vec<usize> {
-        vec![self.lost.place()]
+        vec![self.lost.place(), self.list.spots()[0]]
     }
     pub(crate) fn push(&self, time: u32, message: Message) {
         // 中にいる人は、1 つ足すか、列を取り替えるだけなので、すぐに出る
@@ -256,7 +258,8 @@ impl Struck {
                 continue;
             };
             if list.len() == list.capacity() {
-                break;
+                self.lost.swap(true, Ordering::Relaxed);
+                return;
             }
             let order = list.len() as u32;
             return list.push((time, order, message));
@@ -266,16 +269,17 @@ impl Struck {
     fn clear(&self) {
         if let Some(mut list) = self.list.enter() {
             list.clear();
+            self.lost.swap(false, Ordering::Relaxed);
         }
-        self.lost.swap(false, Ordering::Relaxed);
     }
     /// 音声スレッドで受け取る。`played` は空であること
     pub(crate) fn take(&self, played: &mut Played) {
-        if let Some(mut list) = self.list.try_enter() {
-            std::mem::swap(&mut *list, played);
-        }
+        let Some(mut list) = self.list.try_enter() else { return }; // 次のブロックで受け取る。印も、そのときに見る
+        std::mem::swap(&mut *list, played);
+        let lost = self.lost.load(Ordering::Relaxed) && self.lost.swap(false, Ordering::Relaxed);
+        drop(list);
         played.sort_unstable_by_key(|x| (x.0, x.1));
-        if self.lost.load(Ordering::Relaxed) && self.lost.swap(false, Ordering::Relaxed) {
+        if lost {
             played.clear();
             played.push((0, 0, Message::Cut { channel: None, key: None }));
             played.extend((0..16).map(|channel| (0, 0, Message::Calm { channel })));

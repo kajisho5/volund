@@ -307,21 +307,37 @@ fn 順番_回したつまみの印が_残されない() {
     same("受け取る", TAKE, &turned.spots(), || turned.take(&mut stage, &it, &mut Vec::new()));
 }
 
-/// au.rs の `Struck`。場所：受け取れなかった音符があるという印（0）。離した知らせだと鳴りっぱなしになるので、印は必ず見つかる
+/// au.rs の `Struck`。場所：受け取れなかった音符があるという印（0）、部屋に入っているか（1）、押した音符が列にあるか（2。ふつうの変数）。
+/// 押したあと、列がいっぱいで、離した知らせを受け取れなかった。押した音符が次のブロックに残るなら、印も残っていないと、鳴り続ける
 #[test]
-fn 順番_なくした音符の印が_残されない() {
-    let lose: &[Step] = &[swap(0, Is(1), 0, Relaxed)];
-    let find: &[Step] = &[read(0, 1, Relaxed), when(1, 1, swap(0, Is(0), 2, Relaxed))];
-    let blind: &[Step] = &[write(0, 0, Relaxed), read(0, 1, Relaxed), when(1, 1, swap(0, Is(0), 2, Relaxed))];
-    check("なくした音符", &[0], &[lose, find], &[("見る前に消す", &[lose, blind], BOTH)], |memory, kept| memory[0] == 1 || kept[2] == 1);
+fn 順番_なくした音符の印が_押した音符より先に消えない() {
+    let press = [swap(1, Is(1), 0, Acquire), when(0, 0, write(2, 1, Relaxed)), when(0, 0, write(1, 0, Release))];
+    let lose = [swap(1, Is(1), 1, Acquire), when(1, 0, swap(0, Is(1), 2, Relaxed)), when(1, 0, write(1, 0, Release))];
+    let shut = [swap(0, Is(1), 2, Relaxed)]; // だれかが長く部屋にいて、入れなかった
+    let enter = swap(1, Is(1), 3, Acquire);
+    let empty = [when(3, 0, read(2, 4, Relaxed)), when(3, 0, write(2, 0, Relaxed))];
+    let find = [when(3, 0, read(0, 5, Relaxed)), when(5, 1, swap(0, Is(0), 6, Relaxed))];
+    let leave = when(3, 0, write(1, 0, Release));
+    let take = [&[enter][..], &empty, &find, &[leave]].concat();
+    // 前の書き方：部屋を出てから印を見る。入れなかったときも見る
+    let late = [&[enter][..], &empty, &[leave, read(0, 5, Relaxed), when(5, 1, swap(0, Is(0), 6, Relaxed))]].concat();
+    let full = [&press[..], &lose].concat();
+    let out = [&press[..], &shut].concat();
+    // 押すときか、離すときに部屋へ入れなければ（本物は、空くまで待つ）、この話は始まらない
+    let good = |memory: &[u8], kept: &[u8]| kept[0] != 0 || kept[1] != 0 || memory[2] == 0 || memory[0] == 1;
+    let slips: &[Slip] = &[("印を、部屋を出てから見る", &[&full, &late], BOTH)];
+    check("あふれた音符", &[0, 0, 0], &[&full, &take], slips, good);
+    check("入れなかった音符", &[0, 0, 0], &[&out, &take], &[("印を、部屋を出てから見る", &[&out, &late], BOTH)], good);
+
     let struck = Struck::new(true);
     let bend = || struck.push(0, Message::Bend(0.0));
-    (0..Struck::list(true).capacity()).for_each(|_| bend());
-    same("なくす", lose, &struck.spots(), bend);
-    same("見つける", find, &struck.spots(), || {
+    same("弾く", &press, &struck.spots(), bend);
+    (1..Struck::list(true).capacity()).for_each(|_| bend());
+    same("なくす", &lose, &struck.spots(), bend);
+    same("見つける", &take, &struck.spots(), || {
         let mut played = Struck::list(true);
         struck.take(&mut played);
-        assert!(matches!(played[0].2, Message::Cut { channel: None, key: None }));
+        assert!(matches!(played[0].2, Message::Cut { channel: None, key: None }) && played.len() == 17);
     });
 }
 
