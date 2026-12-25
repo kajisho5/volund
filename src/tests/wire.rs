@@ -164,6 +164,53 @@ fn 線_ホストが渡した音と_製品が見せた値が_そのまま届く()
     }
 }
 
+/// 前と後を比べるメーターには、同じときの音が、1 サンプルもずれずに届く。窓をいつ開いても、読むのが遅れても
+#[test]
+fn 線_前と後の音は_いつ読んでもそろっている() {
+    static BOTH: PluginInfo = PluginInfo { readouts: &[ReadoutInfo { id: "c", name: "Change", unit: "", reading: Reading::Change, look: &gauge::OVERLAY }], ..SHOW };
+    let wire = Wire::new(&BOTH).unwrap();
+    drop(Watch::new(&wire)); // 場所を取っておく
+    let stop = std::sync::atomic::AtomicBool::new(false);
+    struct Stop<'a>(&'a std::sync::atomic::AtomicBool);
+    impl Drop for Stop<'_> {
+        fn drop(&mut self) {
+            self.0.store(true, Ordering::Relaxed);
+        }
+    }
+    std::thread::scope(|scope| {
+        let _stop = Stop(&stop);
+        scope.spawn(|| {
+            let (mut dice, mut next) = (Dice(5), 0_u32);
+            while !stop.load(Ordering::Relaxed) {
+                let one: Vec<f32> = (0..1 + dice.below(32) as u32).map(|i| ((next + i) % 60_001) as f32).collect();
+                next += one.len() as u32;
+                wire.hear(0, &one, &one);
+                let after: Vec<f32> = one.iter().map(|x| -x).collect();
+                wire.hear(1, &after, &after);
+            }
+        });
+        let (mut dice, mut read, mut late, started) = (Dice(6), 0, 0, std::time::Instant::now());
+        while (read < 3_000_000 || late < 20) && started.elapsed().as_secs() < 20 {
+            let (mut watch, mut next) = (Watch::new(&wire), None);
+            for _ in 0..dice.below(6) {
+                if dice.below(8) == 0 {
+                    std::thread::sleep(std::time::Duration::from_millis(1)); // その間に、書く人が追い越す
+                }
+                let news = watch.read(0.01);
+                let [before, after] = &news.sound;
+                assert_eq!(before[0].len(), after[0].len());
+                assert!(before[0].iter().zip(&after[1]).all(|(x, y)| *y == -x), "前と後がずれた");
+                read += before[0].len();
+                if let (Some(&first), Some(&last)) = (before[0].first(), before[0].last()) {
+                    late += usize::from(next.is_some_and(|next| next != first)); // 間が消えた
+                    next = Some((last + 1.0) % 60_001.0);
+                }
+            }
+        }
+        assert!(read > 100_000 && late >= 20, "試したことにならない：{read}、{late}");
+    });
+}
+
 /// 計算せずに覚えた音を返している間も、メーターは、その音のときの値を指す
 #[test]
 fn 線_覚えた音を返すときは_その音の値が届く() {

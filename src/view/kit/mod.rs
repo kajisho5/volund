@@ -1,5 +1,6 @@
 //! 部品のひとそろい。どれも「1 本の線」の、太さ・長さ・曲がり具合だけでできている
 
+pub mod change;
 pub mod ear;
 pub mod field;
 pub mod fire;
@@ -50,6 +51,7 @@ pub const ALL: &[Group] = &[
     Group { name: ["Numbers and words", "数と文字"], entries: write::ALL },
     Group { name: ["Lists and menus", "一覧とメニュー"], entries: list::ALL },
     Group { name: ["Meters", "メーター"], entries: meter::ALL },
+    Group { name: ["Before and after", "前と後"], entries: change::CHANGE },
     Group { name: ["Graphs", "グラフ"], entries: show::GRAPH },
     Group { name: ["Solids", "立体"], entries: show::SOLID },
     Group { name: ["Water, fire and light", "水・火・光"], entries: show::NATURE },

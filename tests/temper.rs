@@ -424,7 +424,7 @@ fn paged() -> String {
 /// 正しい見本に、メーターを付けたもの
 fn metered() -> String {
     let one = |id: &str, rest: &str| format!("\n[[readout]]\nid = \"{id}\"\nname = \"{id}\"\n{rest}\n");
-    [SETTINGS, "\n[audio]\nsidechain = true\n", &one("in", "kind = \"input\""), &one("gr", "kind = \"gain-reduction\""), &one("out", "kind = \"output\"\nlook = \"spectrum\"")].concat()
+    [SETTINGS, "\n[audio]\nsidechain = true\n", &one("in", "kind = \"input\""), &one("gr", "kind = \"gain-reduction\""), &one("out", "kind = \"output\"\nlook = \"spectrum\""), &one("diff", "kind = \"change\"")].concat()
 }
 /// ボタンを 2 つ付けたもの
 fn buttoned() -> String {

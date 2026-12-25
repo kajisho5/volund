@@ -3,7 +3,7 @@
 use crate::view::kit::{graph, solid};
 use crate::view::kit::form::{Form, Hand};
 use crate::view::kit::nature::{Life, Nature};
-use crate::view::kit::{fire, grain, light, water};
+use crate::view::kit::{change, fire, grain, light, water};
 use crate::view::line::{Area, at};
 use crate::view::piece::{Phase, Piece, Sound, Stage, Touch};
 use crate::view::sheet::{DARK, LIGHT};
@@ -35,6 +35,9 @@ fn 絵_見る() {
         ($($name:ident)*) => { $(all.push((stringify!($name), Box::new(|| Box::new(Form::new(graph::$name, Hand::Hold, (382.0, 246.0), Area::of(16.0, 8.0, 350.0, 230.0)))))); )* };
     }
     graphs! { bars mirror wave roll rain rivers sides phase habits score strings air flow swing corona bloom moire chord matrix drift moon beats contours }
+    for (name, entry) in ["overlay", "difference", "transfer", "ghost", "residue"].into_iter().zip(change::CHANGE) {
+        all.push((name, Box::new(entry.make)));
+    }
     let only = std::env::var("ONLY").unwrap_or_default();
     for (name, make) in all.iter().filter(|one| only.is_empty() || only.split(',').any(|w| w == one.0)) {
         let mut line = String::new();

@@ -55,7 +55,7 @@ pub struct Readout {
 impl Readout {
     /// 製品が show() で渡すものか。ほかは、土台が測る
     pub fn is_given(&self) -> bool {
-        self.look.reads != Reads::Sound
+        !self.look.reads.is_heard()
     }
 }
 
@@ -333,7 +333,7 @@ pub fn readout() -> Vec<Rule> {
     vec![
         id("gr"),
         text("name", 32, "Reduction").need(),
-        choice("kind", &["input", "output", "gain-reduction", "value"]).or("value"),
+        choice("kind", &["input", "output", "change", "gain-reduction", "value"]).or("value"),
         choice("look", gauge::NAMES),
         text("unit", 16, "dB").or(""),
         Rule::new("min", finite(), "0.0", is_finite),
@@ -673,20 +673,21 @@ fn read_readouts(source: &mut Source, tables: &[Section], members: &mut Owners) 
         let reads = match kind {
             "value" => Reads::Value,
             "gain-reduction" => Reads::Drop,
+            "change" => Reads::Change,
             _ => Reads::Sound,
         };
         if readouts.iter().any(|other| other.id == id) {
             repeated(source, at, id);
             continue;
         }
-        if reads != Reads::Sound {
+        if !reads.is_heard() {
             take(source, at, names::member(id), members); // Params に入る
         }
         // 使わない項目を黙って捨てると、効いていると思わせてしまう
         let unused: &[&str] = match reads {
             Reads::Value => &[],
             Reads::Drop => &["unit", "min"],
-            Reads::Sound => &["unit", "min", "max"],
+            Reads::Sound | Reads::Change => &["unit", "min", "max"],
         };
         for key in unused {
             if let Some(found) = at.data.get(key) {

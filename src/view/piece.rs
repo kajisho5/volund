@@ -60,6 +60,15 @@ pub struct Sound<'a> {
     pub rate: f32,
 }
 
+/// 入る音と、出る音。同じ数だけ届く
+#[derive(Clone, Copy, Debug)]
+pub struct Change<'a> {
+    pub before: Sound<'a>,
+    pub after: Sound<'a>,
+    /// 出る音が、入る音から遅れるサンプル数
+    pub late: usize,
+}
+
 pub trait Piece: Send {
     /// 等倍での幅と高さ
     fn size(&self) -> (f32, f32);
@@ -88,6 +97,10 @@ pub trait Piece: Send {
     }
     fn hear(&mut self, sound: &Sound) {
         let _ = sound;
+    }
+    /// 製品の前と後を比べるものにだけ届く
+    fn weigh(&mut self, change: &Change) {
+        let _ = change;
     }
     /// 既定から変わっているか
     fn changed(&self) -> bool {

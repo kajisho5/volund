@@ -398,6 +398,13 @@ For meters and graphs, the audio thread hands over the sound and the values. The
   <img src="../images/figures/meters-en-light.svg" width="760" alt="The audio thread writes the sound going in, the sound coming out and the values of the product (b.show(), cx.show()) into a ring, only while a window is watching. The window thread reads what is new 60 times a second, computes peaks, spectrum and loudness, and repaints only what changed. If it reads late, old data is dropped">
 </picture>
 
+A meter that compares before and after your plugin (`kind = "change"`) reads both the sound going in and the sound coming out. With look-ahead, the output is late. Compared as they are, the two would look different even when nothing was changed, so the window makes the input wait just as long:
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="../images/figures/change-en-dark.svg">
+  <img src="../images/figures/change-en-light.svg" width="760" alt="The sound from the DAW splits in two. The thick line goes through your plugin and comes out late, by look-ahead and the like. The thin line skips the plugin and waits on the window's side for as many samples as latency() says. Once both are at the same moment, before and after are compared">
+</picture>
+
 Buttons in the window go the other way. The window only counts the presses, and the audio thread picks them up at the start of the next grid cell. What happens then comes back to the window the same way as the meters:
 
 <picture>

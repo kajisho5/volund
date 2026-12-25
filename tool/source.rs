@@ -73,6 +73,7 @@ pub const FILES: &[(&str, &[u8])] = files![
     "view/gait.rs"
     "view/gauge.rs"
     "view/geist.bin"
+    "view/kit/change.rs"
     "view/kit/ear.rs"
     "view/kit/field.rs"
     "view/kit/fire.rs"

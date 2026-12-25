@@ -152,7 +152,7 @@ fn 部品_一覧() {
         same.extend(entry.name.into_iter().filter(|name| !names.insert(*name)));
     }
     assert!(same.is_empty(), "同じ名前がある：{same:?}");
-    assert_eq!(names.len(), 195 * 2);
+    assert_eq!(names.len(), 200 * 2);
 }
 
 /// つかんだまま、離した知らせが来ずに、続けて 2 回押したことになっても落ちない。点や音符が、つかんでいる間に減ることがある

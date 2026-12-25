@@ -355,6 +355,27 @@ fn 順番_輪の混ざった分は_必ず捨てる() {
     assert_eq!(to, [5]);
 }
 
+/// wire.rs の `Ring::read_pair()`。前の輪、うしろの輪の順に書く。うしろに書き終えた数だけを見て、前の輪の中身を読む。
+/// 場所：前の輪に書き始めた数（0）、うしろの輪に書き終えた数（1）、前の輪の 1 個ぶんの場所（2）
+#[test]
+fn 順番_うしろの輪に書き終えた所までは_前の輪にも書いてある() {
+    let put: &[Step] = &[write(0, 2, Relaxed), fence(Release), write(2, 20, Relaxed), read(1, 4, Relaxed), fence(Release), write(1, 2, Release)];
+    let look: &[Step] = &[read(1, 0, Acquire), read(2, 1, Relaxed), fence(Acquire), read(0, 2, Relaxed), fence(Acquire)];
+    let no_mark: &[Step] = &[write(0, 2, Relaxed), fence(Release), write(2, 20, Relaxed), read(1, 4, Relaxed), write(1, 2, Relaxed)];
+    let no_wait: &[Step] = &[read(1, 0, Relaxed), read(2, 1, Relaxed), fence(Acquire), read(0, 2, Relaxed), fence(Acquire)];
+    let slips: &[Slip] = &[("書く側の印なし", &[no_mark, look], ARM), ("読む側の印なし", &[put, no_wait], ARM)];
+    check("2 本の輪", &[1, 1, 10], &[put, look], slips, |_, kept| kept[2] > kept[0] || kept[1] == 10 * kept[0]);
+    let (a, b) = (Ring::new(1), Ring::new(1));
+    let spots = [a.spots()[0], b.spots()[1], a.spots()[2]];
+    same("書く", put, &spots, || {
+        a.write(1, |_| 5);
+        b.write(1, |_| 6);
+    });
+    let (mut x, mut y) = (Vec::new(), Vec::new());
+    same("読む", look, &spots, || Ring::read_pair([&a, &b], [&mut 0, &mut 0], [&mut x, &mut y]));
+    assert_eq!((x, y), (vec![5], vec![6]));
+}
+
 /// instance.rs の `load()` と `begin()`。場所：読み込んだ回数の 2 倍（0）、2 つの値（1・2）。2 つの設定が混ざったものを使わない
 #[test]
 fn 順番_読み込んだ設定が_混ざらない() {

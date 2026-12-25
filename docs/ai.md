@@ -74,7 +74,7 @@ Rust では、`id` の「.」が `_` になる（`filter.type` は `p.filter_typ
 ### 2.2 ページと番号
 
 - `[[page]]`（`name` と、1〜8 個の `params`）は、窓のページと、ホストの操作卓に出す並び（操作卓は、今は CLAP だけ）。書かなければ、製品のつまみ、枠のつまみの順に並び、窓は入るかぎり 1 枚になる。
-- `[[readout]]`（8 個まで）は、窓に出すメーター。`readout.id`・`readout.name`（32 文字まで）は必須。`readout.kind` は、`"input"`・`"output"`（音。書くだけで動く）、`"gain-reduction"`（下げた dB。`readout.max` は目盛りの端で、既定 18）、`"value"`（既定。目盛りの端 `readout.min`・`readout.max` は既定 0・1、単位は `readout.unit`）。あとの 2 つは、`process()` の終わりに `b.show(&p.gr, self.squeeze.reduction());` のように渡す（下げた dB は、プラスの数）。`readout.look` は見せ方（78 種類。グラフ・立体・水・火・光もある。仕様書 11.1）。
+- `[[readout]]`（8 個まで）は、窓に出すメーター。`readout.id`・`readout.name`（32 文字まで）は必須。`readout.kind` は、`"input"`・`"output"`・`"change"`（入る音、出る音、その 2 つの違い。書くだけで動く）、`"gain-reduction"`（下げた dB。`readout.max` は目盛りの端で、既定 18）、`"value"`（既定。目盛りの端 `readout.min`・`readout.max` は既定 0・1、単位は `readout.unit`）。あとの 2 つは、`process()` の終わりに `b.show(&p.gr, self.squeeze.reduction());` のように渡す（下げた dB は、プラスの数）。`readout.look` は見せ方（83 種類。グラフ・立体・水・火・光もある。仕様書 11.1）。
 - `[[action]]`（8 個まで）は、窓に出すボタン。`action.id`・`action.name`（32 文字まで）・`action.help` は必須。`action.look` は見た目：`"lap"`（既定）・`"ink"`・`"cut"`・`"strike"`・`"stack"`・`"curl"`・`"twang"`・`"keys"`・`"eclipse"`・`"ripple"`・`"shut"`・`"halftone"`・`"well"`。離すと決まる。`action.hold` を `true` にすると、0.9 秒押し続けて決まる（消すものに）。`control()` で毎回 `if cx.pressed(&p.learn) { … }` と聞く。続きのあるものは、`cx.show(&p.learn, 0.4)` で進み具合（0〜1）を見せる。押したことは保存されないので、結果は `cx.write(…)` でつまみに入れる。
 - つまみの番号は `volund.lock` に残る。ホストはこの番号で値を覚えるので、人も AI も直さず、`volund.toml` と一緒にコミットする。
 - コミットしたら、つまみの範囲・曲線・段階の順番は変えられない（C03）。できるのは、新しい `id` で足す、消す、段階を末尾に足す、名前・説明・初めの値・単位・`smooth_ms` を直すこと。git を使っていないフォルダでは、コミットの前でも C03 になる。まだだれにも配っていなければ、`volund.lock` を消して `volund check` をやり直す。

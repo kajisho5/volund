@@ -274,9 +274,6 @@ impl Engine {
         crate::math::choose();
         self.replay = None;
         self.rate = rate;
-        if let Some(wire) = &self.wire {
-            wire.prepare(rate);
-        }
         self.channels = channels;
         self.beats_per_sample = 0.0;
         self.transport = Transport::default();
@@ -290,6 +287,9 @@ impl Engine {
             return Err(Trouble::TooLate);
         }
         self.frame.prepare(rate, channels, self.core.latency());
+        if let Some(wire) = &self.wire {
+            wire.prepare(rate, self.core.latency());
+        }
         let worth = match self.plan.usage {
             Use::Never => false,
             Use::WhenHeavy => self.plan.cost >= WORTH,

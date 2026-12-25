@@ -20,11 +20,12 @@ const RATE: f32 = 48000.0;
 pub(super) fn readout(gauge: &'static Gauge, slot: usize) -> ReadoutInfo {
     let reading = match gauge.reads {
         Reads::Sound => [Reading::Input, Reading::Output][slot % 2],
+        Reads::Change => Reading::Change,
         Reads::Drop => Reading::Drop { slot, max: 48.0 },
         Reads::Value => Reading::Value { slot, min: -1000.0, max: 1000.0 },
     };
     assert!(gauge.suits(reading));
-    ReadoutInfo { id: "x", name: "Reduction of the Low Band", unit: if gauge.reads == Reads::Sound { "" } else { "dB" }, reading, look: gauge }
+    ReadoutInfo { id: "x", name: "Reduction of the Low Band", unit: if gauge.reads.is_heard() { "" } else { "dB" }, reading, look: gauge }
 }
 fn with(gauges: &[&'static Gauge]) -> &'static PluginInfo {
     let mut slot = 0;
@@ -32,7 +33,7 @@ fn with(gauges: &[&'static Gauge]) -> &'static PluginInfo {
         .iter()
         .map(|gauge| {
             let one = readout(gauge, slot);
-            slot += usize::from(gauge.reads != Reads::Sound);
+            slot += usize::from(!gauge.reads.is_heard());
             one
         })
         .collect();
@@ -43,9 +44,9 @@ fn with(gauges: &[&'static Gauge]) -> &'static PluginInfo {
 fn news(info: &PluginInfo, frame: usize, loud: f32) -> News {
     let part = |c: usize| (0..800).map(|i| ((frame * 800 + i) as f32 * (220.0 + 110.0 * c as f32) / RATE * TAU).sin() * loud).collect::<Vec<_>>();
     let sound = [part(0), part(1)];
-    let slots = info.readouts.iter().filter(|r| r.look.reads != Reads::Sound);
+    let slots = info.readouts.iter().filter(|r| !r.look.reads.is_heard());
     let shown = slots.map(|r| (0..25).map(|i| if r.look.reads == Reads::Drop { 40.0 * loud } else { -999.9 * loud * ((frame * 25 + i) as f32 * 0.01).sin() }).collect());
-    News { rate: RATE, sound: [sound.clone(), sound], shown: shown.collect() }
+    News { rate: RATE, late: 0, sound: [sound.clone(), sound], shown: shown.collect() }
 }
 
 struct Window {
@@ -176,7 +177,7 @@ fn メーター_届いたとおりに指す() {
     let mut window = Window::new(info, LIGHT, 1.0);
     let half = vec![0.5, -0.5, 0.25];
     for _ in 0..60 {
-        let news = News { rate: RATE, sound: [[half.clone(), half.clone()], [vec![], vec![]]], shown: vec![vec![6.0; 20], vec![f32::NAN, 250.0]] };
+        let news = News { rate: RATE, late: 0, sound: [[half.clone(), half.clone()], [vec![], vec![]]], shown: vec![vec![6.0; 20], vec![f32::NAN, 250.0]] };
         window.screen.hear(&news);
         window.screen.step(&window.values, FRAME);
     }

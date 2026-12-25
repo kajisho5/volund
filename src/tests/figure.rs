@@ -212,6 +212,41 @@ fn meters(english: bool) -> (Paper, Say) {
     (to, Say("音のスレッドから窓へ、待たずに音を渡す輪", "The ring that hands sound to the window without waiting"))
 }
 
+// ---- 製品の前と後を比べる（docs/design.md 11.1） ----
+
+fn change(english: bool) -> (Paper, Say) {
+    let mut to = Paper::new(english, 284.0);
+    let (up, down, fork, meet) = (76.0, 212.0, 166.0, 606.0);
+    let (a, b) = (304.0, 456.0); // 遅れの始まりと終わり
+    let middle = 0.5 * (a + b);
+    let main = format!("M{EDGE} {down}H{}", WIDE - EDGE);
+    let side = format!("M{EDGE} {down}H{fork}C{} {down} {} {up} {} {up}H{}", fork + 40.0, fork + 28.0, fork + 68.0, WIDE - EDGE);
+    to.line(&side, THIN, 0.5); // 分かれるまでは、太い線の下に隠れる
+    for x in [a, b] {
+        for y in [up, down] {
+            to.line(&format!("M{x} {}V{}", y - 7.0, y + 7.0), THIN, 0.5);
+        }
+    }
+    to.line(&main, BOLD, 1.0);
+    to.line(&format!("M{meet} {up}V{down}"), THIN, 1.0);
+    to.dot(at(meet, up), 5.0);
+    to.dot(at(meet, down), 7.5);
+    to.head(Say("DAW から来た音", "Sound from the DAW"), at(EDGE, down - 16.0), Left);
+    to.head(Say("待たせる", "Wait"), at(middle, up - 16.0), Middle);
+    to.note(Say("窓の側で、同じ数のサンプルだけ", "On the window's side,\nthe same number of samples"), at(middle, up + 26.0), Middle);
+    to.head(Say("製品", "Your plugin"), at(middle, down - 16.0), Middle);
+    to.note(Say("先読みなどで遅れる。\n遅れは latency() で分かる", "Look-ahead and the like make it late.\nlatency() says by how much"), at(middle, down + 28.0), Middle);
+    to.head(Say("比べる", "Compare"), at(meet + 16.0, 140.0), Left);
+    to.note(Say("同じ瞬間どうし", "The same moment"), at(meet + 16.0, 162.0), Left);
+    to.head(Say("前", "Before"), at(WIDE - EDGE, up - 16.0), Right);
+    to.head(Say("後", "After"), at(WIDE - EDGE, down + 30.0), Right);
+    for i in 0..4 {
+        to.flow(&main, 7.5, 6.0, i as f32 * 1.5);
+        to.flow(&side, 5.0, 6.0, i as f32 * 1.5);
+    }
+    (to, Say("入った音を製品の遅れの分だけ待たせて、出た音と比べる", "The sound going in waits as long as the plugin is late, then meets the sound coming out"))
+}
+
 // ---- 窓のボタンから音へ（docs/design.md 11.1） ----
 
 fn button(english: bool) -> (Paper, Say) {
@@ -499,7 +534,7 @@ fn knob(english: bool) -> (Paper, Say) {
 const MARKS_HEAD: Type = Type { size: 13.0, weight: 560.0, gap: 0.0 };
 
 type Figure = fn(bool) -> (Paper, Say);
-const FIGURES: [(&str, Figure); 8] = [("make", make), ("inside", inside), ("paths", paths), ("meters", meters), ("button", button), ("piece", piece), ("sheath", sheath), ("knob", knob)];
+const FIGURES: [(&str, Figure); 9] = [("make", make), ("inside", inside), ("paths", paths), ("meters", meters), ("change", change), ("button", button), ("piece", piece), ("sheath", sheath), ("knob", knob)];
 
 /// 図の全部：（ファイルの名前、中身）
 fn figures() -> Vec<(String, String)> {

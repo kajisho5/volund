@@ -46,8 +46,21 @@ impl Ring {
 
     /// `from` から先の、まだ読んでいない分。`from` は、読んだ所まで進む
     pub(crate) fn read(&self, from: &mut u64, to: &mut Vec<u64>) {
+        self.read_to(self.done.load(Ordering::Acquire), from, to);
+    }
+    /// 前の輪に書いてから、うしろの輪に同じ数だけ書く 2 本を、同じ所まで読む。うしろに書き終えた所までは、前にも必ず書いてある
+    pub(crate) fn read_pair([a, b]: [&Ring; 2], [m, n]: [&mut u64; 2], [x, y]: [&mut Vec<u64>; 2]) {
+        let done = b.done.load(Ordering::Acquire);
+        a.read_to(done, m, x);
+        b.read_to(done, n, y);
+        // 読み始めた所がずれているときと、遅れて片方だけ多く消えたとき。終わりは同じなので、短いほうに合わせる
+        let kept = x.len().min(y.len());
+        for to in [x, y] {
+            to.drain(..to.len() - kept);
+        }
+    }
+    fn read_to(&self, done: u64, from: &mut u64, to: &mut Vec<u64>) {
         let size = self.cells.len() as u64;
-        let done = self.done.load(Ordering::Acquire);
         let first = (*from).max(done.saturating_sub(size));
         to.clear();
         to.extend((first..done).map(|i| self.cell(i).load(Ordering::Relaxed)));
@@ -65,6 +78,7 @@ pub(crate) struct Wire {
     hears: [bool; 2],       // 入る音と出る音を、使うか
     eyes: AtomicU32,        // 見ている窓の数
     rate: AtomicU32,        // f32 のビット
+    late: AtomicU32,        // 出る音が、入る音から遅れるサンプル数
     rings: OnceLock<[Ring; 3]>, // 入る音、出る音、値。初めて窓を開いたときに作る
 }
 
@@ -75,14 +89,15 @@ impl Wire {
         let of = |slot| readings(info).find(|r| r.slot() == Some(slot));
         let count = readings(info).count();
         let readings = (0..count).map_while(of).collect();
-        let hears = [Reading::Input, Reading::Output].map(|sound| info.readouts.iter().any(|r| r.reading == sound));
+        let hears = [Reading::Input, Reading::Output].map(|sound| info.readouts.iter().any(|r| r.reading == sound || r.reading == Reading::Change));
         (count > 0).then(|| {
-            Arc::new(Wire { readings, hears, eyes: AtomicU32::new(0), rate: AtomicU32::new(48000.0_f32.to_bits()), rings: OnceLock::new() })
+            Arc::new(Wire { readings, hears, eyes: AtomicU32::new(0), rate: AtomicU32::new(48000.0_f32.to_bits()), late: AtomicU32::new(0), rings: OnceLock::new() })
         })
     }
     /// 音声スレッドを始める前に
-    pub(crate) fn prepare(&self, rate: f64) {
+    pub(crate) fn prepare(&self, rate: f64, late: usize) {
         self.rate.store((rate as f32).to_bits(), Ordering::Relaxed);
+        self.late.store(late as u32, Ordering::Relaxed);
     }
 
     // ---- 音声スレッド ----
@@ -123,6 +138,7 @@ pub(crate) struct Watch {
     wire: Arc<Wire>,
     from: [u64; 3],
     raw: Vec<u64>,
+    more: Vec<u64>,
     news: News,
     idle: f32,
 }
@@ -131,6 +147,8 @@ pub(crate) struct Watch {
 #[derive(Default)]
 pub(crate) struct News {
     pub rate: f32,
+    /// 出る音が、入る音から遅れるサンプル数
+    pub late: usize,
     /// 入る音と出る音の、左右
     pub sound: [[Vec<f32>; 2]; 2],
     /// 製品が見せた値。slot ごとに、格子の順。NaN は、前のまま
@@ -148,23 +166,30 @@ impl Watch {
         let from = rings.each_ref().map(|ring| ring.done.load(Ordering::Acquire));
         wire.eyes.fetch_add(1, Ordering::Release);
         let news = News { shown: vec![Vec::new(); count], ..News::default() };
-        Watch { wire: Arc::clone(wire), from, raw: Vec::new(), news, idle: 0.0 }
+        Watch { wire: Arc::clone(wire), from, raw: Vec::new(), more: Vec::new(), news, idle: 0.0 }
     }
 
     /// `seconds` は、前に呼んでからの時間
     pub(crate) fn read(&mut self, seconds: f32) -> &News {
-        let Watch { wire, from, raw, news, idle } = self;
+        let Watch { wire, from, raw, more, news, idle } = self;
         news.rate = f32::from_bits(wire.rate.load(Ordering::Relaxed));
+        news.late = wire.late.load(Ordering::Relaxed) as usize;
         news.shown.iter_mut().chain(news.sound.iter_mut().flatten()).for_each(Vec::clear);
         let Some(rings) = wire.rings.get() else { return news };
         let before = *from;
-        for which in 0..2 {
-            rings[which].read(&mut from[which], raw);
-            let [left, right] = &mut news.sound[which];
+        let [a, b, _] = &mut *from;
+        let [input, output, shown] = rings;
+        if wire.hears == [true; 2] {
+            Ring::read_pair([input, output], [a, b], [raw, more]);
+        } else {
+            input.read(a, raw);
+            output.read(b, more);
+        }
+        for ([left, right], raw) in news.sound.iter_mut().zip([&*raw, &*more]) {
             left.extend(raw.iter().map(|&x| f32::from_bits((x >> 32) as u32)));
             right.extend(raw.iter().map(|&x| f32::from_bits(x as u32)));
         }
-        rings[2].read(&mut from[2], raw);
+        shown.read(&mut from[2], raw);
         // 途中が消えていても、1 格子ぶんの区切りで読む
         let count = news.shown.len();
         if count > 0 {

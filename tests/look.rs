@@ -91,9 +91,9 @@ fn meters() {
     let picture = || {
         let said = scene.json(&["look", "--theme", "light"], 0);
         let meters: Vec<_> = said.at("parts").list().iter().filter(|part| text(part, "kind") == "v-meter").cloned().collect();
-        assert_eq!(texts(&meters, "readout"), ["in", "gr", "out"]);
+        assert_eq!(texts(&meters, "readout"), ["in", "gr", "out", "diff"]);
         assert!(meters.iter().all(|part| part.at("page").whole().is_none() && part.at("param").text().is_none()));
-        assert_eq!(texts(&meters, "name"), ["in", "gr", "out"]);
+        assert_eq!(texts(&meters, "name"), ["in", "gr", "out", "diff"]);
         fs::read(scene.path("build/look/light.png")).unwrap()
     };
     let first = picture();

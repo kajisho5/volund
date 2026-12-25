@@ -87,6 +87,8 @@ pub enum Reading {
     Input,
     /// 最後に出る音
     Output,
+    /// 入る音と、最後に出る音の両方。前と後を比べる
+    Change,
     /// 音量を下げた分（dB）。目盛りは 0 から `max` まで
     Drop { slot: usize, max: f32 },
     /// 製品が決めた値
@@ -98,7 +100,7 @@ impl Reading {
     pub const fn slot(self) -> Option<usize> {
         match self {
             Reading::Drop { slot, .. } | Reading::Value { slot, .. } => Some(slot),
-            Reading::Input | Reading::Output => None,
+            Reading::Input | Reading::Output | Reading::Change => None,
         }
     }
 }

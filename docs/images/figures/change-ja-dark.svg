@@ -1,0 +1,33 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 284" width="760" height="284" fill="none" color="#eceef1" style="--alarm:#ff522e" font-family="Geist,'Hiragino Sans','Noto Sans JP','Noto Sans CJK JP','Yu Gothic UI',sans-serif" role="img">
+<title>入った音を製品の遅れの分だけ待たせて、出た音と比べる</title>
+<style>@keyframes go{to{offset-distance:100%}}.go{offset-rotate:0deg;animation:go linear infinite}@media(prefers-reduced-motion:reduce){.go{display:none}}</style>
+<defs>
+</defs>
+<path d="M20 212H166C206 212 194 76 234 76H740" stroke="currentColor" stroke-width="1.2" stroke-opacity="0.5"/>
+<path d="M304 69V83" stroke="currentColor" stroke-width="1.2" stroke-opacity="0.5"/>
+<path d="M304 205V219" stroke="currentColor" stroke-width="1.2" stroke-opacity="0.5"/>
+<path d="M456 69V83" stroke="currentColor" stroke-width="1.2" stroke-opacity="0.5"/>
+<path d="M456 205V219" stroke="currentColor" stroke-width="1.2" stroke-opacity="0.5"/>
+<path d="M20 212H740" stroke="currentColor" stroke-width="6.5"/>
+<path d="M606 76V212" stroke="currentColor" stroke-width="1.2"/>
+<circle cx="606" cy="76" r="5" fill="currentColor"/>
+<circle cx="606" cy="212" r="7.5" fill="currentColor"/>
+<text x="20" y="196" font-size="15" font-weight="600" text-anchor="start" fill="currentColor">DAW から来た音</text>
+<text x="380" y="60" font-size="15" font-weight="600" text-anchor="middle" fill="currentColor">待たせる</text>
+<text x="380" y="102" font-size="13" font-weight="400" text-anchor="middle" fill="currentColor" fill-opacity="0.6">窓の側で、同じ数のサンプルだけ</text>
+<text x="380" y="196" font-size="15" font-weight="600" text-anchor="middle" fill="currentColor">製品</text>
+<text x="380" y="240" font-size="13" font-weight="400" text-anchor="middle" fill="currentColor" fill-opacity="0.6">先読みなどで遅れる。</text>
+<text x="380" y="258" font-size="13" font-weight="400" text-anchor="middle" fill="currentColor" fill-opacity="0.6">遅れは latency() で分かる</text>
+<text x="622" y="140" font-size="15" font-weight="600" text-anchor="start" fill="currentColor">比べる</text>
+<text x="622" y="162" font-size="13" font-weight="400" text-anchor="start" fill="currentColor" fill-opacity="0.6">同じ瞬間どうし</text>
+<text x="740" y="60" font-size="15" font-weight="600" text-anchor="end" fill="currentColor">前</text>
+<text x="740" y="242" font-size="15" font-weight="600" text-anchor="end" fill="currentColor">後</text>
+<circle class="go" r="7.5" fill="currentColor" style="offset-path:path('M20 212H740');animation-duration:6s;animation-delay:-0s"/>
+<circle class="go" r="5" fill="currentColor" style="offset-path:path('M20 212H166C206 212 194 76 234 76H740');animation-duration:6s;animation-delay:-0s"/>
+<circle class="go" r="7.5" fill="currentColor" style="offset-path:path('M20 212H740');animation-duration:6s;animation-delay:-1.5s"/>
+<circle class="go" r="5" fill="currentColor" style="offset-path:path('M20 212H166C206 212 194 76 234 76H740');animation-duration:6s;animation-delay:-1.5s"/>
+<circle class="go" r="7.5" fill="currentColor" style="offset-path:path('M20 212H740');animation-duration:6s;animation-delay:-3s"/>
+<circle class="go" r="5" fill="currentColor" style="offset-path:path('M20 212H166C206 212 194 76 234 76H740');animation-duration:6s;animation-delay:-3s"/>
+<circle class="go" r="7.5" fill="currentColor" style="offset-path:path('M20 212H740');animation-duration:6s;animation-delay:-4.5s"/>
+<circle class="go" r="5" fill="currentColor" style="offset-path:path('M20 212H166C206 212 194 76 234 76H740');animation-duration:6s;animation-delay:-4.5s"/>
+</svg>

@@ -160,7 +160,7 @@ An unknown item is an error, so that a typo is never missed.
 | `readout` | | none | A meter in the window. Up to 8 (5.4) |
 | `readout.id` | ○ | | Same rules as `param.id`. The Rust name must not clash with a parameter either |
 | `readout.name` | ○ | | 1 to 32 characters |
-| `readout.kind` | | `value` | `input` (the sound coming in), `output` (the sound going out), `gain-reduction` (dB turned down), `value` (a value the product decides) |
+| `readout.kind` | | `value` | `input` (the sound coming in), `output` (the sound going out), `change` (what differs between the two), `gain-reduction` (dB turned down), `value` (a value the product decides) |
 | `readout.look` | | standard | How it is shown. What can be used depends on `kind` (tables in 11.1) |
 | `readout.unit` | | none | Only for `value`. Up to 16 characters |
 | `readout.min`, `max` | | `0`, `1` | Ends of the scale. Only for `value`. `gain-reduction` takes only `max`, `18` by default |
@@ -271,11 +271,13 @@ They become meters at the top of the window. They are not in the host's paramete
 | `kind` | What it is | What the product does |
 | --- | --- | --- |
 | `input`, `output` | The sound entering and leaving the plugin (after the frame) | Nothing. Writing it down is enough |
+| `change` | Both the sound entering and the sound leaving, to compare before and after | Nothing. Writing it down is enough |
 | `gain-reduction` | How many dB are being turned down now, as a positive number | `b.show(&p.gr, db)`. The largest value within a grid of 32 samples is kept |
 | `value` | A value the product decides | `b.show(&p.name, v)`. The last value within a grid is kept |
 
 - Sound and values reach the window without any being skipped. Peaks and spectra are worked out on the window's side, so the DSP does not get heavier. While no window is open, nothing is copied.
 - The audio thread never waits and never allocates memory. If the window stalls until more than 16,384 samples pile up (about 0.3 seconds at 48 kHz), the oldest part is lost.
+- For `change`, the input waits for as many samples as the product is late (`latency()`) before the two are compared. A product that only delays shows no change.
 - When sound comes from replay memory (8.3), the values shown are those from when that sound was computed.
 - During rest (7.4) and Bypass, `gain-reduction` is 0 and `value` stays as it was. When the host stops the sound, it counts as silence after 0.1 seconds.
 - A number that is not finite is thrown away.
@@ -864,6 +866,18 @@ Water, fire and light. They move when touched and when sound arrives. Press twic
 
 Graphs, solids, water, fire and light use no images: every frame is computed. They are all 246 high and fill the width. Once the sound stops and the motion settles, drawing stops too.
 
+For `change`. All of them are measured on the window's side, from the sound before and after:
+
+| `look` | How it is shown |
+| --- | --- |
+| `overlay` (default) | The spectrum before and after, on top of each other. Thin line before, thick line after. The top right says by how many dB the level changed |
+| `difference` | What the product does, band by band in dB, measured from the sound that is playing. The middle line is 0 dB. The scale switches between ±6, 12, 24 and 48 dB so that the curve fits |
+| `transfer` | Level in across, level out up. On the diagonal, nothing changed |
+| `ghost` | The waveform of the last 3 seconds. The outline is before, the solid part after. It holds still while pressed |
+| `residue` | The spectrum of only what changed, and how large it is next to the sound that came in. The thin line is the sound that came in |
+
+With `overlay` and `difference`, rest the mouse on a pitch to read the change there in dB.
+
 For `gain-reduction`:
 
 | `look` | How it is shown |
@@ -877,7 +891,7 @@ For `value`:
 | `trace` (default) | A line of the last 6 seconds. It holds still while pressed |
 | `level` | Only the value now. If the scale crosses 0, it grows left or right from 0 |
 
-`loudness`, `spectrum`, `spectrogram`, `history` and `trace` are wide, and spread into what is free in their row.
+`loudness`, `spectrum`, `spectrogram`, `history`, `overlay`, `difference`, `ghost`, `residue` and `trace` are wide, and spread into what is free in their row.
 
 ### 11.2 JavaScript
 

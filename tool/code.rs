@@ -144,6 +144,7 @@ fn measured(r: &Readout, slot: usize) -> String {
     let reading = match look.reads {
         Reads::Sound if kind == "input" => "Input".to_string(),
         Reads::Sound => "Output".to_string(),
+        Reads::Change => "Change".to_string(),
         Reads::Drop => format!("Drop {{ slot: {slot}, max: {max:?} }}"),
         Reads::Value => format!("Value {{ slot: {slot}, min: {min:?}, max: {max:?} }}"),
     };

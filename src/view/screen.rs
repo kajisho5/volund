@@ -11,7 +11,7 @@ use crate::view::motion::{Leap, Spring, ease, mix, span};
 use crate::runtime::taste::{CYCLE, Wave};
 use crate::runtime::wire::News;
 use crate::view::parts::{Face, HEAD, Heard, Kind, MARGIN, Mood, Paper, Pose, Typing};
-use crate::view::piece::{Key, Phase, Piece, Sound, Touch, far};
+use crate::view::piece::{Change, Key, Phase, Piece, Sound, Touch, far};
 use crate::view::sheet::{DARK, GROUND, INK, LIGHT, NAME, Side, THIN, Theme};
 
 const LONG: f64 = 200.0; // これだけ引くと、端から端まで動く
@@ -158,9 +158,16 @@ impl Screen {
     /// 届いた音と値を、メーターに聞かせる
     pub(crate) fn hear(&mut self, news: &News) {
         for (meter, piece) in self.face.meters.iter().zip(&mut self.meters) {
+            let sound = |which: usize| Sound { left: &news.sound[which][0], right: &news.sound[which][1], rate: news.rate };
             let ([left, right], rate) = match self.face.info().readouts[meter.readout].reading {
                 Reading::Input => (news.sound[0].each_ref(), news.rate),
                 Reading::Output => (news.sound[1].each_ref(), news.rate),
+                Reading::Change => {
+                    if !news.sound[1][0].is_empty() {
+                        piece.weigh(&Change { before: sound(0), after: sound(1), late: news.late });
+                    }
+                    continue;
+                }
                 Reading::Drop { slot, .. } | Reading::Value { slot, .. } => ([&news.shown[slot]; 2], news.rate / GRID as f32),
             };
             if !left.is_empty() {

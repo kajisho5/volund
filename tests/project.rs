@@ -132,6 +132,8 @@ static MISTAKES: LazyLock<Vec<Mistake>> = LazyLock::new(|| {
         ("readout の id が、つまみと重なる", "[ui]", "[[readout]]\nid = \"drive\" # 2\nname = \"A\"\n[ui]".into(), "C02", "# 2", "同じ"),
         ("kind に合わない look", "[ui]", "[[readout]]\nid = \"gr\"\nname = \"A\"\nkind = \"gain-reduction\"\nlook = \"needle\"\n[ui]".into(), "C01", "needle", "\"reduction\""),
         ("知らない look", "[ui]", "[[readout]]\nid = \"gr\"\nname = \"A\"\nkind = \"input\"\nlook = \"neddle\"\n[ui]".into(), "C01", "neddle", "swell・needle・ladder"),
+        ("違いに目盛り", "[ui]", "[[readout]]\nid = \"c\"\nname = \"A\"\nkind = \"change\"\nmax = 3\n[ui]".into(), "C01", "max = 3", "max を消す"),
+        ("違いに、音の look", "[ui]", "[[readout]]\nid = \"c\"\nname = \"A\"\nkind = \"change\"\nlook = \"peak\"\n[ui]".into(), "C01", "peak", "\"overlay\"、\"difference\"、\"transfer\"、\"ghost\"、\"residue\""),
         ("音に目盛り", "[ui]", "[[readout]]\nid = \"in\"\nname = \"A\"\nkind = \"input\"\nmax = 3\n[ui]".into(), "C01", "max = 3", "max を消す"),
         ("下げ幅に単位", "[ui]", "[[readout]]\nid = \"gr\"\nname = \"A\"\nkind = \"gain-reduction\"\nunit = \"dB\" # 2\n[ui]".into(), "C01", "# 2", "unit を消す"),
         ("目盛りが逆", "[ui]", "[[readout]]\nid = \"v\"\nname = \"A\"\nmin = 2\nmax = 1 # 2\n[ui]".into(), "C01", "# 2", "min < max"),

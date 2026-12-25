@@ -26,7 +26,7 @@ look = "tilt"
 | Where | What you can pick | Looks |
 | --- | --- | --- |
 | `[[param]]` | Knobs, switches, rows of names | 27 |
-| `[[readout]]` | Meters, graphs, solids, water, fire and light | 78 |
+| `[[readout]]` | Meters, graphs, solids, water, fire and light | 83 |
 | `[[action]]` | Buttons | 13 |
 
 - All the names, and what each one shows, are in 11.1 of the [specification](spec.md).
@@ -49,6 +49,7 @@ Implement `Piece` from `src/view/piece.rs`. Only `size` and `draw` are required.
 | --- | --- | --- |
 | `size()` | When parts are laid out | Returns width and height |
 | `hear(sound)` | When sound arrives | Measures it and remembers |
+| `weigh(change)` | When the sound before and after the plugin arrives. Only for `kind = "change"` | Compares and remembers |
 | `touch(touch)` | When a finger or the mouse moves | Changes the value |
 | `key(key, fine)` | When a key is pressed while it has focus | Returns `true` if it used the key |
 | `step(seconds)` | Every frame | Moves on. Returns `true` while it still moves |

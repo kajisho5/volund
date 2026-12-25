@@ -8,6 +8,7 @@ pub use crate::view::kit::show::{
 };
 pub use crate::view::kit::tilt::TILT;
 use crate::glue::{Reading, ReadoutInfo};
+pub use crate::view::kit::change::{DIFFERENCE, GHOST, OVERLAY, RESIDUE, TRANSFER};
 use crate::view::piece::Piece;
 use std::fmt;
 
@@ -16,10 +17,19 @@ use std::fmt;
 pub enum Reads {
     /// 音
     Sound,
+    /// 入る音と、出る音
+    Change,
     /// 音量を下げた分
     Drop,
     /// 製品が決めた値
     Value,
+}
+
+impl Reads {
+    /// 土台が音から測るもの。製品は何も渡さない
+    pub const fn is_heard(self) -> bool {
+        matches!(self, Reads::Sound | Reads::Change)
+    }
 }
 
 /// 値の単位と、目盛りの端、描く幅
@@ -57,7 +67,7 @@ impl Gauge {
     /// 部品を作る。`room` は、描いてある所に使える幅
     pub fn gauge(&self, readout: &ReadoutInfo, room: f32) -> Box<dyn Piece> {
         let (min, max) = match readout.reading {
-            Reading::Input | Reading::Output => (0.0, 0.0),
+            Reading::Input | Reading::Output | Reading::Change => (0.0, 0.0),
             Reading::Drop { max, .. } => (0.0, max),
             Reading::Value { min, max, .. } => (min, max),
         };
@@ -67,6 +77,7 @@ impl Gauge {
     pub fn suits(&self, reading: Reading) -> bool {
         self.reads == match reading {
             Reading::Input | Reading::Output => Reads::Sound,
+            Reading::Change => Reads::Change,
             Reading::Drop { .. } => Reads::Drop,
             Reading::Value { .. } => Reads::Value,
         }
@@ -84,6 +95,7 @@ pub const ALL: &[&Gauge] = &[
     &LATTICE, &STRANDS, &SPRING, &GYRO, &CUBE, &ROOM, &DOME, &ORBIT, &TIE, &FADERS,
     // 水・火・空気
     &MARBLE, &PLUME, &SWARM, &CAUSTICS, &AURORA, &BEAMS, &BEADS, &POOL, &FIRE, &BOLT, &SMOKE, &SAND, &GRASS,
+    &OVERLAY, &DIFFERENCE, &TRANSFER, &GHOST, &RESIDUE, // 前と後
     &REDUCTION, // 下げた分
     &TRACE, &LEVEL, // 値
 ];
