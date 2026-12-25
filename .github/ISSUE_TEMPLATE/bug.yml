@@ -1,0 +1,36 @@
+name: Something is wrong / 不具合
+description: A command, a plugin or its window does not do what it should / 思ったとおりに動かない
+labels: [bug]
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened, and what did you expect? / 何が起きましたか。どうなるはずでしたか
+    validations:
+      required: true
+  - type: textarea
+    id: how
+    attributes:
+      label: How can we see it ourselves? / どうすると起きますか
+      description: The commands, or the volund.toml and lib.rs that show it / 打ったコマンドか、volund.toml と lib.rs
+    validations:
+      required: true
+  - type: textarea
+    id: output
+    attributes:
+      label: What volund printed / volund が出した文
+      render: text
+  - type: input
+    id: version
+    attributes:
+      label: Version / バージョン
+      description: volund --version
+    validations:
+      required: true
+  - type: input
+    id: system
+    attributes:
+      label: OS, CPU and DAW / OS・CPU・DAW
+      placeholder: macOS 26 on Apple silicon, Ardour 8.4
+    validations:
+      required: true

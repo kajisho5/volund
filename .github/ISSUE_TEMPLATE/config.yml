@@ -1,0 +1,5 @@
+blank_issues_enabled: true
+contact_links:
+  - name: Security problem / 安全にかかわる問題
+    url: https://github.com/kajisho5/volund/security/advisories/new
+    about: Only the maintainers can read it / 管理者だけが読めます

@@ -118,6 +118,7 @@ Every change is tested on 6 machines from GitHub: Windows, macOS and Linux, each
 - [DSP parts](docs/en/parts.md): filters, reverb and the rest, how to use them, and what has been verified
 - [Design](docs/en/design.md): what is being built, why, and in what order
 - [Specification](docs/en/spec.md): how everything behaves
+- [Contributing](CONTRIBUTING.md): reporting bugs, proposing ideas and sending code. For security problems, see [Security](SECURITY.md)
 
 ## License
 

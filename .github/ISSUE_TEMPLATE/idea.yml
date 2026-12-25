@@ -1,0 +1,14 @@
+name: Idea or question / 案・質問
+description: Something you want to make, or do not understand / 作りたいもの、分からないこと
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: What do you want to do? / 何をしたいですか
+      description: The plugin you have in mind helps more than the feature / 機能の名前より、作りたいプラグインの話が役に立ちます
+    validations:
+      required: true
+  - type: textarea
+    id: now
+    attributes:
+      label: What have you tried? / 試したこと
