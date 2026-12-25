@@ -2,12 +2,14 @@
 //! 順番の図は、order.rs の手順を動かした結果から作るので、手順が変われば図も変わる
 
 use super::cost::{BUDGET, Case};
+use super::hand::{HANDS, TURNS as TOUCHES};
 use super::notes::{EVENTS, situations};
 use super::order::{self, Chip, Step, Way};
 use super::rest::{STATES, TURNS};
 use crate::runtime::keys::{Event, Key, Now, Tell, next};
 use crate::runtime::rest::{self, Do, State, Turn};
 use crate::view::font::{Type, letters, outline, width};
+use crate::view::hand::{self, Hand, Spot};
 use crate::view::line::{Point, at};
 use crate::view::sheet::Side::{Left, Middle, Right};
 use crate::view::sheet::{self, BOLD, Side, THIN, VALUE};
@@ -464,6 +466,72 @@ fn rests(english: bool) -> (Paper, Say) {
     (to, Say("計算の休み方の全部。空いたマスはない", "Every way of resting. No cell is empty"))
 }
 
+// ---- 窓の上の指の全部（docs/design.md 11.1） ----
+
+/// 中身はどれも、本物のコードが引く表（src/view/hand.rs の next()）から
+fn touch(english: bool) -> (Paper, Say) {
+    let (side, step, row, top) = (214.0, 128.0, 32.0, 78.0);
+    let mut to = Paper::new(english, top + row * 10.0 + 14.0);
+    // 押していれば点、いなければ輪
+    let mark = |to: &mut Paper, hand: Hand, x: f32, y: f32, shade: f32| {
+        if hand == Hand::Idle {
+            to.line(&format!("M{} {y}a4.5 4.5 0 1 0 9 0a4.5 4.5 0 1 0 -9 0", x - 4.5), THIN, shade);
+        } else {
+            to.line(&format!("M{} {y}a2.5 2.5 0 1 0 5 0a2.5 2.5 0 1 0 -5 0", x - 2.5), 5.0, shade); // 塗りつぶした丸
+        }
+    };
+    for (i, hand) in HANDS.iter().enumerate() {
+        let x = EDGE + side + step * i as f32;
+        mark(&mut to, *hand, x + 5.0, 26.0, 1.0);
+        let name = match hand {
+            Hand::Idle => Say("何も\n押していない", "Nothing\nis pressed"),
+            Hand::Drag => Say("つまみを\nつかんでいる", "Holding\na knob"),
+            Hand::Press => Say("選ぶもの、名前、\nページを押した", "On a choice,\nname or page"),
+            Hand::Pass => Say("メーターか\nボタンを押した", "On a meter\nor a button"),
+        };
+        to.text(name, at(x + 18.0, 30.0), BODY, 1.0, Left);
+    }
+    to.line(&format!("M{EDGE} {}H{}", top - 22.0, WIDE - EDGE), THIN, 0.5);
+    for (j, turn) in TOUCHES.iter().enumerate() {
+        let y = top + row * j as f32;
+        let name = match turn {
+            hand::Turn::Down(Spot::Knob) => Say("つまみを押す", "Presses a knob"),
+            hand::Turn::Down(Spot::Twice) => Say("つまみを続けて 2 回押す", "Presses a knob twice"),
+            hand::Turn::Down(Spot::Press) => Say("選ぶもの、名前、ページを押す", "Presses a choice, name or page"),
+            hand::Turn::Down(Spot::Pass) => Say("メーターかボタンを押す", "Presses a meter or a button"),
+            hand::Turn::Down(Spot::Empty) => Say("空いた所を押す", "Presses an empty place"),
+            hand::Turn::Move => Say("動かす", "Moves"),
+            hand::Turn::Up => Say("離す", "Lets go"),
+            hand::Turn::Lost => Say("窓が隠れる、閉じる", "The window hides or closes"),
+            hand::Turn::Wheel => Say("ホイールを回す", "Turns the wheel"),
+            hand::Turn::Key => Say("キーを押す", "Presses a key"),
+        };
+        to.text(name, at(EDGE, y + 5.0), BODY, 1.0, Left);
+        for (i, now) in HANDS.iter().enumerate() {
+            let x = EDGE + side + step * i as f32;
+            let (next, act) = hand::next(*now, *turn);
+            let still = act == hand::Do::Nothing;
+            mark(&mut to, next, x + 5.0, y, if still { 0.3 } else { 1.0 });
+            let act = match act {
+                hand::Do::Nothing => continue,
+                hand::Do::Again => Say("押し直す", "starts over"),
+                hand::Do::Grab => Say("つかむ", "grabs"),
+                hand::Do::Default => Say("既定に戻す", "back to default"),
+                hand::Do::Pull => Say("つまみを動かす", "turns the knob"),
+                hand::Do::Free => Say("離したと伝える", "tells the DAW"),
+                hand::Do::Follow => Say("行に印", "marks the row"),
+                hand::Do::Decide => Say("上なら決まる", "decides if on it"),
+                hand::Do::Pass => Say("部品に渡す", "tells the part"),
+                hand::Do::Hover => Say("通ったと渡す", "tells the part"),
+                hand::Do::Nudge => Say("1 段動かす", "moves one step"),
+                hand::Do::Keys => Say("キーで動かす", "moves by key"),
+            };
+            to.text(act, at(x + 18.0, y + 5.0), BODY, 1.0, Left);
+        }
+    }
+    (to, Say("窓の上の指とマウスの全部。空いたマスはない", "Every way of touching the window. No cell is empty"))
+}
+
 // ---- 重さの予算（docs/design.md 7.8） ----
 
 fn weight(english: bool) -> (Paper, Say) {
@@ -761,7 +829,7 @@ fn knob(english: bool) -> (Paper, Say) {
 const MARKS_HEAD: Type = Type { size: 13.0, weight: 560.0, gap: 0.0 };
 
 type Figure = fn(bool) -> (Paper, Say);
-const FIGURES: [(&str, Figure); 14] = [("make", make), ("inside", inside), ("paths", paths), ("notes", notes), ("keys", keys), ("weight", weight), ("rests", rests), ("meters", meters), ("change", change), ("button", button), ("piece", piece), ("list", list), ("sheath", sheath), ("knob", knob)];
+const FIGURES: [(&str, Figure); 15] = [("make", make), ("inside", inside), ("paths", paths), ("notes", notes), ("keys", keys), ("weight", weight), ("rests", rests), ("touch", touch), ("meters", meters), ("change", change), ("button", button), ("piece", piece), ("list", list), ("sheath", sheath), ("knob", knob)];
 
 /// 図の全部：（ファイルの名前、中身）
 fn figures() -> Vec<(String, String)> {

@@ -6,6 +6,7 @@ use crate::runtime::inspect::Look;
 use crate::view::button::Button;
 use crate::view::canvas::{Canvas, Mark, Said, TILE, Tile};
 use crate::view::font;
+use crate::view::hand::{self, Do, Hand, Spot, Turn};
 use crate::view::line::{Area, Point, at};
 use crate::view::motion::{Leap, Spring, ease, mix, span};
 use crate::runtime::taste::{CYCLE, Wave};
@@ -46,6 +47,15 @@ enum Hold {
     Button(usize),
     /// 開いた一覧の上
     Choose,
+}
+impl Hold {
+    fn hand(self) -> Hand {
+        match self {
+            Hold::Drag { .. } => Hand::Drag,
+            Hold::Press(_) | Hold::Page(_) | Hold::Choose => Hand::Press,
+            Hold::Meter(_) | Hold::Button(_) => Hand::Pass,
+        }
+    }
 }
 
 /// 開いた一覧
@@ -241,10 +251,6 @@ impl Screen {
         self.paper.zoom
     }
 
-    /// 押している途中か
-    pub(crate) fn is_held(&self) -> bool {
-        self.hold.is_some()
-    }
     /// 文字を打っている途中か。この間だけ、キーをホストから預かる
     pub(crate) fn writes(&self) -> bool {
         self.typing.is_some()
@@ -423,145 +429,143 @@ impl Screen {
 
     // ---- 触れる ----
 
-    /// 指やマウス。`acts` に、ホストへ伝えることを足す
+    /// 指やマウス。`acts` に、ホストへ伝えることを足す。どの場面で何をするかは、[`hand::next`] の表にある
     pub(crate) fn touch(&mut self, touch: &Touch, acts: &mut Vec<Act>) {
-        match touch.phase {
+        let mut aim = None;
+        let turn = match touch.phase {
             Phase::Down => {
-                // 前に離した知らせが、届かなかったことがある
-                if self.hold.is_some() {
-                    self.lose(touch, acts);
+                if self.hold.is_none() {
+                    self.settle_keys(acts);
                 }
-                self.press(touch, acts);
+                aim = self.aim(touch.at);
+                Turn::Down(match aim.map(Hold::hand) {
+                    None | Some(Hand::Idle) => Spot::Empty,
+                    Some(Hand::Drag) if touch.taps == 2 => Spot::Twice,
+                    Some(Hand::Drag) => Spot::Knob,
+                    Some(Hand::Press) => Spot::Press,
+                    Some(Hand::Pass) => Spot::Pass,
+                })
             }
-            Phase::Move => self.pull(touch, acts),
-            Phase::Up => self.release(touch, acts),
-            Phase::Leave => self.lose(touch, acts),
-            Phase::Over => {
-                if let Some(i) = self.row(touch.at)
-                    && let Some(open) = &mut self.open
-                {
-                    open.over = i;
-                }
-                let over = self.face.over(touch.at).filter(|_| self.open.is_none());
-                if let Some(before) = self.over.filter(|_| self.over != over) {
-                    self.touch_meter(before, &Touch { phase: Phase::Leave, ..*touch });
-                }
-                self.over = over;
-                if let Some(i) = over {
-                    self.touch_meter(i, touch);
-                }
+            Phase::Move | Phase::Over => Turn::Move,
+            Phase::Up => Turn::Up,
+            Phase::Leave => Turn::Lost,
+            Phase::Wheel => Turn::Wheel,
+        };
+        let (to, act) = hand::next(self.hand(), turn);
+        let own = self.hold.or(aim);
+        self.hold = own.filter(|_| to != Hand::Idle);
+        match (act, own) {
+            (Do::Nothing | Do::Keys, _) => {}
+            (Do::Again, _) => {
+                self.hold = own;
+                self.touch(&Touch { phase: Phase::Leave, ..*touch }, acts);
+                self.touch(touch, acts);
             }
-            Phase::Wheel => self.wheel(touch, acts),
+            (Do::Grab, Some(Hold::Drag { part, exact, .. })) => self.grab(part, exact, touch, acts),
+            (Do::Default, Some(Hold::Drag { part, .. })) => self.set(self.face.parts[part].param, self.face.param(part).default_host(), acts),
+            (Do::Pull, Some(Hold::Drag { part, last, exact })) => self.pull(part, last, exact, touch, acts),
+            (Do::Free, Some(Hold::Drag { part, .. })) => acts.push(Act::Free(self.face.parts[part].param)),
+            (Do::Follow, _) => self.follow(touch.at),
+            (Do::Decide, Some(hold)) => self.decide(hold, touch, acts),
+            (Do::Pass, Some(Hold::Meter(i))) => self.touch_meter(i, touch),
+            (Do::Pass, Some(Hold::Button(i))) => self.touch_button(i, touch),
+            (Do::Hover, _) => self.hover(touch),
+            (Do::Nudge, _) => self.wheel(touch, acts),
+            (Do::Grab | Do::Default | Do::Pull | Do::Free | Do::Decide | Do::Pass, _) => unreachable!("押しているものと、表が食い違う"),
+        }
+        if touch.phase == Phase::Leave
+            && let Some(i) = self.over.take()
+        {
+            self.touch_meter(i, touch);
         }
         self.redraw();
     }
-
-    /// 触っていたものを、取り上げられた。つまみは離し、押していたものは取りやめる
-    fn lose(&mut self, touch: &Touch, acts: &mut Vec<Act>) {
-        let touch = &Touch { phase: Phase::Leave, ..*touch };
-        match self.hold.take() {
-            Some(Hold::Drag { part, .. }) => acts.push(Act::Free(self.face.parts[part].param)),
-            Some(Hold::Meter(i)) => self.touch_meter(i, touch),
-            Some(Hold::Button(i)) => self.touch_button(i, touch),
-            _ => {}
-        }
-        if let Some(i) = self.over.take() {
-            self.touch_meter(i, touch);
-        }
+    pub(crate) fn hand(&self) -> Hand {
+        self.hold.map_or(Hand::Idle, Hold::hand)
     }
 
-    fn press(&mut self, touch: &Touch, acts: &mut Vec<Act>) {
+    /// ほかを触った。打っていた数を決め、キーの行き先から外す
+    fn settle_keys(&mut self, acts: &mut Vec<Act>) {
         if self.open.as_ref().is_some_and(|open| !open.closing) {
-            self.hold = Some(Hold::Choose);
-            if let (Some(i), Some(open)) = (self.row(touch.at), &mut self.open) {
-                open.over = i;
-            }
             return;
         }
         if !self.finish_typing(acts) {
             self.typing = None; // 読めないまま、ほかを触った
         }
         self.look_at(None);
-        if let Some(page) = self.face.tab(touch.at) {
-            self.hold = Some(Hold::Page(page));
-            return;
+    }
+    /// ここを押すと、何を押したことになるか
+    fn aim(&self, p: Point) -> Option<Hold> {
+        if self.open.as_ref().is_some_and(|open| !open.closing) {
+            return Some(Hold::Choose);
         }
-        if let Some(i) = self.face.over(touch.at) {
-            self.hold = Some(Hold::Meter(i));
-            self.touch_meter(i, touch);
-            return;
-        }
-        if let Some(i) = self.face.button(touch.at) {
-            self.hold = Some(Hold::Button(i));
-            self.touch_button(i, touch);
-            return;
-        }
-        let Some(part) = self.hit(touch.at) else { return };
-        let param = self.face.parts[part].param;
-        let info = self.face.param(part);
-        if !matches!(self.face.parts[part].kind, Kind::Knob | Kind::Turn) || self.face.is_label(part, touch.at) {
-            self.hold = Some(Hold::Press(part));
-        } else if touch.taps == 2 {
-            self.set(param, info.default_host(), acts);
-        } else {
-            let mut exact = self.shown[param] / info.host_max();
-            acts.push(Act::Grab(param));
-            // 押した所へ飛ぶ見た目もある
-            if let Pose::Dial { dial, turn } = &mut self.poses[part] {
-                let (fit, from) = self.face.fit(part, dial);
-                if let Some(to) = dial.press(turn, &fit, at(touch.at.x - from.x, touch.at.y - from.y)) {
-                    exact = to;
-                    let to = dial.snapped(turn, exact);
-                    self.turn_to(param, to, acts);
-                }
+        let other = || self.face.tab(p).map(Hold::Page).or_else(|| self.face.over(p).map(Hold::Meter)).or_else(|| self.face.button(p).map(Hold::Button));
+        other().or_else(|| {
+            let part = self.hit(p)?;
+            if !matches!(self.face.parts[part].kind, Kind::Knob | Kind::Turn) || self.face.is_label(part, p) {
+                return Some(Hold::Press(part));
             }
-            self.hold = Some(Hold::Drag { part, last: touch.at, exact });
+            Some(Hold::Drag { part, last: p, exact: self.shown[self.face.parts[part].param] / self.face.param(part).host_max() })
+        })
+    }
+    /// 開いた一覧の、指の下の行に印を付ける
+    fn follow(&mut self, p: Point) {
+        if let (Some(i), Some(open)) = (self.row(p), &mut self.open) {
+            open.over = i;
+        }
+    }
+    /// 押さずに、上を通った
+    fn hover(&mut self, touch: &Touch) {
+        self.follow(touch.at);
+        let touch = &Touch { phase: Phase::Over, ..*touch };
+        let over = self.face.over(touch.at).filter(|_| self.open.is_none());
+        if let Some(before) = self.over.filter(|_| self.over != over) {
+            self.touch_meter(before, &Touch { phase: Phase::Leave, ..*touch });
+        }
+        self.over = over;
+        if let Some(i) = over {
+            self.touch_meter(i, touch);
         }
     }
 
-    fn pull(&mut self, touch: &Touch, acts: &mut Vec<Act>) {
-        match &mut self.hold {
-            Some(Hold::Drag { part, last, exact }) => {
-                let (param, info) = (self.face.parts[*part].param, self.face.param(*part));
-                // 段階のあるものは、1 段ぶんを 36 画素で
-                let long = if info.curve == Curve::Step { LONG.min(36.0 * info.host_max()) } else { LONG };
-                let to = if let Pose::Dial { dial, turn } = &mut self.poses[*part] {
-                    let (fit, from) = self.face.fit(*part, dial);
-                    let near = |p: Point| at(p.x - from.x, p.y - from.y);
-                    *exact = dial.pull(turn, &fit, (near(*last), near(touch.at)), *exact, long as f32, touch.fine);
-                    dial.snapped(turn, *exact)
-                } else {
-                    let moved = f64::from(touch.at.x - last.x - (touch.at.y - last.y));
-                    *exact = (*exact + moved / long * if touch.fine { FINE } else { 1.0 }).clamp(0.0, 1.0);
-                    *exact
-                };
-                *last = touch.at;
+    fn grab(&mut self, part: usize, mut exact: f64, touch: &Touch, acts: &mut Vec<Act>) {
+        let param = self.face.parts[part].param;
+        acts.push(Act::Grab(param));
+        // 押した所へ飛ぶ見た目もある
+        if let Pose::Dial { dial, turn } = &mut self.poses[part] {
+            let (fit, from) = self.face.fit(part, dial);
+            if let Some(to) = dial.press(turn, &fit, at(touch.at.x - from.x, touch.at.y - from.y)) {
+                exact = to;
+                let to = dial.snapped(turn, exact);
                 self.turn_to(param, to, acts);
             }
-            Some(Hold::Choose) => {
-                if let (Some(i), Some(open)) = (self.row(touch.at), &mut self.open) {
-                    open.over = i;
-                }
-            }
-            Some(Hold::Meter(i)) => {
-                let i = *i;
-                self.touch_meter(i, touch);
-            }
-            Some(Hold::Button(i)) => {
-                let i = *i;
-                self.touch_button(i, touch);
-            }
-            _ => {}
         }
+        self.hold = Some(Hold::Drag { part, last: touch.at, exact });
     }
 
-    fn release(&mut self, touch: &Touch, acts: &mut Vec<Act>) {
-        match self.hold.take() {
-            Some(Hold::Drag { part, .. }) => acts.push(Act::Free(self.face.parts[part].param)),
-            Some(Hold::Meter(i)) => self.touch_meter(i, touch),
-            Some(Hold::Button(i)) => self.touch_button(i, touch),
-            Some(Hold::Page(page)) if self.face.tab(touch.at) == Some(page) => self.leaf(page),
-            Some(Hold::Press(part)) if self.hit(touch.at) == Some(part) => {
+    fn pull(&mut self, part: usize, last: Point, mut exact: f64, touch: &Touch, acts: &mut Vec<Act>) {
+        let (param, info) = (self.face.parts[part].param, self.face.param(part));
+        // 段階のあるものは、1 段ぶんを 36 画素で
+        let long = if info.curve == Curve::Step { LONG.min(36.0 * info.host_max()) } else { LONG };
+        let to = if let Pose::Dial { dial, turn } = &mut self.poses[part] {
+            let (fit, from) = self.face.fit(part, dial);
+            let near = |p: Point| at(p.x - from.x, p.y - from.y);
+            exact = dial.pull(turn, &fit, (near(last), near(touch.at)), exact, long as f32, touch.fine);
+            dial.snapped(turn, exact)
+        } else {
+            let moved = f64::from(touch.at.x - last.x - (touch.at.y - last.y));
+            exact = (exact + moved / long * if touch.fine { FINE } else { 1.0 }).clamp(0.0, 1.0);
+            exact
+        };
+        self.hold = Some(Hold::Drag { part, last: touch.at, exact });
+        self.turn_to(param, to, acts);
+    }
+
+    /// 離すと決まるものを、離した
+    fn decide(&mut self, hold: Hold, touch: &Touch, acts: &mut Vec<Act>) {
+        match hold {
+            Hold::Page(page) if self.face.tab(touch.at) == Some(page) => self.leaf(page),
+            Hold::Press(part) if self.hit(touch.at) == Some(part) => {
                 let param = self.face.parts[part].param;
                 match self.face.parts[part].kind {
                     Kind::Knob if far(touch.at, touch.from) < CLICK => self.type_into(part, ""),
@@ -571,7 +575,7 @@ impl Screen {
                     Kind::List => self.unfold(part),
                 }
             }
-            Some(Hold::Choose) => {
+            Hold::Choose => {
                 // 開いたときと同じ 1 回で、離しても閉じない。外を押したら、選ばずに閉じる
                 if let Some(i) = self.row(touch.at) {
                     self.choose(i, acts);
@@ -590,9 +594,7 @@ impl Screen {
             open.over = if turn < 0.0 { (open.over + 1).min(last) } else { open.over.saturating_sub(1) };
             return;
         }
-        if self.hold.is_none()
-            && let Some(part) = self.hit(touch.at)
-        {
+        if let Some(part) = self.hit(touch.at) {
             // 選ぶものは、上に回すと前へ、下に回すと次へ
             let way = if matches!(self.face.parts[part].kind, Kind::Pick | Kind::List) { -turn } else { turn };
             self.nudge(part, f64::from(way), touch.fine, acts);
@@ -608,8 +610,8 @@ impl Screen {
         used
     }
     fn pass(&mut self, key: Key, fine: bool, acts: &mut Vec<Act>) -> bool {
-        if self.hold.is_some() {
-            return false; // 引いている途中のつまみを、キーでも動かすと、ホストへの知らせの順が乱れる
+        if hand::next(self.hand(), Turn::Key).1 != Do::Keys {
+            return false;
         }
         if self.typing.is_some() {
             return self.write(key, fine, acts);

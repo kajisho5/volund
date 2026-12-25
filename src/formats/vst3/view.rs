@@ -114,7 +114,7 @@ impl View {
             complain(&format!("{}: 窓を開けなかった（{why}）", owner.unit.it.info().name.to_string_lossy()));
             return Answer::NO;
         }
-        inside.window.show(true);
+        inside.window.show();
         #[cfg(target_os = "linux")]
         {
             // SAFETY: 時計は生きている。自分は、removed() で外すまで生きている

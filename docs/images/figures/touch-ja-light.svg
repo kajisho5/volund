@@ -1,0 +1,99 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 412" width="760" height="412" fill="none" color="#111317" style="--alarm:#ed3b17" font-family="Geist,'Hiragino Sans','Noto Sans JP','Noto Sans CJK JP','Yu Gothic UI',sans-serif" role="img">
+<title>窓の上の指とマウスの全部。空いたマスはない</title>
+<style></style>
+<defs>
+</defs>
+<path d="M234.5 26a4.5 4.5 0 1 0 9 0a4.5 4.5 0 1 0 -9 0" stroke="currentColor" stroke-width="1.2"/>
+<text x="252" y="30" font-size="13" font-weight="400" text-anchor="start" fill="currentColor">何も</text>
+<text x="252" y="48" font-size="13" font-weight="400" text-anchor="start" fill="currentColor">押していない</text>
+<path d="M364.5 26a2.5 2.5 0 1 0 5 0a2.5 2.5 0 1 0 -5 0" stroke="currentColor" stroke-width="5"/>
+<text x="380" y="30" font-size="13" font-weight="400" text-anchor="start" fill="currentColor">つまみを</text>
+<text x="380" y="48" font-size="13" font-weight="400" text-anchor="start" fill="currentColor">つかんでいる</text>
+<path d="M492.5 26a2.5 2.5 0 1 0 5 0a2.5 2.5 0 1 0 -5 0" stroke="currentColor" stroke-width="5"/>
+<text x="508" y="30" font-size="13" font-weight="400" text-anchor="start" fill="currentColor">選ぶもの、名前、</text>
+<text x="508" y="48" font-size="13" font-weight="400" text-anchor="start" fill="currentColor">ページを押した</text>
+<path d="M620.5 26a2.5 2.5 0 1 0 5 0a2.5 2.5 0 1 0 -5 0" stroke="currentColor" stroke-width="5"/>
+<text x="636" y="30" font-size="13" font-weight="400" text-anchor="start" fill="currentColor">メーターか</text>
+<text x="636" y="48" font-size="13" font-weight="400" text-anchor="start" fill="currentColor">ボタンを押した</text>
+<path d="M20 56H740" stroke="currentColor" stroke-width="1.2" stroke-opacity="0.5"/>
+<text x="20" y="83" font-size="13" font-weight="400" text-anchor="start" fill="currentColor">つまみを押す</text>
+<path d="M236.5 78a2.5 2.5 0 1 0 5 0a2.5 2.5 0 1 0 -5 0" stroke="currentColor" stroke-width="5"/>
+<text x="252" y="83" font-size="13" font-weight="400" text-anchor="start" fill="currentColor">つかむ</text>
+<path d="M362.5 78a4.5 4.5 0 1 0 9 0a4.5 4.5 0 1 0 -9 0" stroke="currentColor" stroke-width="1.2"/>
+<text x="380" y="83" font-size="13" font-weight="400" text-anchor="start" fill="currentColor">押し直す</text>
+<path d="M490.5 78a4.5 4.5 0 1 0 9 0a4.5 4.5 0 1 0 -9 0" stroke="currentColor" stroke-width="1.2"/>
+<text x="508" y="83" font-size="13" font-weight="400" text-anchor="start" fill="currentColor">押し直す</text>
+<path d="M618.5 78a4.5 4.5 0 1 0 9 0a4.5 4.5 0 1 0 -9 0" stroke="currentColor" stroke-width="1.2"/>
+<text x="636" y="83" font-size="13" font-weight="400" text-anchor="start" fill="currentColor">押し直す</text>
+<text x="20" y="115" font-size="13" font-weight="400" text-anchor="start" fill="currentColor">つまみを続けて 2 回押す</text>
+<path d="M234.5 110a4.5 4.5 0 1 0 9 0a4.5 4.5 0 1 0 -9 0" stroke="currentColor" stroke-width="1.2"/>
+<text x="252" y="115" font-size="13" font-weight="400" text-anchor="start" fill="currentColor">既定に戻す</text>
+<path d="M362.5 110a4.5 4.5 0 1 0 9 0a4.5 4.5 0 1 0 -9 0" stroke="currentColor" stroke-width="1.2"/>
+<text x="380" y="115" font-size="13" font-weight="400" text-anchor="start" fill="currentColor">押し直す</text>
+<path d="M490.5 110a4.5 4.5 0 1 0 9 0a4.5 4.5 0 1 0 -9 0" stroke="currentColor" stroke-width="1.2"/>
+<text x="508" y="115" font-size="13" font-weight="400" text-anchor="start" fill="currentColor">押し直す</text>
+<path d="M618.5 110a4.5 4.5 0 1 0 9 0a4.5 4.5 0 1 0 -9 0" stroke="currentColor" stroke-width="1.2"/>
+<text x="636" y="115" font-size="13" font-weight="400" text-anchor="start" fill="currentColor">押し直す</text>
+<text x="20" y="147" font-size="13" font-weight="400" text-anchor="start" fill="currentColor">選ぶもの、名前、ページを押す</text>
+<path d="M236.5 142a2.5 2.5 0 1 0 5 0a2.5 2.5 0 1 0 -5 0" stroke="currentColor" stroke-width="5"/>
+<text x="252" y="147" font-size="13" font-weight="400" text-anchor="start" fill="currentColor">行に印</text>
+<path d="M362.5 142a4.5 4.5 0 1 0 9 0a4.5 4.5 0 1 0 -9 0" stroke="currentColor" stroke-width="1.2"/>
+<text x="380" y="147" font-size="13" font-weight="400" text-anchor="start" fill="currentColor">押し直す</text>
+<path d="M490.5 142a4.5 4.5 0 1 0 9 0a4.5 4.5 0 1 0 -9 0" stroke="currentColor" stroke-width="1.2"/>
+<text x="508" y="147" font-size="13" font-weight="400" text-anchor="start" fill="currentColor">押し直す</text>
+<path d="M618.5 142a4.5 4.5 0 1 0 9 0a4.5 4.5 0 1 0 -9 0" stroke="currentColor" stroke-width="1.2"/>
+<text x="636" y="147" font-size="13" font-weight="400" text-anchor="start" fill="currentColor">押し直す</text>
+<text x="20" y="179" font-size="13" font-weight="400" text-anchor="start" fill="currentColor">メーターかボタンを押す</text>
+<path d="M236.5 174a2.5 2.5 0 1 0 5 0a2.5 2.5 0 1 0 -5 0" stroke="currentColor" stroke-width="5"/>
+<text x="252" y="179" font-size="13" font-weight="400" text-anchor="start" fill="currentColor">部品に渡す</text>
+<path d="M362.5 174a4.5 4.5 0 1 0 9 0a4.5 4.5 0 1 0 -9 0" stroke="currentColor" stroke-width="1.2"/>
+<text x="380" y="179" font-size="13" font-weight="400" text-anchor="start" fill="currentColor">押し直す</text>
+<path d="M490.5 174a4.5 4.5 0 1 0 9 0a4.5 4.5 0 1 0 -9 0" stroke="currentColor" stroke-width="1.2"/>
+<text x="508" y="179" font-size="13" font-weight="400" text-anchor="start" fill="currentColor">押し直す</text>
+<path d="M618.5 174a4.5 4.5 0 1 0 9 0a4.5 4.5 0 1 0 -9 0" stroke="currentColor" stroke-width="1.2"/>
+<text x="636" y="179" font-size="13" font-weight="400" text-anchor="start" fill="currentColor">押し直す</text>
+<text x="20" y="211" font-size="13" font-weight="400" text-anchor="start" fill="currentColor">空いた所を押す</text>
+<path d="M234.5 206a4.5 4.5 0 1 0 9 0a4.5 4.5 0 1 0 -9 0" stroke="currentColor" stroke-width="1.2" stroke-opacity="0.3"/>
+<path d="M362.5 206a4.5 4.5 0 1 0 9 0a4.5 4.5 0 1 0 -9 0" stroke="currentColor" stroke-width="1.2"/>
+<text x="380" y="211" font-size="13" font-weight="400" text-anchor="start" fill="currentColor">押し直す</text>
+<path d="M490.5 206a4.5 4.5 0 1 0 9 0a4.5 4.5 0 1 0 -9 0" stroke="currentColor" stroke-width="1.2"/>
+<text x="508" y="211" font-size="13" font-weight="400" text-anchor="start" fill="currentColor">押し直す</text>
+<path d="M618.5 206a4.5 4.5 0 1 0 9 0a4.5 4.5 0 1 0 -9 0" stroke="currentColor" stroke-width="1.2"/>
+<text x="636" y="211" font-size="13" font-weight="400" text-anchor="start" fill="currentColor">押し直す</text>
+<text x="20" y="243" font-size="13" font-weight="400" text-anchor="start" fill="currentColor">動かす</text>
+<path d="M234.5 238a4.5 4.5 0 1 0 9 0a4.5 4.5 0 1 0 -9 0" stroke="currentColor" stroke-width="1.2"/>
+<text x="252" y="243" font-size="13" font-weight="400" text-anchor="start" fill="currentColor">通ったと渡す</text>
+<path d="M364.5 238a2.5 2.5 0 1 0 5 0a2.5 2.5 0 1 0 -5 0" stroke="currentColor" stroke-width="5"/>
+<text x="380" y="243" font-size="13" font-weight="400" text-anchor="start" fill="currentColor">つまみを動かす</text>
+<path d="M492.5 238a2.5 2.5 0 1 0 5 0a2.5 2.5 0 1 0 -5 0" stroke="currentColor" stroke-width="5"/>
+<text x="508" y="243" font-size="13" font-weight="400" text-anchor="start" fill="currentColor">行に印</text>
+<path d="M620.5 238a2.5 2.5 0 1 0 5 0a2.5 2.5 0 1 0 -5 0" stroke="currentColor" stroke-width="5"/>
+<text x="636" y="243" font-size="13" font-weight="400" text-anchor="start" fill="currentColor">部品に渡す</text>
+<text x="20" y="275" font-size="13" font-weight="400" text-anchor="start" fill="currentColor">離す</text>
+<path d="M234.5 270a4.5 4.5 0 1 0 9 0a4.5 4.5 0 1 0 -9 0" stroke="currentColor" stroke-width="1.2" stroke-opacity="0.3"/>
+<path d="M362.5 270a4.5 4.5 0 1 0 9 0a4.5 4.5 0 1 0 -9 0" stroke="currentColor" stroke-width="1.2"/>
+<text x="380" y="275" font-size="13" font-weight="400" text-anchor="start" fill="currentColor">離したと伝える</text>
+<path d="M490.5 270a4.5 4.5 0 1 0 9 0a4.5 4.5 0 1 0 -9 0" stroke="currentColor" stroke-width="1.2"/>
+<text x="508" y="275" font-size="13" font-weight="400" text-anchor="start" fill="currentColor">上なら決まる</text>
+<path d="M618.5 270a4.5 4.5 0 1 0 9 0a4.5 4.5 0 1 0 -9 0" stroke="currentColor" stroke-width="1.2"/>
+<text x="636" y="275" font-size="13" font-weight="400" text-anchor="start" fill="currentColor">部品に渡す</text>
+<text x="20" y="307" font-size="13" font-weight="400" text-anchor="start" fill="currentColor">窓が隠れる、閉じる</text>
+<path d="M234.5 302a4.5 4.5 0 1 0 9 0a4.5 4.5 0 1 0 -9 0" stroke="currentColor" stroke-width="1.2" stroke-opacity="0.3"/>
+<path d="M362.5 302a4.5 4.5 0 1 0 9 0a4.5 4.5 0 1 0 -9 0" stroke="currentColor" stroke-width="1.2"/>
+<text x="380" y="307" font-size="13" font-weight="400" text-anchor="start" fill="currentColor">離したと伝える</text>
+<path d="M490.5 302a4.5 4.5 0 1 0 9 0a4.5 4.5 0 1 0 -9 0" stroke="currentColor" stroke-width="1.2" stroke-opacity="0.3"/>
+<path d="M618.5 302a4.5 4.5 0 1 0 9 0a4.5 4.5 0 1 0 -9 0" stroke="currentColor" stroke-width="1.2"/>
+<text x="636" y="307" font-size="13" font-weight="400" text-anchor="start" fill="currentColor">部品に渡す</text>
+<text x="20" y="339" font-size="13" font-weight="400" text-anchor="start" fill="currentColor">ホイールを回す</text>
+<path d="M234.5 334a4.5 4.5 0 1 0 9 0a4.5 4.5 0 1 0 -9 0" stroke="currentColor" stroke-width="1.2"/>
+<text x="252" y="339" font-size="13" font-weight="400" text-anchor="start" fill="currentColor">1 段動かす</text>
+<path d="M364.5 334a2.5 2.5 0 1 0 5 0a2.5 2.5 0 1 0 -5 0" stroke="currentColor" stroke-width="5" stroke-opacity="0.3"/>
+<path d="M492.5 334a2.5 2.5 0 1 0 5 0a2.5 2.5 0 1 0 -5 0" stroke="currentColor" stroke-width="5" stroke-opacity="0.3"/>
+<path d="M620.5 334a2.5 2.5 0 1 0 5 0a2.5 2.5 0 1 0 -5 0" stroke="currentColor" stroke-width="5" stroke-opacity="0.3"/>
+<text x="20" y="371" font-size="13" font-weight="400" text-anchor="start" fill="currentColor">キーを押す</text>
+<path d="M234.5 366a4.5 4.5 0 1 0 9 0a4.5 4.5 0 1 0 -9 0" stroke="currentColor" stroke-width="1.2"/>
+<text x="252" y="371" font-size="13" font-weight="400" text-anchor="start" fill="currentColor">キーで動かす</text>
+<path d="M364.5 366a2.5 2.5 0 1 0 5 0a2.5 2.5 0 1 0 -5 0" stroke="currentColor" stroke-width="5" stroke-opacity="0.3"/>
+<path d="M492.5 366a2.5 2.5 0 1 0 5 0a2.5 2.5 0 1 0 -5 0" stroke="currentColor" stroke-width="5" stroke-opacity="0.3"/>
+<path d="M620.5 366a2.5 2.5 0 1 0 5 0a2.5 2.5 0 1 0 -5 0" stroke="currentColor" stroke-width="5" stroke-opacity="0.3"/>
+</svg>

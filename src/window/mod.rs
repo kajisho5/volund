@@ -27,6 +27,8 @@ use x11::Surface;
 thread_local! {
     /// 窓が動いた回数。試験が、時計を待つのに使う
     pub(crate) static TICKS: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
+    /// 重い絵を描いたあとと同じように、描くのを休ませる
+    pub(crate) static RESTING: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
 }
 
 /// 1 秒に 60 回、様子を見る。描くのは、変わった所だけ
@@ -177,12 +179,20 @@ impl Window {
     pub(crate) fn is_open(&self) -> bool {
         self.surface.is_some()
     }
-    pub(crate) fn show(&mut self, on: bool) {
+    pub(crate) fn show(&mut self) {
+        self.reveal(true);
+        self.whole = true;
+    }
+    /// 隠す。戻り値は、ホストに伝えること
+    pub(crate) fn hide(&mut self) -> Vec<Act> {
+        self.reveal(false);
+        self.lost()
+    }
+    fn reveal(&mut self, on: bool) {
         if let Some(surface) = &mut self.surface {
             surface.show(on);
             let _ = surface.flush();
         }
-        self.whole |= on;
         self.last = None;
     }
     /// OS の窓だけを閉じる
@@ -218,9 +228,17 @@ impl Window {
         if self.keys != self.screen.writes() {
             self.keys = !self.keys;
             surface.take_keys(self.keys);
+            // 描くのを休む回でも、次に打つキーから届くように
+            if surface.flush().is_err() {
+                acts.extend(self.lost());
+                return acts;
+            }
         }
         // 触ったことは、休んでいる間もすぐ伝える。描くのは次の回
-        if !self.whole && self.pace.is_resting(now) {
+        let resting = self.pace.is_resting(now);
+        #[cfg(test)]
+        let resting = resting || RESTING.get();
+        if !self.whole && resting {
             self.surface = Some(surface);
             return acts;
         }
@@ -272,7 +290,7 @@ impl Window {
                 self.pressed = Some(e);
                 (Phase::Down, x, y, at(0.0, 0.0), fine)
             }
-            Event::Move { x, y, fine } => (if self.screen.is_held() { Phase::Move } else { Phase::Over }, x, y, at(0.0, 0.0), fine),
+            Event::Move { x, y, fine } => (Phase::Move, x, y, at(0.0, 0.0), fine),
             Event::Up { x, y, fine } => (Phase::Up, x, y, at(0.0, 0.0), fine),
             Event::Wheel { x, y, right, down, fine } => (Phase::Wheel, x, y, at(right, down), fine),
             Event::Key { key, fine } => {

@@ -7,6 +7,7 @@ pub(crate) mod font;
 pub mod gait;
 pub mod button;
 pub mod gauge;
+pub(crate) mod hand;
 pub mod kit;
 pub mod latch;
 pub(crate) mod line;

@@ -9,6 +9,7 @@ use crate::runtime::instance::{Instance, Product};
 use crate::runtime::wire::News;
 use crate::view::beat::{self, Beat, Look};
 use crate::view::button::Feel;
+use crate::view::hand::Hand;
 use crate::view::canvas::{Canvas, Shape, TILE};
 use crate::view::line::{Area, Point, at};
 use crate::view::parts::Face;
@@ -378,7 +379,7 @@ fn ボタン_でたらめに触る() {
         let (mid, away) = (desk.middle(dice.below(8)), if dice.unit() < 0.2 { 90.0 } else { 12.0 });
         let p = at(mid.x + (dice.unit() as f32 - 0.5) * away, mid.y + (dice.unit() as f32 - 0.5) * away);
         let phase = [Phase::Down, Phase::Move, Phase::Move, Phase::Up, Phase::Up, Phase::Leave, Phase::Over][dice.below(7)];
-        if desk.screen.is_held() || phase == Phase::Over || (phase == Phase::Down && desk.screen.face.button(p).is_some()) {
+        if desk.screen.hand() != Hand::Idle || phase == Phase::Over || (phase == Phase::Down && desk.screen.face.button(p).is_some()) {
             desk.touch(phase, p);
         }
         if dice.unit() < 0.3 {

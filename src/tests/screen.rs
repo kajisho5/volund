@@ -3,6 +3,7 @@
 use super::view::SAMPLE;
 use crate::glue::{Curve, ParamInfo, PluginInfo};
 use crate::tests::{INFO, OFF_ON, info, stepped};
+use crate::view::hand::Hand;
 use crate::view::line::{Point, at};
 use crate::view::parts::{Face, Kind};
 use crate::view::piece::{Key, Phase, Touch};
@@ -121,7 +122,7 @@ fn 操作_離さずに次を押す() {
     desk.touch(Phase::Down, spot(&SAMPLE, "tone"), at(0.0, 0.0), 1, false);
     assert_eq!(desk.acts, [Act::Grab(drive), Act::Free(drive), Act::Grab(tone)]);
     desk.touch(Phase::Up, spot(&SAMPLE, "tone"), at(0.0, 0.0), 1, false);
-    assert!(desk.acts.is_empty() && !desk.screen.is_held());
+    assert!(desk.acts.is_empty() && desk.screen.hand() == Hand::Idle);
 }
 
 #[test]
@@ -292,7 +293,7 @@ fn 操作_でたらめに触る() {
                     desk.key_as(keys[dice(11) as usize], dice(3) == 0);
                 }
                 // 取り上げられるまで、次を押さない（OS の知らせと同じ順）
-                _ if phase == Phase::Down && desk.screen.is_held() => desk.touch(Phase::Up, p, at(0.0, 0.0), 1, false),
+                _ if phase == Phase::Down && desk.screen.hand() != Hand::Idle => desk.touch(Phase::Up, p, at(0.0, 0.0), 1, false),
                 _ => desk.touch(phase, p, at(0.0, dice(3) as f32 - 1.0), 1 + dice(2), dice(4) == 0),
             }
             for (p, x) in info.params.iter().zip(&desk.values) {

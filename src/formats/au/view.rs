@@ -103,7 +103,7 @@ impl Au {
                 send!(mac, holder, c"release"; ());
                 return Err(why);
             }
-            window.show(true);
+            window.show();
             if let Some(mut room) = opened.window.enter() {
                 *room = Some(window);
             }

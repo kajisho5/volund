@@ -93,8 +93,8 @@ enum Act {
 const ACTS: [Act; 6] = [Act::Loud, Act::Quiet, Act::On, Act::Off, Act::Stop, Act::Knob];
 
 /// どの `long` 個の並びも、ちょうど 1 度ずつ現れる列（円順列。頭の `long − 1` 個を、うしろに足してある）
-fn every_order(long: usize) -> Vec<Act> {
-    let count = ACTS.len();
+pub(super) fn every_order<T: Copy>(of: &[T], long: usize) -> Vec<T> {
+    let count = of.len();
     let mut seen = vec![false; count.pow(long as u32)];
     let mut order = vec![0; long - 1];
     // 直前の並びに、まだ出ていないものを、大きい番号から足していく
@@ -105,7 +105,7 @@ fn every_order(long: usize) -> Vec<Act> {
         order.push(next);
     }
     assert!(seen.iter().all(|seen| *seen));
-    order.into_iter().map(|i| ACTS[i]).collect()
+    order.into_iter().map(|i| of[i]).collect()
 }
 
 /// 同じことを、休めるものと、休めないもの（製品が使わないサイドチェーンに、音を入れ続ける）に起こして、音を比べる。
@@ -120,7 +120,7 @@ fn every_order_of<E: Effect>(frames: usize, long: usize, settled: bool) {
     });
     let noise = Audio::noise(frames.max(1024));
     let (mut loud, mut bypass, mut turns, mut rested) = (false, false, 0, 0);
-    for (n, act) in every_order(long).into_iter().enumerate() {
+    for (n, act) in every_order(&ACTS, long).into_iter().enumerate() {
         match act {
             Act::Loud | Act::Quiet => loud = act == Act::Loud,
             Act::On | Act::Off => bypass = act == Act::On,

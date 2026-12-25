@@ -4,7 +4,7 @@ use super::*;
 use crate::view::parts::Face;
 use crate::view::screen::Screen;
 use crate::view::sheet::LIGHT;
-use crate::window::{BEAT, KIND, Pace};
+use crate::window::{BEAT, KIND, Pace, RESTING};
 use std::time::{Duration, Instant};
 
 #[cfg(target_os = "macos")]
@@ -254,7 +254,10 @@ fn 窓_clap_数を打つ間だけキーを預かる() {
     // 名前の行を押すと、打てるようになる
     peer.press(window, x, y + 56.0);
     peer.release(window, x, y + 56.0);
+    // 絵が重くて、描くのを休んでいる回でも、すぐに預かる
+    RESTING.set(true);
     clap.beat();
+    RESTING.set(false);
     assert!(!peer.has_focus() || peer.focus() == window);
     peer.type_in(window, "0.72\n");
     clap.beat();
@@ -262,6 +265,36 @@ fn 窓_clap_数を打つ間だけキーを預かる() {
     assert!((clap.rig.value(LEVEL) - 0.72).abs() < 1e-9, "{}", clap.rig.value(LEVEL));
     assert_eq!(peer.focus(), before, "打ち終わったら、キーを返す");
     clap.close();
+}
+
+/// つかんでいる途中で、ホストが窓を隠すか、ほかの親へ移す。離した知らせは来ないので、こちらで離す
+#[test]
+fn 窓_clap_隠しても移しても_つかんだままにしない() {
+    let _server = Server::start();
+    let mut peer = Peer::new();
+    let (x, y) = middle(LEVEL);
+    let mut rig = rig::<Scope>(&[]);
+    for moved in [false, true] {
+        let clap = Clap::open(&mut rig, peer.parent);
+        let window = peer.children()[0];
+        peer.press(window, x, y);
+        clap.beat();
+        clap.rig.run(&Audio::new(64));
+        assert_eq!(clap.rig.told.last().map(|told| told.kind), Some(abi::GESTURE_BEGIN));
+        // SAFETY: Clap::open() と同じ
+        unsafe {
+            if moved {
+                assert!((clap.gui.set_parent)(clap.rig.plugin, &abi::Window { kind: KIND.0.as_ptr(), handle: std::ptr::without_provenance_mut(peer.parent) }));
+            } else {
+                assert!((clap.gui.hide)(clap.rig.plugin));
+            }
+        }
+        clap.rig.run(&Audio::new(64));
+        assert_eq!(clap.rig.told.last().map(|told| told.kind), Some(abi::GESTURE_END), "移した：{moved}");
+        let window = peer.children()[0];
+        peer.release(window, x, y);
+        clap.close();
+    }
 }
 
 /// ホストが先に親の窓を消す、閉じずに捨てる、つかんだまま閉じる、など

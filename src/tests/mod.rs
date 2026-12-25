@@ -9,6 +9,7 @@ mod frame;
 mod gauge;
 pub(crate) use gauge::play;
 mod grid;
+mod hand;
 mod host;
 mod knobs;
 mod math;

@@ -464,6 +464,15 @@ Buttons in the window go the other way. The window only counts the presses, and 
   <img src="../images/figures/button-en-light.svg" width="760" alt="Pressing a button in the window and letting go adds 1 to a count. The audio thread picks it up at the start of the next grid cell of 32 samples, and cx.pressed() in control() is true once. While the product listens, its progress goes back to the window through cx.show() and becomes a line running around the frame of the button">
 </picture>
 
+Touching the window with a finger or a mouse is in one table too, like the keys in 7.7 (`next()` in `src/view/hand.rs`). The worst case is a window that disappears while a knob is held: unless the DAW is told that it was let go, it goes on believing that the knob is being moved:
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="../images/figures/touch-en-dark.svg">
+  <img src="../images/figures/touch-en-light.svg" width="760" alt="Down the side, ten things: pressing a knob, pressing it twice, pressing a choice, a meter or a button, an empty place, moving, letting go, the window hiding or closing, the wheel and a key. Across, four situations: nothing is pressed, a knob is held, something that decides on release is pressed, a meter or a button is pressed. All 40 cells hold the next situation and what to do. If the window disappears while a knob is held, the DAW is always told that it was let go. If the next press comes without a release, the first one is let go of first. While something is pressed, the wheel and keys do nothing">
+</picture>
+
+Every order of 15 ways of touching (four at a time, 50,625 orders) goes through the real screen, and "grabbed" and "let go" have to come in pairs every time.
+
 ### 11.2 The look
 
 Out of 3 proposals shown as images, the one drawn with lines only was chosen. It has a white and a black background.

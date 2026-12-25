@@ -987,7 +987,7 @@ Only this API is promised. The text that the page and VOLUND exchange is not.
 
 - It opens inside the host's window. Floating windows are not made.
 - It can be resized from 75 to 300 %, always in the same proportions. If a host sets other proportions, it is drawn in the middle at the size that fits.
-- Values moved in the window reach the host as grabbed, moved and released, in that order, and are recorded as automation. If the window disappears while something is held, it counts as released.
+- Values moved in the window reach the host as grabbed, moved and released, in that order, and are recorded as automation. If the window is hidden or disappears while something is held, it counts as released.
 - On Linux it talks to the X11 server directly and needs no toolkit. On Wayland desktops it goes through XWayland.
 
 ## 12. Support by format

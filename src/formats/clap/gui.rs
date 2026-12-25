@@ -209,6 +209,9 @@ static GUI: abi::Gui = abi::Gui {
         if !unsafe { suits(parent.kind, false) } {
             return false;
         }
+        // 前の親の中で、つかんでいたつまみを離す
+        let Some(acts) = me.with(|opened| opened.window.lost()) else { return false };
+        me.act(&acts);
         let Some(mut room) = me.window.enter() else { return false };
         let Some(opened) = room.as_mut() else { return false };
         // SAFETY: 窓は、プラグインが消える前に閉じる
@@ -225,8 +228,12 @@ static GUI: abi::Gui = abi::Gui {
     }),
     set_transient: answer!(|_me, _window: *const abi::Window| -> bool { false }),
     suggest_title: answer!(|_me, _title: *const c_char| -> () {}),
-    show: answer!(|me| -> bool { me.with(|opened| opened.window.show(true)).is_some() }),
-    hide: answer!(|me| -> bool { me.with(|opened| opened.window.show(false)).is_some() }),
+    show: answer!(|me| -> bool { me.with(|opened| opened.window.show()).is_some() }),
+    hide: answer!(|me| -> bool {
+        let Some(acts) = me.with(|opened| opened.window.hide()) else { return false };
+        me.act(&acts);
+        true
+    }),
 };
 
 static TIMER: abi::Timer = abi::Timer { on_timer: answer!(|me, _id: u32| -> () { me.beat() }) };
