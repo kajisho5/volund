@@ -108,6 +108,7 @@ pub(crate) struct Engine {
     trusted: bool, // それを信用できるか
     bar: f64,      // 1 小節の長さ（拍）。小節の頭が分からなければ、とても大きい数
     song: i64,     // 次の音の、曲の中の位置
+    count: i64,    // 曲の位置が分からないときに製品へ見せる、格子の番号
     transport: Transport, // 次の音での値
     stale: bool,          // 製品に見せている位置が、上と大きく違う。次の格子の頭で、全部を写す
     tail: f64,
@@ -149,7 +150,7 @@ impl Engine {
             core, frame, homes, params, sidechain: info.sidechain, can_replay: info.replay, plan: Plan::default(),
             rate: 48000.0, beats_per_sample: 0.0, channels: 2, phase: 0, quiet: 0, state: State::Running,
             grid_quiet: true, side_on: false, sounded: false, broken: false, cut: false, placed: false, trusted: true,
-            bar: 0.0, song: 0, transport: Transport::default(), stale: false, tail: 0.0, tail_tempo: 0.0, faults: 0,
+            bar: 0.0, song: 0, count: -1, transport: Transport::default(), stale: false, tail: 0.0, tail_tempo: 0.0, faults: 0,
             rows: Rows([[0.0; GRID]; MAX_CHANNELS * 2]), spare: Spare([[0.0; GRID]; MAX_CHANNELS]), replay: None,
         }
     }
@@ -244,6 +245,8 @@ impl Engine {
             Use::WhenHeavy => self.plan.cost >= WORTH,
             Use::Always => true,
         };
+        self.core.reset();
+        self.core.start_over(); // Replay::new() が、残る長さを聞く
         if self.can_replay && !offline && worth {
             self.replay = Some(Box::new(Replay::new(&self.core, rate, channels, self.sidechain, self.plan)?));
         }
@@ -261,12 +264,12 @@ impl Engine {
 
     pub(crate) fn reset(&mut self) {
         self.settle();
-        self.core.reset();
+        self.core.start_over();
         if let Some(replay) = &mut self.replay {
             replay.restart(&self.core);
         }
         self.frame.reset();
-        (self.phase, self.quiet) = (0, 0);
+        (self.phase, self.quiet, self.count) = (0, 0, -1);
         (self.grid_quiet, self.trusted) = (true, true);
         (self.cut, self.placed, self.broken) = (false, false, false);
         self.state = if self.frame.is_resting() { State::Bypassed } else { State::Running };
@@ -391,6 +394,9 @@ impl Engine {
         } else {
             self.core.advance(beat, bar);
         }
+        self.count += 1;
+        let grid = self.grid();
+        self.core.count(if grid == NOWHERE { self.count } else { grid });
         let before = self.state;
         if self.quiet != 0 && self.can_rest() {
             self.state = State::Silent;
@@ -407,15 +413,15 @@ impl Engine {
             let returns = self.state == State::Bypassed;
             self.state = if self.frame.is_resting() { State::Bypassed } else { State::Running };
             if returns && self.state == State::Running {
-                self.core.reset();
                 self.core.knobs.tell_all(true);
+                self.core.start_over();
                 if let Some(replay) = &mut self.replay {
                     replay.restart(&self.core);
                 }
             }
         }
         let running = self.state == State::Running;
-        let grid = if running && self.replay.is_some() { self.grid() } else { NOWHERE };
+        let grid = if running && self.replay.is_some() { grid } else { NOWHERE };
         let moved = match &mut self.replay {
             Some(replay) if running => replay.head(&mut self.core, self.phase, grid, &self.transport),
             replay => {
@@ -445,8 +451,8 @@ impl Engine {
         if self.state == State::Bypassed {
             return;
         }
-        self.core.reset();
         self.core.knobs.tell_all(false);
+        self.core.start_over();
         let grid = self.grid();
         if let Some(replay) = &mut self.replay {
             replay.restart(&self.core);

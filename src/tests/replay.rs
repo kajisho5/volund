@@ -2,6 +2,7 @@
 //! いつも計算するものと、覚えた音を返すものに同じことをさせて、音を比べる
 
 use super::*;
+use crate::dsp::{Echo, Part};
 use crate::runtime::core::make;
 use crate::runtime::engine::{Engine, Io, Place};
 use crate::runtime::replay::{Plan, Replay, Use, WORTH};
@@ -838,4 +839,55 @@ fn 記憶_音声スレッドではメモリを確保しない() {
     }
     assert_eq!(alloc::calls(), before);
     assert!(deck.spared() >= 2000, "{}", deck.spared());
+}
+
+/// 残る長さが 5 秒を超える、こだま
+#[derive(Default)]
+struct Canyon(Echo);
+impl Effect for Canyon {
+    type Params = Params;
+    fn prepare(&mut self, _: &Params, s: &Setup) {
+        self.0.prepare(s, 0.5);
+    }
+    fn reset(&mut self) {
+        self.0.reset();
+    }
+    fn control(&mut self, _: &Params, _: &Context) {
+        self.0.set(0.32, 0.45, 1.0);
+        self.0.tone(120.0, 5000.0);
+    }
+    fn process(&mut self, _: &Params, b: &mut Block) {
+        for i in 0..b.frames() {
+            let y = self.0.next([b.input(0)[i], b.input(1)[i]]);
+            (0..2).for_each(|c| b.output(c)[i] = y[c]);
+        }
+    }
+    fn tail(&self, _: &Params) -> f64 {
+        self.0.tail()
+    }
+    fn memory(&self, _: &Params) -> f64 {
+        self.0.memory()
+    }
+}
+
+#[test]
+fn 記憶_残る長さが_5_秒を超える部品でも_長い曲なら計算が減る() {
+    const GRIDS: u64 = 20 * 1500;
+    let mut t = Pair::new::<Canyon>(always());
+    let saved = [0; 3].map(|_| {
+        let before = t.keep.spared();
+        [&mut t.calc, &mut t.keep].into_iter().for_each(|deck| deck.engine.reset()); // 前の響きが残っていると、その間は計算が要る
+        t.play(0, GRIDS as usize * 32, 480);
+        t.keep.spared() - before
+    });
+    assert!(saved[0] == 0 && saved[1..].iter().all(|n| *n > GRIDS * 97 / 100), "{saved:?}");
+    assert!(t.all_db() < -140.0, "{} dB", t.all_db());
+}
+
+#[test]
+fn 残る長さは_1_つめの音を通す前から_今の設定で答える() {
+    let mut deck = Deck::new::<Canyon>(never(), &KEEP);
+    assert!(deck.engine.tail() > 3.0, "{} 秒", deck.engine.tail());
+    deck.engine.reset();
+    assert!(deck.engine.tail() > 3.0, "{} 秒", deck.engine.tail());
 }

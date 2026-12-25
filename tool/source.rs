@@ -6,6 +6,16 @@ macro_rules! files {
 
 /// src/ のファイル。src/tests/ は、製品では使わない
 pub const FILES: &[(&str, &str)] = files![
+    "dsp/filter.rs"
+    "dsp/level.rs"
+    "dsp/measure.rs"
+    "dsp/mod.rs"
+    "dsp/motion.rs"
+    "dsp/over.rs"
+    "dsp/room.rs"
+    "dsp/shape.rs"
+    "dsp/stereo.rs"
+    "dsp/time.rs"
     "effect.rs"
     "formats/au.rs"
     "formats/au/abi.rs"

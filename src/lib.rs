@@ -32,6 +32,7 @@
 #[cfg(panic = "abort")]
 compile_error!("Cargo.toml に panic = \"abort\" と書くと使えない。消す");
 
+pub mod dsp;
 mod effect;
 mod formats;
 mod math;

@@ -62,8 +62,8 @@ fn exit_codes() {
     assert_eq!(shown.collect::<Vec<_>>(), table.collect::<Vec<_>>());
 }
 
-/// 1 章の手順で作って検査する。問題も、ゆるめた基準もないか。words は temper の指定
-fn make(product: &Scene, words: &[&str]) {
+/// 1 章の手順で作って検査する。問題も、ゆるめた基準もないか。words は temper の指定、unread は、製品の作りのせいで読み取れない検査
+fn make(product: &Scene, words: &[&str], unread: &[&str]) {
     let mut skipped = Codes::new();
     for words in [&["check"], &["forge"], &*[&["temper"], words].concat()] {
         let data = product.json(words, 0);
@@ -73,7 +73,7 @@ fn make(product: &Scene, words: &[&str]) {
     let mut expected = later();
     expected.extend(["C04", "C05"].map(str::to_string)); // 製品が 1 つだけなので、比べる相手がない。AAX の SDK もない
     expected.extend([("clap", "F01"), ("vst3", "F02")].into_iter().filter(|one| !has_validator(one.0)).map(|one| one.1.to_string()));
-    expected.extend(UNCOUNTED.iter().map(|code| code.to_string()));
+    expected.extend(UNCOUNTED.iter().chain(unread).map(|code| code.to_string()));
     if words.is_empty() {
         expected.extend(["S14", "P04"].map(str::to_string)); // 作ったばかりで、前のバージョンがない
         assert_eq!(skipped, expected);
@@ -85,17 +85,45 @@ fn make(product: &Scene, words: &[&str]) {
 /// 5 章の例
 #[test]
 fn the_example() {
+    a_new_product(between(chapter(1), "volund new ", " "), chapter(5), &[]);
+}
+/// 音の部品の説明書の例
+#[test]
+fn the_example_with_parts() {
+    a_new_product(between(PARTS, "volund new ", "`"), PARTS, &["S03"]); // こだまだけを返すので、遅延を読み取れない
+}
+/// `volund new` で作って、説明書に載せた 2 つのファイルを上書きする
+fn a_new_product(name: &str, from: &str, unread: &[&str]) {
     let parent = Scene::new();
-    let name = between(chapter(1), "volund new ", " ");
     parent.json(&["new", name], 0);
     let product = Scene { root: parent.path(name) };
     assert_eq!(product.files("src"), ["lib.rs"]);
-    let [settings, source] = ["toml", "rust"].map(|kind| between(chapter(5), &format!("```{kind}\n"), "```"));
+    let [settings, source] = ["toml", "rust"].map(|kind| between(from, &format!("```{kind}\n"), "```"));
     let made = product.text("volund.toml");
     assert!(settings.contains(made.lines().find(|line| line.starts_with("id ")).unwrap())); // 説明書のとおりに作った名前と合う
     product.put("volund.toml", settings);
     product.put("src/lib.rs", source);
-    make(&product, &[]);
+    make(&product, &[], unread);
+}
+
+const PARTS: &str = include_str!("../docs/parts.md");
+
+/// 音の部品と、その公開の関数が、全部説明書にある
+#[test]
+fn every_part() {
+    let folder = Path::new(env!("CARGO_MANIFEST_DIR")).join("src/dsp");
+    let entry = fs::read_to_string(folder.join("mod.rs")).unwrap();
+    let words: BTreeSet<_> = PARTS.split(|c: char| !c.is_ascii_alphanumeric() && c != '_').collect();
+    let mut missing = Vec::new();
+    for line in entry.lines().filter_map(|line| line.strip_prefix("pub use ")) {
+        let (file, names) = line.trim_end_matches(';').split_once("::").unwrap();
+        missing.extend(names.split(|c: char| !c.is_ascii_alphanumeric() && c != '_').filter(|name| !name.is_empty()).map(str::to_string));
+        let source = fs::read_to_string(folder.join(file).with_extension("rs")).unwrap();
+        missing.extend(source.lines().filter_map(|line| line.trim_start().strip_prefix("pub fn ")).map(|rest| rest.split(['(', '<']).next().unwrap().to_string()));
+    }
+    assert!(missing.len() > 100, "{missing:?}");
+    missing.retain(|name| !words.contains(name.as_str()));
+    assert_eq!(missing, Vec::<String>::new());
 }
 
 fn an_example(name: &str) {
@@ -104,7 +132,7 @@ fn an_example(name: &str) {
     for file in ["Cargo.toml", "Cargo.lock", "volund.toml", "volund.lock", "src/lib.rs", "tests/states/0.1.0.toml"] {
         product.put(file, fs::read(from.join(file)).unwrap());
     }
-    make(&product, &["--quick"]);
+    make(&product, &["--quick"], &[]);
     assert_eq!(product.text("volund.lock"), fs::read_to_string(from.join("volund.lock")).unwrap()); // 番号の記録が古くない
     // VOLUND を直しても、製品の音は 1 ビットも変わらない
     let report = json::read(&product.text("build/temper/report.json")).unwrap();

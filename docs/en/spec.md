@@ -316,6 +316,7 @@ Also available inside a product (`control()` receives `cx`, `process()` receives
 | --- | --- |
 | `cx.rate()`, `b.rate()` | Sample rate (`f32`) |
 | `cx.transport()`, `b.transport()` | Tempo and position of the song, as of the start of the grid cell. What the host does not tell is 0 (4/4 for the time signature) |
+| `cx.grid()` | The number of the current grid cell. During playback it is counted from the start of the song; while stopped, from when the audio started to run. If movement and random numbers depend on it, the same place sounds the same wherever playback starts |
 | `cx.write(&p.drive, v)`, `b.write(…)` | The product decides a value itself and has the host record it (for learn buttons and the like; 7.5) |
 | `gain(dB)` | Turns dB into a gain. From −120 to +60 dB the error is below one part in a million (measured) |
 
@@ -327,7 +328,7 @@ Only `type Params = Params;` and `process()` are required. `p` is always `&Param
 | --- | --- | --- |
 | `prepare(&mut self, p, s: &Setup)` | Before the sound starts, when the sample rate and so on are known. Storage for audio state is handed out here as well. `reset()` always follows | main |
 | `reset(&mut self)` | After `prepare()`, on stop, on a jump, and when returning from rest (7.4) or replay (8.3). Clears all audio state, so that it is the same as a new instance | audio; main after `prepare()` |
-| `control(&mut self, p, cx: &Context)` | Once at the start of a grid cell | audio |
+| `control(&mut self, p, cx: &Context)` | Once at the start of a grid cell, and once more right before `reset()` (not always when returning from a fault or from replay), so that `tail()` and `memory()` answer for the current settings from the beginning | audio; main after `prepare()` |
 | `process(&mut self, p, b: &mut Block)` | One or more times within a grid cell. `frames()` is 1 to 32 | audio |
 | `latency(&self, p) -> usize` | After `prepare()`. Returns the number of samples. Default 0 | main |
 | `tail(&self, p) -> f64` | Returns the seconds until the sound falls by 80 dB after the input stops. Default 0.1. If it never ends, `f64::INFINITY` | audio; main after `prepare()` |
@@ -386,7 +387,6 @@ They do not exist yet. How they look in Rust will be decided when they are made.
 | `Saved<T>` | Small values to save with the product. The audio thread writes them, and saving reads a copy that is never half-written |
 | `Handoff<T>` | Large things such as a loaded impulse response or a trained model. They go from main to audio, and the old one is discarded on the main thread |
 | `Job<In, Out>` | Heavy computation in the background. During an export it is waited for, so the result is the same every time |
-| `Random` | Random numbers. They depend on the position counted from the start, so the same place always gives the same value |
 
 When the contents of `Saved`, `Handoff` or `Job` change, a counter goes up by 1 and becomes part of the replay fingerprint (8.3).
 
@@ -406,6 +406,19 @@ Use the f32 and f64 functions of the standard library, such as `sin`, `exp` and 
 - With another version of Rust, formulas in the standard library may change, and with them the last digit.
 - Product code breaks this if the sound depends on approximate CPU instructions (`std::arch`), the iteration order of a `HashMap`, branches on the OS or CPU, the time of day and so on.
 - If a product directly calls, by its C name, a math function that VOLUND does not have, `forge` stops instead of linking it. With `build.linker = "system"` it does not stop, and the OS's version is used.
+
+### 6.8 DSP parts
+
+`volund::dsp`: parts for filters, distortion, level, reverb, modulation and measurement. The list, how to use them and what has been verified are in [DSP parts](parts.md). You are free to use them or not; what you do not use is not in the plugin.
+
+| Promise | Content |
+| --- | --- |
+| Shape | They live in the product's struct and are used through `prepare()`, `reset()`, their settings and `next()`. One part holds both left and right |
+| `trait Part` | Every part has `reset()`, `latency()`, `tail()` and `memory()`. The last 3 are worked out from the current settings and can be returned as they are from the functions in 6.3 |
+| Allocation | They take their memory in `prepare()` and allocate nowhere else |
+| Position | Movement and random numbers depend on `cx.grid()`. The same place always sounds the same |
+| Recording switch | With `Setup::live`, `latency()` is 0 (8.2) |
+| Extreme values | Settings are brought into their range before use. NaN counts as the lowest value |
 
 ## 7. Order of processing
 
@@ -506,7 +519,7 @@ The order is: input → the product → Auto gain → Mix → Output → Delta �
 | --- | --- |
 | Unit | Grid cells (32 samples) |
 | What is remembered | Only the result of the product. The frame (8.1) is computed every time |
-| Fingerprint | 128 bits, made from the sound of the input and the side-chain, the values and movements of the product's parameters, and the counters of `Saved` and the like. If the product reads `transport()`, the position, the tempo and the time signature are included |
+| Fingerprint | 128 bits, made from the sound of the input and the side-chain, the values and movements of the product's parameters, and the counters of `Saved` and the like. If the product reads `transport()`, the position, the tempo and the time signature are included; if it reads `grid()`, the number of the grid cell is |
 | When things count as the same | All fingerprints since `reset()` are the same, or all fingerprints of the last `memory()` seconds plus the latency are the same. If a setting makes `memory()` shorter, the longer one is used for 10 more seconds |
 | When they stop matching | If the place where the product was paused is close, it is computed onward from there until it catches up. If it is far, the last `memory()` seconds plus the latency are computed again from the state after `reset()` (before that, only the parameters are run through the 3 times `smooth_ms` in which their movement still counts). Meanwhile the remembered sound plays, and once caught up it moves over in 5 ms. Altogether this takes at most 20 ms, or 200 ms for products whose `memory()` is longer than 1 second |
 | The sound after catching up | If it went on from the paused place, it is the same as if it had been computed all along. If it was computed again, the difference is below −120 dBFS, and there is none at all in products that keep nothing beyond `memory()` |
@@ -839,7 +852,7 @@ Only what matters for reading the results is written here.
 - S06, P01: broken values that the frame hid by making them silent also count as failures (only CLAP has a way of telling the host). P01 compares after rounding to 1/1000 dB.
 - S07, S11: the CPU time is measured many times and the smallest values are compared. If the limit is exceeded, it is measured again for up to 20 seconds.
 - S14: the difference is not the largest one but the average level in each of 32 sections of the song. The sound itself is not kept, so this is an estimate (single sections can be off by about 10 dB). Even when it stays within the limit, the result gives the size if as much as 1 bit differs.
-- S16 to S18: the same sound and parameters go through one instance that always uses the replay memory and one that only computes, and the two are compared. Products not made with VOLUND, products that move parameters with `write()`, and products whose `memory()` is longer than 30 seconds are skipped.
+- S16 to S18: the same sound and parameters go through one instance that always uses the replay memory and one that only computes, and the two are compared. Replay starts only once it is known to continue for more than twice `memory()`, so the song is longer than that. Products not made with VOLUND, products that move parameters with `write()`, and products whose `memory()` is longer than 30 seconds are skipped.
 - P03: if the saved values come back unchanged even though the data is broken, it passes.
 - R05: it fails if memory keeps growing every time after the 50th.
 - F01: for products whose only parameter is Bypass, `param-set-events` and `param-set-no-cookies` are not counted. These two always send the value that is already set and then complain that nothing changed, so no such product can pass them.

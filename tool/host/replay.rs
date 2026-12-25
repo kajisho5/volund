@@ -10,7 +10,7 @@ use volund::glue::abi::Inspector;
 
 pub const ITEMS: Items = &[("S16", |b| ours(b, changed_during_replay)), ("S17", |b| ours(b, started_in_the_middle)), ("S18", |b| ours(b, replayed))];
 
-const LEAD: f64 = 0.5; // 何かが変わるまでの秒数
+const LEAD: f64 = 0.5; // 途中から始めるとき、頭から何秒の所か
 const PROMISE: f64 = 0.02; // 変わってから、新しい音になるまでの約束（秒）
 const LONGEST: f64 = 30.0; // memory() がこれより長い製品は、記憶を使わない
 
@@ -93,6 +93,15 @@ fn pace_for(b: &Bench, seconds: f64) -> i32 {
     (seconds * b.rate() / 32.0 / 12.0) as i32 + 4
 }
 
+/// 覚えた音に移るのは、残る長さの 2 倍より先まで続いていると分かったとき。それより長い曲にする
+fn enough(seconds: f64) -> f64 {
+    2.0 * seconds + 1.5
+}
+/// 移り終わっている所。続きを探すのは 1 格子に 32 個ずつなので、残る長さが長いと、時間がかかる
+fn settled(seconds: f64) -> f64 {
+    LEAD + seconds / 10.0
+}
+
 fn unused() -> Verdict {
     skipped(say!("この製品は、記憶を使わない", "This product does not use the replay memory"))
 }
@@ -123,7 +132,7 @@ fn changed_during_replay(b: &Bench) -> Done<Verdict> {
         if seconds > LONGEST {
             continue;
         }
-        let (knob1, gap) = (b.samples(LEAD) + 5, b.samples(seconds + 0.4));
+        let (knob1, gap) = (b.samples(settled(seconds)) + 5, b.samples(seconds + 0.4));
         let knob2 = knob1 + b.samples(0.3);
         let input1 = knob2 + gap;
         let input2 = input1 + b.samples(0.2) + 3;
@@ -197,7 +206,7 @@ fn replayed(b: &Bench) -> Done<Verdict> {
         if seconds > LONGEST {
             continue;
         }
-        let whole = song(b, seconds + 1.5, s, n > 0)?;
+        let whole = song(b, enough(seconds), s, n > 0)?;
         let rest = whole.part(b.samples(LEAD) + 7..whole.input.frames());
 
         let (mut p, mut plain) = (made(b, &s.values, pace_for(b, seconds))?, made(b, &s.values, 0)?);

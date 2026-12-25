@@ -94,6 +94,7 @@ You edit two files: `volund.toml` for the product and its knobs, and `src/lib.rs
 | The same sound, however the DAW splits the audio into blocks | Done |
 | Sound that is bit-identical on every OS and CPU | Done. Confirmed on Windows, macOS and Linux, on both x86 and ARM |
 | A new version of your plugin does not change the sound of existing songs | Done. If the sound changes, the test stops you. If you meant it, a person has to approve it |
+| No need to write filters and reverbs from scratch | 31 DSP parts are done: filters, distortion, compressor, reverb, echo, modulation, measurement and more. Convolution is still to come |
 | Heavy processing is not computed again when the same passage plays a second time | Done for results kept in memory. Keeping them on the SSD is still to come |
 | An AI agent can build a plugin and check its own work | The guide and the checks are done. Tools that show an AI the sound and the window are still to come |
 | One switch removes the added latency while recording | Still to come |
@@ -106,6 +107,7 @@ Every change is tested on 6 machines from GitHub: Windows, macOS and Linux, each
 ## Documentation
 
 - [Guide for AI agents](docs/en/ai.md): everything you need to make a plugin, in one file. Start here, whether you read it yourself or hand it to an AI
+- [DSP parts](docs/en/parts.md): filters, reverb and the rest, how to use them, and what has been verified
 - [Design](docs/en/design.md): what is being built, why, and in what order
 - [Specification](docs/en/spec.md): how everything behaves
 

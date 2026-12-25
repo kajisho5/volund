@@ -143,11 +143,11 @@ Folders:
 src/              what products use: Effect, Block, the parameter types; the promised API is only here
 src/runtime/      what is the same in every format: grid, numbers, saving, presets, frame, bridge to the window
 src/formats/      interfaces for each format: CLAP, VST3, AU
+src/dsp/          optional DSP parts: filters, distortion, level, reverb, modulation, measurement
 src/platform/     the plugin's window on Windows, macOS and Linux
 src/draw/         draws the standard parts directly (light window)
 src/replay/       replay memory (the second pass is not computed)
 src/sheath/       the sheath (swapping and isolation)
-dsp/              optional parts: oversampling, FFT, convolution and so on
 license/          optional parts: license activation and update notices
 ui/               the standard window parts and the JavaScript API
 tool/             the volund command, with the test host (host/) and the template (template/)
@@ -214,7 +214,7 @@ Rules and limits:
 The window of every plugin made with VOLUND has "Record". Press it in one, and all plugins made with VOLUND in the same DAW change to an added latency of 0. They change together even if the makers differ.
 
 - A product that adds latency also provides a way of working with a latency of 0. If that is really impossible, it "passes through while recording", and its window says so.
-- The standard DSP parts (oversampling, convolution and so on) all have a way of working with a latency of 0.
+- The standard DSP parts (oversampling, the limiter and so on) all have a way of working with a latency of 0.
 - It is a setting for the moment and is not saved. It is always off when a project is opened.
 - In the original code base, 104 of 132 products have an added latency of 0 to begin with (confirmed).
 
@@ -582,13 +582,13 @@ The original code base is the shared part of SW AUDIO by SEVENTHWELL (a set of a
 | The plugin's window on the 3 OSes | 571 | `src/platform/` | The same |
 | Parameters, frame, background computation, preset format | 906 | `src/`, `src/runtime/` | The grid is built in |
 | Test host | 2,279 | `tool/host/` | Product-specific checks are removed. Results become a report |
-| DSP parts | 1,917 | `dsp/` | Rewritten in Rust |
+| DSP parts | 1,917 | `src/dsp/` | Rewritten in Rust |
 | Licenses and updates | 1,157 | `license/` | Markers and names become settings |
 | Helper tools for building | 278 | `tool/` | Remade as the `volund` command |
 
 About 8,600 lines in all. What does not move: the DSP of the 132 products, the design of their windows, and the name and logo of the set.
 
-By 2026-12-23, the entry, the parameters, the frame, the test host and the build tool had been made. All of them were written anew instead of moving what is in the table, because fitting the old code to the grid and the rules for the numbers would have meant changing more of it than could be kept. The next day they were rewritten in Rust (D1). The rest will be written anew in Rust as well. Only rules, such as the formulas of the curves and the values of Auto gain, are taken over.
+By 2026-12-23, the entry, the parameters, the frame, the test host and the build tool had been made. The DSP parts were made on 2026-12-25. All of them were written anew instead of moving what is in the table, because fitting the old code to the grid and the rules for the numbers would have meant changing more of it than could be kept. The next day they were rewritten in Rust (D1). The rest will be written anew in Rust as well. Only rules, such as the formulas of the curves and the values of Auto gain, are taken over.
 
 This work does not change the code of SW AUDIO.
 
@@ -607,14 +607,14 @@ The next stage does not start until the one before it has passed.
 | 6 Shipping | `seal`, `ship`, the license part, the connection to the user's AI | G7, G10 | provides the certificates |
 | 7 Moving over and release | 3 existing products, documentation in English | G8. The first release (0.x) | decides to release |
 
-As of 2026-12-24:
+As of 2026-12-25:
 
 | Stage | Done | Still to do |
 | --- | --- | --- |
 | 1 Skeleton | Everything. On 6 machines from GitHub (Windows, macOS and Linux, each on x86-64 and ARM64), the 2 examples and the example in the guide are built, pass both official validators, and sound bit-identical (G17). A Linux PC builds for Windows, macOS and Linux in one go | Running in DAWs on Windows and macOS. Building for the other systems on Windows and macOS PCs. Checking what Linux made on real Windows and macOS (G16) |
 | 2 Checks | `temper` (33 of 47 checks) and 32 examples broken on purpose. It stops when the sound of songs from previous versions changes | `listen`, `look`, `mcp`, the task collection, the remaining checks, all of chapter 14 |
 | 3 AU and AAX | The AU interface. A Linux PC can build AU for the Mac. The behavior of the interface was tested against a stand-in for macOS | Testing on a real Mac (auval and DAWs). All of AAX |
-| 4 Speed, weight, latency | Replay memory (the part in RAM). It was made early to make sure that the promises of the API are enough | The part on the SSD, managing the total of all plugins, the window, the recording switch |
+| 4 Speed, weight, latency | Replay memory (the part in RAM). It was made early to make sure that the promises of the API are enough. 31 DSP parts; those with latency also have a way of working with a latency of 0 | The part on the SSD, managing the total of all plugins, the window, the recording switch, a convolution part |
 
 G14 is checked at every stage, at every change that affects speed.
 AAX is in stage 3 because the rules for channel layouts and numbers affect the shape of the API. Changing it later would be expensive.

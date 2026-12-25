@@ -80,14 +80,14 @@ In Rust, the dots in an `id` become `_` (`filter.type` is `p.filter_type`). A st
 
 ## 3. The Rust API
 
-Start with `use volund::prelude::*;` and `volund::params!();`. Give the struct `Default`, implement `Effect`, and write `volund::plugin!(NameOfTheStruct);` exactly once (chapter 5 shows the shape). Use `sin`, `exp`, `powf` and so on from the standard library as usual. VOLUND's own versions run underneath, and the answers are bit-identical on every OS and CPU.
+Start with `use volund::prelude::*;` and `volund::params!();`. Give the struct `Default`, implement `Effect`, and write `volund::plugin!(NameOfTheStruct);` exactly once (chapter 5 shows the shape). Use `sin`, `exp`, `powf` and so on from the standard library as usual. VOLUND's own versions run underneath, and the answers are bit-identical on every OS and CPU. Parts for filters, distortion, compressors, reverb, echoes, modulation, random numbers, FFTs and more are in `volund::dsp`. Read [DSP parts](parts.md) before you use them, and look for one that fits before you write your own.
 
 **Grid**: the audio is divided into cells of 32 samples (`GRID`). During playback they are counted from the start of the song, and otherwise from where the sound began. Parameter changes take effect at the start of the next cell.
 
 | Function you write (`p` is `&Params`) | When it is called | What it does |
 | --- | --- | --- |
 | `fn process(&mut self, p, b: &mut Block)` (required) | Every 1 to 32 samples. One grid cell may be split into several calls | Writes the whole output |
-| `fn control(&mut self, p, cx: &Context)` | Once at the start of each grid cell, before `process()` | Computes coefficients from the parameters |
+| `fn control(&mut self, p, cx: &Context)` | Once at the start of each grid cell, before `process()`, and once right before `reset()` | Computes coefficients from the parameters |
 | `fn reset(&mut self)` | After `prepare()`, on stop, on a jump, and when returning from rest, Bypass or replay | Puts all audio state back to the beginning |
 | `fn prepare(&mut self, p, s: &Setup)` | Before the start, and whenever the sample rate or a `restart` parameter changes | Gets its buffers and computes what depends on the rate |
 | `fn latency(&self, p) -> usize` | Once, right after `prepare()` | Returns the latency in samples. Default 0 |
@@ -107,14 +107,14 @@ Start with `use volund::prelude::*;` and `volund::params!();`. Give the struct `
 
 | `Setup` (`s`), `Block` (`b`), `Context` (`cx`) | Meaning |
 | --- | --- |
-| `s.rate` (`f64`), `s.channels`, `s.offline` | Sample rate, number of channels (1 or 2), and whether this is an offline export |
+| `s.rate` (`f64`), `s.channels`, `s.offline`; `b.rate()`, `cx.rate()` (`f32`) | Sample rate, number of channels (1 or 2), and whether this is an offline export |
 | `s.buffer::<f32>(n)` | Storage for n values (`Buffer<f32>`, used as a slice), filled with 0 |
 | `b.frames()`, `b.channels()` | Number of samples (1 to 32) and of channels (1 or 2) |
 | `b.io(c)` | Input and output of channel c (`&[f32]` and `&mut [f32]`), each `b.frames()` long. For only one of them, use `b.input(c)` or `b.output(c)` |
 | `b.stereo()` | Left and right together: `Some(([l, r], [out_l, out_r]))`. `None` in mono |
 | `b.side(c)` | The side-chain. `None` when nothing is connected. It may also be silent |
 | `b.offset()` | Where in the grid cell this call starts (0 to 31). To move in a straight line within the cell to a value set in `control()`, use the position `(b.offset() + i) / 32` |
-| `b.rate()`, `cx.rate()` | Sample rate (`f32`) |
+| `cx.grid()` | The number of the grid cell, counted from the start of the song during playback. Work out your own movement and random numbers from it |
 | `b.transport()`, `cx.transport()` | The position in the song: `playing`, `tempo` (beats per minute; 0 if unknown, so decide what speed to use then), `beat` (beats since the start of the song), `bar` (the beat where the current bar starts), `numerator` and `denominator` (4/4 if unknown). Beats are quarter notes |
 | `b.write(&p.trim, v)`, `cx.write(…)` | Sets a parameter to a value the product decided, and has the host record it. It takes effect at the next grid cell. For steps: `cx.write(&p.shape, Shape::Hard)` |
 | `gain(db)` | Turns dB into a gain (−120 to +60 dB) |
@@ -138,7 +138,7 @@ Start with `use volund::prelude::*;` and `volund::params!();`. Give the struct `
 **State**
 - After `reset()`, the sound must be bit-identical to that of a new instance. Put everything back: filters, delays, LFO positions, random seeds, and values you smooth yourself.
 - When the input and the side-chain have been silent for `memory()` seconds, VOLUND stops computing. When sound returns, it starts from `reset()`.
-- Replay memory: in heavy products, the second time the same passage passes with the same sound and settings, VOLUND returns the sound it remembers without calling `process()`. When something changes, it calls `reset()` and catches up by running the audio from `memory()` seconds earlier. So only the input, the parameters, `transport()` and what `reset()` restores may decide the sound. Do not let it depend on the time of day, the OS's random numbers, `static` variables, the iteration order of a `HashMap`, branches on the OS or CPU, or anything shared with another instance.
+- Replay memory: in heavy products, the second time the same passage passes with the same sound and settings, VOLUND returns the sound it remembers without calling `process()`. When something changes, it calls `reset()` and catches up by running the audio from `memory()` seconds earlier. So only the input, the parameters, `transport()`, `cx.grid()` and what `reset()` restores may decide the sound. Do not let it depend on the time of day, the OS's random numbers, `static` variables, the iteration order of a `HashMap`, branches on the OS or CPU, or anything shared with another instance.
 - If an LFO has to keep moving during silence, return `f64::INFINITY` from `memory()`. Products that sound without any input (noise, oscillators) return it from `tail()`.
 - Do not include `latency()` in `tail()` or `memory()`. VOLUND adds it.
 - Rough lengths: for something that repeats every T seconds at g times the level, T (1 + ln 0.0001 / ln g) (use 0.000001 for `memory()`). For something that decays with a time constant of t seconds, 9.3 t (13.9 t for `memory()`).
@@ -277,7 +277,7 @@ volund::plugin!(KeyDuck);
 | Random numbers or the time of day change the sound from one export to the next | S10, S18 |
 | Dividing by `tempo` when it is 0 | S11 |
 | Reading `b.io(1)` in mono | S12 |
-| `memory()` is too short, or an LFO runs on the time since the start (compute it from the position in the song) | S16, S17, S18 |
+| `memory()` is too short, or an LFO runs on the time since the start (compute it from `cx.grid()`) | S16, S17, S18 |
 | The sound gets too loud at extreme settings (+24 dBFS is the limit), or NaN comes out | P01 |
 | A change altered the sound of songs from a previous version (for example, the default of a new parameter does not sound like before it was added), or `plugin.id` changed | S14, P04 |
 | Allocating memory on the audio thread, or never returning memory you are done with, as with `Box::leak` | R01, R05 |
@@ -294,7 +294,7 @@ The checks cannot tell that a parameter works the wrong way round or differently
 
 - A window of its own. Parameters are moved in the host's standard view. `[ui]`, `[[action]]` (buttons in the window) and `[[readout]]` (showing measured values) can be written but do nothing.
 - MIDI input (`audio.midi_in`), instruments, 3 or more channels, 64-bit audio, the recording switch (`audio.live`), and short names for control surfaces (`param.short`).
-- Saving values that are not parameters, heavy work in the background, a part that hands large data to the audio thread, a random number part, and DSP parts such as filters and FFTs. Write what you need yourself.
+- Saving values that are not parameters, heavy work in the background, a part that hands large data to the audio thread, and a convolution part. Write what you need yourself.
 - AAX, preset files, signing, distribution and license activation (`[sign]`, `[ship]`, `[license]`), and the connection to the user's own AI (`[ai]`).
 - The commands `live`, `listen`, `look`, `mcp`, `seal`, `ship` and `doctor`. The checks S15, P05, R02 to R04, all of U, and F03 to F05.
 - The results have not been tried in a DAW on Windows or macOS yet (AU has not been tried in any DAW). Before you give a product to anyone, run `volund temper` on that OS.

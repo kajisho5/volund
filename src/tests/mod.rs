@@ -3,6 +3,7 @@
 
 mod alloc;
 mod au;
+mod dsp;
 mod frame;
 mod grid;
 mod host;

@@ -251,7 +251,8 @@ unsafe impl Number for Past {}
 #[derive(Clone, Copy)]
 pub(crate) struct Moment {
     pub before: Stamp,
-    pub grid: i64, // 曲の頭から数えた格子
+    pub grid: i64,  // 曲の頭から数えた格子
+    pub count: i64, // 製品に見せた、格子の番号
     pub transport: Transport,
     pub past: Past,
     pub from: u8, // 格子の中で、音が届いた範囲

@@ -113,6 +113,11 @@ impl Core {
     pub(crate) fn place(&mut self, t: &Transport) {
         self.cx.transport = *t;
     }
+    /// 格子の番号
+    #[inline]
+    pub(crate) fn count(&mut self, grid: i64) {
+        self.cx.grid = grid;
+    }
     /// place() から、時間だけが進んだ
     #[inline]
     pub(crate) fn advance(&mut self, beat: f64, bar: f64) {
@@ -120,6 +125,11 @@ impl Core {
     }
     pub(crate) fn reset(&mut self) {
         self.body.reset();
+    }
+    /// 今のつまみを渡してから、音を忘れさせる。残る長さが設定で決まる製品も、このあとすぐに、正しく答えられる
+    pub(crate) fn start_over(&mut self) {
+        self.control();
+        self.reset();
     }
     #[inline]
     pub(crate) fn control(&mut self) {
@@ -142,6 +152,14 @@ impl Core {
     /// 秒
     pub(crate) fn memory(&self) -> f64 {
         self.body.memory()
+    }
+    /// 製品に見せている、格子の番号
+    pub(crate) fn grid(&self) -> i64 {
+        self.cx.grid
+    }
+    /// 製品が、それを読んだことがあるか
+    pub(crate) fn counted(&self) -> bool {
+        self.cx.counted.get()
     }
     /// 製品が、曲の位置を読んだことがあるか
     pub(crate) fn asked(&self) -> bool {

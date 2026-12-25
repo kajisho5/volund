@@ -3,9 +3,10 @@
 use crate::has_japanese;
 use crate::scene::{Scene, between};
 
-const PAIRS: [(&str, &str, &str, &str); 3] = [
+const PAIRS: [(&str, &str, &str, &str); 4] = [
     ("docs/ai.md", include_str!("../docs/ai.md"), "docs/en/ai.md", include_str!("../docs/en/ai.md")),
     ("docs/spec.md", include_str!("../docs/spec.md"), "docs/en/spec.md", include_str!("../docs/en/spec.md")),
+    ("docs/parts.md", include_str!("../docs/parts.md"), "docs/en/parts.md", include_str!("../docs/en/parts.md")),
     ("docs/design.md", include_str!("../docs/design.md"), "docs/en/design.md", include_str!("../docs/en/design.md")),
 ];
 const README: (&str, &str) = (include_str!("../README.ja.md"), include_str!("../README.md"));
@@ -140,7 +141,7 @@ fn no_japanese_left() {
 /// 英語にした例も、名前や説明の長さの決まりを守っている
 #[test]
 fn the_examples() {
-    for (_, _, name, text) in &PAIRS[..2] {
+    for (_, _, name, text) in &PAIRS[..3] {
         let data = Scene::with(between(text, "```toml\n", "```")).json(&["check"], 0);
         assert_eq!(crate::errors(&data).len(), 0, "{name} {}", data.pretty());
     }

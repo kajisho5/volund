@@ -247,7 +247,7 @@ impl Replay {
         let lanes = if sidechain { channels * 2 } else { channels };
         let knobs = core.knobs.len();
         let transport = Transport::default();
-        let now = Moment { before: Stamp::EMPTY, grid: NOWHERE, transport, past: Past::default(), from: 0, to: 0, side_on: false, whole: false };
+        let now = Moment { before: Stamp::EMPTY, grid: NOWHERE, count: 0, transport, past: Past::default(), from: 0, to: 0, side_on: false, whole: false };
         let mut r = Replay {
             rate, channels, lanes, plan, cost: plan.cost.max(1e-9), reach: core.knobs.reach() as i64,
             on: true, active: false, misled: false, spared: 0,
@@ -594,13 +594,15 @@ impl Replay {
             self.chain = if self.marked { Chain::start_from(mix(self.targets ^ SALT[2], SALT[3])) } else { Chain::start() };
             self.thin = !self.marked;
         }
+        let seen = core.grid();
         let count = if with_changes { core.inbox.changes().len() } else { 0 };
         (self.now.before, self.now.whole) = (self.chain.stamp(), !self.thin);
         if count > 0 {
             self.make_room(core, count); // 追いつく計算をすることがある。そのとき、今の格子の before と whole も見る
+            core.count(seen);
         }
         self.now = Moment {
-            before: self.chain.stamp(), whole: !self.thin, grid, transport: *t, from: from as u8, to: from as u8, side_on: false,
+            before: self.chain.stamp(), whole: !self.thin, grid, count: seen, transport: *t, from: from as u8, to: from as u8, side_on: false,
             past: Past { print: 0, changes: self.changed, count: count as u32 },
         };
         if count > 0 {
@@ -634,6 +636,9 @@ impl Replay {
             let part = |v: f64| rounded(v, 1_048_576.0);
             h = mix(h ^ part(t.beat), part(t.bar) ^ SALT[1]);
             h = mix(h ^ part(t.tempo), u64::from(t.numerator * 512 + t.denominator * 2 + u32::from(t.playing)) ^ SALT[2]);
+        }
+        if core.counted() {
+            h = mix(h ^ m.count as u64, SALT[1] ^ SALT[3]);
         }
         let (from, to) = (m.from as usize, m.to as usize);
         if (from, to) != (0, GRID) {
@@ -1311,6 +1316,7 @@ impl Replay {
         let history = self.history.as_ref().expect("輪がないまま動いている");
         core.knobs.advance(history.changes_of(m.past));
         core.place(&m.transport);
+        core.count(m.count);
         core.control();
         let (from, to) = (m.from as usize, m.to as usize);
         let rows = history.rows(index_of(self.index, self.n, n, history.len()));
@@ -1337,6 +1343,7 @@ impl Replay {
         let m = self.now;
         core.knobs.advance(self.history().changes_of(m.past));
         core.place(&m.transport);
+        core.count(m.count);
         core.control();
         let first = m.from as usize;
         if from > first {

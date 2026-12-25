@@ -22,7 +22,7 @@ pub trait Effect: Default + Send + 'static {
     fn prepare(&mut self, _p: &Self::Params, _s: &Setup) {}
     /// 音の記憶を消す。メモリは確保しない
     fn reset(&mut self) {}
-    /// 格子の頭（32 サンプルごと）。係数の計算はここ
+    /// 格子の頭（32 サンプルごと）。係数の計算はここ。`reset` のすぐ前にも呼ぶ
     fn control(&mut self, _p: &Self::Params, _cx: &Context) {}
     /// 音の計算。1 回は 1〜32 サンプルで、格子をまたがない
     fn process(&mut self, p: &Self::Params, b: &mut Block);
@@ -95,6 +95,8 @@ pub struct Context {
     pub(crate) rate: f32,
     pub(crate) transport: Transport,
     pub(crate) asked: Cell<bool>, // transport() を読んだことがあるか
+    pub(crate) grid: i64,
+    pub(crate) counted: Cell<bool>, // grid() を読んだことがあるか
     pub(crate) wrote: Cell<bool>, // write() があった
     pub(crate) requests: Box<[Cell<Option<f64>>]>, // write() で頼まれた値。つまみごと
 }
@@ -105,6 +107,8 @@ impl Context {
             rate: 48000.0,
             transport: Transport::default(),
             asked: Cell::new(false),
+            grid: 0,
+            counted: Cell::new(false),
             wrote: Cell::new(false),
             requests: (0..knobs).map(|_| Cell::new(None)).collect(),
         }
@@ -120,6 +124,13 @@ impl Context {
     pub fn transport(&self) -> &Transport {
         self.asked.set(true);
         &self.transport
+    }
+    /// 今の格子の番号。再生中は曲の頭から数え、止まっている間は音を流し始めてから数える。
+    /// 揺れや乱数をここから決めると、同じ所は、どこから再生しても同じ音になる
+    #[inline]
+    pub fn grid(&self) -> i64 {
+        self.counted.set(true);
+        self.grid
     }
     /// 製品が自分でつまみの値を決め、ホストに記録させる（学習ボタンなど）。次の格子から効く
     pub fn write<K: Writable>(&self, knob: &K, value: K::Value) {
