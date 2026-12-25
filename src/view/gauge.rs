@@ -1,0 +1,91 @@
+//! 測った値の見せ方。`volund.toml` の `[[readout]]` に `look = "peak"` のように書いて選ぶ。使ったものだけが、製品に入る
+
+pub use crate::view::kit::meter::{CORRELATION, HISTORY, LADDER, LEVEL, LOUDNESS, NEEDLE, NOTES, PEAK, REDUCTION, SCOPE, SPECTROGRAM, SPECTRUM, STAGE, SWELL, TRACE};
+use crate::glue::{Reading, ReadoutInfo};
+use crate::view::piece::Piece;
+use std::fmt;
+
+/// 何を見せられるか
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Reads {
+    /// 音
+    Sound,
+    /// 音量を下げた分
+    Drop,
+    /// 製品が決めた値
+    Value,
+}
+
+/// 値の単位と、目盛りの端、描く幅
+#[derive(Clone, Copy, Debug)]
+pub struct Scale {
+    pub unit: &'static str,
+    pub min: f32,
+    pub max: f32,
+    /// 左右の空きも入れた幅。横に広いものだけが使う
+    pub wide: f32,
+}
+
+/// 見せ方 1 つ
+#[derive(Clone, Copy)]
+pub struct Gauge {
+    pub name: &'static str,
+    pub reads: Reads,
+    /// 描いてある所の、左と右の端
+    pub area: (f32, f32),
+    /// 作る。音のほかは、左の音の所に、1 格子ごとの値が届く
+    pub make: fn(&Scale) -> Box<dyn Piece>,
+}
+
+impl fmt::Debug for Gauge {
+    fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
+        f.write_str(self.name)
+    }
+}
+
+impl Gauge {
+    /// 横に広く、空いた列まで広げられるか
+    pub fn is_broad(&self) -> bool {
+        self.area.1 - self.area.0 > 300.0
+    }
+    /// 部品を作る。`room` は、描いてある所に使える幅
+    pub fn gauge(&self, readout: &ReadoutInfo, room: f32) -> Box<dyn Piece> {
+        let (min, max) = match readout.reading {
+            Reading::Input | Reading::Output => (0.0, 0.0),
+            Reading::Drop { max, .. } => (0.0, max),
+            Reading::Value { min, max, .. } => (min, max),
+        };
+        (self.make)(&Scale { unit: readout.unit, min, max, wide: room + self.area.0 * 2.0 })
+    }
+    /// これを見せられるか
+    pub fn suits(&self, reading: Reading) -> bool {
+        self.reads == match reading {
+            Reading::Input | Reading::Output => Reads::Sound,
+            Reading::Drop { .. } => Reads::Drop,
+            Reading::Value { .. } => Reads::Value,
+        }
+    }
+}
+
+/// 全部。それぞれの種類の、初めのものが標準
+pub const ALL: &[&Gauge] = &[
+    &PEAK, &SWELL, &NEEDLE, &LADDER, &LOUDNESS, &SPECTRUM, &SPECTROGRAM, &HISTORY, &SCOPE, &CORRELATION, &STAGE, &NOTES, // 音
+    &REDUCTION, // 下げた分
+    &TRACE, &LEVEL, // 値
+];
+
+/// 全部の名前
+pub const NAMES: &[&str] = &{
+    let mut names = [""; ALL.len()];
+    let mut i = 0;
+    while i < ALL.len() {
+        names[i] = ALL[i].name;
+        i += 1;
+    }
+    names
+};
+
+/// 名前から
+pub fn find(name: &str) -> Option<&'static Gauge> {
+    ALL.iter().find(|gauge| gauge.name == name).copied()
+}

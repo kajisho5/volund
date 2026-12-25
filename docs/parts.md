@@ -149,12 +149,12 @@ volund::plugin!(WornEcho);
 
 ## 3. 音量
 
-`key` は、鍵にする音の大きさ（`l.abs().max(r.abs())` や、サイドチェーンの音）。返ってくる倍率を、左右の両方に掛ける。
+`key` は、鍵にする音の大きさ（`l.abs().max(r.abs())` や、サイドチェーンの音）。返ってくる倍率を、左右の両方に掛ける。`reduction()` は今下げている量（dB）で、`b.show(…)` に渡すと窓のメーターになる（仕様書 5.4）。
 
 | 部品 | 設定 | `next` | すること |
 | --- | --- | --- | --- |
-| `Compressor` | `set(threshold, ratio, knee)`・`speed(attack, release)` | `(key)` → 倍率 | 大きい音を下げる。`curve(level)` は落ち着いたときに下げる量、`reduction()` は今下げている量（どちらも dB） |
-| `Gate` | `set(threshold, margin, floor)`・`speed(attack, hold, release)` | `(key)` → 倍率 | 小さい音を消す。`margin` の分だけ低くなるまで閉じないので、境目でばたつかない。`is_open()` は、開いているか |
+| `Compressor` | `set(threshold, ratio, knee)`・`speed(attack, release)` | `(key)` → 倍率 | 大きい音を下げる。`curve(level)` は、落ち着いたときに下げる量（dB）。`reduction()` もある |
+| `Gate` | `set(threshold, margin, floor)`・`speed(attack, hold, release)` | `(key)` → 倍率 | 小さい音を消す。`margin` の分だけ低くなるまで閉じないので、境目でばたつかない。`is_open()` は、開いているか。`reduction()` もある |
 | `Transient` | `set(attack, sustain)`（dB） | `(key)` → 倍率 | 音の頭と、伸びている所を、別々に上げ下げする |
 | `Limiter` | `prepare(s, look_ahead)`、`set(ceiling, release)` | `([l, r])` | 決めた大きさを、1 サンプルも超えさせない。`look_ahead`（ミリ秒）が遅延になる |
 | `Follower` | `set(attack, release)` | `(c, x)` → 大きさ | 音の大きさを追いかける |

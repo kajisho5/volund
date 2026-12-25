@@ -4,6 +4,7 @@
 use crate::runtime::denormals::NoDenormals;
 use crate::runtime::engine::{Engine, Io};
 use crate::runtime::instance::{Product, shielded};
+use crate::runtime::wire::{News, Watch, Wire};
 use std::f64::consts::TAU;
 
 /// 1 周期のサンプル数
@@ -67,6 +68,50 @@ impl Taste {
         (self.engine, self.values) = (Some(engine), values);
         Some(wave)
     }
+}
+
+/// 見本の音（0.5 秒ごとの太鼓、3 つの高さの音、短い雑音）を 3 秒ぶん製品に通して、窓に届くはずのものを、1/60 秒ずつ渡す
+pub(crate) fn play(product: Product, values: &[f64], hear: &mut dyn FnMut(&News, f32)) {
+    const FRAME: usize = 800;
+    let Some(wire) = Wire::new(product.info) else { return };
+    // 途中で panic したら、そこまでの絵になる
+    let _ = shielded(|| {
+        let _quick = NoDenormals::new();
+        let mut engine = Engine::new(product.info, (product.create)());
+        engine.connect(Some(wire.clone()));
+        if engine.prepare(RATE, 2, false, values).is_err() {
+            return;
+        }
+        let mut watch = Watch::new(&wire);
+        let mut seed = 1_u32;
+        for frame in 0..180 {
+            let sound: Vec<[f32; 2]> = (0..FRAME).map(|i| sample(frame * FRAME + i, &mut seed)).collect();
+            let input = [0, 1].map(|c| sound.iter().map(|x| x[c]).collect::<Vec<_>>());
+            let mut out = [[0.0_f32; FRAME]; 2];
+            let from = input.each_ref().map(|x| x.as_ptr());
+            let to = out.each_mut().map(|x| x.as_mut_ptr());
+            // SAFETY: どれも FRAME 個あり、out の 2 つは別の場所。run() が返るまで生きている
+            let io = unsafe { Io::new(&from, &[], &to) };
+            engine.begin_block(FRAME);
+            let mut at = 0;
+            while at < FRAME {
+                at = engine.run(&io, at, FRAME);
+                while engine.next_write().is_some() {}
+            }
+            hear(watch.read(FRAME as f32 / RATE as f32), FRAME as f32 / RATE as f32);
+        }
+    });
+}
+
+fn sample(i: usize, seed: &mut u32) -> [f32; 2] {
+    let t = i as f64 / RATE;
+    let tone = |hertz: f64| (TAU * hertz * t).sin();
+    let (hit, tick) = (t % 0.5, (t + 0.25) % 0.5);
+    *seed = seed.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+    let noise = f64::from(seed.cast_signed()) / f64::from(i32::MAX) * 0.12 * (-tick * 50.0).exp();
+    let drum = (TAU * (52.0 * hit + 4.0 * (1.0 - (-hit * 30.0).exp()))).sin() * 0.6 * (-hit * 9.0).exp();
+    let [low, mid, high] = [220.0, 277.18, 329.63].map(tone);
+    [drum + noise + 0.1 * low + 0.07 * mid + 0.03 * high, drum + noise * 0.6 + 0.04 * low + 0.07 * mid + 0.1 * high].map(|x| x as f32)
 }
 
 fn run(mut engine: Engine) -> (Engine, Wave) {

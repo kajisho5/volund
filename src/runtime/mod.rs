@@ -19,3 +19,4 @@ pub(crate) mod taste;
 pub(crate) mod text;
 pub(crate) mod thread;
 pub(crate) mod values;
+pub(crate) mod wire;

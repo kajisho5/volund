@@ -2,8 +2,9 @@
 
 use crate::lock::{self, Lock};
 use crate::names::{member, step_name, type_name};
-use crate::project::{self, Param, Project};
+use crate::project::{self, Param, Project, Readout};
 use volund::glue::fingerprint;
+use volund::glue::gauge::Reads;
 use volund::glue::look::{self, Look};
 
 /// CLAP の分類に近い、VST3 の分類。なければ「Fx」だけになる
@@ -137,6 +138,22 @@ fn info(p: &Param, n: i64, slot: Option<usize>) -> String {
     )
 }
 
+/// 測った値 1 つの説明。`slot` は、製品が渡すもののうち、何番目か
+fn measured(r: &Readout, slot: usize) -> String {
+    let Readout { id, name, unit, kind, look, min, max } = r;
+    let reading = match look.reads {
+        Reads::Sound if kind == "input" => "Input".to_string(),
+        Reads::Sound => "Output".to_string(),
+        Reads::Drop => format!("Drop {{ slot: {slot}, max: {max:?} }}"),
+        Reads::Value => format!("Value {{ slot: {slot}, min: {min:?}, max: {max:?} }}"),
+    };
+    format!(
+        "                volund::glue::ReadoutInfo {{ id: {id:?}, name: {name:?}, unit: {unit:?}, reading: volund::glue::Reading::{reading}, \
+         look: &volund::glue::gauge::{} }},\n",
+        look.name.to_uppercase()
+    )
+}
+
 /// 設定だけ直して、cargo や IDE から直接ビルドすると、古いつまみのまま動く。それをコンパイルで止める
 fn guard(project: &Project) -> String {
     format!(
@@ -166,6 +183,13 @@ pub fn code(project: &Project, lock: &Lock) -> String {
         let numbers: Vec<_> = page.params.iter().map(|id| number(id)).collect();
         format!("                volund::glue::PageInfo {{ name: {:?}, params: &{numbers:?} }},\n", page.name)
     });
+
+    // 製品が渡すものは、Params に入る
+    let given: Vec<&Readout> = project.readouts.iter().filter(|r| r.is_given()).collect();
+    let place = |r: &Readout| given.iter().position(|one| one.id == r.id).unwrap_or_default();
+    let readouts: String = project.readouts.iter().map(|r| measured(r, place(r))).collect();
+    let more = given.iter().map(|r| format!("    /// {}：窓に出す値。`b.show(&p.{1}, x)` で渡す\n    pub {1}: volund::Readout,\n", r.name, member(&r.id)));
+    let makes = given.iter().map(|r| format!("                {}: volund::Readout::new({}, {}),\n", member(&r.id), place(r), r.look.reads == Reads::Drop));
 
     let Project { id, name, version, summary, maker_name, maker_url, maker_code, mono, stereo, sidechain, live_bypass, replay, .. } = project;
     let features: Vec<String> = clap_features(project).into_iter().map(|name| format!("c{name:?}")).collect();
@@ -198,6 +222,8 @@ const _: () = {{
             vst3_id: [{vst3}],
             params: &[
 {params}            ],
+            readouts: &[
+{readouts}            ],
             pages: &[
 {pages}            ],
             auto_pages: {auto_pages},
@@ -219,7 +245,7 @@ const _: () = {{
         toml = project::FILE,
         record = lock::FILE,
         enums = choices(&steps),
-        fields = all(&field),
+        fields = all(&field) + &more.collect::<String>(),
         guard = guard(project),
         indexes = choices(&index),
         au_type = lock.id("au_type"),
@@ -229,7 +255,7 @@ const _: () = {{
         vst3 = vst3.join(", "),
         pages = pages.collect::<String>(),
         auto_pages = project.auto_pages,
-        news = all(&|p| format!("                {}: volund::{}::new({}),\n", member(&p.id), kind(p), slot(p).unwrap_or_default())),
+        news = all(&|p| format!("                {}: volund::{}::new({}),\n", member(&p.id), kind(p), slot(p).unwrap_or_default())) + &makes.collect::<String>(),
         seats = all(&|p| format!("            visit(self.{}.seat());\n", member(&p.id))),
     )
 }

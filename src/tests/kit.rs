@@ -1,7 +1,7 @@
 //! 部品のひとそろいの試験。121 種類の全部を、同じ約束で確かめる
 
 use crate::view::at;
-use crate::view::kit::ear::{self, Ear, Loud};
+use crate::view::kit::ear::{self, Ear};
 use crate::view::kit::{ALL, Entry, LARGE};
 use crate::view::piece::{Key, Phase, Sound, Stage, Touch};
 use crate::view::sheet::{DARK, LIGHT};
@@ -155,24 +155,6 @@ fn 部品_一覧() {
     assert_eq!(names.len(), 121 * 2);
 }
 
-/// 速いフーリエ変換は、定義どおりの足し算と同じ
-#[test]
-fn 耳_フーリエ変換() {
-    let mut dice = Dice(3);
-    let from: Vec<(f32, f32)> = (0..64).map(|_| (dice.roll() - 0.5, dice.roll() - 0.5)).collect();
-    let (mut re, mut im): (Vec<f32>, Vec<f32>) = from.iter().copied().unzip();
-    ear::fourier(&mut re, &mut im);
-    for k in 0..64 {
-        let (mut a, mut b) = (0.0_f64, 0.0_f64);
-        for (n, &(x, y)) in from.iter().enumerate() {
-            let (sin, cos) = (-std::f64::consts::TAU * (k * n) as f64 / 64.0).sin_cos();
-            a += f64::from(x) * cos - f64::from(y) * sin;
-            b += f64::from(x) * sin + f64::from(y) * cos;
-        }
-        assert!((a - f64::from(re[k])).abs() < 1.0e-4 && (b - f64::from(im[k])).abs() < 1.0e-4, "{k}");
-    }
-}
-
 fn sine(hertz: f32, rate: f32, seconds: f32) -> Vec<f32> {
     (0..(rate * seconds) as usize).map(|i| (TAU * (hertz / rate * i as f32).fract()).sin()).collect()
 }
@@ -189,21 +171,5 @@ fn 耳_帯ごとの大きさ() {
         assert!(ear.bands[most].abs() < 1.6, "{hertz} Hz：{} dB", ear.bands[most]);
         assert!((ear::band_hertz(most as f32) / hertz).log2().abs() < 0.25, "{hertz} Hz が {} Hz に出た", ear::band_hertz(most as f32));
         assert!(ear.sides[most] < -0.95);
-    }
-}
-
-/// ITU-R BS.1770 の決まり：997 Hz のいっぱいの正弦波を 1 本だけに入れると −3.01 LUFS
-#[test]
-fn 耳_聞こえる大きさ() {
-    for rate in [44100.0, 48000.0, 96000.0] {
-        let (tone, none) = (sine(997.0, rate, 4.0), vec![0.0; (rate * 4.0) as usize]);
-        let mut loud = Loud::default();
-        loud.hear(&Sound { left: &tone, right: &none, rate });
-        for (name, value) in [("400 ms", loud.momentary), ("3 秒", loud.short), ("全体", loud.whole)] {
-            assert!((value + 3.01).abs() < 0.05, "{rate} Hz、{name}：{value}");
-        }
-        // 静かな所は、全体の数字に入れない
-        loud.hear(&Sound { left: &none, right: &none, rate });
-        assert!((loud.whole + 3.01).abs() < 0.5, "{rate} Hz：{}", loud.whole);
     }
 }

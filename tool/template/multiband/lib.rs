@@ -47,6 +47,9 @@ impl Effect for @CLASS@ {
             }
             b.put(i, y);
         }
+        for (meter, one) in [&p.low_gr, &p.mid_gr, &p.high_gr].into_iter().zip(&self.squeeze) {
+            b.show(meter, one.reduction()); // {{窓のメーターへ|for the meter in the window}}
+        }
     }
 
     // {{3 つとも同じ速さなので、長さは 1 つ分|all three share one speed, so one of them tells the length}}

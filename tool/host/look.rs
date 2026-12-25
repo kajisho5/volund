@@ -53,18 +53,25 @@ fn look(b: &Bench) -> Done<Verdict> {
     let mut place = Place::default();
     // SAFETY: place には 1 つ書ける
     while unsafe { (inspector.part)(inspector.this, parts.len() as i32, &raw mut place) } != 0 {
-        let Some(i) = b.params.iter().position(|param| param.id == place.param) else { break };
+        let kind = KINDS.get(place.kind as usize).copied().unwrap_or_default();
         let number = |x: f32| Value::from(f64::from(x));
+        let [x, y, width, height] = [("x", place.x), ("y", place.y), ("width", place.width), ("height", place.height)].map(|(key, x)| (key, number(x)));
+        if kind == "v-meter" {
+            // 名前は、呼んだ側が volund.toml から足す
+            parts.push(table([("kind", kind.into()), ("readout", (place.param as usize).into()), ("page", Value::Null), ("name", Value::Null), x, y, width, height]));
+            continue;
+        }
+        let Some(i) = b.params.iter().position(|param| param.id == place.param) else { break };
         parts.push(table([
-            ("kind", KINDS.get(place.kind as usize).copied().unwrap_or_default().into()),
+            ("kind", kind.into()),
             ("param", (place.param as usize).into()),
             ("page", usize::try_from(place.page).map_or(Value::Null, |page| (page + 1).into())),
             ("name", b.params[i].name.as_str().into()),
             ("text", p.text(i, values[i]).into()),
-            ("x", number(place.x)),
-            ("y", number(place.y)),
-            ("width", number(place.width)),
-            ("height", number(place.height)),
+            x,
+            y,
+            width,
+            height,
         ]));
     }
     let more = vec![("width", (look.width as usize).into()), ("height", (look.height as usize).into()), ("parts", Value::List(parts))];

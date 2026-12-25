@@ -32,3 +32,19 @@ min     = 5.0
 max     = 1000.0
 default = 100.0
 curve   = "log"
+
+[[readout]] # {{窓に出すメーター。測るのは窓の側で、音の処理は重くならない|a meter in the window. The window does the measuring, so the sound costs no more}}
+id   = "in"
+name = "Input"
+kind = "input"
+
+[[readout]] # {{製品が渡す値。src/lib.rs の b.show(…)|a value the plugin hands over: b.show(…) in src/lib.rs}}
+id   = "gr"
+name = "Reduction"
+kind = "gain-reduction"
+
+[[readout]]
+id   = "loudness"
+name = "Loudness"
+kind = "output"
+look = "loudness"

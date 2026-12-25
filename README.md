@@ -105,7 +105,7 @@ You edit two files: `volund.toml` for the product and its knobs, and `src/lib.rs
 | Heavy processing is not computed again when the same passage plays a second time | Done for results kept in memory. Keeping them on the SSD is still to come |
 | An AI agent can build a plugin and check its own work | The guide, the checks and `volund look`, which draws the window into an image, are done. Tools that let an AI hear the sound are still to come |
 | One switch removes the added latency while recording | Still to come |
-| Opening the window takes little memory | A window that lines up the parameters by itself is done (it opened and worked in Ardour on Linux; not tried yet in DAWs on Windows and macOS). Its memory has not been measured yet |
+| Opening the window takes little memory | A window that lines up the parameters and meters by itself is done (it opened and worked in Ardour on Linux; not tried yet in DAWs on Windows and macOS). Its memory has not been measured yet |
 | You can check for yourself what is inside a plugin by someone you don't know | Design only |
 | Signing, distribution and updates, all from the command line | Still to come |
 

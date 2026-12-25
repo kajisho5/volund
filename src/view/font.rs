@@ -158,7 +158,7 @@ pub(crate) fn change(old: &str, new: &str, from: Point, how: Type) -> Area {
     }
 }
 
-const NOTHING: (usize, usize) = (usize::MAX, 0);
+pub(crate) const NOTHING: (usize, usize) = (usize::MAX, 0);
 
 /// 文字の並びが覆う割合。`x`・`y` から `width`×`height` 画素
 #[derive(Default)]
@@ -190,20 +190,6 @@ impl Mask {
         self.edges.clear();
         self.edges.resize(self.cover.len(), 0.0);
         self.columns = NOTHING;
-    }
-
-    /// 点で囲んだ形の集まり
-    pub(crate) fn shape<'a>(&mut self, rings: impl Iterator<Item = &'a [Point]>, area: &Area, within: &Area) {
-        self.open(area, within);
-        let near = |p: Point| at(p.x - self.x as f32, p.y - self.y as f32);
-        let mut edges = Vec::new();
-        for ring in rings {
-            for (i, &a) in ring.iter().enumerate() {
-                edges.push((near(a), near(ring[(i + 1) % ring.len()])));
-            }
-        }
-        edges.into_iter().for_each(|(a, b)| self.edge(a, b));
-        self.fill();
     }
 
     pub(crate) fn draw(&mut self, text: &str, from: Point, how: Type, within: &Area) {
@@ -278,56 +264,60 @@ impl Mask {
         }
     }
 
-    /// 辺 1 本の、画素ごとの面積の増え方を足す
     fn edge(&mut self, a: Point, b: Point) {
-        if a.y == b.y {
-            return;
+        edge(&mut self.edges, self.width, &self.rows, &mut self.columns, a, b);
+    }
+}
+
+/// 辺 1 本の、画素ごとの面積の増え方を足す。`edges` は 1 行に `width + 1` 個で、足すのは `rows` の行だけ。`columns` は、足した列の範囲
+pub(crate) fn edge(edges: &mut [f32], width: usize, rows: &std::ops::Range<usize>, columns: &mut (usize, usize), a: Point, b: Point) {
+    if a.y == b.y {
+        return;
+    }
+    let (sign, a, b) = if a.y < b.y { (1.0, a, b) } else { (-1.0, b, a) };
+    let slope = (b.x - a.x) / (b.y - a.y);
+    let (first, last) = (a.y.max(rows.start as f32), b.y.min(rows.end as f32));
+    if first >= last {
+        return;
+    }
+    let limit = width as f32;
+    for y in first as usize..(last.ceil() as usize).min(rows.end) {
+        let (top, bottom) = (first.max(y as f32), last.min(y as f32 + 1.0));
+        let high = bottom - top;
+        if high <= 0.0 {
+            continue;
         }
-        let (sign, a, b) = if a.y < b.y { (1.0, a, b) } else { (-1.0, b, a) };
-        let slope = (b.x - a.x) / (b.y - a.y);
-        let (first, last) = (a.y.max(self.rows.start as f32), b.y.min(self.rows.end as f32));
-        if first >= last {
-            return;
+        let row = &mut edges[y * (width + 1)..][..=width];
+        let ends = [a.x + (top - a.y) * slope, a.x + (bottom - a.y) * slope];
+        let (l, r) = (ends[0].min(ends[1]), ends[0].max(ends[1]));
+        columns.0 = columns.0.min(l.max(0.0) as usize);
+        columns.1 = columns.1.max((r.max(0.0) as usize + 2).min(width + 1));
+        // 左にはみ出した分は、左の端に寄せる。右にはみ出した分は、ここには関係ない
+        if r <= 0.0 {
+            row[0] += sign * high;
+            continue;
         }
-        let limit = self.width as f32;
-        for y in first as usize..(last.ceil() as usize).min(self.rows.end) {
-            let (top, bottom) = (first.max(y as f32), last.min(y as f32 + 1.0));
-            let high = bottom - top;
-            if high <= 0.0 {
-                continue;
+        if l >= limit {
+            continue;
+        }
+        let per = if r > l { high / (r - l) } else { 0.0 };
+        if per == 0.0 {
+            put(row, l as usize, l, l, sign * high);
+            continue;
+        }
+        let mut at = l;
+        if l < 0.0 {
+            row[0] += sign * per * -l;
+            at = 0.0;
+        }
+        while at < r.min(limit) {
+            let cell = at as usize;
+            let next = r.min(cell as f32 + 1.0).min(limit);
+            put(row, cell, at, next, sign * per * (next - at));
+            if next <= at {
+                break;
             }
-            let row = &mut self.edges[y * (self.width + 1)..][..=self.width];
-            let ends = [a.x + (top - a.y) * slope, a.x + (bottom - a.y) * slope];
-            let (l, r) = (ends[0].min(ends[1]), ends[0].max(ends[1]));
-            self.columns.0 = self.columns.0.min(l.max(0.0) as usize);
-            self.columns.1 = self.columns.1.max((r.max(0.0) as usize + 2).min(self.width + 1));
-            // 左にはみ出した分は、左の端に寄せる。右にはみ出した分は、ここには関係ない
-            if r <= 0.0 {
-                row[0] += sign * high;
-                continue;
-            }
-            if l >= limit {
-                continue;
-            }
-            let per = if r > l { high / (r - l) } else { 0.0 };
-            if per == 0.0 {
-                put(row, l as usize, l, l, sign * high);
-                continue;
-            }
-            let mut at = l;
-            if l < 0.0 {
-                row[0] += sign * per * -l;
-                at = 0.0;
-            }
-            while at < r.min(limit) {
-                let cell = at as usize;
-                let next = r.min(cell as f32 + 1.0).min(limit);
-                put(row, cell, at, next, sign * per * (next - at));
-                if next <= at {
-                    break;
-                }
-                at = next;
-            }
+            at = next;
         }
     }
 }

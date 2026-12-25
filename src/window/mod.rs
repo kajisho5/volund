@@ -9,6 +9,7 @@ mod win32;
 pub(crate) mod x11;
 
 use crate::runtime::instance::Instance;
+use crate::runtime::wire::Watch;
 use crate::view::line::at;
 use crate::view::piece::{Key, Phase, Touch};
 use crate::view::screen::{Act, Screen};
@@ -77,6 +78,7 @@ pub(crate) struct Window {
     dots: f32,        // その 1 つの中の画素の数。macOS のほかでは、いつも 1
     surface: Option<Surface>,
     values: Vec<f64>,
+    watch: Option<Watch>, // 開いている間だけ、音と値を受け取る
     last: Option<Instant>,
     pressed: Option<Event>, // 前に押したとき
     taps: u32,
@@ -91,7 +93,7 @@ impl Window {
         let mut screen = Screen::new(it.info(), if dark { DARK } else { LIGHT }, 1.0, &values);
         screen.listen(|| it.taste());
         let size = (screen.width as u32, screen.height as u32);
-        let mut window = Window { screen, zoom: 1.0, size, dots: 1.0, surface: None, values, last: None, pressed: None, taps: 0, whole: true, keys: false };
+        let mut window = Window { screen, zoom: 1.0, size, dots: 1.0, surface: None, values, watch: None, last: None, pressed: None, taps: 0, whole: true, keys: false };
         // ホストが教えてくれるまでは、利用者が OS に決めた細かさ
         window.scale(Surface::scale().unwrap_or(1.0));
         window
@@ -166,6 +168,7 @@ impl Window {
     /// OS の窓だけを閉じる
     pub(crate) fn detach(&mut self) {
         self.surface = None;
+        self.watch = None;
     }
 
     // ---- 動かす ----
@@ -207,6 +210,11 @@ impl Window {
                 self.values[*i] = *x;
             }
         }
+        if let Some(watch) = &mut self.watch {
+            self.screen.hear(watch.read(seconds));
+        } else {
+            self.watch = it.watch();
+        }
         self.screen.step(&self.values, seconds);
         if std::mem::take(&mut self.whole) {
             self.screen.canvas.spoil_all();
@@ -222,6 +230,7 @@ impl Window {
 
     /// 窓がなくなった。つかんでいたつまみを離す
     pub(crate) fn lost(&mut self) -> Vec<Act> {
+        self.watch = None;
         let mut acts = Vec::new();
         self.screen.touch(&Touch { phase: Phase::Leave, at: at(0.0, 0.0), from: at(0.0, 0.0), turn: at(0.0, 0.0), taps: 0, fine: false }, &mut acts);
         acts

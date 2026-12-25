@@ -5,6 +5,7 @@ mod alloc;
 mod au;
 mod dsp;
 mod frame;
+mod gauge;
 mod grid;
 mod host;
 mod knobs;
@@ -21,6 +22,7 @@ mod values;
 mod kit;
 mod view;
 mod vst3;
+mod wire;
 pub(crate) mod window;
 
 use crate::effect::{Block, Context, Effect, Setup, Transport};
@@ -34,7 +36,7 @@ use std::cell::Cell;
 use std::ffi::{CStr, c_char, c_void};
 use std::ops::RangeBounds;
 use std::ptr::{null, null_mut};
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 // ---- 製品 -------------------------------------------------------------------
@@ -120,7 +122,7 @@ const fn info(sidechain: bool) -> PluginInfo {
         features: &[c"audio-effect", c"stereo", c"mono"], vst3_features: "Fx", au_type: c"aufx", au_subtype: c"Unit", au_maker: c"Exmp",
         vst3_id: [0x10, 0x32, 0x54, 0x76, 0x98, 0xba, 0xdc, 0xfe, 1, 2, 3, 4, 5, 6, 7, 8],
         params: &const { params() },
-        pages: &[], auto_pages: false, mono: true, stereo: true, sidechain, live_bypass: false, replay: false,
+        readouts: &[], pages: &[], auto_pages: false, mono: true, stereo: true, sidechain, live_bypass: false, replay: false,
     }
 }
 

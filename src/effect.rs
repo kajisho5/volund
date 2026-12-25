@@ -1,7 +1,7 @@
 //! 製品の音の処理が、実装するものと受け取るもの
 
 use crate::memory::{Buffer, NoMemory, Number};
-use crate::params::Writable;
+use crate::params::{Readout, Writable};
 use std::cell::Cell;
 
 /// 格子：32 サンプルごとの区切り。再生中は曲の頭から数える。つまみの値と係数は、格子の頭でだけ変わる
@@ -100,10 +100,11 @@ pub struct Context {
     pub(crate) wrote: Cell<bool>, // write() があった
     pub(crate) deaf: Cell<bool>,  // write() を受け取らない
     pub(crate) requests: Box<[Cell<Option<f64>>]>, // write() で頼まれた値。つまみごと
+    pub(crate) shown: Box<[Cell<f32>]>, // show() で渡された値。この格子の分
 }
 
 impl Context {
-    pub(crate) fn new(knobs: usize) -> Self {
+    pub(crate) fn new(knobs: usize, readouts: usize) -> Self {
         Context {
             rate: 48000.0,
             transport: Transport::default(),
@@ -113,6 +114,7 @@ impl Context {
             wrote: Cell::new(false),
             deaf: Cell::new(false),
             requests: (0..knobs).map(|_| Cell::new(None)).collect(),
+            shown: (0..readouts).map(|_| Cell::new(0.0)).collect(),
         }
     }
 
@@ -142,6 +144,15 @@ impl Context {
         let (slot, value) = knob.request(value);
         self.requests[slot].set(Some(value));
         self.wrote.set(true);
+    }
+    /// 測った値を、窓に見せる。`gain-reduction` は、下げた分（dB、プラス）を渡す。32 サンプルの間に何度か渡すと、
+    /// いちばん大きい値が残る。`value` は、最後の値が残る。軽いので、窓が閉じていても呼んでよい
+    #[inline]
+    pub fn show(&self, readout: &Readout, value: f32) {
+        let cell = &self.shown[readout.slot];
+        if value.is_finite() {
+            cell.set(if readout.deepest { cell.get().max(value) } else { value });
+        }
     }
 }
 
@@ -252,6 +263,11 @@ impl<'a> Block<'a> {
     #[inline]
     pub fn transport(&self) -> &'a Transport {
         self.cx.transport()
+    }
+    /// [`Context::show`] と同じ
+    #[inline]
+    pub fn show(&self, readout: &Readout, value: f32) {
+        self.cx.show(readout, value);
     }
     /// [`Context::write`] と同じ
     pub fn write<K: Writable>(&self, knob: &K, value: K::Value) {

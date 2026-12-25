@@ -1,8 +1,11 @@
 //! メーター。鳴っている音を、線の太さと長さにする
 
-use super::ear::{BANDS, Ear, Loud, band_hertz};
+use super::ear::{BANDS, Ear, band_hertz};
+use crate::dsp::{Loudness as Measure, Part};
+use crate::effect::Setup;
 use super::{Entry, LARGE, digits};
 use crate::view::Type;
+use crate::view::gauge::{Gauge, Reads, Scale};
 use crate::view::line::{Area, Point, at};
 use crate::view::motion::{Spring, mix, span};
 use crate::view::piece::{Key, Phase, Piece, Sound, Touch, around};
@@ -20,11 +23,46 @@ pub const ALL: &[Entry] = &[
     Entry { name: ["Notes", "12 の音"], say: ["Which of the twelve notes are ringing", "12 の音の、どれが鳴っているか"], make: || Box::new(Notes::new()) },
     Entry { name: ["Stage", "置き場所"], say: ["Low in the middle, high outside, left to right", "低い音は内側、高い音は外側"], make: || Box::new(Stage::new()) },
     Entry { name: ["Tuner", "調律"], say: ["Tap to pluck the next string", "押すと、次の弦をはじく"], make: || Box::new(Tuner::new()) },
-    Entry { name: ["Loudness", "聞こえる大きさ"], say: ["Tap a target. The big number is the last 3 seconds", "目標を選べる。大きな数字は直前の 3 秒"], make: || Box::new(Loudness::new()) },
-    Entry { name: ["Spectrum", "周波数"], say: ["The faint line remembers the loudest. Tap to forget", "薄い線は、いちばん大きかった所"], make: || Box::new(Spectrum::new()) },
-    Entry { name: ["History", "これまで"], say: ["The last six seconds. Hold to freeze", "直前の 6 秒。押している間は止まる"], make: || Box::new(History::new()) },
-    Entry { name: ["Spectrogram", "音の写真"], say: ["Time across, pitch up. Hold to freeze", "横が時間、縦が高さ。押すと止まる"], make: || Box::new(Spectrogram::new()) },
+    Entry { name: ["Loudness", "聞こえる大きさ"], say: ["Tap a target. The big number is the last 3 seconds", "目標を選べる。大きな数字は直前の 3 秒"], make: || Box::new(Loudness::new(LARGE)) },
+    Entry { name: ["Spectrum", "周波数"], say: ["The faint line remembers the loudest. Tap to forget", "薄い線は、いちばん大きかった所"], make: || Box::new(Spectrum::new(LARGE)) },
+    Entry { name: ["History", "これまで"], say: ["The last six seconds. Hold to freeze", "直前の 6 秒。押している間は止まる"], make: || Box::new(History::new(LARGE)) },
+    Entry { name: ["Spectrogram", "音の写真"], say: ["Time across, pitch up. Hold to freeze", "横が時間、縦が高さ。押すと止まる"], make: || Box::new(Spectrogram::new(LARGE)) },
 ];
+
+/// 横に広いものの、いちばん狭いときの幅。窓の 3 列ぶんと、左右の空き。行に空きがあれば、窓がもっと広くする
+const BROAD: f32 = 382.0;
+
+/// 製品の窓で使える見せ方。かっこの中は、描いてある所の左と右の端。窓の列にそろえるのに使う
+macro_rules! gauges {
+    ($($name:ident $word:literal $reads:ident ($from:expr, $to:expr) $make:expr;)*) => {
+        $(pub const $name: Gauge = Gauge { name: $word, reads: Reads::$reads, area: ($from, $to), make: $make };)*
+    };
+}
+gauges! {
+    PEAK "peak" Sound (51.0, 149.0) |_| Box::new(Peak { lift: 0.0, side: Some(51.0), ..Peak::new() });
+    SWELL "swell" Sound (51.0, 149.0) |_| Box::new(Swell::new());
+    NEEDLE "needle" Sound (13.0, 147.0) |_| Box::new(Needle::new());
+    LADDER "ladder" Sound (10.0, 150.0) |_| Box::new(Ladder::new());
+    CORRELATION "correlation" Sound (10.0, 150.0) |_| Box::new(Correlation::new());
+    SCOPE "scope" Sound (16.0, 144.0) |_| Box::new(Scope::default());
+    NOTES "notes" Sound (13.0, 147.0) |_| Box::new(Notes::new());
+    STAGE "stage" Sound (-14.0, 174.0) |_| Box::new(Stage::new());
+    LOUDNESS "loudness" Sound (16.0, BROAD - 16.0) |scale| Box::new(Loudness::new(scale.wide));
+    SPECTRUM "spectrum" Sound (16.0, BROAD - 16.0) |scale| Box::new(Spectrum::new(scale.wide));
+    HISTORY "history" Sound (16.0, BROAD - 16.0) |scale| Box::new(History::new(scale.wide));
+    SPECTROGRAM "spectrogram" Sound (16.0, BROAD - 16.0) |scale| Box::new(Spectrogram::new(scale.wide));
+    REDUCTION "reduction" Drop (31.0, 129.0) |scale| Box::new(Reduction { max: scale.max, key: None, side: Some(31.0), plot: (56.0, 129.0), ..Reduction::new() });
+    TRACE "trace" Value (16.0, BROAD - 16.0) |scale| Box::new(Trace::new(*scale));
+    LEVEL "level" Value (31.0, 129.0) |scale| Box::new(Level::new(*scale));
+}
+
+macro_rules! wide {
+    ($high:expr) => {
+        fn size(&self) -> (f32, f32) {
+            (self.wide, $high)
+        }
+    };
+}
 
 const FLOOR: f32 = -60.0;
 
@@ -33,6 +71,15 @@ fn db(v: f32) -> f32 {
 }
 fn top(side: &[f32]) -> f32 {
     side.iter().fold(0.0, |p, x| p.max(x.abs()))
+}
+/// メーターの下の数
+fn beneath(to: &mut Sheet, text: &str, side: Option<f32>) {
+    to.text(text, at(side.unwrap_or(80.0), 180.0), NAME, INK, if side.is_some() { Side::Left } else { Side::Middle });
+}
+/// 目盛りの数字。端数は、あるときだけ
+fn brief(v: f32) -> String {
+    let text = format!("{v:.1}");
+    text.strip_suffix(".0").unwrap_or(&text).replace('-', "−")
 }
 /// 数字を、マイナスの記号つきで
 fn signed(v: f32) -> String {
@@ -53,11 +100,13 @@ struct Peak {
     level: [f32; 2],
     hold: [(f32, f32); 2], // 大きさと、止めておく残りの秒数
     clip: bool,
+    side: Option<f32>, // 数の左の端。なければ、まんなかにそろえる
+    lift: f32, // 見本の音は 0 dB を越えないので、少し持ち上げて、割れる所も見せる
 }
 
 impl Peak {
     fn new() -> Self {
-        Peak { level: [FLOOR; 2], hold: [(FLOOR, 0.0); 2], clip: false }
+        Peak { level: [FLOOR; 2], hold: [(FLOOR, 0.0); 2], clip: false, side: None, lift: 0.6 }
     }
 }
 
@@ -82,7 +131,8 @@ impl Piece for Peak {
             to.block(Area { x0: 51.0, x1: 79.0, y0: 14.0, y1: 20.0 }, ALARM);
         }
         let most = self.hold[0].0.max(self.hold[1].0);
-        to.text(&format!("{} dB", signed(most)), at(80.0, 180.0), NAME, INK, Side::Middle);
+        let most = if most > FLOOR { signed(most) } else { "−∞".into() };
+        beneath(to, &format!("{most} dB"), self.side);
     }
     fn step(&mut self, seconds: f32) -> bool {
         for i in 0..2 {
@@ -97,13 +147,12 @@ impl Piece for Peak {
     }
     fn hear(&mut self, sound: &Sound) {
         for (i, side) in [sound.left, sound.right].into_iter().enumerate() {
-            // 見本の音は 0 dB を越えないので、少し持ち上げて、割れる所も見せる
-            let now = db(top(side)) + 0.6;
+            let now = db(top(side)) + self.lift;
             self.level[i] = self.level[i].max(now);
             if now >= self.hold[i].0 {
                 self.hold[i] = (now, 1.2);
             }
-            self.clip |= now > 0.4;
+            self.clip |= now > if self.lift > 0.0 { 0.4 } else { 0.0 };
         }
     }
     fn touch(&mut self, touch: &Touch) {
@@ -166,7 +215,11 @@ impl Piece for Swell {
 // ---- 下げ幅
 
 struct Reduction {
-    env: f32,
+    key: Option<f32>, // 見本では、届いた音の大きさから作る。製品では、届いた値をそのまま使う
+    over: f32,
+    max: f32,
+    side: Option<f32>,
+    plot: (f32, f32), // 線を描く所の、左と右の端
     now: Spring,
     past: Vec<f32>,
     rest: f32,
@@ -174,28 +227,30 @@ struct Reduction {
 
 impl Reduction {
     fn new() -> Self {
-        Reduction { env: 0.0, now: Spring::new(0.0), past: vec![0.0; 48], rest: 0.0 }
+        Reduction { key: Some(0.0), over: 0.0, max: 18.0, side: None, plot: (38.0, 144.0), now: Spring::new(0.0), past: vec![0.0; 48], rest: 0.0 }
     }
 }
 
 impl Piece for Reduction {
     meter!((160.0, 190.0));
     fn draw(&self, to: &mut Sheet) {
-        let y = |v: f32| 30.0 + 124.0 * (v / 18.0).clamp(0.0, 1.0);
-        for v in [0, 3, 6, 12, 18] {
-            to.line(at(38.0, y(v as f32)), at(144.0, y(v as f32)), 1.0, HINT);
-            to.text(&if v == 0 { "0".into() } else { format!("−{v}") }, at(32.0, y(v as f32) + 4.0), MARKS, SOFT, Side::Right);
+        let (left, right) = self.plot;
+        let y = |v: f32| 30.0 + 124.0 * (v / self.max).clamp(0.0, 1.0);
+        for v in [0.0, 1.0 / 6.0, 1.0 / 3.0, 2.0 / 3.0, 1.0].map(|v| v * self.max) {
+            to.line(at(left, y(v)), at(right, y(v)), 1.0, HINT);
+            to.text(&if v == 0.0 { "0".into() } else { format!("−{}", brief(v)) }, at(left - 6.0, y(v) + 4.0), MARKS, SOFT, Side::Right);
         }
         // これまでの跡。右端が、いまの太い線につながる
         let n = self.past.len() as f32;
-        let x = |i: f32| 38.0 + (132.0 - 38.0) * (i + 1.0 - self.rest / 0.05) / n;
-        let points = self.past.iter().enumerate().map(|(i, &v)| at(x(i as f32).max(38.0), y(v)));
+        let x = |i: f32| left + (right - 12.0 - left) * (i + 1.0 - self.rest / 0.05) / n;
+        let points = self.past.iter().enumerate().map(|(i, &v)| at(x(i as f32).max(left), y(v)));
         to.path(points, 1.8, INK);
-        to.line(at(138.0, y(0.0)), at(138.0, y(self.now.at.max(0.1))), 12.0, INK);
-        to.text(&format!("−{} dB", digits(self.now.at.max(0.0))), at(80.0, 180.0), NAME, INK, Side::Middle);
+        to.line(at(right - 6.0, y(0.0)), at(right - 6.0, y(self.now.at.max(0.1))), 12.0, INK);
+        let now = if self.now.at < 0.05 { "0".into() } else { format!("−{}", digits(self.now.at)) };
+        beneath(to, &format!("{now} dB"), self.side);
     }
     fn step(&mut self, seconds: f32) -> bool {
-        let over = (db(self.env) + 20.0).max(0.0) * 0.75;
+        let over = self.key.map_or(self.over, |env| (db(env) + 20.0).max(0.0) * 0.75);
         self.now.go(over, if over > self.now.at { 0.008 } else { 0.05 }, 0.01, seconds);
         self.rest += seconds;
         while self.rest > 0.05 {
@@ -208,9 +263,14 @@ impl Piece for Reduction {
         true
     }
     fn hear(&mut self, sound: &Sound) {
+        let Some(env) = &mut self.key else {
+            // 前のコマからの、いちばん深い所
+            self.over = sound.left.iter().copied().filter(|v| v.is_finite()).reduce(f32::max).unwrap_or(self.over);
+            return;
+        };
         for (l, r) in sound.left.iter().zip(sound.right) {
             let x = l.abs().max(r.abs());
-            self.env += (x - self.env) * if x > self.env { 0.02 } else { 0.000_25 };
+            *env += (x - *env) * if x > *env { 0.02 } else { 0.000_25 };
         }
     }
     fn says(&self) -> String {
@@ -612,53 +672,68 @@ impl Piece for Tuner {
 // ---- 聞こえる大きさ
 
 struct Loudness {
-    loud: Loud,
+    wide: f32,
+    measure: Measure,
+    rate: f32,
+    heard: [f32; 3], // この 0.4 秒・3 秒・全体（LUFS）。何もなければ −∞
     now: Spring,
     short: Spring,
     target: usize,
     mark: Spring,
 }
 
+const QUIET: f32 = -70.0; // これより小さければ、音がないものとして扱う
 const TARGETS: [(&str, f32); 3] = [("Stream", -14.0), ("Podcast", -16.0), ("TV", -24.0)];
 
 impl Loudness {
-    fn new() -> Self {
-        Loudness { loud: Loud::default(), now: Spring::new(-40.0), short: Spring::new(-40.0), target: 0, mark: Spring::new(-14.0) }
+    fn new(wide: f32) -> Self {
+        Loudness {
+            wide, measure: Measure::default(), rate: 0.0, heard: [f32::NEG_INFINITY; 3], now: Spring::new(QUIET), short: Spring::new(QUIET), target: 0,
+            mark: Spring::new(-14.0),
+        }
     }
 }
 
 impl Piece for Loudness {
-    meter!((LARGE, 128.0));
+    wide!(128.0);
     fn draw(&self, to: &mut Sheet) {
-        to.text(&signed(self.short.at), at(16.0, 48.0), Type { size: 38.0, ..VALUE }, INK, Side::Left);
-        let wide = crate::view::sheet::wide(&signed(self.short.at), Type { size: 38.0, ..VALUE });
+        let [_, short, whole] = self.heard;
+        let now = if short > QUIET { signed(self.short.at) } else { "−∞".into() };
+        to.text(&now, at(16.0, 48.0), Type { size: 38.0, ..VALUE }, INK, Side::Left);
+        let wide = crate::view::sheet::wide(&now, Type { size: 38.0, ..VALUE });
         to.text("LUFS", at(22.0 + wide, 48.0), UNIT, SOFT, Side::Left);
-        to.text("Whole", at(LARGE - 72.0, 32.0), UNIT, SOFT, Side::Right);
-        to.text(&signed(self.loud.whole), at(LARGE - 16.0, 32.0), NAME, INK, Side::Right);
-        to.text("Off target", at(LARGE - 72.0, 52.0), UNIT, SOFT, Side::Right);
-        let off = self.loud.whole - TARGETS[self.target].1;
-        to.text(&format!("{}{}", if off > 0.0 { "+" } else { "" }, signed(off)), at(LARGE - 16.0, 52.0), NAME, if off > 1.0 { ALARM } else { INK }, Side::Right);
-        let x = |v: f32| mix(16.0, LARGE - 16.0, ((v + 40.0) / 40.0).clamp(0.0, 1.0));
-        to.line(at(16.0, 74.0), at(LARGE - 16.0, 74.0), 1.2, FAINT);
+        to.text("Whole", at(self.wide - 72.0, 32.0), UNIT, SOFT, Side::Right);
+        to.text(&if whole > QUIET { signed(whole) } else { "−∞".into() }, at(self.wide - 16.0, 32.0), NAME, INK, Side::Right);
+        to.text("Off target", at(self.wide - 72.0, 52.0), UNIT, SOFT, Side::Right);
+        let off = whole - TARGETS[self.target].1;
+        let text = if whole > QUIET { format!("{}{}", if off > 0.0 { "+" } else { "" }, signed(off)) } else { "–".into() };
+        to.text(&text, at(self.wide - 16.0, 52.0), NAME, if off > 1.0 { ALARM } else { INK }, Side::Right);
+        let x = |v: f32| mix(16.0, self.wide - 16.0, ((v + 40.0) / 40.0).clamp(0.0, 1.0));
+        to.line(at(16.0, 74.0), at(self.wide - 16.0, 74.0), 1.2, FAINT);
         to.line(at(16.0, 74.0), at(x(self.short.at), 74.0), 9.0, INK);
         to.line(at(x(self.now.at) - 2.0, 74.0), at(x(self.now.at) + 2.0, 74.0), 15.0, INK);
         to.line(at(x(self.mark.at), 62.0), at(x(self.mark.at), 86.0), 1.6, INK);
         for (i, (name, v)) in TARGETS.into_iter().enumerate() {
-            to.text(&format!("{name} {v:.0}").replace('-', "−"), at([16.0, 172.0, LARGE - 16.0][i], 114.0), NAME, INK.times(if i == self.target { 1.0 } else { 0.55 }), [Side::Left, Side::Middle, Side::Right][i]);
+            to.text(&format!("{name} {v:.0}").replace('-', "−"), at([16.0, self.wide * 0.5, self.wide - 16.0][i], 114.0), NAME, INK.times(if i == self.target { 1.0 } else { 0.55 }), [Side::Left, Side::Middle, Side::Right][i]);
         }
     }
     fn step(&mut self, seconds: f32) -> bool {
-        self.now.go(self.loud.momentary, 0.06, 0.02, seconds);
-        self.short.go(self.loud.short, 0.12, 0.005, seconds);
+        self.now.go(self.heard[0].max(QUIET), 0.06, 0.02, seconds);
+        self.short.go(self.heard[1].max(QUIET), 0.12, 0.005, seconds);
         self.mark.go(TARGETS[self.target].1, 0.05, 0.02, seconds);
         true
     }
     fn hear(&mut self, sound: &Sound) {
-        self.loud.hear(sound);
+        if self.rate != sound.rate {
+            self.rate = sound.rate;
+            self.measure.prepare(&Setup::new(f64::from(sound.rate), 2, false));
+        }
+        sound.left.iter().zip(sound.right).for_each(|(&l, &r)| self.measure.next([l, r]));
+        self.heard = [self.measure.momentary(), self.measure.short_term(), self.measure.integrated()];
     }
     fn touch(&mut self, touch: &Touch) {
         if touch.phase == Phase::Up && touch.at.y > 92.0 {
-            self.target = ((touch.at.x / LARGE * 3.0) as usize).min(2);
+            self.target = ((touch.at.x / self.wide * 3.0) as usize).min(2);
         }
     }
     fn key(&mut self, key: Key, _: bool) -> bool {
@@ -674,16 +749,18 @@ impl Piece for Loudness {
     }
     fn reset(&mut self) {
         self.target = 0;
-        self.loud.clear();
+        self.measure.reset();
+        self.heard = [f32::NEG_INFINITY; 3];
     }
     fn says(&self) -> String {
-        format!("{:.1} LUFS", self.loud.short)
+        if self.heard[1] > QUIET { format!("{:.1} LUFS", self.heard[1]) } else { "−∞ LUFS".into() }
     }
 }
 
 // ---- 周波数
 
 struct Spectrum {
+    wide: f32,
     ear: Ear,
     level: [f32; BANDS],
     most: [f32; BANDS],
@@ -691,15 +768,15 @@ struct Spectrum {
 }
 
 impl Spectrum {
-    fn new() -> Self {
-        Spectrum { ear: Ear::default(), level: [-90.0; BANDS], most: [-90.0; BANDS], over: None }
+    fn new(wide: f32) -> Self {
+        Spectrum { wide, ear: Ear::default(), level: [-90.0; BANDS], most: [-90.0; BANDS], over: None }
     }
 }
 
 impl Piece for Spectrum {
-    meter!((LARGE, 156.0));
+    wide!(156.0);
     fn draw(&self, to: &mut Sheet) {
-        let x = |i: f32| 16.0 + (LARGE - 32.0) * i / (BANDS - 1) as f32;
+        let x = |i: f32| 16.0 + (self.wide - 32.0) * i / (BANDS - 1) as f32;
         let y = |db: f32| mix(126.0, 16.0, span(db, -78.0, 0.0));
         for (text, hz) in [("50", 50.0_f32), ("200", 200.0), ("1k", 1000.0), ("5k", 5000.0)] {
             let i = (hz / 20.0).ln() / 1000.0_f32.ln() * (BANDS - 1) as f32;
@@ -710,10 +787,10 @@ impl Piece for Spectrum {
         // 大きい帯ほど太い
         to.taper((0..BANDS).map(|i| (at(x(i as f32), y(self.level[i])), 1.6 + 5.4 * span(self.level[i], -60.0, -10.0))), INK);
         if let Some(over) = self.over {
-            let i = ((over - 16.0) / (LARGE - 32.0) * (BANDS - 1) as f32).clamp(0.0, (BANDS - 1) as f32);
+            let i = ((over - 16.0) / (self.wide - 32.0) * (BANDS - 1) as f32).clamp(0.0, (BANDS - 1) as f32);
             let (n, unit) = super::hertz_text(band_hertz(i));
             to.line(at(x(i), 16.0), at(x(i), 126.0), 2.0, INK);
-            to.text(&format!("{n} {unit}, {:.0} dB", self.level[i as usize]).replace('-', "−"), at(x(i).clamp(76.0, LARGE - 76.0), 12.0), MARKS, INK, Side::Middle);
+            to.text(&format!("{n} {unit}, {:.0} dB", self.level[i as usize]).replace('-', "−"), at(x(i).clamp(76.0, self.wide - 76.0), 12.0), MARKS, INK, Side::Middle);
         }
     }
     fn step(&mut self, seconds: f32) -> bool {
@@ -749,6 +826,7 @@ impl Piece for Spectrum {
 // ---- これまで
 
 struct History {
+    wide: f32,
     past: Vec<(f32, f32)>, // いちばん下と上
     now: (f32, f32),
     rest: f32,
@@ -758,22 +836,20 @@ struct History {
 const COLUMNS: usize = 156;
 
 impl History {
-    fn new() -> Self {
-        History { past: vec![(0.0, 0.0); COLUMNS], now: (0.0, 0.0), rest: 0.0, held: false }
+    fn new(wide: f32) -> Self {
+        History { wide, past: vec![(0.0, 0.0); COLUMNS], now: (0.0, 0.0), rest: 0.0, held: false }
     }
 }
 
 impl Piece for History {
-    meter!((LARGE, 112.0));
+    wide!(112.0);
     fn draw(&self, to: &mut Sheet) {
-        let x = |i: usize| 16.0 + (LARGE - 32.0) * i as f32 / (COLUMNS - 1) as f32;
+        let x = |i: usize| 16.0 + (self.wide - 32.0) * i as f32 / (COLUMNS - 1) as f32;
         let y = |v: f32| 56.0 - 42.0 * v.clamp(-1.0, 1.0);
-        to.line(at(16.0, 56.0), at(LARGE - 16.0, 56.0), 1.2, FAINT);
-        let up = self.past.iter().enumerate().map(|(i, p)| at(x(i), y(p.1) - 0.6));
-        let down = self.past.iter().enumerate().rev().map(|(i, p)| at(x(i), y(p.0) + 0.6));
-        to.fill(up.chain(down), INK);
+        to.line(at(16.0, 56.0), at(self.wide - 16.0, 56.0), 1.2, FAINT);
+        to.band(self.past.iter().enumerate().map(|(i, p)| [at(x(i), y(p.1) - 0.6), at(x(i), y(p.0) + 0.6)]), INK);
         if self.held {
-            to.line(at(LARGE - 16.0, 14.0), at(LARGE - 16.0, 98.0), 2.0, INK);
+            to.line(at(self.wide - 16.0, 14.0), at(self.wide - 16.0, 98.0), 2.0, INK);
         }
     }
     fn step(&mut self, seconds: f32) -> bool {
@@ -805,6 +881,7 @@ impl Piece for History {
 // ---- 音の写真
 
 struct Spectrogram {
+    wide: f32,
     ear: Ear,
     dense: Vec<u8>,
     rest: f32,
@@ -815,17 +892,17 @@ const ROWS: usize = 48;
 const TIMES: usize = 156;
 
 impl Spectrogram {
-    fn new() -> Self {
-        Spectrogram { ear: Ear::default(), dense: vec![0; ROWS * TIMES], rest: 0.0, held: false }
+    fn new(wide: f32) -> Self {
+        Spectrogram { wide, ear: Ear::default(), dense: vec![0; ROWS * TIMES], rest: 0.0, held: false }
     }
 }
 
 impl Piece for Spectrogram {
-    meter!((LARGE, 156.0));
+    wide!(156.0);
     fn draw(&self, to: &mut Sheet) {
-        to.cells(Area { x0: 16.0, y0: 14.0, x1: LARGE - 16.0, y1: 134.0 }, TIMES, self.dense.clone(), INK);
+        to.cells(Area { x0: 16.0, y0: 14.0, x1: self.wide - 16.0, y1: 134.0 }, TIMES, self.dense.clone(), INK);
         to.text("4 seconds", at(16.0, 150.0), MARKS, SOFT, Side::Left);
-        to.text("now", at(LARGE - 16.0, 150.0), MARKS, SOFT, Side::Right);
+        to.text("now", at(self.wide - 16.0, 150.0), MARKS, SOFT, Side::Right);
     }
     fn step(&mut self, seconds: f32) -> bool {
         self.rest += seconds;
@@ -855,5 +932,132 @@ impl Piece for Spectrogram {
     }
     fn grabs(&self, _: Point) -> bool {
         true
+    }
+}
+
+// ---- 製品が決めた値
+
+/// 目盛りの端と、今の値
+struct Known {
+    scale: Scale,
+    last: f32,
+    now: Spring,
+}
+
+impl Known {
+    fn new(scale: Scale) -> Self {
+        // 何も届かないうちは、0 か、0 にいちばん近い端
+        let rest = 0.0_f32.clamp(scale.min, scale.max);
+        Known { scale, last: rest, now: Spring::new(rest) }
+    }
+    fn hear(&mut self, sound: &Sound) {
+        self.last = sound.left.iter().rev().copied().find(|v| v.is_finite()).unwrap_or(self.last);
+    }
+    fn step(&mut self, seconds: f32) {
+        self.now.go(self.last, 0.03, (self.scale.max - self.scale.min) * 0.0005, seconds);
+    }
+    /// 目盛りの中の場所。0〜1
+    fn place(&self, v: f32) -> f32 {
+        ((v - self.scale.min) / (self.scale.max - self.scale.min)).clamp(0.0, 1.0)
+    }
+    fn text(&self) -> String {
+        // 動いている途中の数でなく、届いた値を出す。細かさは、目盛りの広さで決める
+        let wide = self.scale.max - self.scale.min;
+        let digits = if wide >= 100.0 { 0 } else if wide >= 10.0 { 1 } else { 2 };
+        let text = format!("{:.digits$}", self.last);
+        let text = if text.trim_start_matches(['-', '0', '.']).is_empty() { text.replace('-', "") } else { text.replace('-', "−") };
+        if self.scale.unit.is_empty() { text } else { format!("{text} {}", self.scale.unit) }
+    }
+}
+
+/// 直前の 6 秒の動き
+struct Trace {
+    wide: f32,
+    known: Known,
+    past: Vec<f32>,
+    rest: f32,
+    held: bool,
+}
+
+impl Trace {
+    fn new(scale: Scale) -> Self {
+        let known = Known::new(scale);
+        Trace { wide: scale.wide, past: vec![known.last; COLUMNS], known, rest: 0.0, held: false }
+    }
+}
+
+impl Piece for Trace {
+    wide!(112.0);
+    fn draw(&self, to: &mut Sheet) {
+        let x = |i: usize| 16.0 + (self.wide - 96.0) * i as f32 / (COLUMNS - 1) as f32;
+        let y = |v: f32| mix(98.0, 14.0, self.known.place(v));
+        for (v, high) in [(self.known.scale.max, 14.0), (self.known.scale.min, 98.0)] {
+            to.line(at(16.0, high), at(self.wide - 80.0, high), 1.0, HINT);
+            to.text(&brief(v), at(self.wide - 72.0, high + 4.0), MARKS, SOFT, Side::Left);
+        }
+        to.path(self.past.iter().enumerate().map(|(i, &v)| at(x(i), y(v))), 2.4, INK);
+        to.dot(at(self.wide - 80.0, y(self.known.now.at)), 5.0, INK);
+        to.text(&self.known.text(), at(self.wide - 72.0, 60.0), NAME, INK, Side::Left);
+    }
+    fn step(&mut self, seconds: f32) -> bool {
+        self.known.step(seconds);
+        self.rest += seconds;
+        let one = 6.0 / COLUMNS as f32;
+        while self.rest > one {
+            self.rest -= one;
+            if !self.held {
+                self.past.rotate_left(1);
+                self.past[COLUMNS - 1] = self.known.now.at;
+            }
+        }
+        true
+    }
+    fn hear(&mut self, sound: &Sound) {
+        self.known.hear(sound);
+    }
+    fn touch(&mut self, touch: &Touch) {
+        self.held = matches!(touch.phase, Phase::Down | Phase::Move);
+    }
+    fn grabs(&self, _: Point) -> bool {
+        true
+    }
+    fn says(&self) -> String {
+        self.known.text()
+    }
+}
+
+/// 今の値だけを、1 本の線で。マイナスとプラスのあるものは、0 から伸びる
+struct Level {
+    known: Known,
+}
+
+impl Level {
+    fn new(scale: Scale) -> Self {
+        Level { known: Known::new(scale) }
+    }
+}
+
+impl Piece for Level {
+    meter!((160.0, 84.0));
+    fn draw(&self, to: &mut Sheet) {
+        let x = |v: f32| mix(31.0, 129.0, self.known.place(v));
+        let zero = 0.0_f32.clamp(self.known.scale.min, self.known.scale.max);
+        to.line(at(31.0, 48.0), at(129.0, 48.0), 1.2, FAINT);
+        to.line(at(x(zero), 42.0), at(x(zero), 54.0), 1.2, FAINT);
+        let (a, b) = (x(zero).min(x(self.known.now.at)), x(zero).max(x(self.known.now.at)));
+        to.line(at(a - 1.0, 48.0), at(b + 1.0, 48.0), 6.5, INK);
+        to.text(&self.known.text(), at(31.0, 30.0), NAME, INK, Side::Left);
+        to.text(&brief(self.known.scale.min), at(31.0, 72.0), MARKS, SOFT, Side::Left);
+        to.text(&brief(self.known.scale.max), at(129.0, 72.0), MARKS, SOFT, Side::Right);
+    }
+    fn step(&mut self, seconds: f32) -> bool {
+        self.known.step(seconds);
+        true
+    }
+    fn hear(&mut self, sound: &Sound) {
+        self.known.hear(sound);
+    }
+    fn says(&self) -> String {
+        self.known.text()
     }
 }

@@ -129,6 +129,12 @@ static MISTAKES: LazyLock<Vec<Mistake>> = LazyLock::new(|| {
         ("基準が無限", "[ui]", "[[temper.allow]]\ncheck = \"S01\"\nvalue = inf\nreason = \"r\"\n[ui]".into(), "C01", "value = inf", "有限"),
         ("ゆるめる理由がない", "[ui]", "[[temper.allow]]\ncheck = \"S01\"\nvalue = -100\n[ui]".into(), "C01", "[[temper.allow]]", "temper.allow.reason"),
         ("readout の id が重なる", "[ui]", "[[readout]]\nid = \"gr\"\nname = \"A\"\n[[readout]]\nid = \"gr\" # 2\nname = \"B\"\n[ui]".into(), "C02", "# 2", "重なっている"),
+        ("readout の id が、つまみと重なる", "[ui]", "[[readout]]\nid = \"drive\" # 2\nname = \"A\"\n[ui]".into(), "C02", "# 2", "同じ"),
+        ("kind に合わない look", "[ui]", "[[readout]]\nid = \"gr\"\nname = \"A\"\nkind = \"gain-reduction\"\nlook = \"needle\"\n[ui]".into(), "C01", "needle", "\"reduction\""),
+        ("知らない look", "[ui]", "[[readout]]\nid = \"gr\"\nname = \"A\"\nkind = \"input\"\nlook = \"neddle\"\n[ui]".into(), "C01", "neddle", "swell・needle・ladder"),
+        ("音に目盛り", "[ui]", "[[readout]]\nid = \"in\"\nname = \"A\"\nkind = \"input\"\nmax = 3\n[ui]".into(), "C01", "max = 3", "max を消す"),
+        ("下げ幅に単位", "[ui]", "[[readout]]\nid = \"gr\"\nname = \"A\"\nkind = \"gain-reduction\"\nunit = \"dB\" # 2\n[ui]".into(), "C01", "# 2", "unit を消す"),
+        ("目盛りが逆", "[ui]", "[[readout]]\nid = \"v\"\nname = \"A\"\nmin = 2\nmax = 1 # 2\n[ui]".into(), "C01", "# 2", "min < max"),
     ];
     rows.into_iter().map(|(name, old, new, code, line, said)| (name, old.to_string(), new, code, line, said)).collect()
 });
@@ -358,7 +364,7 @@ fn items_to_come() {
     let data = Scene::with(&text).json(&["check"], 0);
     let mut said: Vec<_> = texts(data.at("problems").list(), "title").into_iter().map(|title| title.split(' ').next().unwrap()).collect();
     said.sort_unstable();
-    assert_eq!(said, ["action", "ai.connect", "audio.live", "audio.midi_in", "license", "param.short", "readout", "ship", "sign", "ui"]);
+    assert_eq!(said, ["action", "ai.connect", "audio.live", "audio.midi_in", "license", "param.short", "ship", "sign", "ui"]);
 
     let off = replaced(example().split("[ui]").next().unwrap(), "sidechain = false", "midi_in = false\nreplay = false") + "[ai]\nconnect = false\n";
     assert_eq!(Scene::with(&off).json(&["check"], 0).at("problems").list(), []);

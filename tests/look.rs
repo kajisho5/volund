@@ -78,6 +78,22 @@ fn pages() {
     }
 }
 
+/// メーターは、つまみとは別に、readout の id で分かる。見本の音を聞かせた絵なので、何度描いても同じ
+#[test]
+fn meters() {
+    let scene = product("metered");
+    let picture = || {
+        let said = scene.json(&["look", "--theme", "light"], 0);
+        let meters: Vec<_> = said.at("parts").list().iter().filter(|part| text(part, "kind") == "v-meter").cloned().collect();
+        assert_eq!(texts(&meters, "readout"), ["in", "gr", "out"]);
+        assert!(meters.iter().all(|part| part.at("page").whole().is_none() && part.at("param").text().is_none()));
+        assert_eq!(texts(&meters, "name"), ["in", "gr", "out"]);
+        fs::read(scene.path("build/look/light.png")).unwrap()
+    };
+    let first = picture();
+    assert!(first == picture());
+}
+
 #[test]
 fn mistakes() {
     let scene = product("good");

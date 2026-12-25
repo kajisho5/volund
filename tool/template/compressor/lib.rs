@@ -40,6 +40,7 @@ impl Effect for @CLASS@ {
             let gain = self.squeeze.next(l.max(r)) * p.makeup.gain(i);
             b.put(i, x.map(|x| x * gain));
         }
+        b.show(&p.gr, self.squeeze.reduction()); // {{窓のメーターへ|for the meter in the window}}
     }
 
     fn tail(&self, _: &Params) -> f64 {

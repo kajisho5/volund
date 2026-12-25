@@ -1,9 +1,10 @@
 //! 製品と、そのつまみ。ここにある状態だけで、続きの音が決まる
 
 use crate::effect::{Block, Context, Effect, GRID, MAX_CHANNELS, Setup, Transport};
-use crate::glue::{Knobs as _, ParamInfo};
+use crate::glue::{Knobs as _, ParamInfo, Reading, ReadoutInfo};
 use crate::runtime::board::{Board, Socket};
 use crate::runtime::knobs::{Inbox, Knobs};
+use std::cell::Cell;
 use std::time::Instant;
 
 /// 製品の型を隠したもの。土台のほとんどを、製品ごとに作り直さずに済む
@@ -67,13 +68,16 @@ pub(crate) struct Core {
     writes: Vec<usize>, // write() のあった、つまみの番号。初めに全部の場所を取ってある
     read: usize,        // そのうち、もう渡した数
     wrote: bool,
+    drops: Vec<usize>, // show() で渡される値のうち、格子ごとに 0 から始めるもの
 }
 
 impl Core {
-    pub(crate) fn new((body, sockets): (Box<dyn Body>, Vec<Socket>)) -> Self {
+    pub(crate) fn new((body, sockets): (Box<dyn Body>, Vec<Socket>), readouts: &[ReadoutInfo]) -> Self {
+        let drops = readouts.iter().filter_map(|r| if let Reading::Drop { slot, .. } = r.reading { Some(slot) } else { None }).collect();
+        let count = readouts.iter().filter(|r| r.reading.slot().is_some()).count();
         Core {
-            inbox: Inbox::default(), knobs: Knobs::default(), body, cx: Context::new(sockets.len()), sockets, slots: Vec::new(),
-            channels: 2, latency: 0, writes: Vec::new(), read: 0, wrote: false,
+            inbox: Inbox::default(), knobs: Knobs::default(), body, cx: Context::new(sockets.len(), count), sockets, slots: Vec::new(),
+            channels: 2, latency: 0, writes: Vec::new(), read: 0, wrote: false, drops,
         }
     }
 
@@ -135,6 +139,9 @@ impl Core {
     }
     #[inline]
     pub(crate) fn control(&mut self) {
+        for &slot in &self.drops {
+            self.cx.shown[slot].set(0.0);
+        }
         self.body.control(&self.cx);
     }
     /// `from` は、格子の何番目から始まるか。`side` は、つながっていなければ `None`
@@ -154,6 +161,10 @@ impl Core {
     /// 秒
     pub(crate) fn memory(&self) -> f64 {
         self.body.memory()
+    }
+    /// 製品が、この格子で窓に見せた値
+    pub(crate) fn shown(&self) -> &[Cell<f32>] {
+        &self.cx.shown
     }
     /// 製品に見せている、格子の番号
     pub(crate) fn grid(&self) -> i64 {

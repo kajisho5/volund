@@ -76,11 +76,71 @@ impl Outline {
         area.grown(1.0)
     }
 
-    /// 形ごとの、点の並び
-    pub(crate) fn rings(&self) -> impl Iterator<Item = &[Point]> {
-        let mut from = 0;
-        self.ends.iter().map(move |&to| &self.points[std::mem::replace(&mut from, to)..to])
+    /// `i` 番目の形の、点の並び
+    fn ring(&self, i: usize) -> &[Point] {
+        &self.points[if i == 0 { 0 } else { self.ends[i - 1] }..self.ends[i]]
     }
+
+    /// どの 1 枚に、どの形がかかるか。細い線は窓を広く通っても、かかる所はわずかなので、塗るのもここだけにする
+    fn spots(&self, within: &Area) -> Vec<Spot> {
+        let mut all = Vec::new();
+        for ring in 0..self.ends.len() {
+            let mut area = Area::EMPTY;
+            self.ring(ring).iter().for_each(|&p| area.add(p));
+            let area = area.cut(within);
+            for y in tiles(area.y0, area.y1) {
+                all.extend(tiles(area.x0, area.x1).map(|x| Spot { tile: (y, x), ring }));
+            }
+        }
+        all.sort_unstable();
+        all
+    }
+
+    /// 1 枚の、画素ごとの覆う割合。`x`・`y` は左上。何もかからなければ `None`
+    fn cover(&self, spots: &[Spot], x: usize, y: usize) -> Option<Cover> {
+        let tile = (y / TILE, x / TILE);
+        let here = &spots[spots.partition_point(|spot| spot.tile < tile)..];
+        let here = &here[..here.partition_point(|spot| spot.tile == tile)];
+        if here.is_empty() {
+            return None;
+        }
+        let mut edges = [0.0; (TILE + 1) * TILE];
+        let mut columns = font::NOTHING;
+        let near = |p: Point| at(p.x - x as f32, p.y - y as f32);
+        for spot in here {
+            let ring = self.ring(spot.ring);
+            let mut last = near(ring[ring.len() - 1]);
+            for &p in ring {
+                let next = near(p);
+                font::edge(&mut edges, TILE, &(0..TILE), &mut columns, last, next);
+                last = next;
+            }
+        }
+        let mut cover = [[0.0; TILE]; TILE];
+        for (row, edges) in cover.iter_mut().zip(edges.as_chunks::<{ TILE + 1 }>().0) {
+            let mut sum = 0.0_f32;
+            for (to, step) in row.iter_mut().zip(edges) {
+                sum += step;
+                *to = sum.abs().min(1.0);
+            }
+        }
+        Some(cover)
+    }
+}
+
+/// 1 枚の、画素ごとの覆う割合
+type Cover = [[f32; TILE]; TILE];
+
+/// `ring` 番目の形が、上から何枚目・左から何枚目にかかるか
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+struct Spot {
+    tile: (usize, usize),
+    ring: usize,
+}
+
+/// 画素の範囲にかかる、`TILE` ごとの番号。空の範囲（∞）は、始まりのほうが大きくなって、何も選ばれない
+fn tiles(from: f32, to: f32) -> std::ops::Range<usize> {
+    (from / SIDE).max(0.0) as usize..(to / SIDE).ceil().max(0.0) as usize
 }
 
 impl Shape {
@@ -109,31 +169,62 @@ impl Shape {
 enum Brush<'a> {
     Line(Pen),
     Mask(Mask),
-    Cells { area: &'a Area, columns: usize, dense: &'a [u8] },
+    Fill(&'a Outline, &'a [Spot]),
+    Cells(Box<Cells<'a>>),
+}
+
+/// 塗るための準備をした升目
+struct Cells<'a> {
+    area: &'a Area,
+    across: Vec<usize>, // 左の端から 1 画素ごとの、升の列
+    columns: usize,
+    dense: &'a [u8],
+    /// 升の濃さごとの、塗る濃さ（0〜256）
+    inks: [u16; 256],
+}
+
+impl Cells<'_> {
+    /// 窓の上から `y` 番目の画素は、上から何行目の升か
+    fn row(&self, y: usize) -> usize {
+        let rows = self.dense.len() / self.columns;
+        (((y as f32 + 0.5 - self.area.y0) / (self.area.y1 - self.area.y0) * rows as f32).max(0.0) as usize).min(rows - 1)
+    }
+
+    /// 窓の左から `x` 番目より右の、`row` 行目の濃さ。塗るのは `area` の中だけなので、`x` は必ず `area` の中にある
+    fn inks(&self, x: usize, row: usize, out: &mut [u16]) {
+        let row = &self.dense[row * self.columns..][..self.columns];
+        out.iter_mut().zip(&self.across[x - self.area.x0 as usize..]).for_each(|(to, &column)| *to = self.inks[usize::from(row[column])]);
+    }
 }
 
 impl<'a> Brush<'a> {
-    fn new(shape: &'a Shape, within: &Area) -> Self {
-        match shape {
+    fn new(item: &'a Item, within: &Area) -> Self {
+        match &item.mark.shape {
             Shape::Line(line) => Brush::Line(line.pen()),
             Shape::Text { text, from, how } => {
                 let mut mask = Mask::default();
                 mask.draw(text, *from, *how, within);
                 Brush::Mask(mask)
             }
-            Shape::Fill(outline) => {
-                let mut mask = Mask::default();
-                mask.shape(outline.rings(), &outline.area(), within);
-                Brush::Mask(mask)
+            Shape::Fill(outline) => Brush::Fill(outline, &item.spots),
+            Shape::Cells { area, columns, dense } => {
+                let wide = area.x1 - area.x0;
+                let across = (0..wide as usize).map(|x| (((x as f32 + 0.5) / wide * *columns as f32) as usize).min(columns - 1)).collect();
+                let inks = std::array::from_fn(|i| ((i * usize::from(item.mark.ink.dense) + 127) / 255) as u16);
+                Brush::Cells(Box::new(Cells { area, across, columns: *columns, dense, inks }))
             }
-            Shape::Cells { area, columns, dense } => Brush::Cells { area, columns: *columns, dense },
         }
     }
 
-    /// 1 行の、続いた画素を覆う割合。`x`・`y` は、最初の画素の左上
-    fn row(&self, x: usize, y: usize, out: &mut [f32]) {
+    /// 1 行の、続いた画素を覆う割合。`x`・`y` は、最初の画素の左上。`cover` は、点で囲んだ形の、この 1 枚ぶん
+    fn row(&self, x: usize, y: usize, cover: Option<&Cover>, out: &mut [f32]) {
         match self {
             Brush::Line(pen) => pen.row(x as f32 + 0.5, y as f32 + 0.5, out),
+            Brush::Fill(..) => {
+                if let Some(cover) = cover {
+                    out.copy_from_slice(&cover[y % TILE][x % TILE..][..out.len()]);
+                }
+            }
             Brush::Mask(mask) => {
                 out.fill(0.0);
                 let (down, right) = (y as i32 - mask.y, x as i32 - mask.x);
@@ -145,14 +236,7 @@ impl<'a> Brush<'a> {
                     }
                 }
             }
-            Brush::Cells { area, columns, dense } => {
-                let rows = dense.len() / columns;
-                let place = |v: f32, from: f32, to: f32, count: usize| (((v - from) / (to - from) * count as f32).max(0.0) as usize).min(count - 1);
-                let row = place(y as f32 + 0.5, area.y0, area.y1, rows) * columns;
-                for (i, to) in out.iter_mut().enumerate() {
-                    *to = f32::from(dense[row + place((x + i) as f32 + 0.5, area.x0, area.x1, *columns)]) / 255.0;
-                }
-            }
+            Brush::Cells(_) => {} // 割合ではなく濃さを持っているので、tile() がじかに使う
         }
     }
 }
@@ -169,12 +253,15 @@ pub(crate) struct Mark {
 struct Item {
     mark: Mark,
     area: Area,
+    spots: Vec<Spot>, // 点で囲んだ形だけ。ほかは空
 }
 
 impl Item {
-    fn new(mark: Mark) -> Self {
-        let area = mark.shape.area().cut(&mark.clip);
-        Item { mark, area }
+    /// `window` は窓の全体
+    fn new(mark: Mark, window: &Area) -> Self {
+        let area = mark.shape.area().cut(&mark.clip).cut(window);
+        let spots = if let Shape::Fill(outline) = &mark.shape { outline.spots(&area) } else { Vec::new() };
+        Item { mark, area, spots }
     }
 }
 
@@ -209,10 +296,11 @@ impl Canvas {
         }
         let mut old = std::mem::take(&mut self.groups[group]).into_iter();
         let mut items = Vec::with_capacity(marks.len());
+        let window = Area::of(0.0, 0.0, self.width as f32, self.height as f32);
         for mark in marks {
             let Some(item) = old.next() else {
-                let item = Item::new(mark);
-                self.spoil(item.area);
+                let item = Item::new(mark, &window);
+                self.spoil_item(&item);
                 items.push(item);
                 continue;
             };
@@ -220,18 +308,18 @@ impl Canvas {
                 items.push(item);
                 continue;
             }
-            let new = Item::new(mark);
+            let new = Item::new(mark, &window);
             let same = (item.mark.ink, item.mark.clip) == (new.mark.ink, new.mark.clip);
             match new.mark.shape.change(&item.mark.shape).filter(|_| same) {
                 Some(change) => self.spoil(change.cut(&new.mark.clip)),
                 None => {
-                    self.spoil(item.area);
-                    self.spoil(new.area);
+                    self.spoil_item(&item);
+                    self.spoil_item(&new);
                 }
             }
             items.push(new);
         }
-        old.for_each(|item| self.spoil(item.area));
+        old.for_each(|item| self.spoil_item(&item));
         self.groups[group] = items;
     }
 
@@ -240,12 +328,19 @@ impl Canvas {
         self.stale.fill(true);
     }
 
+    fn spoil_item(&mut self, item: &Item) {
+        if !matches!(item.mark.shape, Shape::Fill(_)) {
+            return self.spoil(item.area);
+        }
+        let columns = self.width.div_ceil(TILE);
+        item.spots.iter().for_each(|spot| self.stale[spot.tile.0 * columns + spot.tile.1] = true);
+    }
+
     fn spoil(&mut self, area: Area) {
         let columns = self.width.div_ceil(TILE);
-        // 空の範囲（∞）は、始まりのほうが大きくなって、何も選ばれない
-        let range = |from: f32, to: f32, size: usize| (from / SIDE).max(0.0) as usize..((to / SIDE).ceil().max(0.0) as usize).min(size.div_ceil(TILE));
-        for y in range(area.y0, area.y1, self.height) {
-            for x in range(area.x0, area.x1, self.width) {
+        let area = area.cut(&Area::of(0.0, 0.0, self.width as f32, self.height as f32));
+        for y in tiles(area.y0, area.y1) {
+            for x in tiles(area.x0, area.x1) {
                 self.stale[y * columns + x] = true;
             }
         }
@@ -264,7 +359,7 @@ impl Canvas {
         self.stale.fill(false);
         // 塗る所にかかるものだけを準備する
         let touched = |item: &&Item| item.area.touches(&all) && stale.iter().any(|&(x, y)| item.area.touches(&Area::of(x as f32, y as f32, SIDE, SIDE)));
-        let brushes: Vec<(&Item, Brush)> = self.groups.iter().flatten().filter(touched).map(|item| (item, Brush::new(&item.mark.shape, &all))).collect();
+        let brushes: Vec<(&Item, Brush)> = self.groups.iter().flatten().filter(touched).map(|item| (item, Brush::new(item, &all))).collect();
         for &(x, y) in &stale {
             let pixels = self.tile(x, y, &brushes);
             give(&Tile { x, y, width: TILE.min(self.width - x), height: TILE.min(self.height - y), pixels: &pixels });
@@ -273,7 +368,8 @@ impl Canvas {
     }
 
     fn tile(&self, x: usize, y: usize, brushes: &[(&Item, Brush<'_>)]) -> [u32; TILE * TILE] {
-        let mut colors = [[u32::from(self.ground[0]); TILE * TILE], [u32::from(self.ground[1]); TILE * TILE], [u32::from(self.ground[2]); TILE * TILE]];
+        // 赤・緑・青ごと、1 行ごと。1 行を 16 個の 16 ビットの数で持つと、どの CPU でも 8 個ずつまとめて計算できる
+        let mut colors = self.ground.map(|color| [[u16::from(color); TILE]; TILE]);
         let here = Area::of(x as f32, y as f32, SIDE, SIDE);
         let middle = at(here.x0 + SIDE * 0.5, here.y0 + SIDE * 0.5);
         for (item, brush) in brushes {
@@ -285,9 +381,15 @@ impl Canvas {
             {
                 continue;
             }
+            let cover = if let Brush::Fill(outline, spots) = brush { outline.cover(spots, x, y) } else { None };
+            if cover.is_none() && matches!(brush, Brush::Fill(..)) {
+                continue;
+            }
             // 1 枚の中でも、かかっている所だけ
             let part = item.area.cut(&here);
             let (left, right) = (part.x0.floor() as usize - x, part.x1.ceil() as usize - x);
+            let mut dense = [0_u16; TILE]; // 0〜256
+            let mut last = None; // 今 dense に入っている、升の行
             for row in part.y0.floor() as usize - y..part.y1.ceil() as usize - y {
                 let (left, right) = match brush {
                     Brush::Line(pen) => {
@@ -299,19 +401,34 @@ impl Canvas {
                 if left >= right {
                     continue;
                 }
-                let mut cover = [0.0; TILE];
-                let cover = &mut cover[left..right];
-                brush.row(x + left, y + row, cover);
-                let mut dense = [0_u32; TILE];
-                let dense = &mut dense[left..right];
-                dense.iter_mut().zip(&*cover).for_each(|(to, cover)| *to = (cover * f32::from(item.mark.ink.dense) + 0.5) as i32 as u32);
+                if let Brush::Cells(cells) = brush {
+                    let now = cells.row(y + row);
+                    if last.replace(now) != Some(now) {
+                        cells.inks(x + left, now, &mut dense[left..right]);
+                    }
+                } else {
+                    let mut part = [0.0_f32; TILE];
+                    brush.row(x + left, y + row, cover.as_ref(), &mut part[left..right]);
+                    let full = f32::from(item.mark.ink.dense);
+                    for (to, cover) in dense.iter_mut().zip(&part) {
+                        // 2 の 23 乗を足すと、いちばん近い整数が、数の下のほうの桁にそのまま入る。整数への変換より速い
+                        *to = (cover * full + 8_388_608.0).to_bits() as u16;
+                    }
+                }
                 for (color, new) in colors.iter_mut().zip(item.mark.ink.rgb) {
-                    let color = &mut color[row * TILE + left..row * TILE + right];
-                    color.iter_mut().zip(&*dense).for_each(|(old, &a)| *old = (*old * (256 - a) + u32::from(new) * a + 128) >> 8);
+                    let new = u16::from(new);
+                    // 255 × 256 ＋ 128 は、16 ビットに収まる
+                    color[row].iter_mut().zip(&dense).for_each(|(old, a)| *old = (*old * (256 - a) + new * a + 128) >> 8);
                 }
             }
         }
-        let [r, g, b] = colors;
-        std::array::from_fn(|i| r[i] << 16 | g[i] << 8 | b[i])
+        let mut pixels = [0; TILE * TILE];
+        let [r, g, b] = &colors;
+        for ((to, r), (g, b)) in pixels.as_chunks_mut::<TILE>().0.iter_mut().zip(r).zip(g.iter().zip(b)) {
+            for i in 0..TILE {
+                to[i] = u32::from(r[i]) << 16 | u32::from(g[i]) << 8 | u32::from(b[i]);
+            }
+        }
+        pixels
     }
 }

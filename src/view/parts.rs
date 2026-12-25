@@ -7,10 +7,12 @@ use crate::view::canvas::Mark;
 use crate::view::dial::{Dial, Fit, Form, Turn};
 use crate::view::font::{self, Type};
 use crate::view::gait::{Ends, Walk};
+use crate::view::gauge::Gauge;
 use crate::view::latch::{Flip, Latch};
 use crate::view::line::{Area, Point, at};
 use crate::view::look::{Look, is_switch};
 use crate::view::motion::Leap;
+use crate::view::piece::Piece;
 use crate::view::sheet::{ALARM, BOLD, FAINT, INK, MARKS, NAME, PLAIN, SOFT, Shade, Sheet, Side, THIN, TITLE, Theme, UNIT, VALUE, between};
 
 pub(crate) const MARGIN: f32 = 28.0;
@@ -22,6 +24,7 @@ const TALL: f32 = 660.0; // 自動で並べるとき、1 枚で見せる高さ�
 const KNOB: f32 = 142.0; // つまみの行の高さ
 const ROW: f32 = 58.0; // 選ぶものの行の高さ
 const FOOT: f32 = 8.0;
+const CAPTION: f32 = 20.0; // メーターの名前の行
 const COLUMNS: usize = 6;
 const RING: f32 = 46.0;
 
@@ -74,6 +77,13 @@ pub(crate) struct Part {
     pub param: usize, // `PluginInfo::params` の何番目か
     pub page: Option<usize>, // どのページでも見えるなら None
     pub area: Area,
+}
+
+/// 測った値を見せる所
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct Meter {
+    pub readout: usize, // `PluginInfo::readouts` の何番目か
+    pub area: Area,     // 名前の行の下
 }
 
 /// 部品 1 つの、動いている様子
@@ -139,6 +149,9 @@ pub(crate) struct Face {
     pub width: f32,
     pub height: f32,
     pub parts: Vec<Part>,
+    /// どのページでも見える
+    pub meters: Vec<Meter>,
+    top: f32, // つまみか、ページの名前の行が始まる所
     /// ページの名前と、その左の端、幅。1 つだけなら空
     pub tabs: Vec<Word>,
 }
@@ -198,6 +211,40 @@ fn rows(info: &PluginInfo, shown: &[usize], columns: usize, page: Option<usize>,
     (parts, if picks.is_empty() { y } else { y + ROW })
 }
 
+/// メーターが使う列の数
+fn span_of(gauge: &Gauge) -> usize {
+    ((gauge.area.1 - gauge.area.0 + STEP - WIDE) / STEP).ceil() as usize
+}
+/// メーターを 1 行に並べるのに要る列の数。入りきらなければ、窓のいちばん広い幅
+fn spread(info: &PluginInfo) -> usize {
+    info.readouts.iter().map(|r| span_of(r.look)).sum::<usize>().min(COLUMNS)
+}
+/// メーターを、製品の名前の下に、つまみと同じ列にそろえて並べる。戻り値は、メーターと、下の端
+fn shelf(info: &PluginInfo, columns: usize) -> (Vec<Meter>, f32) {
+    let (mut meters, mut y, mut readout) = (Vec::new(), HEAD - 6.0, 0);
+    let all = info.readouts;
+    while readout < all.len() {
+        // この行に入る分
+        let (from, mut used) = (readout, 0);
+        while readout < all.len() && (used == 0 || used + span_of(all[readout].look) <= columns) {
+            used += span_of(all[readout].look);
+            readout += 1;
+        }
+        // 空いた列は、いちばん右の、横に広いものが使う
+        let broad = (from..readout).rev().find(|&i| all[i].look.is_broad());
+        let (mut column, mut high) = (0, 0.0_f32);
+        for (i, it) in all.iter().enumerate().take(readout).skip(from) {
+            let span = span_of(it.look) + if broad == Some(i) { columns.saturating_sub(used) } else { 0 };
+            let wide = STEP * span as f32 - (STEP - WIDE);
+            let h = it.look.gauge(it, wide).size().1;
+            meters.push(Meter { readout: i, area: Area::of(MARGIN + STEP * column as f32, y + CAPTION, wide, h) });
+            (column, high) = (column + span, high.max(CAPTION + h + 8.0));
+        }
+        y += high;
+    }
+    (meters, if all.is_empty() { HEAD } else { y + 6.0 })
+}
+
 /// 名前を左から並べる。入りきらなければ、同じ幅ずつ分ける
 fn side_by_side(names: impl Iterator<Item = &'static str> + Clone, room: f32) -> Vec<Word> {
     let count = names.clone().count() as f32;
@@ -226,16 +273,19 @@ impl Face {
             let is_shown = |own: bool| move |&i: &usize| info.params[i].slot.is_some() == own && !info.params[i].is_bypass();
             every = (0..info.params.len()).filter(is_shown(true)).chain((0..info.params.len()).filter(is_shown(false))).collect();
         }
-        let mut count = columns(info, &every);
-        let (mut parts, mut height) = rows(info, &every, count, None, HEAD);
+        let own = columns(info, &every);
+        let mut count = own.max(spread(info));
+        let (mut meters, mut top) = shelf(info, count);
+        let (mut parts, mut height) = rows(info, &every, own, None, top);
         let mut tabs = Vec::new();
         // 自動で分けただけのページは、入るかぎり 1 枚で見せる
         if pages.len() > 1 && !(info.auto_pages && height <= TALL) {
-            count = pages.iter().map(|page| columns(info, page)).max().unwrap_or(count);
+            count = pages.iter().map(|page| columns(info, page)).max().unwrap_or(own).max(spread(info));
+            (meters, top) = shelf(info, count);
             tabs = side_by_side(info.pages.iter().map(|page| page.name), across(count) - MARGIN * 2.0);
             (parts, height) = (Vec::new(), 0.0);
             for (i, page) in pages.iter().enumerate() {
-                let (more, bottom) = rows(info, page, columns(info, page), Some(i), HEAD + TABS);
+                let (more, bottom) = rows(info, page, columns(info, page), Some(i), top + TABS);
                 parts.extend(more);
                 height = bottom.max(height);
             }
@@ -244,11 +294,14 @@ impl Face {
         if let Some(param) = info.params.iter().position(ParamInfo::is_bypass) {
             parts.push(Part { kind: Kind::Switch, param, page: None, area: Area::of(width - MARGIN - WIDE, 14.0, WIDE, 32.0) });
         }
-        Face { info, width, height: height + FOOT, parts, tabs }
+        Face { info, width, height: height + FOOT, parts, meters, top, tabs }
     }
 
     pub(crate) fn place(&self, index: usize) -> Option<Place> {
-        let part = self.parts.get(index)?;
+        let Some(part) = self.parts.get(index) else {
+            let Meter { readout, area: a } = *self.meters.get(index - self.parts.len())?;
+            return Some(Place { kind: 3, param: readout as u32, page: -1, x: a.x0, y: a.y0 - CAPTION, width: a.x1 - a.x0, height: a.y1 - a.y0 + CAPTION });
+        };
         let kind = match part.kind {
             Kind::Knob => 0,
             Kind::Switch => 1,
@@ -306,6 +359,25 @@ impl Face {
         paper.draw(|to| to.text(self.info.name.to_str().unwrap_or_default(), at(MARGIN, 36.0), TITLE, INK, Side::Left))
     }
 
+    /// メーター 1 つと、その名前
+    pub(crate) fn meter(&self, index: usize, paper: &Paper, piece: &dyn Piece) -> Vec<Mark> {
+        let Meter { readout, area } = self.meters[index];
+        paper.draw(|to| {
+            to.fitted(self.info.readouts[readout].name, at(area.x0, area.y0 - 6.0), NAME, INK, Side::Left, area.x1 - area.x0);
+            let from = self.meter_from(index);
+            to.shifted(from.x, from.y, |to| piece.draw(to));
+        })
+    }
+    /// メーターの、自分の中での (0, 0) の場所
+    pub(crate) fn meter_from(&self, index: usize) -> Point {
+        let Meter { readout, area } = self.meters[index];
+        at(area.x0 - self.info.readouts[readout].look.area.0, area.y0)
+    }
+    /// その場所にあるメーター
+    pub(crate) fn over(&self, p: Point) -> Option<usize> {
+        self.meters.iter().position(|meter| meter.area.has(p))
+    }
+
     /// 部品 1 つの、描くものの並び。`values` はホスト値で、`params` と同じ並び
     pub(crate) fn shapes(&self, index: usize, paper: &Paper, values: &[f64], pose: &Pose, mood: Mood) -> Vec<Mark> {
         let part = &self.parts[index];
@@ -355,17 +427,17 @@ impl Face {
     }
     /// ページの名前の行。太い線は、今のページの下
     pub(crate) fn tabs(&self, paper: &Paper, line: &Leap) -> Vec<Mark> {
-        paper.draw(|to| to.names(Self::tab_area(self.width), &self.tabs, line.ends(), line.thick()))
+        paper.draw(|to| to.names(self.tab_area(), &self.tabs, line.ends(), line.thick()))
     }
-    fn tab_area(width: f32) -> Area {
-        Area::of(MARGIN, HEAD - 4.0, width - MARGIN * 2.0, 34.0)
+    fn tab_area(&self) -> Area {
+        Area::of(MARGIN, self.top - 4.0, self.width - MARGIN * 2.0, 34.0)
     }
     pub(crate) fn tab_line(&self, page: usize) -> (f32, f32) {
         self.tabs.get(page).map_or((0.0, 0.0), |(_, x, wide)| (*x, x + wide))
     }
     /// その場所にある、ページの名前
     pub(crate) fn tab(&self, p: Point) -> Option<usize> {
-        let area = Self::tab_area(self.width);
+        let area = self.tab_area();
         if self.tabs.is_empty() || !(area.y0..area.y1).contains(&p.y) {
             return None;
         }

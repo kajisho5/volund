@@ -9,8 +9,9 @@ pub mod abi {
 
 pub use crate::formats::clap::abi::Entry as ClapEntry;
 pub use crate::params::Seat;
-pub use crate::view::look;
+pub use crate::view::{gauge, look};
 use crate::Effect;
+use crate::view::gauge::Gauge;
 use crate::view::look::Look;
 #[cfg(target_os = "macos")]
 use crate::formats::au;
@@ -77,6 +78,41 @@ pub struct PageInfo {
     pub params: &'static [u32],
 }
 
+/// 何を測るか。音は土台が測り、値は製品が `show()` で渡す
+#[derive(Clone, Copy, Debug, PartialEq)]
+#[allow(missing_docs)]
+pub enum Reading {
+    /// 製品に入る音
+    Input,
+    /// 最後に出る音
+    Output,
+    /// 音量を下げた分（dB）。目盛りは 0 から `max` まで
+    Drop { slot: usize, max: f32 },
+    /// 製品が決めた値
+    Value { slot: usize, min: f32, max: f32 },
+}
+
+impl Reading {
+    /// 製品が渡す値の、何番目か
+    pub const fn slot(self) -> Option<usize> {
+        match self {
+            Reading::Drop { slot, .. } | Reading::Value { slot, .. } => Some(slot),
+            Reading::Input | Reading::Output => None,
+        }
+    }
+}
+
+/// 窓に出す、測った値 1 つ
+#[derive(Clone, Copy, Debug)]
+#[allow(missing_docs)]
+pub struct ReadoutInfo {
+    pub id: &'static str,
+    pub name: &'static str,
+    pub unit: &'static str,
+    pub reading: Reading,
+    pub look: &'static Gauge,
+}
+
 /// 製品の説明。ホストへポインターで渡すものは、終わりに 0 の付いた文字にしておく
 #[derive(Debug)]
 #[allow(missing_docs)]
@@ -94,6 +130,7 @@ pub struct PluginInfo {
     pub au_maker: &'static CStr,
     pub vst3_id: [u8; 16],
     pub params: &'static [ParamInfo],
+    pub readouts: &'static [ReadoutInfo],
     pub pages: &'static [PageInfo],
     pub auto_pages: bool, // [[page]] を書かずに、自動で 8 個ずつ分けた
     pub mono: bool,

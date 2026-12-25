@@ -9,6 +9,7 @@ use crate::runtime::hint::fetch;
 use crate::runtime::knobs::Change;
 use crate::runtime::print::{Chain, SALT, Stamp, mix, print_of};
 use crate::runtime::reels::{Cabinet, Given, History, Moment, NOWHERE, Note, Past, REEL, REST, Reel, Seat, Supply, Warehouse};
+use std::cell::Cell;
 use std::sync::Arc;
 use std::time::Instant;
 
@@ -164,6 +165,7 @@ pub(crate) struct Replay {
     slot: Option<Slot>,  // 今の格子の音。前に通った道から見当を付けたもの
     found: Option<Slot>, // 同じく、届いたものを確かめて見つけたもの
     old: Option<Slot>,
+    heard: Option<Slot>, // 今出した音。計算したものなら None
     ahead_trail: Trail, // 見通した先
     trail: Trail,       // 間に鳴らす音の続き
     ahead: i64,         // この先、同じ音が来れば覚えた音で行ける格子の数
@@ -251,13 +253,13 @@ impl Replay {
         let mut r = Replay {
             rate, channels, lanes, plan, cost: plan.cost.max(1e-9), reach: core.knobs.reach() as i64,
             on: true, active: false, misled: false, spared: 0,
-            supply: Arc::new(Supply::new(rate, channels, lanes, knobs)), given: Given::default(), keeper: None,
+            supply: Arc::new(Supply::new(rate, channels, lanes, knobs, core.shown().len())), given: Given::default(), keeper: None,
             history: None, n: 0, oldest: 0, index: 0, changed: 0, now, chain: Chain::default(),
             seconds: -1.0, latency: 0, asks: 0, need: 0, recent: 0, calm: 0,
             usable: false, begins: false, marked: false, thin: true, open: false, sealed: false,
             targets: 0, goals: vec![0.0; knobs], before: vec![0.0; knobs], then: vec![0.0; knobs],
             cabinet: Cabinet::new(), visits: vec![Visit { place: NOWHERE, time: 0 }; 4096], place: NOWHERE, since: None, last: None, timed: 0,
-            source: Source::Core, slot: None, found: None, old: None, ahead_trail: LOST, trail: LOST, ahead: 0, endless: false, agree: 0, strange: 0,
+            source: Source::Core, slot: None, found: None, old: None, heard: None, ahead_trail: LOST, trail: LOST, ahead: 0, endless: false, agree: 0, strange: 0,
             here: NO_PARK, park: NO_PARK, chasing: false, told: false, doubt: false, short: false, played: false,
             at: 0, right: 0, allow: 0, near: 1, budget: 0.0, fade: 0, fade_len: ((rate * FADE_SECONDS) as usize).max(1),
             rows: Rows([[0.0; GRID]; MAX_CHANNELS * 2]), fresh: Fresh([[0.0; GRID]; MAX_CHANNELS]),
@@ -452,6 +454,14 @@ impl Replay {
     }
     /// それを入れる所
     #[inline]
+    /// 今出した音のときに、製品が窓に見せた値。音がなければ None
+    pub(crate) fn shown(&self, core: &Core, i: usize) -> Option<f32> {
+        match self.heard {
+            Some(s) => self.cabinet.reel(s.seat).shown(s.at).get(i).copied(),
+            None if self.source == Source::Old => None,
+            None => core.shown().get(i).map(Cell::get),
+        }
+    }
     pub(crate) fn rows_mut(&mut self) -> &mut Rows {
         &mut self.rows
     }
@@ -789,7 +799,7 @@ impl Replay {
 
     /// 表から外す
     fn take(&mut self, seat: Seat) -> Box<Reel> {
-        for s in [&mut self.last, &mut self.slot, &mut self.found, &mut self.old] {
+        for s in [&mut self.last, &mut self.slot, &mut self.found, &mut self.old, &mut self.heard] {
             if s.is_some_and(|s| s.seat == seat) {
                 *s = None;
             }
@@ -835,11 +845,14 @@ impl Replay {
         let reel = self.cabinet.reel_mut(s.seat);
         let (next, next_id, tail) = (m.grid + 1, reel.id, core.tail() as f32);
         reel.notes[s.at] = Note { before: m.before, after, print: m.past.print, next, next_id, tail, from: m.from, to: m.to };
-        self.write(s, m, sound);
+        self.write(core, s, m, sound);
         Some(s)
     }
 
-    fn write(&mut self, s: Slot, m: &Moment, sound: [&[f32]; MAX_CHANNELS]) {
+    fn write(&mut self, core: &Core, s: Slot, m: &Moment, sound: [&[f32]; MAX_CHANNELS]) {
+        for (kept, now) in self.cabinet.reel_mut(s.seat).shown_mut(s.at).iter_mut().zip(core.shown()) {
+            *kept = now.get();
+        }
         let (from, to) = (m.from as usize, m.to as usize);
         for (c, sound) in sound.iter().take(self.channels).enumerate() {
             let kept = self.cabinet.reel_mut(s.seat).sound_mut(c, s.at);
@@ -1060,7 +1073,8 @@ impl Replay {
             }
             let goes = if last { self.follow() } else { self.slot.is_some_and(|s| self.note(s).to as usize >= end) };
             if goes {
-                self.play(if last { self.last } else { self.slot }, out, from);
+                self.heard = if last { self.last } else { self.slot };
+                self.play(self.heard, out, from);
                 return;
             }
             if let Some(parked) = self.parked_in(core, from, end) {
@@ -1083,9 +1097,11 @@ impl Replay {
         }
         if self.source == Source::Old {
             self.play(self.old, out, from);
+            self.heard = self.old;
             self.played = true;
             return;
         }
+        self.heard = None;
 
         let mut timer = None;
         if last && start == 0 && self.plan.pace == 0 {
@@ -1151,7 +1167,7 @@ impl Replay {
             (Some(s), _) => {
                 // 入力と設定だけでは決まらない音（揺れ、乱数）
                 self.agree = 0;
-                self.write(s, &m, sound);
+                self.write(core, s, &m, sound);
                 self.strange += 1;
                 if self.strange > STRANGE {
                     self.stop(core);

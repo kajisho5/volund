@@ -284,6 +284,14 @@ pub struct OutStream {
 
 pub const LATENCY: &CStr = c"clap.latency";
 pub const TAIL: &CStr = c"clap.tail";
+/// 音量をどれだけ変えているか。下書きの拡張
+pub const GAIN_METERING: &CStr = c"clap.gain-adjustment-metering/0";
+#[repr(C)]
+pub struct GainMetering {
+    /// dB。下げていればマイナス
+    pub get: unsafe extern "C" fn(*const Plugin) -> f64,
+}
+
 /// `clap.latency` と `clap.tail` は、同じ形
 #[repr(C)]
 pub struct Samples {

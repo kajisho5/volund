@@ -194,6 +194,10 @@ impl Gate {
     pub fn is_open(&self) -> bool {
         self.open
     }
+    /// 今、何 dB 下げているか
+    pub fn reduction(&self) -> f32 {
+        -(self.now.max(1e-6) as f32).ln() * DB
+    }
 }
 impl Part for Gate {
     fn reset(&mut self) {

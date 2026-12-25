@@ -172,6 +172,20 @@ impl<E: Steps> PartialEq<E> for Choice<E> {
     }
 }
 
+/// 製品が測って、窓に見せる値（`volund.toml` の `[[readout]]`）。[`Context::show`](crate::Context::show) で渡す
+#[derive(Clone, Copy, Debug)]
+pub struct Readout {
+    pub(crate) slot: usize,
+    pub(crate) deepest: bool, // 1 格子の中で、いちばん大きい値を残す
+}
+
+impl Readout {
+    #[doc(hidden)]
+    pub const fn new(slot: usize, deepest: bool) -> Self {
+        Readout { slot, deepest }
+    }
+}
+
 /// `Context::write()` で値を決められるもの
 pub trait Writable {
     /// 値の型。連続する値は `f32`、段階は enum

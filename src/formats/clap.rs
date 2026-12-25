@@ -4,7 +4,7 @@ pub mod abi;
 
 use super::{Unit, apart, complain, hush, list};
 use crate::effect::{Effect, Transport};
-use crate::glue::{Curve, Knobs};
+use crate::glue::{Curve, Knobs, Reading};
 use crate::runtime::denormals::NoDenormals;
 use crate::runtime::engine::{Io, Place};
 use crate::runtime::inspect::{INSPECTOR, Inspector};
@@ -431,6 +431,9 @@ impl Plugin {
         if let Some((_, table)) = gui::tables().into_iter().find(|(name, _)| *name == id) {
             return table;
         }
+        if id == abi::GAIN_METERING && self.unit.it.info().readouts.iter().any(|r| matches!(r.reading, Reading::Drop { .. })) {
+            return at(&GAIN_METERING);
+        }
         known.into_iter().find(|(name, _)| *name == id).map_or(null(), |(_, table)| table)
     }
 }
@@ -543,6 +546,10 @@ static STATE: abi::State = abi::State {
 
 static LATENCY: abi::Samples = abi::Samples { get: answer!(|me| -> u32 { me.unit.it.latency() }) };
 static TAIL: abi::Samples = abi::Samples { get: answer!(|me| -> u32 { me.unit.it.tail() }) };
+
+static GAIN_METERING: abi::GainMetering = abi::GainMetering {
+    get: answer!(|me| -> f64 { me.unit.room.try_enter().and_then(|sound| sound.stage.engine().dropping()).map_or(0.0, |db| 0.0 - f64::from(db)) }),
+};
 
 static RENDER: abi::Render = abi::Render {
     is_realtime_only: answer!(|_me| -> bool { false }),

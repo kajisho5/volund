@@ -35,6 +35,7 @@ impl Effect for @CLASS@ {
             let gain = self.gate.next(l.abs().max(r.abs()));
             b.put(i, x.map(|x| x * gain));
         }
+        b.show(&p.gr, self.gate.reduction()); // {{窓のメーターへ|for the meter in the window}}
     }
 
     fn tail(&self, _: &Params) -> f64 {

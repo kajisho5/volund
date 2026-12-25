@@ -3,7 +3,7 @@
 use std::ffi::{c_char, c_int, c_void};
 
 /// CLAP では拡張の名前、VST3 では 16 バイトの番号として使う。形を変えるときは、16 文字のまま別の名前にする
-pub const INSPECTOR: &[u8; 16] = b"volund.inspect.3";
+pub const INSPECTOR: &[u8; 16] = b"volund.inspect.4";
 
 #[repr(C)]
 #[allow(missing_docs)]
@@ -42,7 +42,7 @@ pub struct Look {
 #[allow(missing_docs)]
 pub struct Place {
     pub kind: c_int, // KINDS の何番目か
-    pub param: u32,  // volund.lock の番号
+    pub param: u32,  // volund.lock の番号。v-meter では、[[readout]] の何番目か。0 から
     pub page: c_int, // 何ページ目にあるか。0 から。どのページでも見えるなら −1
     pub x: f32,
     pub y: f32,
@@ -51,4 +51,4 @@ pub struct Place {
 }
 
 /// 部品の名前（docs/spec.md 11.1）
-pub const KINDS: [&str; 3] = ["v-knob", "v-switch", "v-select"];
+pub const KINDS: [&str; 4] = ["v-knob", "v-switch", "v-select", "v-meter"];

@@ -9,13 +9,14 @@ use crate::runtime::denormals::NoDenormals;
 use crate::runtime::engine::{Engine, Io, Place, Trouble};
 use crate::runtime::replay::{Plan, Use, WORTH};
 use crate::runtime::state::{load_state, save_state};
-use crate::runtime::taste::Taste;
+use crate::runtime::taste::{self, Taste};
+use crate::runtime::wire::{News, Watch, Wire};
 use crate::view::screen::Listen;
 use std::any::Any;
 use std::collections::BTreeMap;
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::sync::atomic::{AtomicBool, AtomicU8, AtomicU32, AtomicU64, Ordering, fence};
-use std::sync::{Mutex, MutexGuard, Once, PoisonError};
+use std::sync::{Arc, Mutex, MutexGuard, Once, PoisonError};
 
 /// 製品 1 つ。これがあれば、プラグインを何個でも作れる
 #[derive(Clone, Copy)]
@@ -87,6 +88,7 @@ pub(crate) struct Instance {
     tail: AtomicU32,
     plan: Mutex<Plan>,              // 記憶を使うかどうか。ふだんは、計算の重さで決める
     trouble: Mutex<Option<String>>, // 音を始められなかった理由
+    wire: Option<Arc<Wire>>, // 音から窓への線。窓に出す値のある製品だけ
 }
 
 /// 音声スレッドが使う部分。始めるときと終わるときだけ、メインスレッドが使う
@@ -152,6 +154,12 @@ fn weigh(product: Product, rate: f64, channels: usize, host_values: &[f64]) -> f
     *seconds
 }
 
+fn engine_of(product: Product, wire: &Option<Arc<Wire>>) -> Engine {
+    let mut engine = Engine::new(product.info, (product.create)());
+    engine.connect(wire.clone());
+    engine
+}
+
 impl Instance {
     pub(crate) fn new(product: Product) -> (Self, Stage) {
         let info = product.info;
@@ -164,11 +172,11 @@ impl Instance {
             loads: AtomicU32::new(0), asks: AtomicU8::new(0), restarting: AtomicBool::new(false), active: AtomicBool::new(false),
             failed: AtomicBool::new(false), offline: AtomicBool::new(false), main: AtomicU8::new(main), side: AtomicU8::new(if info.sidechain { main } else { 0 }),
             starts: AtomicU32::new(0), faults: AtomicU32::new(0), latency: AtomicU32::new(0), tail: AtomicU32::new(0),
-            plan: Mutex::default(), trouble: Mutex::new(None),
+            plan: Mutex::default(), trouble: Mutex::new(None), wire: Wire::new(info),
         };
         let values: Vec<f64> = info.params.iter().map(ParamInfo::default_host).collect();
         let stage = Stage {
-            engine: Engine::new(info, (product.create)()), incoming: values.clone(), told: vec![0; values.len()], values,
+            engine: engine_of(product, &it.wire), incoming: values.clone(), told: vec![0; values.len()], values,
             waiting: false, seen_loads: 0, rate: 48000.0, tail: 0.0, spoiled: false,
         };
         (it, stage)
@@ -178,6 +186,14 @@ impl Instance {
     pub(crate) fn taste(&self) -> Listen {
         let mut taste = Taste::new(self.product);
         Box::new(move |values| taste.wave(values))
+    }
+    /// 見本の音を、別に作った 1 個で鳴らして、窓に届くはずのものを渡す
+    pub(crate) fn play(&self, values: &[f64], hear: &mut dyn FnMut(&News, f32)) {
+        taste::play(self.product, values, hear);
+    }
+    /// 窓が、音と値を見始める。窓に出す値のない製品なら None
+    pub(crate) fn watch(&self) -> Option<Watch> {
+        self.wire.as_ref().map(Watch::new)
     }
     pub(crate) fn info(&self) -> &'static PluginInfo {
         self.product.info
@@ -314,7 +330,7 @@ impl Instance {
 
     fn start(&self, stage: &mut Stage, rate: f64) -> Result<(), Trouble> {
         if stage.spoiled {
-            stage.engine = Engine::new(self.info(), (self.product.create)());
+            stage.engine = engine_of(self.product, &self.wire);
             stage.spoiled = false;
         }
         stage.rate = rate;

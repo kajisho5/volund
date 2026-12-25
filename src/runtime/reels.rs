@@ -53,18 +53,30 @@ pub(crate) struct Reel {
     older: Option<Seat>,
     channels: usize,
     sound: Box<[Sheet]>,
+    shown: Box<[f32]>, // 製品が窓に見せた値。格子ごとに、並べて
     pub notes: [Note; REEL],
 }
 
 impl Reel {
-    fn new(channels: usize) -> Self {
+    fn new(channels: usize, shown: usize) -> Self {
         // 0 で作ると、OS は触るまでメモリを割り当てない。音声スレッドで初めて触ることにならないように、0 でない数で埋める
         let sound = vec![Sheet([1.0; GRID]); channels * REEL].into_boxed_slice();
-        Reel { place: NOWHERE, used: 0, id: 0, newer: None, older: None, channels, sound, notes: [BLANK; REEL] }
+        let shown = vec![1.0; shown * REEL].into_boxed_slice();
+        Reel { place: NOWHERE, used: 0, id: 0, newer: None, older: None, channels, sound, shown, notes: [BLANK; REEL] }
     }
 
-    fn bytes(channels: usize) -> usize {
-        size_of::<Reel>() + channels * REEL * size_of::<Sheet>()
+    fn bytes(channels: usize, shown: usize) -> usize {
+        size_of::<Reel>() + channels * REEL * size_of::<Sheet>() + shown * REEL * size_of::<f32>()
+    }
+
+    /// その格子で、製品が窓に見せた値
+    pub(crate) fn shown(&self, grid: usize) -> &[f32] {
+        let count = self.shown.len() / REEL;
+        &self.shown[grid * count..][..count]
+    }
+    pub(crate) fn shown_mut(&mut self, grid: usize) -> &mut [f32] {
+        let count = self.shown.len() / REEL;
+        &mut self.shown[grid * count..][..count]
     }
 
     /// `grid` は、この巻きの何番目か
@@ -354,6 +366,7 @@ pub(crate) struct Supply {
     channels: usize,
     lanes: usize,
     knobs: usize,
+    shown: usize,
     stock: usize,
     grids: AtomicUsize,
     quota: AtomicUsize,
@@ -372,10 +385,10 @@ pub(crate) struct Given {
 }
 
 impl Supply {
-    pub(crate) fn new(rate: f64, channels: usize, lanes: usize, knobs: usize) -> Self {
+    pub(crate) fn new(rate: f64, channels: usize, lanes: usize, knobs: usize, shown: usize) -> Self {
         let stock = 30.min(2 + (rate * 0.3 / (REEL * GRID) as f64) as usize);
         Supply {
-            channels, lanes, knobs, stock, grids: AtomicUsize::new(0), quota: AtomicUsize::new(0), wants: AtomicBool::new(false),
+            channels, lanes, knobs, shown, stock, grids: AtomicUsize::new(0), quota: AtomicUsize::new(0), wants: AtomicBool::new(false),
             reels: Pipe::new(), old_reels: Pipe::new(), histories: Pipe::new(), old_histories: Pipe::new(),
         }
     }
@@ -425,7 +438,7 @@ impl Supply {
         }
         while self.old_histories.pop().is_some() {}
         while self.wants() && given.reels < quota && self.reels.len() < self.stock {
-            if self.reels.push(Box::new(Reel::new(self.channels))).is_err() {
+            if self.reels.push(Box::new(Reel::new(self.channels, self.shown))).is_err() {
                 break;
             }
             given.reels += 1;
@@ -500,7 +513,7 @@ impl Works {
         while !book.closing {
             let busy = book.clients.iter().filter(|(s, _)| s.wants()).count().max(1);
             for (supply, given) in &mut book.clients {
-                supply.serve(given, LIMIT / Reel::bytes(supply.channels) / busy);
+                supply.serve(given, LIMIT / Reel::bytes(supply.channels, supply.shown) / busy);
             }
             book = self.bell.wait_timeout(book, Duration::from_millis(100)).unwrap_or_else(PoisonError::into_inner).0;
         }

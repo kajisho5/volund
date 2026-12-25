@@ -84,7 +84,7 @@ static SAMPLES: LazyLock<Samples> = LazyLock::new(|| {
     let mut names: Vec<String> = fs::read_dir(&sources).unwrap().map(|one| one.unwrap().path().file_stem().unwrap().to_str().unwrap().to_string()).collect();
     names.retain(|name| name != "delay" && name != "raw");
     names.sort();
-    names.extend(broken_raw().into_iter().chain(["raw_none", "same_number", "paged", "first", "next_same", "next_late", "next_other"]).map(str::to_string));
+    names.extend(broken_raw().into_iter().chain(["raw_none", "same_number", "paged", "metered", "first", "next_same", "next_late", "next_other"]).map(str::to_string));
     for name in &names {
         make(&root.join(name), name, &sources, here);
     }
@@ -150,13 +150,14 @@ fn make(root: &Path, name: &str, sources: &Path, here: &Path) {
     put(&product, "Cargo.toml", &package);
     let source = match name {
         _ if is_raw(name) => "raw",
-        "same_number" | "paged" | "first" | "next_same" | "next_late" | "next_other" => "good", // same_number は、同じ中身で、2 つのつまみの番号が同じ
+        "same_number" | "paged" | "metered" | "first" | "next_same" | "next_late" | "next_other" => "good", // same_number は、同じ中身で、2 つのつまみの番号が同じ
         _ => name,
     };
     for (file, source) in [("src/lib.rs", source), ("src/delay.rs", "delay")] {
         let text = fs::read_to_string(sources.join(format!("{source}.rs"))).unwrap();
         let text = match name {
             _ if source == "delay" => text,
+            "metered" => replaced(&text, "            self.at = (self.at + 1)", "            b.show(&p.gr, 8.0 * self.level);\n            self.at = (self.at + 1)"),
             "next_same" => replaced(&text, "loud / (1.0 + loud.abs())", "loud * (1.0 / (1.0 + loud.abs()))"), // 端数だけが違う
             "next_late" => replaced(&text, "* s.rate).round() as usize);\n            self.echo", "* s.rate).round() as usize + 100);\n            self.echo"), // 先読みが 100 サンプル長い
             "next_other" => replaced(&text, "0.5 * self.echo", "0.4999 * self.echo"), // こだまの大きさが 1/5000 違う
@@ -168,6 +169,7 @@ fn make(root: &Path, name: &str, sources: &Path, here: &Path) {
         "bare" => SETTINGS.split("[frame]").next().unwrap().to_string(), // つまみは Bypass だけ
         "good" | "same_number" | "sidechain" | "unrouted" => format!("{SETTINGS}\n[audio]\nsidechain = true\n"),
         "paged" => paged(),
+        "metered" => metered(),
         "first" => first(),
         _ if name.starts_with("next_") => {
             let before = Scene::with(&first());
@@ -292,11 +294,18 @@ samples! { BROKEN_CLAP broken_clap:
 /// 使っていない見本がない
 #[test]
 fn every_sample_is_used() {
-    let others = ["crashes_on_open", "fixed_echo", "fixed_filter", "paged", "rate", "same_number", "tempo_hangs"]; // 下の試験と look で使う
+    let others = ["crashes_on_open", "fixed_echo", "fixed_filter", "metered", "paged", "rate", "same_number", "tempo_hangs"]; // 下の試験と look で使う
     let versions = ["first", "next_same", "next_late", "next_other"];
     let used: BTreeSet<_> = [GOOD, BROKEN, BROKEN_CLAP].into_iter().flatten().map(|one| one.0).chain(others).chain(versions).collect();
     let made = fs::read_dir(&SAMPLES.root).unwrap().map(|one| one.unwrap().path()).filter(|path| path.join("volund.toml").exists());
     assert_eq!(made.map(|path| path.file_name().unwrap().to_str().unwrap().to_string()).collect::<BTreeSet<_>>(), used.into_iter().map(str::to_string).collect());
+}
+
+/// メーターを付けても、付けない見本と同じように、全部の検査に通る
+#[test]
+fn with_meters() {
+    let data = temper("metered", HOST, 0);
+    assert_eq!(data.at("problems").list(), []);
 }
 
 /// 48 kHz でだけ正しい
@@ -383,13 +392,23 @@ fn the_official_vst3_check() {
 
 /// name の見本を、forge が作ったように build/ へ置いた製品
 pub fn product(name: &str) -> Scene {
-    let scene = Scene::with(&if name == "paged" { paged() } else { SETTINGS.to_string() });
+    let settings = match name {
+        "paged" => paged(),
+        "metered" => metered(),
+        _ => SETTINGS.to_string(),
+    };
+    let scene = Scene::with(&settings);
     build(&scene, name);
     scene
 }
 /// 窓が 2 ページに分かれるもの
 fn paged() -> String {
     format!("{SETTINGS}\n[[page]]\nname = \"Tone\"\nparams = [\"drive\", \"shape\"]\n\n[[page]]\nname = \"Out\"\nparams = [\"size\", \"volund.mix\", \"volund.output\"]\n")
+}
+/// 正しい見本に、メーターを付けたもの
+fn metered() -> String {
+    let one = |id: &str, rest: &str| format!("\n[[readout]]\nid = \"{id}\"\nname = \"{id}\"\n{rest}\n");
+    [SETTINGS, "\n[audio]\nsidechain = true\n", &one("in", "kind = \"input\""), &one("gr", "kind = \"gain-reduction\""), &one("out", "kind = \"output\"\nlook = \"spectrum\"")].concat()
 }
 /// name の見本を、forge が作ったように build/ へ置く
 fn build(scene: &Scene, name: &str) {

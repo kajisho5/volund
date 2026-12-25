@@ -157,7 +157,13 @@ An unknown item is an error, so that a typo is never missed.
 | `param.automate` | | `true` | `false` is for monitoring, such as a listen switch. It is always `false` for parameters with `restart = true` |
 | `param.restart` | | `false` | For settings that change the latency (7.3). They can no longer be automated |
 | `page` | | automatic | Up to 8 per page |
-| `readout` | | none | A value measured by the DSP. `id`, `name`, `unit`, `kind` (`value` or `gain-reduction`) |
+| `readout` | | none | A meter in the window. Up to 8 (5.4) |
+| `readout.id` | ○ | | Same rules as `param.id`. The Rust name must not clash with a parameter either |
+| `readout.name` | ○ | | 1 to 32 characters |
+| `readout.kind` | | `value` | `input` (the sound coming in), `output` (the sound going out), `gain-reduction` (dB turned down), `value` (a value the product decides) |
+| `readout.look` | | standard | How it is shown. What can be used depends on `kind` (tables in 11.1) |
+| `readout.unit` | | none | Only for `value`. Up to 16 characters |
+| `readout.min`, `max` | | `0`, `1` | Ends of the scale. Only for `value`. `gain-reduction` takes only `max`, `18` by default |
 | `action` | | none | A button in the window. `id`, `name`, `help`, `thread` (`audio` or `main`) |
 | `ui.size` | | automatic | Width and height, 200 to 4000 |
 | `ui.engine` | | `auto` | `light` is the light window, `web` the WebView. `auto` chooses (11.4) |
@@ -253,6 +259,23 @@ x is the host value (0 to 1), v the value.
 | `volund.autogain` | Off, On | Off | `frame.autogain` |
 | `volund.delta` | Off, On | Off | `frame.delta` |
 
+### 5.4 Measured values (`[[readout]]`)
+
+They become meters at the top of the window. They are not in the host's parameter list, and they are not saved.
+
+| `kind` | What it is | What the product does |
+| --- | --- | --- |
+| `input`, `output` | The sound entering and leaving the plugin (after the frame) | Nothing. Writing it down is enough |
+| `gain-reduction` | How many dB are being turned down now, as a positive number | `b.show(&p.gr, db)`. The largest value within a grid of 32 samples is kept |
+| `value` | A value the product decides | `b.show(&p.name, v)`. The last value within a grid is kept |
+
+- Sound and values reach the window without any being skipped. Peaks and spectra are worked out on the window's side, so the DSP does not get heavier. While no window is open, nothing is copied.
+- The audio thread never waits and never allocates memory. If the window stalls until more than 16,384 samples pile up (about 0.3 seconds at 48 kHz), the oldest part is lost.
+- When sound comes from replay memory (8.3), the values shown are those from when that sound was computed.
+- During rest (7.4) and Bypass, `gain-reduction` is 0 and `value` stays as it was. When the host stops the sound, it counts as silence after 0.1 seconds.
+- A number that is not finite is thrown away.
+- With a `gain-reduction`, CLAP hosts are told the amount too (draft extension `clap.gain-adjustment-metering/0`). If there are two or more, the first one is used.
+
 ## 6. The Rust API
 
 ### 6.1 Example (all of the DSP)
@@ -340,6 +363,7 @@ Also available inside a product (`control()` receives `cx`, `process()` receives
 | `cx.transport()`, `b.transport()` | Tempo and position of the song, as of the start of the grid cell. What the host does not tell is 0 (4/4 for the time signature) |
 | `cx.grid()` | The number of the current grid cell. During playback it is counted from the start of the song; while stopped, from when the audio started to run. If movement and random numbers depend on it, the same place sounds the same wherever playback starts |
 | `cx.write(&p.drive, v)`, `b.write(…)` | The product decides a value itself and has the host record it (for learn buttons and the like; 7.5) |
+| `b.show(&p.gr, v)`, `cx.show(…)` | Hands a measured value to a meter in the window (5.4) |
 | `gain(dB)` | Turns dB into a gain. From −120 to +60 dB the error is below one part in a million (measured) |
 
 ### 6.3 Functions you write
@@ -356,7 +380,7 @@ Only `type Params = Params;` and `process()` are required. `p` is always `&Param
 | `tail(&self, p) -> f64` | Returns the seconds until the sound falls by 80 dB after the input stops. Default 0.1. If it never ends, `f64::INFINITY` | audio; main after `prepare()` |
 | `memory(&self, p) -> f64` | How many seconds back the sound still affects the sound now (down to −120 dB). Default 1.5 times `tail()`. It may change with the parameters | audio |
 
-There are no functions yet for `audio.midi_in`, `[[action]]` and `[[readout]]`. Their shape will be decided when they are made.
+There are no functions yet for `audio.midi_in` and `[[action]]`. Their shape will be decided when they are made.
 
 What `Setup` contains:
 
@@ -615,7 +639,7 @@ shape=Soft
 | --- | --- |
 | `v-knob`, `v-slider`, `v-number` | Continuous values |
 | `v-switch`, `v-select` | Steps |
-| `v-meter` | Values of `input`, `output` and `readout` |
+| `v-meter` | `[[readout]]` (5.4) |
 | `v-graph` | Curves (rows of values) |
 | `v-button` | `[[action]]` |
 | `v-panel`, `v-label` | Layout and text |
@@ -685,6 +709,38 @@ For the line under names that stand side by side:
 | `dent` | The chosen spot sinks, and the line slides into it |
 
 The shape of `waveform` is not a fixed picture. VOLUND makes one more instance of the product, apart from the one you hear, runs a 750 Hz sine at 0 dBFS through it for about 0.1 seconds, and draws one cycle of what comes out. The other parameters keep their current values, and the frame (Mix, Output and so on) is left out. The highest point is always drawn at the same height. While you keep moving a knob, it listens again up to 15 times a second.
+
+Each `[[readout]]` sits below the product's name, lined up with the columns of the parameters, in the order written. It shows on every page. `readout.look` picks how it is shown. Pressing any of them twice in a row puts it back to how it began. For sound (`input`, `output`):
+
+| `look` | How it is shown |
+| --- | --- |
+| `peak` (default) | Bars for left and right. A mark stays at the highest point, and going over 0 dB colors it until you clear it |
+| `swell` | One shape that grows fatter with the level |
+| `needle` | A needle |
+| `ladder` | A row of steps |
+| `loudness` | Perceived loudness (LUFS). You can pick a target |
+| `spectrum` | Level by pitch. Rest the mouse on it to read that pitch |
+| `spectrogram` | Time across, pitch up. It holds still while pressed |
+| `history` | The waveform of the last 6 seconds. It holds still while pressed |
+| `scope` | The spread between left and right |
+| `correlation` | How alike left and right are, −1 to +1 |
+| `stage` | Where between left and right the sound comes from |
+| `notes` | Which of the 12 notes are strong |
+
+For `gain-reduction`:
+
+| `look` | How it is shown |
+| --- | --- |
+| `reduction` (default) | A bar that comes down from the top, and its trail |
+
+For `value`:
+
+| `look` | How it is shown |
+| --- | --- |
+| `trace` (default) | A line of the last 6 seconds. It holds still while pressed |
+| `level` | Only the value now. If the scale crosses 0, it grows left or right from 0 |
+
+`loudness`, `spectrum`, `spectrogram`, `history` and `trace` are wide, and spread into what is free in their row.
 
 ### 11.2 JavaScript
 
@@ -1024,7 +1080,9 @@ Has the finished plugin draw its own window into a PNG, and returns a list of it
 | `--page 2` | Which page. The name in `[[page]]` works too. 1 if left out |
 | `--out <folder>` | Where to put the images. `build/look` if left out |
 
-In `--json`, each of the `parts` has `kind` (the names in 11.1), `param` (id), `page` (which page it is on; `null` if it shows on every page), `name`, `text` (what it shows now), `x`, `y`, `width` and `height` (pixels at 100 %). The size of the image is in `width` and `height`.
+In `--json`, each of the `parts` has `kind` (the names in 11.1), `param` (id; a meter has `readout` instead), `page` (which page it is on; `null` if it shows on every page), `name`, `text` (what it shows now; not for meters), `x`, `y`, `width` and `height` (pixels at 100 %). The size of the image is in `width` and `height`.
+
+If there are meters, a sample sound (3 seconds of a drum and three notes) is run through the product, and the image shows how it looks at the end. It is the same image every time.
 
 ## 17. Connecting AI
 

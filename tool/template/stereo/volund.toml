@@ -43,3 +43,15 @@ unit    = "%"
 min     = -100.0
 max     = 100.0
 default = 0.0
+
+[[readout]] # {{窓に出すメーター。測るのは窓の側で、音の処理は重くならない|a meter in the window. The window does the measuring, so the sound costs no more}}
+id   = "scope"
+name = "Scope"
+kind = "output"
+look = "scope"
+
+[[readout]]
+id   = "correlation"
+name = "Correlation"
+kind = "output"
+look = "correlation"

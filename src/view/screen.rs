@@ -1,14 +1,16 @@
 //! 窓 1 枚の中身。値・時間・触れたことだけで決まり、OS の窓とは関係ない
 
-use crate::glue::{Curve, PluginInfo};
+use crate::effect::GRID;
+use crate::glue::{Curve, PluginInfo, Reading};
 use crate::runtime::inspect::Look;
 use crate::view::canvas::{Canvas, Mark, TILE, Tile};
 use crate::view::font;
 use crate::view::line::{Area, Point, at};
 use crate::view::motion::{Leap, Spring, ease, mix, span};
 use crate::runtime::taste::{CYCLE, Wave};
+use crate::runtime::wire::News;
 use crate::view::parts::{Face, HEAD, Heard, Kind, MARGIN, Mood, Paper, Pose, Typing};
-use crate::view::piece::{Key, Phase, Touch, far};
+use crate::view::piece::{Key, Phase, Piece, Sound, Touch, far};
 use crate::view::sheet::{DARK, GROUND, INK, LIGHT, NAME, Side, THIN, Theme};
 
 const LONG: f64 = 200.0; // これだけ引くと、端から端まで動く
@@ -36,6 +38,8 @@ enum Hold {
     Press(usize),
     /// ページの名前の上
     Page(usize),
+    /// メーターの上
+    Meter(usize),
     /// 開いた一覧の上
     Choose,
 }
@@ -63,6 +67,8 @@ pub(crate) struct Screen {
     pub height: usize,
     paper: Paper,
     poses: Vec<Pose>,
+    pub meters: Vec<Box<dyn Piece>>, // face.meters と同じ並び
+    over: Option<usize>,         // マウスが上にあるメーター
     page: usize,
     slide: Spring, // いま見えている所。ページの番号で数える
     tab: Leap,     // 今のページの下の線
@@ -90,8 +96,9 @@ impl Screen {
         let poses = face.parts.iter().map(|part| face.pose(part, values, sine)).collect();
         let stale = vec![true; face.parts.len()];
         let tab = Leap::at(face.tab_line(0));
+        let meters = face.meters.iter().map(|meter| (&info.readouts[meter.readout], meter.area)).map(|(r, area)| r.look.gauge(r, area.x1 - area.x0)).collect();
         let mut screen = Screen {
-            face, width: 0, height: 0, paper: Paper { theme, zoom, shift: at(0.0, 0.0) }, poses, page: 0, slide: Spring::new(0.0), tab, taste: None, shown: values.into(), turned: false, stale, hold: None, open: None,
+            face, width: 0, height: 0, paper: Paper { theme, zoom, shift: at(0.0, 0.0) }, poses, meters, over: None, page: 0, slide: Spring::new(0.0), tab, taste: None, shown: values.into(), turned: false, stale, hold: None, open: None,
             focus: None, typing: None, canvas: Canvas::new(0, 0, theme.ground),
         };
         screen.lay(size, zoom);
@@ -131,11 +138,44 @@ impl Screen {
         self.canvas = Canvas::new(width, height, self.paper.theme.ground);
         self.canvas.show(0, self.face.title(&self.paper));
         self.canvas.show(1, self.tabs());
+        self.show_meters();
         self.stale.fill(true);
         self.redraw();
     }
     fn tabs(&self) -> Vec<Mark> {
         if self.face.tabs.is_empty() { Vec::new() } else { self.face.tabs(&self.paper, &self.tab) }
+    }
+
+    // ---- 測った値 ----
+
+    /// 届いた音と値を、メーターに聞かせる
+    pub(crate) fn hear(&mut self, news: &News) {
+        for (meter, piece) in self.face.meters.iter().zip(&mut self.meters) {
+            let ([left, right], rate) = match self.face.info().readouts[meter.readout].reading {
+                Reading::Input => (news.sound[0].each_ref(), news.rate),
+                Reading::Output => (news.sound[1].each_ref(), news.rate),
+                Reading::Drop { slot, .. } | Reading::Value { slot, .. } => ([&news.shown[slot]; 2], news.rate / GRID as f32),
+            };
+            if !left.is_empty() {
+                piece.hear(&Sound { left, right, rate });
+            }
+        }
+    }
+    fn show_meters(&mut self) {
+        for (i, piece) in self.meters.iter().enumerate() {
+            let marks = self.face.meter(i, &self.paper, &**piece);
+            self.canvas.show(2 + self.face.parts.len() + i, marks);
+        }
+    }
+    /// メーターに触れたことを渡す。続けて 2 回押すと、初めの様子に戻る
+    fn touch_meter(&mut self, i: usize, touch: &Touch) {
+        let from = self.face.meter_from(i);
+        let near = |p: Point| at(p.x - from.x, p.y - from.y);
+        if touch.phase == Phase::Down && touch.taps == 2 {
+            self.meters[i].reset();
+        } else {
+            self.meters[i].touch(&Touch { at: near(touch.at), from: near(touch.from), ..*touch });
+        }
     }
 
     // ---- ページ ----
@@ -202,7 +242,7 @@ impl Screen {
 
     // ---- 時間と値 ----
 
-    /// ホストの値を届けて、`seconds` だけ時間を進める。まだ動いているものがあれば true
+    /// ホストの値を届けて、`seconds` だけ時間を進める。まだ動いているものがあれば true。メーターは、音しだいなので数えない
     pub(crate) fn step(&mut self, values: &[f64], seconds: f32) -> bool {
         let held = self.held();
         let mut changed = false;
@@ -274,6 +314,12 @@ impl Screen {
             self.unroll();
             moving |= went;
         }
+        if !self.meters.is_empty() {
+            self.meters.iter_mut().for_each(|piece| {
+                piece.step(seconds);
+            });
+            self.show_meters();
+        }
         self.redraw();
         moving
     }
@@ -294,7 +340,7 @@ impl Screen {
     /// 開いた一覧を描き直す
     fn unroll(&mut self) {
         let marks = self.open.as_ref().map_or(Vec::new(), |open| self.list(open));
-        self.canvas.show(2 + self.face.parts.len(), marks); // いちばん上
+        self.canvas.show(2 + self.face.parts.len() + self.meters.len(), marks); // いちばん上
     }
 
     // ---- 描く ----
@@ -355,13 +401,25 @@ impl Screen {
                 if let Some(param) = self.held() {
                     acts.push(Act::Free(param));
                 }
+                let held = if let Some(Hold::Meter(i)) = self.hold { Some(i) } else { None };
                 self.hold = None;
+                for i in [held, self.over.take()].into_iter().flatten() {
+                    self.touch_meter(i, touch);
+                }
             }
             Phase::Over => {
                 if let Some(i) = self.row(touch.at)
                     && let Some(open) = &mut self.open
                 {
                     open.over = i;
+                }
+                let over = self.face.over(touch.at).filter(|_| self.open.is_none());
+                if let Some(before) = self.over.filter(|_| self.over != over) {
+                    self.touch_meter(before, &Touch { phase: Phase::Leave, ..*touch });
+                }
+                self.over = over;
+                if let Some(i) = over {
+                    self.touch_meter(i, touch);
                 }
             }
             Phase::Wheel => self.wheel(touch, acts),
@@ -383,6 +441,11 @@ impl Screen {
         self.look_at(None);
         if let Some(page) = self.face.tab(touch.at) {
             self.hold = Some(Hold::Page(page));
+            return;
+        }
+        if let Some(i) = self.face.over(touch.at) {
+            self.hold = Some(Hold::Meter(i));
+            self.touch_meter(i, touch);
             return;
         }
         let Some(part) = self.hit(touch.at) else { return };
@@ -432,6 +495,10 @@ impl Screen {
                     open.over = i;
                 }
             }
+            Some(Hold::Meter(i)) => {
+                let i = *i;
+                self.touch_meter(i, touch);
+            }
             _ => {}
         }
     }
@@ -439,6 +506,7 @@ impl Screen {
     fn release(&mut self, touch: &Touch, acts: &mut Vec<Act>) {
         match self.hold.take() {
             Some(Hold::Drag { part, .. }) => acts.push(Act::Free(self.face.parts[part].param)),
+            Some(Hold::Meter(i)) => self.touch_meter(i, touch),
             Some(Hold::Page(page)) if self.face.tab(touch.at) == Some(page) => self.leaf(page),
             Some(Hold::Press(part)) if self.hit(touch.at) == Some(part) => {
                 let param = self.face.parts[part].param;
@@ -689,13 +757,20 @@ fn column_width(face: &Face, part: usize) -> f32 {
 }
 
 /// 窓を開かずに、1 枚の絵を描く。`to` が None なら、大きさだけを `look` に書く
-pub(crate) fn still(info: &'static PluginInfo, look: &mut Look, values: &[f64], taste: impl FnOnce() -> Listen, to: Option<&mut [u32]>) {
+pub(crate) fn still(info: &'static PluginInfo, look: &mut Look, values: &[f64], taste: impl FnOnce() -> Listen, play: impl FnOnce(&mut dyn FnMut(&News, f32)), to: Option<&mut [u32]>) {
     let zoom = if look.zoom.is_finite() { look.zoom.clamp(0.5, 4.0) } else { 1.0 };
     let mut screen = Screen::new(info, if look.dark == 0 { LIGHT } else { DARK }, zoom, values);
     (look.width, look.height) = (screen.width as i32, screen.height as i32);
     if let Some(to) = to {
         screen.open_at(usize::try_from(look.page).unwrap_or(0));
         screen.listen(taste);
+        if !screen.meters.is_empty() {
+            // 音のないメーターの絵では何も分からないので、見本の音を鳴らしたところを描く
+            play(&mut |news, seconds| {
+                screen.hear(news);
+                screen.step(values, seconds);
+            });
+        }
         screen.paint_into(to);
     }
 }

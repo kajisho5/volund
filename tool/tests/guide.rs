@@ -1,8 +1,8 @@
 //! AI 用の説明書（docs/ai.md）の 2 章と 8 章が、道具の持っている一覧と同じか（docs/spec.md 17.1）。例を作って検査する試験は tests/guide.rs
 
 use super::scene::{between, chapter, ticked};
-use crate::project::{FEATURES, NOT_YET, param, tables};
-use volund::glue::look::NAMES;
+use crate::project::{FEATURES, NOT_YET, param, readout, tables};
+use volund::glue::{gauge, look};
 
 /// まだ動かない項目か
 fn is_later(name: &str) -> bool {
@@ -27,7 +27,11 @@ fn every_setting() {
         let is_there = if is_later(&name) { later.contains(&&*name) } else { usable.contains(&rule.key) };
         missing.extend((!is_there).then_some(name));
     }
-    missing.extend(["[[readout]]", "[[action]]", "[sign]", "[ship]", "[license]"].into_iter().filter(|name| !later.contains(name)).map(str::to_string));
+    for rule in readout() {
+        let name = format!("readout.{}", rule.key);
+        missing.extend((!usable.contains(&&*name)).then_some(name));
+    }
+    missing.extend(["[[action]]", "[sign]", "[ship]", "[license]"].into_iter().filter(|name| !later.contains(name)).map(str::to_string));
     assert_eq!(missing, Vec::<String>::new());
 }
 
@@ -44,7 +48,7 @@ fn every_look() {
     for (spec, next) in [(include_str!("../../docs/spec.md"), "\n### 11.2"), (include_str!("../../docs/en/spec.md"), "\n### 11.2")] {
         let part = between(spec, "\n### 11.1", next);
         let mut listed: Vec<_> = part.lines().filter_map(|line| line.strip_prefix("| `")).filter_map(|line| line.split('`').next()).filter(|name| !name.starts_with("v-") && *name != "look").collect();
-        let mut names = NAMES.to_vec();
+        let mut names = [look::NAMES, gauge::NAMES].concat();
         listed.sort_unstable();
         names.sort_unstable();
         assert_eq!(listed, names);

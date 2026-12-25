@@ -28,7 +28,7 @@ pub(super) fn at(cx: &mut Context, grid: i64) {
     cx.grid = grid;
 }
 pub(super) fn context(rate: f64) -> Context {
-    let mut cx = Context::new(0);
+    let mut cx = Context::new(0, 0);
     cx.rate = rate as f32;
     cx
 }

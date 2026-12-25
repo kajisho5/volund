@@ -70,3 +70,19 @@ name    = "Key"
 help    = "{{どの音で開け閉めするか。Sidechain なら、つないだ音が鳴っている間だけ開く|Which sound opens it. With Sidechain, it opens while the connected sound plays}}"
 steps   = ["Internal", "Sidechain"]
 default = "Internal"
+
+[[readout]] # {{窓に出すメーター。測るのは窓の側で、音の処理は重くならない|a meter in the window. The window does the measuring, so the sound costs no more}}
+id   = "in"
+name = "Input"
+kind = "input"
+
+[[readout]] # {{製品が渡す値。src/lib.rs の b.show(…)|a value the plugin hands over: b.show(…) in src/lib.rs}}
+id   = "gr"
+name = "Reduction"
+kind = "gain-reduction"
+max  = 60.0
+
+[[readout]]
+id   = "out"
+name = "Output"
+kind = "output"

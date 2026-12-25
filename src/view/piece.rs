@@ -60,7 +60,7 @@ pub struct Sound<'a> {
     pub rate: f32,
 }
 
-pub trait Piece {
+pub trait Piece: Send {
     /// 等倍での幅と高さ
     fn size(&self) -> (f32, f32);
     fn draw(&self, to: &mut Sheet);

@@ -149,12 +149,12 @@ volund::plugin!(WornEcho);
 
 ## 3. Level
 
-`key` is the level of the sound to react to (`l.abs().max(r.abs())`, or the side-chain). Multiply both left and right by the gain that comes back.
+`key` is the level of the sound to react to (`l.abs().max(r.abs())`, or the side-chain). Multiply both left and right by the gain that comes back. `reduction()` is the reduction now (dB); hand it to `b.show(…)` and it becomes a meter in the window (5.4 of the specification).
 
 | Part | Settings | `next` | What it does |
 | --- | --- | --- | --- |
-| `Compressor` | `set(threshold, ratio, knee)`, `speed(attack, release)` | `(key)` → gain | Turns down loud sound. `curve(level)` is the reduction once settled, `reduction()` the reduction now (both in dB) |
-| `Gate` | `set(threshold, margin, floor)`, `speed(attack, hold, release)` | `(key)` → gain | Removes quiet sound. It does not close until the level is lower by `margin`, so it does not flutter at the threshold. `is_open()` tells whether it is open |
+| `Compressor` | `set(threshold, ratio, knee)`, `speed(attack, release)` | `(key)` → gain | Turns down loud sound. `curve(level)` is the reduction once settled (dB). Has `reduction()` |
+| `Gate` | `set(threshold, margin, floor)`, `speed(attack, hold, release)` | `(key)` → gain | Removes quiet sound. It does not close until the level is lower by `margin`, so it does not flutter at the threshold. `is_open()` tells whether it is open. Has `reduction()` |
 | `Transient` | `set(attack, sustain)` (dB) | `(key)` → gain | Raises or lowers the start of a sound and what follows it separately |
 | `Limiter` | `prepare(s, look_ahead)`, `set(ceiling, release)` | `([l, r])` | Never lets a single sample past the ceiling. `look_ahead` (milliseconds) becomes latency |
 | `Follower` | `set(attack, release)` | `(c, x)` → level | Follows the level of a sound |

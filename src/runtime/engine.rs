@@ -1,7 +1,7 @@
 //! 音声スレッドで動く部分：格子、休み、共通の枠（docs/spec.md 7 章）
 
 use crate::effect::{GRID, MAX_CHANNELS, Transport};
-use crate::glue::PluginInfo;
+use crate::glue::{PluginInfo, Reading};
 use crate::memory::NoMemory;
 use crate::runtime::board::Socket;
 use crate::runtime::core::{Body, Core, Lanes};
@@ -9,6 +9,9 @@ use crate::runtime::frame::Frame;
 use crate::runtime::reels::NOWHERE;
 use crate::runtime::replay::{Plan, Replay, Rest, Rows, Use, WORTH};
 use crate::runtime::samples::{LOUD, average, bits_of, copy_bits, has_broken, remove_broken};
+use crate::runtime::wire::Wire;
+use std::cell::Cell;
+use std::sync::Arc;
 
 const FOREVER: f64 = 3600.0; // これより長い残響は「ずっと続く」
 const FARTHEST: u64 = 1 << 60; // 曲の位置として、ありえない大きさ
@@ -118,6 +121,9 @@ pub(crate) struct Engine {
     rows: Rows, // 今の格子に届いた音。replay があるときは、そちらのものを使う
     spare: Spare,
     replay: Option<Box<Replay>>, // 2 回目から計算しない。軽い製品では使わない
+    wire: Option<Arc<Wire>>,     // 窓に音と値を届ける線
+    watched: bool,               // このブロックを、窓が見ているか
+    drop: Option<usize>,         // 音量を下げた分の、初めのもの
 }
 
 const _: () = assert!(GRID.is_power_of_two()); // 下の 2 つは、ビットの操作で求める
@@ -135,7 +141,8 @@ fn grid_of(sample: i64) -> i64 {
 
 impl Engine {
     pub(crate) fn new(info: &'static PluginInfo, body: (Box<dyn Body>, Vec<Socket>)) -> Self {
-        let (mut core, mut frame) = (Core::new(body), Frame::new());
+        let (mut core, mut frame) = (Core::new(body, info.readouts), Frame::new());
+        let drop = info.readouts.iter().find(|r| matches!(r.reading, Reading::Drop { .. })).and_then(|r| r.reading.slot());
         let (mut homes, mut params) = (Vec::new(), Vec::new());
         for (i, p) in info.params.iter().enumerate() {
             homes.push(match p.slot {
@@ -152,7 +159,12 @@ impl Engine {
             grid_quiet: true, side_on: false, sounded: false, broken: false, cut: false, placed: false, trusted: true,
             bar: 0.0, song: 0, count: -1, transport: Transport::default(), stale: false, tail: 0.0, tail_tempo: 0.0, faults: 0,
             rows: Rows([[0.0; GRID]; MAX_CHANNELS * 2]), spare: Spare([[0.0; GRID]; MAX_CHANNELS]), replay: None,
+            wire: None, watched: false, drop,
         }
+    }
+    /// 窓に音と値を届ける
+    pub(crate) fn connect(&mut self, wire: Option<Arc<Wire>>) {
+        self.wire = wire;
     }
 
     pub(crate) fn latency(&self) -> usize {
@@ -227,6 +239,9 @@ impl Engine {
         crate::math::choose();
         self.replay = None;
         self.rate = rate;
+        if let Some(wire) = &self.wire {
+            wire.prepare(rate);
+        }
         self.channels = channels;
         self.beats_per_sample = 0.0;
         self.transport = Transport::default();
@@ -517,6 +532,9 @@ impl Engine {
             }
         }
         self.piece(io, at, phase, frames);
+        if self.watched {
+            self.tell(io, at, phase, frames);
+        }
         self.phase = if phase + frames < GRID { phase + frames } else { 0 };
         self.song += frames as i64;
         self.transport.beat += self.beats_per_sample * frames as f64;
@@ -605,6 +623,36 @@ impl Engine {
         }
     }
 
+    /// 窓に、今の音と、製品が見せた値を届ける
+    #[inline(never)]
+    fn tell(&self, io: &Io, at: usize, phase: usize, frames: usize) {
+        let Some(wire) = &self.wire else { return };
+        let right = self.channels - 1; // モノなら、左と同じ
+        let input = lanes(self.replay.as_ref().map_or(&self.rows, |r| r.rows()), 0, self.channels, phase, frames);
+        wire.hear(0, input[0], input[right]);
+        // SAFETY: Io::new() の約束の範囲の中。piece() が借りた分は、もう終わっている。左右は別の場所で、モノなら 1 つだけを読む
+        let out = |c: usize| unsafe { io.out(c, at, frames) }.map_or(&self.spare.0[c][..frames], |x| &*x);
+        let left = out(0);
+        wire.hear(1, left, if right == 0 { left } else { out(right) });
+        if phase + frames == GRID {
+            wire.show(|i| self.shown(i));
+        }
+    }
+    /// 製品が窓に見せた値。製品の音を出していなければ None
+    fn shown(&self, i: usize) -> Option<f32> {
+        if self.state != State::Running || self.broken {
+            return None;
+        }
+        match &self.replay {
+            Some(replay) => replay.shown(&self.core, i),
+            None => self.core.shown().get(i).map(Cell::get),
+        }
+    }
+    /// 今、音量をどれだけ下げているか（dB、プラス）。見せない製品なら None
+    pub(crate) fn dropping(&self) -> Option<f32> {
+        self.drop.map(|i| self.shown(i).unwrap_or(0.0))
+    }
+
     /// 製品が壊れた値を出した。この格子の残りを無音にし、次の格子の頭から、空の状態でやり直す
     #[cold]
     fn broke(&mut self) {
@@ -619,6 +667,7 @@ impl Engine {
 
     pub(crate) fn begin_block(&mut self, frames: usize) {
         self.sounded = false;
+        self.watched = self.wire.as_ref().is_some_and(|wire| wire.is_watched());
         if let Some(replay) = &mut self.replay {
             replay.begin_block(frames);
         }

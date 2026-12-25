@@ -185,6 +185,19 @@ impl<'a> Sheet<'a> {
         self.outline(outline, shade);
     }
 
+    /// 横へ続く帯を塗る。場所ごとの、上の端と下の端
+    pub fn band(&mut self, ends: impl IntoIterator<Item = [Point; 2]>, shade: Shade) {
+        let mut outline = Outline::default();
+        let mut last: Option<[Point; 2]> = None;
+        for ends in ends {
+            let [top, bottom] = ends.map(|p| self.put(p));
+            if let Some([l, m]) = last.replace([top, bottom]) {
+                outline.add([l, top, bottom, m]);
+            }
+        }
+        self.outline(outline, shade);
+    }
+
     fn outline(&mut self, outline: Outline, shade: Shade) {
         if !outline.points.is_empty() && outline.points.iter().all(|p| p.x.abs() < 1.0e6 && p.y.abs() < 1.0e6) {
             self.push(Shape::Fill(outline), shade);

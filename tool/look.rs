@@ -73,6 +73,17 @@ pub fn run(args: &Args, report: &mut Report) -> Done<()> {
         if let Value::List(parts) = &mut parts {
             // ホストは番号しか知らないので、ID に直す
             for part in parts.iter_mut() {
+                if let Some(readout) = part.at("readout").whole().and_then(|i| project.readouts.get(usize::try_from(i).ok()?)) {
+                    let known = [("readout", readout.id.as_str()), ("name", readout.name.as_str())];
+                    if let Value::Table(table) = part {
+                        for item in &mut table.items {
+                            if let Some((_, text)) = known.iter().find(|(key, _)| *key == item.key) {
+                                item.value = (*text).into();
+                            }
+                        }
+                    }
+                    continue;
+                }
                 let number = part.at("param").whole();
                 let id = lock.numbers.iter().find(|(_, n)| Some(**n) == number).map(|(id, _)| id.clone()).unwrap_or_default();
                 if let Value::Table(table) = part

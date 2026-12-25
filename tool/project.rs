@@ -9,6 +9,7 @@ use std::collections::HashMap;
 use std::fs;
 use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
+use volund::glue::gauge::{self, Gauge, Reads};
 use volund::glue::look::{self, Look};
 
 pub const FILE: &str = "volund.toml";
@@ -36,6 +37,25 @@ pub struct Param {
     pub restart: bool,
     pub frame: bool,         // 共通の枠が受け持つもの（volund.bypass など）
     pub line: Option<usize>, // id が書いてある行
+}
+
+/// 窓に出す、測った値
+#[derive(Clone, Debug)]
+pub struct Readout {
+    pub id: String,
+    pub name: String,
+    pub unit: String,
+    pub kind: String,
+    pub look: &'static Gauge,
+    pub min: f64,
+    pub max: f64,
+}
+
+impl Readout {
+    /// 製品が show() で渡すものか。ほかは、土台が測る
+    pub fn is_given(&self) -> bool {
+        self.look.reads != Reads::Sound
+    }
 }
 
 #[derive(Clone, Debug)]
@@ -71,6 +91,7 @@ pub struct Project {
     pub live_bypass: bool,
     pub replay: bool,        // 覚えた音を返す仕組みを使うか
     pub params: Vec<Param>,  // Bypass、枠で選んだもの、製品のもの、の順
+    pub readouts: Vec<Readout>,
     pub pages: Vec<Page>,
     pub auto_pages: bool, // [[page]] を書かずに、自動で分けた
     pub allows: Vec<Allow>,
@@ -114,11 +135,10 @@ pub fn is_kind(feature: &str) -> bool {
 }
 
 /// 書き方は決まっているが、まだ動かないもの。動くようになったら、ここから消す
-pub const NOT_YET: [Later; 10] = [
+pub const NOT_YET: [Later; 9] = [
     ("audio.midi_in", "MIDI の受け取り", "MIDI input"),
     ("audio.live", "録音スイッチ", "the recording switch"),
     ("param.short", "操作卓の短い表示", "short names on control surfaces"),
-    ("readout", "測った値の受け渡し", "readouts"),
     ("action", "画面のボタン", "buttons in the window"),
     ("ui", "窓の大きさや描き方の指定", "setting the size and the engine of the window"),
     ("ai.connect", "利用者の AI とのつなぎ口", "the connection to the user's AI"),
@@ -298,8 +318,16 @@ fn page() -> Vec<Rule> {
     let params = Rule::new("params", expected, "[\"drive\"]", |value| (1..=PER_PAGE).contains(&value.list().len()) && is_set(value));
     vec![text("name", 32, "Main").need(), params.need()]
 }
-fn readout() -> Vec<Rule> {
-    vec![id("gr"), text("name", 32, "Gain Reduction").need(), text("unit", 16, "dB").or(""), choice("kind", &["value", "gain-reduction"]).or("value")]
+pub fn readout() -> Vec<Rule> {
+    vec![
+        id("gr"),
+        text("name", 32, "Reduction").need(),
+        choice("kind", &["input", "output", "gain-reduction", "value"]).or("value"),
+        choice("look", gauge::NAMES),
+        text("unit", 16, "dB").or(""),
+        Rule::new("min", finite(), "0.0", is_finite),
+        Rule::new("max", finite(), "1.0", is_finite),
+    ]
 }
 fn action() -> Vec<Rule> {
     vec![id("learn"), text("name", 32, "Learn").need(), help(), choice("thread", &["audio", "main"]).need()]
@@ -610,7 +638,67 @@ fn read_pages(source: &mut Source, tables: &[Section], params: &[Param]) -> Vec<
     pages
 }
 
-/// readout と action。まだ動かないので、書き方だけを確かめる
+/// 窓に出せる、測った値の数
+const MAX_READOUTS: usize = 8;
+
+fn read_readouts(source: &mut Source, tables: &[Section], members: &mut Owners) -> Vec<Readout> {
+    if let Some(more) = tables.get(MAX_READOUTS) {
+        let title = say!("[[readout]] が多すぎる（{} 個）", "too many [[readout]] tables ({})", tables.len());
+        let problem = Problem::new("", title).found(tables.len().to_string()).expected(say!("{MAX_READOUTS} 個まで", "up to {MAX_READOUTS}"));
+        source.bad(more, "", problem.fix(pick("ここから後ろを減らす", "remove some from here on")));
+    }
+    let mut readouts: Vec<Readout> = Vec::new();
+    for at in tables {
+        let v = source.read(at, &readout());
+        let (Some(id), Some(kind)) = (v.at("id").text(), v.at("kind").text()) else { continue };
+        let reads = match kind {
+            "value" => Reads::Value,
+            "gain-reduction" => Reads::Drop,
+            _ => Reads::Sound,
+        };
+        if readouts.iter().any(|other| other.id == id) {
+            let problem = Problem::new("C02", say!("id が重なっている：{id}", "repeated id: {id}")).found(shown(v.at("id")));
+            source.bad(at, "id", problem.fix(pick("片方の id を変える", "change one of them")));
+            continue;
+        }
+        if reads != Reads::Sound {
+            take(source, at, names::member(id), members); // Params に入る
+        }
+        // 使わない項目を黙って捨てると、効いていると思わせてしまう
+        let unused: &[&str] = match reads {
+            Reads::Value => &[],
+            Reads::Drop => &["unit", "min"],
+            Reads::Sound => &["unit", "min", "max"],
+        };
+        for key in unused {
+            if let Some(found) = at.data.get(key) {
+                let title = say!("kind が {kind} のとき、{0} は使えない", "{0} cannot be used when kind is {kind}", at.label(key));
+                source.bad(at, key, Problem::new("", title).found(shown(found)).fix(say!("{key} を消す", "remove {key}")));
+            }
+        }
+        let number = |key: &str, usual: f64| v.at(key).number().unwrap_or(usual);
+        let (min, max) = if reads == Reads::Drop { (0.0, number("max", 18.0)) } else { (number("min", 0.0), number("max", 1.0)) };
+        if min >= max {
+            let title = say!("{0} が min より大きくない", "{0} is not above min", at.label("max"));
+            let problem = Problem::new("", title).found(format!("min = {min:?}, max = {max:?}")).expected("min < max");
+            source.bad(at, if at.data.has("max") { "max" } else { "min" }, problem.fix(pick("正しい範囲に直す", "correct the range")));
+        }
+        let usable = || gauge::ALL.iter().filter(|gauge| gauge.reads == reads);
+        let usual = usable().next().expect("どの種類にも、見せ方がある");
+        let look = v.at("look").text().and_then(gauge::find).unwrap_or(usual);
+        if look.reads != reads {
+            let title = say!("kind が {kind} のとき、この {0} は使えない", "this {0} cannot be used when kind is {kind}", at.label("look"));
+            let expected = usable().map(|gauge| format!("\"{}\"", gauge.name)).collect::<Vec<_>>().join(pick("、", ", "));
+            let fix = pick("使えるものにするか、look を消す", "use one of these, or remove look");
+            source.bad(at, "look", Problem::new("", title).found(shown(v.at("look"))).expected(expected).fix(fix));
+        }
+        let unit = if reads == Reads::Drop { "dB".into() } else { string(v.at("unit")) };
+        readouts.push(Readout { id: id.into(), name: string(v.at("name")), unit, kind: kind.into(), look, min, max });
+    }
+    readouts
+}
+
+/// action。まだ動かないので、書き方だけを確かめる
 fn check_ids(source: &mut Source, tables: &[Section], rules: &[Rule]) {
     let mut seen = Vec::new();
     for at in tables {
@@ -680,11 +768,10 @@ pub fn load(root: &Path, report: &mut Report) -> Done<Project> {
     }
     let listed = source.tables(&top, "page");
     let pages = read_pages(source, &listed, &params);
-
-    for (name, rules) in [("readout", readout()), ("action", action())] {
-        let listed = source.tables(&top, name);
-        check_ids(source, &listed, &rules);
-    }
+    let measured = source.tables(&top, "readout");
+    let readouts = read_readouts(source, &measured, &mut members);
+    let actions = source.tables(&top, "action");
+    check_ids(source, &actions, &action());
     for i in [6, 7] {
         source.read(&tables[i], &known[i].1);
     }
@@ -724,6 +811,7 @@ pub fn load(root: &Path, report: &mut Report) -> Done<Project> {
         live_bypass: a.at("live").text() == Some("bypass"),
         replay: is_on(a.at("replay")),
         params,
+        readouts,
         pages,
         auto_pages: listed.is_empty(),
         allows,

@@ -33,6 +33,7 @@ impl Effect for @CLASS@ {
             let y = self.limiter.next(b.both(i).map(|x| x * push));
             b.put(i, y);
         }
+        b.show(&p.gr, self.limiter.reduction()); // {{窓のメーターへ|for the meter in the window}}
     }
 
     fn latency(&self, _: &Params) -> usize {
