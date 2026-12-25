@@ -114,6 +114,7 @@ volund forge --target windows macos    # 選んで作る
 
 - [AI 用の説明書](docs/ai.md)：これ 1 つで製品を作れる。AI に渡すときも、人が読むときも、ここから
 - [音の部品](docs/parts.md)：フィルターや残響などの一覧と使い方、確かめた数字
+- [窓の部品](docs/window.md)：つまみ・ボタン・メーター・グラフの選び方と、新しい部品の作り方
 - [設計書](docs/design.md)：何を、なぜ、どの順で作るか
 - [仕様書](docs/spec.md)：どう動くか
 - [参加のしかた](CONTRIBUTING.ja.md)：不具合の報告、案、コードの送り方。安全にかかわる問題は [Security](SECURITY.md)

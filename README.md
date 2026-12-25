@@ -116,6 +116,7 @@ Every change is tested on 6 machines from GitHub: Windows, macOS and Linux, each
 
 - [Guide for AI agents](docs/en/ai.md): everything you need to make a plugin, in one file. Start here, whether you read it yourself or hand it to an AI
 - [DSP parts](docs/en/parts.md): filters, reverb and the rest, how to use them, and what has been verified
+- [Window parts](docs/en/window.md): how to pick knobs, buttons, meters and graphs, and how to make new ones
 - [Design](docs/en/design.md): what is being built, why, and in what order
 - [Specification](docs/en/spec.md): how everything behaves
 - [Contributing](CONTRIBUTING.md): reporting bugs, proposing ideas and sending code. For security problems, see [Security](SECURITY.md)

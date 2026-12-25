@@ -14,6 +14,7 @@ pub mod look;
 pub mod motion;
 pub(crate) mod parts;
 pub mod piece;
+pub mod plate;
 pub(crate) mod screen;
 pub mod sheet;
 

@@ -255,6 +255,54 @@ fn button(english: bool) -> (Paper, Say) {
     (to, Say("窓のボタンを押してから、製品が動き、進み具合が窓へ戻るまで", "From a press in the window to the product, and the progress back to the window"))
 }
 
+// ---- 窓の部品の約束（docs/window.md 2 章） ----
+
+fn piece(english: bool) -> (Paper, Say) {
+    let (mut to, mid) = (Paper::new(english, 320.0), 150.0);
+    let (join, out, wall) = (250.0, 408.0, WIDE - EDGE - 176.0);
+    let mut ways = Vec::new();
+    for (name, call, y) in [(Say("音", "Sound"), "hear()", mid - 84.0), (Say("指", "Finger"), "touch()", mid), (Say("時間", "Time"), "step()", mid + 84.0)] {
+        let way = format!("M{EDGE} {y}H112C{} {y} {} {mid} {join} {mid}", 112.0 * 0.5 + join * 0.5, 112.0 * 0.5 + join * 0.5);
+        to.line(&way, THIN, 0.5);
+        to.head(name, at(EDGE, y - 11.0), Left);
+        to.note(Say(call, call), at(EDGE, y + 22.0), Left);
+        ways.push(way);
+    }
+    to.line(&format!("M{join} {mid}H{out}"), BOLD, 1.0);
+    to.line(&format!("M{out} {mid}H{wall}"), THIN, 0.5);
+    to.head(Say("覚えているもの", "What it remembers"), at(join, mid - 18.0), Left);
+    to.note(Say("値、傾き、\n押しているか", "The value, the lean,\nwhether it is held"), at(join, mid + 26.0), Left);
+    to.head(Say("draw()", "draw()"), at(out + 28.0, mid - 18.0), Left);
+    // 右は、てんびんのメーターが傾く前と後。違う所のある升だけを囲む
+    let tile = crate::view::canvas::TILE as f32;
+    let (cx, half, thick, old, new) = (wall + 88.0, 72.0, BOLD * 0.5, 9.0, 40.0);
+    let ink = |lean: f32, x: f32, y: f32| x.abs() <= half && (y - lean * x / half).abs() <= thick;
+    for i in 0..=11 {
+        let d = tile * i as f32;
+        to.line(&format!("M{} {}v176M{wall} {}h176", wall + d, mid - 88.0, mid - 88.0 + d), THIN, 0.16);
+    }
+    let mut stale = 0;
+    for (row, column) in (0..11).flat_map(|row| (0..11).map(move |column| (row, column))) {
+        let (x, y) = (tile * column as f32, tile * row as f32);
+        if (0..256).any(|i| {
+            let (dx, dy) = (x + (i % 16) as f32 + 0.5 - 88.0, y + (i / 16) as f32 + 0.5 - 88.0);
+            ink(old, dx, dy) != ink(new, dx, dy)
+        }) {
+            stale += 1;
+            to.line(&format!("M{} {}h{tile}v{tile}h-{tile}Z", wall + x, mid - 88.0 + y), THIN, 0.6);
+        }
+    }
+    to.line(&format!("M{} {}L{} {}", cx - half, mid - old, cx + half, mid + old), BOLD, 0.16);
+    to.line(&format!("M{} {}L{} {}", cx - half, mid - new, cx + half, mid + new), BOLD, 1.0);
+    let count = if english { format!("{stale} of 121 tiles\nare painted again") } else { format!("121 升のうち、違う {stale} 升だけ\n塗り直す") };
+    let count: &'static str = count.leak();
+    to.note(Say(count, count), at(wall, mid + 112.0), Left);
+    for (i, way) in ways.iter().enumerate() {
+        to.flow(&format!("{way}H{wall}"), 6.0, 6.0, i as f32 * 2.0);
+    }
+    (to, Say("音・指・時間が部品の覚えているものを変え、違う升だけが塗り直されるまで", "Sound, finger and time change what a part remembers, and only the tiles that differ are painted again"))
+}
+
 // ---- 作る流れ（docs/design.md 6 章） ----
 
 fn make(english: bool) -> (Paper, Say) {
@@ -451,7 +499,7 @@ fn knob(english: bool) -> (Paper, Say) {
 const MARKS_HEAD: Type = Type { size: 13.0, weight: 560.0, gap: 0.0 };
 
 type Figure = fn(bool) -> (Paper, Say);
-const FIGURES: [(&str, Figure); 7] = [("make", make), ("inside", inside), ("paths", paths), ("meters", meters), ("button", button), ("sheath", sheath), ("knob", knob)];
+const FIGURES: [(&str, Figure); 8] = [("make", make), ("inside", inside), ("paths", paths), ("meters", meters), ("button", button), ("piece", piece), ("sheath", sheath), ("knob", knob)];
 
 /// 図の全部：（ファイルの名前、中身）
 fn figures() -> Vec<(String, String)> {
@@ -477,11 +525,12 @@ fn 図_設計書のものが_今のコードと同じ() {
             std::fs::write(folder.join(name), svg).unwrap();
         }
     }
-    let texts = ["docs/design.md", "docs/en/design.md"].map(|path| std::fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join(path)).unwrap());
+    let read = |path: &str| std::fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join(path)).unwrap();
+    let texts = ["docs", "docs/en"].map(|folder| ["design.md", "window.md"].map(|name| read(&format!("{folder}/{name}"))).concat());
     let old: Vec<&str> = figures.iter().filter(|(name, svg)| std::fs::read_to_string(folder.join(name)).ok().as_ref() != Some(svg)).map(|(name, _)| name.as_str()).collect();
     assert!(old.is_empty(), "図が古い：{old:?}。VOLUND_FIGURES=write cargo test --lib 図_ で書き直し、設計書の文も確かめる");
     for (name, _) in &figures {
-        assert!(texts[usize::from(name.contains("-en-"))].contains(&format!("images/figures/{name}")), "{name} が、設計書のどこにもない");
+        assert!(texts[usize::from(name.contains("-en-"))].contains(&format!("images/figures/{name}")), "{name} が、設計書にも窓の部品の説明書にもない");
     }
     let known: BTreeSet<_> = figures.iter().map(|(name, _)| name.clone()).collect();
     let there: BTreeSet<_> = std::fs::read_dir(&folder).unwrap().map(|file| file.unwrap().file_name().into_string().unwrap()).collect();

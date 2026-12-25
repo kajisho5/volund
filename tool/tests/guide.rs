@@ -42,6 +42,17 @@ fn every_feature() {
     assert_eq!(listed, FEATURES.split(' ').filter(|name| !own.contains(name)).collect::<Vec<_>>());
 }
 
+/// 窓の部品の説明書にあるコードは、本当に使っているファイルと同じ。選べる数も合っている
+#[test]
+fn the_window_guide() {
+    let guide = include_str!("../../docs/window.md");
+    assert_eq!(between(guide, "```rust\n", "```"), include_str!("../../src/view/kit/tilt.rs"));
+    for (item, count) in [("[[param]]", look::NAMES.len()), ("[[readout]]", gauge::NAMES.len()), ("[[action]]", beat::NAMES.len())] {
+        let row = guide.lines().find(|line| line.starts_with(&format!("| `{item}` |"))).unwrap();
+        assert_eq!(row.trim_end_matches(" |").rsplit(' ').next(), Some(&*count.to_string()), "{row}");
+    }
+}
+
 /// `look` に書ける名前は、仕様書の表に 1 回ずつ、日本語でも英語でも、同じ並びで載っている。足したのに書き忘れたら落ちる
 #[test]
 fn every_look() {

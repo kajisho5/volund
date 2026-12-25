@@ -281,6 +281,7 @@ fn メーター_聞こえる大きさ() {
 #[ignore = "速さを測るだけ"]
 fn メーター_速さ() {
     let only = std::env::var("VOLUND_METER").unwrap_or_default();
+    let turns: usize = std::env::var("VOLUND_TURNS").map_or(1200, |turns| turns.parse().unwrap());
     for zoom in [1.0_f32, 2.0] {
         for gauge in ALL.iter().filter(|gauge| only.is_empty() || gauge.name == only) {
             let info = with(&[gauge]);
@@ -290,7 +291,7 @@ fn メーター_速さ() {
             // 実際の音に近い、高さと大きさの変わる音
             let all: Vec<News> = (0..240).map(|i| news(info, i, 0.05 + 0.9 * (i as f32 * 0.13).sin().abs())).collect();
             let (mut hear, mut step, mut paint, mut tiles) = (Vec::new(), Vec::new(), Vec::new(), 0);
-            for i in 0..1200 {
+            for i in 0..turns {
                 let clock = std::time::Instant::now();
                 window.screen.hear(&all[i % all.len()]);
                 let heard = clock.elapsed();
@@ -303,9 +304,40 @@ fn メーター_速さ() {
             }
             let [hear, step, paint] = [hear, step, paint].map(|mut x| {
                 x.sort();
-                x[600].as_secs_f64() * 1.0e6
+                x[turns / 2].as_secs_f64() * 1.0e6
             });
-            println!("{zoom} 倍 {:12} 聞く {hear:6.1}、進める {step:6.1}、塗る {paint:7.1} µs、{:4} 枚", gauge.name, tiles / 1200);
+            println!("{zoom} 倍 {:12} 聞く {hear:6.1}、進める {step:6.1}、塗る {paint:7.1} µs、{:4} 枚", gauge.name, tiles / turns);
         }
     }
+}
+
+/// つり合いのメーター：ピンクノイズで水平、低い音で左、高い音で右が沈む。押している間は動かない
+#[test]
+fn メーター_つり合い() {
+    let lean = |piece: &dyn crate::view::piece::Piece| piece.says().split(' ').nth(1).unwrap().parse::<f32>().unwrap();
+    let hear = |piece: &mut dyn crate::view::piece::Piece, seconds: f32, wave: &mut dyn FnMut(f32) -> f32| {
+        for frame in 0..(seconds * 60.0) as usize {
+            let part: Vec<f32> = (0..800).map(|i| wave((frame * 800 + i) as f32 / RATE)).collect();
+            piece.hear(&Sound { left: &part, right: &part, rate: RATE });
+            piece.step(FRAME);
+        }
+    };
+    let new = || (crate::view::gauge::TILT.make)(&Scale { unit: "", min: 0.0, max: 0.0, wide: 160.0 });
+    // 20 Hz〜20 kHz に、3 分の 1 オクターブずつ、同じ強さの音を並べる。1 オクターブごとの強さは、ピンクノイズと同じ
+    let mut pink = |t: f32| (0..31).map(|i| (TAU * (20.0 * 2.0_f32.powf(i as f32 / 3.0) * t).fract() + i as f32 * i as f32).sin()).sum::<f32>() * 0.03;
+    let mut even = new();
+    hear(&mut *even, 4.0, &mut pink);
+    assert!(lean(&*even).abs() < 0.5, "どの高さも同じ強さで {}", even.says());
+    let mut tone = new();
+    hear(&mut *tone, 2.0, &mut |t| (TAU * 100.0 * t).sin() * 0.5);
+    assert!(lean(&*tone) < -11.5, "100 Hz で {}", tone.says());
+    let touch = |phase, taps| Touch { phase, at: at(80.0, 40.0), from: at(80.0, 40.0), turn: at(0.0, 0.0), taps, fine: false };
+    tone.touch(&touch(Phase::Down, 1));
+    hear(&mut *tone, 1.0, &mut |t| (TAU * 6000.0 * t).sin() * 0.5);
+    assert!(lean(&*tone) < -11.5, "押している間に動いた：{}", tone.says());
+    tone.touch(&touch(Phase::Up, 1));
+    hear(&mut *tone, 3.0, &mut |t| (TAU * 6000.0 * t).sin() * 0.5);
+    assert!(lean(&*tone) > 11.5, "6 kHz で {}", tone.says());
+    hear(&mut *tone, 6.0, &mut |_| 0.0);
+    assert_eq!(lean(&*tone), 0.0, "音が止まっても戻らない");
 }

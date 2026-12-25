@@ -1,0 +1,83 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 320" width="760" height="320" fill="none" color="#111317" style="--alarm:#ed3b17" font-family="Geist,'Hiragino Sans','Noto Sans JP','Noto Sans CJK JP','Yu Gothic UI',sans-serif" role="img">
+<title>音・指・時間が部品の覚えているものを変え、違う升だけが塗り直されるまで</title>
+<style>@keyframes go{to{offset-distance:100%}}.go{offset-rotate:0deg;animation:go linear infinite}@media(prefers-reduced-motion:reduce){.go{display:none}}</style>
+<defs>
+<path id="b65" d="m225 12q-83 0-134-38q-52-39-52-108q0-69 44-108q43-39 130-56l177-35q0-57-26-86q-26-28-76-28q-47 0-74 22q-26 21-35 61l-131-7q15-84 78-130q62-45 162-45q114 0 172 57q58 58 58 164l0 195q0 21 7 29q8 8 23 8l17 0l0 93q-6 2-19 4q-14 1-27 1q-34 0-59-12q-26-10-41-37q-14-26-14-72l11 8q-8 35-34 63q-27 27-67 42q-40 15-90 15m26-93q43 0 74-17q31-17 49-47q16-31 16-71l0-30l-138 28q-43 9-61 26q-19 18-19 46q0 31 21 48q20 17 58 17"/>
+<path id="b68" d="m260 12q-68 0-117-34q-50-34-77-97q-27-63-27-148q0-86 27-148q27-62 77-97q51-34 117-34q56 0 99 23q42 23 63 64l0-251l129 0l0 710l-121 0l-3-79q-22 43-67 67q-44 24-100 24m39-104q40 0 68-20q27-20 42-59q13-40 13-96q0-58-13-96q-15-39-42-59q-28-21-68-21q-58 0-93 47q-34 48-34 129q0 80 34 127q35 48 93 48"/>
+<path id="b8" d="m179 110q-136-212-136-430q0-219 136-430l115 0q-123 215-123 430q0 107 31 214q31 108 92 216l-115 0"/>
+<path id="b82" d="m71 0l0-534l119 0l5 148l-10-3q12-76 45-111q33-34 91-34l49 0l0 109l-49 0q-42 0-69 13q-26 12-40 37q-13 25-13 68l0 307l-128 0"/>
+<path id="b87" d="m182 0l-161-534l132 0l103 389l107-389l112 0l108 389l104-389l131 0l-161 534l-132 0l-106-358l-105 358l-132 0"/>
+<path id="b9" d="m127 110l-114 0q62-108 92-216q31-107 31-214q0-215-123-430l114 0q137 211 137 430q0 218-137 430"/>
+<path id="n65" d="m223 12q-82 0-131-38q-50-38-50-106q0-69 42-108q40-39 127-56l185-35q0-62-30-94q-30-31-87-31q-52 0-82 23q-30 23-40 67l-106-7q15-78 75-125q59-46 153-46q107 0 163 57q55 58 55 161l0 210q0 19 6 27q8 7 23 7l19 0l0 82q-4 1-15 2q-12 1-22 1q-36 0-59-12q-24-10-36-36q-12-25-12-67l11 4q-8 34-34 62q-27 27-67 43q-40 15-88 15m16-82q49 0 84-18q35-20 54-53q19-33 19-76l0-35l-159 31q-50 9-69 28q-20 20-20 51q0 34 24 54q24 18 67 18"/>
+<path id="n67" d="m293 12q-77 0-132-34q-57-34-88-97q-31-62-31-146q0-85 31-147q31-62 88-97q55-35 132-35q63 0 113 23q50 22 82 65q31 42 40 103l-106 6q-9-52-44-79q-34-28-85-28q-69 0-107 50q-38 50-38 139q0 87 38 137q38 50 107 50q51 0 86-28q35-30 43-88l106 6q-9 61-40 106q-31 45-81 70q-50 24-114 24"/>
+<path id="n69" d="m292 12q-77 0-132-34q-57-34-87-97q-31-62-31-146q0-85 31-147q30-62 86-97q55-35 130-35q72 0 127 34q55 33 85 95q30 63 30 153l0 26l-383 0q5 79 43 119q38 40 102 40q48 0 80-23q31-22 44-60l106 8q-21 73-82 119q-62 45-149 45m-144-327l274 0q-5-72-41-106q-36-34-92-34q-57 0-94 36q-37 35-47 104"/>
+<path id="n72" d="m77 0l0-710l101 0l0 297l-13-1q10-45 34-73q23-28 59-42q35-15 77-15q57 0 97 26q40 25 61 71q20 46 20 105l0 342l-102 0l0-315q0-72-25-108q-25-35-78-35q-59 0-95 37q-35 37-35 108l0 313l-101 0"/>
+<path id="n79" d="m293 12q-76 0-132-34q-57-34-88-97q-31-62-31-146q0-85 31-148q31-62 88-96q56-35 132-35q75 0 132 35q56 34 87 96q31 63 31 148q0 84-31 146q-31 63-87 97q-57 34-132 34m0-90q68 0 107-50q38-50 38-137q0-89-38-139q-39-50-107-50q-69 0-107 50q-38 50-38 139q0 87 38 137q38 50 107 50"/>
+<path id="n8" d="m182 110q-137-210-137-430q0-221 137-430l91 0q-125 216-125 430q0 107 31 214q32 108 94 216l-91 0"/>
+<path id="n80" d="m77 150l0-682l95 0l2 114l-12-6q20-59 66-89q46-31 107-31q78 0 129 39q50 38 75 101q25 64 25 139q0 73-25 136q-26 64-76 102q-50 39-128 39q-41 0-76-14q-35-14-60-39q-24-25-34-60l13-13l0 264l-101 0m241-228q65 0 102-50q38-49 38-137q0-90-38-139q-37-50-102-50q-43 0-75 21q-31 21-48 62q-17 43-17 106q0 61 17 104q16 41 48 63q32 20 75 20"/>
+<path id="n82" d="m77 0l0-532l91 0l5 140l-9-3q11-72 44-104q33-33 90-33l51 0l0 92l-50 0q-41 0-68 14q-26 13-40 41q-13 27-13 70l0 315l-101 0"/>
+<path id="n83" d="m279 12q-77 0-128-23q-51-23-78-64q-27-40-31-92l105-6q8 45 38 71q29 27 94 27q50 0 77-16q28-17 28-53q0-19-10-33q-9-13-35-22q-27-11-78-20q-77-14-120-35q-44-21-62-51q-17-31-17-74q0-72 55-118q53-47 156-47q73 0 119 24q46 25 71 65q24 40 28 85l-104 6q-2-25-14-46q-13-22-37-34q-25-13-65-13q-53 0-78 20q-26 21-26 53q0 25 10 40q10 16 36 25q25 10 68 18q80 13 126 33q45 20 64 50q19 31 19 74q0 75-59 115q-58 41-152 41"/>
+<path id="n84" d="m278 0q-76 0-111-35q-36-34-36-108l0-513l102 0l0 507q0 37 16 51q16 14 49 14l76 0l0 84l-96 0m-226-448l0-84l322 0l0 84l-322 0"/>
+<path id="n85" d="m251 12q-80 0-127-54q-47-53-47-147l0-343l101 0l0 316q0 73 25 107q25 35 78 35q58 0 92-38q33-38 33-107l0-313l102 0l0 532l-96 0l0-137l14 6q-15 69-60 106q-45 37-115 37"/>
+<path id="n9" d="m105 110l-90 0q62-108 93-216q32-107 32-214q0-214-125-430l90 0q138 209 138 430q0 220-138 430"/>
+</defs>
+<path d="M20 66H112C181 66 181 150 250 150" stroke="currentColor" stroke-width="1.2" stroke-opacity="0.5"/>
+<text x="20" y="55" font-size="15" font-weight="600" text-anchor="start" fill="currentColor">音</text>
+<g transform="translate(20 88)scale(0.013)" fill="currentColor" fill-opacity="0.6"><use href="#n72" x="0"/><use href="#n69" x="577"/><use href="#n65" x="1150"/><use href="#n82" x="1712"/><use href="#n8" x="2103"/><use href="#n9" x="2390"/></g>
+<path d="M20 150H112C181 150 181 150 250 150" stroke="currentColor" stroke-width="1.2" stroke-opacity="0.5"/>
+<text x="20" y="139" font-size="15" font-weight="600" text-anchor="start" fill="currentColor">指</text>
+<g transform="translate(20 172)scale(0.013)" fill="currentColor" fill-opacity="0.6"><use href="#n84" x="0"/><use href="#n79" x="390"/><use href="#n85" x="965"/><use href="#n67" x="1538"/><use href="#n72" x="2088"/><use href="#n8" x="2677"/><use href="#n9" x="2964"/></g>
+<path d="M20 234H112C181 234 181 150 250 150" stroke="currentColor" stroke-width="1.2" stroke-opacity="0.5"/>
+<text x="20" y="223" font-size="15" font-weight="600" text-anchor="start" fill="currentColor">時間</text>
+<g transform="translate(20 256)scale(0.013)" fill="currentColor" fill-opacity="0.6"><use href="#n83" x="0"/><use href="#n84" x="504"/><use href="#n69" x="894"/><use href="#n80" x="1457"/><use href="#n8" x="2062"/><use href="#n9" x="2349"/></g>
+<path d="M250 150H408" stroke="currentColor" stroke-width="6.5"/>
+<path d="M408 150H564" stroke="currentColor" stroke-width="1.2" stroke-opacity="0.5"/>
+<text x="250" y="132" font-size="15" font-weight="600" text-anchor="start" fill="currentColor">覚えているもの</text>
+<text x="250" y="176" font-size="13" font-weight="400" text-anchor="start" fill="currentColor" fill-opacity="0.6">値、傾き、</text>
+<text x="250" y="194" font-size="13" font-weight="400" text-anchor="start" fill="currentColor" fill-opacity="0.6">押しているか</text>
+<g transform="translate(436 132)scale(0.015)" fill="currentColor"><use href="#b68" x="0"/><use href="#b82" x="627"/><use href="#b65" x="998"/><use href="#b87" x="1552"/><use href="#b8" x="2391"/><use href="#b9" x="2697"/></g>
+<path d="M564 62v176M564 62h176" stroke="currentColor" stroke-width="1.2" stroke-opacity="0.16"/>
+<path d="M580 62v176M564 78h176" stroke="currentColor" stroke-width="1.2" stroke-opacity="0.16"/>
+<path d="M596 62v176M564 94h176" stroke="currentColor" stroke-width="1.2" stroke-opacity="0.16"/>
+<path d="M612 62v176M564 110h176" stroke="currentColor" stroke-width="1.2" stroke-opacity="0.16"/>
+<path d="M628 62v176M564 126h176" stroke="currentColor" stroke-width="1.2" stroke-opacity="0.16"/>
+<path d="M644 62v176M564 142h176" stroke="currentColor" stroke-width="1.2" stroke-opacity="0.16"/>
+<path d="M660 62v176M564 158h176" stroke="currentColor" stroke-width="1.2" stroke-opacity="0.16"/>
+<path d="M676 62v176M564 174h176" stroke="currentColor" stroke-width="1.2" stroke-opacity="0.16"/>
+<path d="M692 62v176M564 190h176" stroke="currentColor" stroke-width="1.2" stroke-opacity="0.16"/>
+<path d="M708 62v176M564 206h176" stroke="currentColor" stroke-width="1.2" stroke-opacity="0.16"/>
+<path d="M724 62v176M564 222h176" stroke="currentColor" stroke-width="1.2" stroke-opacity="0.16"/>
+<path d="M740 62v176M564 238h176" stroke="currentColor" stroke-width="1.2" stroke-opacity="0.16"/>
+<path d="M580 94h16v16h-16Z" stroke="currentColor" stroke-width="1.2" stroke-opacity="0.6"/>
+<path d="M580 110h16v16h-16Z" stroke="currentColor" stroke-width="1.2" stroke-opacity="0.6"/>
+<path d="M596 110h16v16h-16Z" stroke="currentColor" stroke-width="1.2" stroke-opacity="0.6"/>
+<path d="M612 110h16v16h-16Z" stroke="currentColor" stroke-width="1.2" stroke-opacity="0.6"/>
+<path d="M580 126h16v16h-16Z" stroke="currentColor" stroke-width="1.2" stroke-opacity="0.6"/>
+<path d="M596 126h16v16h-16Z" stroke="currentColor" stroke-width="1.2" stroke-opacity="0.6"/>
+<path d="M612 126h16v16h-16Z" stroke="currentColor" stroke-width="1.2" stroke-opacity="0.6"/>
+<path d="M628 126h16v16h-16Z" stroke="currentColor" stroke-width="1.2" stroke-opacity="0.6"/>
+<path d="M580 142h16v16h-16Z" stroke="currentColor" stroke-width="1.2" stroke-opacity="0.6"/>
+<path d="M596 142h16v16h-16Z" stroke="currentColor" stroke-width="1.2" stroke-opacity="0.6"/>
+<path d="M612 142h16v16h-16Z" stroke="currentColor" stroke-width="1.2" stroke-opacity="0.6"/>
+<path d="M628 142h16v16h-16Z" stroke="currentColor" stroke-width="1.2" stroke-opacity="0.6"/>
+<path d="M644 142h16v16h-16Z" stroke="currentColor" stroke-width="1.2" stroke-opacity="0.6"/>
+<path d="M660 142h16v16h-16Z" stroke="currentColor" stroke-width="1.2" stroke-opacity="0.6"/>
+<path d="M676 142h16v16h-16Z" stroke="currentColor" stroke-width="1.2" stroke-opacity="0.6"/>
+<path d="M692 142h16v16h-16Z" stroke="currentColor" stroke-width="1.2" stroke-opacity="0.6"/>
+<path d="M708 142h16v16h-16Z" stroke="currentColor" stroke-width="1.2" stroke-opacity="0.6"/>
+<path d="M660 158h16v16h-16Z" stroke="currentColor" stroke-width="1.2" stroke-opacity="0.6"/>
+<path d="M676 158h16v16h-16Z" stroke="currentColor" stroke-width="1.2" stroke-opacity="0.6"/>
+<path d="M692 158h16v16h-16Z" stroke="currentColor" stroke-width="1.2" stroke-opacity="0.6"/>
+<path d="M708 158h16v16h-16Z" stroke="currentColor" stroke-width="1.2" stroke-opacity="0.6"/>
+<path d="M676 174h16v16h-16Z" stroke="currentColor" stroke-width="1.2" stroke-opacity="0.6"/>
+<path d="M692 174h16v16h-16Z" stroke="currentColor" stroke-width="1.2" stroke-opacity="0.6"/>
+<path d="M708 174h16v16h-16Z" stroke="currentColor" stroke-width="1.2" stroke-opacity="0.6"/>
+<path d="M708 190h16v16h-16Z" stroke="currentColor" stroke-width="1.2" stroke-opacity="0.6"/>
+<path d="M580 141L724 159" stroke="currentColor" stroke-width="6.5" stroke-opacity="0.16"/>
+<path d="M580 110L724 190" stroke="currentColor" stroke-width="6.5"/>
+<text x="564" y="262" font-size="13" font-weight="400" text-anchor="start" fill="currentColor" fill-opacity="0.6">121 升のうち、違う 25 升だけ</text>
+<text x="564" y="280" font-size="13" font-weight="400" text-anchor="start" fill="currentColor" fill-opacity="0.6">塗り直す</text>
+<circle class="go" r="6" fill="currentColor" style="offset-path:path('M20 66H112C181 66 181 150 250 150H564');animation-duration:6s;animation-delay:-0s"/>
+<circle class="go" r="6" fill="currentColor" style="offset-path:path('M20 150H112C181 150 181 150 250 150H564');animation-duration:6s;animation-delay:-2s"/>
+<circle class="go" r="6" fill="currentColor" style="offset-path:path('M20 234H112C181 234 181 150 250 150H564');animation-duration:6s;animation-delay:-4s"/>
+</svg>

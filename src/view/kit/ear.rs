@@ -22,13 +22,15 @@ pub struct Ear {
     pub bands: [f32; BANDS],
     /// 帯ごとの左右。−1 が左、1 が右
     pub sides: [f32; BANDS],
+    /// 帯ごとの、左右のそろい具合。1 なら同じ、−1 なら逆
+    pub alike: [f32; BANDS],
 }
 
 impl Default for Ear {
     fn default() -> Self {
         Ear {
             ring: [vec![0.0; SIZE], vec![0.0; SIZE]], place: 0, rate: 0.0, fresh: false, fft: Fft::default(), fade: Vec::new(), spans: Vec::new(),
-            bands: [-120.0; BANDS], sides: [0.0; BANDS],
+            bands: [-120.0; BANDS], sides: [0.0; BANDS], alike: [0.0; BANDS],
         }
     }
 }
@@ -76,25 +78,29 @@ impl Ear {
             let m = SIZE - k;
             let (lr, li) = (re[k] + re[m], im[k] - im[m]);
             let (rr, ri) = (im[k] + im[m], re[m] - re[k]);
-            ((lr * lr + li * li) * 0.25, (rr * rr + ri * ri) * 0.25)
+            ((lr * lr + li * li) * 0.25, (rr * rr + ri * ri) * 0.25, (lr * rr + li * ri) * 0.25)
         };
         for (i, &(a, b)) in self.spans.iter().enumerate() {
             let (mut l, mut r) = (0.0_f32, 0.0_f32);
+            let mut both = (0.0_f32, 1.0e-12_f32); // 左右を掛けたものと、大きさ
             if b - a < 1.0 {
                 // 低い所は、となりの 2 点の間を取る
                 let k = (a + b) * 0.5;
                 let (p, q, t) = (power(k as usize), power(k as usize + 1), k.fract());
                 (l, r) = (p.0 + (q.0 - p.0) * t, p.1 + (q.1 - p.1) * t);
+                both = (p.2 + (q.2 - p.2) * t, both.1 + (l * r).sqrt());
             } else {
                 for k in a.ceil() as usize..=b as usize {
                     let p = power(k);
                     (l, r) = (l.max(p.0), r.max(p.1));
+                    both = (both.0 + p.2, both.1 + (p.0 * p.1).sqrt());
                 }
             }
             // 窓の分（4 倍）を戻して、いっぱいの正弦波を 0 dB にする
             let scale = (4.0 / SIZE as f32).powi(2);
             self.bands[i] = 10.0 * ((l.max(r) * scale).max(1.0e-12)).log10();
             self.sides[i] = if l + r > 1.0e-9 { (r.sqrt() - l.sqrt()) / (r.sqrt() + l.sqrt()) } else { 0.0 };
+            self.alike[i] = (both.0 / both.1).clamp(-1.0, 1.0);
         }
     }
 }

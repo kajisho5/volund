@@ -7,9 +7,10 @@ use crate::value::{Value, table};
 use std::collections::BTreeSet;
 
 /// 名前、日本語、英語
-const BOOKS: [(&str, &str, &str); 3] = [
+const BOOKS: [(&str, &str, &str); 4] = [
     ("guide", include_str!("../docs/ai.md"), include_str!("../docs/en/ai.md")),
     ("parts", include_str!("../docs/parts.md"), include_str!("../docs/en/parts.md")),
+    ("window", include_str!("../docs/window.md"), include_str!("../docs/en/window.md")),
     ("spec", include_str!("../docs/spec.md"), include_str!("../docs/en/spec.md")),
 ];
 /// 探したときに出す章の数
@@ -18,7 +19,7 @@ const SHOWN: usize = 8;
 const LONG: usize = 12;
 
 pub fn options() -> Vec<Opt> {
-    vec![Opt::flag("WORD", pick("guide・parts・spec と章の番号か、探す言葉", "guide, parts or spec and a chapter, or words to look for")).many()]
+    vec![Opt::flag("WORD", pick("guide・parts・window・spec と章の番号か、探す言葉", "guide, parts, window or spec and a chapter, or words to look for")).many()]
 }
 
 /// 番号のある見出しから始まる、ひと続き。はじめの章より前は、番号が空

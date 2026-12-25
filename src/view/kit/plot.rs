@@ -1056,7 +1056,11 @@ impl Piece for Lane {
                 if let Some(i) = self.held {
                     let last = self.points.len() - 1;
                     // 両端は、上下だけ。間の点は、となりを越えない
-                    let x = if i == 0 { 0.0 } else if i == last { 1.0 } else { place.0.clamp(self.points[i - 1].0 + 0.01, self.points[i + 1].0 - 0.01) };
+                    let x = if i == 0 { 0.0 } else if i == last { 1.0 } else {
+                        // すきまが狭くて入れないときは、2 つのまんなか
+                        let (a, b) = (self.points[i - 1].0, self.points[i + 1].0);
+                        if b - a > 0.02 { place.0.clamp(a + 0.01, b - 0.01) } else { (a + b) * 0.5 }
+                    };
                     self.points[i] = (x, place.1);
                 }
             }

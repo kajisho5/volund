@@ -4,7 +4,7 @@ use super::*;
 use crate::view::parts::Face;
 use crate::view::screen::Screen;
 use crate::view::sheet::LIGHT;
-use crate::window::KIND;
+use crate::window::{BEAT, KIND, Pace};
 use std::time::{Duration, Instant};
 
 #[cfg(target_os = "macos")]
@@ -104,6 +104,29 @@ pub(super) fn fresh_of(values: &[f64], width: u32, height: u32) -> Vec<u32> {
     let mut to = vec![0; (width * height) as usize];
     screen.paint_into(&mut to);
     to
+}
+
+#[test]
+fn 窓_重い絵でも_描く時間は全体の_4_割まで() {
+    // (1 回に描く時間, 1 秒に描く回数の下と上)
+    for (cost, least, most) in [(1.0, 62, 63), (6.0, 62, 63), (8.0, 31, 32), (12.0, 31, 32), (20.0, 15, 21), (60.0, 7, 9)] {
+        let (start, cost) = (Instant::now(), Duration::from_secs_f32(cost / 1000.0));
+        let (mut pace, mut now, mut count) = (Pace::default(), start, 0);
+        let end = start + Duration::from_secs(1);
+        while now < end {
+            if !pace.is_resting(now) {
+                pace.drew(now, now + cost);
+                count += 1;
+                now += cost;
+            }
+            // 次に時計が鳴るまで待つ
+            let beat = Duration::from_millis(BEAT.into());
+            now = start + beat * ((now - start).as_micros() / beat.as_micros() + 1) as u32;
+        }
+        assert!((least..=most).contains(&count), "{cost:?} の絵を、1 秒に {count} 回描いた");
+        // 休む長さには上限があるので、60 ミリ秒もかかる絵だけは半分を超える
+        assert!(cost > Duration::from_millis(33) || cost * count <= Duration::from_millis(410), "{cost:?} の絵に {:?} 使った", cost * count);
+    }
 }
 
 #[test]

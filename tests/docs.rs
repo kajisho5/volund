@@ -4,9 +4,10 @@ use crate::scene::{Scene, between};
 use crate::{has_japanese, json, only, summary, text, texts, value::Value};
 
 /// 名前、日本語、英語
-const BOOKS: [(&str, &str, &str); 3] = [
+const BOOKS: [(&str, &str, &str); 4] = [
     ("guide", include_str!("../docs/ai.md"), include_str!("../docs/en/ai.md")),
     ("parts", include_str!("../docs/parts.md"), include_str!("../docs/en/parts.md")),
+    ("window", include_str!("../docs/window.md"), include_str!("../docs/en/window.md")),
     ("spec", include_str!("../docs/spec.md"), include_str!("../docs/en/spec.md")),
 ];
 
@@ -32,7 +33,7 @@ fn data(scene: &Scene, words: &[&str], lang: &str) -> Value {
     json::read(&docs(scene, &[words, &["--json"]].concat(), lang)).unwrap().at("docs").clone()
 }
 
-/// 一覧には、3 冊の全部の章がある。はじめに、まず読むものを言う
+/// 一覧には、4 冊の全部の章がある。はじめに、まず読むものを言う
 #[test]
 fn the_list() {
     let scene = Scene::new();
@@ -93,7 +94,7 @@ fn chapters() {
 #[test]
 fn settings_and_checks_come_first() {
     let scene = Scene::new();
-    let spec = BOOKS[2].1;
+    let spec = BOOKS[3].1;
     let settings = between(spec, "\n### 3.2 ", "\n### 3.3 ").lines().filter_map(|line| line.strip_prefix("| `")?.split('`').next());
     let checks = between(spec, "\n## 15. ", "\n### 測り方").lines().filter_map(|line| line.strip_prefix("| ")?.split(' ').next()).filter(|word| word.len() == 3 && word.is_ascii() && word.ends_with(|c: char| c.is_ascii_digit()));
     let words: Vec<_> = settings.map(|word| (word, &["guide 2", "guide 2.1", "guide 2.2", "spec 3.2"][..])).chain(checks.map(|word| (word, &["spec 15"][..]))).collect();
@@ -150,7 +151,7 @@ fn nothing_found() {
 fn every_example_works() {
     let scene = Scene::new();
     let pages = [
-        BOOKS[0].1, BOOKS[0].2, BOOKS[1].1, BOOKS[1].2, BOOKS[2].1, BOOKS[2].2,
+        BOOKS[0].1, BOOKS[0].2, BOOKS[1].1, BOOKS[1].2, BOOKS[2].1, BOOKS[2].2, BOOKS[3].1, BOOKS[3].2,
         include_str!("../tool/template/AGENTS.md"), include_str!("../tool/template/en/AGENTS.md"), include_str!("../tool/template/volund.toml"),
     ];
     let mut seen = Vec::new();

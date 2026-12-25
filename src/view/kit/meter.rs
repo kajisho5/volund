@@ -27,6 +27,7 @@ pub const ALL: &[Entry] = &[
     Entry { name: ["Spectrum", "周波数"], say: ["The faint line remembers the loudest. Tap to forget", "薄い線は、いちばん大きかった所"], make: || Box::new(Spectrum::new(LARGE)) },
     Entry { name: ["History", "これまで"], say: ["The last six seconds. Hold to freeze", "直前の 6 秒。押している間は止まる"], make: || Box::new(History::new(LARGE)) },
     Entry { name: ["Spectrogram", "音の写真"], say: ["Time across, pitch up. Hold to freeze", "横が時間、縦が高さ。押すと止まる"], make: || Box::new(Spectrogram::new(LARGE)) },
+    super::tilt::ENTRY,
 ];
 
 /// 横に広いものの、いちばん狭いときの幅。窓の 3 列ぶんと、左右の空き。行に空きがあれば、窓がもっと広くする

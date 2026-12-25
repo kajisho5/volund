@@ -1,15 +1,26 @@
 //! 部品のひとそろい。どれも「1 本の線」の、太さ・長さ・曲がり具合だけでできている
 
 pub mod ear;
+pub mod field;
+pub mod fire;
+pub mod form;
+pub mod grain;
+pub mod graph;
 pub mod knob;
+pub mod light;
 pub mod list;
 pub mod meter;
+pub mod nature;
 pub mod pick;
 pub mod plot;
 pub mod press;
+pub mod show;
 pub mod slide;
+pub mod solid;
 pub mod switch;
 pub mod tell;
+pub mod tilt;
+pub mod water;
 pub mod write;
 
 use crate::view::line::{Area, Point, at};
@@ -39,6 +50,9 @@ pub const ALL: &[Group] = &[
     Group { name: ["Numbers and words", "数と文字"], entries: write::ALL },
     Group { name: ["Lists and menus", "一覧とメニュー"], entries: list::ALL },
     Group { name: ["Meters", "メーター"], entries: meter::ALL },
+    Group { name: ["Graphs", "グラフ"], entries: show::GRAPH },
+    Group { name: ["Solids", "立体"], entries: show::SOLID },
+    Group { name: ["Water, fire and light", "水・火・光"], entries: show::NATURE },
     Group { name: ["Draw it", "描いて決める"], entries: plot::ALL },
     Group { name: ["Tell and arrange", "知らせる・組み立てる"], entries: tell::ALL },
 ];

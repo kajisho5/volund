@@ -21,7 +21,7 @@ volund temper             # できたものを検査する。--quick なら短�
 - `forge` を 1 度動かせば、`cargo check`・`cargo test`・rust-analyzer も使える。`volund.toml` を変えたら、もう一度 `forge` を動かす（忘れると、コンパイルで止まる）。
 - `new` は、`--template compressor` のように、作りたいものに近い種類から始められる。`eq`、`compressor`、`limiter`、`gate`、`deesser`、`multiband`、`delay`、`reverb`、`chorus`、`phaser`、`pitch`、`crusher`、`stereo`。書かなければ歪み（`drive`）。名前から `id`・`name` と構造体の名前を決める。`summary`・`features`・`[frame]`・`[[param]]` は見本のものなので、必ず書き換える。
 - `temper` は、公式の検査の `clap-validator` と `vst3-validator` も動かす。PATH に置くか、`VOLUND_CLAP_VALIDATOR`・`VOLUND_VST3_VALIDATOR` で場所を教える。
-- 問題には、見つかった値・正しい値・原因・直し方が付く。番号の意味と直した例は `volund explain S04`。ほかに分からないことは `volund docs hold` のように言葉で引く（この説明書・音の部品・仕様書が、道具の中に入っている。`volund docs` で一覧）。「未実施」は合格ではない。不合格も未実施も、理由を付けて人に伝える。基準をゆるめて通さない。
+- 問題には、見つかった値・正しい値・原因・直し方が付く。番号の意味と直した例は `volund explain S04`。ほかに分からないことは `volund docs hold` のように言葉で引く（この説明書・音の部品・窓の部品・仕様書が、道具の中に入っている。`volund docs` で一覧）。「未実施」は合格ではない。不合格も未実施も、理由を付けて人に伝える。基準をゆるめて通さない。
 - どのコマンドにも `--json`・`--quiet`・`--lang ja|en`・`-C <フォルダ>` がある。ほかに `look --set drive=12`（標準の画面を `build/look/` の PNG に描き、`--json` で部品の一覧を返す。`forge` のあとで）、`check --all <フォルダ>`（製品どうしの重なりも見る）、`forge --debug`・`--clean`・`--format clap`、`temper --only S01,R01`、`temper --record`（公開するときに、今のバージョンの曲と音を `tests/states/` に残す。コミットすると、次から、前の曲の音が変わったときに S14 で止まる）。
 - `--json` では、標準出力が JSON だけになる。`ok`、`summary`、`problems`（`severity`・`code`・`title`・`where`・`found`・`expected`・`why`・`fix`。分からない項目は出ない）、`skipped`（未実施の理由）、`files` を読む。
 - 終了コード：0 成功、1 検査に不合格、2 使い方か設定の誤り、3 道具が足りない、4 ビルドの失敗、5 人の確認が要る、130 中断。
@@ -74,7 +74,7 @@ Rust では、`id` の「.」が `_` になる（`filter.type` は `p.filter_typ
 ### 2.2 ページと番号
 
 - `[[page]]`（`name` と、1〜8 個の `params`）は、窓のページと、ホストの操作卓に出す並び（操作卓は、今は CLAP だけ）。書かなければ、製品のつまみ、枠のつまみの順に並び、窓は入るかぎり 1 枚になる。
-- `[[readout]]`（8 個まで）は、窓に出すメーター。`readout.id`・`readout.name`（32 文字まで）は必須。`readout.kind` は、`"input"`・`"output"`（音。書くだけで動く）、`"gain-reduction"`（下げた dB。`readout.max` は目盛りの端で、既定 18）、`"value"`（既定。目盛りの端 `readout.min`・`readout.max` は既定 0・1、単位は `readout.unit`）。あとの 2 つは、`process()` の終わりに `b.show(&p.gr, self.squeeze.reduction());` のように渡す（下げた dB は、プラスの数）。`readout.look` は見せ方（15 種類。仕様書 11.1）。
+- `[[readout]]`（8 個まで）は、窓に出すメーター。`readout.id`・`readout.name`（32 文字まで）は必須。`readout.kind` は、`"input"`・`"output"`（音。書くだけで動く）、`"gain-reduction"`（下げた dB。`readout.max` は目盛りの端で、既定 18）、`"value"`（既定。目盛りの端 `readout.min`・`readout.max` は既定 0・1、単位は `readout.unit`）。あとの 2 つは、`process()` の終わりに `b.show(&p.gr, self.squeeze.reduction());` のように渡す（下げた dB は、プラスの数）。`readout.look` は見せ方（78 種類。グラフ・立体・水・火・光もある。仕様書 11.1）。
 - `[[action]]`（8 個まで）は、窓に出すボタン。`action.id`・`action.name`（32 文字まで）・`action.help` は必須。`action.look` は見た目：`"lap"`（既定）・`"ink"`・`"cut"`・`"strike"`・`"stack"`・`"curl"`・`"twang"`・`"keys"`・`"eclipse"`・`"ripple"`・`"shut"`・`"halftone"`・`"well"`。離すと決まる。`action.hold` を `true` にすると、0.9 秒押し続けて決まる（消すものに）。`control()` で毎回 `if cx.pressed(&p.learn) { … }` と聞く。続きのあるものは、`cx.show(&p.learn, 0.4)` で進み具合（0〜1）を見せる。押したことは保存されないので、結果は `cx.write(…)` でつまみに入れる。
 - つまみの番号は `volund.lock` に残る。ホストはこの番号で値を覚えるので、人も AI も直さず、`volund.toml` と一緒にコミットする。
 - コミットしたら、つまみの範囲・曲線・段階の順番は変えられない（C03）。できるのは、新しい `id` で足す、消す、段階を末尾に足す、名前・説明・初めの値・単位・`smooth_ms` を直すこと。git を使っていないフォルダでは、コミットの前でも C03 になる。まだだれにも配っていなければ、`volund.lock` を消して `volund check` をやり直す。

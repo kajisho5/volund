@@ -17,7 +17,7 @@ use crate::view::sheet::{DARK, LIGHT};
 #[cfg(target_os = "macos")]
 use cocoa::Surface;
 use std::ffi::{CStr, c_void};
-use std::time::Instant;
+use std::time::{Duration, Instant};
 #[cfg(windows)]
 use win32::Surface;
 #[cfg(target_os = "linux")]
@@ -31,6 +31,25 @@ thread_local! {
 
 /// 1 秒に 60 回、様子を見る。描くのは、変わった所だけ
 pub(crate) const BEAT: u32 = 16; // ミリ秒
+
+/// 描くのに使う時間を、全体の 4 割までに抑える。窓はホストの画面と同じスレッドで動くので、残りはホストのためにあける。
+/// 1 回に 6.4 ミリ秒までなら毎回描き、それより重い窓は、1 秒に描く回数が自然に減る。動く速さは変わらない
+#[derive(Default)]
+pub(crate) struct Pace(Option<Instant>);
+
+impl Pace {
+    /// 描き終わったあと、描くのにかかった時間の何倍休むか
+    const REST: f32 = 1.5;
+    /// どんなに重くても、これより長くは休まない
+    const MOST: Duration = Duration::from_millis(50);
+
+    pub(crate) fn is_resting(&self, now: Instant) -> bool {
+        self.0.is_some_and(|until| now < until)
+    }
+    pub(crate) fn drew(&mut self, start: Instant, end: Instant) {
+        self.0 = Some(end + (end - start).mul_f32(Self::REST).min(Self::MOST));
+    }
+}
 
 /// OS の窓の種類の名前。CLAP と、VST3
 #[cfg(target_os = "linux")]
@@ -80,6 +99,7 @@ pub(crate) struct Window {
     values: Vec<f64>,
     watch: Option<Watch>, // 開いている間だけ、音と値を受け取る
     last: Option<Instant>,
+    pace: Pace,
     pressed: Option<Event>, // 前に押したとき
     taps: u32,
     whole: bool, // 全部を描き直す
@@ -93,7 +113,7 @@ impl Window {
         let mut screen = Screen::new(it.info(), if dark { DARK } else { LIGHT }, 1.0, &values);
         screen.listen(|| it.taste());
         let size = (screen.width as u32, screen.height as u32);
-        let mut window = Window { screen, zoom: 1.0, size, dots: 1.0, surface: None, values, watch: None, last: None, pressed: None, taps: 0, whole: true, keys: false };
+        let mut window = Window { screen, zoom: 1.0, size, dots: 1.0, surface: None, values, watch: None, last: None, pace: Pace::default(), pressed: None, taps: 0, whole: true, keys: false };
         // ホストが教えてくれるまでは、利用者が OS に決めた細かさ
         window.scale(Surface::scale().unwrap_or(1.0));
         window
@@ -178,8 +198,6 @@ impl Window {
         #[cfg(test)]
         TICKS.set(TICKS.get() + 1);
         let now = Instant::now();
-        // 止まっていた間の時間を、1 度に進めない
-        let seconds = self.last.replace(now).map_or(0.0, |last| (now - last).as_secs_f32().min(0.1));
         let Some(mut surface) = self.surface.take() else { return Vec::new() };
         #[cfg(target_os = "macos")]
         if surface.dots() != self.dots {
@@ -201,6 +219,13 @@ impl Window {
             self.keys = !self.keys;
             surface.take_keys(self.keys);
         }
+        // 触ったことは、休んでいる間もすぐ伝える。描くのは次の回
+        if !self.whole && self.pace.is_resting(now) {
+            self.surface = Some(surface);
+            return acts;
+        }
+        // 止まっていた間の時間を、1 度に進めない
+        let seconds = self.last.replace(now).map_or(0.0, |last| (now - last).as_secs_f32().min(0.1));
         for (i, to) in self.values.iter_mut().enumerate() {
             *to = it.value(i);
         }
@@ -226,6 +251,7 @@ impl Window {
             return acts;
         }
         self.surface = Some(surface);
+        self.pace.drew(now, Instant::now());
         acts
     }
 

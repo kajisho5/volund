@@ -3,6 +3,7 @@
 use crate::view::canvas::{Ink, Mark, Outline, Rgb, Shape};
 use crate::view::font::{self, Type};
 use crate::view::line::{Area, Line, Point, at};
+use crate::view::plate::Plate;
 use std::f32::consts::TAU;
 
 /// 色。地と墨と、手を出す必要がある所だけに使う色
@@ -220,6 +221,18 @@ impl<'a> Sheet<'a> {
         let area = Area { x0: a.x.round(), y0: a.y.round(), x1: b.x.round(), y1: b.y.round() };
         if columns > 0 && dense.len() >= columns && dense.len().is_multiple_of(columns) && area.x1 > area.x0 && area.y1 > area.y0 {
             self.push(Shape::Cells { area, columns, dense }, shade);
+        }
+    }
+
+    /// 何千本もの細い線でできた絵を、1 枚の板に描いてから置く。`area` の外は切れる
+    pub fn plate(&mut self, area: Area, shade: Shade, draw: impl FnOnce(&mut Plate)) {
+        let (a, b) = (self.put(at(area.x0, area.y0)), self.put(at(area.x1, area.y1)));
+        let area = Area { x0: a.x.round(), y0: a.y.round(), x1: b.x.round(), y1: b.y.round() };
+        if area.x1 > area.x0 && area.y1 > area.y0 {
+            let origin = at(self.origin.x * self.zoom, self.origin.y * self.zoom);
+            let mut plate = Plate::new(area, origin, self.zoom, self.theme.ground[1] < 128);
+            draw(&mut plate);
+            self.push(Shape::Cells { area, columns: plate.wide, dense: plate.dense }, shade);
         }
     }
 

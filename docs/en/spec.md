@@ -783,6 +783,86 @@ Each `[[readout]]` sits below the product's name, lined up with the columns of t
 | `correlation` | How alike left and right are, −1 to +1 |
 | `stage` | Where between left and right the sound comes from |
 | `notes` | Which of the 12 notes are strong |
+| `tilt` | Low notes against high notes. The louder half sinks. It holds still while pressed |
+
+Graphs. They hold still while pressed, and pressing twice puts them back:
+
+| `look` | How it is shown |
+| --- | --- |
+| `bars` | Bars. 31 bands, a third of an octave each, with peaks |
+| `mirror` | Mirror. The spectrum, opened both ways |
+| `wave` | Wave. Locks to the rise, so it stands still |
+| `roll` | Stream. The last 4.6 seconds |
+| `rain` | Dots. Time across, pitch up, loudness as size |
+| `contours` | Contours. A map of the last 2.4 seconds |
+| `rivers` | Rivers. High, middle and low, as wide as they are loud |
+| `sides` | Mid and side. Up is the middle, down is the width |
+| `phase` | Phase. Up is mono safe, down will cancel, band by band |
+| `habits` | Habits. Thick where each band spends its time |
+| `score` | Score. Which notes rang, over four octaves |
+| `chord` | Chord. Twelve notes in fifths. The outline is the chord |
+| `strings` | Strings. The string that matches starts to shake |
+| `corona` | Corona. The spectrum around a circle |
+| `bloom` | Bloom. Bass in the middle, treble at the rim |
+| `matrix` | Matrix. Eight by eight, falling |
+| `flow` | Flow. A field of needles |
+| `air` | Air. Grains pushed by the pressure of the wave |
+| `beats` | Beats. Two sources meeting in water |
+| `moire` | Moire. Two sets of rings, pulled apart by the bass |
+| `swing` | Swing. They fall in step, and out again |
+| `drift` | Drift. One line, eight turns |
+| `moon` | Moon. The bright side turns |
+
+Solids. Drag to turn them, and press twice to face the way they started:
+
+| `look` | How it is shown |
+| --- | --- |
+| `waterfall` | Waterfall. The last 2.4 seconds as a range of hills. The front is now |
+| `terrain` | Terrain. Land that rises where the sound is loud |
+| `sphere` | Sphere. A ball that swells with the bass |
+| `torus` | Torus. Each slice is one band, as thick as it is loud |
+| `blocks` | Blocks. Pitch runs deep, time runs across |
+| `tunnel` | Tunnel. Rings of bass flying toward you |
+| `helix` | Helix. One turn is an octave, so the same notes line up |
+| `spikes` | Spikes. Low in the middle, high at the tips |
+| `ripple` | Rings. Every low hit spreads as a ring |
+| `speaker` | Speaker. The cone moves with the bass |
+| `ribbon` | Ribbon. A twisted band that widens as it gets louder |
+| `vortex` | Vortex. Now is on top, and the past is drawn down |
+| `shell` | Shell. Low notes inside, high notes at the mouth |
+| `lathe` | Lathe. The spectrum, turned like clay |
+| `carousel` | Carousel. The last four seconds, wrapped into a ring |
+| `groove` | Groove. The outside is now, the inside is five seconds ago |
+| `lattice` | Lattice. Bass in the middle, treble at the corners |
+| `strands` | Strands. Each rung is one band |
+| `spring` | Springs. Three springs: high, middle and low |
+| `gyro` | Gyro. Three hoops: low, middle and high |
+| `cube` | Cube. Every face shows the last second |
+| `room` | Room. Rays bouncing off the walls |
+| `dome` | Dome. Six voices circling overhead |
+| `orbit` | Orbit. A path that thickens where it was loud |
+| `tie` | Knot. One line that never ends |
+| `faders` | Faders. A desk that rides itself |
+
+Water, fire and light. They move when touched and when sound arrives. Press twice to start over:
+
+| `look` | How it is shown |
+| --- | --- |
+| `marble` | Marbling. Tap to drop ink. Hold for ink and water in turn. Drag to stir |
+| `plume` | Ink in water. Twenty thousand grains of ink, sinking and unfolding. Tap to drop more |
+| `swarm` | Swarm. Ten thousand grains. They scatter on the bass and gather into a new shape |
+| `caustics` | Light in water. Sunlight bent by the waves. Touch the surface |
+| `aurora` | Aurora. A curtain as tall as the sound. Pull it aside |
+| `beams` | Beams. One lamp, 25 beams, low to high. Drag the lamp |
+| `beads` | Droplets. Pull them, join them, or tap to add one |
+| `pool` | Pool. Touch the water. Hits fall as rain |
+| `fire` | Fire. Low notes burn left, high notes right. Your finger is a match |
+| `bolt` | Lightning. It strikes where you touch |
+| `smoke` | Smoke. Threads that come apart. Wave them away |
+| `sand` | Sand. Sand gathers where the plate stands still |
+| `grass` | Grass. Part it with your finger |
+
+Graphs, solids, water, fire and light use no images: every frame is computed. They are all 246 high and fill the width. Once the sound stops and the motion settles, drawing stops too.
 
 For `gain-reduction`:
 
@@ -816,6 +896,7 @@ Only this API is promised. The text that the page and VOLUND exchange is not.
 ### 11.3 Rules
 
 - It looks at the values about 60 times a second and draws only what changed. While the window is closed, 0 times.
+- Drawing takes at most 40 % of the time. A window that needs more than 6.4 ms per frame is drawn less often instead (about 30 times a second at 10 ms). Its motion keeps the same speed, and a touch changes the value just as fast.
 - Traffic to the outside is stopped by the settings of the page (`default-src 'none'` in the Content-Security-Policy).
 - Whatever comes from the page is checked for length, number and range before it is used. Up to 1 MB at a time.
 - To try out a window, use `volund live --ui`. It opens in a browser and runs with made-up values.
@@ -1162,8 +1243,8 @@ The documents are inside `volund` as well. You always read the text for the vers
 
 | Command | What it prints |
 | --- | --- |
-| `volund docs` | The chapters of the three books |
-| `volund docs guide` | A whole book. `guide` is the guide for AI agents, `parts` the DSP parts, `spec` this specification |
+| `volund docs` | The chapters of the four books |
+| `volund docs guide` | A whole book. `guide` is the guide for AI agents, `parts` the DSP parts, `window` the window parts, `spec` this specification |
 | `volund docs spec 5.5` | Only that chapter. With `5`, 5.1 and the rest come along |
 | `volund docs hold` | The places with that word |
 | `volund docs spec tail` | Searches inside one book |
