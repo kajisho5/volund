@@ -66,6 +66,14 @@ cargo test --test all                          # コマンド。`cargo test --te
 - 検査を足したら、それで落ちる見本を `tests/temper/products/` に足す。
 - PR を出すと、GitHub の PC 6 台（Windows・macOS・Linux の、x86 と ARM）で全部流れる（`.github/workflows/check.yml`）。全部通ってから main に入れる。
 
+## 公開のしかた
+
+いつ出すかは人が決める。3 番までは、何も公開されない。
+
+1. 1 つの PR で、`Cargo.toml` の `version` と、`CHANGELOG.md`・`CHANGELOG.ja.md` のいちばん上を同じバージョンにし、「まだ公開していない」を日付に変える。この PR では、全部の OS 用のプログラムを作り、それぞれ別のマシンで試すところまで流れる（`.github/workflows/release.yml`）。
+2. main に入れたあと、main で `release` のワークフローを動かす。プログラムが、公開の下書きに入る。
+3. 人が下書きを読んで「Publish release」を押す。このときタグもできる。
+
 ## 入れてはいけないもの
 
 - AAX の SDK と、そこから写したコード

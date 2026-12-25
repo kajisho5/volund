@@ -66,6 +66,14 @@ cargo test --test all                          # the commands. Narrow it down by
 - When you add a check, add a sample that fails it to `tests/temper/products/`.
 - A PR runs everything on six GitHub machines (Windows, macOS and Linux, on x86 and ARM; `.github/workflows/check.yml`). It goes into main after all of them pass.
 
+## How to release
+
+A person decides when. Nothing is public until step 3.
+
+1. In one PR: `version` in `Cargo.toml`, and at the top of `CHANGELOG.md` and `CHANGELOG.ja.md` the same version with the day instead of "not released yet". The PR also makes the programs for every system and tries each of them on another machine (`.github/workflows/release.yml`).
+2. After it is in main, run the workflow `release` on main. It puts the programs into a draft release.
+3. A person reads the draft and presses "Publish release". This makes the tag as well.
+
 ## What must stay out
 
 - The AAX SDK, and code copied from it

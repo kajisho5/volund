@@ -5,7 +5,7 @@ use crate::scene::{Scene, between};
 use std::fs;
 use std::path::Path;
 
-const PAIRS: [(&str, &str, &str, &str); 8] = [
+const PAIRS: [(&str, &str, &str, &str); 9] = [
     ("docs/ja/ai.md", include_str!("../docs/ja/ai.md"), "docs/ai.md", include_str!("../docs/ai.md")),
     ("docs/ja/spec.md", include_str!("../docs/ja/spec.md"), "docs/spec.md", include_str!("../docs/spec.md")),
     ("docs/ja/parts.md", include_str!("../docs/ja/parts.md"), "docs/parts.md", include_str!("../docs/parts.md")),
@@ -14,6 +14,7 @@ const PAIRS: [(&str, &str, &str, &str); 8] = [
     ("docs/ja/design.md", include_str!("../docs/ja/design.md"), "docs/design.md", include_str!("../docs/design.md")),
     ("AGENTS.ja.md", include_str!("../AGENTS.ja.md"), "AGENTS.md", include_str!("../AGENTS.md")),
     ("CONTRIBUTING.ja.md", include_str!("../CONTRIBUTING.ja.md"), "CONTRIBUTING.md", include_str!("../CONTRIBUTING.md")),
+    ("CHANGELOG.ja.md", include_str!("../CHANGELOG.ja.md"), "CHANGELOG.md", include_str!("../CHANGELOG.md")),
 ];
 const README: (&str, &str) = (include_str!("../README.ja.md"), include_str!("../README.md"));
 
@@ -126,6 +127,18 @@ fn the_documents() {
     for (ja_name, ja, en_name, en) in PAIRS {
         compare((ja_name, en_name), &lines(ja), &lines(en));
     }
+}
+
+/// The change log begins with the version in Cargo.toml, and the programs for people are built with the Rust the tests use
+#[test]
+fn the_release() {
+    for (name, text) in [("CHANGELOG.md", PAIRS[8].3), ("CHANGELOG.ja.md", PAIRS[8].1)] {
+        let first = text.lines().find_map(|line| line.strip_prefix("## ")).expect("no version");
+        let rest = first.strip_prefix(env!("CARGO_PKG_VERSION")).unwrap_or_else(|| panic!("{name} begins with {first}"));
+        assert!(rest.starts_with(": "), "{name} begins with {first}");
+    }
+    let rust = |text: &str| text.lines().find_map(|line| Some(line.trim().strip_prefix("RUST: ")?.split(' ').next()?.to_string())).expect("no RUST");
+    assert_eq!(rust(include_str!("../.github/workflows/check.yml")), rust(include_str!("../.github/workflows/release.yml")));
 }
 
 /// The README may divide its sentences differently

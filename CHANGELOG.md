@@ -1,0 +1,24 @@
+# Changes
+
+[日本語](CHANGELOG.ja.md)
+
+What changed for people who make plugins with VOLUND. If your project needs a change too, it says what to do. What stays the same from version to version is in [chapter 21 of the specification](docs/spec.md).
+
+## 0.1.0: not released yet
+
+The first release.
+
+**What you can do**
+
+- Make an effect or an instrument, starting from one of 15 templates, and get CLAP, VST3 and AU from one project.
+- Build for Windows, macOS and Linux on one computer. Rust 1.91 or later is all you need.
+- Use 34 DSP parts: filters, distortion, compressor, reverb, echo, pitch, measurement, voices for a synth and more. The sound is the same to the last bit on every system.
+- Get a window made from your parameters, with more than 200 parts to choose from. It has presets, undo of a knob by a double press, a light and a dark look, and names in most languages.
+- Test the finished plugin with `volund temper`, and find out what to do about each problem with `volund explain`.
+- Put a plugin where your DAW looks with `volund forge --install`, and take it out again with `--uninstall`.
+
+**What to know before you use it**
+
+- It has been tried in a DAW only on Linux. On Windows and macOS, the official validators pass on machines from GitHub, but nobody has opened a plugin in a DAW there yet.
+- The API and `volund.toml` may still change before 1.0. The numbers of the parameters, saved projects and presets stay readable.
+- Not there yet: AAX, signing, licensing, `volund listen`, `volund live` and `volund mcp`.
