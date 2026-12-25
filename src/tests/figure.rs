@@ -8,6 +8,7 @@ use super::focus::TURNS as MOVES;
 use super::hand::{HANDS, TURNS as TOUCHES};
 use super::notes::fingers::{AXES, LIVES, ROLES, TURNS as FINGERS};
 use super::notes::sending::{CALLS, TONES};
+use super::note::{STATES as NOTES, TURNS as POINTING};
 use super::notes::{EVENTS, situations};
 use super::order::{self, Chip, Step, Way};
 use super::rest::{STATES, TURNS};
@@ -25,6 +26,7 @@ use crate::view::foot;
 use crate::window::focus::{self, Home, Keys};
 use crate::view::hand::{self, Hand, Spot};
 use crate::view::line::{Point, at};
+use crate::view::note;
 use crate::view::parts;
 use crate::view::sheet::Side::{Left, Middle, Right};
 use crate::view::sheet::{self, BOLD, Side, THIN, VALUE};
@@ -1736,6 +1738,52 @@ fn press(english: bool) -> (Paper, Say) {
     (to, Say("ボタンの押され方の全部。空いたマスはない", "Every way of pressing a button. No cell is empty"))
 }
 
+// ---- The help that comes up while the mouse rests (docs/design.md 11.1) ----
+
+/// All of it comes from the table that the real code looks up (next() in src/view/note.rs)
+fn help(english: bool) -> (Paper, Say) {
+    let (side, step, row, top) = (214.0, 130.0, 36.0, 98.0);
+    let mut to = Paper::new(english, top + row * 4.0 - 4.0);
+    // Nothing, a clock that is running, two lines of text, a line through them
+    let mark = |to: &mut Paper, state: note::State, x: f32, y: f32, shade: f32| match state {
+        note::State::Away => to.line(&format!("M{x} {y}h20"), THIN, shade * 0.6),
+        note::State::Waits => {
+            to.line(&format!("M{} {y}a7 7 0 1 0 14 0a7 7 0 1 0 -14 0", x + 3.0), THIN, shade);
+            to.line(&format!("M{} {}v7h4.5", x + 10.0, y - 4.0), THIN, shade);
+        }
+        note::State::Shown => to.line(&format!("M{x} {}h20M{x} {}h13", y - 3.5, y + 3.5), 3.0, shade),
+        note::State::Done => to.line(&format!("M{x} {}h20M{x} {}h13M{} {}l-14 14", y - 3.5, y + 3.5, x + 17.0, y - 7.0), THIN, shade),
+    };
+    let left = |i: usize| EDGE + side + step * i as f32;
+    for (i, state) in NOTES.iter().enumerate() {
+        mark(&mut to, *state, left(i), 26.0, 1.0);
+        let name = match state {
+            note::State::Away => Say("何もない", "Nothing"),
+            note::State::Waits => Say("待っている", "Waiting"),
+            note::State::Shown => Say("出ている", "Shown"),
+            note::State::Done => Say("使ったあと", "After use"),
+        };
+        to.text(name, at(left(i), 58.0), BODY, 1.0, Left);
+    }
+    to.line(&format!("M{EDGE} {}H{}", top - 24.0, WIDE - EDGE), THIN, 0.5);
+    for (j, turn) in POINTING.iter().enumerate() {
+        let y = top + row * j as f32;
+        let name = match turn {
+            note::Turn::On => Say("部品の上で動く", "Moves on the part"),
+            note::Turn::Rested => Say("0.7 秒休む", "Rests for 0.7 seconds"),
+            note::Turn::Used => Say("押す、回す、キーで動かす", "Press, wheel or key"),
+            note::Turn::Off => Say("離れる、別の部品へ移る", "Leaves, or another part"),
+        };
+        to.text(name, at(EDGE, y + 5.0), BODY, 1.0, Left);
+        for (i, state) in NOTES.iter().enumerate() {
+            let next = note::next(*state, *turn);
+            mark(&mut to, next, left(i), y, if next == *state { 0.3 } else { 1.0 });
+        }
+    }
+    assert_eq!(note::WAIT, 0.7);
+    (to, Say("説明が出て、消えるまでの全部。空いたマスはない", "Every way in which the help comes and goes. No cell is empty"))
+}
+
 // ---- The budget for weight (docs/design.md 7.8) ----
 
 fn weight(english: bool) -> (Paper, Say) {
@@ -2033,7 +2081,7 @@ fn knob(english: bool) -> (Paper, Say) {
 const MARKS_HEAD: Type = Type { size: 13.0, weight: 560.0, gap: 0.0 };
 
 type Figure = fn(bool) -> (Paper, Say);
-const FIGURES: [(&str, Figure); 39] = [("laid", laid), ("pieces", pieces), ("over", over), ("blueprint", blueprint), ("freeze", freeze), ("make", make), ("alone", alone), ("foot", foot), ("focus", focus), ("guard", guard), ("suite", suite), ("core", other), ("library", library), ("windowless", windowless), ("install", install), ("listen", listen), ("probe", probe), ("inside", inside), ("paths", paths), ("notes", notes), ("keys", keys), ("fingers", fingers), ("sending", sending), ("weight", weight), ("rests", rests), ("job", job), ("saved", saved), ("touch", touch), ("press", press), ("sounds", sounds), ("letters", letters_from), ("meters", meters), ("change", change), ("button", button), ("piece", piece), ("list", list), ("place", place), ("sheath", sheath), ("knob", knob)];
+const FIGURES: [(&str, Figure); 40] = [("laid", laid), ("pieces", pieces), ("over", over), ("blueprint", blueprint), ("freeze", freeze), ("make", make), ("alone", alone), ("foot", foot), ("focus", focus), ("guard", guard), ("suite", suite), ("core", other), ("library", library), ("windowless", windowless), ("install", install), ("listen", listen), ("probe", probe), ("inside", inside), ("paths", paths), ("notes", notes), ("keys", keys), ("fingers", fingers), ("sending", sending), ("weight", weight), ("rests", rests), ("job", job), ("saved", saved), ("touch", touch), ("press", press), ("help", help), ("sounds", sounds), ("letters", letters_from), ("meters", meters), ("change", change), ("button", button), ("piece", piece), ("list", list), ("place", place), ("sheath", sheath), ("knob", knob)];
 
 // ---- A window put together by hand (docs/spec.md 11.2) ----
 

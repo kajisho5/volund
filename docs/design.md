@@ -558,6 +558,13 @@ The keys of the keyboard are in one table too (`next()` in `src/window/focus.rs`
 
 There are only so many situations a window and a system can be in together, so a test visits all of them, however long the way, and shows the shortest way to one that is wrong. The keys must never end up in a frame that has no use for them, nor in a window that nobody sees.
 
+When the mouse has rested on a part for 0.7 seconds, the `help` of the part comes up along the edge of the window. It never covers the part itself, and it is gone as soon as the part is used (`next()` in `src/view/note.rs`):
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="images/figures/help-en-dark.svg">
+  <img src="images/figures/help-en-light.svg" width="760" alt="Down the side, four things: the mouse moves on the part, rests for 0.7 seconds, the part is pressed, turned with the wheel or moved with a key, and the mouse leaves or goes to another part. Across, four situations: nothing, waiting, shown, and after use. All 16 cells hold the next situation. After use it stays away until the mouse has left the part">
+</picture>
+
 ### 11.2 The look
 
 Out of 3 proposals shown as images, the one drawn with lines only was chosen. It has a white and a black background.
