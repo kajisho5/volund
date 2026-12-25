@@ -7,7 +7,7 @@ use std::process::Stdio;
 
 const KEYS: [&str; 8] = ["volund", "command", "ok", "summary", "relaxed", "problems", "skipped", "files"];
 const COMMANDS: [&str; 12] = ["new", "check", "forge", "live", "temper", "listen", "look", "explain", "mcp", "seal", "ship", "doctor"];
-const NOT_YET: [&str; 7] = ["live", "listen", "look", "mcp", "seal", "ship", "doctor"];
+const NOT_YET: [&str; 6] = ["live", "listen", "mcp", "seal", "ship", "doctor"];
 
 /// どんな終わり方でも、標準出力は JSON だけ。終了コードと ok が合う
 #[test]

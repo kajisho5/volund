@@ -7,6 +7,7 @@ mod english;
 #[cfg(target_os = "linux")]
 mod forge;
 mod guide;
+mod look;
 mod new;
 mod project;
 mod scene;

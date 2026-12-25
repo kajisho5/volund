@@ -2,7 +2,7 @@
 //! つなぐときには要らないので、CLAP と VST3 のホストでは、何も余計に読み込まれない
 
 use super::abi::{Answer, Buffers, Event, Time};
-use std::ffi::{CStr, c_char, c_void};
+use std::ffi::{c_char, c_void};
 
 /// CoreFoundation の物を指す
 pub(crate) type Ref = *const c_void;
@@ -12,27 +12,27 @@ pub(crate) const INT_32: isize = 3; // CFNumber の、32 ビットの整数
 
 /// 名前で探す関数と、場所だけを使うもの（`static`）
 macro_rules! borrowed {
-    ($(fn $name:ident($($arg:ty),*) $(-> $r:ty)?;)* $(static $place:ident;)*) => {
+    ($all:ident: $(fn $name:ident($($arg:ty),*) $(-> $r:ty)?;)* $(static $place:ident;)*) => {
         #[allow(non_snake_case)] // 名前は、macOS のものと同じ
         #[derive(Clone, Copy)]
-        pub(crate) struct Mac {
+        pub(crate) struct $all {
             $(pub $name: unsafe extern "C" fn($($arg),*) $(-> $r)?,)*
-            $(pub $place: *const c_void,)*
+            $(pub $place: *const ::std::ffi::c_void,)*
         }
 
-        impl Mac {
+        impl $all {
             /// `find` は、名前から場所を探す。1 つでも見つからなければ None
             ///
             /// # Safety
             /// `find` が返すものは、null か、その名前の、macOS の関数や値の場所であること
-            pub(crate) unsafe fn new(find: impl Fn(&CStr) -> *mut c_void) -> Option<Self> {
+            pub(crate) unsafe fn new(find: impl Fn(&::std::ffi::CStr) -> *mut ::std::ffi::c_void) -> Option<Self> {
                 let find = |name: &str| {
-                    let at = find(CStr::from_bytes_with_nul(name.as_bytes()).ok()?);
+                    let at = find(::std::ffi::CStr::from_bytes_with_nul(name.as_bytes()).ok()?);
                     (!at.is_null()).then_some(at)
                 };
-                Some(Mac {
+                Some($all {
                     // SAFETY: 呼ぶ側の約束どおり、その名前の関数。形は、macOS の決まりのとおりに書いてある
-                    $($name: unsafe { std::mem::transmute::<*mut c_void, unsafe extern "C" fn($($arg),*) $(-> $r)?>(find(concat!(stringify!($name), "\0"))?) },)*
+                    $($name: unsafe { std::mem::transmute::<*mut ::std::ffi::c_void, unsafe extern "C" fn($($arg),*) $(-> $r)?>(find(concat!(stringify!($name), "\0"))?) },)*
                     $($place: find(concat!(stringify!($place), "\0"))?.cast_const(),)*
                 })
             }
@@ -40,7 +40,11 @@ macro_rules! borrowed {
     };
 }
 
+#[cfg(target_os = "macos")]
+pub(crate) use borrowed;
+
 borrowed! {
+    Mac:
     // CoreFoundation
     fn CFRelease(Ref);
     fn CFGetTypeID(Ref) -> usize;

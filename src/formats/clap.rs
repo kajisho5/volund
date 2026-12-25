@@ -8,7 +8,8 @@ use crate::glue::{Curve, Knobs};
 use crate::runtime::denormals::NoDenormals;
 use crate::runtime::engine::{Io, Place};
 use crate::runtime::inspect::{INSPECTOR, Inspector};
-use crate::runtime::instance::{ASK_REPORT, ASK_RESTART, Product, Stage, catch_panics, shielded};
+use crate::runtime::instance::{ASK_REPORT, ASK_RESTART, Note, Product, Stage, catch_panics, shielded};
+use crate::runtime::room::Room;
 use crate::runtime::state::read_state;
 use crate::runtime::text::copy_text;
 use std::ffi::{CStr, CString, c_char, c_void};
@@ -28,6 +29,7 @@ struct Plugin {
     host: *const abi::Host,
     known: OnceLock<Known>,
     side_on: AtomicBool, // サイドチェーンがつながっているか。CLAP の口は、はじめは全部つながっている
+    window: Room<Option<gui::Opened>>, // メインスレッドだけが使う
 }
 
 /// ホストの拡張のうち、使うもの。なければ null
@@ -36,6 +38,8 @@ struct Known {
     tail: *const abi::HostSamples,
     params: *const abi::HostParams,
     log: *const abi::HostLog,
+    #[cfg_attr(not(target_os = "linux"), expect(dead_code, reason = "ほかの OS では、窓が自分の時計を持つ"))]
+    timer: *const abi::HostTimer,
 }
 
 /// ホストから呼ばれる関数を作る。途中で panic しても、ホストへ漏らさない
@@ -49,6 +53,8 @@ macro_rules! answer {
         answer
     }};
 }
+
+mod gui;
 
 /// ホストから届いた知らせのうち、使うもの
 enum Event {
@@ -92,7 +98,7 @@ impl Plugin {
         unsafe { (*self.host).get_extension.map_or(null(), |get| get(self.host, id.as_ptr()).cast()) }
     }
     fn known(&self) -> &Known {
-        self.known.get_or_init(|| Known { latency: null(), tail: null(), params: null(), log: null() })
+        self.known.get_or_init(|| Known { latency: null(), tail: null(), params: null(), log: null(), timer: null() })
     }
     fn tell_changed(&self, what: *const abi::HostSamples) {
         // SAFETY: init() でホストからもらったもの
@@ -191,18 +197,17 @@ impl Plugin {
         let it = &self.unit.it;
         // SAFETY: 呼ぶ側の約束どおり
         let push = unsafe { out.as_ref() }.and_then(|out| out.try_push);
-        stage.send_writes(it, 3, |i, step| {
+        stage.send_writes(it, true, |i, note| {
             let Some(push) = push else { return true };
             let param = it.param(i).n;
             let head = |size: usize, kind| abi::Header { size: size as u32, time: time as u32, space: abi::CORE_SPACE, kind, flags: 0 };
-            // 動かし始め、値、動かし終わり
-            if step == 2 {
+            if note == Note::Value {
                 let header = head(size_of::<abi::ParamValue>(), abi::PARAM_VALUE);
                 let v = abi::ParamValue { header, param, cookie: null_mut(), note: -1, port: -1, channel: -1, key: -1, value: it.value(i) };
                 // SAFETY: 同じく。v は、header の長さだけ読める
                 return unsafe { push(out, (&raw const v).cast()) };
             }
-            let kind = if step == 1 { abi::GESTURE_BEGIN } else { abi::GESTURE_END };
+            let kind = if note == Note::Begin { abi::GESTURE_BEGIN } else { abi::GESTURE_END };
             let g = abi::Gesture { header: head(size_of::<abi::Gesture>(), kind), param };
             // SAFETY: 同じく
             unsafe { push(out, (&raw const g).cast()) }
@@ -423,6 +428,9 @@ impl Plugin {
         if id.to_bytes() == INSPECTOR {
             return at(&self.inspector);
         }
+        if let Some((_, table)) = gui::tables().into_iter().find(|(name, _)| *name == id) {
+            return table;
+        }
         known.into_iter().find(|(name, _)| *name == id).map_or(null(), |(_, table)| table)
     }
 }
@@ -514,6 +522,7 @@ static PARAMS: abi::Params = abi::Params {
                         me.turn(&mut sound.stage, param, value);
                     }
                 }
+                sound.stage.follow(&me.unit.it);
                 me.send_writes(&mut sound.stage, to, 0);
             }
         }
@@ -612,7 +621,7 @@ impl Factory {
             desc: &raw const self.descriptor,
             data: null_mut(),
             init: answer!(|me| -> bool {
-                let known = Known { latency: me.find(abi::LATENCY), tail: me.find(abi::TAIL), params: me.find(abi::PARAMS), log: me.find(abi::LOG) };
+                let known = Known { latency: me.find(abi::LATENCY), tail: me.find(abi::TAIL), params: me.find(abi::PARAMS), log: me.find(abi::LOG), timer: me.find(abi::TIMER) };
                 let _ = me.known.set(known);
                 true
             }),
@@ -635,12 +644,19 @@ impl Factory {
                 unsafe { b.as_ref().map_or(abi::PROCESS_ERROR, |b| me.process(b)) }
             }),
             get_extension: Self::get_extension,
-            on_main_thread: answer!(|me| -> () { me.report() }),
+            on_main_thread: answer!(|me| -> () {
+                me.report();
+                #[cfg(target_os = "linux")]
+                me.beat();
+            }),
         };
         let unit = Unit::new(self.product, |_| 0);
         // SAFETY: このあと、本当の場所で作り直す。それまで、だれも使わない
         let inspector = unsafe { Unit::inspector(&raw const unit) };
-        let plugin = Box::into_raw(Box::new(Plugin { clap, inspector, unit, host, known: OnceLock::new(), side_on: AtomicBool::new(true) }));
+        let plugin = Box::into_raw(Box::new(Plugin {
+            clap, inspector, unit, host, known: OnceLock::new(), side_on: AtomicBool::new(true),
+            window: Room::new(None),
+        }));
         // SAFETY: 今作ったばかりで、ほかからは見えていない。destroy() まで、場所は変わらない
         unsafe {
             (*plugin).clap.data = plugin.cast();

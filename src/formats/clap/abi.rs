@@ -327,6 +327,50 @@ pub struct HostLog {
     pub log: Option<unsafe extern "C" fn(*const Host, severity: i32, *const c_char)>,
 }
 
+pub const GUI: &CStr = c"clap.gui";
+#[repr(C)]
+pub struct Gui {
+    pub is_supported: unsafe extern "C" fn(*const Plugin, kind: *const c_char, floating: bool) -> bool,
+    pub preferred: unsafe extern "C" fn(*const Plugin, kind: *mut *const c_char, floating: *mut bool) -> bool,
+    pub create: unsafe extern "C" fn(*const Plugin, kind: *const c_char, floating: bool) -> bool,
+    pub destroy: unsafe extern "C" fn(*const Plugin),
+    pub set_scale: unsafe extern "C" fn(*const Plugin, scale: f64) -> bool,
+    pub size: unsafe extern "C" fn(*const Plugin, width: *mut u32, height: *mut u32) -> bool,
+    pub can_resize: unsafe extern "C" fn(*const Plugin) -> bool,
+    pub resize_hints: unsafe extern "C" fn(*const Plugin, *mut ResizeHints) -> bool,
+    pub adjust_size: unsafe extern "C" fn(*const Plugin, width: *mut u32, height: *mut u32) -> bool,
+    pub set_size: unsafe extern "C" fn(*const Plugin, width: u32, height: u32) -> bool,
+    pub set_parent: unsafe extern "C" fn(*const Plugin, *const Window) -> bool,
+    pub set_transient: unsafe extern "C" fn(*const Plugin, *const Window) -> bool,
+    pub suggest_title: unsafe extern "C" fn(*const Plugin, title: *const c_char),
+    pub show: unsafe extern "C" fn(*const Plugin) -> bool,
+    pub hide: unsafe extern "C" fn(*const Plugin) -> bool,
+}
+#[repr(C)]
+pub struct Window {
+    pub kind: *const c_char,
+    pub handle: *mut c_void, // X11 では窓の番号
+}
+#[repr(C)]
+pub struct ResizeHints {
+    pub across: bool,
+    pub down: bool,
+    pub keep_shape: bool,
+    pub width: u32,
+    pub height: u32,
+}
+
+pub const TIMER: &CStr = c"clap.timer-support";
+#[repr(C)]
+pub struct Timer {
+    pub on_timer: unsafe extern "C" fn(*const Plugin, id: u32),
+}
+#[repr(C)]
+pub struct HostTimer {
+    pub register: Option<unsafe extern "C" fn(*const Host, period_ms: u32, id: *mut u32) -> bool>,
+    pub unregister: Option<unsafe extern "C" fn(*const Host, id: u32) -> bool>,
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -361,6 +405,14 @@ mod tests {
             OutStream { 16, write 8 }
             Samples { 8 }
             HostSamples { 8 }
+            Gui {
+                120, is_supported 0, preferred 8, create 16, destroy 24, set_scale 32, size 40, can_resize 48, resize_hints 56, adjust_size 64,
+                set_size 72, set_parent 80, set_transient 88, suggest_title 96, show 104, hide 112
+            }
+            Window { 16, handle 8 }
+            ResizeHints { 12, down 1, keep_shape 2, width 4, height 8 }
+            Timer { 8 }
+            HostTimer { 16, unregister 8 }
             Render { 16, is_realtime_only 0, set 8 }
             RemoteControls { 16, count 0, get 8 }
             HostLog { 8 }

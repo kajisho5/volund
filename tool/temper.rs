@@ -118,7 +118,7 @@ pub fn run(args: &Args, report: &mut Report) -> Done<()> {
     Ok(())
 }
 
-fn load(args: &Args, report: &mut Report) -> Done<(Project, Lock)> {
+pub fn load(args: &Args, report: &mut Report) -> Done<(Project, Lock)> {
     check::inspect(&args.root, report, false).inspect_err(|_| {
         report.summary += pick("。直すまで、プラグインの検査はしない", "; the plug-in is not tested until they are fixed");
     })
@@ -157,7 +157,7 @@ fn limits(project: &Project, report: &mut Report) -> Done<Vec<(&'static str, f64
 type Files = Vec<(&'static str, PathBuf)>;
 
 /// build/ か、そこにこの PC 用のものがなければ build/<この PC の名前>/（ほかの PC で、forge --target で作ったとき）
-fn built(project: &Project, report: &mut Report) -> Done<Files> {
+pub fn built(project: &Project, report: &mut Report) -> Done<Files> {
     let wanted = VALIDATORS.map(|one| one.1).into_iter().filter(|format| project.formats.iter().any(|one| one == format));
     let wanted: Vec<_> = wanted.map(|format| (format, format!("{}{}", project.name, forge::suffix(format).unwrap_or_default()))).collect();
     let own = Target::here().map(|target| format!("build/{}", target.name));
@@ -350,28 +350,13 @@ impl Session<'_> {
         results
     }
 
-    /// ホストに 1 項目を聞く。落ちたら、それも不合格の結果にする
+    /// ホストに 1 項目を聞く
     fn ask(&self, (code, format, rate): Job) -> Outcome {
         let file = self.files.iter().find(|file| file.0 == format).map(|file| file.1.as_os_str()).unwrap_or_default();
-        let mut args: Vec<OsString> = vec![AS_HOST.into(), file.into(), code.into(), "--rate".into(), rate.to_string().into()];
-        args.extend(["--lang", if is_english() { "en" } else { "ja" }].map(OsString::from));
+        let mut args: Vec<OsString> = vec![file.into(), code.into(), "--rate".into(), rate.to_string().into()];
         args.extend(self.hints.iter().cloned());
         args.extend(self.limit(code).into_iter().flat_map(|limit| ["--limit".into(), limit.to_string().into()]));
-        let (out, failure) = match env::current_exe() {
-            Ok(host) => run_tool(Command::new(host).args(args)).unwrap_or_else(|e| (String::new(), e.to_string())),
-            Err(e) => (String::new(), e.to_string()),
-        };
-        // その前に、プラグインが何か書いていることがある
-        let said = out.rfind("{\"code\": ").and_then(|at| json::read(out[at..].lines().next()?));
-        let said = match said {
-            Some(said) if failure.is_empty() => said,
-            said => {
-                let failure = if failure.is_empty() { say!("結果を出さずに終わった", "it ended without a result") } else { failure };
-                let found = if said.is_none() { failure } else { say!("{failure}。検査のあと、閉じるとき", "{failure}, while closing after the check") };
-                failed(say!("検査が最後まで動かない", "The check does not run to the end"), found, say!("落ちない", "no crash"))
-            }
-        };
-        Outcome { code, format, rate: Some(rate), said }
+        Outcome { code, format, rate: Some(rate), said: ask_host(args) }
     }
 
     /// F01・F02：公式の検査道具
@@ -473,6 +458,25 @@ impl Session<'_> {
             self.report.skip("S02", reason);
         } else {
             self.tell("S02", &[], closed);
+        }
+    }
+}
+
+/// 別のプロセスのホストに聞く。落ちたら、それも不合格の結果にする
+pub fn ask_host(words: Vec<OsString>) -> Value {
+    let lang = ["--lang", if is_english() { "en" } else { "ja" }];
+    let (out, failure) = match env::current_exe() {
+        Ok(host) => run_tool(Command::new(host).arg(AS_HOST).args(words).args(lang)).unwrap_or_else(|e| (String::new(), e.to_string())),
+        Err(e) => (String::new(), e.to_string()),
+    };
+    // その前に、プラグインが何か書いていることがある
+    let said = out.rfind("{\"code\": ").and_then(|at| json::read(out[at..].lines().next()?));
+    match said {
+        Some(said) if failure.is_empty() => said,
+        said => {
+            let failure = if failure.is_empty() { say!("結果を出さずに終わった", "it ended without a result") } else { failure };
+            let found = if said.is_none() { failure } else { say!("{failure}。検査のあと、閉じるとき", "{failure}, while closing after the check") };
+            failed(say!("検査が最後まで動かない", "The check does not run to the end"), found, say!("落ちない", "no crash"))
         }
     }
 }

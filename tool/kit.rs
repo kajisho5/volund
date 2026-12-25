@@ -98,8 +98,8 @@ pub fn is_math(name: &str) -> bool {
     MATH.contains(&plain) || plain.strip_suffix('f').is_some_and(|name| MATH.contains(&name)) || plain == "lgammaf_r"
 }
 
-/// 標準ライブラリが、ファイルとして探すもの。中身は kernel32 に全部入れるので、あとは空でよい
-const WINDOWS_FILES: [&str; 6] = ["kernel32", "ntdll", "userenv", "ws2_32", "synchronization", "dbghelp"];
+/// 標準ライブラリと VOLUND が、ファイルとして探すもの。中身は kernel32 に全部入れるので、あとは空でよい
+const WINDOWS_FILES: [&str; 8] = ["kernel32", "ntdll", "userenv", "ws2_32", "synchronization", "dbghelp", "user32", "gdi32"];
 const MACOS_LIBRARY: &str = "/usr/lib/libSystem.B.dylib"; // macOS の関数は、全部ここにある
 
 /// 見出しと、その下の名前

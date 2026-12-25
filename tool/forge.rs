@@ -258,8 +258,8 @@ impl Forge<'_> {
         for path in old.filter(|path| !source::FILES.iter().any(|(name, _)| *path == source.join(name))) {
             files::remove(&path)?; // 前のバージョンの VOLUND にだけあったファイル
         }
-        for (name, text) in source::FILES {
-            files::put(&source.join(name), text.as_bytes(), false)?;
+        for (name, data) in source::FILES {
+            files::put(&source.join(name), data, false)?;
         }
         Ok(())
     }

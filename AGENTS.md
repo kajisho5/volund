@@ -28,7 +28,8 @@
 | --- | --- |
 | `src/lib.rs`・`effect.rs`・`params.rs`・`memory.rs` | 製品が使う API。互換を約束するのは、ここと道具の使い方だけ |
 | `src/dsp/` | 音の部品（`volund::dsp`）。これも約束する API。1 つ直したら、`src/tests/dsp/` で前と後の数字を比べ、`docs/parts.md` の数字も直す |
-| `src/runtime/`・`src/formats/` | 音の土台（格子、つまみ、共通の枠、記憶、保存）と、CLAP・VST3 の口。`src/tests/` は、その試験 |
+| `src/runtime/`・`src/formats/` | 音の土台（格子、つまみ、共通の枠、記憶、保存）と、CLAP・VST3・AU の口。`src/tests/` は、その試験 |
+| `src/view/`・`src/window/` | 画面の部品と描き方（`unsafe` なし。どの OS でも同じ絵）と、OS ごとの窓。窓の試験は、Linux では Xvfb が要る |
 | `src/math/` | 計算の関数（`sin`・`exp`・`pow` など）。どの OS・CPU でも、1 ビットも違わない答えになる |
 | `src/platform/` | OS の開発キットなしでつなぐときに足りない、小さな部品（`volund forge` のときだけ入る） |
 | `tool/` | `volund` コマンド。`host/` は検査のホスト、`kit/` は OS の関数の名前と置き場所の一覧、`template/` はひな形、`explain.toml` は検査番号の説明、`tests/` は中の部品の試験。`src/` を丸ごと中に持つので、ファイルを足したら `source.rs` にも足す |

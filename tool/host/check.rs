@@ -3,6 +3,7 @@
 use super::bench::{Bench, Random, Setting, Sound, Take, decibels};
 use super::plugin::Done;
 use crate::text::say;
+use crate::value::Value;
 use std::ops::Range;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -18,10 +19,11 @@ pub struct Verdict {
     pub expected: String,
     pub why: String,      // 分かるときだけ
     pub measured: String, // 合格のときも残す、測った値
+    pub more: Vec<(&'static str, Value)>, // その項目だけの答え
 }
 impl Verdict {
     fn new(state: State) -> Self {
-        Verdict { state, title: String::new(), found: String::new(), expected: String::new(), why: String::new(), measured: String::new() }
+        Verdict { state, title: String::new(), found: String::new(), expected: String::new(), why: String::new(), measured: String::new(), more: Vec::new() }
     }
 }
 pub fn passed(measured: impl Into<String>) -> Verdict {

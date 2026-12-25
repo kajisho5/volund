@@ -1062,3 +1062,161 @@ fn vst3_音声スレッドでメモリを確保も解放もしない() {
     host.play(&Audio::bursts(48000, 900, 3000, 66), &moves(48000, 50, &ALL_KNOBS, 67), -3);
     assert_eq!(alloc::calls(), before);
 }
+
+// ---- 窓 ----
+
+/// 窓の外の枠と、時計。どちらも、同じ部品の別の口
+mod frame {
+    use super::*;
+
+    #[derive(Default)]
+    pub struct Outside {
+        pub clock: Cell<Option<*const Piece<abi::RunLoop, Outside>>>,
+        pub timer: Cell<Option<(*mut Object<abi::Timer>, u64)>>,
+        pub resized: Cell<Option<abi::Rect>>,
+        pub sizes: Cell<bool>, // 頼まれた大きさにする
+    }
+    pub type Frame = Piece<abi::Frame, Outside>;
+    pub type Clock = Piece<abi::RunLoop, Outside>;
+
+    pub fn frame(clock: Option<&Clock>) -> Box<Frame> {
+        unsafe extern "system" fn query(this: *mut c_void, id: *const abi::Id, to: *mut *mut c_void) -> Answer {
+            // SAFETY: queue() に書いたとおり
+            unsafe {
+                let me = Frame::at(this);
+                let found = match *id {
+                    abi::FRAME => Some(this),
+                    abi::RUN_LOOP => me.data.clock.get().map(|clock| {
+                        (*clock).refs.fetch_add(1, Ordering::Relaxed);
+                        clock.cast_mut().cast()
+                    }),
+                    _ => None,
+                };
+                if found == Some(this) {
+                    me.refs.fetch_add(1, Ordering::Relaxed);
+                }
+                to.write(found.unwrap_or(null_mut()));
+                if found.is_some() { Answer::OK } else { Answer::NO_INTERFACE }
+            }
+        }
+        unsafe extern "system" fn resize(this: *mut c_void, view: *mut Object<abi::View>, to: *mut abi::Rect) -> Answer {
+            // SAFETY: queue() に書いたとおり
+            let me = unsafe { Frame::at(this) };
+            // SAFETY: 同じ
+            me.data.resized.set(Some(unsafe { *to }));
+            if me.data.sizes.get() { call!(view => on_size(to)) } else { Answer::NO }
+        }
+        static TABLE: abi::Frame = abi::Frame { unknown: abi::Unknown { query, ..Frame::UNKNOWN }, resize };
+        Frame::of(&TABLE, Outside { clock: Cell::new(clock.map(std::ptr::from_ref)), sizes: Cell::new(true), ..Outside::default() })
+    }
+    pub fn clock() -> Box<Clock> {
+        unsafe extern "system" fn events(_: *mut c_void, _: *mut c_void, _: i32) -> Answer {
+            Answer::NOT_IMPLEMENTED
+        }
+        unsafe extern "system" fn no_events(_: *mut c_void, _: *mut c_void) -> Answer {
+            Answer::NOT_IMPLEMENTED
+        }
+        unsafe extern "system" fn start(this: *mut c_void, timer: *mut Object<abi::Timer>, period: u64) -> Answer {
+            // SAFETY: queue() に書いたとおり
+            unsafe { Clock::at(this) }.data.timer.set(Some((timer, period)));
+            Answer::OK
+        }
+        unsafe extern "system" fn stop(this: *mut c_void, timer: *mut Object<abi::Timer>) -> Answer {
+            // SAFETY: queue() に書いたとおり
+            let before = unsafe { Clock::at(this) }.data.timer.take();
+            (before.map(|(timer, _)| timer) == Some(timer)).into()
+        }
+        static TABLE: abi::RunLoop =
+            abi::RunLoop { unknown: Clock::UNKNOWN, register_events: events, unregister_events: no_events, register_timer: start, unregister_timer: stop };
+        Clock::of(&TABLE, Outside::default())
+    }
+}
+
+#[test]
+fn 窓_vst3_開いて引くとホストに伝わり_閉じると全部返す() {
+    use super::window::{Peer, Server, check, fresh_of, middle};
+    use crate::window::KIND;
+    let _server = Server::start();
+    let mut peer = Peer::new();
+    let host = host::<Scope>(&[]);
+    let view = |name: &CStr| call!(host.controller => create_view(name.as_ptr())).cast::<Object<abi::View>>();
+    assert!(view(c"other").is_null());
+    let view = view(abi::EDITOR);
+    let parent = std::ptr::without_provenance_mut::<c_void>(peer.parent);
+    let size = || ask::<abi::Rect>(|to| call!(view => size(to))).unwrap();
+
+    // 時計のないホストには、断る
+    assert_eq!(call!(view => is_supported(KIND.1.as_ptr())), Answer::OK);
+    assert_ne!(call!(view => is_supported(c"other".as_ptr())), Answer::OK);
+    let bare = frame::frame(None);
+    if cfg!(target_os = "linux") {
+        assert_ne!(call!(view => attached(parent, KIND.1.as_ptr())), Answer::OK);
+        assert_eq!(call!(view => set_frame(bare.object())), Answer::OK);
+        assert_ne!(call!(view => attached(parent, KIND.1.as_ptr())), Answer::OK);
+    }
+
+    let clock = frame::clock();
+    let frame = frame::frame(Some(&clock));
+    assert_eq!(call!(view => set_frame(frame.object())), Answer::OK);
+    assert_eq!(bare.refs.load(Ordering::Relaxed), 1, "前の枠を返す");
+    assert_eq!(call!(view => attached(parent, KIND.1.as_ptr())), Answer::OK);
+    // Linux のほかでは、窓が自分の時計を持つ
+    #[cfg(not(target_os = "linux"))]
+    let beat = super::window::wait_for_clock;
+    #[cfg(target_os = "linux")]
+    let beat = {
+        let (timer, period) = clock.data.timer.get().unwrap();
+        assert_eq!(period, 16);
+        move || call!(timer => on_timer())
+    };
+    beat();
+    let window = peer.children()[0];
+    let shown = |peer: &mut Peer, zoom: f32| {
+        let (w, h) = (size().right as u32, size().bottom as u32);
+        let values: Vec<f64> = INFO.params.iter().map(|p| host.value(p.n) * if p.steps.is_empty() { 1.0 } else { p.steps.len() as f64 - 1.0 }).collect();
+        check(&peer.picture(window, w, h), &fresh_of(&values, w, h), w, &format!("拡大 {zoom} の絵"));
+    };
+    shown(&mut peer, 1.0);
+
+    let (x, y) = middle(LEVEL);
+    peer.press(window, x, y);
+    peer.drag(window, x, y - 50.0);
+    beat();
+    peer.release(window, x, y - 50.0);
+    beat();
+    let edits = std::mem::take(&mut *host.handler.data.edits.lock().unwrap());
+    assert_eq!(edits.len(), 3, "{edits:?}");
+    assert!((edits[1].1 - 0.25).abs() < 1e-9 && edits.iter().all(|edit| edit.0 == LEVEL) && (edits[0].1, edits[2].1) == (-1.0, -2.0));
+    assert!((host.value(LEVEL) - 0.25).abs() < 1e-9);
+
+    // 画面の細かさを変えると、枠に頼んで大きくする
+    let scaling = query::<_, abi::Scaling>(view, &abi::SCALING).unwrap();
+    let before = size();
+    let zoom = if cfg!(target_os = "macos") { 1.0 } else { 2.0 }; // macOS では、OS が受け持つので、断る
+    assert_eq!(call!(scaling => set(2.0)) == Answer::OK, zoom == 2.0);
+    assert_ne!(call!(scaling => set(f32::NAN)), Answer::OK);
+    call!(scaling => unknown.release());
+    assert_eq!(frame.data.resized.get(), (zoom == 2.0).then(size));
+    assert_eq!(size().right, before.right * zoom as i32);
+    let start = std::time::Instant::now();
+    while start.elapsed().as_millis() < 700 {
+        beat();
+    }
+    shown(&mut peer, zoom);
+    let mut wanted = abi::Rect { left: 10, top: 20, right: 10 + before.right * 3, bottom: 25 };
+    assert_eq!(call!(view => check_size(&raw mut wanted)), Answer::OK);
+    // 高さが足りないので、いちばん小さい大きさ（4 分の 3）になる
+    assert_eq!((wanted.left, wanted.top, wanted.right - 10), (10, 20, (f64::from(before.right) * 0.75 * f64::from(zoom)).round() as i32));
+
+    // つかんだまま閉じても、動かし終わりを伝える
+    peer.press(window, x * zoom, y * zoom);
+    beat();
+    assert_eq!(call!(view => removed()), Answer::OK);
+    assert_eq!(*host.handler.data.edits.lock().unwrap(), [(LEVEL, -1.0), (LEVEL, -2.0)]);
+    assert_eq!(clock.data.timer.get(), None);
+    // もう一度開いて、閉じずに最後の 1 つを放す
+    assert_eq!(call!(view => attached(parent, KIND.1.as_ptr())), Answer::OK);
+    assert_eq!(call!(view => unknown.release()), 0);
+    assert_eq!(clock.data.timer.get(), None);
+    assert_eq!((clock.refs.load(Ordering::Relaxed), frame.refs.load(Ordering::Relaxed)), (1, 1));
+}

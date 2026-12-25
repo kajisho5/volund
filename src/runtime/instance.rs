@@ -32,6 +32,21 @@ impl Product {
 pub(crate) const ASK_RESTART: u8 = 1; // 止めて、もう一度始めてほしい
 pub(crate) const ASK_REPORT: u8 = 2; // メインスレッドで report() を呼んでほしい
 
+/// `Instance::hands` の中身
+const HELD: u8 = 1; // つかんでいる
+const TURNED: u8 = 2; // 値を変えた。音声スレッドがまだ見ていない
+/// `Stage::told` の中身
+const GRABBED: u8 = 1; // 動かし始めたことを、ホストに伝えた
+const DUE: u8 = 2; // 値を、まだ伝えていない
+
+/// ホストへの知らせ 1 つ。つまみを動かし始めて、値が変わり、動かし終わる
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Note {
+    Begin,
+    Value,
+    End,
+}
+
 struct AtomicF64(AtomicU64);
 
 impl AtomicF64 {
@@ -54,6 +69,8 @@ pub(crate) struct Instance {
     product: Product,
     index_of: Box<[Option<u16>]>, // 番号 → 何番目か
     values: Box<[AtomicF64]>,     // ホスト値の最新
+    hands: Box<[AtomicU8]>,       // 窓でつまみを動かしている様子（HELD と TURNED）
+    handed: AtomicBool,           // hands のどれかが変わった
     loads: AtomicU32,             // 読み込んだ回数の 2 倍。奇数の間は書いている途中
     asks: AtomicU8,
     restarting: AtomicBool,
@@ -75,8 +92,8 @@ pub(crate) struct Stage {
     engine: Engine,
     values: Vec<f64>,   // 音声スレッドに届いている値
     incoming: Vec<f64>, // 読み込まれた設定を写す場所
-    steps: Vec<u8>,     // write() した値ごとに、次に伝えるのが何番目の知らせか。0 なら伝え終わっている
-    waiting: usize,     // そのうち、まだ伝え終わっていないものの数
+    told: Vec<u8>,      // 製品が write() した値と、窓で動かした値の、ホストに伝えた様子（GRABBED と DUE）
+    waiting: bool,      // まだ伝え終わっていないものがあるか
     seen_loads: u32,
     rate: f64,
     tail: f64,     // ホストに見せている tail（秒）
@@ -141,6 +158,7 @@ impl Instance {
         let main = if info.stereo { 2 } else { 1 };
         let it = Instance {
             product, index_of, values: info.params.iter().map(|p| AtomicF64::new(p.default_host())).collect(),
+            hands: info.params.iter().map(|_| AtomicU8::new(0)).collect(), handed: AtomicBool::new(false),
             loads: AtomicU32::new(0), asks: AtomicU8::new(0), restarting: AtomicBool::new(false), active: AtomicBool::new(false),
             failed: AtomicBool::new(false), offline: AtomicBool::new(false), main: AtomicU8::new(main), side: AtomicU8::new(if info.sidechain { main } else { 0 }),
             starts: AtomicU32::new(0), faults: AtomicU32::new(0), latency: AtomicU32::new(0), tail: AtomicU32::new(0),
@@ -148,8 +166,8 @@ impl Instance {
         };
         let values: Vec<f64> = info.params.iter().map(ParamInfo::default_host).collect();
         let stage = Stage {
-            engine: Engine::new(info, (product.create)()), incoming: values.clone(), steps: vec![0; values.len()], values,
-            waiting: 0, seen_loads: 0, rate: 48000.0, tail: 0.0, spoiled: false,
+            engine: Engine::new(info, (product.create)()), incoming: values.clone(), told: vec![0; values.len()], values,
+            waiting: false, seen_loads: 0, rate: 48000.0, tail: 0.0, spoiled: false,
         };
         (it, stage)
     }
@@ -335,6 +353,21 @@ impl Instance {
         }
     }
 
+    // ---- 窓で動かしたこと ----
+    // 音声スレッドは、溜まった分を 1 度に見る。途中の値を飛ばしても、最後の値と、つかんでいるかどうかは、必ず合う
+
+    /// つまみをつかんだ、または離した
+    pub(crate) fn hold(&self, i: usize, on: bool) {
+        if on { self.hands[i].fetch_or(HELD, Ordering::Relaxed) } else { self.hands[i].fetch_and(!HELD, Ordering::Relaxed) };
+        self.handed.store(true, Ordering::Release);
+    }
+    /// 値を変えた。音には、次の begin() で届く
+    pub(crate) fn turn(&self, i: usize, x: f64) {
+        self.show(i, x);
+        self.hands[i].fetch_or(TURNED, Ordering::Release);
+        self.handed.store(true, Ordering::Release);
+    }
+
     pub(crate) fn save(&self) -> Vec<u8> {
         save_state(self.info(), |i| self.value(i))
     }
@@ -393,6 +426,29 @@ impl Stage {
         let now = it.loads.load(Ordering::Acquire);
         if now != self.seen_loads && now.is_multiple_of(2) {
             self.receive(it, now);
+        }
+        if it.handed.load(Ordering::Relaxed) {
+            self.follow(it);
+        }
+    }
+
+    /// 窓で動かした分を、音に届けて、ホストに伝えるものとして覚える
+    #[cold]
+    pub(crate) fn follow(&mut self, it: &Instance) {
+        if !it.handed.swap(false, Ordering::Acquire) {
+            return;
+        }
+        for (i, hand) in it.hands.iter().enumerate() {
+            let hand = if hand.load(Ordering::Relaxed) & TURNED != 0 { hand.fetch_and(!TURNED, Ordering::Acquire) } else { hand.load(Ordering::Relaxed) };
+            if hand & TURNED != 0 {
+                let x = it.value(i);
+                if !it.param(i).restart || !it.is_active() {
+                    self.values[i] = x;
+                    self.engine.set(i, x);
+                }
+                self.told[i] |= DUE;
+            }
+            self.waiting |= self.told[i] & DUE != 0 || (hand & HELD != 0) != (self.told[i] & GRABBED != 0);
         }
     }
 
@@ -468,28 +524,39 @@ impl Stage {
         self.engine.has_sounded()
     }
 
-    // ---- 製品が write() した値 ----
+    // ---- 製品が write() した値と、窓で動かした値 ----
 
     #[inline]
     pub(crate) fn has_writes(&self) -> bool {
-        self.waiting > 0 || self.engine.has_writes()
+        self.waiting || self.engine.has_writes()
     }
 
-    /// `send(何番目か, 何番目の知らせか)` で、1 つにつき `steps` 回伝える。
+    /// `send(何番目か, 知らせ)` で、順に伝える。`whole` なら始まりと終わりも、そうでなければ値だけ。
     /// ホストの置き場が足りず `send` が false を返したら、残りは次に呼ばれたときに続きから送る
-    pub(crate) fn send_writes(&mut self, it: &Instance, steps: u8, mut send: impl FnMut(usize, u8) -> bool) {
+    pub(crate) fn send_writes(&mut self, it: &Instance, whole: bool, mut send: impl FnMut(usize, Note) -> bool) {
         self.collect_writes(it);
-        for (i, step) in self.steps.iter_mut().enumerate() {
-            while *step != 0 {
-                if !send(i, *step) {
+        for (i, told) in self.told.iter_mut().enumerate() {
+            let held = it.hands[i].load(Ordering::Relaxed) & HELD != 0;
+            if whole && *told & GRABBED == 0 && (held || *told & DUE != 0) {
+                if !send(i, Note::Begin) {
                     return;
                 }
-                *step = if *step < steps { *step + 1 } else { 0 };
-                if *step == 0 {
-                    self.waiting -= 1;
+                *told |= GRABBED;
+            }
+            if *told & DUE != 0 {
+                if !send(i, Note::Value) {
+                    return;
                 }
+                *told &= !DUE;
+            }
+            if *told & GRABBED != 0 && !held {
+                if !send(i, Note::End) {
+                    return;
+                }
+                *told &= !GRABBED;
             }
         }
+        self.waiting = false;
     }
 
     fn collect_writes(&mut self, it: &Instance) {
@@ -504,14 +571,8 @@ impl Stage {
                 it.values[i].store(x, Ordering::Relaxed);
                 self.values[i] = x;
             }
-            match &mut self.steps[i] {
-                step @ 0 => {
-                    *step = 1;
-                    self.waiting += 1;
-                }
-                step @ 3.. => *step = 2, // 値のあと「終わり」がまだなら、新しい値をもう一度
-                _ => {}
-            }
+            self.told[i] |= DUE;
+            self.waiting = true;
         }
     }
 }

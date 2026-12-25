@@ -1,11 +1,11 @@
 //! 製品が使う VOLUND の中身。道具の中に入れておき、forge が製品の build/volund/ に書き出す
 
 macro_rules! files {
-    ($($name:literal)*) => { &[$(($name, include_str!(concat!("../src/", $name)))),*] };
+    ($($name:literal)*) => { &[$(($name, include_bytes!(concat!("../src/", $name)))),*] };
 }
 
 /// src/ のファイル。src/tests/ は、製品では使わない
-pub const FILES: &[(&str, &str)] = files![
+pub const FILES: &[(&str, &[u8])] = files![
     "dsp/filter.rs"
     "dsp/level.rs"
     "dsp/measure.rs"
@@ -20,11 +20,14 @@ pub const FILES: &[(&str, &str)] = files![
     "formats/au.rs"
     "formats/au/abi.rs"
     "formats/au/mac.rs"
+    "formats/au/view.rs"
     "formats/clap.rs"
     "formats/clap/abi.rs"
+    "formats/clap/gui.rs"
     "formats/mod.rs"
     "formats/vst3.rs"
     "formats/vst3/abi.rs"
+    "formats/vst3/view.rs"
     "glue.rs"
     "lib.rs"
     "math/atan.rs"
@@ -59,6 +62,32 @@ pub const FILES: &[(&str, &str)] = files![
     "runtime/text.rs"
     "runtime/thread.rs"
     "runtime/values.rs"
+    "view/canvas.rs"
+    "view/font.rs"
+    "view/geist.bin"
+    "view/kit/ear.rs"
+    "view/kit/knob.rs"
+    "view/kit/list.rs"
+    "view/kit/meter.rs"
+    "view/kit/mod.rs"
+    "view/kit/pick.rs"
+    "view/kit/plot.rs"
+    "view/kit/press.rs"
+    "view/kit/slide.rs"
+    "view/kit/switch.rs"
+    "view/kit/tell.rs"
+    "view/kit/write.rs"
+    "view/line.rs"
+    "view/mod.rs"
+    "view/motion.rs"
+    "view/piece.rs"
+    "view/sheet.rs"
+    "view/parts.rs"
+    "view/screen.rs"
+    "window/cocoa.rs"
+    "window/mod.rs"
+    "window/win32.rs"
+    "window/x11.rs"
 ];
 
 /// 製品から見た VOLUND の Cargo.toml

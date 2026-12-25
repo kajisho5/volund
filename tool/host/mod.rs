@@ -1,12 +1,14 @@
 //! 検査のホスト：<プラグイン> <番号> [--rate 48000] [--mix 2] [--frame 1,2,3] [--limit -100] [--lang ja|en]
 //!   --mix は Mix の、--frame は共通の枠の、つまみの番号。--limit は、ゆるめた基準。--songs は、前のバージョンの曲の記録があるフォルダ
 //! 記録するとき：<プラグイン> record --songs <フォルダ> --out <書くフォルダ> [--new 0.2.0]
+//! 画面を描くとき：<プラグイン> look --out <書くファイル> [--set 番号=値] [--zoom 2] [--dark]
 //! 1 項目だけを検査し、結果を 1 行の JSON で出す。落ちた項目が分かるように、volund temper は項目ごとに別のプロセスで呼ぶ
 
 mod bench;
 mod check;
 mod clap;
 mod library;
+mod look;
 mod plugin;
 mod replay;
 mod safety;
@@ -43,6 +45,7 @@ fn print(code: &str, it: &Verdict) {
         for (name, text) in texts.into_iter().filter(|(_, text)| !text.is_empty()) {
             out.set(name, text.as_str().into());
         }
+        it.more.iter().for_each(|(name, value)| out.set(name, value.clone()));
         println!("{out}");
     });
 }
@@ -63,7 +66,7 @@ fn examine(path: &Path, code: &str, check: Check, options: Options) -> Done<()> 
 
 /// 命令の並び。分からなければ None
 fn read(args: &[OsString]) -> Option<(OsString, &'static str, Check, Options)> {
-    let mut options = Options { rate: 48000.0, mix: None, frame: Vec::new(), limit: None, songs: PathBuf::new(), out: PathBuf::new(), new: None };
+    let mut options = Options { rate: 48000.0, mix: None, frame: Vec::new(), limit: None, songs: PathBuf::new(), out: PathBuf::new(), new: None, look: look::Wish::default() };
     let mut plain = Vec::new();
     let mut args = args.iter().cloned();
     while let Some(arg) = args.next() {
@@ -77,12 +80,19 @@ fn read(args: &[OsString]) -> Option<(OsString, &'static str, Check, Options)> {
             Some("--songs") => options.songs = args.next()?.into(),
             Some("--out") => options.out = args.next()?.into(),
             Some("--new") => options.new = Some(value()?),
+            Some("--set") => {
+                let text = value()?;
+                let (number, text) = text.split_once('=')?;
+                options.look.values.push((number.parse().ok()?, text.into()));
+            }
+            Some("--zoom") => options.look.zoom = value()?.parse().ok()?,
+            Some("--dark") => options.look.dark = true,
             _ => plain.push(arg),
         }
     }
     let [path, code] = <[OsString; 2]>::try_from(plain).ok()?;
     let open: check::Items = &[("open", open)];
-    let mut items = [open, sound::ITEMS, replay::ITEMS, state::ITEMS, songs::ITEMS, safety::ITEMS].into_iter().flatten();
+    let mut items = [open, sound::ITEMS, replay::ITEMS, state::ITEMS, songs::ITEMS, safety::ITEMS, look::ITEMS].into_iter().flatten();
     let (code, check) = items.find(|item| code == item.0)?;
     Some((path, code, *check, options))
 }

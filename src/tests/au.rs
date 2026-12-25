@@ -1122,7 +1122,11 @@ fn au_あとから足したつまみはいつも一覧の最後に来る() {
 }
 
 /// 受け取った側が放すもの
-const TAKEN: [u32; 5] = [abi::CLASS_INFO, abi::VALUE_STRINGS, abi::ELEMENT_NAME, abi::PRESENT_PRESET, abi::PARAMETER_INFO];
+const TAKEN: &[u32] = &[
+    abi::CLASS_INFO, abi::VALUE_STRINGS, abi::ELEMENT_NAME, abi::PRESENT_PRESET, abi::PARAMETER_INFO,
+    #[cfg(target_os = "macos")]
+    abi::COCOA_UI,
+];
 
 #[test]
 fn au_性質の大きさは答えと同じで場所が足りなくても入る分だけになる() {
@@ -1154,6 +1158,16 @@ fn au_性質の大きさは答えと同じで場所が足りなくても入る�
             assert_eq!(size, need);
             let (answer, size, part) = get(need - 1);
             assert_eq!((answer, size), (Answer::OK, need - 1));
+            #[cfg(target_os = "macos")]
+            if id == abi::COCOA_UI {
+                // 窓の作り方の答えは、置き場所（NSURL）と、組の名前。名前は、下で放す
+                let mac = crate::window::cocoa::Cocoa::here().unwrap();
+                for x in [&whole, &part] {
+                    let place = std::ptr::with_exposed_provenance_mut(usize::from_le_bytes(x[..8].try_into().unwrap()));
+                    // SAFETY: 受け取った側が、1 回だけ放す
+                    unsafe { crate::window::cocoa::send!(mac, place, c"release"; ()) };
+                }
+            }
             if TAKEN.contains(&id) {
                 let at = if id == abi::PARAMETER_INFO { 72 } else { need as usize - 8 };
                 let pointer = |x: &[u8; 256]| usize::from_le_bytes(x[at..at + 8].try_into().unwrap()) as Ref;
@@ -1170,6 +1184,9 @@ fn au_性質の大きさは答えと同じで場所が足りなくても入る�
         abi::HOST_CALLBACKS, abi::ELEMENT_NAME, abi::STRING_FROM_VALUE, abi::CLUMP_NAME, abi::PRESENT_PRESET, abi::OFFLINE_RENDER, abi::VALUE_FROM_STRING,
         abi::INSPECTOR,
     ];
+    // 窓は、macOS だけ
+    #[cfg(target_os = "macos")]
+    let known = [&known[..17], &[abi::COCOA_UI], &known[17..]].concat();
     assert_eq!(found.into_keys().collect::<Vec<_>>(), known);
     let mut size = 0;
     assert_eq!(call!(host, GetProperty GET_PROPERTY(abi::LATENCY, abi::GLOBAL, 0, (&raw mut size).cast(), null_mut())), Answer::BAD_ARGUMENT);

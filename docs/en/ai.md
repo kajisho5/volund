@@ -22,7 +22,7 @@ volund temper             # test the result; --quick runs only the short checks
 - `new` derives `id`, `name` and the name of the struct from the name you give it. `summary`, `features`, `[frame]` and `[[param]]` belong to the example, so always rewrite them.
 - `temper` also runs the official validators, `clap-validator` and `vst3-validator`. Put them on the PATH, or give their locations in `VOLUND_CLAP_VALIDATOR` and `VOLUND_VST3_VALIDATOR`.
 - Each problem comes with the value found, the expected value, the cause and the fix. `volund explain S04` tells you what a code means and shows a corrected example. "Skipped" does not mean passed. Report every failed or skipped check to a person, with the reason. Never relax a limit just to pass.
-- Every command takes `--json`, `--quiet`, `--lang ja|en` (messages, and the texts in the template of `new`, are in Japanese unless you add `--lang en`) and `-C <folder>`. There are also `check --all <folder>` (also looks for clashes between products), `forge --debug`, `--clean` and `--format clap`, `temper --only S01,R01`, and `temper --record` (at release time, keeps songs of this version and their sound in `tests/states/`; once committed, S14 stops you if the sound of those songs ever changes).
+- Every command takes `--json`, `--quiet`, `--lang ja|en` (messages, and the texts in the template of `new`, are in Japanese unless you add `--lang en`) and `-C <folder>`. There are also `look --set drive=12` (after `forge`: draws the standard window into PNGs in `build/look/`, and lists its parts with `--json`), `check --all <folder>` (also looks for clashes between products), `forge --debug`, `--clean` and `--format clap`, `temper --only S01,R01`, and `temper --record` (at release time, keeps songs of this version and their sound in `tests/states/`; once committed, S14 stops you if the sound of those songs ever changes).
 - With `--json`, standard output is JSON and nothing else. Read `ok`, `summary`, `problems` (`severity`, `code`, `title`, `where`, `found`, `expected`, `why`, `fix`; items that are not known are left out), `skipped` (with the reason) and `files`.
 - Exit codes: 0 success, 1 a check failed, 2 wrong usage or settings, 3 a tool is missing, 4 the build failed, 5 a person has to confirm, 130 interrupted.
 
@@ -292,9 +292,9 @@ The checks cannot tell that a parameter works the wrong way round or differently
 
 ## 8. What does not work yet
 
-- A window of its own. Parameters are moved in the host's standard view. `[ui]`, `[[action]]` (buttons in the window) and `[[readout]]` (showing measured values) can be written but do nothing.
+- A window you design yourself (`ui/index.html`). What opens in the DAW is a standard window that lines up the parameters by itself. `volund look` draws what it is like into `build/look/`. `[ui]`, `[[action]]` (buttons in the window) and `[[readout]]` (showing measured values) can be written but do nothing.
 - MIDI input (`audio.midi_in`), instruments, 3 or more channels, 64-bit audio, the recording switch (`audio.live`), and short names for control surfaces (`param.short`).
 - Saving values that are not parameters, heavy work in the background, a part that hands large data to the audio thread, and a convolution part. Write what you need yourself.
 - AAX, preset files, signing, distribution and license activation (`[sign]`, `[ship]`, `[license]`), and the connection to the user's own AI (`[ai]`).
-- The commands `live`, `listen`, `look`, `mcp`, `seal`, `ship` and `doctor`. The checks S15, P05, R02 to R04, all of U, and F03 to F05.
+- The commands `live`, `listen`, `mcp`, `seal`, `ship` and `doctor`. The checks S15, P05, R02 to R04, all of U, and F03 to F05.
 - The results have not been tried in a DAW on Windows or macOS yet (AU has not been tried in any DAW). Before you give a product to anyone, run `volund temper` on that OS.

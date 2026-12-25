@@ -214,7 +214,7 @@ fn idle(id: &str) -> String {
 }
 
 /// 見本の製品のフォルダ
-fn sample(name: &str) -> std::mem::ManuallyDrop<Scene> {
+pub fn sample(name: &str) -> std::mem::ManuallyDrop<Scene> {
     std::mem::ManuallyDrop::new(Scene { root: SAMPLES.root.join(name) })
 }
 /// 見本を検査した結果
@@ -380,7 +380,7 @@ fn the_official_vst3_check() {
 // ---- コマンド ----
 
 /// name の見本を、forge が作ったように build/ へ置いた製品
-fn product(name: &str) -> Scene {
+pub fn product(name: &str) -> Scene {
     let scene = Scene::with(SETTINGS);
     build(&scene, name);
     scene

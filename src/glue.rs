@@ -4,7 +4,7 @@
 pub mod abi {
     pub use crate::formats::clap::abi as clap;
     pub use crate::formats::vst3::abi as vst3;
-    pub use crate::runtime::inspect::{INSPECTOR, Inspector};
+    pub use crate::runtime::inspect::{INSPECTOR, Inspector, KINDS, Look, Place};
 }
 
 pub use crate::formats::clap::abi::Entry as ClapEntry;

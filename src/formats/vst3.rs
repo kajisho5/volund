@@ -1,6 +1,7 @@
 //! VST3 の口。変換の部品を通さず、VST3 の決まりに直接つなぐ
 
 pub mod abi;
+mod view;
 
 use super::{Unit, apart, complain, hush, list};
 use crate::effect::Effect;
@@ -472,7 +473,7 @@ impl Component {
             return;
         }
         let it = &self.unit.it;
-        stage.send_writes(it, 1, |i, _| {
+        stage.send_writes(it, false, |i, _| {
             let p = it.param(i);
             if !out.is_null() {
                 let mut index = 0;
@@ -797,7 +798,13 @@ methods! {
         me.set_handler(unsafe { Handler::new(handler) });
         Answer::OK
     }
-    fn create_view(_me, _name: *const std::ffi::c_char) -> *mut c_void { null_mut() }
+    fn create_view(me, name: *const std::ffi::c_char) -> *mut c_void {
+        // SAFETY: 上に書いたとおり。me は、Component の頭を指していて、窓が消えるまで参照の数で生かしておく
+        if !name.is_null() && unsafe { std::ffi::CStr::from_ptr(name) } == abi::EDITOR {
+            return view::View::make(me).cast();
+        }
+        null_mut()
+    }
 }
 
 const fn unknown<const FACE: usize>() -> abi::Unknown {

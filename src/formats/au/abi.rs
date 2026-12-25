@@ -120,6 +120,21 @@ pub const OFFLINE_RENDER: u32 = 37;
 pub const VALUE_FROM_STRING: u32 = 38;
 /// 検査の道具だけが使う。64000 からは、作り手が自由に使ってよい番号
 pub const INSPECTOR: u32 = 64_118;
+/// 窓を作る組（クラス）の名前と、それが入っている場所
+#[cfg(target_os = "macos")]
+pub const COCOA_UI: u32 = 31;
+/// 窓を作る組だけが使う。答えは、この AU の場所
+#[cfg(target_os = "macos")]
+pub const SELF: u32 = 64_119;
+
+/// `COCOA_UI` の答え。受け取った側が、両方を放す
+#[cfg(target_os = "macos")]
+#[repr(C)]
+#[derive(Clone, Copy, Debug)]
+pub struct CocoaUi {
+    pub bundle: *const c_void,
+    pub class: *const c_void,
+}
 
 /// 音の形式
 #[repr(C)]

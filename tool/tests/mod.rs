@@ -4,6 +4,7 @@ mod guide;
 mod kit;
 mod lock;
 mod parts;
+mod png;
 mod project;
 mod songs;
 #[path = "../../tests/scene.rs"]

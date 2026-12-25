@@ -1,6 +1,6 @@
 # VOLUND design document
 
-Status: **approved** (2026-12-22). The look of the standard parts will be decided before the window is made (stage 4)
+Status: **approved** (2026-12-22). The look of the standard parts was decided on 2026-12-24 (11.2)
 The details are kept separately in the [specification](spec.md).
 
 How this is written: decisions are simply stated. Facts that were looked up and verified are marked "confirmed", expectations "estimate", and things not looked into yet "not confirmed".
@@ -384,7 +384,21 @@ So there are two ways of drawing. The file you write is the same, and `volund fo
 
 ### 11.2 The look
 
-The look of the standard parts has not been decided yet. It will be chosen from 3 proposals that differ in the kind of picture they use, and the rules will be written in `DESIGN.md`.
+Out of 3 proposals shown as images, the one drawn with lines only was chosen. It has a white and a black background.
+
+**Every part is the same single line.** Straight, it is a slider or a scale; bent, it is the ring of a knob. The thin line is the range, the thick line is the value.
+
+| Rule | Value (pixels at 100 %) |
+| --- | --- |
+| Thick and thin lines | 6.5 and 1.2 (half as dark). On black, thick lines are 5 % thinner, because a bright line of the same width looks thicker |
+| Knob | Radius 46, 270 degrees clockwise from the lower left. With negative and positive values, it grows from 0 |
+| Layout | Parts are 98 wide, 28 apart, with a margin of 28. Continuous values on top, choices below, Bypass at the right of the product name |
+| Choices | A switch if the steps are just Off and On. If the names fit side by side, all of them are shown, with a thick line under the chosen one. If not, only the current one is shown, and it opens. The line swells the moment you press, holds for 0.085 seconds, then moves to the next name. The value changes at once |
+| Colours | White `#ffffff` with ink `#111317`, black `#16181b` with ink `#eceef1`. The only other colours are `#ed3b17` and `#ff522e`, for what a person may have to act on (such as Bypass being on) |
+| Typeface | Letters, digits and signs of Geist (OFL 1.1). Values 27, names 14, units 12. The shapes take 29 KB |
+| Not used | Shadows, gradients, images, cards with round corners |
+
+**The window is kept as formulas and numbers, not as a picture.** No picture of the whole window is held in memory. When a value changes, only the 16×16 pixel tiles that change are computed from the formulas and handed to the OS. A test makes sure that a picture painted piece by piece is the same, to the pixel, as one painted from scratch.
 
 ## 12. Checks
 
@@ -612,9 +626,9 @@ As of 2026-12-25:
 | Stage | Done | Still to do |
 | --- | --- | --- |
 | 1 Skeleton | Everything. On 6 machines from GitHub (Windows, macOS and Linux, each on x86-64 and ARM64), the 2 examples and the example in the guide are built, pass both official validators, and sound bit-identical (G17). A Linux PC builds for Windows, macOS and Linux in one go | Running in DAWs on Windows and macOS. Building for the other systems on Windows and macOS PCs. Checking what Linux made on real Windows and macOS (G16) |
-| 2 Checks | `temper` (33 of 47 checks) and 32 examples broken on purpose. It stops when the sound of songs from previous versions changes | `listen`, `look`, `mcp`, the task collection, the remaining checks, all of chapter 14 |
+| 2 Checks | `temper` (33 of 47 checks) and 32 examples broken on purpose. It stops when the sound of songs from previous versions changes. `look` | `listen`, `mcp`, the task collection, the remaining checks, all of chapter 14 |
 | 3 AU and AAX | The AU interface. A Linux PC can build AU for the Mac. The behavior of the interface was tested against a stand-in for macOS | Testing on a real Mac (auval and DAWs). All of AAX |
-| 4 Speed, weight, latency | Replay memory (the part in RAM). It was made early to make sure that the promises of the API are enough. 31 DSP parts; those with latency also have a way of working with a latency of 0 | The part on the SSD, managing the total of all plugins, the window, the recording switch, a convolution part |
+| 4 Speed, weight, latency | Replay memory (the part in RAM). It was made early to make sure that the promises of the API are enough. 31 DSP parts; those with latency also have a way of working with a latency of 0. The light window with the standard layout (CLAP, VST3 and AU; it opened and worked in Ardour on Linux) | The part on the SSD, managing the total of all plugins, opening the window in DAWs on Windows and macOS, the remaining parts, the recording switch, a convolution part |
 
 G14 is checked at every stage, at every change that affects speed.
 AAX is in stage 3 because the rules for channel layouts and numbers affect the shape of the API. Changing it later would be expensive.
@@ -656,4 +670,5 @@ Not confirmed yet:
 - 2026-12-22: approved to proceed with this design. "Nothing is computed from the second pass on", "light windows" and "the recording switch" were added.
 - 2026-12-22: decided to make the DSP and the tools before the look. Always comparing with existing frameworks and coming out ahead was added as a condition (G14).
 - 2026-12-23: "safety you can check" was added as a pillar (chapter 14). Decided that low sound felt with the body is kept, not stopped.
-- Still to be decided: the look of the standard parts. Work on the window starts once it is decided.
+- 2026-12-24: out of 3 proposals shown as images, the look "drawn with lines only" was chosen for the standard parts, on both a white and a black background. The light window may use the GPU.
+- 2026-12-25: approved the look of the standard window (11.2) and putting it into main.

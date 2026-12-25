@@ -100,6 +100,7 @@ fn words_the_compiler_keeps() {
 #[test]
 fn names_of_the_prelude() {
     let library = source::FILES.iter().find(|(name, _)| *name == "lib.rs").unwrap().1;
+    let library = std::str::from_utf8(library).unwrap();
     let prelude = library.split_once("pub mod prelude {").unwrap().1;
     let is_type = |word: &&str| word.starts_with(|c: char| c.is_ascii_uppercase()) && word.chars().nth(1).is_some_and(|c| c.is_ascii_lowercase());
     let names: BTreeSet<_> = prelude.split(|c: char| !c.is_ascii_alphanumeric()).filter(is_type).filter(|name| !TAKEN.contains(name)).collect();
