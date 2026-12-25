@@ -8,6 +8,7 @@ use crate::text::{nearest, pick, say};
 use crate::value::Value;
 use std::ffi::OsString;
 use std::path::PathBuf;
+use volund::glue::unexpected_letter;
 
 const THEMES: &[&str] = &["light", "dark"];
 
@@ -21,12 +22,20 @@ pub fn options() -> Vec<Opt> {
     ]
 }
 
+/// What to say about a name with a letter that not everyone can see
+pub fn rare(text: &str) -> (String, &'static str) {
+    let title = say!("どのパソコンでも読めるとは限らない文字があり、□ になる：{text}", "not every computer has a letter in this, and shows it as □: {text}");
+    (title, pick("ヨーロッパの文字・日本語・中国語・韓国語にする", "use letters of Europe, Japanese, Chinese or Korean"))
+}
+
 /// Reports text that cannot be read, also to those who do not look at the image. The one that always looks is U04 of volund temper
 fn tell(word: &Value, report: &mut Report) {
     let text = word.at("text").text().unwrap_or_default();
-    let (title, fix) = if word.at("missing").whole().is_some_and(|count| count > 0) {
-        let title = say!("窓の書体にない文字があり、□ になる：{text}", "the font of the window lacks a character, so it shows as □: {text}");
-        (title, pick("名前を、英数字にする", "use Latin letters and digits"))
+    let (title, fix) = if unexpected_letter(text).is_some() {
+        rare(text)
+    } else if word.at("missing").whole().is_some_and(|count| count > 0) {
+        let title = say!("このパソコンに書体がなく、□ になる：{text}", "this computer has no typeface for it, so it shows as □ here: {text}");
+        (title, pick("ここで見るには、その言葉の書体を入れる。Windows と macOS には初めからある", "to see it here, install a typeface for that language; Windows and macOS come with one"))
     } else if word.at("cut").flag() == Some(true) {
         (say!("窓で、文字が途中で切れる：{text}", "text is cut off in the window: {text}"), pick("名前を短くする", "use a shorter name"))
     } else {

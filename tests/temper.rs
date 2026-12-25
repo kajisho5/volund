@@ -174,7 +174,7 @@ fn make(root: &Path, name: &str, sources: &Path, here: &Path) {
         "metered" => metered(),
         "window_lost" => SETTINGS.to_string() + "\n[[page]]\nname = \"Main\"\nparams = [\"drive\", \"size\", \"volund.mix\", \"volund.output\"]\n", // no Shape
         "window_long" => replaced(SETTINGS, "[\"Soft\", \"Hard\"]", "[\"Soft\", \"Hard\", \"A Name Longer Than the Window\"]"),
-        "window_strange" => replaced(SETTINGS, "name = \"Drive\"", "name = \"歪み\""),
+        "window_strange" => replaced(SETTINGS, "name = \"Drive\"", "name = \"เสียง\""),
         "button" | "button_unread" | "button_uneven" | "button_allocates" => buttoned(),
         "first" => first(),
         _ if name.starts_with("next_") => {

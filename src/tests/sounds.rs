@@ -433,12 +433,12 @@ fn sounds_with_the_keys_alone() {
     assert_eq!(screen.wants(), [Want::Names]);
     screen.unfold_sounds(vec![Sound::start()], Some(0), None);
     assert!(key(&mut screen, Key::Home) && key(&mut screen, Key::Enter) && screen.writes());
-    // characters that a file cannot have, or that the window cannot show, are not taken
-    for c in " a/b:c\u{1}🙂é ".chars() {
+    // characters that a file cannot have, or that not everyone can see in the window, are not taken
+    for c in " a/b:c\u{1}🙂สé ".chars() {
         key(&mut screen, Key::Char(c));
     }
     assert!(key(&mut screen, Key::Enter) && !screen.writes());
-    assert_eq!(screen.wants(), [Want::Save("abc".into())]);
+    assert_eq!(screen.wants(), [Want::Save("abcé".into())]);
     // the name of the user's own sound is there from the start: Enter keeps it, erasing works on it, and a character takes its place
     for (keys, name) in [(&[][..], "abc"), (&[Key::Backspace, Key::Char('d')], "abd"), (&[Key::Char('d'), Key::Char('e')], "de")] {
         screen.name("abc", true);

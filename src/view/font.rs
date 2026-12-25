@@ -1,39 +1,62 @@
 //! Text. Holds the curves of the outlines and computes directly the area they cover in each pixel. All sizes and weights are drawn from one set of data.
-//! The typeface is a part of Geist (SIL Open Font License 1.1, third_party/geist/)
+//! The typeface is a part of Geist (SIL Open Font License 1.1, third_party/geist/): the letters of the languages of Europe. The rest comes from the computer (`outside`)
 
 use crate::view::line::{Area, Point, at};
-use std::sync::LazyLock;
+use crate::view::outside;
+use std::sync::{LazyLock, OnceLock};
 
-struct Glyph {
-    code: u16,
-    advance: f32,
-    heavier: f32, // the difference to the width of the heavy one
-    contours: Vec<Contour>,
+pub(crate) struct Glyph {
+    pub code: u16,
+    pub advance: f32,
+    pub heavier: f32,    // the difference to the width of the heavy one
+    pub like: Option<u8>, // the one that the spacing is taken from: e for é
+    made: Option<(u16, u8)>, // the letter and the mark it is made of, if there is a mark
+    parts: &'static [u8], // where the shapes are. Only the letters that are used are unpacked
+    contours: OnceLock<Vec<Contour>>,
 }
 
-struct Contour {
-    start: Knot,
-    segments: Vec<Segment>,
+impl Glyph {
+    /// One that comes from outside
+    pub(crate) fn new(advance: f32, contours: Vec<Contour>) -> Self {
+        Glyph { code: 0, advance, heavier: 0.0, like: None, made: None, parts: &[], contours: contours.into() }
+    }
+    pub(crate) fn contours(&self) -> &[Contour] {
+        self.contours.get_or_init(|| FONT.unpack(self.parts))
+    }
+}
+
+/// Each letter is there once, so the same place is the same letter
+impl PartialEq for &'static Glyph {
+    fn eq(&self, other: &Self) -> bool {
+        std::ptr::eq(*self, *other)
+    }
+}
+
+pub(crate) struct Contour {
+    pub start: Knot,
+    pub segments: Vec<Segment>,
 }
 
 /// The place in the light one, and the difference to the heavy one
-#[derive(Clone, Copy)]
-struct Knot {
-    x: f32,
-    y: f32,
-    dx: f32,
-    dy: f32,
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct Knot {
+    pub x: f32,
+    pub y: f32,
+    pub dx: f32,
+    pub dy: f32,
 }
 
-#[derive(Clone, Copy)]
-enum Segment {
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) enum Segment {
     Straight(Knot),
     Curve(Knot, Knot),
 }
 
 struct Font {
     glyphs: Vec<Glyph>,
+    order: Vec<u16>, // the numbers of the glyphs, sorted by their codes
     kerns: Vec<(u8, u8, i8)>, // sorted
+    shapes: Vec<&'static [u8]>, // é and e share one
 }
 
 /// The range of weights. The data has the two ends, and what lies between is joined in a straight line
@@ -64,41 +87,102 @@ impl Reader {
 
 static FONT: LazyLock<Font> = LazyLock::new(|| {
     let mut data = Reader(include_bytes!("geist.bin"));
-    let (glyphs, kerns) = (data.short(), data.short());
-    let heads: Vec<_> = (0..glyphs)
+    let [glyphs, kerns, shapes] = [data.short(), data.short(), data.short()];
+    const PART: usize = 8;
+    let glyphs: Vec<_> = (0..glyphs)
         .map(|_| {
             let (code, advance) = (data.short(), f32::from(data.short() as i16));
-            let [heavier, contours] = data.take();
-            (code, advance, f32::from(heavier as i8), contours, data.short())
+            let [heavier, like] = data.take();
+            let (letter, [mark, count]) = (data.short(), data.take());
+            let (parts, rest) = data.0.split_at(usize::from(count) * PART);
+            data.0 = rest;
+            let made = (letter != u16::MAX).then_some((letter, mark));
+            Glyph { code, advance, heavier: f32::from(heavier as i8), like: (like != u8::MAX).then_some(like), made, parts, contours: OnceLock::new() }
         })
         .collect();
+    let order = glyphs.iter().map(|_| data.short()).collect();
     let kerns = (0..kerns).map(|_| data.take().map(|x: u8| x)).map(|[l, r, k]| (l, r, k as i8)).collect();
-    let shapes = data.0;
-    let glyph = |(code, advance, heavier, contours, start): (u16, f32, f32, u8, u16)| {
-        let mut data = Reader(&shapes[usize::from(start)..]);
-        let contours = (0..contours)
-            .map(|_| {
-                let count = data.byte();
-                let start = data.knot();
-                let segment = |_| if data.byte() == 0 { Segment::Straight(data.knot()) } else { Segment::Curve(data.knot(), data.knot()) };
-                Contour { start, segments: (0..count).map(segment).collect() }
-            })
-            .collect();
-        Glyph { code, advance, heavier, contours }
-    };
-    Font { glyphs: heads.into_iter().map(glyph).collect(), kerns }
+    let shapes = (0..shapes)
+        .map(|_| {
+            let count = usize::from(data.0[0]);
+            let kinds = &data.0[1..][..count.div_ceil(8)];
+            let points = count + kinds.iter().map(|x| x.count_ones() as usize).sum::<usize>();
+            let (shape, rest) = data.0.split_at(1 + kinds.len() + points * 6);
+            data.0 = rest;
+            shape
+        })
+        .collect();
+    Font { glyphs, order, kerns, shapes }
 });
 
 impl Font {
-    fn find(&self, c: char) -> Option<usize> {
+    fn number(&self, c: char) -> Option<u16> {
+        let code = u16::try_from(c as u32).ok()?;
+        self.order.binary_search_by_key(&code, |&i| self.glyphs[usize::from(i)].code).ok().map(|at| self.order[at])
+    }
+    fn find(&self, c: char) -> Option<&Glyph> {
         // The minus sign is made a line as wide as a digit
-        let code = if c == '-' { 0x2212 } else { u16::try_from(c as u32).ok()? };
-        self.glyphs.iter().position(|glyph| glyph.code == code)
+        let i = self.number(if c == '-' { '\u{2212}' } else { c })?;
+        Some(&self.glyphs[usize::from(i)])
     }
-    fn kern(&self, l: usize, r: usize) -> f32 {
-        let wanted = (l as u8, r as u8);
-        self.kerns.binary_search_by_key(&wanted, |&(l, r, _)| (l, r)).map_or(0.0, |i| f32::from(self.kerns[i].2))
+    fn kern(&self, l: &Glyph, r: &Glyph) -> f32 {
+        let (Some(l), Some(r)) = (l.like, r.like) else { return 0.0 };
+        self.kerns.binary_search_by_key(&(l, r), |&(l, r, _)| (l, r)).map_or(0.0, |i| f32::from(self.kerns[i].2))
     }
+    fn unpack(&self, parts: &'static [u8]) -> Vec<Contour> {
+        let mut parts = Reader(parts);
+        let mut contours = Vec::new();
+        while !parts.0.is_empty() {
+            let (shape, start) = (parts.short(), parts.knot());
+            let mut data = Reader(self.shapes[usize::from(shape)]);
+            let count = usize::from(data.byte());
+            let (kinds, rest) = data.0.split_at(count.div_ceil(8));
+            data.0 = rest;
+            let mut knot = || {
+                let Knot { x, y, dx, dy } = data.knot();
+                Knot { x: start.x + x, y: start.y + y, dx: start.dx + dx, dy: start.dy + dy }
+            };
+            let segment = |i: usize| if kinds[i / 8] >> (i % 8) & 1 == 0 { Segment::Straight(knot()) } else { Segment::Curve(knot(), knot()) };
+            contours.push(Contour { start, segments: (0..count).map(segment).collect() });
+        }
+        contours
+    }
+    /// é from e and ´
+    fn join(&self, letter: char, mark: char) -> Option<char> {
+        let mark = u8::try_from((mark as u32).checked_sub(0x300)?).ok()?;
+        let made = Some((self.number(letter)?, mark));
+        let whole = self.glyphs.iter().find(|glyph| glyph.made == made)?;
+        char::from_u32(whole.code.into())
+    }
+}
+
+/// The shape of a letter: from the own typeface, or else from those of the computer
+fn find(c: char) -> Option<&'static Glyph> {
+    FONT.find(c).or_else(|| outside::find(c))
+}
+
+/// The first letter that not everyone can be expected to see in the window. Of the others, either VOLUND has the shape, or the usual OS comes with it
+pub fn unexpected(text: &str) -> Option<char> {
+    joined(text).find(|&c| FONT.find(c).is_none() && !outside::is_expected(c))
+}
+
+/// How many letters are inside
+#[cfg(test)]
+pub(crate) fn count() -> usize {
+    FONT.glyphs.len()
+}
+
+/// Letters and marks that are written one after the other become one, as é. The Finder of macOS writes the names of files that way
+fn joined(text: &str) -> impl Iterator<Item = char> {
+    let mut rest = text.chars().peekable();
+    std::iter::from_fn(move || {
+        let mut c = rest.next()?;
+        while let Some(whole) = rest.peek().filter(|&&mark| mark >= '\u{300}').and_then(|&mark| FONT.join(c, mark).or_else(|| outside::join(c, mark))) {
+            c = whole;
+            rest.next();
+        }
+        Some(c)
+    })
 }
 
 /// How to write. Lengths are in pixels
@@ -110,17 +194,17 @@ pub struct Type {
     pub gap: f32,
 }
 
-/// Where each character starts. Characters the typeface lacks become □
-fn placed(text: &str, how: Type) -> impl Iterator<Item = (Option<usize>, f32, f32)> {
+/// Where each character starts. Characters that no typeface has become □
+fn placed(text: &str, how: Type) -> impl Iterator<Item = (Option<&'static Glyph>, f32, f32)> {
     let (unit, heavy) = (how.size / 1000.0, (how.weight - LIGHT) / (HEAVY - LIGHT));
     let (mut x, mut last) = (0.0, None);
-    text.chars().map(move |c| {
-        let glyph = FONT.find(c);
+    joined(text).map(move |c| {
+        let glyph = find(c);
         if let (Some(l), Some(r)) = (last, glyph) {
             x += FONT.kern(l, r) * unit;
         }
         last = glyph;
-        let wide = glyph.map_or(1000.0, |i| FONT.glyphs[i].advance + FONT.glyphs[i].heavier * heavy) * unit;
+        let wide = glyph.map_or(1000.0, |glyph| glyph.advance + glyph.heavier * heavy) * unit;
         let start = x;
         x += wide + how.gap;
         (glyph, start, wide)
@@ -130,9 +214,9 @@ fn placed(text: &str, how: Type) -> impl Iterator<Item = (Option<usize>, f32, f3
 /// The height of the capitals (with the size of the text as 1)
 pub(crate) const TALL: f32 = 0.71;
 
-/// How many characters the typeface lacks and become □
+/// How many characters no typeface has, so that they become □
 pub(crate) fn lost(text: &str) -> usize {
-    text.chars().filter(|&c| FONT.find(c).is_none()).count()
+    joined(text).filter(|&c| find(c).is_none()).count()
 }
 
 /// The width of a run of characters
@@ -166,10 +250,11 @@ pub(crate) fn change(old: &str, new: &str, from: Point, how: Type) -> Area {
     }
 }
 
-/// For each character, the number of its shape and its left end (1 is a thousandth of the text size). None if there is a character the typeface lacks
+/// For each character, the number of its shape and its left end (1 is a thousandth of the text size). None if there is a character the own typeface lacks
 #[cfg(test)]
 pub(crate) fn letters(text: &str, how: Type) -> Option<Vec<(usize, i32)>> {
-    placed(text, how).map(|(glyph, x, _)| Some((glyph?, (x * 1000.0 / how.size).round() as i32))).collect()
+    let number = |glyph: Option<&'static Glyph>| FONT.glyphs.iter().position(|one| Some(one) == glyph);
+    placed(text, how).map(|(glyph, x, _)| Some((number(glyph)?, (x * 1000.0 / how.size).round() as i32))).collect()
 }
 
 /// The outline of one character, written as an SVG path. 1 is a thousandth of the text size, and down is positive
@@ -192,7 +277,7 @@ pub(crate) fn outline(glyph: usize, weight: f32) -> String {
             }
         }
     };
-    for contour in &FONT.glyphs[glyph].contours {
+    for contour in FONT.glyphs[glyph].contours() {
         go('m', &[contour.start]);
         for segment in &contour.segments {
             match *segment {
@@ -258,7 +343,7 @@ impl Mask {
                 continue;
             };
             let put = |k: Knot| at(x + (k.x + k.dx * heavy) * unit, base - (k.y + k.dy * heavy) * unit);
-            for contour in &FONT.glyphs[glyph].contours {
+            for contour in glyph.contours() {
                 let mut pen = put(contour.start);
                 for segment in &contour.segments {
                     match *segment {

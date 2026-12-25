@@ -84,6 +84,7 @@ const FILES: &[(&str, &[u8])] = files![
     "view/canvas.rs"
     "view/dial.rs"
     "view/font.rs"
+    "view/outside.rs"
     "view/gait.rs"
     "view/gauge.rs"
     "view/geist.bin"

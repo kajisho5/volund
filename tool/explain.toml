@@ -589,12 +589,12 @@ example = """
 [U04]
 title = ["窓の文字が切れるか、□ になるか、重なる", "Text in the window is cut off, shown as □, or overlaps"]
 why = [
-  "名前か段階の名前が、部品の幅より長い。または、窓の書体にない文字（今は日本語など）を使っている。",
-  "A name or a step name is longer than its part. Or it has a character the font of the window lacks, such as Japanese for now.",
+  "名前か段階の名前が、部品の幅より長い。または、どのパソコンでも読めるとは限らない文字（絵文字・アラビア文字・タイ文字など）を使っている。",
+  "A name or a step name is longer than its part. Or it has a letter that not every computer can show, such as emoji, Arabic or Thai.",
 ]
 fix = [
-  "名前を短くし、英数字にする。どこに何が描かれたかは、volund look --json の words で分かる。くわしい説明は help に書く。",
-  "Use a shorter name in Latin letters and digits. words in volund look --json tells what was drawn and where. Put the details in help.",
+  "名前を短くし、ヨーロッパの文字・日本語・中国語・韓国語で書く。どこに何が描かれたかは、volund look --json の words で分かる。くわしい説明は help に書く。",
+  "Use a shorter name in letters of Europe, Japanese, Chinese or Korean. words in volund look --json tells what was drawn and where. Put the details in help.",
 ]
 example = """
 name = "Auto Gain"  # NG: "Automatic Gain Compensation Mode""""

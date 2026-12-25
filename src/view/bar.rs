@@ -205,7 +205,7 @@ impl Bar {
         }
         self.whole = false;
         match c {
-            Some(c) if self.text.chars().count() < sounds::LONGEST && sounds::fits(c) && font::lost(c.encode_utf8(&mut [0; 4])) == 0 => self.text.push(c),
+            Some(c) if self.text.chars().count() < sounds::LONGEST && sounds::fits(c) && font::unexpected(c.encode_utf8(&mut [0; 4])).is_none() => self.text.push(c),
             Some(_) => {}
             None => _ = self.text.pop(),
         }

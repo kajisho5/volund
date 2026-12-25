@@ -496,7 +496,7 @@ Out of 3 proposals shown as images, the one drawn with lines only was chosen. It
 | Buttons | `look` chooses one of 13 (spec 11.1). Each is a formula of where you pressed, the seconds since you pressed, the seconds since you let go, and the progress. No in-between shapes or pictures are stored. They move from where you press, so the same button moves differently depending on where you touch it. Within 1.4 seconds of letting go, each one is back to its first picture and stops |
 | Looks to choose from | Besides the standard ones above: 8 for knobs, 2 for turning through steps, 5 for switches, and 12 for the line under names side by side (spec 11.1). All of them are drawn with lines only. With `waveform`, sound is run through the product, and the wave that comes out becomes the line. Only the ones you use go into the product |
 | Colours | White `#ffffff` with ink `#111317`, black `#16181b` with ink `#eceef1`. The only other colours are `#ed3b17` and `#ff522e`, for what a person may have to act on (such as Bypass being on) |
-| Typeface | Letters, digits and signs of Geist (OFL 1.1). Values 27, names 14, units 12. The shapes take 29 KB |
+| Typeface | Geist (OFL 1.1): the letters of Europe, digits and signs. Values 27, names 14, units 12. The shapes take 75 KB. Japanese and others come from the typefaces of the computer (spec 11.6) |
 | Pictures of sound | 23 graphs, 26 solids, 13 of water, fire and light (spec 11.1). The darkness of every pixel is computed each time, in shades of ink only. No GPU is needed. Water and grains move by computing each frame from the one before |
 | Not used | Images. Shadows, gradients, cards with round corners (shades in pictures of sound come only from the measured sound or the shape) |
 

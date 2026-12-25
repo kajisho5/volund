@@ -131,9 +131,9 @@ fn words_nobody_can_read() {
     let said = product("window_strange").json(&["look", "--theme", "light"], 0);
     let problem = &said.at("problems").list()[0];
     assert_eq!((text(problem, "code"), text(problem, "severity"), text(problem, "found")), ("U04", "warning", "drive"));
-    assert!(text(problem, "title").contains("歪み"), "{}", said.pretty());
+    assert!(text(problem, "title").contains("เสียง"), "{}", said.pretty());
     let word = said.at("words").list().iter().find(|word| text(word, "of") == "drive").unwrap();
-    assert_eq!((text(word, "text"), word.at("missing").whole()), ("歪み", Some(2)));
+    assert_eq!((text(word, "text"), word.at("missing").whole()), ("เสียง", Some(5)));
     let said = product("window_long").json(&["look", "--theme", "light", "--set", "shape=A Name Longer Than the Window"], 0);
     assert!(said.at("words").list().iter().any(|word| text(word, "of") == "shape" && word.at("cut").flag() == Some(true)), "{}", said.pretty());
 }

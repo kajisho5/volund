@@ -9,7 +9,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use volund::glue::sounds::{KIND, LONGEST, Line, Refusal, counts, is_name, lines, value_of};
 
-const FOLDER: &str = "presets";
+pub const FOLDER: &str = "presets";
 const MOST: usize = 512;
 
 /// One sound, ready to be written into the plugin

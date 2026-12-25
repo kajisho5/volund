@@ -8,6 +8,7 @@ use crate::text::say;
 use std::ffi::{CStr, c_int};
 use std::ptr::null_mut;
 use volund::glue::abi::{KINDS, Look, Place, Word};
+use volund::glue::unexpected_letter;
 
 pub const ITEMS: Items = &[("U02", reach), ("U04", reading)];
 
@@ -111,9 +112,10 @@ fn flaw(p: &dyn Plugin, look: &Look, words: &[Said]) -> Option<Verdict> {
         let texts: Vec<&str> = words.iter().filter(|said| bad(said)).map(|said| said.text.as_str()).take(3).collect();
         (!texts.is_empty()).then(|| texts.join(", "))
     };
-    if let Some(found) = first(&|said| said.lost > 0) {
-        let expected = say!("窓の書体にある文字（英数字と、よく使う記号）", "characters the font of the window has: Latin letters, digits and common signs");
-        return Some(failed(say!("窓の書体にない文字があり、□ になる", "The font of the window lacks a character, so it shows as □"), found, expected));
+    // not whether this computer has it, so that the answer is the same on every computer
+    if let Some(found) = first(&|said| unexpected_letter(&said.text).is_some()) {
+        let expected = say!("ヨーロッパの文字・日本語・中国語・韓国語", "letters of Europe, Japanese, Chinese or Korean");
+        return Some(failed(say!("どのパソコンでも読めるとは限らない文字があり、□ になる", "Not every computer has a letter, and shows it as □"), found, expected));
     }
     if let Some(found) = first(&|said| said.cut) {
         return Some(failed(say!("窓で、文字が途中で切れる", "Text is cut off in the window"), found, say!("全部が見える長さ", "text short enough to show in full")));

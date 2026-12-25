@@ -10,6 +10,7 @@ pub mod abi {
 pub use crate::formats::clap::abi::Entry as ClapEntry;
 pub use crate::params::Seat;
 pub use crate::runtime::sounds::{self, SoundInfo};
+pub use crate::view::font::unexpected as unexpected_letter;
 pub use crate::view::button::Feel;
 pub use crate::view::{beat, gauge, look};
 use crate::Effect;

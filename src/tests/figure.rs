@@ -12,7 +12,7 @@ use crate::runtime::keys::{Event, Key, Now, Tell, next};
 use crate::runtime::rest::{self, Do, State, Turn};
 use crate::view::bar::{self, Stand};
 use crate::view::button::{self, Feel, Push};
-use crate::view::font::{Type, letters, outline, width};
+use crate::view::font::{self, Type, letters, outline, width};
 use crate::view::hand::{self, Hand, Spot};
 use crate::view::line::{Point, at};
 use crate::view::sheet::Side::{Left, Middle, Right};
@@ -295,6 +295,38 @@ fn install(english: bool) -> (Paper, Say) {
         }
     }
     (to, Say("volund forge --install が、もうあるものをどう扱うか", "What volund forge --install does with what is already there"))
+}
+
+// ---- Where the shape of a letter comes from (docs/spec.md 11.6) ----
+
+fn letters_from(english: bool) -> (Paper, Say) {
+    let mut to = Paper::new(english, 330.0);
+    let (down, end, top, step) = (56.0, 330.0, 110.0, 84.0);
+    to.head(Say("名前の中の 1 文字", "One letter of a name"), at(EDGE, 32.0), Left);
+    let inside = font::count();
+    let inside = Say(format!("VOLUND の中に形がある（{inside} 文字）").leak(), format!("VOLUND has the shape ({inside} letters)").leak());
+    let rows = [
+        (Say("ラテン文字・キリル文字・記号", "Latin, Cyrillic, signs"), inside, Say("どのパソコンでも同じ形", "The same on every computer")),
+        (Say("日本語・中国語・韓国語・ギリシャ語", "Japanese, Chinese, Korean, Greek"), Say("このパソコンの書体から取る", "Taken from a typeface of the computer"), Say("Windows と macOS には初めからある", "Windows and macOS come with one")),
+        (Say("絵文字・アラビア文字・タイ文字など", "Emoji, Arabic, Thai and others"), Say("□ になる", "Shown as □"), Say("volund check が知らせる（U04）", "volund check tells you (U04)")),
+    ];
+    let last = top + step * 2.0;
+    to.line(&format!("M{down} 48V{last}"), THIN, 0.5);
+    for (i, (which, done, more)) in rows.into_iter().enumerate() {
+        let y = top + step * i as f32;
+        to.note(which, at(down + 18.0, y - 12.0), Left);
+        if i == 2 {
+            to.line(&format!("M{down} {y}H{end}"), THIN, 0.5);
+            to.alarm(&format!("M{end} {}v24", y - 12.0));
+        } else {
+            to.line(&format!("M{down} {y}H{end}"), BOLD, 1.0);
+            to.dot(at(end, y), 7.5);
+            to.flow(&format!("M{down} 48V{y}H{end}"), 7.5, 3.0, i as f32 * 1.5);
+        }
+        to.head(done, at(end + 26.0, y - 4.0), Left);
+        to.note(more, at(end + 26.0, y + 17.0), Left);
+    }
+    (to, Say("窓の文字の形を、どこから取るか", "Where the shape of a letter in the window comes from"))
 }
 
 // ---- From a button in the window to the sound (docs/design.md 11.1) ----
@@ -999,7 +1031,7 @@ fn knob(english: bool) -> (Paper, Say) {
 const MARKS_HEAD: Type = Type { size: 13.0, weight: 560.0, gap: 0.0 };
 
 type Figure = fn(bool) -> (Paper, Say);
-const FIGURES: [(&str, Figure); 18] = [("make", make), ("install", install), ("inside", inside), ("paths", paths), ("notes", notes), ("keys", keys), ("weight", weight), ("rests", rests), ("touch", touch), ("press", press), ("sounds", sounds), ("meters", meters), ("change", change), ("button", button), ("piece", piece), ("list", list), ("sheath", sheath), ("knob", knob)];
+const FIGURES: [(&str, Figure); 19] = [("make", make), ("install", install), ("inside", inside), ("paths", paths), ("notes", notes), ("keys", keys), ("weight", weight), ("rests", rests), ("touch", touch), ("press", press), ("sounds", sounds), ("letters", letters_from), ("meters", meters), ("change", change), ("button", button), ("piece", piece), ("list", list), ("sheath", sheath), ("knob", knob)];
 
 /// All the figures: (file name, contents)
 fn figures() -> Vec<(String, String)> {

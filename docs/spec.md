@@ -737,7 +737,7 @@ The name of the current sound is in the top row, between the name of the product
   <img src="images/figures/sounds-en-light.svg" width="760" alt="What each action does in each of four situations: nothing open, the list open, writing a name, and asked whether to replace. No cell is empty.">
 </picture>
 
-- A name can have up to 40 characters. The characters that cannot be used in a file name on some OS (`< > : " / \ | ? *`), a dot at the start, and the names Windows keeps for itself (such as `CON`) cannot be used on any OS, so that the file can be handed to anyone.
+- A name can have up to 40 characters. The characters that cannot be used in a file name on some OS (`< > : " / \ | ? *`), a dot at the start, and the names Windows keeps for itself (such as `CON`) cannot be used on any OS, so that the file can be handed to anyone. For the same reason, the window does not take a character that not every PC can show (11.6).
 - If the file cannot be written or read, the window says so in the same place.
 - Which sound it is, and whether a knob has moved since, are saved with the project.
 - To the DAW, changing the sound looks like moving each knob that differs. So it can be undone in the DAW, and it is recorded if automation is being written.
@@ -1045,6 +1045,21 @@ Only this API is promised. The text that the page and VOLUND exchange is not.
 - Values moved in the window reach the host as grabbed, moved and released, in that order, and are recorded as automation. If the window is hidden or disappears while something is held, it counts as released.
 - On Linux it talks to the X11 server directly and needs no toolkit. On Wayland desktops it goes through XWayland.
 
+### 11.6 Letters
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="images/figures/letters-en-dark.svg">
+  <img src="images/figures/letters-en-light.svg" width="760" alt="VOLUND has the shapes of Latin and Cyrillic letters and signs. Japanese, Chinese, Korean and Greek are taken from a typeface of the computer. Emoji, Arabic, Thai and others are shown as an empty box, and volund check tells you.">
+</picture>
+
+- Names can be written in the languages of Europe with Latin or Cyrillic letters, and in Vietnamese. These letters are inside the plugin.
+- Japanese, Chinese, Korean and Greek are read from the files of the typefaces that the OS came with or the user installed. Nothing of the OS is called for this. A letter is looked up once, and then only its shape is kept. The names come out in the ordinary weight.
+- On Linux, whether there is such a typeface depends on what was installed. If there is none, the letters are shown as □ on that computer.
+- Typefaces with several weights in one file (variable fonts) are used in the weight they start with. Those of the kind `CFF2` are not read.
+- Letters with marks may also be written in parts, as macOS does in the names of files. `e` and `´` become é, and so it goes for the voiced letters of Japanese and the syllables of Korean.
+- What can be typed into the window is what one key gives, such as é or ж. Input methods, which turn several keys into a letter of Japanese or Chinese, are not supported yet. A sound can be given such a name by renaming its file.
+- Languages that join their letters, that run from right to left, or that stack marks (Arabic, Hebrew, Thai, Hindi and others) and emoji are shown as □. `volund check` warns about them (U04), and U04 of `volund temper` fails. The answer does not depend on the typefaces of the computer that checks.
+
 ## 12. Support by format
 
 "Direct" is handled by VOLUND's own interfaces, "converted" by clap-wrapper v0.16.0, and "added" is what VOLUND adds to the conversion.
@@ -1276,7 +1291,7 @@ The shape of `--json` is the same for all commands. Standard output contains thi
 | U01 | Opening | 0 errors, 0 connections to the outside |
 | U02 | The link between parts and parameters | 0 parts without a parameter, 0 parameters that cannot be moved in the window |
 | U03 | Using only the keyboard | Every value can be moved and has a name |
-| U04 | The text in the window (75 to 200 %) | 0 texts cut off, 0 characters the font lacks, 0 that overflow or overlap |
+| U04 | The text in the window (75 to 200 %) | 0 texts cut off, 0 letters that not every computer can show (11.6), 0 that overflow or overlap. `volund check` already warns about the letters |
 | U05 | First start, no presets, error screens | Each of them shows something |
 | U06 | The look of the light window and the WebView | Parts are at most 1 pixel apart |
 
@@ -1378,7 +1393,7 @@ Has the finished plugin draw its own window into a PNG, and returns a list of it
 
 In `--json`, each of the `parts` has `kind` (the names in 11.1), `param` (id; a meter has `readout` and a button has `action` instead), `page` (which page it is on; `null` if it shows on every page), `name`, `text` (what it shows now; not for meters and buttons), `x`, `y`, `width` and `height` (pixels at 100 %). The size of the image is in `width` and `height`.
 
-`words` is all the text that was drawn, so you know what can be read and where without looking at the image. Each has `text` (exactly as drawn), `of` (the id of the part; `null` for the names of the product and the pages), `x`, `y`, `width` and `height` (from the top of the capitals to the baseline, pixels at 100 %), `cut` (`true` if it did not fit and was cut off) and `missing` (how many characters the font lacks, shown as □). Text that is cut off or shown as □ is also reported as a U04 warning.
+`words` is all the text that was drawn, so you know what can be read and where without looking at the image. Each has `text` (exactly as drawn), `of` (the id of the part; `null` for the names of the product and the pages), `x`, `y`, `width` and `height` (from the top of the capitals to the baseline, pixels at 100 %), `cut` (`true` if it did not fit and was cut off) and `missing` (how many letters are □ in this image, because neither VOLUND nor this computer has them). Text that is cut off or shown as □ is also reported as a U04 warning.
 
 If there are meters, a sample sound (3 seconds of a drum and three notes) is run through the product, and the image shows how it looks at the end. It is the same image every time.
 

@@ -4,6 +4,7 @@ use crate::cli::{Args, Opt};
 use crate::files::{self, from};
 use crate::git::{self, git};
 use crate::lock::{self, Lock};
+use crate::look::rare;
 use crate::presets;
 use crate::process::wait_for;
 use crate::project::{self, Project};
@@ -15,6 +16,7 @@ use std::io::{self, IsTerminal, Write};
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::{self, TryRecvError};
 use std::thread;
+use volund::glue::unexpected_letter;
 
 pub const CODES: [&str; 7] = ["C01", "C02", "C03", "C04", "C05", "C06", "C07"];
 
@@ -34,6 +36,7 @@ pub fn inspect(root: &Path, report: &mut Report, force: bool) -> Done<(Project, 
     let before = report.errors();
     let mut product = project::load(root, report)?;
     product.presets = presets::read(&product, report);
+    look_for_rare_letters(&product, report);
     look_for_forbidden(root, report);
     let numbers = lock::update(&product, report, force);
     if numbers.is_ok() {
@@ -75,6 +78,24 @@ fn look_for_uncommitted(root: &Path, report: &mut Report) {
             .why(pick("ほかの PC でビルドすると、違う番号が付くことがある", "a build on another computer may give parameters different numbers"))
             .fix(say!("コミットする：git add {0} && git commit", "commit it: git add {0} && git commit", lock::FILE));
         report.problem(problem);
+    }
+}
+
+/// A part of U04 that can be told without building: letters in the window that not everyone can see
+fn look_for_rare_letters(product: &Project, report: &mut Report) {
+    let mut names = vec![("plugin.name".to_string(), None, &product.name)];
+    for p in &product.params {
+        names.extend([&p.name, &p.unit].into_iter().chain(&p.steps).chain(&p.min_label).chain(&p.max_label).map(|name| (p.id.clone(), p.line, name)));
+    }
+    names.extend(product.pages.iter().map(|page| ("page.name".into(), None, &page.name)));
+    names.extend(product.readouts.iter().flat_map(|one| [&one.name, &one.unit].map(|name| (one.id.clone(), None, name))));
+    names.extend(product.actions.iter().map(|one| (one.id.clone(), None, &one.name)));
+    names.extend(product.presets.iter().map(|one| (presets::FOLDER.into(), None, &one.name)));
+    for (found, line, name) in names {
+        if unexpected_letter(name).is_some() {
+            let (title, fix) = rare(name);
+            report.problem(Problem::new("U04", title).at(project::FILE, line).found(found).fix(fix).warning());
+        }
     }
 }
 

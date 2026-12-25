@@ -182,6 +182,19 @@ fn mistakes_in_both_languages() {
 }
 
 /// If a knob with steps is given a look it cannot use, nothing happens. It still works, so instead of stopping, it says so and lists the ones that can be used
+/// Letters that become □ for some people are found before anything is built. The answer does not depend on this computer
+#[test]
+fn letters_that_not_everyone_can_see() {
+    let names = |drive: &str, soft: &str| changed("name    = \"Drive\"", &format!("name    = \"{drive}\"")).replace("\"Soft\"", &format!("\"{soft}\""));
+    let said = Scene::with(&names("歪み", "Größe が 한 Ένταση")).json(&["check"], 0);
+    assert_eq!(said.at("problems").list().len(), 0, "{}", said.pretty());
+    let said = Scene::with(&names("เสียง", "🎛 Soft")).json(&["check"], 0);
+    let problems = said.at("problems").list();
+    let found: Vec<_> = problems.iter().map(|problem| (text(problem, "code"), text(problem, "severity"), text(problem, "found"))).collect();
+    assert_eq!(found, [("U04", "warning", "drive"), ("U04", "warning", "shape")], "{}", said.pretty());
+    assert!(text(&problems[1], "title").contains("🎛 Soft") && line_of(&problems[0]) > 0);
+}
+
 #[test]
 fn a_look_without_effect() {
     let scene = Scene::new();

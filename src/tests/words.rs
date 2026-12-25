@@ -131,9 +131,9 @@ fn words_tell_where_they_are_cut() {
     let long = of("Automatic Gain Compensation Mode");
     let cut: Vec<_> = long.iter().filter(|(_, said)| said.cut).collect();
     assert!(cut.len() == 1 && cut[0].1.text.starts_with("Automatic") && cut[0].1.text.ends_with('…'), "{:?}", texts(&long));
-    let strange = of("歪み");
+    let strange = of("เสียง");
     let lost: Vec<_> = strange.iter().filter(|(_, said)| said.lost > 0).collect();
-    assert!(lost.len() == 1 && lost[0].1.text == "歪み" && lost[0].1.lost == 2, "{:?}", texts(&strange));
+    assert!(lost.len() == 1 && lost[0].1.text == "เสียง" && lost[0].1.lost == 5, "{:?}", texts(&strange));
 }
 
 /// Even when the name of the product and the names of the pages are long, they do not overlap other text

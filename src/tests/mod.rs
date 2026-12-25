@@ -12,6 +12,7 @@ mod grid;
 mod hand;
 mod host;
 mod knobs;
+mod letters;
 mod math;
 mod figure;
 mod order;
