@@ -534,6 +534,8 @@ impl Reader {
         if news.is_empty() || unsafe { (link.uia.is_heard)() } == 0 {
             return;
         }
+        #[cfg(test)]
+        eprintln!("== tells changed {} focus {:?} values {:?}", news.changed, news.focus, news.values);
         if news.changed {
             // SAFETY: the node is alive. 2: everything in it is to be asked again. The same below
             unsafe { (link.uia.rebuilt)(root.0, 2, null(), 0) };

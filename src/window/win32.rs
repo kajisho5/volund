@@ -224,6 +224,8 @@ impl Surface {
         unsafe {
             if on {
                 self.before = GetFocus();
+                #[cfg(test)]
+                eprintln!("== takes the keys from {}", self.before.addr());
                 SetFocus(self.window);
             } else if GetFocus() == self.window {
                 SetFocus(self.before);

@@ -436,11 +436,14 @@ fn window_a_screen_reader_finds_moves_and_hears() {
     near(&reader.all(), &want(&clap, false));
     let level = INFO.params.iter().find(|p| p.n == LEVEL).unwrap().name;
     let before = peer.focus();
+    eprintln!("== parent {} window {window} focus {before}", peer.parent);
     assert_eq!(reader.focused(), None);
 
     // By number, in words, and by pressing
     reader.put(level, 25.0);
+    eprintln!("== after put {}", peer.focus());
     clap.beat();
+    eprintln!("== after beat {}", peer.focus());
     assert!((clap.rig.value(LEVEL) - 0.25).abs() < 1e-9, "{}", clap.rig.value(LEVEL));
     reader.write(level, "0.72");
     clap.beat();
@@ -457,6 +460,7 @@ fn window_a_screen_reader_finds_moves_and_hears() {
 
     // The keys go to what the reader is at, and back to the host with Escape. Windows asks for them by itself before it moves or presses something
     let escape = |peer: &mut Peer| {
+        eprintln!("== before escape {}", peer.focus());
         peer.escape(window);
         clap.beat();
         clap.beat();
