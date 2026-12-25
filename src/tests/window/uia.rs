@@ -19,6 +19,12 @@ struct Variant {
     nothing: [u16; 3],
     what: [u64; 2],
 }
+#[repr(C)]
+#[derive(Clone, Copy)]
+struct Point {
+    x: i32,
+    y: i32,
+}
 #[link(name = "ole32")]
 unsafe extern "system" {
     fn CoInitializeEx(nothing: Object, how: u32) -> i32;
@@ -34,6 +40,14 @@ unsafe extern "system" {
 #[link(name = "user32")]
 unsafe extern "system" {
     fn ClientToScreen(window: Object, point: *mut [i32; 2]) -> i32;
+    fn WindowFromPoint(point: Point) -> Object;
+}
+
+fn on_screen(window: usize, x: f32, y: f32) -> Point {
+    let mut at = [x as i32, y as i32];
+    // SAFETY: the window is alive
+    unsafe { ClientToScreen(std::ptr::without_provenance_mut(window), &raw mut at) };
+    Point { x: at[0], y: at[1] }
 }
 
 // As they lie in memory
@@ -162,9 +176,7 @@ impl Reader {
     }
     /// Everything in the window, in order
     pub(super) fn all(&self) -> Vec<Found> {
-        let mut corner = [0; 2];
-        // SAFETY: the window is alive
-        unsafe { ClientToScreen(std::ptr::without_provenance_mut(self.0), &raw mut corner) };
+        let corner = on_screen(self.0, 0.0, 0.0);
         ask(self.0, |client| {
             let one = |item: Kept| {
                 let mut area = [0_i32; 4];
@@ -186,7 +198,7 @@ impl Reader {
                     assert_eq!(call!(toggle.0, 4, &raw mut on => *mut i32), 0);
                     on == 1
                 });
-                let area = [area[0] - corner[0], area[1] - corner[1], area[2] - corner[0], area[3] - corner[1]].map(|x| x as f32);
+                let area = [area[0] - corner.x, area[1] - corner.y, area[2] - corner.x, area[3] - corner.y].map(|x| x as f32);
                 Found { name: Client::text(&item, 30005), help: Client::text(&item, 30013), value, number, on, area }
             };
             client.items().into_iter().map(one).collect()
@@ -223,12 +235,13 @@ impl Reader {
     pub fn focused(&self) -> Option<String> {
         ask(self.0, |client| client.items().iter().find(|item| Client::property(item, 30008).what[0] as u16 != 0).map(|item| Client::text(item, 30005)))
     }
-    /// What is at that pixel of the window
-    pub fn at(&self, x: f32, y: f32) -> String {
-        let mut at = [x as i32, y as i32];
-        // SAFETY: the window is alive
-        unsafe { ClientToScreen(std::ptr::without_provenance_mut(self.0), &raw mut at) };
-        ask(self.0, |client| given!(client.automation.0, 7, at => [i32; 2]).map(|item| Client::text(&item, 30005)).unwrap_or_default())
+    /// What is at that pixel of the window. None if a window of another program lies over it
+    pub fn at(&self, x: f32, y: f32) -> Option<String> {
+        let at = on_screen(self.0, x, y);
+        // SAFETY: it may be asked at any time
+        let on_top = unsafe { WindowFromPoint(at) };
+        let ask = || ask(self.0, |client| given!(client.automation.0, 7, at => Point).map(|item| Client::text(&item, 30005)).unwrap_or_default());
+        (on_top.addr() == self.0).then(ask)
     }
     /// What the reader is told while that happens: what the keys went to, and what changed
     pub fn hears(&self, what: impl FnOnce()) -> Option<Vec<String>> {
@@ -360,7 +373,16 @@ fn window_every_interface_for_screen_readers_answers() {
     assert_eq!((call!(root.0, 3, &raw mut options => *mut i32), options), (0, 2));
     assert!(given!(root.0, 6).is_some(), "the window has nobody behind it");
     assert_eq!((said_text(&root, 30005), said(&root, 30003).what[0]), (told.title.to_string(), 50033));
-    assert!(interface(&root, ROOT).is_some() && step(&root, 0).is_none() && step(&root, 1).is_none());
+    assert!(step(&root, 0).is_none() && step(&root, 1).is_none());
+
+    // What lies at a place of the screen
+    let whole = interface(&root, ROOT).unwrap();
+    for item in &told.items {
+        let [left, top, right, bottom] = item.area;
+        let at = on_screen(peer.parent, (left + right) * 0.5, (top + bottom) * 0.5);
+        let found = given!(whole.0, 3, at.x.into() => f64, at.y.into() => f64).unwrap();
+        assert_eq!(said_text(&interface(&found, SIMPLE).unwrap(), 30005), item.title());
+    }
 
     // Forward and backward it is the same row
     let forward: Vec<Kept> = std::iter::successors(step(&root, 3), |item| step(item, 1)).collect();
