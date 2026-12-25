@@ -1,6 +1,7 @@
 //! 重さの予算：1 ブロックを処理するのに要る、命令の数（docs/design.md 7.8）。
 //! 時間は、機械の込み具合で 2 倍も変わる。命令の数は変わらないので、少し重くなっただけでも見つかる。
-//! 数え方：子のプロセスで製品を動かし、処理の間だけ、1 命令ずつ進めて数える（Linux の x86-64 だけ）
+//! 数え方：子のプロセスで製品を動かし、処理の間だけ、1 命令ずつ進めて数える（Linux の x86-64 だけ）。
+//! OS の道具（memcpy など）の中は数えない。CPU ごとに違う書き方が選ばれて、数が変わるため
 
 /// 曲の中で起こる 3 つ
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -14,9 +15,9 @@ pub(super) enum Case {
 }
 /// 形式ごとの、1 ブロックの命令の数の上限。軽くしたら下げる。上げるときは、何のために増えたのかを PR に書く
 pub(super) const BUDGET: [(&str, [(Case, u64); 3]); 3] = [
-    ("CLAP", [(Case::Still, 1590), (Case::Moving, 1870), (Case::Silent, 870)]),
-    ("VST3", [(Case::Still, 1600), (Case::Moving, 2200), (Case::Silent, 890)]),
-    ("AU", [(Case::Still, 2360), (Case::Moving, 2560), (Case::Silent, 1640)]),
+    ("CLAP", [(Case::Still, 1590), (Case::Moving, 1870), (Case::Silent, 840)]),
+    ("VST3", [(Case::Still, 1600), (Case::Moving, 2200), (Case::Silent, 850)]),
+    ("AU", [(Case::Still, 2290), (Case::Moving, 2490), (Case::Silent, 1540)]),
 ];
 
 #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
@@ -36,13 +37,25 @@ mod count {
         fn _exit(code: i32) -> !;
     }
     const TRACE_ME: i32 = 0;
+    const PEEK: i32 = 3;
+    const NEXT: *mut c_void = std::ptr::without_provenance_mut(16 * 8); // 次の命令の場所が入っている所（rip）
     const GO_ON: i32 = 7;
     const STEP: i32 = 9;
     const STOP: i32 = 19; // SIGSTOP
     const TRAP: i32 = 5; // SIGTRAP
 
+    /// この実行ファイルの、命令がある所
+    fn own() -> std::ops::Range<c_long> {
+        let place = std::env::current_exe().unwrap();
+        let maps = std::fs::read_to_string("/proc/self/maps").unwrap();
+        let line = maps.lines().find(|line| line.ends_with(place.to_str().unwrap()) && line.contains(" r-xp ")).expect("実行ファイルの場所が分からない");
+        let (from, to) = line.split_once(' ').unwrap().0.split_once('-').unwrap();
+        c_long::from_str_radix(from, 16).unwrap()..c_long::from_str_radix(to, 16).unwrap()
+    }
+
     /// `work` の中の、初めの `skip` ブロックのあとの、ブロックごとの命令の数
     fn counts(skip: usize, work: impl FnOnce()) -> Vec<u64> {
+        let own = own(); // 子でも同じ場所にある
         // SAFETY: 子は、このスレッドだけを持つ。渡された仕事をして、すぐ終わる
         let child = unsafe { fork() };
         assert!(child >= 0, "子のプロセスを作れない");
@@ -65,7 +78,8 @@ mod count {
             }
             assert_eq!(status & 0xff, 0x7f, "子が止められた：{status:#x}");
             match (status >> 8, &mut now) {
-                (TRAP, Some(n)) => *n += 1,
+                // SAFETY: 子は、止まって待っている
+                (TRAP, Some(n)) => *n += u64::from(own.contains(&unsafe { ptrace(PEEK, child, NEXT, null_mut()) })),
                 (STOP, None) => now = Some(0),
                 (STOP, Some(n)) => {
                     all.push(*n);

@@ -293,7 +293,7 @@ This table is not a copy made for explaining (`next()` in `src/runtime/keys.rs`)
 
 ### 7.8 A budget for weight
 
-Weight is part of the design, not only behavior. Measuring time does not show when each new feature adds a little, because the same work can take twice as long on a busy machine. The number of instructions is the same every time. The counting uses the same build settings as a product, so adding something unrelated does not move it.
+Weight is part of the design, not only behavior. Measuring time does not show when each new feature adds a little, because the same work can take twice as long on a busy machine. The number of instructions is the same every time. The counting uses the same build settings as a product, so adding something unrelated does not move it. The inside of system functions such as memcpy is not counted, because each processor gets a different version of them.
 
 One block (64 samples in stereo) has an upper limit of instructions. They are counted with the smallest product, about one knob:
 
