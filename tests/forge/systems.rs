@@ -157,8 +157,9 @@ fn every_system_from_here() {
     let entries = ["GetPluginFactory", "InitDll", "ExitDll", "clap_entry"];
     for (target, cpu) in [("windows", 0x8664), ("windows-arm", 0xaa64)] {
         let mut made = windows(&read(&shop, target));
-        // どれも Windows に入っている。Visual C++ のランタイムは要らない
-        made.borrows.retain(|name| !["kernel32.dll", "ntdll.dll", "ucrtbase.dll", "api-ms-win-core-synch-l1-2-0.dll"].contains(&&**name));
+        // どれも Windows に入っている（user32 と gdi32 は窓に使う）。Visual C++ のランタイムは要らない
+        const OWN: [&str; 6] = ["kernel32.dll", "ntdll.dll", "ucrtbase.dll", "api-ms-win-core-synch-l1-2-0.dll", "user32.dll", "gdi32.dll"];
+        made.borrows.retain(|name| !OWN.contains(&&**name));
         let mut shows = entries;
         shows.sort_unstable();
         assert_eq!(made, library(cpu, &shows, &[]), "{target}");
