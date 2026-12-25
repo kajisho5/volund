@@ -409,10 +409,10 @@ fn window_a_screen_reader_finds_moves_and_hears() {
     clap.settle();
     let window = peer.children()[0];
     let (reader, (width, height)) = (Reader::new(window), clap.size());
-    let want = |clap: &Clap| -> Vec<Found> {
+    let want = |clap: &Clap, is_changed: bool| -> Vec<Found> {
         let mut screen = Screen::new(&INFO, LIGHT, 1.0, &(0..INFO.params.len()).map(|i| clap.rig.value(INFO.params[i].n)).collect::<Vec<_>>());
         screen.resize(width as usize, height as usize);
-        screen.name("Default", false);
+        screen.name("Default", is_changed);
         let one = |item: &crate::view::screen::aloud::Item| Found {
             name: item.title(),
             help: item.help.clone(),
@@ -433,7 +433,7 @@ fn window_a_screen_reader_finds_moves_and_hears() {
     reader.all(); // from here on it is kept up to date
     clap.beat();
     assert_eq!(reader.title(), "Unit");
-    near(&reader.all(), &want(&clap));
+    near(&reader.all(), &want(&clap, false));
     let level = INFO.params.iter().find(|p| p.n == LEVEL).unwrap().name;
 
     // By number, in words, and by pressing
@@ -447,8 +447,8 @@ fn window_a_screen_reader_finds_moves_and_hears() {
     clap.beat();
     assert_eq!(clap.rig.value(BYPASS).to_bits(), 1.0_f64.to_bits());
     clap.beat();
-    near(&reader.all(), &want(&clap));
-    let place = want(&clap).iter().find(|x| x.name == level).unwrap().area;
+    near(&reader.all(), &want(&clap, true)); // the values are not those of the sound any more
+    let place = want(&clap, true).iter().find(|x| x.name == level).unwrap().area;
     assert_eq!(reader.at((place[0] + place[2]) * 0.5, (place[1] + place[3]) * 0.5), level);
 
     // The keys go to what the reader is at, and back to the host with Escape
