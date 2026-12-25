@@ -509,15 +509,43 @@ In Rust, mistakes such as reading past the end of an array become panics.
 
 ### 6.6 Parts for passing data
 
-They do not exist yet. How they look in Rust will be decided when they are made.
+`Job<In, Out>` does heavy computing in the background, such as designing a long filter when a knob moves. `In` is the question (the values the answer depends on, `Copy` and `PartialEq`), `Out` the answer, of any size.
 
-| Part | Use |
+```rust
+#[derive(Default)]
+struct Sample { kernel: Job<Shape, Vec<f32>>, /* … */ }
+
+fn prepare(&mut self, p: &Params, s: &Setup) {
+    self.kernel.start(s, Shape::of(p), |shape| shape.design());
+}
+fn control(&mut self, p: &Params, cx: &Context) {
+    self.kernel.ask(cx, Shape::of(p)); // once in every control(). The same question again costs nothing
+}
+fn process(&mut self, _: &Params, b: &mut Block) {
+    let (new, old, mix) = (self.kernel.now(), self.kernel.before(), self.kernel.mix(b));
+    // compute y with new. If there is an old one, also with that, and go over: old + (y - old) * mix.at(i)
+}
+```
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="images/figures/job-en-dark.svg">
+  <img alt="Heavy computing runs in the background, its answer arrives after 20 ms, and the sound goes over to it in 20 ms" src="images/figures/job-en-light.svg">
+</picture>
+
+| Item | Rules |
 | --- | --- |
-| `Saved<T>` | Small values to save with the product. The audio thread writes them, and saving reads a copy that is never half-written |
-| `Handoff<T>` | Large things such as a loaded impulse response or a trained model. They go from main to audio, and the old one is discarded on the main thread |
-| `Job<In, Out>` | Heavy computation in the background. During an export it is waited for, so the result is the same every time |
+| The first answer | `start()` computes it on the spot, inside `prepare()`. So there always is an answer |
+| When an answer arrives | 20 ms after the question, counted in whole grid cells. If the computing takes longer, at the first `ask()` after it is done. `ask()` returns `true` then |
+| Questions that come meanwhile | Only one is computed at a time. After that, the latest question is next, and the ones in between are left out |
+| Going over | `mix(b)` goes from 0 to 1 in a straight line over 20 ms, and `before()` is `None` once it is over. While a knob keeps moving, each change ends just as the next begins |
+| During a bounce | The product waits for the answer when it is due, so it always arrives after 20 ms and the result is the same every time. `temper` waits as well |
+| After `reset()` | During a bounce, the answer to the question of that moment is there at once. In playback, the sound starts with the answer it has |
+| The audio thread | Never waits, and never allocates or frees memory. Old answers are thrown away in the background |
+| The background | One thread for each `Job`. It sleeps while there is no question. When the product ends or starts again, it finishes the answer it is working on, and the main thread waits for that |
+| `work` | The same question must give the same answer. It may allocate memory and keep buffers of its own. If it panics, the product stops as after a panic in `process()` |
+| Replay memory | Products with a `Job` do not use it (8.3), because the sound does not decide when an answer arrives |
 
-When the contents of `Saved`, `Handoff` or `Job` change, a counter goes up by 1 and becomes part of the replay fingerprint (8.3).
+`Saved<T>`, for values that are saved with the product and are not knobs, is still to come. Files that the user chooses, such as an impulse response, come together with the window for choosing them.
 
 ### 6.7 Math functions
 
@@ -648,14 +676,14 @@ The order is: input → the product → Auto gain → Mix → Output → Delta �
 | --- | --- |
 | Unit | Grid cells (32 samples) |
 | What is remembered | Only the result of the product. The frame (8.1) is computed every time |
-| Fingerprint | 128 bits, made from the sound of the input and the side-chain, the values and movements of the product's parameters, and the counters of `Saved` and the like. If the product reads `transport()`, the position, the tempo and the time signature are included; if it reads `grid()`, the number of the grid cell is |
+| Fingerprint | 128 bits, made from the sound of the input and the side-chain, and the values and movements of the product's parameters. If the product reads `transport()`, the position, the tempo and the time signature are included; if it reads `grid()`, the number of the grid cell is |
 | When things count as the same | All fingerprints since `reset()` are the same, or all fingerprints of the last `memory()` seconds plus the latency are the same. If a setting makes `memory()` shorter, the longer one is used for 10 more seconds |
 | When they stop matching | If the place where the product was paused is close, it is computed onward from there until it catches up. If it is far, the last `memory()` seconds plus the latency are computed again from the state after `reset()` (before that, only the parameters are run through the 3 times `smooth_ms` in which their movement still counts). Meanwhile the remembered sound plays, and once caught up it moves over in 5 ms. Altogether this takes at most 20 ms, or 200 ms for products whose `memory()` is longer than 1 second |
 | The sound after catching up | If it went on from the paused place, it is the same as if it had been computed all along. If it was computed again, the difference is below −120 dBFS, and there is none at all in products that keep nothing beyond `memory()` |
 | When it catches up in time | If it catches up within the same grid cell, the computed sound is output as it is, without a crossfade |
 | When the remembered sound is about to end | It catches up before the end and moves to computing without a crossfade |
 | Where it is kept | Up to 256 MB in memory, and up to 4 GB on the SSD for what does not fit (totals for all plugins). The oldest goes first. What works today is up to 256 MB for each plugin file. The management of the total and the SSD are still to come |
-| Products that are not remembered | Those that need less than 0.8 µs per grid cell (there is little to gain), those that cannot catch up within the times above, those with a `memory()` of 30 seconds or more, those that use `write()`, and those with `audio.replay = false` |
+| Products that are not remembered | Those that need less than 0.8 µs per grid cell (there is little to gain), those that cannot catch up within the times above, those with a `memory()` of 30 seconds or more, those that use `write()`, those with a `Job` (6.6), and those with `audio.replay = false` |
 | When it is not used | During an export, while the recording switch is on, while the song is stopped, and when the host does not give the position |
 | Cleaning up | The file can be read only by its owner. It is deleted when the DAW closes. What a crash leaves behind is deleted at the next start |
 
@@ -676,7 +704,6 @@ All numbers are little-endian.
 | `PARM` | The count in 4 bytes, then pairs of a number in 4 bytes and a value in 8 (not the host value but the value in the unit people read). Of all the numbers that load back to the same setting, the roundest one is chosen |
 | `VIEW` | The size of the window that the user chose, in 4 bytes (`f32`, 1 is 100 %). Only there once it was resized |
 | `NAME` | The name of the sound (chapter 10): where it is from in 1 byte (0 Default, 1 the product, 2 the user), 1 in the next byte if a knob has moved since, then the name (UTF-8). Only there for a sound other than an unchanged Default |
-| `SAVE` | The contents of `Saved<T>`, with a version number for each type |
 
 Rules for loading:
 

@@ -11,6 +11,7 @@ pub(crate) use gauge::play;
 mod grid;
 mod hand;
 mod host;
+mod job;
 mod knobs;
 mod letters;
 mod math;

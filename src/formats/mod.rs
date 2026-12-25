@@ -58,6 +58,11 @@ impl<T> Unit<T> {
             let unit = unsafe { &*this.cast::<Unit<T>>() };
             unit.it.force(pace.into());
         }
+        unsafe extern "C" fn patient<T>(this: *mut c_void, on: c_int) {
+            // SAFETY: the same
+            let unit = unsafe { &*this.cast::<Unit<T>>() };
+            unit.it.patient(on != 0);
+        }
         unsafe extern "C" fn memory<T>(this: *mut c_void) -> f64 {
             // SAFETY: the same
             let unit = unsafe { &*this.cast::<Unit<T>>() };
@@ -127,7 +132,7 @@ impl<T> Unit<T> {
             shielded(|| unit.room.enter().map_or(0, |sound| sound.stage.engine().heeded())).unwrap_or(0)
         }
         Inspector {
-            this: this.cast_mut().cast(), force: force::<T>, memory: memory::<T>, spared: spared::<T>, trouble, look: look::<T>, part: part::<T>, words: words::<T>,
+            this: this.cast_mut().cast(), force: force::<T>, patient: patient::<T>, memory: memory::<T>, spared: spared::<T>, trouble, look: look::<T>, part: part::<T>, words: words::<T>,
             press: press::<T>, heeded: heeded::<T>,
         }
     }

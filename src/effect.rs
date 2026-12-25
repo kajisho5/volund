@@ -56,11 +56,13 @@ pub struct Setup {
     pub offline: bool,
     /// The recording switch is on. `latency` returns 0 (stage 4 in the design document; always false for now)
     pub live: bool,
+    pub(crate) patient: bool,          // a Job waits for its answer
+    pub(crate) background: Cell<bool>, // the product has a Job
 }
 
 impl Setup {
     pub(crate) fn new(rate: f64, channels: usize, offline: bool) -> Self {
-        Setup { rate, channels, offline, live: false }
+        Setup { rate, channels, offline, live: false, patient: offline, background: Cell::new(false) }
     }
 
     /// A buffer for the audio state. It starts at 0 and uses no memory until it is touched.

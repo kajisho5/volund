@@ -5,6 +5,7 @@ use crate::runtime::denormals::NoDenormals;
 use crate::runtime::engine::{Engine, Io};
 use crate::runtime::instance::{Product, shielded};
 use crate::runtime::keys::Message;
+use crate::runtime::replay::{Plan, Use};
 use crate::runtime::wire::{News, Watch, Wire};
 use std::f64::consts::TAU;
 
@@ -13,6 +14,8 @@ pub(crate) const CYCLE: usize = 64;
 /// One period. The largest point is 1. All 0 if no sound comes out
 pub(crate) type Wave = [f32; CYCLE];
 
+/// Here the sound is computed much faster than it plays, so nothing is remembered, and the answers of a Job are waited for
+const PATIENT: Plan = Plan { usage: Use::Never, cost: 0.0, pace: 0, reels: 0, direct: false, patient: true };
 const RATE: f64 = 48_000.0; // one period is 64 samples, so 750 Hz
 const SETTLE: usize = 75 * CYCLE; // 0.1 seconds, for the knobs and compressors to settle
 
@@ -54,6 +57,7 @@ impl Taste {
                 }
                 _ => {
                     let mut engine = Engine::new(product.info, (product.create)());
+                    engine.plan(PATIENT);
                     engine.prepare(RATE, 2, false, &values).ok()?;
                     engine
                 }
@@ -80,6 +84,7 @@ pub(crate) fn play(product: Product, values: &[f64], hear: &mut dyn FnMut(&News,
         let _quick = NoDenormals::new();
         let mut engine = Engine::new(product.info, (product.create)());
         engine.connect(Some(wire.clone()));
+        engine.plan(PATIENT);
         if engine.prepare(RATE, 2, false, values).is_err() {
             return;
         }

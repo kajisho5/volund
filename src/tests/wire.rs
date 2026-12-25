@@ -215,7 +215,7 @@ fn wire_before_and_after_line_up_whenever_they_are_read() {
 #[test]
 fn wire_values_of_the_remembered_sound_arrive_when_it_is_returned() {
     let input = Audio::noise(48000);
-    let mut deck = Deck::new(Plan { usage: Use::Always, cost: 0.0, pace: 24, reels: 0, direct: true }, 2, &[]);
+    let mut deck = Deck::new(Plan { usage: Use::Always, pace: 24, direct: true, ..Plan::default() }, 2, &[]);
     let mut watch = Watch::new(&deck.wire);
     for time in 0..3 {
         let mut heard = Heard::default();

@@ -3,7 +3,7 @@
 use std::ffi::{c_char, c_int, c_void};
 
 /// Used as the name of an extension in CLAP, and as a 16-byte number in VST3. When its form changes, give it another name, also of 16 characters
-pub const INSPECTOR: &[u8; 16] = b"volund.inspect.6";
+pub const INSPECTOR: &[u8; 16] = b"volund.inspect.7";
 
 #[repr(C)]
 #[allow(missing_docs)]
@@ -11,6 +11,8 @@ pub struct Inspector {
     pub this: *mut c_void,
     /// From the next start on, always uses the replay memory. In the time of one cell, computes again up to `pace` cells. 0 means not to use it
     pub force: unsafe extern "C" fn(this: *mut c_void, pace: c_int),
+    /// From the next start on, a Job of the product waits for its answer as in a bounce. The sound then does not depend on how fast this PC is
+    pub patient: unsafe extern "C" fn(this: *mut c_void, on: c_int),
     /// memory() of the product (seconds)
     pub memory: unsafe extern "C" fn(this: *mut c_void) -> f64,
     /// The number of cells returned without computing since the start. −1 if the replay memory is not in use

@@ -4,6 +4,7 @@ pub(crate) mod atom;
 pub(crate) mod board;
 pub(crate) mod core;
 pub(crate) mod denormals;
+pub(crate) mod desk;
 pub(crate) mod engine;
 pub(crate) mod frame;
 pub(crate) mod hint;

@@ -271,6 +271,7 @@ The lines in the figure are drawn from an order found by really running the step
 | Ring for the meters | audio → window | Data still being written is always dropped |
 | Room | both ways | Only one is inside, and sees what the last one left |
 | Space for remembered sound | background thread ⇄ audio | Once it is known to be there, its content is visible |
+| Heavy computing (`Job`) | audio ⇄ background thread | Only the side whose turn it is touches the question and the answer, and it sees all that the other side wrote |
 
 ### 7.7 How a note arrives
 

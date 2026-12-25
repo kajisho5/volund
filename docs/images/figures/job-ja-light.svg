@@ -1,0 +1,39 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 372" width="760" height="372" fill="none" color="#111317" style="--alarm:#ed3b17" font-family="Geist,'Hiragino Sans','Noto Sans JP','Noto Sans CJK JP','Yu Gothic UI',sans-serif" role="img">
+<title>重い計算は裏で行い、答えは 20 ms あとに届き、20 ms かけて移る</title>
+<style>@keyframes go{to{offset-distance:100%}}.go{offset-rotate:0deg;animation:go linear infinite}@media(prefers-reduced-motion:reduce){.go{display:none}}</style>
+<defs>
+<path id="n16" d="m305 16q-83 0-143-45q-59-45-91-128q-33-83-33-197q0-114 33-198q32-83 91-129q60-45 143-45q84 0 143 45q60 46 92 129q31 83 31 198q0 114-31 197q-32 83-92 128q-59 45-143 45m0-95q80 0 119-72q40-71 40-203q0-133-40-205q-39-72-119-72q-79 0-119 72q-40 72-40 205q0 132 40 203q40 72 119 72"/>
+<path id="n18" d="m51 0q0-80 23-141q24-63 83-117q58-54 161-109q48-26 78-46q30-22 43-46q13-23 13-57q0-34-14-59q-15-26-44-40q-29-16-73-16q-69 0-109 38q-40 37-51 106l-107-8q11-106 81-169q68-62 186-62q75 0 129 26q53 26 82 73q28 48 28 109q0 55-18 94q-18 39-60 72q-42 33-114 72q-94 49-141 98q-47 49-51 87l384 0l0 95l-509 0"/>
+<path id="n20" d="m389 0l0-149l-358 0l0-89l346-472l116 0l0 465l87 0l0 96l-87 0l0 149l-104 0m-239-245l239 0l0-318l-239 318"/>
+<path id="n77" d="m77 0l0-532l92 0l4 133l-13-4q10-44 32-75q23-31 55-49q32-17 72-17q69 0 112 39q43 38 54 105l-17 0q8-47 31-78q21-32 55-49q34-17 76-17q57 0 96 23q39 24 60 69q21 45 21 110l0 342l-102 0l0-318q0-69-25-105q-26-35-78-35q-34 0-59 18q-25 16-40 49q-13 32-13 78l0 313l-97 0l0-313q0-69-24-107q-23-38-78-38q-35 0-60 18q-25 16-39 50q-14 32-14 77l0 313l-101 0"/>
+<path id="n83" d="m279 12q-77 0-128-23q-51-23-78-64q-27-40-31-92l105-6q8 45 38 71q29 27 94 27q50 0 77-16q28-17 28-53q0-19-10-33q-9-13-35-22q-27-11-78-20q-77-14-120-35q-44-21-62-51q-17-31-17-74q0-72 55-118q53-47 156-47q73 0 119 24q46 25 71 65q24 40 28 85l-104 6q-2-25-14-46q-13-22-37-34q-25-13-65-13q-53 0-78 20q-26 21-26 53q0 25 10 40q10 16 36 25q25 10 68 18q80 13 126 33q45 20 64 50q19 31 19 74q0 75-59 115q-58 41-152 41"/>
+</defs>
+<text x="236" y="24" font-size="13" font-weight="400" text-anchor="middle" fill="currentColor">つまみが</text>
+<text x="236" y="42" font-size="13" font-weight="400" text-anchor="middle" fill="currentColor">動く</text>
+<path d="M236 56V204" stroke="currentColor" stroke-width="1.2" stroke-opacity="0.3"/>
+<g transform="translate(335.36 24)scale(0.013)" fill="currentColor"><use href="#n18" x="0"/><use href="#n16" x="610"/><use href="#n77" x="1463"/><use href="#n83" x="2334"/></g>
+<path d="M354 56V332" stroke="currentColor" stroke-width="1.2" stroke-opacity="0.3"/>
+<g transform="translate(453.36 24)scale(0.013)" fill="currentColor"><use href="#n20" x="0"/><use href="#n16" x="610"/><use href="#n77" x="1463"/><use href="#n83" x="2334"/></g>
+<path d="M472 56V204" stroke="currentColor" stroke-width="1.2" stroke-opacity="0.3"/>
+<text x="20" y="95" font-size="15" font-weight="600" text-anchor="start" fill="currentColor">裏</text>
+<path d="M188 90H740" stroke="currentColor" stroke-width="1.2" stroke-opacity="0.3"/>
+<path d="M236 90q6 -14 12 0t12 0q6 -14 12 0t12 0q6 -14 12 0t12 0" stroke="currentColor" stroke-width="2.6"/>
+<circle cx="308" cy="90" r="5" fill="currentColor"/>
+<text x="20" y="155" font-size="15" font-weight="600" text-anchor="start" fill="currentColor">音</text>
+<text x="490" y="164" font-size="13" font-weight="400" text-anchor="start" fill="currentColor" fill-opacity="0.6">前の答えから新しい答えへ、</text>
+<text x="490" y="182" font-size="13" font-weight="400" text-anchor="start" fill="currentColor" fill-opacity="0.6">20 ms かけて移る</text>
+<path d="M188 164H354L472 136H740" stroke="currentColor" stroke-width="6.5"/>
+<circle class="go" r="7.5" fill="currentColor" style="offset-path:path('M188 164H354L472 136H740');animation-duration:6s;animation-delay:-0s"/>
+<circle class="go" r="7.5" fill="currentColor" style="offset-path:path('M188 164H354L472 136H740');animation-duration:6s;animation-delay:-3s"/>
+<path d="M20 216H740" stroke="currentColor" stroke-width="1.2" stroke-opacity="0.5"/>
+<text x="20" y="255" font-size="15" font-weight="600" text-anchor="start" fill="currentColor">計算が長い</text>
+<path d="M188 250H740" stroke="currentColor" stroke-width="1.2" stroke-opacity="0.3"/>
+<path d="M236 250q6 -14 12 0t12 0q6 -14 12 0t12 0q6 -14 12 0t12 0q6 -14 12 0t12 0q6 -14 12 0t12 0q6 -14 12 0t12 0q6 -14 12 0t12 0q6 -14 12 0t12 0" stroke="currentColor" stroke-width="2.6"/>
+<circle cx="428" cy="250" r="5" fill="currentColor"/>
+<text x="364" y="278" font-size="13" font-weight="400" text-anchor="start" fill="currentColor" fill-opacity="0.6">書き出しでは、ここで終わるのを</text>
+<text x="364" y="296" font-size="13" font-weight="400" text-anchor="start" fill="currentColor" fill-opacity="0.6">待つ。だから、いつも上の音になる</text>
+<text x="20" y="345" font-size="15" font-weight="600" text-anchor="start" fill="currentColor">再生中の音</text>
+<path d="M188 354H436.6L554.6 326H740" stroke="currentColor" stroke-width="6.5"/>
+<circle class="go" r="7.5" fill="currentColor" style="offset-path:path('M188 354H436.6L554.6 326H740');animation-duration:6s;animation-delay:-0s"/>
+<circle class="go" r="7.5" fill="currentColor" style="offset-path:path('M188 354H436.6L554.6 326H740');animation-duration:6s;animation-delay:-3s"/>
+</svg>

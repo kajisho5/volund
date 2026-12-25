@@ -76,6 +76,7 @@ pub(crate) struct Core {
     cx: Context,
     channels: usize,
     latency: usize,
+    background: bool,   // the product has a Job
     writes: Vec<usize>, // the numbers of the knobs that had a write(). All the room is taken at the beginning
     read: usize,        // how many of them have been handed over already
     wrote: bool,
@@ -89,7 +90,7 @@ impl Core {
         let count = readings(info).filter(|r| r.slot().is_some()).count();
         Core {
             inbox: Inbox::default(), knobs: Knobs::default(), body, cx: Context::new(sockets.len(), count), sockets, slots: Vec::new(),
-            channels: 2, latency: 0, writes: Vec::new(), read: 0, wrote: false, rolls: info.notes, drops,
+            channels: 2, latency: 0, background: false, writes: Vec::new(), read: 0, wrote: false, rolls: info.notes, drops,
         }
     }
 
@@ -104,7 +105,7 @@ impl Core {
     }
 
     /// Main thread. Call it after the knob values are decided
-    pub(crate) fn prepare(&mut self, rate: f64, channels: usize, offline: bool) {
+    pub(crate) fn prepare(&mut self, rate: f64, channels: usize, offline: bool, patient: bool) {
         self.channels = channels;
         self.writes.clear();
         self.read = 0;
@@ -114,13 +115,19 @@ impl Core {
         self.cx.rate = rate as f32;
         self.cx.transport = Transport::default();
         self.cx.wheels = Wheels::default();
-        self.body.prepare(&Setup::new(rate, channels, offline));
+        let setup = Setup { patient: offline || patient, ..Setup::new(rate, channels, offline) };
+        self.body.prepare(&setup);
+        self.background = setup.background.get();
         self.latency = self.body.latency();
     }
 
     #[inline]
     pub(crate) fn latency(&self) -> usize {
         self.latency
+    }
+    /// The product computes something in the background, so when an answer arrives is not decided by the sound alone
+    pub(crate) fn has_background(&self) -> bool {
+        self.background
     }
 
     // ---- from here on, the audio thread ----

@@ -247,7 +247,11 @@ fn fails(name: &str, wanted: &str) {
         let found = text(problem, "found");
         assert!(found.contains("CLAP") && (is_clap || found.contains("VST3")), "{found}");
     }
-    let unseen: &[&str] = if is_raw(name) || name == "writes" { &REPLAY } else { &[] };
+    let unseen: &[&str] = match name {
+        "job" => &["S16", "S18"],
+        _ if is_raw(name) || name == "writes" => &REPLAY,
+        _ => &[],
+    };
     let window: &[&str] = if is_raw(name) { &WINDOW } else { &[] };
     let buttons: &[&str] = if name.starts_with("button") { &[] } else { &["S19"] };
     assert_eq!(codes(data.at("skipped")), unseen.iter().chain(window).chain(buttons).chain(UNCOUNTED).copied().collect(), "{}", data.pretty());
@@ -266,6 +270,7 @@ samples! { GOOD good:
     full_scale "",
     writes "",
     button "",
+    job "",
     bare "",
     raw_none "",
 }

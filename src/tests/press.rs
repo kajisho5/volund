@@ -59,7 +59,7 @@ impl Deck {
         let mut engine = Engine::new(info, make::<Louder>());
         let wire = Wire::new(info).unwrap();
         engine.connect(Some(wire.clone()));
-        engine.plan(Plan { usage, cost: 0.0, pace: 24, reels: 0, direct: true });
+        engine.plan(Plan { usage, pace: 24, direct: true, ..Plan::default() });
         engine.prepare(48000.0, 2, false, &info.params.iter().map(|p| p.default_host()).collect::<Vec<_>>()).unwrap();
         Deck { engine, wire, at: 0 }
     }

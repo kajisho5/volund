@@ -12,6 +12,7 @@ use super::press::{Louder, SHORT};
 use crate::formats::au::{Struck, Turned, rehearse};
 use crate::runtime::atom::watched::{Act, seen};
 use crate::runtime::core::make;
+use crate::runtime::desk::{Next, Worker};
 use crate::runtime::instance::{ASK_REPORT, Instance, Product};
 use crate::runtime::keys::Message;
 use crate::runtime::reels::Pipe;
@@ -493,4 +494,32 @@ fn order_what_was_given_has_its_contents_visible() {
     let pipe = Pipe::<u8, 2>::new();
     same("give", &push(Release), &pipe.spots(), || assert!(pipe.push(Box::new(5)).is_ok()));
     same("take", pop, &pipe.spots(), || assert_eq!(pipe.pop().as_deref(), Some(&5)));
+}
+
+/// `Desk` in desk.rs. Places: whose turn it is (0: the audio thread's, 1: the worker's), the question (1), the answer (2). Both are ordinary variables.
+/// The worker sees the whole question, and once it is the turn of the audio thread again, the whole answer is there
+#[test]
+fn order_desk_is_touched_by_one_side_at_a_time() {
+    let give = |stop| [read(0, 0, Acquire), write(1, 5, Relaxed), write(0, 1, stop)];
+    let take = |stop| [read(0, 3, stop), when(3, 0, read(2, 4, Relaxed))];
+    let work = |get, back| [read(0, 1, get), when(1, 1, read(1, 2, Relaxed)), when(1, 1, write(2, 7, Relaxed)), when(1, 1, write(0, 0, back))];
+    let audio = |g, t| [&give(g)[..], &take(t)[..]].concat();
+    let slips: &[Slip] = &[
+        ("no promise when the question is given", &[&audio(Relaxed, Acquire), &work(Acquire, Release)], ARM),
+        ("no promise when the question is taken", &[&audio(Release, Acquire), &work(Relaxed, Release)], ARM),
+        ("no promise when the answer is given", &[&audio(Release, Acquire), &work(Acquire, Relaxed)], ARM),
+        ("no promise when the answer is taken", &[&audio(Release, Relaxed), &work(Acquire, Release)], ARM),
+    ];
+    let whole = |_: &[u8], kept: &[u8]| (kept[1] == 0 || kept[2] == 5) && (kept[3] == 1 || kept[4] == 7);
+    check("desk", &[0, 0, 0], &[&audio(Release, Acquire), &work(Acquire, Release)], slips, whole);
+    let mut worker = Worker::<u8, u8>::alone();
+    let spots = worker.spots();
+    same("give", &give(Release), &spots, || assert!(worker.give(&mut Some(5), &mut None)));
+    same("work", &work(Acquire, Release), &spots, || assert_eq!(worker.serve(|question| question + 2), Next::Look));
+    same("take", &take(Acquire), &spots, || assert_eq!(worker.take().as_deref(), Some(&7)));
+    assert_eq!(worker.serve(|_| panic!("there is no question")), Next::Rest);
+    // a question and the end come so close together that the worker wakes only once
+    worker.give(&mut Some(6), &mut None);
+    worker.close();
+    assert_eq!(worker.serve(|_| panic!("nobody waits for this answer")), Next::Leave);
 }

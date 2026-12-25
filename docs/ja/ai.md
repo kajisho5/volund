@@ -120,6 +120,7 @@ Rust では、`id` の「.」が `_` になる（`filter.type` は `p.filter_typ
 | `b.transport()`・`cx.transport()` | 曲の位置。`playing`、`tempo`（1 分の拍数。分からなければ 0 なので、そのときの速さも決めておく）、`beat`（曲の頭からの拍）、`bar`（今の小節の頭の拍）、`numerator`・`denominator`（分からなければ 4/4）。拍は 4 分音符で数える |
 | `b.write(&p.trim, v)`・`cx.write(…)` | 製品が決めた値をつまみに入れ、ホストに記録させる。次の格子から効く。段階なら `cx.write(&p.shape, Shape::Hard)` |
 | `gain(db)` | dB をゲインに直す（−120〜+60 dB） |
+| `Job<In, Out>` | 長いフィルターの設計のような重い計算を、裏で行う。`prepare()` で `job.start(s, 問い, work)`、`control()` のたびに 1 回 `job.ask(cx, 問い)`。使う答えは `job.now()` で、問いの 20 ms あとに変わる。なめらかに移るには、`job.before()` が `Some` の間はそれでも計算し、`job.mix(b).at(i)`（0 → 1）で混ぜる |
 
 ## 4. 守ること
 
@@ -141,8 +142,7 @@ Rust では、`id` の「.」が `_` になる（`filter.type` は `p.filter_typ
 - 入力とサイドチェーンの無音が `memory()` 秒続くと、VOLUND は計算を休み、音が戻ったら `reset()` から始める。
 - 重い製品では、同じ所を同じ音と設定で通った 2 回目から、`process()` を呼ばずに覚えた音を返す。何かが変わったら、`reset()` してから `memory()` 秒前の音を通し直して追いつく。だから、音を決めてよいのは、入力・つまみ・`transport()`・`cx.grid()` と、`reset()` で戻るものだけ。時刻、OS の乱数、`static` な変数、`HashMap` を回る順番、OS や CPU での場合分け、ほかの 1 個との共有で音を決めない。
 - 無音の間も揺れを進めたいなら、`memory()` で `f64::INFINITY` を返す。入力がなくても鳴る製品（雑音、発振）は、`tail()` でこれを返す。
-- `tail()` と `memory()` に、`latency()` の分を入れない（VOLUND が足す）。
-- 残る秒数の目安：T 秒ごとに g 倍で繰り返すなら T (1 + ln 0.0001 / ln g)（`memory()` は 0.000001）。時定数 t 秒で消えるなら 9.3 t（`memory()` は 13.9 t）。
+- `tail()` と `memory()` に、`latency()` の分を入れない（VOLUND が足す）。残る秒数の目安：T 秒ごとに g 倍で繰り返すなら T (1 + ln 0.0001 / ln g)（`memory()` は 0.000001）。時定数 t 秒で消えるなら 9.3 t（`memory()` は 13.9 t）。
 
 **そのほか**
 - Mix・Output・Bypass を自分で書かない。`[frame]` で選ぶ。混ぜる原音は、VOLUND が `latency()` の分だけ遅らせてそろえる。

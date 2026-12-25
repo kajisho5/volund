@@ -291,7 +291,7 @@ impl Twist for Heavy {
 // ---- The engine --------------------------------------------------------------
 
 fn always() -> Plan {
-    Plan { usage: Use::Always, cost: 0.0, pace: 24, reels: 0, direct: true }
+    Plan { usage: Use::Always, pace: 24, direct: true, ..Plan::default() }
 }
 fn never() -> Plan {
     Plan { usage: Use::Never, ..Plan::default() }

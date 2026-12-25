@@ -460,7 +460,12 @@ impl Instance {
     /// Works without waiting for the keeper, so the result is the same on any PC, however often it is done
     pub(crate) fn force(&self, pace: i64) {
         let usage = if pace > 0 { Use::Always } else { Use::Never };
-        *lock(&self.plan) = Plan { usage, pace: pace.max(0), direct: true, ..Plan::default() };
+        let mut plan = lock(&self.plan);
+        *plan = Plan { usage, pace: pace.max(0), direct: true, ..*plan };
+    }
+    /// From the next start on, a Job waits for its answer as in a bounce, so the sound does not depend on how fast the PC is
+    pub(crate) fn patient(&self, on: bool) {
+        lock(&self.plan).patient = on;
     }
 }
 

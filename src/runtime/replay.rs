@@ -44,11 +44,12 @@ pub(crate) struct Plan {
     pub pace: i64,    // how many cells may be computed again in the time of one cell. With 0, the time is measured to decide
     pub reels: usize, // how many reels it may hold when `direct`. 0 means 4096
     pub direct: bool, // gets the memory ready on the spot, without the thread of the keeper (for tests)
+    pub patient: bool, // a Job waits for its answer when it is due, as in a bounce
 }
 
 impl Default for Plan {
     fn default() -> Self {
-        Plan { usage: Use::WhenHeavy, cost: 0.0, pace: 0, reels: 0, direct: false }
+        Plan { usage: Use::WhenHeavy, cost: 0.0, pace: 0, reels: 0, direct: false, patient: false }
     }
 }
 

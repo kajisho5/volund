@@ -330,6 +330,9 @@ pub struct Bench<'a> {
     pub side_channels: usize,
     pub inputs: usize, // audio inputs. 0 for an instrument
     pub notes: bool,
+    /// Whether a Job of the product waits for its answer, as in a bounce. The checks run much faster than the sound plays, so without it the sound would depend on the speed of the PC.
+    /// Off for the checks that measure time or look at the audio thread itself
+    pub patient: bool,
     pub mix: Option<usize>,
     pub bypass: Option<usize>,
     pub framed: Vec<bool>,   // is it a knob of the common frame?
@@ -347,6 +350,7 @@ impl<'a> Bench<'a> {
             side_channels,
             inputs,
             notes,
+            patient: false,
             mix: params.iter().rposition(|p| Some(p.id) == options.mix),
             bypass: params.iter().rposition(|p| p.bypass),
             framed: params.iter().map(|p| options.frame.contains(&p.id)).collect(),
@@ -406,7 +410,12 @@ impl<'a> Bench<'a> {
     }
 
     pub fn create(&self) -> Done<Box<dyn Plugin + 'a>> {
-        self.module.create()
+        let p = self.module.create()?;
+        if let Some(it) = p.face().inspector {
+            // SAFETY: the interface exists until the plug-in is gone
+            unsafe { (it.as_ref().patient)(it.as_ref().this, self.patient.into()) };
+        }
+        Ok(p)
     }
     pub fn start(&self, p: &mut dyn Plugin, rate: f64, max_frames: usize, offline: bool) -> Done<()> {
         if !p.start(rate, max_frames, offline) {

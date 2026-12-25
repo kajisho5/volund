@@ -35,6 +35,7 @@ compile_error!("VOLUND does not work with panic = \"abort\" in Cargo.toml: remov
 pub mod dsp;
 mod effect;
 mod formats;
+mod job;
 mod math;
 mod memory;
 mod params;
@@ -56,6 +57,7 @@ mod window;
 pub mod glue;
 
 pub use effect::{Block, Context, Effect, GRID, MAX_CHANNELS, Note, Setup, Transport};
+pub use job::{Job, Mix};
 pub use memory::{Buffer, Number};
 pub use params::{Button, Choice, Level, Range, Readout, Shown, Steps, Writable, gain};
 
@@ -123,5 +125,5 @@ macro_rules! plugin {
 
 /// What the code of a product brings in all at once
 pub mod prelude {
-    pub use crate::{Block, Buffer, Choice, Context, Effect, GRID, Level, Note, Range, Setup, Transport, gain};
+    pub use crate::{Block, Buffer, Choice, Context, Effect, GRID, Job, Level, Note, Range, Setup, Transport, gain};
 }

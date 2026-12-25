@@ -120,6 +120,7 @@ Start with `use volund::prelude::*;` and `volund::params!();`. Give the struct `
 | `b.transport()`, `cx.transport()` | The position in the song: `playing`, `tempo` (beats per minute; 0 if unknown, so decide what speed to use then), `beat` (beats since the start of the song), `bar` (the beat where the current bar starts), `numerator` and `denominator` (4/4 if unknown). Beats are quarter notes |
 | `b.write(&p.trim, v)`, `cx.write(…)` | Sets a parameter to a value the product decided, and has the host record it. It takes effect at the next grid cell. For steps: `cx.write(&p.shape, Shape::Hard)` |
 | `gain(db)` | Turns dB into a gain (−120 to +60 dB) |
+| `Job<In, Out>` | Heavy computing in the background, such as designing a long filter: `job.start(s, question, work)` in `prepare()`, `job.ask(cx, question)` once in every `control()`. `job.now()` is the answer to use, which changes 20 ms after the question. To go over smoothly, compute with `job.before()` too while it is `Some`, and mix with `job.mix(b).at(i)` (0 → 1) |
 
 ## 4. Rules
 
@@ -141,8 +142,7 @@ Start with `use volund::prelude::*;` and `volund::params!();`. Give the struct `
 - When the input and the side-chain have been silent for `memory()` seconds, VOLUND stops computing. When sound returns, it starts from `reset()`.
 - Replay memory: in heavy products, the second time the same passage passes with the same sound and settings, VOLUND returns the sound it remembers without calling `process()`. When something changes, it calls `reset()` and catches up by running the audio from `memory()` seconds earlier. So only the input, the parameters, `transport()`, `cx.grid()` and what `reset()` restores may decide the sound. Do not let it depend on the time of day, the OS's random numbers, `static` variables, the iteration order of a `HashMap`, branches on the OS or CPU, or anything shared with another instance.
 - If an LFO has to keep moving during silence, return `f64::INFINITY` from `memory()`. Products that sound without any input (noise, oscillators) return it from `tail()`.
-- Do not include `latency()` in `tail()` or `memory()`. VOLUND adds it.
-- Rough lengths: for something that repeats every T seconds at g times the level, T (1 + ln 0.0001 / ln g) (use 0.000001 for `memory()`). For something that decays with a time constant of t seconds, 9.3 t (13.9 t for `memory()`).
+- Do not include `latency()` in `tail()` or `memory()`. VOLUND adds it. Rough lengths: for something that repeats every T seconds at g times the level, T (1 + ln 0.0001 / ln g) (use 0.000001 for `memory()`). For something that decays with a time constant of t seconds, 9.3 t (13.9 t for `memory()`).
 
 **Other rules**
 - Do not write Mix, Output or Bypass yourself. Choose them in `[frame]`. VOLUND delays the dry signal by `latency()` so that both line up.

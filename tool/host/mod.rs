@@ -61,7 +61,8 @@ fn open(b: &Bench) -> Done<Verdict> {
 fn examine(path: &Path, code: &str, check: Check, options: Options) -> Done<()> {
     let is_vst3 = path.extension().is_some_and(|x| x == "vst3");
     let module = if is_vst3 { vst3::open(path)? } else { clap::open(path)? };
-    let bench = Bench::new(&*module, options)?;
+    let mut bench = Bench::new(&*module, options)?;
+    bench.patient = !matches!(code, "S07" | "S11" | "R01");
     print(code, &check(&bench)?);
     Ok(())
 }

@@ -319,7 +319,7 @@ impl Engine {
         self.core.knobs.prepare(rate);
         self.frame.knobs.prepare(rate);
         self.settle();
-        self.core.prepare(rate, channels, offline);
+        self.core.prepare(rate, channels, offline, self.plan.patient);
         if self.core.latency() as f64 > rate * LONGEST_LATENCY {
             return Err(Trouble::TooLate);
         }
@@ -334,7 +334,7 @@ impl Engine {
         };
         self.core.reset();
         self.core.start_over(); // Replay::new() asks how long the sound remains
-        if self.can_replay && !offline && worth {
+        if self.can_replay && !offline && worth && !self.core.has_background() {
             self.replay = Some(Box::new(Replay::new(&self.core, rate, channels, self.sidechain, self.plan)?));
         }
         self.reset();

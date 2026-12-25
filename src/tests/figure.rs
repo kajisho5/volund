@@ -262,6 +262,45 @@ fn change(english: bool) -> (Paper, Say) {
     (to, Say("入った音を製品の遅れの分だけ待たせて、出た音と比べる", "The sound going in waits as long as the plugin is late, then meets the sound coming out"))
 }
 
+// ---- Heavy computing behind the sound (docs/spec.md, 6.6) ----
+
+fn job(english: bool) -> (Paper, Say) {
+    let mut to = Paper::new(english, 372.0);
+    let (from, asked, turn) = (188.0, 236.0, 118.0); // where time begins, where the question is asked, and the length of TURN
+    let ms = |ms: f32| asked + turn * ms / (1000.0 * crate::job::TURN as f32);
+    let (due, over) = (ms(20.0), ms(40.0));
+    for (x, says, bottom) in [(asked, Say("つまみが\n動く", "The knob\nmoves"), 204.0), (due, Say("20 ms", "20 ms"), 332.0), (over, Say("40 ms", "40 ms"), 204.0)] {
+        to.text(says, at(x, 24.0), BODY, 1.0, Middle);
+        to.line(&format!("M{x} 56V{bottom}"), THIN, 0.3);
+    }
+    // the answer that was there is low, the new one is high
+    let sound = |to: &mut Paper, y: f32, arrives: f32| {
+        let path = format!("M{from} {}H{arrives}L{} {}H{}", y + 14.0, arrives + turn, y - 14.0, WIDE - EDGE);
+        to.line(&path, BOLD, 1.0);
+        to.flow(&path, 7.5, 6.0, 0.0);
+        to.flow(&path, 7.5, 6.0, 3.0);
+    };
+    let work = |to: &mut Paper, y: f32, ends: f32| {
+        to.line(&format!("M{from} {y}H{}", WIDE - EDGE), THIN, 0.3);
+        let waves = ((ends - asked) / 12.0).floor() as usize;
+        to.line(&format!("M{asked} {y}{}", "q6 -14 12 0t12 0".repeat(waves / 2)), 2.6, 1.0);
+        to.dot(at(asked + (waves / 2 * 24) as f32, y), 5.0);
+    };
+    to.head(Say("裏", "Background"), at(EDGE, 95.0), Left);
+    work(&mut to, 90.0, ms(13.0));
+    to.head(Say("音", "Sound"), at(EDGE, 155.0), Left);
+    to.note(Say("前の答えから新しい答えへ、\n20 ms かけて移る", "Goes over from the old answer\nto the new one in 20 ms"), at(over + 18.0, 164.0), Left);
+    sound(&mut to, 150.0, due);
+    to.line(&format!("M{EDGE} 216H{}", WIDE - EDGE), THIN, 0.5);
+    let late = ms(34.0);
+    to.head(Say("計算が長い", "Takes longer"), at(EDGE, 255.0), Left);
+    work(&mut to, 250.0, late);
+    to.note(Say("書き出しでは、ここで終わるのを\n待つ。だから、いつも上の音になる", "A bounce waits here until it is done,\nso it always gives the sound above"), at(due + 10.0, 278.0), Left);
+    to.head(Say("再生中の音", "While playing"), at(EDGE, 345.0), Left);
+    sound(&mut to, 340.0, late);
+    (to, Say("重い計算は裏で行い、答えは 20 ms あとに届き、20 ms かけて移る", "Heavy computing runs in the background, its answer arrives after 20 ms, and the sound goes over to it in 20 ms"))
+}
+
 // ---- What --install does with what is already there (docs/spec.md, chapter 13) ----
 
 fn install(english: bool) -> (Paper, Say) {
@@ -1031,7 +1070,7 @@ fn knob(english: bool) -> (Paper, Say) {
 const MARKS_HEAD: Type = Type { size: 13.0, weight: 560.0, gap: 0.0 };
 
 type Figure = fn(bool) -> (Paper, Say);
-const FIGURES: [(&str, Figure); 19] = [("make", make), ("install", install), ("inside", inside), ("paths", paths), ("notes", notes), ("keys", keys), ("weight", weight), ("rests", rests), ("touch", touch), ("press", press), ("sounds", sounds), ("letters", letters_from), ("meters", meters), ("change", change), ("button", button), ("piece", piece), ("list", list), ("sheath", sheath), ("knob", knob)];
+const FIGURES: [(&str, Figure); 20] = [("make", make), ("install", install), ("inside", inside), ("paths", paths), ("notes", notes), ("keys", keys), ("weight", weight), ("rests", rests), ("job", job), ("touch", touch), ("press", press), ("sounds", sounds), ("letters", letters_from), ("meters", meters), ("change", change), ("button", button), ("piece", piece), ("list", list), ("sheath", sheath), ("knob", knob)];
 
 /// All the figures: (file name, contents)
 fn figures() -> Vec<(String, String)> {
