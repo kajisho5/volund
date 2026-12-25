@@ -252,7 +252,12 @@ fn help_is_divided_where_a_line_may_end() {
         }
     }
     assert_eq!(wrap("one\ntwo", PLAIN, 5000.0), ["one", "two"]);
-    assert_eq!(wrap(texts[5], PLAIN, 90.0)[0], "저음을");
+    // Korean has spaces between its words, and a line ends only there. How wide its letters are depends on the typefaces of the computer
+    let first = width("저음을", PLAIN);
+    assert_eq!(wrap(texts[5], PLAIN, first + 0.5)[0], "저음을");
+    for wide in [0.5, 1.0, 2.0, 3.0, 5.0, 8.0, 100.0] {
+        assert_eq!(wrap(texts[5], PLAIN, first * wide).join(" "), texts[5]);
+    }
 }
 
 /// Draws the help into target/looks/help-*.ppm to look at it
