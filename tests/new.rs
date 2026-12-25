@@ -61,7 +61,7 @@ pub fn kinds() -> Vec<&'static str> {
 fn every_kind() {
     let scene = Scene::new();
     let help = scene.run(&["new", "--help"]).out;
-    assert_eq!(between(&help, "書かなければ drive： ", "\n").split(' ').collect::<Vec<_>>(), kinds());
+    assert_eq!(between(&help, "書かなければ drive： ", "\n  --").split_whitespace().collect::<Vec<_>>(), kinds()); // 長いので、折り返してある
     let table = between(include_str!("../docs/en/spec.md"), "| Kind | What it is |\n| --- | --- |\n", "\n\n");
     assert_eq!(table.lines().map(|line| between(line, "| `", "` |")).collect::<Vec<_>>(), kinds());
     for kind in kinds() {
