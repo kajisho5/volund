@@ -2,7 +2,7 @@
 
 use crate::lock::{self, Lock};
 use crate::names::{member, step_name, type_name};
-use crate::project::{self, Action, Param, Project, Readout};
+use crate::project::{self, Action, Param, Place, Project, Put, Readout};
 use volund::glue::fingerprint;
 use volund::glue::gauge::{self, Reads};
 use volund::glue::look::{self, Look};
@@ -165,6 +165,24 @@ fn button(a: &Action, slot: usize) -> String {
     format!("                volund::glue::ActionInfo {{ id: {id:?}, name: {name:?}, help: {help:?}, slot: {slot}, look: &volund::glue::beat::{look}, feel: volund::glue::Feel::{feel} }},\n")
 }
 
+/// Where one part of the window goes
+fn put(place: &Place, number: &dyn Fn(&str) -> i64) -> String {
+    let Place { what, at: (x, y), scale, width, page } = place;
+    let what = match what {
+        Put::Param(id) => format!("Param({})", number(id)),
+        Put::Readout(i) => format!("Readout({i})"),
+        Put::Action(i) => format!("Action({i})"),
+        Put::Title => "Title".into(),
+        Put::Sounds => "Sounds".into(),
+        Put::Pages => "Pages".into(),
+        Put::Own { path, params, readout } => {
+            let params: Vec<_> = params.iter().map(|id| number(id)).collect();
+            format!("Own(volund::glue::OwnInfo {{ name: {path:?}, make: crate::{path}, params: &{params:?}, readout: {readout:?} }})")
+        }
+    };
+    format!("                volund::glue::PlaceInfo {{ what: volund::glue::What::{what}, at: ({x:?}, {y:?}), scale: {scale:?}, width: {width:?}, page: {page:?} }},\n")
+}
+
 /// If you change only the settings and build directly with cargo or from an IDE, it would run with the old knobs. This makes the compilation stop there
 fn guard(project: &Project) -> String {
     format!(
@@ -224,6 +242,10 @@ pub fn code(project: &Project, lock: &Lock) -> String {
     });
     let sounds: String = sounds.collect();
 
+    let hidden: Vec<_> = project.hidden.iter().map(|id| number(id)).collect();
+    let places: String = project.places.iter().map(|one| put(one, &number)).collect();
+    let places = if places.is_empty() { places } else { format!("\n{places}            ") };
+
     let Project { id, name, version, summary, maker_name, maker_url, maker_code, mono, stereo, sidechain, notes, instrument, live_bypass, replay, size, zoom, dark, .. } = project;
     let features: Vec<String> = clap_features(project).into_iter().map(|name| format!("c{name:?}")).collect();
     let vst3: Vec<String> = lock.id("vst3").as_bytes().chunks(2).map(|two| format!("0x{}", String::from_utf8_lossy(two))).collect();
@@ -273,7 +295,7 @@ const _: () = {{
             instrument: {instrument},
             live_bypass: {live_bypass},
             replay: {replay},
-            ui: volund::glue::UiInfo {{ size: {size:?}, zoom: ({low:?}, {high:?}), dark: {dark:?} }},
+            ui: volund::glue::UiInfo {{ size: {size:?}, zoom: ({low:?}, {high:?}), dark: {dark:?}, hidden: &{hidden:?}, places: &[{places}] }},
         }};
         fn new() -> Self {{
             Params {{

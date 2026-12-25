@@ -15,6 +15,7 @@ use crate::view::button::{self, Feel, Push};
 use crate::view::font::{self, Type, letters, outline, width};
 use crate::view::hand::{self, Hand, Spot};
 use crate::view::line::{Point, at};
+use crate::view::parts;
 use crate::view::sheet::Side::{Left, Middle, Right};
 use crate::view::sheet::{self, BOLD, Side, THIN, VALUE};
 use std::collections::{BTreeMap, BTreeSet};
@@ -1097,7 +1098,69 @@ fn knob(english: bool) -> (Paper, Say) {
 const MARKS_HEAD: Type = Type { size: 13.0, weight: 560.0, gap: 0.0 };
 
 type Figure = fn(bool) -> (Paper, Say);
-const FIGURES: [(&str, Figure); 21] = [("make", make), ("install", install), ("inside", inside), ("paths", paths), ("notes", notes), ("keys", keys), ("weight", weight), ("rests", rests), ("job", job), ("saved", saved), ("touch", touch), ("press", press), ("sounds", sounds), ("letters", letters_from), ("meters", meters), ("change", change), ("button", button), ("piece", piece), ("list", list), ("sheath", sheath), ("knob", knob)];
+const FIGURES: [(&str, Figure); 22] = [("make", make), ("install", install), ("inside", inside), ("paths", paths), ("notes", notes), ("keys", keys), ("weight", weight), ("rests", rests), ("job", job), ("saved", saved), ("touch", touch), ("press", press), ("sounds", sounds), ("letters", letters_from), ("meters", meters), ("change", change), ("button", button), ("piece", piece), ("list", list), ("place", place), ("sheath", sheath), ("knob", knob)];
+
+// ---- A window put together by hand (docs/spec.md 11.2) ----
+
+fn place(english: bool) -> (Paper, Say) {
+    const SMALL: f32 = 0.62; // how large the window is drawn here
+    const PAD: f32 = 160.0; // the part in tests/temper/parts.rs
+    let (mut to, corner) = (Paper::new(english, 330.0), at(250.0, 46.0));
+    let (drive, pad) = (at(28.0, 70.0), at(260.0, 70.0));
+    let big = 1.5;
+    let on = |p: Point| at(corner.x + p.x * SMALL, corner.y + p.y * SMALL);
+    to.head(Say("volund.toml", "volund.toml"), at(EDGE, 24.0), Left);
+    to.head(Say("窓", "The window"), at(corner.x, 24.0), Left);
+    to.head(Say("DAW", "DAW"), at(612.0, 24.0), Left);
+    let code = |to: &mut Paper, lines: &[&'static str], top: f32| {
+        for (i, &line) in lines.iter().enumerate() {
+            to.text(Say(line, line), at(EDGE, top + 20.0 * i as f32), BODY, if i == 0 { 0.6 } else { 1.0 }, Left);
+        }
+    };
+    code(&mut to, &["[[place]]", "id = \"drive\"", "at = [28, 70]", "scale = 1.5"], 62.0);
+    code(&mut to, &["[[place]]", "own = \"parts::pad\"", "params = [\"tone\", \"volund.mix\"]", "at = [260, 70]"], 178.0);
+    // From each `at` to the corner it names. The second one goes between the knob and the pad
+    let (first, second) = (on(drive), on(pad));
+    let gap = (on(at(drive.x + parts::KNOB * big, 0.0)).x + second.x) * 0.5;
+    to.line(&format!("M112 98H222C236 98 236 {} 250 {}H{}", first.y, first.y, first.x), THIN, 0.6);
+    to.line(&format!("M120 234H{}Q{gap} 234 {gap} 226V{}Q{gap} {} {} {}", gap - 8.0, second.y + 6.0, second.y, second.x, second.y), THIN, 0.6);
+    let (right, bottom) = (corner.x + 460.0 * SMALL, corner.y + 380.0 * SMALL);
+    to.line(&format!("M{} {}H{right}V{bottom}H{}Z", corner.x, corner.y, corner.x), THIN, 0.3);
+    to.dot(first, 3.0);
+    to.dot(second, 3.0);
+    // The knob, as large as `scale` says
+    let (mid, r) = (on(at(drive.x + parts::KNOB * big * 0.5, drive.y + parts::KNOB * big * 0.5)), 40.0 * big * SMALL);
+    let rim = |turn: f32| at(mid.x + r * (turn * std::f32::consts::TAU).sin(), mid.y - r * (turn * std::f32::consts::TAU).cos());
+    let (low, now, high) = (rim(-0.375), rim(0.16), rim(0.375));
+    to.line(&format!("M{} {}A{r} {r} 0 0 1 {} {}", now.x, now.y, high.x, high.y), THIN, 0.6);
+    to.line(&format!("M{} {}A{r} {r} 0 1 1 {} {}", low.x, low.y, now.x, now.y), BOLD, 1.0);
+    // The pad, and the point on it that stands for two parameters
+    let (side, x, y) = (PAD * SMALL, 0.58, 0.36);
+    let point = at(second.x + side * x, second.y + side * (1.0 - y));
+    to.line(&format!("M{} {}h{side}v{side}h-{side}Z", second.x, second.y), THIN, 0.3);
+    to.line(&format!("M{} {}v{side}M{} {}h{side}", point.x, second.y, second.x, point.y), THIN, 0.6);
+    to.dot(point, 5.0);
+    // What goes back and forth
+    let (edge, bus) = (second.x + side, 600.0);
+    let rows = [(Say("Tone", "Tone"), x, 116.0), (Say("Mix", "Mix"), y, 176.0)];
+    let (out, back) = (128.0, 164.0);
+    let there = format!("M{edge} {out}H{bus}");
+    let here = format!("M{bus} {back}H{edge}");
+    to.line(&there, BOLD, 1.0);
+    to.line(&here, THIN, 0.6);
+    to.line(&format!("M{bus} {}V{}", rows[0].2, rows[1].2), THIN, 0.6);
+    for (name, value, y) in rows {
+        to.text(name, at(612.0, y - 12.0), BODY, 1.0, Left);
+        to.line(&format!("M{bus} {y}H{}", WIDE - EDGE), THIN, 0.6);
+        to.dot(at(612.0 + (WIDE - EDGE - 612.0) * value, y), 5.0);
+    }
+    to.text(Say("values()", "values()"), at(right + 8.0, out - 12.0), BODY, 1.0, Left);
+    to.text(Say("set()", "set()"), at(right + 8.0, back + 20.0), BODY, 1.0, Left);
+    to.note(Say("書いたものだけが、書いた場所に出る", "Only what is written here is in the window, right where it says"), at(EDGE, 312.0), Left);
+    to.flow(&there, 6.0, 3.0, 0.0);
+    to.flow(&here, 4.0, 3.0, 1.5);
+    (to, Say("volund.toml の [[place]] が、つまみと自分の部品の置き場所を決める。自分の部品は、values() でつまみを動かし、set() で今の位置を受け取る", "Each [[place]] in volund.toml puts a knob or a part of your own in the window. The part moves its parameters with values() and hears where they are with set()"))
+}
 
 /// All the figures: (file name, contents)
 fn figures() -> Vec<(String, String)> {

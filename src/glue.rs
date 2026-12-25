@@ -12,10 +12,12 @@ pub use crate::params::{Held, Seat};
 pub use crate::runtime::sounds::{self, SoundInfo};
 pub use crate::view::font::unexpected as unexpected_letter;
 pub use crate::view::button::Feel;
+pub use crate::view::parts::{SOUNDS_WIDTH, takes_width};
 pub use crate::view::{beat, gauge, look};
 use crate::Effect;
 use crate::view::gauge::Gauge;
 use crate::view::look::Look;
+use crate::view::piece::{Knob, Piece};
 #[cfg(target_os = "macos")]
 use crate::formats::au;
 use crate::formats::{clap, vst3};
@@ -178,10 +180,53 @@ pub struct UiInfo {
     pub size: Option<(u16, u16)>, // at 100 %. None for what the parts need
     pub zoom: (f32, f32),         // the lowest and highest scale. 1 is 100 %
     pub dark: Option<bool>,       // None follows the OS
+    pub hidden: &'static [u32],   // knobs that are not in the window on purpose
+    pub places: &'static [PlaceInfo], // `[[place]]`. If empty, the parts line up by themselves
 }
 impl UiInfo {
     /// Without `[ui]`
-    pub const STANDARD: Self = UiInfo { size: None, zoom: (0.75, 3.0), dark: None };
+    pub const STANDARD: Self = UiInfo { size: None, zoom: (0.75, 3.0), dark: None, hidden: &[], places: &[] };
+}
+
+/// Where one part goes (`[[place]]`). In pixels at 100 %
+#[derive(Clone, Copy, Debug)]
+#[allow(missing_docs)]
+pub struct PlaceInfo {
+    pub what: What,
+    pub at: (f32, f32), // the top left
+    pub scale: f32,
+    pub width: Option<f32>,  // before `scale`. None for what the part needs
+    pub page: Option<usize>, // None for every page
+}
+
+/// What goes there
+#[derive(Clone, Copy, Debug)]
+#[allow(missing_docs)]
+pub enum What {
+    /// The number in volund.lock
+    Param(u32),
+    /// Which `[[readout]]`
+    Readout(usize),
+    /// Which `[[action]]`
+    Action(usize),
+    /// The name of the product
+    Title,
+    /// The name of the sound
+    Sounds,
+    /// The names of the pages
+    Pages,
+    /// A part from the code of the product
+    Own(OwnInfo),
+}
+
+/// A part from the code of the product
+#[derive(Clone, Copy, Debug)]
+#[allow(missing_docs)]
+pub struct OwnInfo {
+    pub name: &'static str, // the path written in volund.toml
+    pub make: fn(&[Knob]) -> Box<dyn Piece>,
+    pub params: &'static [u32], // the knobs it moves. Up to 16
+    pub readout: Option<usize>, // what it hears
 }
 
 /// A value to see whether the generated code still comes from an old `volund.toml` (FNV-1a, 64 bits)
