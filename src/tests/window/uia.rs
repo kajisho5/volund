@@ -118,8 +118,15 @@ impl Client {
     fn find(&self, name: &str) -> Kept {
         self.items().into_iter().find(|item| Self::text(item, 30005) == name).unwrap_or_else(|| panic!("there is no {name}"))
     }
+    /// What it can do. UI Automation gives an object that only knows its own kind; the functions are behind the interface with this name
     fn pattern(item: &Kept, what: i32) -> Option<Kept> {
-        given!(item.0, 16, what => i32)
+        let id = match what {
+            RANGE => [0x5921_3f4f, 0x49e5_7346, 0x5580_20b1, 0x48a1_8759],
+            TEXT => [0xa94c_d8b1, 0x4cd6_0844, 0x0564_2d9d, 0xe939_ab37],
+            INVOKE => [0xfb37_7fbe, 0x46d5_8ea6, 0x9964_739c, 0x5930_2d64],
+            _ => [0x94cf_8058, 0x4ab9_9b8d, 0xd04c_fd8b, 0x708c_3ca3],
+        };
+        given!(item.0, 16, what => i32).map(|pattern| interface(&pattern, id).expect("a pattern without its functions"))
     }
 }
 
@@ -189,6 +196,25 @@ impl Reader {
         wait_for_clock();
     }
     pub fn put(&self, name: &str, to: f64) {
+        ask(self.0, |client| {
+            let item = client.find(name);
+            eprintln!("== plain");
+            let plain = given!(item.0, 16, RANGE => i32).unwrap();
+            let known = interface(&plain, [0x5921_3f4f, 0x49e5_7346, 0x5580_20b1, 0x48a1_8759]);
+            eprintln!("== plain {:?}, by its name {:?}", plain.0, known.as_ref().map(|x| x.0));
+            let id: Id = [0x5921_3f4f, 0x49e5_7346, 0x5580_20b1, 0x48a1_8759];
+            let other = given!(item.0, 14, RANGE => i32, &raw const id => *const Id);
+            eprintln!("== as {:?}", other.as_ref().map(|x| x.0));
+            for (which, x) in [("by its name", &known), ("as", &other)] {
+                if let Some(x) = x {
+                    let mut now = 0.0;
+                    let mut fixed = 7;
+                    eprintln!("== {which}: read {:#x} {now}", call!(x.0, 4, &raw mut now => *mut f64));
+                    eprintln!("== {which}: fixed {:#x} {fixed}", call!(x.0, 5, &raw mut fixed => *mut i32));
+                    eprintln!("== {which}: put {:#x}", call!(x.0, 3, to => f64));
+                }
+            }
+        });
         ask(self.0, |client| assert_eq!(call!(Client::pattern(&client.find(name), RANGE).unwrap().0, 3, to => f64), 0));
         wait_for_clock();
     }

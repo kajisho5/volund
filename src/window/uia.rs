@@ -271,6 +271,8 @@ macro_rules! methods {
         unsafe extern "system" fn $name<const FACE: usize>(this: *mut c_void $(, $arg: $t)*) -> i32 {
             // SAFETY: whoever calls passes what make() or query() returned, and only until the last release()
             let $me = unsafe { &*this.byte_sub(FACE).cast::<Node>() };
+            #[cfg(test)]
+            eprintln!("    > {} face {FACE} {:?}", stringify!($name), $me.who);
             // A window that is closed has nothing in it any more
             if $me.link.aloud.is_closed() {
                 return NOT_THERE;
@@ -278,8 +280,8 @@ macro_rules! methods {
             // SAFETY: the pointers passed in are correct ones, prepared as the documents say. The functions of the library take what they are given here
             match shielded(|| -> Result<(), i32> { unsafe { $body } }) {
                 Ok(Ok(())) => OK,
-                Ok(Err(why)) => why,
-                Err(_) => FAILED,
+                Ok(Err(why)) => { #[cfg(test)] eprintln!("    < {} refused {why:#x}", stringify!($name)); why }
+                Err(_) => { #[cfg(test)] eprintln!("    < {} panicked", stringify!($name)); FAILED }
             }
         }
     )* };
@@ -299,7 +301,10 @@ unsafe extern "system" fn query<const FACE: usize>(this: *mut c_void, id: *const
             IS_TOGGLE => TOGGLE,
             IS_VALUE => VALUE,
             IS_CHOICE => CHOICE,
-            _ => {
+            other => {
+                #[cfg(test)]
+                eprintln!("    ? face {FACE} has no {other:08x?}");
+                let _ = other;
                 to.write(null_mut());
                 return NO_INTERFACE;
             }
