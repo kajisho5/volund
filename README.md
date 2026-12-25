@@ -5,7 +5,7 @@
 **A Rust framework for building and testing audio plugins.**
 Write your DSP once and get CLAP, VST3 and AU plugins. Build for Windows, macOS and Linux on a single machine, and get sound that is bit-identical on all of them. One command tells you whether the result really works. The tools are the same whether a person or an AI agent writes the code.
 
-> **Early stage.** Not ready for real products yet. VOLUND makes effects that have no window of their own, and they have only been tried in a DAW on Linux, not yet on Windows or macOS.
+> **Early stage.** Not ready for real products yet. VOLUND makes effects with a standard window, and they have only been tried in a DAW on Linux, not yet on Windows or macOS.
 
 The name comes from the legendary smith who made famous swords. You `forge` a plugin, then `temper` it to test it.
 
@@ -95,9 +95,9 @@ You edit two files: `volund.toml` for the product and its knobs, and `src/lib.rs
 | Sound that is bit-identical on every OS and CPU | Done. Confirmed on Windows, macOS and Linux, on both x86 and ARM |
 | A new version of your plugin does not change the sound of existing songs | Done. If the sound changes, the test stops you. If you meant it, a person has to approve it |
 | Heavy processing is not computed again when the same passage plays a second time | Done for results kept in memory. Keeping them on the SSD is still to come |
-| An AI agent can build a plugin and check its own work | The guide and the checks are done. Tools that show an AI the sound and the window are still to come |
+| An AI agent can build a plugin and check its own work | The guide, the checks and `volund look`, which draws the window into an image, are done. Tools that let an AI hear the sound are still to come |
 | One switch removes the added latency while recording | Still to come |
-| Opening the window takes little memory | Still to come (for now, you use the standard controls of your DAW) |
+| Opening the window takes little memory | A window that lines up the parameters by itself is done (it opened and worked in Ardour on Linux; not tried yet in DAWs on Windows and macOS). Its memory has not been measured yet |
 | You can check for yourself what is inside a plugin by someone you don't know | Design only |
 | Signing, distribution and updates, all from the command line | Still to come |
 

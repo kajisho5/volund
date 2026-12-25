@@ -1,0 +1,543 @@
+//! 窓 1 枚の中身。値・時間・触れたことだけで決まり、OS の窓とは関係ない
+
+use crate::glue::{Curve, PluginInfo};
+use crate::runtime::inspect::Look;
+use crate::view::canvas::{Canvas, Mark, TILE, Tile};
+use crate::view::font;
+use crate::view::line::{Area, Point, at};
+use crate::view::motion::{Pose, Spring, ease, mix, span};
+use crate::view::parts::{Face, HEAD, Kind, MARGIN, Mood, Paper, Typing};
+use crate::view::piece::{Key, Phase, Touch, far};
+use crate::view::sheet::{DARK, GROUND, INK, LIGHT, NAME, Side, THIN, Theme};
+
+const LONG: f64 = 200.0; // これだけ引くと、端から端まで動く
+const FINE: f64 = 0.125; // Shift を押している間の細かさ
+const CLICK: f32 = 4.0; // これより動かなければ、押しただけとみなす
+const ROW: f32 = 26.0; // 開いた一覧の、1 行の高さ
+const COLUMN: f32 = 112.0; // 開いた一覧の、1 列の幅の下限
+const MOST: usize = 24; // 打てる文字の数
+
+/// 利用者がしたこと。番号は `PluginInfo::params` の何番目か
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) enum Act {
+    Grab(usize),
+    /// ホスト値
+    Turn(usize, f64),
+    Free(usize),
+}
+
+/// 押している途中のこと
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Hold {
+    /// 引いて動かしている。細かい動きをためるため、丸める前の値も持つ
+    Drag { part: usize, last: Point, exact: f64 },
+    /// 離すと決まる
+    Press(usize),
+    /// 開いた一覧の上
+    Choose,
+}
+
+/// 開いた一覧
+struct Open {
+    part: usize,
+    over: usize, // 印を付けている行
+    way: Spring, // 0 で閉じ、1 で開いた形
+    mark: Spring,
+    slide: Spring, // 入りきらないときの、送った列の数
+    closing: bool,
+}
+
+pub(crate) struct Screen {
+    pub face: Face,
+    pub width: usize,
+    pub height: usize,
+    paper: Paper,
+    poses: Vec<Pose>,
+    shown: Vec<f64>, // 今描いてある値
+    stale: Vec<bool>, // 値のほかの理由で、描き直す部品
+    hold: Option<Hold>,
+    open: Option<Open>,
+    focus: Option<usize>,
+    typing: Option<Typing>,
+    pub canvas: Canvas,
+}
+
+/// 縦横の比が違うときに、入る大きさ
+pub(crate) fn zoom_for(face: &Face, width: f32, height: f32) -> f32 {
+    (width / face.width).min(height / face.height)
+}
+
+impl Screen {
+    /// 初めの絵は、もう動き終わった形
+    pub(crate) fn new(info: &'static PluginInfo, theme: Theme, zoom: f32, values: &[f64]) -> Self {
+        let face = Face::standard(info);
+        let size = ((face.width * zoom).ceil() as usize, (face.height * zoom).ceil() as usize);
+        let poses = face.parts.iter().map(|part| Pose::at(face.goal(part, values))).collect();
+        let stale = vec![true; face.parts.len()];
+        let mut screen = Screen {
+            face, width: 0, height: 0, paper: Paper { theme, zoom, shift: at(0.0, 0.0) }, poses, shown: values.into(), stale, hold: None, open: None,
+            focus: None, typing: None, canvas: Canvas::new(0, 0, theme.ground),
+        };
+        screen.lay(size, zoom);
+        screen
+    }
+
+    /// 大きさを変えて、全部を描き直す
+    pub(crate) fn resize(&mut self, width: usize, height: usize) {
+        self.lay((width, height), zoom_for(&self.face, width as f32, height as f32));
+    }
+    fn lay(&mut self, (width, height): (usize, usize), zoom: f32) {
+        (self.width, self.height) = (width, height);
+        let spare = |size: usize, own: f32| ((size as f32 / zoom - own) * 0.5).max(0.0);
+        let shift = if width as f32 - self.face.width * zoom < 1.0 && height as f32 - self.face.height * zoom < 1.0 {
+            at(0.0, 0.0) // 1 画素に満たない余りで、線の位置をずらさない
+        } else {
+            at(spare(width, self.face.width), spare(height, self.face.height))
+        };
+        self.paper = Paper { zoom, shift, ..self.paper };
+        self.canvas = Canvas::new(width, height, self.paper.theme.ground);
+        self.canvas.show(0, self.face.title(&self.paper));
+        self.stale.fill(true);
+        self.redraw();
+    }
+
+    /// 窓の画素を、等倍での場所にする
+    pub(crate) fn place(&self, x: f32, y: f32) -> Point {
+        at(x / self.paper.zoom - self.paper.shift.x, y / self.paper.zoom - self.paper.shift.y)
+    }
+
+    /// 押している途中か
+    pub(crate) fn is_held(&self) -> bool {
+        self.hold.is_some()
+    }
+    /// 文字を打っている途中か。この間だけ、キーをホストから預かる
+    pub(crate) fn writes(&self) -> bool {
+        self.typing.is_some()
+    }
+    /// 動かしている途中のつまみ
+    fn held(&self) -> Option<usize> {
+        match self.hold {
+            Some(Hold::Drag { part, .. }) => Some(self.face.parts[part].param),
+            _ => None,
+        }
+    }
+
+    // ---- 時間と値 ----
+
+    /// ホストの値を届けて、`seconds` だけ時間を進める。まだ動いているものがあれば true
+    pub(crate) fn step(&mut self, values: &[f64], seconds: f32) -> bool {
+        let held = self.held();
+        for (i, part) in self.face.parts.iter().enumerate() {
+            let k = part.param;
+            // 自分で動かしている間は、ホストから遅れて返る古い値を使わない
+            if held != Some(k) && values[k] != self.shown[k] {
+                self.shown[k] = values[k];
+                self.stale[i] = true;
+            }
+        }
+        let mut moving = false;
+        for (i, part) in self.face.parts.iter().enumerate() {
+            if self.poses[i].step(self.face.goal(part, &self.shown), seconds) {
+                self.stale[i] = true;
+                moving = true;
+            }
+        }
+        if let Some(open) = &mut self.open {
+            let (columns, rows) = grid(&self.face, open.part);
+            let fit = shown_columns(&self.face);
+            let column = open.over / rows;
+            let slide = (column as f32 - fit as f32 + 1.0).max(0.0).min((columns.max(fit) - fit) as f32);
+            let mut went = open.way.go(f32::from(!open.closing), 0.05, 0.002, seconds);
+            went |= open.mark.go(open.over as f32, 0.03, 0.004, seconds);
+            went |= open.slide.go(slide, 0.06, 0.002, seconds);
+            let gone = open.closing && !went;
+            if gone {
+                self.open = None;
+            }
+            self.unroll();
+            moving |= went;
+        }
+        self.redraw();
+        moving
+    }
+
+    fn redraw(&mut self) {
+        for i in 0..self.face.parts.len() {
+            if std::mem::take(&mut self.stale[i]) {
+                let mood = Mood { focus: self.focus == Some(i), typing: self.typing.as_ref().filter(|typing| typing.part == i) };
+                self.canvas.show(i + 1, self.face.shapes(i, &self.paper, &self.shown, &self.poses[i], mood));
+            }
+        }
+    }
+
+    /// 開いた一覧を描き直す
+    fn unroll(&mut self) {
+        let marks = self.open.as_ref().map_or(Vec::new(), |open| self.list(open));
+        self.canvas.show(self.face.parts.len() + 1, marks);
+    }
+
+    // ---- 描く ----
+
+    /// 塗り直す所を塗って、1 枚ずつ渡す。戻り値は、塗った枚数
+    pub(crate) fn paint(&mut self, give: impl FnMut(&Tile)) -> usize {
+        self.canvas.paint(give)
+    }
+    /// 塗り直す所を塗って、窓 1 枚ぶんの場所に置く
+    pub(crate) fn paint_into(&mut self, to: &mut [u32]) -> usize {
+        let width = self.width;
+        self.paint(|tile| {
+            for y in 0..tile.height {
+                let from = (tile.y + y) * width + tile.x;
+                to[from..from + tile.width].copy_from_slice(&tile.pixels[y * TILE..][..tile.width]);
+            }
+        })
+    }
+
+    /// 一覧。名前の下の線が窓の幅まで伸びて、その下に名前が並ぶ
+    fn list(&self, open: &Open) -> Vec<Mark> {
+        let (part, info) = (&self.face.parts[open.part], self.face.param(open.part));
+        let (_, rows) = grid(&self.face, open.part);
+        let (t, wide) = (open.way.at.clamp(0.0, 1.0), column_width(&self.face, open.part));
+        let (width, height) = (self.face.width, self.face.height);
+        self.paper.draw(|to| {
+            let top = HEAD - 8.0;
+            to.faded(span(t, 0.0, 0.45), |to| to.block(Area { x0: 0.0, y0: top - 6.0, x1: width, y1: height }, GROUND));
+            let y = mix(part.area.y0 + 32.0, top, ease(t));
+            let (x0, x1) = (mix(part.area.x0, MARGIN, ease(t)), mix(part.area.x1, width - MARGIN, ease(t)));
+            to.line(at(x0, y), at(x1, y), mix(THIN, 4.0, t), INK.times(mix(0.5, 1.0, t)));
+            to.within(Area { x0: MARGIN - 14.0, y0: top, x1: width - MARGIN + 14.0, y1: height }, |to| {
+                for (i, step) in info.steps.iter().enumerate() {
+                    let (column, row) = (i / rows, i % rows);
+                    let come = span(t, 0.2 + 0.05 * row as f32, 0.6 + 0.05 * row as f32);
+                    let on = (1.0 - (open.mark.at - i as f32).abs()).clamp(0.0, 1.0);
+                    let x = MARGIN + (column as f32 - open.slide.at) * wide;
+                    let y = HEAD + 17.0 + ROW * row as f32;
+                    if x < -wide || x > width {
+                        continue;
+                    }
+                    to.fitted(step, at(x + 13.0 * on, y - 8.0 * (1.0 - ease(come))), NAME, INK.times((0.6 + 0.4 * on) * come), Side::Left, wide - 18.0);
+                    to.line(at(x, y - 4.5 - 7.0 * on), at(x, y - 4.5 + 7.0 * on), 4.0, INK.times(on * come));
+                }
+            });
+        })
+    }
+
+    // ---- 触れる ----
+
+    /// 指やマウス。`acts` に、ホストへ伝えることを足す
+    pub(crate) fn touch(&mut self, touch: &Touch, acts: &mut Vec<Act>) {
+        match touch.phase {
+            Phase::Down => self.press(touch, acts),
+            Phase::Move => self.pull(touch, acts),
+            Phase::Up => self.release(touch, acts),
+            Phase::Leave => {
+                if let Some(param) = self.held() {
+                    acts.push(Act::Free(param));
+                }
+                self.hold = None;
+            }
+            Phase::Over => {
+                if let Some(i) = self.row(touch.at)
+                    && let Some(open) = &mut self.open
+                {
+                    open.over = i;
+                }
+            }
+            Phase::Wheel => self.wheel(touch, acts),
+        }
+        self.redraw();
+    }
+
+    fn press(&mut self, touch: &Touch, acts: &mut Vec<Act>) {
+        if self.open.as_ref().is_some_and(|open| !open.closing) {
+            self.hold = Some(Hold::Choose);
+            if let (Some(i), Some(open)) = (self.row(touch.at), &mut self.open) {
+                open.over = i;
+            }
+            return;
+        }
+        if !self.finish_typing(acts) {
+            self.typing = None; // 読めないまま、ほかを触った
+        }
+        self.look_at(None);
+        let Some(part) = self.face.hit(touch.at) else { return };
+        let param = self.face.parts[part].param;
+        if self.face.parts[part].kind != Kind::Knob || self.face.is_label(part, touch.at) {
+            self.hold = Some(Hold::Press(part));
+        } else if touch.taps == 2 {
+            self.set(param, self.face.param(part).default_host(), acts);
+        } else {
+            self.hold = Some(Hold::Drag { part, last: touch.at, exact: self.shown[param] });
+            acts.push(Act::Grab(param));
+        }
+    }
+
+    fn pull(&mut self, touch: &Touch, acts: &mut Vec<Act>) {
+        match &mut self.hold {
+            Some(Hold::Drag { part, last, exact }) => {
+                let moved = f64::from(touch.at.x - last.x - (touch.at.y - last.y));
+                *exact = (*exact + moved / LONG * if touch.fine { FINE } else { 1.0 }).clamp(0.0, 1.0);
+                *last = touch.at;
+                let (param, exact) = (self.face.parts[*part].param, *exact);
+                self.turn(param, exact, acts);
+            }
+            Some(Hold::Choose) => {
+                if let (Some(i), Some(open)) = (self.row(touch.at), &mut self.open) {
+                    open.over = i;
+                }
+            }
+            _ => {}
+        }
+    }
+
+    fn release(&mut self, touch: &Touch, acts: &mut Vec<Act>) {
+        match self.hold.take() {
+            Some(Hold::Drag { part, .. }) => acts.push(Act::Free(self.face.parts[part].param)),
+            Some(Hold::Press(part)) if self.face.hit(touch.at) == Some(part) => {
+                let param = self.face.parts[part].param;
+                match self.face.parts[part].kind {
+                    Kind::Knob if far(touch.at, touch.from) < CLICK => self.type_into(part, ""),
+                    Kind::Knob => {}
+                    Kind::Switch => self.set(param, 1.0 - self.shown[param], acts),
+                    Kind::Pick => self.set(param, self.face.word(part, touch.at) as f64, acts),
+                    Kind::List => self.unfold(part),
+                }
+            }
+            Some(Hold::Choose) => {
+                // 開いたときと同じ 1 回で、離しても閉じない。外を押したら、選ばずに閉じる
+                if let Some(i) = self.row(touch.at) {
+                    self.choose(i, acts);
+                } else if !self.on_list(touch.at) {
+                    self.fold();
+                }
+            }
+            _ => {}
+        }
+    }
+
+    fn wheel(&mut self, touch: &Touch, acts: &mut Vec<Act>) {
+        let turn = touch.turn.x - touch.turn.y;
+        if let Some(open) = self.open.as_mut().filter(|open| !open.closing) {
+            let last = self.face.param(open.part).steps.len() - 1;
+            open.over = if turn < 0.0 { (open.over + 1).min(last) } else { open.over.saturating_sub(1) };
+            return;
+        }
+        if self.hold.is_none()
+            && let Some(part) = self.face.hit(touch.at)
+        {
+            let info = self.face.param(part);
+            // 選ぶものは、上に回すと前へ、下に回すと次へ
+            let way = if info.curve == Curve::Step && self.face.parts[part].kind != Kind::Switch { -turn } else { turn };
+            self.nudge(part, f64::from(way), touch.fine, acts);
+        }
+    }
+
+    // ---- キー ----
+
+    /// 使ったら true。使わなかったものは、ホストに返す
+    pub(crate) fn key(&mut self, key: Key, fine: bool, acts: &mut Vec<Act>) -> bool {
+        let used = self.pass(key, fine, acts);
+        self.redraw();
+        used
+    }
+    fn pass(&mut self, key: Key, fine: bool, acts: &mut Vec<Act>) -> bool {
+        if self.hold.is_some() {
+            return false; // 引いている途中のつまみを、キーでも動かすと、ホストへの知らせの順が乱れる
+        }
+        if self.typing.is_some() {
+            return self.write(key, fine, acts);
+        }
+        if let Some(open) = self.open.as_mut().filter(|open| !open.closing) {
+            let (last, rows) = (self.face.param(open.part).steps.len() - 1, grid(&self.face, open.part).1);
+            match key {
+                Key::Up => open.over = open.over.saturating_sub(1),
+                Key::Down => open.over = (open.over + 1).min(last),
+                Key::Left => open.over = open.over.saturating_sub(rows),
+                Key::Right => open.over = (open.over + rows).min(last),
+                Key::Home => open.over = 0,
+                Key::End => open.over = last,
+                Key::Enter => {
+                    let over = open.over;
+                    self.choose(over, acts);
+                }
+                Key::Escape => self.fold(),
+                _ => return false,
+            }
+            return true;
+        }
+        if key == Key::Tab {
+            let count = self.face.parts.len();
+            let next = self.focus.map_or(if fine { count - 1 } else { 0 }, |i| (i + if fine { count - 1 } else { 1 }) % count);
+            self.look_at(Some(next));
+            return true;
+        }
+        let Some(part) = self.focus else { return false };
+        let (param, info, kind) = (self.face.parts[part].param, self.face.param(part), self.face.parts[part].kind);
+        match key {
+            Key::Up | Key::Right => self.nudge(part, 1.0, fine, acts),
+            Key::Down | Key::Left => self.nudge(part, -1.0, fine, acts),
+            Key::Home => self.set(param, 0.0, acts),
+            Key::End => self.set(param, info.host_max(), acts),
+            Key::Delete | Key::Backspace => self.set(param, info.default_host(), acts),
+            Key::Escape => self.look_at(None),
+            Key::Enter => match kind {
+                Kind::Knob => self.type_into(part, ""),
+                Kind::Switch => self.set(param, 1.0 - self.shown[param], acts),
+                Kind::Pick => self.set(param, (self.shown[param] + 1.0) % (info.host_max() + 1.0), acts),
+                Kind::List => self.unfold(part),
+            },
+            Key::Char(c) if kind == Kind::Knob && (c.is_ascii_digit() || "+-.".contains(c)) => self.type_into(part, c.encode_utf8(&mut [0; 4])),
+            _ => return false,
+        }
+        true
+    }
+
+    fn look_at(&mut self, part: Option<usize>) {
+        for i in [std::mem::replace(&mut self.focus, part), part].into_iter().flatten() {
+            self.stale[i] = true;
+        }
+    }
+
+    /// ホストが、この窓をキーの行き先から外した
+    pub(crate) fn leave(&mut self) {
+        if let Some(typing) = self.typing.take() {
+            self.stale[typing.part] = true;
+        }
+        self.look_at(None);
+        self.redraw();
+    }
+
+    // ---- 数を打つ ----
+
+    fn type_into(&mut self, part: usize, text: &str) {
+        self.look_at(Some(part));
+        self.typing = Some(Typing { part, text: text.into(), wrong: false });
+        self.stale[part] = true;
+    }
+    fn write(&mut self, key: Key, fine: bool, acts: &mut Vec<Act>) -> bool {
+        let Some(typing) = &mut self.typing else { return false };
+        self.stale[typing.part] = true;
+        match key {
+            Key::Char(c) => {
+                if typing.text.chars().count() < MOST && !c.is_control() {
+                    typing.text.push(c);
+                }
+                typing.wrong = false;
+            }
+            Key::Backspace | Key::Delete => {
+                typing.text.pop();
+                typing.wrong = false;
+            }
+            Key::Escape => self.typing = None,
+            Key::Tab if self.finish_typing(acts) => return self.pass(Key::Tab, fine, acts),
+            Key::Enter => {
+                self.finish_typing(acts);
+            }
+            _ => {}
+        }
+        true
+    }
+    /// 打った数にする。空なら、変えずに終わる。読めなければ、直せるように残して false
+    fn finish_typing(&mut self, acts: &mut Vec<Act>) -> bool {
+        let Some(typing) = &mut self.typing else { return true };
+        let (part, text) = (typing.part, typing.text.trim().to_owned());
+        self.stale[part] = true;
+        if !text.is_empty() {
+            let Some(x) = self.face.param(part).parse(&text) else {
+                typing.wrong = true;
+                return false;
+            };
+            self.set(self.face.parts[part].param, x, acts);
+        }
+        self.typing = None;
+        true
+    }
+
+    // ---- 一覧 ----
+
+    fn unfold(&mut self, part: usize) {
+        let now = self.shown[self.face.parts[part].param] as usize;
+        self.open = Some(Open { part, over: now, way: Spring::new(0.0), mark: Spring::new(now as f32), slide: Spring::new(0.0), closing: false });
+    }
+    fn fold(&mut self) {
+        if let Some(open) = &mut self.open {
+            open.closing = true;
+        }
+    }
+    fn choose(&mut self, row: usize, acts: &mut Vec<Act>) {
+        if let Some(open) = &mut self.open {
+            open.over = row;
+            let param = self.face.parts[open.part].param;
+            self.set(param, row as f64, acts);
+        }
+        self.fold();
+    }
+    fn on_list(&self, p: Point) -> bool {
+        p.y > HEAD - 8.0
+    }
+    /// 開いた一覧の、その場所の行
+    fn row(&self, p: Point) -> Option<usize> {
+        let open = self.open.as_ref().filter(|open| !open.closing)?;
+        let (_, rows) = grid(&self.face, open.part);
+        let (column, row) = (((p.x - MARGIN + 6.0) / column_width(&self.face, open.part) + open.slide.at).floor(), ((p.y - HEAD) / ROW).floor());
+        if column < 0.0 || !(0.0..rows as f32).contains(&row) || !(0.0..self.face.width).contains(&p.x) {
+            return None;
+        }
+        Some(column as usize * rows + row as usize).filter(|i| *i < self.face.param(open.part).steps.len())
+    }
+
+    // ---- 値 ----
+
+    /// 1 刻みずつ動かす。段階のあるものは 1 段、ほかは 1 %（細かくは 0.1 %）
+    fn nudge(&mut self, part: usize, by: f64, fine: bool, acts: &mut Vec<Act>) {
+        let (param, info) = (self.face.parts[part].param, self.face.param(part));
+        let to = if info.curve == Curve::Step { self.shown[param] + by.signum() * by.abs().ceil() } else { self.shown[param] + by * if fine { 0.001 } else { 0.01 } };
+        self.set(param, to, acts);
+    }
+    /// 押して、値を決めて、離す
+    fn set(&mut self, param: usize, to: f64, acts: &mut Vec<Act>) {
+        let from = acts.len();
+        acts.push(Act::Grab(param));
+        if self.turn(param, to, acts) { acts.push(Act::Free(param)) } else { acts.truncate(from) }
+    }
+    /// 値が変わったら true
+    fn turn(&mut self, param: usize, to: f64, acts: &mut Vec<Act>) -> bool {
+        let info = &self.face.info().params[param];
+        let to = info.clean_host(to.clamp(0.0, info.host_max()));
+        if info.same_host(self.shown[param], to) {
+            return false;
+        }
+        self.shown[param] = to;
+        for (i, part) in self.face.parts.iter().enumerate() {
+            self.stale[i] |= part.param == param;
+        }
+        acts.push(Act::Turn(param, to));
+        true
+    }
+}
+
+/// 開いた一覧の、列と行の数。窓の高さに入る行の数だけ並べて、次の列へ
+fn grid(face: &Face, part: usize) -> (usize, usize) {
+    let rows = (((face.height - HEAD - 6.0) / ROW) as usize).max(1);
+    (face.param(part).steps.len().div_ceil(rows), rows)
+}
+fn shown_columns(face: &Face) -> usize {
+    (((face.width - MARGIN * 2.0) / COLUMN) as usize).max(1)
+}
+/// 名前が長ければ、列を広くする。1 列だけなら、窓の幅まで使ってよい
+fn column_width(face: &Face, part: usize) -> f32 {
+    let (columns, _) = grid(face, part);
+    let most = (face.width - MARGIN * 2.0) / columns.min(shown_columns(face)) as f32;
+    let need = face.param(part).steps.iter().map(|step| font::width(step, NAME)).fold(0.0, f32::max) + 34.0;
+    need.clamp(COLUMN.min(most), most)
+}
+
+/// 窓を開かずに、1 枚の絵を描く。`to` が None なら、大きさだけを `look` に書く
+pub(crate) fn still(info: &'static PluginInfo, look: &mut Look, values: &[f64], to: Option<&mut [u32]>) {
+    let zoom = if look.zoom.is_finite() { look.zoom.clamp(0.5, 4.0) } else { 1.0 };
+    let mut screen = Screen::new(info, if look.dark == 0 { LIGHT } else { DARK }, zoom, values);
+    (look.width, look.height) = (screen.width as i32, screen.height as i32);
+    if let Some(to) = to {
+        screen.paint_into(to);
+    }
+}

@@ -10,11 +10,14 @@ pub const FILES: &[(&str, &[u8])] = files![
     "formats/au.rs"
     "formats/au/abi.rs"
     "formats/au/mac.rs"
+    "formats/au/view.rs"
     "formats/clap.rs"
     "formats/clap/abi.rs"
+    "formats/clap/gui.rs"
     "formats/mod.rs"
     "formats/vst3.rs"
     "formats/vst3/abi.rs"
+    "formats/vst3/view.rs"
     "glue.rs"
     "lib.rs"
     "math/atan.rs"
@@ -70,6 +73,11 @@ pub const FILES: &[(&str, &[u8])] = files![
     "view/piece.rs"
     "view/sheet.rs"
     "view/parts.rs"
+    "view/screen.rs"
+    "window/cocoa.rs"
+    "window/mod.rs"
+    "window/win32.rs"
+    "window/x11.rs"
 ];
 
 /// 製品から見た VOLUND の Cargo.toml

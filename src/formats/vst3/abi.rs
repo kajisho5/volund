@@ -32,7 +32,12 @@ pub const COMPONENT: Id = id([0xE831_FF31, 0xF2D5_4301, 0x928E_BBEE, 0x2569_7802
 pub const PROCESSOR: Id = id([0x4204_3F99, 0xB7DA_453C, 0xA569_E79D, 0x9AAE_C33D]);
 pub const CONTROLLER: Id = id([0xDCD7_BBE3, 0x7742_448D, 0xA874_AACC, 0x979C_759E]);
 pub const NEEDS: Id = id([0x2A65_4303, 0xEF76_4E3D, 0x95B5_FE83, 0x730E_F6D0]);
+pub const VIEW: Id = id([0x5BC3_2507, 0xD060_49EA, 0xA615_1B52, 0x2B75_5B29]);
+pub const SCALING: Id = id([0x65ED_9690, 0x8AC4_4525, 0x8AAD_EF7A, 0x72EA_703F]);
+pub const TIMER: Id = id([0x10BD_D94F, 0x4142_4774, 0x821F_AD8F, 0xECA7_2CA9]);
 // ここから下は、ホストの側の部品
+pub const FRAME: Id = id([0x367F_AF01, 0xAFA9_4693, 0x8D4D_A2A0, 0xED08_82A3]);
+pub const RUN_LOOP: Id = id([0x18C3_5366, 0x9776_4F1A, 0x9C5B_8385, 0x7A87_1389]);
 pub const APPLICATION: Id = id([0x58E5_95CC, 0xDB2D_4969, 0x8B6A_AF8C, 0x36A6_64E5]);
 pub const HANDLER: Id = id([0x93A0_BEA3, 0x0BD0_45DB, 0x8E89_0B0C, 0xC1E4_6AC6]);
 pub const STREAM: Id = id([0xC3BF_6EA2, 0x3099_4752, 0x9B6B_F990, 0x1EE3_3E9B]);
@@ -347,6 +352,64 @@ pub struct Queue {
     pub add: unsafe extern "system" fn(This, time: i32, value: f64, index: *mut i32) -> Answer,
 }
 
+// ---- 窓 ----
+
+/// `create_view()` に渡される名前
+pub const EDITOR: &std::ffi::CStr = c"editor";
+
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Rect {
+    pub left: i32,
+    pub top: i32,
+    pub right: i32,
+    pub bottom: i32,
+}
+/// 窓（IPlugView）
+#[repr(C)]
+pub struct View {
+    pub unknown: Unknown,
+    pub is_supported: unsafe extern "system" fn(This, kind: *const c_char) -> Answer,
+    pub attached: unsafe extern "system" fn(This, parent: *mut c_void, kind: *const c_char) -> Answer,
+    pub removed: unsafe extern "system" fn(This) -> Answer,
+    pub on_wheel: unsafe extern "system" fn(This, distance: f32) -> Answer,
+    pub on_key_down: unsafe extern "system" fn(This, key: u16, code: i16, modifiers: i16) -> Answer,
+    pub on_key_up: unsafe extern "system" fn(This, key: u16, code: i16, modifiers: i16) -> Answer,
+    pub size: unsafe extern "system" fn(This, *mut Rect) -> Answer,
+    pub on_size: unsafe extern "system" fn(This, *mut Rect) -> Answer,
+    pub on_focus: unsafe extern "system" fn(This, on: u8) -> Answer,
+    pub set_frame: unsafe extern "system" fn(This, *mut Object<Frame>) -> Answer,
+    pub can_resize: unsafe extern "system" fn(This) -> Answer,
+    pub check_size: unsafe extern "system" fn(This, *mut Rect) -> Answer,
+}
+/// 画面の細かさを受け取る（IPlugViewContentScaleSupport）
+#[repr(C)]
+pub struct Scaling {
+    pub unknown: Unknown,
+    pub set: unsafe extern "system" fn(This, factor: f32) -> Answer,
+}
+/// 窓の外の枠。ホストの側（IPlugFrame）
+#[repr(C)]
+pub struct Frame {
+    pub unknown: Unknown,
+    pub resize: unsafe extern "system" fn(This, *mut Object<View>, *mut Rect) -> Answer,
+}
+/// Linux だけ。ホストが決まった間隔で呼ぶ（Linux::ITimerHandler）
+#[repr(C)]
+pub struct Timer {
+    pub unknown: Unknown,
+    pub on_timer: unsafe extern "system" fn(This),
+}
+/// Linux だけ。ホストの時計（Linux::IRunLoop）
+#[repr(C)]
+pub struct RunLoop {
+    pub unknown: Unknown,
+    pub register_events: unsafe extern "system" fn(This, handler: *mut c_void, file: i32) -> Answer,
+    pub unregister_events: unsafe extern "system" fn(This, handler: *mut c_void) -> Answer,
+    pub register_timer: unsafe extern "system" fn(This, *mut Object<Timer>, period_ms: u64) -> Answer,
+    pub unregister_timer: unsafe extern "system" fn(This, *mut Object<Timer>) -> Answer,
+}
+
 /// 検査の道具が、`runtime/inspect.rs` の口をもらうときの形
 #[repr(C)]
 pub struct Inspect {
@@ -388,6 +451,15 @@ mod tests {
             Stream { 56, read 24, write 32, seek 40, tell 48 }
             Changes { 48, count 24, get 32, add 40 }
             Queue { 56, param 24, count 32, get 40, add 48 }
+            Rect { 16, top 4, right 8, bottom 12 }
+            View {
+                120, is_supported 24, attached 32, removed 40, on_wheel 48, on_key_down 56, on_key_up 64, size 72, on_size 80, on_focus 88,
+                set_frame 96, can_resize 104, check_size 112
+            }
+            Scaling { 32, set 24 }
+            Frame { 32, resize 24 }
+            Timer { 32, on_timer 24 }
+            RunLoop { 56, register_events 24, unregister_events 32, register_timer 40, unregister_timer 48 }
             FactoryInfo { 452, url 64, email 320, flags 448 }
             ClassInfo { 116, cardinality 16, category 20, name 52 }
             ClassInfo2 { 440, name 52, flags 116, sub_categories 120, vendor 248, version 312, sdk_version 376 }

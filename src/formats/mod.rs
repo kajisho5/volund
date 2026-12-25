@@ -9,7 +9,8 @@ use crate::runtime::inspect::{Inspector, Look, Place};
 use crate::runtime::instance::{Instance, Product, Stage, last_panic, shielded};
 use crate::runtime::room::Room;
 use crate::runtime::text::copy_text;
-use crate::view::parts::{Face, still};
+use crate::view::parts::Face;
+use crate::view::screen::still;
 use std::ffi::{c_char, c_int, c_void};
 use std::ptr::null_mut;
 

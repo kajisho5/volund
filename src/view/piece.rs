@@ -42,6 +42,8 @@ pub enum Key {
     Down,
     Home,
     End,
+    /// 次へ。細かく（Shift）なら前へ
+    Tab,
     Enter,
     Escape,
     Backspace,

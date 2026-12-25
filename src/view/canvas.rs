@@ -236,7 +236,6 @@ impl Canvas {
     }
 
     /// 全部を塗り直す
-    #[cfg(test)]
     pub(crate) fn spoil_all(&mut self) {
         self.stale.fill(true);
     }

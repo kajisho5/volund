@@ -7,6 +7,7 @@ pub(crate) mod line;
 pub mod motion;
 pub(crate) mod parts;
 pub mod piece;
+pub(crate) mod screen;
 pub mod sheet;
 
 pub use font::Type;

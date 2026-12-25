@@ -1,17 +1,17 @@
 //! 標準の画面。つまみの一覧から、部品の並びと、その描き方を決める。寸法は等倍での画素
 
 use crate::glue::{Curve, ParamInfo, PluginInfo};
-use crate::runtime::inspect::{Look, Place};
-use crate::view::canvas::{Canvas, Mark, TILE};
+use crate::runtime::inspect::Place;
+use crate::view::canvas::Mark;
 use crate::view::font;
 use crate::view::line::{Area, Point, at};
 use crate::view::motion::Pose;
-use crate::view::sheet::{ALARM, BOLD, DARK, FAINT, INK, LIGHT, NAME, PLAIN, SOFT, Shade, Sheet, Side, THIN, TITLE, Theme, UNIT, VALUE, between};
+use crate::view::sheet::{ALARM, BOLD, FAINT, INK, NAME, PLAIN, SOFT, Shade, Sheet, Side, THIN, TITLE, Theme, UNIT, VALUE, between};
 
-const MARGIN: f32 = 28.0;
+pub(crate) const MARGIN: f32 = 28.0;
 const WIDE: f32 = 98.0; // 部品 1 つの幅
 const STEP: f32 = 126.0; // 次の部品までの幅
-const HEAD: f32 = 58.0; // 製品の名前の行
+pub(crate) const HEAD: f32 = 58.0; // 製品の名前の行
 const KNOB: f32 = 142.0; // つまみの行の高さ
 const ROW: f32 = 58.0; // 選ぶものの行の高さ
 const FOOT: f32 = 8.0;
@@ -21,6 +21,30 @@ const RING: f32 = 46.0;
 const REACH: f32 = 1.5 * std::f32::consts::PI * RING; // つまみの輪の長さ
 const SLOT: f32 = 26.0; // 切り替えの線の長さ
 const UNDER: f32 = 4.0; // 選んだものの下の線の太さ
+const LABEL: f32 = 92.0; // つまみの、名前の行の頭
+
+/// 描くときの、紙の側の決まり
+#[derive(Clone, Copy)]
+pub(crate) struct Paper {
+    pub theme: Theme,
+    pub zoom: f32,
+    pub shift: Point, // 窓の形が合わないときに、まんなかへ寄せる分（等倍での画素）
+}
+
+/// 打っている途中の数
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct Typing {
+    pub part: usize,
+    pub text: String,
+    pub wrong: bool, // 読めない書き方だった
+}
+
+/// 値のほかに、部品の見た目を決めるもの
+#[derive(Clone, Copy)]
+pub(crate) struct Mood<'a> {
+    pub focus: bool, // キーで動かす部品
+    pub typing: Option<&'a Typing>,
+}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Kind {
@@ -115,7 +139,7 @@ impl Face {
     }
 
     /// 太い線の、行き先（始まりと終わり）
-    fn goal(&self, part: &Part, values: &[f64]) -> (f32, f32) {
+    pub(crate) fn goal(&self, part: &Part, values: &[f64]) -> (f32, f32) {
         let (info, value) = (&self.info.params[part.param], values[part.param]);
         match part.kind {
             Kind::Knob => {
@@ -135,21 +159,63 @@ impl Face {
         }
     }
 
-    /// 1 組の、描くものの並び。`values` はホスト値で、`params` と同じ並び
-    fn shapes(&self, group: usize, theme: &Theme, zoom: f32, values: &[f64], poses: &[Pose]) -> Vec<Mark> {
-        let mut to = Sheet::new(theme, zoom);
-        let Some(part) = group.checked_sub(1).map(|i| &self.parts[i]) else {
-            to.text(self.info.name.to_str().unwrap_or_default(), at(MARGIN, 36.0), TITLE, INK, Side::Left);
-            return to.out;
-        };
-        let (info, value, ends) = (&self.info.params[part.param], values[part.param], poses[group - 1].ends());
-        match part.kind {
-            Kind::Knob => to.knob(part.area, info, value, ends),
-            Kind::Switch if info.is_bypass() => to.bypass(part.area, info, ends),
-            Kind::Switch => to.switch(part.area, info, ends),
-            Kind::Pick => to.pick(part.area, info, ends, self.goal(part, values)),
-            Kind::List => to.list(part.area, info, value),
-        }
+    /// 製品の名前
+    pub(crate) fn title(&self, paper: &Paper) -> Vec<Mark> {
+        paper.draw(|to| to.text(self.info.name.to_str().unwrap_or_default(), at(MARGIN, 36.0), TITLE, INK, Side::Left))
+    }
+
+    /// 部品 1 つの、描くものの並び。`values` はホスト値で、`params` と同じ並び
+    pub(crate) fn shapes(&self, index: usize, paper: &Paper, values: &[f64], pose: &Pose, mood: Mood) -> Vec<Mark> {
+        let part = &self.parts[index];
+        let (info, value, ends) = (&self.info.params[part.param], values[part.param], pose.ends());
+        paper.draw(|to| {
+            match part.kind {
+                Kind::Knob => to.knob(part.area, info, value, ends, mood.typing),
+                Kind::Switch if info.is_bypass() => to.bypass(part.area, info, ends),
+                Kind::Switch => to.switch(part.area, info, ends),
+                Kind::Pick => to.pick(part.area, info, ends, self.goal(part, values)),
+                Kind::List => to.list(part.area, info, value),
+            }
+            if mood.focus {
+                // キーで動かす部品の左に、短い線を立てる
+                let y = match part.kind {
+                    Kind::Knob => part.area.y0 + 99.0,
+                    _ if info.is_bypass() => part.area.y0 + 17.0,
+                    _ => part.area.y0 + 14.0,
+                };
+                let x = if info.is_bypass() { part.area.x1 + 8.0 } else { part.area.x0 - 9.0 };
+                to.line(at(x, y - 7.0), at(x, y + 7.0), 3.0, INK);
+            }
+        })
+    }
+
+    pub(crate) fn info(&self) -> &'static PluginInfo {
+        self.info
+    }
+    pub(crate) fn param(&self, index: usize) -> &'static ParamInfo {
+        &self.info.params[self.parts[index].param]
+    }
+
+    /// その場所にある部品。少し外れていてもよい
+    pub(crate) fn hit(&self, p: Point) -> Option<usize> {
+        self.parts.iter().position(|part| part.area.grown(8.0).has(p))
+    }
+    /// つまみの、名前の行か。押すと、数を打てる
+    pub(crate) fn is_label(&self, index: usize, p: Point) -> bool {
+        self.parts[index].kind == Kind::Knob && p.y > self.parts[index].area.y0 + LABEL
+    }
+    /// 並べた名前のうち、いちばん近いもの
+    pub(crate) fn word(&self, index: usize, p: Point) -> usize {
+        let area = self.parts[index].area;
+        let away = |(_, x, wide): (&str, f32, f32)| (p.x - area.x0 - x - wide * 0.5).abs() - wide * 0.5;
+        words(self.param(index), area).map(away).enumerate().min_by(|a, b| a.1.total_cmp(&b.1)).map_or(0, |(i, _)| i)
+    }
+}
+
+impl Paper {
+    pub(crate) fn draw(&self, draw: impl FnOnce(&mut Sheet)) -> Vec<Mark> {
+        let mut to = Sheet::new(&self.theme, self.zoom);
+        to.shifted(self.shift.x, self.shift.y, draw);
         to.out
     }
 }
@@ -166,75 +232,22 @@ fn words(info: &ParamInfo, area: Area) -> impl Iterator<Item = (&'static str, f3
     })
 }
 
-/// 窓 1 枚の中身。OS の窓とは関係なく、値と時間だけで決まる
-#[cfg_attr(not(test), expect(dead_code, reason = "動かすのは窓を開く所（docs/design.md 11 章）。それまでは試験だけが使う"))]
-pub(crate) struct Screen {
-    pub face: Face,
-    pub width: usize,
-    pub height: usize,
-    theme: Theme,
-    zoom: f32,
-    poses: Vec<Pose>,
-    shown: Vec<f64>, // 今描いてある値
-    pub canvas: Canvas,
-}
-
-impl Screen {
-    /// 初めの絵は、もう動き終わった形
-    pub(crate) fn new(info: &'static PluginInfo, theme: Theme, zoom: f32, values: &[f64]) -> Self {
-        let face = Face::standard(info);
-        let (width, height) = ((face.width * zoom).ceil() as usize, (face.height * zoom).ceil() as usize);
-        let poses: Vec<Pose> = face.parts.iter().map(|part| Pose::at(face.goal(part, values))).collect();
-        let mut canvas = Canvas::new(width, height, theme.ground);
-        for group in 0..=face.parts.len() {
-            canvas.show(group, face.shapes(group, &theme, zoom, values, &poses));
-        }
-        Screen { face, width, height, theme, zoom, poses, shown: values.into(), canvas }
-    }
-
-    #[cfg_attr(not(test), expect(dead_code, reason = "窓を開く所で使う"))]
-    /// 値を届けて、`seconds` だけ時間を進める。まだ動いている部品があれば true
-    pub(crate) fn step(&mut self, values: &[f64], seconds: f32) -> bool {
-        let mut moving = false;
-        for (i, part) in self.face.parts.iter().enumerate() {
-            let moved = self.poses[i].step(self.face.goal(part, values), seconds);
-            if moved || values[part.param] != self.shown[part.param] {
-                self.canvas.show(i + 1, self.face.shapes(i + 1, &self.theme, self.zoom, values, &self.poses));
-            }
-            moving |= moved;
-        }
-        self.shown.copy_from_slice(values);
-        moving
-    }
-
-    /// 塗り直す所を塗って、窓 1 枚ぶんの場所に置く。戻り値は、塗った枚数
-    pub(crate) fn paint_into(&mut self, to: &mut [u32]) -> usize {
-        let width = self.width;
-        self.canvas.paint(|tile| {
-            for y in 0..tile.height {
-                let from = (tile.y + y) * width + tile.x;
-                to[from..from + tile.width].copy_from_slice(&tile.pixels[y * TILE..][..tile.width]);
-            }
-        })
-    }
-}
-
-/// 窓を開かずに、1 枚の絵を描く。`to` が None なら、大きさだけを `look` に書く
-pub(crate) fn still(info: &'static PluginInfo, look: &mut Look, values: &[f64], to: Option<&mut [u32]>) {
-    let zoom = if look.zoom.is_finite() { look.zoom.clamp(0.5, 4.0) } else { 1.0 };
-    let mut screen = Screen::new(info, if look.dark == 0 { LIGHT } else { DARK }, zoom, values);
-    (look.width, look.height) = (screen.width as i32, screen.height as i32);
-    if let Some(to) = to {
-        screen.paint_into(to);
-    }
-}
-
 /// 標準の画面だけで使う描き方
 impl Sheet<'_> {
-    fn knob(&mut self, area: Area, info: &ParamInfo, value: f64, (from, to): (f32, f32)) {
+    fn knob(&mut self, area: Area, info: &ParamInfo, value: f64, (from, to): (f32, f32), typing: Option<&Typing>) {
         let mid = at((area.x0 + area.x1) * 0.5, area.y0 + 49.0);
         self.ring(mid, RING, 0.0, 1.0, THIN, FAINT);
         self.ring(mid, RING, from / REACH, to / REACH, BOLD, INK);
+        self.fitted(info.name, at(mid.x, mid.y + RING + 9.0), NAME, INK, Side::Middle, STEP - 14.0);
+        if let Some(typing) = typing {
+            // 打っている間は、数の下に線を引き、終わりに縦の線を立てる。読めなければ、線を知らせの色にする
+            let shade = if typing.wrong { ALARM } else { INK };
+            let wide = font::width(&typing.text, VALUE).min(70.0);
+            self.fitted(&typing.text, at(mid.x, mid.y + 8.0), VALUE, INK, Side::Middle, 70.0);
+            self.line(at(mid.x + wide * 0.5 + 2.5, mid.y - 13.0), at(mid.x + wide * 0.5 + 2.5, mid.y + 10.0), 1.6, shade);
+            self.line(at(mid.x - 24.0, mid.y + 17.0), at(mid.x + 24.0, mid.y + 17.0), 2.4, shade);
+            return;
+        }
         let shown = info.format(value);
         // 数と単位を分けて、単位は小さく下に置く。% は数のすぐ下
         let split = shown.find(|c: char| !(c.is_ascii_digit() || "+-.".contains(c))).filter(|&i| i > 0);
@@ -244,7 +257,6 @@ impl Sheet<'_> {
         if !unit.is_empty() {
             self.text(unit.trim(), at(mid.x, mid.y + 25.0), UNIT, SOFT, Side::Middle);
         }
-        self.fitted(info.name, at(mid.x, mid.y + RING + 9.0), NAME, INK, Side::Middle, STEP - 14.0);
     }
 
     /// 名前を並べ、選んだものの下を太くする。線は、伸びている間は細くなる（広さが変わらないように）

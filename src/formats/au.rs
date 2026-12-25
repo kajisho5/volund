@@ -2,6 +2,8 @@
 
 pub mod abi;
 pub(crate) mod mac;
+#[cfg(target_os = "macos")]
+mod view;
 
 use super::{Unit, apart, complain, hush, list};
 #[cfg(target_os = "macos")]
@@ -301,6 +303,10 @@ pub(crate) struct Au {
     told: [AtomicU32; 2],      // ホストに伝えてある、遅延と残響
     bell: OnceLock<Bell>,
     rung: AtomicBool,
+    #[cfg(target_os = "macos")]
+    own: Weak<Au>,
+    #[cfg(target_os = "macos")]
+    windows: Mutex<Vec<Arc<view::Opened>>>,
 }
 
 // SAFETY: ホストは、どのスレッドからでも呼ぶ。中のポインターは、ホストか macOS のもので、決まりのとおりなら、どのスレッドで使ってもよい。
@@ -318,7 +324,7 @@ impl Au {
         let unit = Unit::new(product, |_| Desk { memory: Buffer::default(), length: 0, moves: Turned::list(params) });
         let format = |channels: usize| abi::Format::usual(FIRST_RATE, channels.max(1) as u32);
         let (main, side) = (unit.it.main_channels(), unit.it.side_channels());
-        let au = Arc::new(Au {
+        let au = Arc::new_cyclic(|_own| Au {
             interface: abi::Interface { open, close, lookup, reserved: null_mut() },
             mac,
             instance: AtomicPtr::new(null_mut()),
@@ -340,6 +346,10 @@ impl Au {
             told: [AtomicU32::new(0), AtomicU32::new(0)],
             bell: OnceLock::new(),
             rung: AtomicBool::new(false),
+            #[cfg(target_os = "macos")]
+            own: _own.clone(),
+            #[cfg(target_os = "macos")]
+            windows: Mutex::default(),
         });
         // SAFETY: 数えがなくなるまで、場所は変わらない
         let _ = au.inspector.set(unsafe { Unit::inspector(&raw const au.unit) });
@@ -766,7 +776,7 @@ impl Au {
 
     #[cold]
     fn note_writes(&self, stage: &mut Stage) {
-        stage.send_writes(self.it(), 1, |i, _| {
+        stage.send_writes(self.it(), false, |i, _| {
             self.edited[i].store(true, Ordering::Relaxed);
             self.edits.store(true, Ordering::Release);
             true
@@ -1016,6 +1026,13 @@ impl Au {
                     Ok(abi::Preset { number: preset.0, name: mac.text(&preset.1) })
                 }),
                 abi::OFFLINE_RENDER => one(reply, true, || Ok(u32::from(it.is_offline()))),
+                #[cfg(target_os = "macos")]
+                abi::COCOA_UI => {
+                    let ui = if reply.is_some() { Some(view::class(mac).ok_or(Answer::INVALID_PROPERTY)?) } else { None };
+                    one(reply, false, || ui.ok_or(Answer::INVALID_PROPERTY))
+                }
+                #[cfg(target_os = "macos")]
+                abi::SELF => one(reply, false, || Ok(std::ptr::from_ref(self))),
                 abi::INSPECTOR => one(reply, false, || Ok(self.inspector.get().map_or(null(), std::ptr::from_ref))),
                 _ => Err(Answer::INVALID_PROPERTY),
             }
@@ -1316,6 +1333,8 @@ unsafe extern "C" fn close(this: *mut c_void) -> Answer {
     // SAFETY: make() が返したもの。ホストは、もう使わない
     let au = unsafe { Arc::from_raw(this.cast::<Au>().cast_const()) };
     let _ = shielded(move || {
+        #[cfg(target_os = "macos")]
+        au.close_windows();
         au.instance.store(null_mut(), Ordering::Relaxed);
         au.stop();
     });

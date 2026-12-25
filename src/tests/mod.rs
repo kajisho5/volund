@@ -12,12 +12,14 @@ mod realtime;
 mod replay;
 mod reset;
 mod rest;
+mod screen;
 mod song;
 mod state;
 mod values;
 mod kit;
 mod view;
 mod vst3;
+pub(crate) mod window;
 
 use crate::effect::{Block, Context, Effect, Setup, Transport};
 use crate::formats::clap::{abi, factory_of};

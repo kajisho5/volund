@@ -4,11 +4,11 @@ use crate::glue::{Curve, ParamInfo, PluginInfo};
 use crate::tests::{BYPASS, INFO, MIX, OFF_ON, OUTPUT, knob, stepped};
 use crate::view::line::{Line, at};
 use crate::view::motion::Pose;
-use crate::view::parts::Screen;
+use crate::view::screen::Screen;
 use crate::view::sheet::{DARK, LIGHT};
 
 /// どの種類の部品も出てくる製品
-static SAMPLE: PluginInfo = PluginInfo {
+pub(super) static SAMPLE: PluginInfo = PluginInfo {
     name: c"First Blade",
     params: &[
         stepped(BYPASS, "volund.bypass", "Bypass", OFF_ON),

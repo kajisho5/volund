@@ -1,0 +1,147 @@
+//! 窓を触る人とホストの、X11 での動き
+
+use super::super::Rig;
+use crate::window::x11::{Pipe, Setup, connect, pair, u32_at};
+use std::cell::RefCell;
+use std::io::{BufRead, BufReader};
+use std::process::{Child, Command, Stdio};
+use std::time::{Duration, Instant};
+
+const DOWN: u8 = 4;
+const UP: u8 = 5;
+const MOVE: u8 = 6;
+const KEY: u8 = 2;
+
+thread_local! {
+    static DISPLAY: RefCell<String> = const { RefCell::new(String::new()) };
+}
+/// 試験ごとに、別のサーバーを使う
+pub fn display() -> String {
+    DISPLAY.with_borrow(String::clone)
+}
+
+pub struct Server(Child);
+impl Server {
+    pub fn start() -> Self {
+        let mut child = Command::new("Xvfb")
+            .args(["-displayfd", "1", "-screen", "0", "1400x1000x24", "-nolisten", "tcp", "-ac"])
+            .stdout(Stdio::piped())
+            .stderr(Stdio::null())
+            .spawn()
+            .expect("窓の試験には Xvfb が要る（Ubuntu なら sudo apt install xvfb）");
+        let mut number = String::new();
+        BufReader::new(child.stdout.take().unwrap()).read_line(&mut number).unwrap();
+        DISPLAY.set(format!(":{}", number.trim()));
+        Server(child)
+    }
+}
+impl Drop for Server {
+    fn drop(&mut self) {
+        let _ = self.0.kill();
+        let _ = self.0.wait();
+    }
+}
+
+/// ホストと利用者の側
+pub struct Peer {
+    pipe: Pipe,
+    setup: Setup,
+    pub parent: usize,
+}
+impl Peer {
+    /// 親の窓を作って、見せる
+    pub fn new() -> Self {
+        let (mut pipe, setup) = connect().unwrap();
+        let parent = setup.base;
+        pipe.ask(1, 0, &[parent, setup.root, pair(50, 40), pair(1300, 900), pair(0, 1), 0, 1 << 1, 0x336699], &[]);
+        pipe.ask(8, 0, &[parent], &[]);
+        let mut peer = Peer { pipe, setup, parent: parent as usize };
+        peer.sync();
+        peer
+    }
+    /// ここまでに頼んだことが、全部終わるのを待つ
+    fn sync(&mut self) {
+        self.pipe.ask(43, 0, &[], &[]);
+        self.pipe.reply().unwrap();
+    }
+    /// 親の中の窓
+    pub fn children(&mut self) -> Vec<usize> {
+        self.pipe.ask(15, 0, &[self.parent as u32], &[]);
+        let reply = self.pipe.reply().unwrap();
+        (0..(u32_at(&reply, 16) & 0xffff) as usize).map(|i| u32_at(&reply, 32 + 4 * i) as usize).collect()
+    }
+    pub fn picture(&mut self, window: usize, width: u32, height: u32) -> Vec<u32> {
+        self.pipe.ask(73, 2, &[window as u32, 0, pair(width, height), !0], &[]);
+        let reply = self.pipe.reply().unwrap();
+        reply[32..].as_chunks::<4>().0.iter().take((width * height) as usize).map(|x| u32_at(x, 0) & 0xff_ffff).collect()
+    }
+    /// 窓の持ち主に、知らせを送る
+    fn tell(&mut self, window: usize, code: u8, detail: u8, x: f32, y: f32, state: u16) {
+        let mut e = vec![code, detail, 0, 0];
+        for word in [1000, self.setup.root, window as u32, 0, 0, pair(x as u32, y as u32), pair(state.into(), 1)] {
+            e.extend(u32::to_ne_bytes(word));
+        }
+        let mut words = vec![window as u32, 0];
+        words.extend(e.as_chunks::<4>().0.iter().map(|x| u32_at(x, 0)));
+        self.pipe.ask(25, 0, &words, &[]);
+        self.sync();
+    }
+    pub fn press(&mut self, window: usize, x: f32, y: f32) {
+        self.tell(window, DOWN, 1, x, y, 0);
+    }
+    pub fn drag(&mut self, window: usize, x: f32, y: f32) {
+        self.tell(window, MOVE, 0, x, y, 1 << 8);
+    }
+    pub fn release(&mut self, window: usize, x: f32, y: f32) {
+        self.tell(window, UP, 1, x, y, 1 << 8);
+    }
+    pub fn wheel(&mut self, window: usize, x: f32, y: f32, up: bool, fine: bool) {
+        self.tell(window, DOWN, if up { 4 } else { 5 }, x, y, fine.into());
+    }
+    /// 改行は Enter
+    pub fn type_in(&mut self, window: usize, text: &str) {
+        // キーの番号は、サーバーの割り当てから探す
+        self.pipe.ask(101, 0, &[u32::from_ne_bytes([8, 248, 0, 0])], &[]);
+        let reply = self.pipe.reply().unwrap();
+        let wide = usize::from(reply[1]);
+        for c in text.chars() {
+            let sym = if c == '\n' { 0xff0d } else { c as u32 };
+            let code = 8 + reply[32..].chunks_exact(4 * wide).position(|row| u32_at(row, 0) == sym).unwrap();
+            self.tell(window, KEY, code as u8, 0.0, 0.0, 0);
+        }
+    }
+    /// キーの行き先があるか
+    pub fn has_focus(&self) -> bool {
+        true
+    }
+    /// キーの行き先
+    pub fn focus(&mut self) -> usize {
+        self.pipe.ask(43, 0, &[], &[]);
+        u32_at(&self.pipe.reply().unwrap(), 8) as usize
+    }
+    /// 上に別の窓を乗せて、なくす
+    pub fn cover(&mut self, window: usize) {
+        let over = self.setup.base + 9;
+        self.pipe.ask(1, 0, &[over, window as u32, pair(20, 20), pair(200, 90), pair(0, 1), 0, 1 << 1, 0], &[]);
+        self.pipe.ask(8, 0, &[over], &[]);
+        self.pipe.ask(4, 0, &[over], &[]);
+        self.sync();
+    }
+    pub fn close_parent(&mut self) {
+        self.pipe.ask(4, 0, &[self.parent as u32], &[]);
+        self.sync();
+    }
+    /// 時計の頼みが来るのを待って、1 回動かす
+    pub(in crate::tests) fn turn_clock(rig: &Rig) {
+        let (before, start) = (rig.callbacks(), Instant::now());
+        while rig.callbacks() == before {
+            assert!(start.elapsed() < Duration::from_secs(5), "時計が動かない");
+            std::thread::sleep(Duration::from_millis(1));
+        }
+        rig.on_main_thread();
+    }
+}
+/// 次に開くとき、OS に断られるようにする
+pub fn break_system() {
+    DISPLAY.set(":987".into());
+}

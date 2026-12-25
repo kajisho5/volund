@@ -34,3 +34,13 @@ ucrtbase.dll:
     _CxxThrowException __CxxFrameHandler3 _finite _isnan abort copysign copysignf fabs fdim fdimf fmax fmaxf fmin fminf fmod fmodf frexp
     ilogb ilogbf ldexp llrint llrintf llround llroundf logb logbf lrint lrintf lround lroundf memchr memcmp memcpy memmove memset modf modff
     nextafter nextafterf remainder remainderf remquo remquof scalbln scalblnf scalbn scalbnf sqrt sqrtf strlen wcslen
+
+# ここから下は、窓（src/window/win32.rs）が使う
+
+user32.dll:
+    CreateWindowExW DefWindowProcW DestroyWindow GetDC GetFocus GetKeyState GetMessageTime GetWindowLongPtrW IsWindow LoadCursorW
+    RegisterClassExW ReleaseCapture ReleaseDC ScreenToClient SetCapture SetFocus SetTimer SetWindowLongPtrW SetWindowPos ShowWindow
+    UnregisterClassW ValidateRect
+
+gdi32.dll:
+    GetDeviceCaps SetDIBitsToDevice

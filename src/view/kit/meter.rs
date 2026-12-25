@@ -109,9 +109,7 @@ impl Piece for Peak {
     fn touch(&mut self, touch: &Touch) {
         self.clip &= touch.phase != Phase::Down;
     }
-    fn changed(&self) -> bool {
-        self.clip
-    }
+    // 割れた印は、測った結果。設定ではないので、変わったことにはしない
     fn reset(&mut self) {
         self.clip = false;
     }

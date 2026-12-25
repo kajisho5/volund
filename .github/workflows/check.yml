@@ -57,10 +57,17 @@ jobs:
           echo "VOLUND_CLAP_VALIDATOR=$home/validators/clap-validator$exe" >> "$GITHUB_ENV"
           echo "VOLUND_VST3_VALIDATOR=$home/validators/vst3-validator$exe" >> "$GITHUB_ENV"
 
+      - name: 窓の試験に使う画面
+        if: runner.os == 'Linux'
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq --no-install-recommends xvfb
+
       - name: 書き方
         run: cargo clippy --all-targets -- -D warnings
       - name: 音の土台
         run: cargo test --lib
+      - name: 窓（メインスレッドで、本物の窓に載せる）
+        if: always() && runner.os == 'macOS'
+        run: cargo test --lib -- --test-threads=1 窓_
       - name: 音の土台（最適化あり）
         if: always()
         run: cargo test --release --lib

@@ -292,7 +292,7 @@ The checks cannot tell that a parameter works the wrong way round or differently
 
 ## 8. What does not work yet
 
-- A window of its own in the DAW. Parameters are moved in the host's standard view. `volund look` draws what the window will be like into `build/look/`. `[ui]`, `[[action]]` (buttons in the window) and `[[readout]]` (showing measured values) can be written but do nothing.
+- A window you design yourself (`ui/index.html`). What opens in the DAW is a standard window that lines up the parameters by itself. `volund look` draws what it is like into `build/look/`. `[ui]`, `[[action]]` (buttons in the window) and `[[readout]]` (showing measured values) can be written but do nothing.
 - MIDI input (`audio.midi_in`), instruments, 3 or more channels, 64-bit audio, the recording switch (`audio.live`), and short names for control surfaces (`param.short`).
 - Saving values that are not parameters, heavy work in the background, a part that hands large data to the audio thread, a random number part, and DSP parts such as filters and FFTs. Write what you need yourself.
 - AAX, preset files, signing, distribution and license activation (`[sign]`, `[ship]`, `[license]`), and the connection to the user's own AI (`[ai]`).

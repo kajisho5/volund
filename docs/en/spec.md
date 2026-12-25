@@ -585,6 +585,17 @@ shape=Soft
 
 Every part with a value can be dragged, turned with the wheel, set to its default with a double click, typed into, and moved with the arrow keys. The `help` text is shown as an explanation and also serves as the name for screen readers.
 
+| Action | Knobs | Steps |
+| --- | --- | --- |
+| Drag | 200 pixels (at 100 %) up or to the right go from end to end | Press a name to choose it |
+| Wheel | 1 % per notch | To the next one |
+| While holding Shift | An eighth of the movement when dragging, a tenth with the wheel and the arrow keys | The same |
+| Double click, Delete | Back to the default | Back to the default |
+| Press the name, type a digit | Type a number and a unit. Enter accepts, Escape cancels | None |
+| Tab, arrows, Home, End | Next part, move a little, to the end | The same |
+
+The window takes the keyboard only after a press inside it, and only while it needs it. It does not use the space bar, which stays with the DAW for playback.
+
 ### 11.2 JavaScript
 
 ```js
@@ -601,7 +612,7 @@ Only this API is promised. The text that the page and VOLUND exchange is not.
 
 ### 11.3 Rules
 
-- Updates come 30 times a second, and 0 times while the window is closed.
+- It looks at the values about 60 times a second and draws only what changed. While the window is closed, 0 times.
 - Traffic to the outside is stopped by the settings of the page (`default-src 'none'` in the Content-Security-Policy).
 - Whatever comes from the page is checked for length, number and range before it is used. Up to 1 MB at a time.
 - To try out a window, use `volund live --ui`. It opens in a browser and runs with made-up values.
@@ -619,6 +630,20 @@ Only this API is promised. The text that the page and VOLUND exchange is not.
 - Both return their memory when the window closes.
 - `forge` tells you which one it chose. When it chose `web`, it also shows the line that was the reason.
 - If `ui.engine = "light"` is set but something cannot be drawn in the light window, it is an error.
+- What exists now is the light window with the standard layout. `ui/index.html`, the settings in `[ui]`, Japanese text input, screen readers and showing `help` are still to come.
+
+### 11.5 How hosts open the window
+
+| Format | Kind of window | Unit of size | Clock |
+| --- | --- | --- | --- |
+| CLAP | `x11`, `win32`, `cocoa` | Pixels on Linux and Windows, points on macOS | On Linux the host's `clap.timer-support`, or else calls requested from a thread of its own. On Windows and macOS the window has one |
+| VST3 | `X11EmbedWindowID`, `HWND`, `NSView` | The same | On Linux the host's `IRunLoop`. It does not open in hosts without one. On Windows and macOS the window has one |
+| AU | `kAudioUnitProperty_CocoaUI` | Points | The window has one |
+
+- It opens inside the host's window. Floating windows are not made.
+- It can be resized from 75 to 300 %, always in the same proportions. If a host sets other proportions, it is drawn in the middle at the size that fits.
+- Values moved in the window reach the host as grabbed, moved and released, in that order, and are recorded as automation. If the window disappears while something is held, it counts as released.
+- On Linux it talks to the X11 server directly and needs no toolkit. On Wayland desktops it goes through XWayland.
 
 ## 12. Support by format
 
@@ -648,7 +673,7 @@ Rules for AU (version 2, type `aufx`):
 | Saving | `data` in the property list macOS prescribes holds the same contents as in CLAP and VST3 (chapter 9). Data of another product or broken data is not read, and the current settings do not change |
 | A tail that never ends | It answers 3600 seconds, because infinity breaks hosts that turn it into a whole number |
 | Failure in the middle (panic) | It goes silent from that block and returns an error. It sounds again after a stop and a start |
-| Factory presets, a window, and processing in place | Not yet |
+| Factory presets, and processing in place | Not yet |
 
 ## 13. Commands
 
@@ -1034,10 +1059,11 @@ Included only when you write `[license]`.
 
 | OS | Where the plugins run |
 | --- | --- |
-| Windows | 10 and later (x64), 11 and later (ARM64). The window uses WebView2 |
+| Windows | 10 and later (x64), 11 and later (ARM64) |
 | macOS | 11 and later, on both Apple silicon and Intel |
-| Linux | glibc 2.17 and later (x64, ARM64). The window uses GTK 3 and WebKitGTK. There is no AAX or AU |
+| Linux | glibc 2.17 and later (x64, ARM64). The light window uses X11. There is no AAX or AU |
 
+- The free window (11.4) uses WebView2 on Windows, WKWebView on macOS, and GTK 3 with WebKitGTK on Linux.
 - To make products you only need Rust 1.91 or later. On any OS you can build for any OS (chapter 13).
 - Install `volund` with `cargo install --git https://github.com/kajisho5/volund`. Only for this step, building `volund` itself, you need the linker Rust normally uses (gcc on Linux, the Xcode command line tools on macOS, the C++ components of Visual Studio on Windows).
 - AAX is not available on Windows on ARM (the current clap-wrapper cannot build it).

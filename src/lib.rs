@@ -49,6 +49,7 @@ mod tests;
 /// 製品から使う形は、まだ決まっていない
 #[doc(hidden)]
 pub mod view;
+mod window;
 
 #[doc(hidden)]
 pub mod glue;
