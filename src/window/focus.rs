@@ -1,4 +1,5 @@
-//! Where the keys go. In a DAW, the window takes them only while something is being typed, and gives them back. In a program of its own, it has
+//! Where the keys go. In a DAW, the window takes them only while something is being typed or a screen
+//! reader has brought them, and gives them back. In a program of its own, it has
 //! them whenever the frame around it would. What to do in which situation is all written in [`next`]
 
 /// What is around the window
@@ -28,9 +29,9 @@ pub(crate) enum Turn {
     Frame,
     /// This window is shown in its place
     Show,
-    /// Something is being typed
+    /// They are wanted: something is being typed, or a screen reader brought them
     Write,
-    /// Nothing is being typed
+    /// They are not wanted any more
     Rest,
     /// This window has lost the keys, and does not have them now either
     Gone,

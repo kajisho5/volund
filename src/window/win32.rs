@@ -1,15 +1,18 @@
 //! The window on Windows. Messages from the OS are received with the clock the window has, collected, and handed over in `poll()`
 
+use super::uia::{ROOT, Reader};
 use super::{BEAT, Beat, Event};
 use crate::runtime::instance::shielded;
 use crate::view::canvas::{TILE, Tile};
 use crate::view::piece::Key;
-use std::cell::{Cell, RefCell};
+use crate::view::screen::aloud::Aloud;
+use std::cell::{Cell, OnceCell, RefCell};
 use std::ffi::{OsString, c_void};
 use std::io::{Error, Result};
 use std::os::windows::ffi::OsStringExt;
 use std::path::PathBuf;
 use std::ptr::{null, null_mut};
+use std::sync::Arc;
 
 type Handle = *mut c_void;
 
@@ -135,6 +138,7 @@ struct Inside {
     events: RefCell<Vec<Event>>,
     held: Cell<bool>, // the button is pressed
     gone: Cell<bool>, // the window is gone
+    reader: OnceCell<Reader>,
     beat: Beat,
 }
 
@@ -152,7 +156,7 @@ impl Surface {
         // The name does not clash with any other file in the same DAW
         let class: Vec<u16> = format!("volund {:x}", receive as *const () as usize).encode_utf16().chain([0]).collect();
         let mut module = null_mut();
-        let inside = Box::new(Inside { events: RefCell::default(), held: Cell::new(false), gone: Cell::new(false), beat });
+        let inside = Box::new(Inside { events: RefCell::default(), held: Cell::new(false), gone: Cell::new(false), reader: OnceCell::new(), beat });
         // SAFETY: everything that is passed lives until the call ends. inside lives longer than the window
         unsafe {
             GetModuleHandleExW(BY_ADDRESS, receive as *const c_void, &raw mut module);
@@ -200,6 +204,10 @@ impl Surface {
         failed == 0 && light == 0
     }
 
+    /// What a screen reader is to find in this window
+    pub(crate) fn lend(&self, aloud: Arc<Aloud>) {
+        let _ = self.inside.reader.set(Reader::new(aloud, self.window));
+    }
     pub(crate) fn show(&mut self, on: bool) {
         const SHOW: i32 = 8; // does not take the keyboard focus from the previous window
         // SAFETY: even for a window that is gone, it is just refused. The same below
@@ -265,6 +273,7 @@ impl Drop for Surface {
         // SAFETY: the window procedure is first kept from looking at inside, then the window is destroyed. If it is already gone, it is just refused
         unsafe {
             if !self.inside.gone.get() {
+                self.inside.reader.get().inspect(|reader| reader.close());
                 SetWindowLongPtrW(self.window, USER_DATA, 0);
                 DestroyWindow(self.window);
             }
@@ -293,8 +302,10 @@ fn tell(inside: &Inside, window: Handle, message: u32, a: usize, b: isize) -> Op
     };
     let (x, y, fine) = (f32::from(b as i16), f32::from((b >> 16) as i16), a & SHIFT != 0);
     match message {
-        // inside is not used after this. The window may close in what is called
+        0x3d if b as i32 == ROOT => inside.reader.get()?.answer(a, b),
         0x113 => {
+            inside.reader.get().inspect(|reader| reader.tell());
+            // inside is not used after this. The window may close in what is called
             // SAFETY: whoever opened the window passed something that lives longer than the window
             unsafe { (inside.beat.call)(inside.beat.to) };
             Some(0)
@@ -346,6 +357,7 @@ fn tell(inside: &Inside, window: Handle, message: u32, a: usize, b: isize) -> Op
         0x14 => Some(1), // the background is painted by ourselves
         0x02 => {
             inside.gone.set(true);
+            inside.reader.get().inspect(|reader| reader.close());
             // SAFETY: inside is not looked at after this
             unsafe { SetWindowLongPtrW(window, USER_DATA, 0) };
             Some(0)

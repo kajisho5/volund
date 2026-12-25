@@ -19,6 +19,9 @@ use crate::view::parts::{Face, Heard, Kind, LINE as ROW, MARGIN, Mood, Paper, Po
 use crate::view::piece::{Change, Key, Knob, Phase, Piece, Sound, Touch, far};
 use crate::view::sheet::{DARK, GROUND, HINT, INK, LIGHT, NAME, Side, THIN, Theme};
 
+#[cfg(any(windows, target_os = "macos", test))]
+pub(crate) mod aloud;
+
 const LONG: f64 = 200.0; // dragging this far moves it from end to end
 const FINE: f64 = 0.125; // how fine it is while Shift is pressed
 const CLICK: f32 = 4.0; // if it moves no more than this, it counts as just a press
@@ -121,6 +124,7 @@ pub(crate) struct Screen {
     stale: Vec<bool>, // parts to draw again for reasons other than their value. The buttons come after them
     hold: Option<Hold>,
     open: Option<Open>,
+    called: bool, // a screen reader brought the keys here
     focus: Option<usize>, // what the keys move. If it is larger than the number of parts, the buttons that follow them
     typing: Option<Typing>,
     bar: Option<Bar>, // the name of the sound
@@ -158,7 +162,7 @@ impl Screen {
         let buttons = face.buttons.iter().map(button).collect();
         let mut screen = Screen {
             face, width: 0, height: 0, paper: Paper { theme, zoom, shift: at(0.0, 0.0) }, poses, meters, given, grabbed: Vec::new(), buttons, pressed: Vec::new(), over: None, page: 0, slide: Spring::new(0.0), tab, taste: None, shown: values.into(), turned: false, stale, hold: None, open: None,
-            focus: None, typing: None, bar, wants: Vec::new(), foot: None, note: Note::new(), canvas: Canvas::new(0, 0, theme.ground),
+            called: false, focus: None, typing: None, bar, wants: Vec::new(), foot: None, note: Note::new(), canvas: Canvas::new(0, 0, theme.ground),
         };
         for i in 0..screen.meters.len() {
             screen.give(i);
@@ -446,9 +450,13 @@ impl Screen {
         self.paper.zoom
     }
 
-    /// Is text being typed? Only during this are the keys taken from the host
+    /// Is text being typed?
     pub(crate) fn writes(&self) -> bool {
         self.typing.is_some() || self.bar.as_ref().is_some_and(Bar::writes)
+    }
+    /// Are the keys taken from the host? Only while text is typed, or when a screen reader brought them here
+    pub(crate) fn takes_keys(&self) -> bool {
+        self.writes() || self.called
     }
     /// The knob that is being moved
     fn held(&self) -> Option<usize> {
@@ -920,6 +928,8 @@ impl Screen {
         if hand::next(self.hand(), Turn::Key).1 != Do::Keys {
             return false;
         }
+        // For those who work with a screen reader, Space presses. For the others it belongs to the host: play and stop
+        let key = if self.called && !self.writes() && key == Key::Char(' ') { Key::Enter } else { key };
         if self.typing.is_some() {
             return self.write(key, fine, acts);
         }
@@ -1018,6 +1028,7 @@ impl Screen {
     }
 
     fn look_at(&mut self, part: Option<usize>) {
+        self.called &= part.is_some();
         for i in [std::mem::replace(&mut self.focus, part), part].into_iter().flatten() {
             if let (Some(_), Some(foot)) = (self.foot_at(i), &mut self.foot) {
                 foot.stale = true;
@@ -1257,6 +1268,12 @@ impl Screen {
     }
     fn on_list(&self, p: Point) -> bool {
         p.y > self.face.list - 8.0 && (self.foot.is_none() || p.y < self.face.height)
+    }
+    #[cfg(any(windows, target_os = "macos", test))]
+    fn row_area(&self, open: &Open, i: usize) -> Area {
+        let Grid { high, rows, wide, .. } = Grid::of(&self.face, open);
+        let (x, y) = (MARGIN - 6.0 + ((i / rows) as f32 - open.slide.at) * wide, self.face.list + (i % rows) as f32 * high);
+        Area { x0: x, y0: y, x1: x + wide, y1: y + high }
     }
     /// The row at that place in the opened list, if its whole column is shown
     fn row(&self, p: Point) -> Option<usize> {

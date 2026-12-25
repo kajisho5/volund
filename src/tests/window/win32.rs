@@ -145,6 +145,9 @@ impl Peer {
             Self::tell(window, 0x102, if c == '\n' { 0x0d } else { c as usize }, 0);
         }
     }
+    pub fn escape(&mut self, window: usize) {
+        Self::tell(window, 0x100, 0x1b, 0);
+    }
     /// Whether the keys have somewhere to go
     pub fn has_focus(&self) -> bool {
         true

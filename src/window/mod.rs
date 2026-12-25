@@ -5,6 +5,8 @@
 pub(crate) mod cocoa;
 pub(crate) mod focus;
 #[cfg(windows)]
+pub(crate) mod uia;
+#[cfg(windows)]
 pub(crate) mod win32;
 #[cfg(target_os = "linux")]
 pub(crate) mod x11;
@@ -15,12 +17,16 @@ use crate::runtime::wire::Watch;
 use crate::view::bar::Want;
 use crate::view::line::at;
 use crate::view::piece::{Key, Phase, Touch};
+#[cfg(any(windows, target_os = "macos", test))]
+use crate::view::screen::aloud::{Aloud, Told};
 use crate::view::screen::{Act, Screen};
 use crate::view::sheet::{DARK, LIGHT};
 #[cfg(target_os = "macos")]
 use cocoa::Surface;
 use focus::{Do, Home, Keys, Turn};
 use std::ffi::{CStr, c_void};
+#[cfg(any(windows, target_os = "macos", test))]
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 #[cfg(windows)]
 use win32::Surface;
@@ -127,6 +133,8 @@ pub(crate) struct Window {
     taps: u32,
     whole: bool, // draw everything again
     keys: Keys,  // where the keys of the keyboard go
+    #[cfg(any(windows, target_os = "macos", test))]
+    pub aloud: Arc<Aloud>, // what a screen reader finds
 }
 
 impl Window {
@@ -181,7 +189,7 @@ impl Window {
         let own = screen.natural();
         let chosen = it.zoom().unwrap_or(1.0).clamp(ui.zoom.0, ui.zoom.1);
         let size = (screen.width as u32, screen.height as u32);
-        let mut window = Window { _built, screen, own, zoom: 1.0, chosen, size, dots: 1.0, surface: None, values, watch: None, last: None, pace: Pace::default(), pressed: None, taps: 0, whole: true, keys: Keys::Out };
+        let mut window = Window { _built, screen, own, zoom: 1.0, chosen, size, dots: 1.0, surface: None, values, watch: None, last: None, pace: Pace::default(), pressed: None, taps: 0, whole: true, keys: Keys::Out, #[cfg(any(windows, target_os = "macos", test))] aloud: Arc::default() };
         // Until the host tells it, the scale the user chose in the OS
         if !window.scale(Surface::scale().unwrap_or(1.0)) {
             window.lay_out();
@@ -256,6 +264,13 @@ impl Window {
     /// Opens inside the host's window `parent`. Not visible yet
     pub(crate) fn attach(&mut self, parent: usize, beat: Beat) -> Result<(), String> {
         let surface = Surface::open(parent, self.size.0, self.size.1, beat).map_err(|why| why.to_string())?;
+        #[cfg(any(windows, target_os = "macos"))]
+        {
+            self.aloud = Arc::default();
+            self.aloud.tell(self.screen.aloud());
+            self.aloud.news();
+            surface.lend(self.aloud.clone());
+        }
         self.surface = Some(surface);
         Ok(())
     }
@@ -317,8 +332,10 @@ impl Window {
                 self.receive(*e, &mut acts);
             }
         }
+        #[cfg(any(windows, target_os = "macos", test))]
+        self.aloud.wishes().into_iter().for_each(|(who, wish)| self.screen.grant(who, wish, &mut acts));
         // Even in a frame that skips drawing, so that keys arrive from the next one typed
-        let act = self.turn_keys(if self.screen.writes() { Turn::Write } else { Turn::Rest });
+        let act = self.turn_keys(if self.screen.takes_keys() { Turn::Write } else { Turn::Rest });
         if bring(&mut surface, act) && surface.flush().is_err() {
             acts.extend(self.lost());
             return acts;
@@ -350,6 +367,12 @@ impl Window {
         }
         self.screen.step(&self.values, seconds);
         acts.extend(self.screen.presses().map(Act::Press));
+        #[cfg(any(windows, target_os = "macos", test))]
+        if self.aloud.is_heard() {
+            let told = self.screen.aloud();
+            // While the keys go to the host, none of these has them
+            self.aloud.tell(Told { focus: told.focus.filter(|_| self.keys == Keys::Here), ..told });
+        }
         if std::mem::take(&mut self.whole) {
             self.screen.canvas.spoil_all();
         }
