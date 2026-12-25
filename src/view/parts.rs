@@ -5,7 +5,7 @@ use crate::runtime::inspect::Place;
 use crate::view::canvas::Mark;
 use crate::view::font;
 use crate::view::line::{Area, Point, at};
-use crate::view::motion::Pose;
+use crate::view::motion::Leap;
 use crate::view::sheet::{ALARM, BOLD, FAINT, INK, NAME, PLAIN, SOFT, Shade, Sheet, Side, THIN, TITLE, Theme, UNIT, VALUE, between};
 
 pub(crate) const MARGIN: f32 = 28.0;
@@ -165,7 +165,7 @@ impl Face {
     }
 
     /// 部品 1 つの、描くものの並び。`values` はホスト値で、`params` と同じ並び
-    pub(crate) fn shapes(&self, index: usize, paper: &Paper, values: &[f64], pose: &Pose, mood: Mood) -> Vec<Mark> {
+    pub(crate) fn shapes(&self, index: usize, paper: &Paper, values: &[f64], pose: &Leap, mood: Mood) -> Vec<Mark> {
         let part = &self.parts[index];
         let (info, value, ends) = (&self.info.params[part.param], values[part.param], pose.ends());
         paper.draw(|to| {
@@ -173,7 +173,7 @@ impl Face {
                 Kind::Knob => to.knob(part.area, info, value, ends, mood.typing),
                 Kind::Switch if info.is_bypass() => to.bypass(part.area, info, ends),
                 Kind::Switch => to.switch(part.area, info, ends),
-                Kind::Pick => to.pick(part.area, info, ends, self.goal(part, values)),
+                Kind::Pick => to.pick(part.area, info, ends, pose.thick()),
                 Kind::List => to.list(part.area, info, value),
             }
             if mood.focus {
@@ -259,8 +259,8 @@ impl Sheet<'_> {
         }
     }
 
-    /// 名前を並べ、選んだものの下を太くする。線は、伸びている間は細くなる（広さが変わらないように）
-    fn pick(&mut self, area: Area, info: &ParamInfo, (from, to): (f32, f32), goal: (f32, f32)) {
+    /// 名前を並べ、選んだものの下を太くする。`thick` は、太さが何倍か
+    fn pick(&mut self, area: Area, info: &ParamInfo, (from, to): (f32, f32), thick: f32) {
         let y = area.y0 + 19.0;
         self.line(at(area.x0, y + 13.0), at(area.x1, y + 13.0), THIN, FAINT);
         for (step, x, wide) in words(info, area) {
@@ -268,8 +268,7 @@ impl Sheet<'_> {
             let on = ((to.min(x + wide) - from.max(x)) / wide).clamp(0.0, 1.0);
             self.text(step, at(area.x0 + x, y), between(PLAIN, NAME, on), INK.times(0.6 + 0.4 * on), Side::Left);
         }
-        let thick = UNDER * ((goal.1 - goal.0) / (to - from).max(1.0)).clamp(0.4, 1.0);
-        self.line(at(area.x0 + from, y + 13.0), at(area.x0 + to, y + 13.0), thick, INK);
+        self.line(at(area.x0 + from, y + 13.0), at(area.x0 + to, y + 13.0), UNDER * thick, INK);
     }
 
     fn list(&mut self, area: Area, info: &ParamInfo, value: f64) {

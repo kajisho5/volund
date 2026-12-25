@@ -393,7 +393,7 @@ Out of 3 proposals shown as images, the one drawn with lines only was chosen. It
 | Thick and thin lines | 6.5 and 1.2 (half as dark). On black, thick lines are 5 % thinner, because a bright line of the same width looks thicker |
 | Knob | Radius 46, 270 degrees clockwise from the lower left. With negative and positive values, it grows from 0 |
 | Layout | Parts are 98 wide, 28 apart, with a margin of 28. Continuous values on top, choices below, Bypass at the right of the product name |
-| Choices | A switch if the steps are just Off and On. If the names fit side by side, all of them are shown, with a thick line under the chosen one. If not, only the current one is shown, and it opens |
+| Choices | A switch if the steps are just Off and On. If the names fit side by side, all of them are shown, with a thick line under the chosen one. If not, only the current one is shown, and it opens. The line swells the moment you press, holds for 0.085 seconds, then moves to the next name. The value changes at once |
 | Colours | White `#ffffff` with ink `#111317`, black `#16181b` with ink `#eceef1`. The only other colours are `#ed3b17` and `#ff522e`, for what a person may have to act on (such as Bypass being on) |
 | Typeface | Letters, digits and signs of Geist (OFL 1.1). Values 27, names 14, units 12. The shapes take 29 KB |
 | Not used | Shadows, gradients, images, cards with round corners |
@@ -671,3 +671,4 @@ Not confirmed yet:
 - 2026-12-22: decided to make the DSP and the tools before the look. Always comparing with existing frameworks and coming out ahead was added as a condition (G14).
 - 2026-12-23: "safety you can check" was added as a pillar (chapter 14). Decided that low sound felt with the body is kept, not stopped.
 - 2026-12-24: out of 3 proposals shown as images, the look "drawn with lines only" was chosen for the standard parts, on both a white and a black background. The light window may use the GPU.
+- 2026-12-25: approved the look of the standard window (11.2) and putting it into main.

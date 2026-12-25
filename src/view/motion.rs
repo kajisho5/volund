@@ -84,6 +84,59 @@ impl Pose {
     }
 }
 
+/// 部品 1 つの太い線。選ぶ部品では、押した瞬間に太くなり、力をためてから動く
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct Leap {
+    pose: Pose,
+    goal: (f32, f32),
+    base: (f32, f32), // ためている間、いる所
+    swell: Spring, // 1 で、いちばん太い
+    wait: f32,     // 動き出すまでの秒数
+}
+
+impl Leap {
+    const HOLD: f32 = 0.085; // ためる時間（秒）
+    const SWELL: f32 = 0.018; // 太くなる速さと、戻る速さ（秒）
+    const FALL: f32 = 0.05;
+    const MOST: f32 = 2.375; // いちばん太いとき、何倍か
+    const NEAR: f32 = 6.0; // 着いたも同じとみなす差（画素）。残りは、ためている間に進む
+
+    pub(crate) const fn at(goal: (f32, f32)) -> Self {
+        Leap { pose: Pose::at(goal), goal, base: goal, swell: Spring::new(0.0), wait: 0.0 }
+    }
+    pub(crate) fn ends(&self) -> (f32, f32) {
+        self.pose.ends()
+    }
+    /// 太さが何倍か
+    pub(crate) fn thick(&self) -> f32 {
+        mix(1.0, Self::MOST, self.swell.at)
+    }
+    /// `goal` へ `seconds` だけ進む。`gathers` なら、ためてから出る。まだ動いている途中なら、ためずにそのまま向きを変える
+    pub(crate) fn step(&mut self, goal: (f32, f32), gathers: bool, seconds: f32) -> bool {
+        if goal != self.goal {
+            let (from, to) = self.pose.ends();
+            if gathers && (from - self.goal.0).abs().max((to - self.goal.1).abs()) < Self::NEAR {
+                (self.wait, self.base) = (Self::HOLD, self.goal);
+            }
+            self.goal = goal;
+        }
+        let hold = self.wait.min(seconds);
+        self.wait -= hold;
+        let held = hold > 0.0;
+        if held {
+            self.pose.step(self.base, hold);
+            self.swell.go(1.0, Self::SWELL, 0.001, hold);
+        }
+        let left = seconds - hold;
+        if left <= 0.0 {
+            return held;
+        }
+        // どちらも必ず進める
+        let (went, fell) = (self.pose.step(goal, left), self.swell.go(0.0, Self::FALL, 0.001, left));
+        held || went || fell
+    }
+}
+
 /// 0〜1 の中で、始まりと終わりがゆるやかな進み方
 pub fn ease(x: f32) -> f32 {
     let x = x.clamp(0.0, 1.0);

@@ -7,6 +7,13 @@
 
 > **作っている途中。** 製品に使うのは、まだ早い。
 
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/first-blade-dark.png">
+  <img src="docs/images/first-blade-light.png" width="532" alt="見本のプラグイン First Blade の窓。Drive・Tone・Mix・Output のつまみと、Soft と Hard の選択">
+</picture>
+
+見本の [First Blade](examples/first-blade) の窓。製品に画面のコードは 1 行もなく、つまみの一覧から VOLUND が作る。
+
 名前は、名剣を打つ伝説の鍛冶師から取った。`forge`（鍛える）で作り、`temper`（焼きを入れる）で検査する。
 
 ## これでプラグインが 1 つできる

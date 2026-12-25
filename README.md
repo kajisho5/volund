@@ -7,6 +7,13 @@ Write your DSP once and get CLAP, VST3 and AU plugins. Build for Windows, macOS 
 
 > **Early stage.** Not ready for real products yet. VOLUND makes effects with a standard window, and they have only been tried in a DAW on Linux, not yet on Windows or macOS.
 
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/first-blade-dark.png">
+  <img src="docs/images/first-blade-light.png" width="532" alt="The window of the example plugin First Blade: knobs for Drive, Tone, Mix and Output, and a choice between Soft and Hard">
+</picture>
+
+The window VOLUND makes for the example [First Blade](examples/first-blade). There is no drawing code in the product: the window is built from the parameters.
+
 The name comes from the legendary smith who made famous swords. You `forge` a plugin, then `temper` it to test it.
 
 ## A complete plugin

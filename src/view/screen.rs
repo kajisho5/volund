@@ -5,7 +5,7 @@ use crate::runtime::inspect::Look;
 use crate::view::canvas::{Canvas, Mark, TILE, Tile};
 use crate::view::font;
 use crate::view::line::{Area, Point, at};
-use crate::view::motion::{Pose, Spring, ease, mix, span};
+use crate::view::motion::{Leap, Spring, ease, mix, span};
 use crate::view::parts::{Face, HEAD, Kind, MARGIN, Mood, Paper, Typing};
 use crate::view::piece::{Key, Phase, Touch, far};
 use crate::view::sheet::{DARK, GROUND, INK, LIGHT, NAME, Side, THIN, Theme};
@@ -52,7 +52,7 @@ pub(crate) struct Screen {
     pub width: usize,
     pub height: usize,
     paper: Paper,
-    poses: Vec<Pose>,
+    poses: Vec<Leap>,
     shown: Vec<f64>, // 今描いてある値
     stale: Vec<bool>, // 値のほかの理由で、描き直す部品
     hold: Option<Hold>,
@@ -72,7 +72,7 @@ impl Screen {
     pub(crate) fn new(info: &'static PluginInfo, theme: Theme, zoom: f32, values: &[f64]) -> Self {
         let face = Face::standard(info);
         let size = ((face.width * zoom).ceil() as usize, (face.height * zoom).ceil() as usize);
-        let poses = face.parts.iter().map(|part| Pose::at(face.goal(part, values))).collect();
+        let poses = face.parts.iter().map(|part| Leap::at(face.goal(part, values))).collect();
         let stale = vec![true; face.parts.len()];
         let mut screen = Screen {
             face, width: 0, height: 0, paper: Paper { theme, zoom, shift: at(0.0, 0.0) }, poses, shown: values.into(), stale, hold: None, open: None,
@@ -137,7 +137,7 @@ impl Screen {
         }
         let mut moving = false;
         for (i, part) in self.face.parts.iter().enumerate() {
-            if self.poses[i].step(self.face.goal(part, &self.shown), seconds) {
+            if self.poses[i].step(self.face.goal(part, &self.shown), part.kind == Kind::Pick, seconds) {
                 self.stale[i] = true;
                 moving = true;
             }

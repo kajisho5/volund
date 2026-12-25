@@ -3,7 +3,7 @@
 use crate::glue::{Curve, ParamInfo, PluginInfo};
 use crate::tests::{BYPASS, INFO, MIX, OFF_ON, OUTPUT, knob, stepped};
 use crate::view::line::{Line, at};
-use crate::view::motion::Pose;
+use crate::view::motion::{Leap, Pose};
 use crate::view::screen::Screen;
 use crate::view::sheet::{DARK, LIGHT};
 
@@ -99,6 +99,40 @@ fn 画面_線の動き() {
     assert!((45.0..85.0).contains(&longest), "{longest}");
     assert_eq!(fine.ends(), goal);
     assert!(!fine.step(goal, FRAME));
+}
+
+/// 選ぶ部品は、次のコマでもう太くなり、ためてから出て、元の太さで止まる。途中で選び直しても、止まらずに向きを変える
+#[test]
+fn 画面_選ぶ線は太くなってから動く() {
+    let (from, goal, back) = ((0.0, 28.0), (54.0, 85.0), (100.0, 128.0));
+    let run = |frames: f32, count: usize| {
+        let mut line = Leap::at(from);
+        for _ in 0..count {
+            line.step(goal, true, FRAME * frames);
+        }
+        line
+    };
+    let first = run(1.0, 1);
+    assert!(first.thick() > 1.2 && first.ends() == from, "{first:?}");
+    assert!(run(1.0, 5).thick() > 2.2 && run(1.0, 5).ends() == from);
+    assert!(run(1.0, 8).ends().1 > from.1 + 5.0, "{:?}", run(1.0, 8));
+    let (fine, coarse) = (run(0.25, 48), run(12.0, 1)); // 0.2 秒
+    assert!((fine.ends().1 - coarse.ends().1).abs() < 0.02 && (fine.thick() - coarse.thick()).abs() < 0.002, "{fine:?} {coarse:?}");
+    let mut done = run(1.0, 60);
+    assert!(done.ends() == goal && done.thick() == 1.0 && !done.step(goal, true, FRAME), "{done:?}");
+
+    let mut line = run(1.0, 8);
+    let before = line.ends();
+    line.step(back, true, FRAME);
+    assert!(line.ends().1 > before.1, "動いている途中で選び直したら、止まった");
+    // 0.4 秒おきに続けて押しても、毎回太くなる
+    let mut quick = run(1.0, 24);
+    (0..4).for_each(|_| assert!(quick.step(from, true, FRAME)));
+    assert!(quick.thick() > 2.0 && (quick.ends().0 - goal.0).abs() < 2.0, "{quick:?}");
+    // つまみは、ためずにすぐ動く
+    let mut knob = Leap::at(from);
+    knob.step(goal, false, FRAME);
+    assert!(knob.ends().1 > from.1 && knob.thick() == 1.0);
 }
 
 /// 線がかかる所の見積もり（span）は、1 画素も落とさない
