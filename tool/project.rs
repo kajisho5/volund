@@ -14,6 +14,7 @@ use std::path::{Path, PathBuf};
 use volund::glue::beat;
 use volund::glue::gauge::{self, Gauge, Reads};
 use volund::glue::look::{self, Look};
+use volund::glue::{SOUNDS_WIDTH, takes_width};
 
 pub const FILE: &str = "volund.toml";
 const MAX_PARAMS: usize = 1024;
@@ -84,6 +85,27 @@ pub struct Page {
     pub params: Vec<String>,
 }
 
+/// `[[place]]`: where one part of the window goes
+#[derive(Clone, Debug)]
+pub struct Place {
+    pub what: Put,
+    pub at: (f64, f64),
+    pub scale: f64,
+    pub width: Option<f64>,
+    pub page: Option<usize>, // None for every page
+}
+#[derive(Clone, Debug)]
+pub enum Put {
+    Param(String),
+    Readout(usize),
+    Action(usize),
+    Title,
+    Sounds,
+    Pages,
+    /// The function in the code of the product, the knobs its part moves, and the readout it hears
+    Own { path: String, params: Vec<String>, readout: Option<usize> },
+}
+
 /// A relaxed limit (temper.allow)
 #[derive(Clone, Debug)]
 pub struct Allow {
@@ -119,6 +141,8 @@ pub struct Project {
     pub size: Option<(u16, u16)>, // of the window, at 100 %. None for what the parts need
     pub zoom: (f64, f64),    // the lowest and highest scale of the window, in %
     pub dark: Option<bool>,  // None follows the OS
+    pub hidden: Vec<String>, // knobs that are not in the window on purpose
+    pub places: Vec<Place>,  // empty when everything lines up by itself
     pub params: Vec<Param>,  // in this order: Bypass, those chosen in the frame, those of the product
     pub readouts: Vec<Readout>,
     pub actions: Vec<Action>,
@@ -382,7 +406,34 @@ fn ui() -> Vec<Rule> {
     let any = pair("zoom", 50.0, 1000.0, zoom, "[75, 300]");
     let has_100 = move |value: &Value| any.allows(value) && (value.list()[0].number() <= Some(100.0) && value.list()[1].number() >= Some(100.0));
     let engine = choice("engine", &["auto", "light", "web"]).or("auto");
-    vec![pair("size", 200.0, 4000.0, size, "[560, 320]"), choice("theme", &["auto", "light", "dark"]).or("auto"), engine, Rule::new("zoom", zoom, "[75, 300]", has_100)]
+    let hidden = Rule::new("hidden", pick("つまみの id。重ねない", "parameter ids, without repeats"), "[\"volund.output\"]", is_set);
+    vec![pair("size", 200.0, 4000.0, size, "[560, 320]"), choice("theme", &["auto", "light", "dark"]).or("auto"), engine, Rule::new("zoom", zoom, "[75, 300]", has_100), hidden]
+}
+/// The parts of the frame that `[[place]]` can put somewhere
+const NAMES: [(&str, Put); 3] = [("volund.title", Put::Title), ("volund.sounds", Put::Sounds), ("volund.pages", Put::Pages)];
+
+pub fn place() -> Vec<Rule> {
+    let number = |key, low: f64, high: f64, example: &str| {
+        let expected = say!("{low}〜{high} の数", "a number from {low} to {high}");
+        Rule::new(key, expected, example, move |value: &Value| value.number().is_some_and(|x| (low..=high).contains(&x)))
+    };
+    let some = pick("1〜16 個のつまみの id。重ねない", "1 to 16 parameter ids, without repeats");
+    let path = pick("製品のコードの中の関数。crate:: は書かない", "a function in the code of the product, without crate::");
+    let is_path = |text: &str| text.len() <= 128 && text.split("::").all(|name| is_word(name) && names::is_usable(name));
+    vec![
+        Rule::new("id", pick("つまみ・readout・action の id か、volund.title などの名前", "the id of a parameter, readout or action, or a name such as volund.title"), "\"drive\"", |value| is_text(value, 64)),
+        Rule::new("own", path, "\"parts::pad\"", fits(is_path)),
+        Rule::new("params", some, "[\"drive\", \"tone\"]", |value| (1..=16).contains(&value.list().len()) && is_set(value)),
+        Rule::new("readout", pick("[[readout]] の id", "the id of a [[readout]]"), "\"out\"", |value| is_text(value, 64)),
+        pair("at", 0.0, 4000.0, pick("[左, 上]。どちらも 0〜4000", "[left, top], from 0 to 4000"), "[28, 84]").need(),
+        number("scale", 0.5, 4.0, "1.5").or(1.0),
+        number("width", 20.0, 4000.0, "300"),
+        Rule::new("page", pick("[[page]] の name", "the name of a [[page]]"), "\"Main\"", |value| is_text(value, 32)),
+    ]
+}
+/// Can it be the name of a function or a module?
+fn is_word(name: &str) -> bool {
+    name.starts_with(|c: char| c.is_ascii_alphabetic() || c == '_') && name.chars().all(|c| c.is_ascii_alphanumeric() || c == '_') && name != "_"
 }
 fn ai() -> Vec<Rule> {
     vec![flag("connect", true)]
@@ -789,6 +840,118 @@ fn read_saved(source: &mut Source, tables: &[Section], members: &mut Owners) -> 
     all
 }
 
+/// Reports an id that nothing has
+fn stranger(source: &mut Source, at: &Section, key: &str, id: &str, known: &[&str]) {
+    let title = say!("{} に、ない id がある：{id}", "{} names something that does not exist: {id}", at.label(key));
+    let fix = nearest(id, known.iter().copied()).map_or(pick("その id を消すか、作る", "remove it, or make one with that id").to_string(), |near| say!("{near} の書き間違いなら直す", "did you mean {near}?"));
+    source.bad(at, key, Problem::new("", title).found(shown(&id.into())).fix(fix));
+}
+
+/// What can be put in the window
+struct Things<'a> {
+    params: &'a [Param],
+    readouts: &'a [Readout],
+    actions: &'a [Action],
+    pages: &'a [Page],
+    listed: bool, // are the pages written with [[page]]?
+}
+
+fn read_places(source: &mut Source, tables: &[Section], it: &Things) -> Vec<Place> {
+    let params: Vec<&str> = it.params.iter().map(|p| p.id.as_str()).collect();
+    let readouts: Vec<&str> = it.readouts.iter().map(|r| r.id.as_str()).collect();
+    let actions = it.actions.iter().map(|a| a.id.as_str());
+    let known: Vec<&str> = params.iter().chain(&readouts).copied().chain(actions).chain(NAMES.iter().map(|name| name.0)).collect();
+    let mut places: Vec<Place> = Vec::new();
+    for at in tables {
+        let v = source.read(at, &place());
+        let (id, own) = (v.at("id").text(), v.at("own").text());
+        if at.data.has("id") == at.data.has("own") {
+            let title = pick("[[place]] には、id か own のどちらか 1 つを書く", "a [[place]] needs either id or own");
+            let fix = pick("置くものの id を書く。製品のコードで作った部品なら own に関数を書く", "write the id of what goes there, or in own the function that makes a part of your own");
+            source.bad(at, "own", Problem::new("", title).fix(fix));
+            continue;
+        }
+        let mut refuse = |key: &str, title: String| {
+            if let Some(found) = at.data.get(key) {
+                source.bad(at, key, Problem::new("", title).found(shown(found)).fix(say!("{key} を消す", "remove {key}")));
+            }
+        };
+        let mut wide = true; // can it be given a width?
+        let what = if let Some(path) = own {
+            wide = false;
+            let moves = strings(v.at("params"));
+            for id in moves.iter().filter(|id| !params.contains(&id.as_str())) {
+                stranger(source, at, "params", id, &params);
+            }
+            let readout = v.at("readout").text().and_then(|id| {
+                let found = readouts.iter().position(|one| *one == id);
+                if found.is_none() {
+                    stranger(source, at, "readout", id, &readouts);
+                }
+                found
+            });
+            Put::Own { path: path.into(), params: moves, readout }
+        } else if let Some(id) = id {
+            for key in ["params", "readout"] {
+                refuse(key, say!("{0} は、own と一緒に書く", "{0} goes with own", at.label(key)));
+            }
+            let param = it.params.iter().find(|p| p.id == id);
+            let readout = readouts.iter().position(|one| *one == id);
+            let action = it.actions.iter().position(|one| one.id == id);
+            if param.is_some() && readout.is_some() {
+                let title = say!("つまみと readout が、同じ id を使っている：{id}", "a parameter and a readout share the id {id}");
+                source.bad(at, "id", Problem::new("C02", title).fix(pick("片方の id を変える", "change one of them")));
+            }
+            if let Some(param) = param {
+                wide = takes_width(&param.steps.iter().map(String::as_str).collect::<Vec<_>>(), param.look.as_deref().and_then(look::find).as_ref());
+                Put::Param(id.into())
+            } else if let Some(i) = readout {
+                wide = it.readouts[i].look.is_broad();
+                Put::Readout(i)
+            } else if let Some(i) = action {
+                Put::Action(i)
+            } else if let Some((_, name)) = NAMES.into_iter().find(|name| name.0 == id) {
+                if places.iter().any(|other| std::mem::discriminant(&other.what) == std::mem::discriminant(&name)) {
+                    source.bad(at, "id", Problem::new("", say!("{id} を 2 回置いている", "{id} is placed twice")).fix(pick("片方を消す", "remove one of them")));
+                }
+                name
+            } else {
+                stranger(source, at, "id", id, &known);
+                continue;
+            }
+        } else {
+            continue; // written the wrong way. Already reported
+        };
+        if !wide && let Some(found) = at.data.get("width") {
+            let title = say!("この部品の {0} は変えられない", "{0} cannot be changed for this part", at.label("width"));
+            let why = pick("width は、名前を横に並べる部品と、幅の広いメーターで使う", "width is for names side by side, buttons and broad meters");
+            source.bad(at, "width", Problem::new("", title).found(shown(found)).why(why).fix(pick("大きくするなら scale を使う", "use scale to make it larger")));
+        }
+        let width = v.at("width").number();
+        if matches!(what, Put::Sounds) && width.is_some_and(|width| width < f64::from(SOUNDS_WIDTH)) {
+            let problem = Problem::new("", say!("音色の行が狭すぎる", "the row of the sounds is too narrow")).found(shown(v.at("width")));
+            source.bad(at, "width", problem.expected(say!("{SOUNDS_WIDTH} 以上", "{SOUNDS_WIDTH} or more")).fix(say!("width = {SOUNDS_WIDTH} にする", "use width = {SOUNDS_WIDTH}")));
+        }
+        let names: Vec<&str> = it.pages.iter().filter(|_| it.listed).map(|page| page.name.as_str()).collect();
+        let page = v.at("page").text().and_then(|name| {
+            let found = names.iter().position(|one| *one == name);
+            if found.is_none() {
+                stranger(source, at, "page", name, &names);
+            }
+            found
+        });
+        let pair = |value: &Value| value.list().first().and_then(Value::number).zip(value.list().get(1).and_then(Value::number));
+        places.push(Place { what, at: pair(v.at("at")).unwrap_or_default(), scale: v.at("scale").number().unwrap_or(1.0), width, page });
+    }
+    let has_names = places.iter().any(|place| matches!(place.what, Put::Pages));
+    if let Some((_, at)) = places.iter().zip(tables).find(|(place, _)| place.page.is_some() && !has_names) {
+        let title = pick("ページを切り替える所がない", "there is no way to turn the pages");
+        let problem = Problem::new("", title).why(pick("page を書いた部品は、そのページでしか見えない", "a part with a page is only seen on that page"));
+        source.bad(at, "page", problem.fix(pick("id = \"volund.pages\" の [[place]] を足す", "add a [[place]] with id = \"volund.pages\"")));
+    }
+    places
+}
+
 /// Reads volund.toml and checks it. All problems are collected into report, and with even one error it stops
 pub fn load(root: &Path, report: &mut Report) -> Done<Project> {
     let before = report.problems.len();
@@ -816,7 +979,7 @@ pub fn load(root: &Path, report: &mut Report) -> Done<Project> {
     source.homes = known.iter().map(|(name, rules)| (*name, rules.iter().map(|rule| rule.key).collect())).collect();
 
     let top = outside(&top);
-    let others = ["param", "page", "readout", "action", "saved", "temper", "sign", "ship", "license"];
+    let others = ["param", "page", "readout", "action", "saved", "place", "temper", "sign", "ship", "license"];
     source.unknown(&top, &known.iter().map(|table| table.0).chain(others).collect::<Vec<_>>());
     let tables = known.each_ref().map(|(name, _)| source.table(&top, name));
     let mut read = |i: usize| source.read(&tables[i], &known[i].1);
@@ -895,6 +1058,12 @@ pub fn load(root: &Path, report: &mut Report) -> Done<Project> {
     let kept = source.tables(&top, "saved");
     let saved = read_saved(source, &kept, &mut members);
     let window = source.read(&tables[6], &known[6].1);
+    let spots = source.tables(&top, "place");
+    let places = read_places(source, &spots, &Things { params: &params, readouts: &readouts, actions: &actions, pages: &pages, listed: !listed.is_empty() });
+    let hidden = strings(window.at("hidden"));
+    for id in hidden.iter().filter(|id| !params.iter().any(|p| p.id == **id)) {
+        stranger(source, &tables[6], "hidden", id, &params.iter().map(|p| p.id.as_str()).collect::<Vec<_>>());
+    }
     source.read(&tables[7], &known[7].1);
     let temper = source.table(&top, "temper");
     source.unknown(&temper, &["allow"]);
@@ -941,6 +1110,8 @@ pub fn load(root: &Path, report: &mut Report) -> Done<Project> {
         size: two(window.at("size")).map(|(width, height)| (width as u16, height as u16)),
         zoom: two(window.at("zoom")).unwrap_or((75.0, 300.0)),
         dark: window.at("theme").text().filter(|theme| *theme != "auto").map(|theme| theme == "dark"),
+        hidden,
+        places,
         params,
         readouts,
         actions,

@@ -14,8 +14,8 @@ use crate::view::line::{Area, Point, at};
 use crate::view::motion::{Leap, Spring, ease, mix, span};
 use crate::runtime::taste::{CYCLE, Wave};
 use crate::runtime::wire::News;
-use crate::view::parts::{Face, HEAD, Heard, Kind, MARGIN, Mood, Paper, Pose, Typing};
-use crate::view::piece::{Change, Key, Phase, Piece, Sound, Touch, far};
+use crate::view::parts::{Face, HEAD, Heard, Kind, MARGIN, Mood, Paper, Pose, Press, Shows, Typing};
+use crate::view::piece::{Change, Key, Knob, Phase, Piece, Sound, Touch, far};
 use crate::view::sheet::{DARK, GROUND, HINT, INK, LIGHT, NAME, Side, THIN, Theme};
 
 const LONG: f64 = 200.0; // dragging this far moves it from end to end
@@ -107,6 +107,8 @@ pub(crate) struct Screen {
     paper: Paper,
     poses: Vec<Pose>,
     pub meters: Vec<Box<dyn Piece>>, // in the same order as face.meters
+    given: Vec<Vec<f32>>, // the values that each meter was given last. Empty for one that moves no knobs
+    grabbed: Vec<usize>, // the knobs that a part of the product is moving now
     pub buttons: Vec<Button>, // in the same order as face.buttons
     pressed: Vec<usize>, // buttons that counted and have not been handed over yet
     over: Option<usize>,         // the meter the mouse is over
@@ -141,7 +143,7 @@ fn zoom_for(face: &Face, foot: f32, width: f32, height: f32) -> f32 {
 impl Screen {
     /// The first picture is already the shape after moving
     pub(crate) fn new(info: &'static PluginInfo, theme: Theme, zoom: f32, values: &[f64]) -> Self {
-        let face = Face::standard(info);
+        let face = Face::new(info);
         let own = natural(&face, 0.0);
         let size = ((own.0 * zoom).ceil() as usize, (own.1 * zoom).ceil() as usize);
         let zoom = zoom * zoom_for(&face, 0.0, own.0, own.1);
@@ -149,14 +151,35 @@ impl Screen {
         let stale = vec![true; face.parts.len() + face.buttons.len() + 1];
         let bar = face.bar.map(Bar::new);
         let tab = Leap::at(face.tab_line(0));
-        let meters = face.meters.iter().map(|meter| (&info.readouts[meter.readout], meter.area)).map(|(r, area)| r.look.gauge(r, area.x1 - area.x0)).collect();
-        let buttons = info.actions.iter().zip(&face.buttons).map(|(action, &area)| Button::new(action.name, action.look, action.feel, area)).collect();
+        let meters: Vec<_> = (0..face.meters.len()).map(|i| face.piece(i)).collect();
+        let given = vec![Vec::new(); meters.len()];
+        let button = |press: &Press| Button::new(info.actions[press.action].name, info.actions[press.action].look, info.actions[press.action].feel, press.area);
+        let buttons = face.buttons.iter().map(button).collect();
         let mut screen = Screen {
-            face, width: 0, height: 0, paper: Paper { theme, zoom, shift: at(0.0, 0.0) }, poses, meters, buttons, pressed: Vec::new(), over: None, page: 0, slide: Spring::new(0.0), tab, taste: None, shown: values.into(), turned: false, stale, hold: None, open: None,
+            face, width: 0, height: 0, paper: Paper { theme, zoom, shift: at(0.0, 0.0) }, poses, meters, given, grabbed: Vec::new(), buttons, pressed: Vec::new(), over: None, page: 0, slide: Spring::new(0.0), tab, taste: None, shown: values.into(), turned: false, stale, hold: None, open: None,
             focus: None, typing: None, bar, wants: Vec::new(), foot: None, canvas: Canvas::new(0, 0, theme.ground),
         };
+        for i in 0..screen.meters.len() {
+            screen.give(i);
+            // A part of the product starts where its parameters are, instead of running there from nothing. One that never rests gets one second
+            if !screen.given[i].is_empty() {
+                _ = (0..60).find(|_| !screen.meters[i].step(1.0 / 60.0));
+            }
+        }
         screen.lay(size, zoom);
         screen
+    }
+
+    // The order in which the canvas draws, the later ones in front: the title, the names of the pages, meters and parts of the product, knobs, buttons,
+    // the opened list, the name of the sound, the foot
+    fn knobs_from(&self) -> usize {
+        2 + self.meters.len()
+    }
+    fn buttons_from(&self) -> usize {
+        self.knobs_from() + self.face.parts.len()
+    }
+    fn list_at(&self) -> usize {
+        self.buttons_from() + self.buttons.len()
     }
 
     /// Hands over the way to listen to the product's sound, for the waveform line. Without a waveform line, it is not taken
@@ -227,9 +250,10 @@ impl Screen {
 
     /// Lets the meters hear the sound and values that arrived
     pub(crate) fn hear(&mut self, news: &News) {
-        for (meter, piece) in self.face.meters.iter().zip(&mut self.meters) {
+        for (i, piece) in self.meters.iter_mut().enumerate() {
             let sound = |which: usize| Sound { left: &news.sound[which][0], right: &news.sound[which][1], rate: news.rate };
-            let ([left, right], rate) = match self.face.info().readouts[meter.readout].reading {
+            let Some(reading) = self.face.reading(i) else { continue };
+            let ([left, right], rate) = match reading {
                 Reading::Input => (news.sound[0].each_ref(), news.rate),
                 Reading::Output => (news.sound[1].each_ref(), news.rate),
                 Reading::Change => {
@@ -244,25 +268,94 @@ impl Screen {
                 piece.hear(&Sound { left, right, rate });
             }
         }
-        for (action, button) in self.face.info().actions.iter().zip(&mut self.buttons) {
-            button.hear(&news.shown[action.slot]);
+        for (press, button) in self.face.buttons.iter().zip(&mut self.buttons) {
+            button.hear(&news.shown[self.face.info().actions[press.action].slot]);
         }
     }
     fn show_meters(&mut self) {
         for (i, piece) in self.meters.iter().enumerate() {
-            let marks = self.face.meter(i, &self.paper, &**piece);
-            self.canvas.show(2 + self.face.parts.len() + i, marks);
+            let focus = self.focus == Some(self.stop_of(i));
+            let marks = self.paper_of(self.face.meters[i].page).map_or(Vec::new(), |paper| self.face.meter(i, &paper, &**piece, focus));
+            self.canvas.show(2 + i, marks);
         }
     }
     /// Tells a meter that it was touched. Pressing twice in a row puts it back to how it began
-    fn touch_meter(&mut self, i: usize, touch: &Touch) {
-        let from = self.face.meter_from(i);
-        let near = |p: Point| at(p.x - from.x, p.y - from.y);
+    fn touch_meter(&mut self, i: usize, touch: &Touch, acts: &mut Vec<Act>) {
+        let (from, lens) = (self.face.meter_from(i), self.face.meters[i].lens);
+        let near = |p: Point| {
+            let p = lens.near(p);
+            at(p.x - from.x, p.y - from.y)
+        };
         if touch.phase == Phase::Down && touch.taps == 2 {
             self.meters[i].reset();
-        } else {
-            self.meters[i].touch(&Touch { at: near(touch.at), from: near(touch.from), ..*touch });
+            if !self.face.meters[i].moves().is_empty() {
+                self.given[i].clear();
+                self.hold = None; // its knobs are at the default now, and stay there while the finger is still down
+                self.default_of(i, acts);
+            }
+            return;
         }
+        let before = self.meters[i].values().to_vec();
+        self.meters[i].touch(&Touch { at: near(touch.at), from: near(touch.from), ..*touch });
+        if matches!(touch.phase, Phase::Down | Phase::Move | Phase::Up | Phase::Wheel) {
+            self.carry(i, &before, acts);
+        }
+        if matches!(touch.phase, Phase::Up | Phase::Leave | Phase::Wheel) {
+            self.let_go(i, acts);
+        }
+    }
+
+    // ---- Parts of the product that move knobs ----
+
+    /// Hands what the part moved over to the host. It is told that a knob was grabbed when the knob moves for the first time
+    fn carry(&mut self, i: usize, before: &[f32], acts: &mut Vec<Act>) {
+        let (after, moves) = (self.meters[i].values().to_vec(), self.face.meters[i].moves().to_vec());
+        for (j, (&to, param)) in after.iter().zip(moves).enumerate() {
+            let info = &self.face.info().params[param];
+            let host = Knob(info).to_host(to);
+            if before.get(j) == Some(&to) || !to.is_finite() || info.same_host(self.shown[param], host) {
+                continue;
+            }
+            if !self.grabbed.contains(&param) {
+                self.grabbed.push(param);
+                acts.push(Act::Grab(param));
+            }
+            self.turn(param, host, acts);
+        }
+    }
+    fn let_go(&mut self, i: usize, acts: &mut Vec<Act>) {
+        acts.extend(self.grabbed.drain(..).map(Act::Free));
+        self.given[i].clear(); // it may have left a knob between two steps. It is told where the knob really is
+    }
+    /// Tells the part where its knobs stand, if that is new to it. Not in the middle of a press on it
+    fn give(&mut self, i: usize) {
+        let moves = self.face.meters[i].moves();
+        if moves.is_empty() || self.hold == Some(Hold::Meter(i)) {
+            return;
+        }
+        let now: Vec<f32> = moves.iter().map(|&param| Knob(&self.face.info().params[param]).to_part(self.shown[param])).collect();
+        if now != self.given[i] {
+            self.meters[i].set(&now);
+            self.given[i] = now;
+        }
+    }
+    fn default_of(&mut self, i: usize, acts: &mut Vec<Act>) {
+        for param in self.face.meters[i].moves().to_vec() {
+            self.set(param, self.face.info().params[param].default_host(), acts);
+        }
+    }
+    fn key_to_part(&mut self, i: usize, key: Key, fine: bool, acts: &mut Vec<Act>) -> bool {
+        let before = self.meters[i].values().to_vec();
+        let used = self.meters[i].key(key, fine);
+        self.carry(i, &before, acts);
+        self.let_go(i, acts);
+        match key {
+            _ if used => {}
+            Key::Delete | Key::Backspace => self.default_of(i, acts),
+            Key::Escape => self.look_at(None),
+            _ => return false,
+        }
+        true
     }
 
     // ---- Pages ----
@@ -274,7 +367,7 @@ impl Screen {
         }
         self.page = page;
         self.typing = None;
-        if self.focus.and_then(|i| self.face.parts.get(i)?.page).is_some_and(|own| own != page) {
+        if self.focus.and_then(|stop| self.page_of(stop)).is_some_and(|own| own != page) {
             self.look_at(None);
         }
     }
@@ -284,13 +377,36 @@ impl Screen {
         (self.slide, self.tab) = (Spring::new(self.page as f32), Leap::at(self.face.tab_line(self.page)));
         self.lay((self.width, self.height), self.paper.zoom);
     }
-    /// How far sideways a part is drawn from its place. None if it cannot be seen there
-    fn off(&self, part: usize) -> Option<f32> {
-        let off = self.face.parts[part].page.map_or(0.0, |page| page as f32 - self.slide.at);
-        (off.abs() < 0.999).then_some(off * self.face.width)
+    /// The paper for what is on that page. While the pages are being turned, it is a little to the side. None if it cannot be seen
+    fn paper_of(&self, page: Option<usize>) -> Option<Paper> {
+        let off = page.map_or(0.0, |page| page as f32 - self.slide.at);
+        let Paper { shift, .. } = self.paper;
+        (off.abs() < 0.999).then_some(Paper { shift: at(shift.x + off * self.face.width, shift.y), ..self.paper })
     }
     fn hit(&self, p: Point) -> Option<usize> {
-        self.face.hit(self.page, p)
+        self.face.hit(self.page, p, 8.0)
+    }
+
+    // What the keys can move, one after another: knobs, buttons, the name of the sound, parts of the product that move knobs, the columns of the foot
+
+    /// The number of the meter `i` among them
+    fn stop_of(&self, i: usize) -> usize {
+        self.stale.len() + i
+    }
+    fn foot_from(&self) -> usize {
+        self.stale.len() + self.meters.len()
+    }
+    fn stops(&self) -> Vec<usize> {
+        let (bar, moving) = (self.stale.len() - 1, (0..self.meters.len()).filter(|&i| !self.face.meters[i].moves().is_empty()).map(|i| self.stop_of(i)));
+        let foot = self.foot.as_ref().map_or(0, |foot| foot.choices().count());
+        (0..bar).chain(self.bar.as_ref().map(|_| bar)).chain(moving).chain((0..foot).map(|i| self.foot_from() + i)).collect()
+    }
+    fn page_of(&self, stop: usize) -> Option<usize> {
+        let parts = self.face.parts.len();
+        if stop >= self.stale.len() {
+            return self.face.meters.get(stop - self.stale.len()).and_then(|meter| meter.page);
+        }
+        self.face.parts.get(stop).map_or_else(|| self.face.buttons.get(stop - parts).and_then(|press| press.page), |part| part.page)
     }
 
     /// Turns window pixels into a place at 100 %
@@ -336,6 +452,9 @@ impl Screen {
             _ => None,
         }
     }
+    fn is_held(&self, param: usize) -> bool {
+        self.held() == Some(param) || self.grabbed.contains(&param)
+    }
 
     // ---- Time and values ----
 
@@ -343,15 +462,15 @@ impl Screen {
     pub(crate) fn step(&mut self, values: &[f64], seconds: f32) -> bool {
         let held = self.held();
         let mut changed = false;
-        for (i, part) in self.face.parts.iter().enumerate() {
-            let k = part.param;
+        for (k, &value) in values.iter().enumerate() {
             // While the window itself is moving it, the old values that come back late from the host are not used
-            if held != Some(k) && values[k] != self.shown[k] {
-                self.shown[k] = values[k];
-                self.stale[i] = true;
-                changed = true;
+            if value == self.shown[k] || self.is_held(k) {
+                continue;
             }
+            (self.shown[k], changed) = (value, true);
+            self.face.parts.iter().zip(&mut self.stale).for_each(|(part, stale)| *stale |= part.param == k);
         }
+        (0..self.meters.len()).for_each(|i| self.give(i));
         changed |= std::mem::take(&mut self.turned);
         let mut moving = false;
         for (i, part) in self.face.parts.iter().enumerate() {
@@ -396,7 +515,8 @@ impl Screen {
         }
         if !self.face.tabs.is_empty() {
             if self.slide.go(self.page as f32, 0.05, 0.0008, seconds) {
-                self.face.parts.iter().zip(&mut self.stale).for_each(|(part, stale)| *stale |= part.page.is_some());
+                let pages = self.face.parts.iter().map(|part| part.page).chain(self.face.buttons.iter().map(|press| press.page));
+                pages.zip(&mut self.stale).for_each(|(page, stale)| *stale |= page.is_some());
                 moving = true;
             }
             if self.tab.step(self.face.tab_line(self.page), true, seconds) {
@@ -443,23 +563,22 @@ impl Screen {
         for i in 0..self.face.parts.len() {
             if std::mem::take(&mut self.stale[i]) {
                 let mood = Mood { focus: self.focus == Some(i), typing: self.typing.as_ref().filter(|typing| typing.part == i) };
-                let marks = self.off(i).map_or(Vec::new(), |off| {
-                    let paper = Paper { shift: at(self.paper.shift.x + off, self.paper.shift.y), ..self.paper };
-                    self.face.shapes(i, &paper, &self.shown, &self.poses[i], mood)
-                });
-                self.canvas.show(2 + i, marks);
+                let paper = self.paper_of(self.face.parts[i].page);
+                let marks = paper.map_or(Vec::new(), |paper| self.face.shapes(i, &paper, &self.shown, &self.poses[i], mood));
+                self.canvas.show(self.knobs_from() + i, marks);
             }
         }
         let from = self.face.parts.len();
         for (i, button) in self.buttons.iter().enumerate() {
             if std::mem::take(&mut self.stale[from + i]) {
-                let marks = self.paper.draw(|to| button.draw(to, self.focus == Some(from + i)));
-                self.canvas.show(2 + from + self.meters.len() + i, marks);
+                let Press { page, lens, .. } = self.face.buttons[i];
+                let marks = self.paper_of(page).map_or(Vec::new(), |paper| lens.paper(&paper).draw(|to| button.draw(to, self.focus == Some(from + i))));
+                self.canvas.show(self.buttons_from() + i, marks);
             }
         }
         if let (true, Some(bar)) = (self.stale.last_mut().is_some_and(std::mem::take), &self.bar) {
-            let marks = self.paper.draw(|to| bar.draw(to, self.focus == Some(from + self.buttons.len())));
-            self.canvas.show(3 + from + self.meters.len() + self.buttons.len(), marks);
+            let marks = self.face.bar_lens.paper(&self.paper).draw(|to| bar.draw(to, self.focus == Some(from + self.buttons.len())));
+            self.canvas.show(self.list_at() + 1, marks);
         }
         let focus = self.focus.and_then(|i| self.foot_at(i));
         if let Some(foot) = &mut self.foot
@@ -467,14 +586,14 @@ impl Screen {
         {
             let open = self.open.as_ref().and_then(|open| if let Whose::Foot(column) = open.whose { Some((column, open.way.at)) } else { None });
             let marks = self.paper.draw(|to| foot.draw(to, open, focus));
-            self.canvas.show(4 + from + self.meters.len() + self.buttons.len(), marks);
+            self.canvas.show(self.list_at() + 2, marks);
         }
     }
 
     /// Draws the opened list again
     fn unroll(&mut self) {
         let marks = self.open.as_ref().map_or(Vec::new(), |open| self.list(open));
-        self.canvas.show(2 + self.face.parts.len() + self.meters.len() + self.buttons.len(), marks); // at the very top
+        self.canvas.show(self.list_at(), marks);
     }
 
     // ---- Drawing ----
@@ -576,16 +695,16 @@ impl Screen {
             (Do::Free, Some(Hold::Drag { part, .. })) => acts.push(Act::Free(self.face.parts[part].param)),
             (Do::Follow, _) => self.follow(touch.at),
             (Do::Decide, Some(hold)) => self.decide(hold, touch, acts),
-            (Do::Pass, Some(Hold::Meter(i))) => self.touch_meter(i, touch),
+            (Do::Pass, Some(Hold::Meter(i))) => self.touch_meter(i, touch, acts),
             (Do::Pass, Some(Hold::Button(i))) => self.touch_button(i, touch),
-            (Do::Hover, _) => self.hover(touch),
+            (Do::Hover, _) => self.hover(touch, acts),
             (Do::Nudge, _) => self.wheel(touch, acts),
             (Do::Grab | Do::Default | Do::Pull | Do::Free | Do::Decide | Do::Pass, _) => unreachable!("what is pressed and the table disagree"),
         }
         if touch.phase == Phase::Leave
             && let Some(i) = self.over.take()
         {
-            self.touch_meter(i, touch);
+            self.touch_meter(i, touch, acts);
         }
         self.redraw();
     }
@@ -601,7 +720,7 @@ impl Screen {
         if !self.finish_typing(acts) {
             self.typing = None; // something else was touched while it still could not be read
         }
-        if self.bar.as_ref().is_some_and(|bar| bar.writes() && bar.spot(p).is_none()) {
+        if self.bar.as_ref().is_some_and(Bar::writes) && self.bar_spot(p).is_none() {
             self.turn_bar(bar::Turn::Away);
         }
         self.look_at(None);
@@ -610,6 +729,9 @@ impl Screen {
     fn is_covered(&self) -> bool {
         let is_coming = self.bar.as_ref().is_some_and(|bar| bar.stand == Stand::Open) || self.foot.as_ref().is_some_and(Foot::is_open);
         is_coming || self.open.as_ref().is_some_and(|open| !open.closing)
+    }
+    fn bar_spot(&self, p: Point) -> Option<On> {
+        self.bar.as_ref()?.spot(self.face.bar_lens.near(p))
     }
     /// What would be pressed by pressing here
     fn aim(&self, p: Point) -> Option<Hold> {
@@ -621,12 +743,14 @@ impl Screen {
         if column.is_some() {
             return column;
         }
-        if let Some(on) = self.bar.as_ref().and_then(|bar| bar.spot(p)) {
+        if let Some(on) = self.bar_spot(p) {
             return Some(Hold::Bar(on));
         }
-        let other = || self.face.tab(p).map(Hold::Page).or_else(|| self.face.over(p).map(Hold::Meter)).or_else(|| self.face.button(p).map(Hold::Button));
-        other().or_else(|| {
-            let part = self.hit(p)?;
+        let over = || self.face.over(self.page, p).map(Hold::Meter);
+        let other = || self.face.tab(p).map(Hold::Page).or_else(over).or_else(|| self.face.button(self.page, p).map(Hold::Button));
+        let exact = self.face.hit(self.page, p, 0.0);
+        exact.is_none().then(other).flatten().or_else(|| {
+            let part = exact.or_else(|| self.hit(p))?;
             if !matches!(self.face.parts[part].kind, Kind::Knob | Kind::Turn) || self.face.is_label(part, p) {
                 return Some(Hold::Press(part));
             }
@@ -640,16 +764,16 @@ impl Screen {
         }
     }
     /// Passed over it without pressing
-    fn hover(&mut self, touch: &Touch) {
+    fn hover(&mut self, touch: &Touch, acts: &mut Vec<Act>) {
         self.follow(touch.at);
         let touch = &Touch { phase: Phase::Over, ..*touch };
-        let over = self.face.over(touch.at).filter(|_| self.open.is_none());
+        let over = self.face.over(self.page, touch.at).filter(|_| self.open.is_none());
         if let Some(before) = self.over.filter(|_| self.over != over) {
-            self.touch_meter(before, &Touch { phase: Phase::Leave, ..*touch });
+            self.touch_meter(before, &Touch { phase: Phase::Leave, ..*touch }, acts);
         }
         self.over = over;
         if let Some(i) = over {
-            self.touch_meter(i, touch);
+            self.touch_meter(i, touch, acts);
         }
     }
 
@@ -658,8 +782,8 @@ impl Screen {
         acts.push(Act::Grab(param));
         // Some looks jump to where they are pressed
         if let Pose::Dial { dial, turn } = &mut self.poses[part] {
-            let (fit, from) = self.face.fit(part, dial);
-            if let Some(to) = dial.press(turn, &fit, at(touch.at.x - from.x, touch.at.y - from.y)) {
+            let ((fit, from), p) = (self.face.fit(part, dial), self.face.parts[part].lens.near(touch.at));
+            if let Some(to) = dial.press(turn, &fit, at(p.x - from.x, p.y - from.y)) {
                 exact = to;
                 let to = dial.snapped(turn, exact);
                 self.turn_to(param, to, acts);
@@ -673,9 +797,12 @@ impl Screen {
         // For those with steps, one step takes 36 pixels, or fewer when there are many
         let long = if info.curve == Curve::Step { LONG.min(36.0 * info.host_max()) } else { LONG };
         let to = if let Pose::Dial { dial, turn } = &mut self.poses[part] {
-            let (fit, from) = self.face.fit(part, dial);
-            let near = |p: Point| at(p.x - from.x, p.y - from.y);
-            exact = dial.pull(turn, &fit, (near(last), near(touch.at)), exact, long as f32, touch.fine);
+            let ((fit, from), lens) = (self.face.fit(part, dial), self.face.parts[part].lens);
+            let near = |p: Point| {
+                let p = lens.near(p);
+                at(p.x - from.x, p.y - from.y)
+            };
+            exact = dial.pull(turn, &fit, (near(last), near(touch.at)), exact, long as f32 / lens.scale(), touch.fine); // as far for a large part as for a small one
             dial.snapped(turn, exact)
         } else {
             let moved = f64::from(touch.at.x - last.x - (touch.at.y - last.y));
@@ -690,7 +817,7 @@ impl Screen {
     fn decide(&mut self, hold: Hold, touch: &Touch, acts: &mut Vec<Act>) {
         match hold {
             Hold::Page(page) if self.face.tab(touch.at) == Some(page) => self.leaf(page),
-            Hold::Bar(on) if self.bar.as_ref().and_then(|bar| bar.spot(touch.at)) == Some(on) => self.press_bar(on),
+            Hold::Bar(on) if self.bar_spot(touch.at) == Some(on) => self.press_bar(on),
             Hold::Foot(column) if self.foot.as_ref().and_then(|foot| foot.spot(touch.at)) == Some(column) => self.press_foot(column),
             Hold::Press(part) if self.hit(touch.at) == Some(part) => {
                 let param = self.face.parts[part].param;
@@ -720,6 +847,9 @@ impl Screen {
             let last = open.rows.len() - 1;
             open.over = if turn < 0.0 { (open.over + 1).min(last) } else { open.over.saturating_sub(1) };
             return;
+        }
+        if let Some(i) = self.face.over(self.page, touch.at).filter(|&i| matches!(self.face.meters[i].shows, Shows::Own(..))) {
+            return self.touch_meter(i, touch, acts);
         }
         if let Some(part) = self.hit(touch.at) {
             // For choices, turning up goes to the previous one, turning down to the next one
@@ -773,15 +903,14 @@ impl Screen {
             return true;
         }
         if key == Key::Tab {
-            // The parts, the buttons, the name of the sound, the columns of the foot
-            let bar = self.face.parts.len() + self.buttons.len();
-            let count = bar + 1 + self.foot.as_ref().map_or(0, |foot| foot.choices().count());
-            let step = |i: usize| (i + if fine { count - 1 } else { 1 }) % count;
-            let mut next = self.focus.map_or(if fine { count - 1 } else { 0 }, step);
-            if next == bar && self.bar.is_none() {
-                next = step(next);
+            let stops = self.stops();
+            let count = stops.len();
+            if count == 0 {
+                return false;
             }
-            if let Some(page) = self.face.parts.get(next).and_then(|part| part.page) {
+            let now = self.focus.and_then(|focus| stops.iter().position(|stop| *stop == focus));
+            let next = stops[now.map_or(if fine { count - 1 } else { 0 }, |i| (i + if fine { count - 1 } else { 1 }) % count)];
+            if let Some(page) = self.page_of(next) {
                 self.leaf(page);
             }
             self.look_at(Some(next));
@@ -795,6 +924,9 @@ impl Screen {
                 _ => return false,
             }
             return true;
+        }
+        if let Some(i) = part.checked_sub(self.stale.len()) {
+            return self.key_to_part(i, key, fine, acts);
         }
         if let Some(i) = part.checked_sub(self.face.parts.len()) {
             if i == self.buttons.len() {
@@ -841,7 +973,9 @@ impl Screen {
                 foot.stale = true;
                 continue;
             }
-            self.stale[i] = true;
+            if let Some(stale) = self.stale.get_mut(i) {
+                *stale = true;
+            }
             if let Some(button) = i.checked_sub(self.face.parts.len()).and_then(|i| self.buttons.get_mut(i)) {
                 button.leave(); // a hold that was started with Enter
             }
@@ -851,13 +985,14 @@ impl Screen {
     // ---- Buttons ----
 
     fn touch_button(&mut self, i: usize, touch: &Touch) {
-        if self.buttons[i].touch(touch) {
+        let lens = self.face.buttons[i].lens;
+        if self.buttons[i].touch(&Touch { at: lens.near(touch.at), from: lens.near(touch.from), ..*touch }) {
             self.pressed.push(i);
         }
     }
     /// Hands over the buttons that counted, in order. A hold counts while nothing is touched, so this is called after `step`
     pub(crate) fn presses(&mut self) -> impl Iterator<Item = usize> {
-        std::mem::take(&mut self.pressed).into_iter()
+        std::mem::take(&mut self.pressed).into_iter().map(|i| self.face.buttons[i].action)
     }
 
     /// The host took the keys away from this window
@@ -893,7 +1028,7 @@ impl Screen {
     pub(crate) fn unfold_sounds(&mut self, all: Vec<sounds::Sound>, now: Option<usize>, back: Option<String>) {
         let Some(bar) = self.bar.as_mut().filter(|bar| bar.stand == Stand::Open) else { return };
         (bar.all, bar.back) = (all, back);
-        let (rows, lead, from) = (bar.rows(), bar.lead(), bar.area);
+        let (rows, lead, from) = (bar.rows(), bar.lead(), self.face.bar_lens.real(bar.area));
         self.open = Some(Open::new(Whose::Sounds, rows, lead, from, now.map_or(0, |now| lead + now)));
     }
     fn refresh_bar(&mut self, change: impl FnOnce(&mut Bar) -> bool) {
@@ -969,7 +1104,7 @@ impl Screen {
 
     /// The column that is meant by a number for the keys
     fn foot_at(&self, focus: usize) -> Option<Column> {
-        self.foot.as_ref()?.choices().nth(focus.checked_sub(self.face.parts.len() + self.buttons.len() + 1)?)
+        self.foot.as_ref()?.choices().nth(focus.checked_sub(self.foot_from())?)
     }
     fn press_foot(&mut self, column: Column) {
         if self.foot.as_mut().is_some_and(|foot| foot.press(column) == foot::Do::Fold) {
@@ -1043,7 +1178,7 @@ impl Screen {
     fn unfold(&mut self, part: usize) {
         let now = self.shown[self.face.parts[part].param] as usize;
         let rows = self.face.param(part).steps.iter().map(|step| step.to_string()).collect();
-        self.open = Some(Open::new(Whose::Part(part), rows, 0, self.face.parts[part].area, now));
+        self.open = Some(Open::new(Whose::Part(part), rows, 0, self.face.parts[part].lens.real(self.face.parts[part].area), now));
     }
     /// Closes it without choosing
     fn shut(&mut self) {
@@ -1173,8 +1308,14 @@ impl Screen {
 
     /// Reads back all the text drawn now with its place (pixels at 100 %). The first number is that of Face::place(), or None for the names of the product, the sound and the pages
     pub(crate) fn words(&self) -> Vec<(Option<usize>, Said)> {
-        let list = 2 + self.face.parts.len() + self.meters.len() + self.buttons.len();
-        let of = |group: usize| if group >= list { self.open.as_ref().filter(|_| group == list).and_then(|open| if let Whose::Part(part) = open.whose { Some(part) } else { None }) } else { group.checked_sub(2) };
+        let (knobs, buttons, list) = (self.knobs_from(), self.buttons_from(), self.list_at());
+        let of = |group: usize| match group {
+            0 | 1 => None,
+            _ if group < knobs => Some(self.face.parts.len() + group - 2),
+            _ if group < buttons => Some(group - knobs),
+            _ if group < list => Some(group - 2),
+            _ => self.open.as_ref().filter(|_| group == list).and_then(|open| if let Whose::Part(part) = open.whose { Some(part) } else { None }),
+        };
         self.canvas.words().map(|(group, said)| (of(group), Said { area: self.near(said.area), ..said })).collect()
     }
     fn near(&self, area: Area) -> Area {

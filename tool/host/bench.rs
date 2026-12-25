@@ -229,6 +229,7 @@ pub struct Options {
     pub out: PathBuf,         // the folder to write new records to
     pub new: Option<String>,  // the version to record newly
     pub actions: Vec<String>, // the ids of the buttons in the window, in the same order as in the window
+    pub hidden: Vec<u32>,     // knobs that are not in the window on purpose
     pub saves: bool,          // the product has [[saved]]
     pub mpe: bool,            // the product receives the movements of each finger
     pub silent: bool,         // the product only sends notes

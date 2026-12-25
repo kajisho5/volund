@@ -25,7 +25,7 @@ first-blade/
   volund.toml        製品の情報。人（と AI）が書く
   Cargo.toml         Rust のふつうのプロジェクトとして、IDE でも開ける
   src/lib.rs         音の処理
-  ui/index.html      なくてもよい。なければ標準の画面になる
+  src/parts.rs       なくてもよい。窓に置く、自分の部品（11.2）
   presets/           なくてもよい。製品に付ける音色（10 章）
   tests/states/      公開したバージョンごとの曲と、その音の指紋（15 章）
   AGENTS.md          AI 用の決まりとコマンド
@@ -183,10 +183,19 @@ size = [560, 320]
 | `saved.id` | ○ | | `param.id` と同じ決まり。Rust での名前も、つまみと重ねない。出荷したら変えない |
 | `saved.count` | | `1` | 数の個数。1〜4096 の整数 |
 | `saved.default` | | `0.0` | それぞれの、初めの値。有限の数 |
-| `ui.size` | | 自動 | 100 % のときの幅と高さ。200〜4000。部品は、入るだけ大きく、まんなかに描く |
+| `ui.size` | | 自動 | 100 % のときの幅と高さ。200〜4000。部品は、入るだけ大きく、まんなかに描く。`[[place]]` があれば、置いた場所のまま |
 | `ui.theme` | | `auto` | `light`、`dark`、`auto`（OS の設定に合わせる。11.5） |
-| `ui.engine` | | `auto` | `light` は軽い窓、`web` は WebView。`auto` は自動で選ぶ（11.4） |
+| `ui.engine` | | `auto` | `auto` と `light` は軽い窓、`web` は WebView の自由な窓（11.4） |
 | `ui.zoom` | | `[75, 300]` | 拡大率の下限と上限（%）。間に 100 があること |
+| `ui.hidden` | | | わざと窓に出さないつまみの id。DAW からは動かせる |
+| `place.id` | ○ | | 置くもの。つまみ・`[[readout]]`・`[[action]]` の id か、`volund.title`・`volund.sounds`・`volund.pages`（11.2）。`own` とは一緒に書けない |
+| `place.own` | ○ | | 自分の部品。`parts::pad` のような、製品のコードの中の関数。`id` とは一緒に書けない |
+| `place.params` | | | `own` のとき、その部品が動かすつまみの id。16 個まで |
+| `place.readout` | | | `own` のとき、その部品が聞く `[[readout]]` の id |
+| `place.at` | ○ | | `[左, 上]`。100 % のときのピクセルで、0〜4000。メーターでは、名前の左上 |
+| `place.scale` | | `1.0` | 何倍の大きさか。0.5〜4 |
+| `place.width` | | 要るだけ | `scale` を掛ける前のピクセル。20〜4000。横に並ぶ名前、ボタン、幅の広いメーター、枠の行で使う |
+| `place.page` | | どのページにも | `[[page]]` の `name` |
 | `temper.allow` | | なし | 検査の基準をゆるめる。`check`・`value`・`reason` が必須 |
 | `ai.connect` | | `true` | `false` で、利用者の AI とのつなぎ口を外す（17.3） |
 | `sign`・`ship`・`license` | | なし | 19 章、20 章 |
@@ -1038,25 +1047,15 @@ volund.mix=100
 
 ### 11.1 部品
 
-```html
-<v-panel>
-  <v-knob param="drive"></v-knob>
-  <v-knob param="tone"></v-knob>
-  <v-switch param="shape"></v-switch>
-  <v-knob param="volund.mix"></v-knob>
-  <v-knob param="volund.output"></v-knob>
-  <v-meter source="output"></v-meter>
-</v-panel>
-```
+`volund.toml` に窓のことを何も書かなければ、全部が自動で並ぶ。左の名前は、`volund look` での呼び名：
 
 | 部品 | 使いどころ |
 | --- | --- |
-| `v-knob`・`v-slider`・`v-number` | 連続する値 |
+| `v-knob` | 連続する値と、回して選ぶ段階 |
 | `v-switch`・`v-select` | 段階 |
 | `v-meter` | `[[readout]]`（5.4） |
-| `v-graph` | 曲線（値の並び） |
 | `v-button` | `[[action]]`（5.5） |
-| `v-panel`・`v-label` | 並べ方と文字 |
+| `v-own` | 製品のコードで作った部品（11.2） |
 
 どの値の部品も、ドラッグ、ホイール、ダブルクリックで既定値、数値の直接入力、矢印キーで動く。`help` の文を説明として出し、読み上げ用の名前にも使う。
 
@@ -1277,7 +1276,70 @@ Off と On だけの切り替えで使えるもの：
 
 `loudness`・`spectrum`・`spectrogram`・`history`・`overlay`・`difference`・`ghost`・`residue`・`trace` は横に広く、行の空いた所まで広がる。
 
-### 11.2 JavaScript
+### 11.2 窓を自分で組み立てる
+
+`[[place]]` を 1 つでも書くと、書いたものだけが、書いた場所に出る。VOLUND 本体は直さなくてよい：
+
+```toml
+[ui]
+size   = [460, 380]
+hidden = ["volund.output"]   # わざと窓に出さない
+
+[[place]]
+id = "volund.title"
+at = [28, 18]
+
+[[place]]
+id    = "drive"
+at    = [28, 70]
+scale = 1.5
+
+[[place]]
+own    = "parts::pad"        # 自分の部品
+params = ["tone", "volund.mix"]
+at     = [260, 70]
+```
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="../images/figures/place-ja-dark.svg">
+  <img src="../images/figures/place-ja-light.svg" width="760" alt="volund.toml の [[place]] が、つまみと自分の部品の置き場所を決める。自分の部品は、values() でつまみを動かし、set() で今の位置を受け取る">
+</picture>
+
+- **いまの窓から始められる。** `volund look --places` が、いまの並びを `build/look/places.toml` に書き出す。それを `volund.toml` に入れても、窓は 1 ピクセルも変わらない。そこから動かしていく。
+- 枠の行は 3 つ：`volund.title`（製品の名前）、`volund.sounds`（音色の名前。10 章）、`volund.pages`（ページの名前）。`page` を書いた部品はそのページでしか見えないので、`volund.pages` も要る。
+- `volund.toml` に書いた順番に関係なく、メーターと自分の部品が後ろ、つまみとボタンが前。押したときは、前にあるものが受け取る。
+- `scale` は、部品をまるごと大きくする。端から端まで引く長さは、200 ピクセルのまま。
+- 置いてもなく、`ui.hidden` にもないつまみは、`volund check` が知らせる（U02）。窓からはみ出していれば、`volund temper` が止める。
+- 同じつまみを、2 か所以上に置いてもよい。どれも一緒に動く。
+
+**自分の部品**は、製品のコードの中の関数。`params` に書いたつまみを受け取り、`Piece`（自分を線と文字で描くもの）を返す。要るものは `use volund::draw::*;` でそろう。そのまま動く例は、[窓の部品](window.md) の 1.1 にある。
+
+| 何 | どうなるか |
+| --- | --- |
+| 値 | つまみの動く幅と同じ 0〜1 で、`params` の順。`Knob::text(x)` は人が読む形の値、`Knob::place(x)` は人が読む単位の値の位置 |
+| DAW から | 窓が開く前と、つまみがほかで動くたびに `set(values)` が呼ばれる。その部品を押している間は呼ばれない。最初の絵の前に、そこへ動くための `step()` が 1 秒ぶんまで呼ばれる |
+| DAW へ | 触る・キーのたびに `values()` を読み、変わったものを DAW に渡す。「つかんだ」「離した」の組は VOLUND が送る。押している間に窓が消えたときも送る |
+| 段階 | DAW に渡るのは、いちばん近い段階。離したときに、本当の位置が `set` で届く |
+| 初めの値に戻す | 二度押しか Delete で、その部品のつまみが全部初めの値に戻り、`reset()` が呼ばれる |
+| キー | `params` があれば、Tab で止まる。使ったキーには `key()` が `true` を返す |
+| 音 | `readout` を書けば `hear()`。`kind = "change"` なら `weigh()` |
+| 中の間違い | panic したら、その場所に名前を赤で出す。窓のほかの部分・音・DAW は続く |
+
+### 11.3 決まり
+
+- 値を見に行くのは 1 秒に約 60 回。描くのは、変わった所だけ。窓を閉じている間は 0 回。
+- 描くのに使う時間は、全体の 4 割まで。1 回に 6.4 ミリ秒より長くかかる窓は、描く回数のほうが減る（10 ミリ秒なら 1 秒に約 30 回）。動く速さと、触ってから値が変わるまでの速さは変わらない。
+- 窓を閉じたら、メモリを返す。
+
+### 11.4 自由な窓（まだ）
+
+線と文字では作れない窓もある。JavaScript で動く HTML のページなど。そのときは `ui.engine = "web"` で、OS の WebView に `ui/index.html` を出せるようにする。
+
+| | 軽い窓（今ある） | 自由な窓（まだ） |
+| --- | --- | --- |
+| 作り方 | `[[place]]` と、Rust の部品 | HTML・CSS・JavaScript |
+| 描くもの | VOLUND（CPU で描く） | OS の WebView |
+| ブラウザの共有 | 使わない | Windows は同じ作者のプラグインで 1 つ、Linux は同じ DAW で 1 つ。macOS は未確認 |
 
 ```js
 const drive = volund.param("drive");
@@ -1289,30 +1351,10 @@ volund.readout("gr");              // [[readout]] の値
 volund.action("learn", "start");   // [[action]] を呼ぶ
 ```
 
-約束するのはこの API だけ。ページと VOLUND の間でやり取りする文字の形は約束しない。
-
-### 11.3 決まり
-
-- 値を見に行くのは 1 秒に約 60 回。描くのは、変わった所だけ。窓を閉じている間は 0 回。
-- 描くのに使う時間は、全体の 4 割まで。1 回に 6.4 ミリ秒より長くかかる窓は、描く回数のほうが減る（10 ミリ秒なら 1 秒に約 30 回）。動く速さと、触ってから値が変わるまでの速さは変わらない。
+- 約束するのはこの API だけにする。ページと VOLUND の間でやり取りする文字の形は約束しない。
 - 外への通信は、ページの設定（Content-Security-Policy の `default-src 'none'`）で止める。
 - ページから届いたものは、長さ・番号・範囲を確かめてから使う。1 回 1 MB まで。
-- 画面の試し見は `volund live --ui`。ブラウザで開き、擬似の値で動かす。
-
-### 11.4 2 つの描き方
-
-| | 軽い窓（`light`） | 自由な窓（`web`） |
-| --- | --- | --- |
-| 選ばれる条件 | `ui/index.html` に `v-` の部品と、色などの変数だけがある。またはファイルがない | それ以外 |
-| 描くもの | VOLUND（CPU で描く） | OS の WebView |
-| 日本語の入力 | OS の入力欄を重ねる | そのまま |
-| 読み上げ | 部品を OS の仕組みに登録する | WebView に任せる |
-| ブラウザの共有 | 使わない | Windows は同じ作者のプラグインで 1 つ、Linux は同じ DAW で 1 つ。macOS は未確認 |
-
-- どちらも、窓を閉じたらメモリを返す。
-- `forge` は、どちらを選んだかを出す。`web` になったときは、その理由になった行も出す。
-- `ui.engine = "light"` と書いてあるのに軽い窓で描けない書き方があれば、エラーにする。
-- 今あるのは、標準の画面を描く軽い窓だけ。`ui/index.html`、`ui.engine`、日本語の入力、読み上げ、`help` の表示はまだ。
+- 日本語の入力・読み上げ・`help` の表示は、軽い窓でもまだ。
 
 ### 11.5 窓の口
 
@@ -1641,11 +1683,11 @@ typedef struct volund_replay {
 | 番号 | 見ること | 合格 |
 | --- | --- | --- |
 | U01 | 開く | エラー 0、外への通信 0 |
-| U02 | 部品とパラメータの結び付き | 結び付かない部品 0、画面から動かせないパラメータ 0 |
+| U02 | 部品とパラメータの結び付き | 窓にも `ui.hidden` にもないつまみ 0、窓からはみ出すつまみ 0 |
 | U03 | キーボードだけの操作 | すべての値を動かせる。名前がある |
 | U04 | 窓の文字（75〜200 %） | 途中で切れた文字・どのパソコンでも読めるとは限らない文字（11.6）・はみ出し・重なり 0。文字だけは `volund check` も先に知らせる |
 | U05 | 初回・プリセットなし・エラーの画面 | それぞれ表示がある |
-| U06 | 軽い窓と WebView の見た目 | 部品の位置のずれが 1 画素以内 |
+| U06 | 自由な窓（11.4）の、OS ごとの WebView での見た目 | 部品の位置のずれが 1 画素以内 |
 
 ### F 形式（5）
 
@@ -1836,11 +1878,12 @@ typedef struct volund_replay {
 | `--theme light\|dark` | 地の色。書かなければ両方 |
 | `--zoom 2` | 大きさ。0.5〜4 |
 | `--page 2` | 何ページ目か。`[[page]]` の名前でもよい。書かなければ 1 |
+| `--places` | いまの並びを、`[[place]]` の形で `places.toml` にも書き出す。そこから動かして始められる（11.2）。`volund.toml` に `[[place]]` がもうあれば使えない |
 | `--out <フォルダ>` | 置く場所。書かなければ `build/look` |
 
-`--json` の `parts` は、部品ごとの `kind`（11.1 の名前）・`param`（ID。メーターなら `readout`、ボタンなら `action`）・`page`（何ページ目か。どのページでも見えるものは `null`）・`name`・`text`（今の文字。メーターとボタンにはない）・`x`・`y`・`width`・`height`（等倍での画素）。絵の大きさは `width`・`height`。
+`--json` の `parts` は、部品ごとの `kind`（11.1 の名前）・`param`（ID。メーターなら `readout`、ボタンなら `action`、自分の部品なら `own` と `params`）・`page`（何ページ目か。どのページでも見えるものは `null`）・`name`・`text`（今の文字。メーターとボタンにはない）・`x`・`y`・`width`・`height`（等倍での画素）。枠の行は `names`。絵の大きさは `width`・`height`。
 
-`words` は、描いた文字の全部。絵を見なくても、何がどこに読めるかが分かる。1 つごとに `text`（描いたとおりの文字）・`of`（部品の ID。製品の名前とページの名前では `null`）・`x`・`y`・`width`・`height`（大文字の上から、文字の下の線まで。等倍での画素）・`cut`（入りきらずに切れていれば `true`）・`missing`（VOLUND にもこのパソコンにもなく、この絵で □ になった文字の数）。切れた文字と □ は、U04 の警告としても知らせる。
+`words` は、描いた文字の全部。絵を見なくても、何がどこに読めるかが分かる。1 つごとに `text`（描いたとおりの文字）・`of`（部品の ID。製品の名前とページの名前では `null`）・`x`・`y`・`width`・`height`（大文字の上から、文字の下の線まで。等倍での画素）・`cut`（入りきらずに切れていれば `true`）・`missing`（VOLUND にもこのパソコンにもなく、この絵で □ になった文字の数）。切れた文字と □ は U04 の警告、窓からはみ出した部品は U02 の警告としても知らせる。
 
 メーターがあれば、見本の音（太鼓と 3 つの高さの音を 3 秒）を製品に通して、その終わりの様子を描く。何度描いても同じ絵になる。
 

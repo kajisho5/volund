@@ -114,7 +114,7 @@ The DSP can also be in C, C++ or Zig: `volund new first-blade --core cpp` makes 
 | An AI agent can build a plugin and check its own work | The guide, the checks and `volund look`, which draws the window into an image, are done. `volund listen` tells it in numbers how the plugin sounds, and what is in a finished sound. Connecting it to an AI app is still to come |
 | Save a sound under a name, and get it back in any DAW | Done: the window has the list, and a product can come with sounds of its own. Confirmed in one DAW on Linux |
 | One switch removes the added latency while recording | Still to come |
-| Opening the window takes little memory | A window that lines up the parameters and meters by itself is done (it opened and worked in Ardour on Linux; not tried yet in DAWs on Windows and macOS). Its memory has not been measured yet |
+| Opening the window takes little memory | Done for windows that line up by themselves or are put together in `volund.toml`, with parts of your own in Rust (it opened and worked in Ardour on Linux; not tried yet in DAWs on Windows and macOS). Its memory has not been measured yet |
 | You can check for yourself what is inside a plugin by someone you don't know | Design only |
 | Signing, distribution and updates, all from the command line | Still to come |
 

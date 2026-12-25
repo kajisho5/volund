@@ -74,7 +74,7 @@ pub fn not_yet(code: &str) -> Option<&'static str> {
         "F03" if !cfg!(target_os = "macos") => pick("auval は macOS にしかない", "auval exists only on macOS"),
         "P05" | "R02" | "R03" | "R04" => pick("この検査を、まだ作っていない", "this check is not implemented yet"),
         "F04" | "F05" => pick("AAX を作る部分は、まだない", "building AAX is not implemented yet"),
-        "U01" | "U06" => pick("自分で書く画面（ui/index.html）を、まだ作っていない", "your own window (ui/index.html) is not implemented yet"),
+        "U01" | "U06" => pick("HTML で作る自由な窓を、まだ作っていない", "the free window in HTML is not implemented yet"),
         "U03" | "U05" => pick("この検査を、まだ作っていない", "this check is not implemented yet"),
         _ => return None,
     })
@@ -269,6 +269,10 @@ fn hints(project: &Project, lock: &Lock) -> Vec<OsString> {
     if !project.actions.is_empty() {
         let ids = project.actions.iter().map(|action| action.id.as_str()).collect::<Vec<_>>().join(",");
         hints.extend(["--actions".into(), ids.into()]);
+    }
+    let hidden: Vec<String> = project.hidden.iter().filter_map(|id| lock.numbers.get(id)).map(i64::to_string).collect();
+    if !hidden.is_empty() {
+        hints.extend(["--hidden".into(), hidden.join(",").into()]);
     }
     hints
 }

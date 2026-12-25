@@ -3,7 +3,7 @@
 use std::ffi::{c_char, c_int, c_void};
 
 /// Used as the name of an extension in CLAP, and as a 16-byte number in VST3. When its form changes, give it another name, also of 16 characters
-pub const INSPECTOR: &[u8; 16] = b"volund.inspect.7";
+pub const INSPECTOR: &[u8; 16] = b"volund.inspect.8";
 
 #[repr(C)]
 #[allow(missing_docs)]
@@ -51,12 +51,14 @@ pub struct Look {
 #[allow(missing_docs)]
 pub struct Place {
     pub kind: c_int, // its place in KINDS
-    pub param: u32,  // the number in volund.lock. For v-meter, which [[readout]] it is, and for v-button, which [[action]], from 0
+    pub param: u32,  // the number in volund.lock. For v-meter, which [[readout]] it is, for v-button, which [[action]], and for v-own, which [[place]], from 0
     pub page: c_int, // which page it is on, from 0. −1 if it can be seen on every page
     pub x: f32,
     pub y: f32,
     pub width: f32,
     pub height: f32,
+    pub count: c_int,      // for v-own, how many knobs it moves
+    pub params: [u32; 16], // and which (the numbers in volund.lock)
 }
 
 /// One text that was drawn. The position is in pixels at 100 %, from the top of the capitals to the line under the letters
@@ -75,4 +77,4 @@ pub struct Word {
 }
 
 /// The names of the parts (docs/spec.md 11.1)
-pub const KINDS: [&str; 5] = ["v-knob", "v-switch", "v-select", "v-meter", "v-button"];
+pub const KINDS: [&str; 9] = ["v-knob", "v-switch", "v-select", "v-meter", "v-button", "v-own", "v-title", "v-sounds", "v-pages"];

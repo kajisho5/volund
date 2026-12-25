@@ -18,7 +18,7 @@ use crate::view::piece::{Key, Phase, Touch};
 use crate::view::screen::{Act, Screen};
 use crate::view::sheet::{DARK, LIGHT, NAME, Sheet, Theme};
 
-const NAMES: [&str; 8] = ["Learn", "Clear", "Tap", "Capture Room Noise", "Freeze", "Reset Peak Hold", "Undo", "Randomize"];
+pub(super) const NAMES: [&str; 8] = ["Learn", "Clear", "Tap", "Capture Room Noise", "Freeze", "Reset Peak Hold", "Undo", "Randomize"];
 
 /// Adds `count` buttons to the sample. Every other one is a hold. The looks run in order from `look`, two buttons to each
 fn dressed(plain: &'static PluginInfo, count: usize, look: usize) -> &'static PluginInfo {
@@ -66,7 +66,7 @@ impl Desk {
         moved
     }
     fn middle(&self, button: usize) -> Point {
-        let area = self.screen.face.buttons[button];
+        let area = self.screen.face.buttons[button].area;
         at((area.x0 + area.x1) * 0.5, (area.y0 + area.y1) * 0.5)
     }
     fn picture(&mut self) -> Vec<u32> {
@@ -187,13 +187,13 @@ fn button_layout() {
         let (plain, face) = (Face::standard(&SAMPLE), Face::standard(info));
         assert_eq!((face.width, face.buttons.len()), (plain.width, count), "the window does not get wider for buttons");
         assert!(face.height >= plain.height && Face::standard(with(&SAMPLE, 0)).height == plain.height);
-        let areas: Vec<_> = face.parts.iter().map(|part| part.area).chain(face.buttons.iter().copied()).collect();
+        let areas: Vec<_> = face.parts.iter().map(|part| part.area).chain(face.buttons.iter().map(|press| press.area)).collect();
         for (i, a) in areas.iter().enumerate() {
             assert!(a.x0 >= 0.0 && a.y0 >= 0.0 && a.x1 <= face.width && a.y1 <= face.height, "number {i} with {count}");
             assert!(areas[..i].iter().all(|b| a.x1 <= b.x0 || b.x1 <= a.x0 || a.y1 <= b.y0 || b.y1 <= a.y0), "number {i} with {count} overlaps");
         }
         for button in &face.buttons {
-            assert!(plain.parts.iter().any(|part| part.area.x0 == button.x0), "not in line with the columns of the knobs");
+            assert!(plain.parts.iter().any(|part| part.area.x0 == button.area.x0), "not in line with the columns of the knobs");
         }
     }
     // If there is room to the right of the choices, it goes there and the window gets no taller. The line under the name and the bottom edge align
@@ -201,8 +201,8 @@ fn button_layout() {
     let few: &'static PluginInfo = Box::leak(Box::new(PluginInfo { params, ..SAMPLE }));
     let (plain, one, two) = (Face::standard(few), Face::standard(with(few, 1)), Face::standard(with(few, 4)));
     let shape = one.parts.iter().find(|part| few.params[part.param].id == "shape").unwrap().area;
-    assert_eq!((one.height, one.buttons[0].y1), (plain.height, shape.y0 + 32.0));
-    assert!(one.buttons[0].x0 >= shape.x1 && two.height > plain.height && two.buttons[0].x0 == shape.x0);
+    assert_eq!((one.height, one.buttons[0].area.y1), (plain.height, shape.y0 + 32.0));
+    assert!(one.buttons[0].area.x0 >= shape.x1 && two.height > plain.height && two.buttons[0].area.x0 == shape.x0);
 }
 
 /// Press and let go: once. Letting go outside or having it taken away calls it off. In every look the press shows, and the first picture comes back
@@ -494,7 +494,7 @@ fn button_touched_at_random() {
         let (mid, away) = (desk.middle(dice.below(8)), if dice.unit() < 0.2 { 90.0 } else { 12.0 });
         let p = at(mid.x + (dice.unit() as f32 - 0.5) * away, mid.y + (dice.unit() as f32 - 0.5) * away);
         let phase = [Phase::Down, Phase::Move, Phase::Move, Phase::Up, Phase::Up, Phase::Leave, Phase::Over][dice.below(7)];
-        if desk.screen.hand() != Hand::Idle || phase == Phase::Over || (phase == Phase::Down && desk.screen.face.button(p).is_some()) {
+        if desk.screen.hand() != Hand::Idle || phase == Phase::Over || (phase == Phase::Down && desk.screen.face.button(0, p).is_some()) {
             desk.touch(phase, p);
         }
         if dice.unit() < 0.3 {

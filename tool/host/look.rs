@@ -50,7 +50,7 @@ fn look(b: &Bench) -> Done<Verdict> {
         return Ok(failed(say!("画像を書けない", "The image cannot be written"), found, say!("書ける", "a written file")));
     }
     let number = |x: f32| Value::from(f64::from(x));
-    let mut parts: Vec<Value> = Vec::new();
+    let (mut parts, mut names): (Vec<Value>, Vec<Value>) = (Vec::new(), Vec::new());
     for place in places(&*p) {
         let kind = KINDS.get(place.kind as usize).copied().unwrap_or_default();
         let [x, y, width, height] = [("x", place.x), ("y", place.y), ("width", place.width), ("height", place.height)].map(|(key, x)| (key, number(x)));
@@ -59,11 +59,20 @@ fn look(b: &Bench) -> Done<Verdict> {
             parts.push(table([("kind", kind.into()), (key, (place.param as usize).into()), ("page", Value::Null), ("name", Value::Null), x, y, width, height]));
             continue;
         }
+        let page = usize::try_from(place.page).map_or(Value::Null, |page| (page + 1).into());
+        if matches!(kind, "v-title" | "v-sounds" | "v-pages") {
+            names.push(table([("kind", kind.into()), x, y, width, height]));
+            continue;
+        }
+        if kind == "v-own" {
+            parts.push(table([("kind", kind.into()), ("own", (place.param as usize).into()), ("params", Value::Null), ("page", page), x, y, width, height]));
+            continue;
+        }
         let Some(i) = b.params.iter().position(|param| param.id == place.param) else { break };
         parts.push(table([
             ("kind", kind.into()),
             ("param", (place.param as usize).into()),
-            ("page", usize::try_from(place.page).map_or(Value::Null, |page| (page + 1).into())),
+            ("page", page),
             ("name", b.params[i].name.as_str().into()),
             ("text", p.text(i, values[i]).into()),
             x,
@@ -78,6 +87,6 @@ fn look(b: &Bench) -> Done<Verdict> {
         let of = said.part.map_or(Value::Null, Value::from);
         table([("text", said.text.into()), ("of", of), ("x", x), ("y", y), ("width", width), ("height", height), ("cut", said.cut.into()), ("missing", said.lost.into())])
     });
-    let more = vec![("width", (look.width as usize).into()), ("height", (look.height as usize).into()), ("parts", Value::List(parts)), ("words", Value::List(words.collect()))];
+    let more = vec![("width", (look.width as usize).into()), ("height", (look.height as usize).into()), ("parts", Value::List(parts)), ("names", Value::List(names)), ("words", Value::List(words.collect()))];
     Ok(Verdict { more, ..passed("") })
 }

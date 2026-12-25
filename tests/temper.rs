@@ -87,7 +87,7 @@ static SAMPLES: LazyLock<Samples> = LazyLock::new(|| {
     let mut names: Vec<String> = fs::read_dir(&sources).unwrap().map(|one| one.unwrap().path().file_stem().unwrap().to_str().unwrap().to_string()).collect();
     names.retain(|name| name != "delay" && name != "raw");
     names.sort();
-    names.extend(broken_raw().into_iter().chain(["raw_none", "same_number", "paged", "metered", "window_lost", "window_long", "window_strange", "first", "next_same", "next_late", "next_other"]).map(str::to_string));
+    names.extend(broken_raw().into_iter().chain(["raw_none", "same_number", "paged", "metered", "placed", "placed_outside", "window_lost", "window_long", "window_strange", "first", "next_same", "next_late", "next_other"]).map(str::to_string));
     for name in &names {
         make(&root.join(name), name, &sources, here);
     }
@@ -153,13 +153,14 @@ fn make(root: &Path, name: &str, sources: &Path, here: &Path) {
     put(&product, "Cargo.toml", &package);
     let source = match name {
         _ if is_raw(name) => "raw",
-        "same_number" | "paged" | "metered" | "window_lost" | "window_long" | "window_strange" | "first" | "next_same" | "next_late" | "next_other" => "good", // same_number has the same contents, but 2 knobs have the same number
+        "same_number" | "paged" | "metered" | "placed" | "placed_outside" | "window_lost" | "window_long" | "window_strange" | "first" | "next_same" | "next_late" | "next_other" => "good", // same_number has the same contents, but 2 knobs have the same number
         _ => name,
     };
     for (file, source) in [("src/lib.rs", source), ("src/delay.rs", "delay")] {
         let text = fs::read_to_string(sources.join(format!("{source}.rs"))).unwrap();
         let text = match name {
             _ if source == "delay" => text,
+            "placed" => replaced(&text, "volund::params!();", "volund::params!();\nmod parts;"),
             "metered" => replaced(&text, "            self.at = (self.at + 1)", "            b.show(&p.gr, 8.0 * self.level);\n            self.at = (self.at + 1)"),
             "next_same" => replaced(&text, "loud / (1.0 + loud.abs())", "loud * (1.0 / (1.0 + loud.abs()))"), // only the rounding differs
             "next_late" => replaced(&text, "* s.rate).round() as usize);\n            self.echo", "* s.rate).round() as usize + 100);\n            self.echo"), // the lookahead is 100 samples longer
@@ -168,11 +169,14 @@ fn make(root: &Path, name: &str, sources: &Path, here: &Path) {
         };
         put(&product, file, &text);
     }
+    put(&product, "src/parts.rs", include_str!("temper/parts.rs")); // only "placed" uses it
     let mut settings = match name {
         "bare" => SETTINGS.split("[frame]").next().unwrap().to_string(), // Bypass is the only knob
         "good" | "same_number" | "sidechain" | "unrouted" => format!("{SETTINGS}\n[audio]\nsidechain = true\n"),
         "paged" => paged(),
         "metered" => metered(),
+        "placed" => placed(),
+        "placed_outside" => placed_outside(),
         "window_lost" => SETTINGS.to_string() + "\n[[page]]\nname = \"Main\"\nparams = [\"drive\", \"size\", \"volund.mix\", \"volund.output\"]\n", // no Shape
         "window_long" => replaced(SETTINGS, "[\"Soft\", \"Hard\"]", "[\"Soft\", \"Hard\", \"A Name Longer Than the Window\"]"),
         "window_strange" => replaced(SETTINGS, "name = \"Drive\"", "name = \"เสียง\""),
@@ -278,6 +282,7 @@ samples! { GOOD good:
     button "",
     button_keeps "",
     job "",
+    placed "",
     bare "",
     raw_none "",
 }
@@ -306,6 +311,7 @@ samples! { BROKEN broken:
     too_loud "P01",
     touch_unread "S20",
     unrouted "S12",
+    placed_outside "U02 U04",
     window_lost "U02",
     window_long "U04",
     window_strange "U04",
@@ -446,12 +452,28 @@ pub fn product(name: &str) -> Scene {
     let settings = match name {
         "paged" => paged(),
         "metered" => metered(),
+        "placed" => placed(),
+        "placed_outside" => placed_outside(),
         "button" => buttoned(),
         _ => SETTINGS.to_string(),
     };
     let scene = Scene::with(&settings);
     build(&scene, name);
     scene
+}
+/// One whose window was put together by hand, with a part of its own
+fn placed() -> String {
+    let one = |id: &str, rest: &str| format!("\n[[place]]\nid = \"{id}\"\n{rest}\n");
+    let own = "\n[[place]]\nown = \"parts::pad\"\nparams = [\"drive\", \"volund.mix\"]\nreadout = \"out\"\nat = [260, 70]\n";
+    let window = "\n[ui]\nsize = [460, 380]\nhidden = [\"volund.output\"]\n\n[[readout]]\nid = \"out\"\nname = \"Out\"\nkind = \"output\"\n";
+    let places = [one("volund.title", "at = [28, 18]"), one("volund.bypass", "at = [330, 14]"), one("size", "at = [28, 70]\nscale = 1.5"), one("shape", "at = [40, 300]\nwidth = 200"), own.into()];
+    [SETTINGS, window, &places.concat()].concat()
+}
+/// The same with Shape half outside the window, and without the part of its own
+fn placed_outside() -> String {
+    let own = "own = \"parts::pad\"\nparams = [\"drive\", \"volund.mix\"]\nreadout = \"out\"";
+    let window = replaced(&placed(), "at = [40, 300]", "at = [440, 300]");
+    replaced(&replaced(&window, own, "id = \"drive\""), "hidden = [", "hidden = [\"volund.mix\", ")
 }
 /// One whose window is divided into 2 pages
 fn paged() -> String {

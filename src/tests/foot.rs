@@ -1,10 +1,12 @@
 //! The row below the window of a program without a DAW: the table with all its cells, all the orders, and what the columns say (src/view/foot.rs)
 
+use super::place::{own, pad, placed, put};
 use super::view::SAMPLE;
 use super::*;
 use crate::app::choice::{Choice, Midi};
 use crate::app::columns::{Gone, entries, rows};
 use crate::app::{Device, Facts, Wanted};
+use crate::glue::What;
 use crate::view::foot::{Column, Do, Entry, Foot, Stand, Turn, Want, next};
 use crate::view::line::{Point, at};
 use crate::view::piece::{Key, Phase, Touch};
@@ -173,6 +175,34 @@ fn foot_with_the_keys_alone() {
     assert!(desk.key(Key::Tab) && desk.key(Key::Enter));
     assert_eq!(desk.foot().wants(), [Want::Rows(Column::Output)]);
     assert!(desk.key(Key::Escape) && !desk.foot().is_open());
+}
+
+/// In a window put together by hand, the keys reach a part of the product and the foot, and neither is taken for the other
+#[test]
+fn foot_below_a_window_put_together_by_hand() {
+    let info = placed(&SAMPLE, vec![put(What::Param(6), 10.0, 10.0), put(own(pad, &[7, 6]), 200.0, 50.0)]);
+    let mut desk = Desk::new(info, LIGHT, 1.0);
+    desk.settle();
+    assert!(desk.key(Key::Tab) && desk.key(Key::Tab)); // the knob, then the part of the product
+    assert!(desk.key(Key::Left) && !desk.acts.is_empty());
+    desk.acts.clear();
+    assert!(desk.key(Key::Tab) && desk.key(Key::Enter));
+    assert_eq!(desk.foot().wants(), [Want::Rows(Column::Output)]);
+    assert!(desk.key(Key::Escape) && desk.acts.is_empty());
+    let columns = desk.foot().choices().count();
+    (0..columns).for_each(|_| assert!(desk.key(Key::Tab)));
+    assert!(desk.key(Key::Up)); // round again, to the knob
+    assert!(matches!(desk.acts[..], [Act::Grab(_), Act::Turn(..), Act::Free(_)]), "{:?}", desk.acts);
+    // A press on the foot does not reach the part above it, and the other way round
+    desk.acts.clear();
+    let p = desk.middle(Column::Output);
+    desk.press(p);
+    assert!(desk.acts.is_empty());
+    assert_eq!(desk.foot().wants(), [Want::Rows(Column::Output)]);
+    desk.key(Key::Escape);
+    desk.settle();
+    desk.press(at(250.0, 75.0));
+    assert!(!desk.acts.is_empty() && desk.foot().wants().is_empty());
 }
 
 /// Something that cannot be is shown with its own name and not with the name of what was there before. Then everything is as it was

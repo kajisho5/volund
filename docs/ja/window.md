@@ -32,7 +32,99 @@ look = "tilt"
 - それぞれの見せ方は、[仕様書](spec.md) 11.1 にある。`[[readout]]` には、ほかに [もっとある窓の部品](looks.md) の名前も書ける。
 - 使った部品だけが、できあがったプラグインに入る。
 - `volund forge` のあとで `volund look` を動かすと、窓の絵が `build/look/` にできる。
-- 製品のコードの中で、自分だけの部品を描く口は、まだない。新しい部品は、次の章からの手順で VOLUND に足す。
+- 合うものがなければ、自分で描く。自分の製品の中に置くなら 1.1、みんなが使えるように VOLUND に足すなら 3 章。
+
+### 1.1 自分の製品の中に、自分の部品
+
+部品を製品の中で描いて、好きな場所に置くこともできる。VOLUND 本体は直さなくてよい。どこに置くかを `volund.toml` に書く：
+
+```toml
+[[place]]
+own    = "parts::pad"
+params = ["tone", "volund.mix"]
+at     = [260, 70]
+```
+
+`src/lib.rs` に `mod parts;` と書き、`src/parts.rs` にこう書く：
+
+```rust
+//! 2 つのつまみを一度に動かすパッド。1 つ目は左右、2 つ目は上下
+
+use volund::draw::*;
+
+const SIDE: f32 = 160.0;
+
+/// `volund.toml` の `own = "parts::pad"` が、この関数を指す。`knobs` は `params` に書いたつまみで、順番も同じ
+pub fn pad(knobs: &[Knob]) -> Box<dyn Piece> {
+    Box::new(Pad { knobs: [knobs[0], knobs[1]], goal: [0.0; 2], seen: [Spring::new(0.0); 2] })
+}
+
+struct Pad {
+    knobs: [Knob; 2],
+    goal: [f32; 2],    // つまみの位置。0〜1
+    seen: [Spring; 2], // 点を描く場所。`goal` を追いかける
+}
+
+impl Piece for Pad {
+    fn size(&self) -> (f32, f32) {
+        (SIDE, SIDE + 24.0)
+    }
+
+    fn draw(&self, to: &mut Sheet) {
+        let p = at(self.seen[0].at * SIDE, (1.0 - self.seen[1].at) * SIDE);
+        to.frame(Area::of(0.0, 0.0, SIDE, SIDE), THIN, HINT);
+        to.line(at(p.x, 0.0), at(p.x, SIDE), THIN, FAINT);
+        to.line(at(0.0, p.y), at(SIDE, p.y), THIN, FAINT);
+        to.dot(p, 6.0, INK);
+        to.text(&self.knobs[0].text(self.goal[0]), at(0.0, SIDE + 18.0), UNIT, SOFT, Side::Left);
+        to.text(&self.knobs[1].text(self.goal[1]), at(SIDE, SIDE + 18.0), UNIT, SOFT, Side::Right);
+    }
+
+    fn step(&mut self, seconds: f32) -> bool {
+        let [x, y] = &mut self.seen;
+        x.go(self.goal[0], 0.03, 0.001, seconds) | y.go(self.goal[1], 0.03, 0.001, seconds)
+    }
+
+    fn touch(&mut self, touch: &Touch) {
+        if matches!(touch.phase, Phase::Down | Phase::Move) {
+            self.goal = [(touch.at.x / SIDE).clamp(0.0, 1.0), (1.0 - touch.at.y / SIDE).clamp(0.0, 1.0)];
+        }
+    }
+
+    fn key(&mut self, key: Key, fine: bool) -> bool {
+        let by = if fine { 0.001 } else { 0.01 };
+        let (i, by) = match key {
+            Key::Right => (0, by),
+            Key::Left => (0, -by),
+            Key::Up => (1, by),
+            Key::Down => (1, -by),
+            _ => return false,
+        };
+        self.goal[i] = (self.goal[i] + by).clamp(0.0, 1.0);
+        true
+    }
+
+    /// つまみが、DAW・音色・ほかの部品で動いた
+    fn set(&mut self, values: &[f32]) {
+        self.goal = [values[0], values[1]];
+    }
+
+    /// 触る・キーのたびに読まれる。変わったものが DAW へ行く
+    fn values(&self) -> &[f32] {
+        &self.goal
+    }
+
+    fn says(&self) -> String {
+        let one = |i: usize| format!("{} {}", self.knobs[i].name(), self.knobs[i].text(self.goal[i]));
+        format!("{}, {}", one(0), one(1))
+    }
+}
+```
+
+- `[[place]]` を 1 つ書いたら、窓に出すほかのものにも要る。先に `volund look --places` を流すと、いまの並びのまま全部を書き出す。詳しくは[仕様書](spec.md) 11.2。
+- 部品の約束（2 章）と、描く・動かす・触る（4〜6 章）は、VOLUND の中の部品も自分の部品も同じ。要るものは `use volund::draw::*;` でそろう。
+- つまみを動かす部品だけの関数が 2 つある。`set(values)` は今の位置を知らせ、`values()` は触るたびに「どこへ動かすか」を聞く。どちらも 0〜1 の数。
+- `volund look` で絵にできる。文字は、ほかの部品と同じように `volund temper` が確かめる（U04）。
 
 ## 2. 部品の約束
 
@@ -43,7 +135,7 @@ look = "tilt"
   <img src="../images/figures/piece-ja-light.svg" width="760" alt="窓に届いた音は hear()、指は touch()、時間は step() を通って、部品が覚えているものを変える。draw() は覚えているものだけから線を並べ、前と違う 16×16 画素の所だけが塗り直される">
 </picture>
 
-`src/view/piece.rs` の `Piece` を実装する。要るのは `size` と `draw` だけで、ほかは使うものだけ書く。
+`Piece`（`src/view/piece.rs`。製品の中では `use volund::draw::*;`）を実装する。要るのは `size` と `draw` だけで、ほかは使うものだけ書く。
 
 | 関数 | いつ呼ばれるか | すること |
 | --- | --- | --- |
@@ -54,6 +146,7 @@ look = "tilt"
 | `key(key, fine)` | 選ばれている間に、キーが押されたとき | 使ったら `true` |
 | `step(seconds)` | 1 コマごと | 動きを進める。まだ動くなら `true` |
 | `draw(to)` | 1 コマごと | 今の様子を、線と文字で並べる |
+| `set(values)`・`values()` | つまみを動かす部品だけ（1.1） | 今の位置を受け取る。どこへ動かすかを答える |
 | `reset()` | 2 回続けて押したときなど | 初めに戻す |
 | `says()` | 値を言葉で知りたいとき | 今の値を文にする |
 

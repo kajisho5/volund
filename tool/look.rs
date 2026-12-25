@@ -1,9 +1,9 @@
 //! volund look: turns the window into a PNG and returns a list of its parts (docs/spec.md 16.2)
 
 use crate::cli::{Args, Opt};
-use crate::files::from;
+use crate::files::{self, from};
 use crate::lock::Lock;
-use crate::project::Project;
+use crate::project::{Project, Put};
 use crate::report::{Done, FAILED, Problem, Report, USAGE};
 use crate::suite::Part;
 use crate::temper::{ask_host, built, load};
@@ -21,6 +21,7 @@ pub fn options() -> Vec<Opt> {
         Opt::choice("--theme", "light|dark", THEMES, pick("地の色。書かなければ両方", "background; both if left out")),
         Opt::value("--zoom", "2", pick("大きさ。0.5〜4。書かなければ 1", "size, 0.5 to 4; 1 if left out")),
         Opt::value("--page", "2", pick("何ページ目か。名前でもよい。書かなければ 1", "which page, by number or name; 1 if left out")),
+        Opt::flag("--places", pick("いまの並びを [[place]] の形で places.toml に書き出す。そこから動かして始められる", "also write where everything is now to places.toml, as [[place]] tables to start from")),
         Opt::value("--out", "DIR", pick("絵を置くフォルダ。書かなければ build/look", "folder for the images; build/look if left out")),
     ]
 }
@@ -65,6 +66,58 @@ pub fn settings(args: &Args, project: &Project, lock: &Lock, report: &mut Report
     Ok(words)
 }
 
+/// Reports a part that runs over the edge of the window, right where it is being laid out. The one that stops is U02 of volund temper
+fn inside(part: &Value, wide: f64, high: f64, report: &mut Report) {
+    let number = |key: &str| part.at(key).number().unwrap_or_default();
+    let (right, bottom) = (number("x") + number("width"), number("y") + number("height"));
+    if right <= wide + 0.5 && bottom <= high + 0.5 {
+        return;
+    }
+    let id = ["param", "readout", "action", "own"].into_iter().find_map(|key| part.at(key).text()).unwrap_or_default();
+    let title = say!("窓からはみ出している：{id}", "runs over the edge of the window: {id}");
+    let found = say!("右端 {right:.0}、下端 {bottom:.0}", "its right end at {right:.0}, its bottom at {bottom:.0}");
+    let expected = say!("{wide:.0} × {high:.0} の中", "within {wide:.0} x {high:.0}");
+    let fix = pick("place.at を小さくするか、ui.size を大きくする", "use a smaller place.at or a larger ui.size");
+    report.problem(Problem::new("U02", title).found(found).expected(expected).fix(fix).warning());
+}
+
+/// Where everything is now, written the way `volund.toml` has it. With this in `volund.toml`, the window stays the same
+fn places(project: &Project, look: &Value, parts: &[Value]) -> String {
+    // as short as it can be written without changing the place
+    let number = |part: &Value, key: &str| part.at(key).number().unwrap_or_default() as f32;
+    let mut out = say!(
+        "# 窓のいまの並び。volund.toml に写して、ここから動かす。[ui] がもうあれば、size だけをそこへ足す\n\n[ui]\nsize = [{}, {}]\n",
+        "# Where everything in the window is now. Copy this into volund.toml and move things from here. If there is an [ui] already, only add size to it\n\n[ui]\nsize = [{}, {}]\n",
+        look.at("width").whole().unwrap_or_default(),
+        look.at("height").whole().unwrap_or_default()
+    );
+    let texts = |ids: &Value| ids.list().iter().map(ToString::to_string).collect::<Vec<_>>().join(", ");
+    for part in look.at("names").list().iter().chain(parts) {
+        let of = |key: &str| part.at(key).text();
+        let (id, wide) = match of("kind") {
+            Some("v-title") => (Some("volund.title"), true),
+            Some("v-sounds") => (Some("volund.sounds"), true),
+            Some("v-pages") => (Some("volund.pages"), true),
+            Some("v-meter") => (of("readout"), project.readouts.iter().any(|r| Some(r.id.as_str()) == of("readout") && r.look.is_broad())),
+            _ => (of("param").or(of("action")), false),
+        };
+        out += "\n[[place]]\n";
+        match (id, of("own")) {
+            (Some(id), _) => out += &format!("id = {id:?}\n"),
+            (_, own) => out += &format!("own = {:?}\nparams = [{}]\n", own.unwrap_or_default(), texts(part.at("params"))),
+        }
+        out += &format!("at = [{}, {}]\n", number(part, "x"), number(part, "y"));
+        if wide {
+            out += &format!("width = {}\n", number(part, "width"));
+        }
+        let page = part.at("page").whole().and_then(|page| project.pages.get(usize::try_from(page).ok()?.checked_sub(1)?));
+        if let Some(page) = page {
+            out += &format!("page = {}\n", Value::from(page.name.as_str()));
+        }
+    }
+    out
+}
+
 pub fn run(args: &Args, report: &mut Report) -> Done<()> {
     let zoom = args.text("--zoom").unwrap_or("1".into());
     if !zoom.parse::<f32>().is_ok_and(|zoom| (0.5..=4.0).contains(&zoom)) {
@@ -73,6 +126,11 @@ pub fn run(args: &Args, report: &mut Report) -> Done<()> {
     }
     let package = load(args, report)?;
     let Part { project, lock, .. } = &package.parts[0];
+    if args.has("--places") && !project.places.is_empty() {
+        let title = pick("volund.toml に [[place]] がもうある", "volund.toml already has a [[place]]");
+        let fix = pick("置き場所は volund.toml で直す。自動の並びから始め直すなら、[[place]] を全部消してから使う", "move things in volund.toml. To start over from the automatic layout, remove every [[place]] first");
+        return report.stop(USAGE, Problem::new("usage", title).fix(fix));
+    }
     let mut shared: Vec<OsString> = vec!["--zoom".into(), zoom.into()];
     if let Some(wanted) = args.text("--page") {
         let names: Vec<&str> = project.pages.iter().map(|page| page.name.as_str()).collect();
@@ -111,6 +169,18 @@ pub fn run(args: &Args, report: &mut Report) -> Done<()> {
                 let index = |key: &str| part.at(key).whole().and_then(|i| usize::try_from(i).ok());
                 let readout = index("readout").and_then(|i| project.readouts.get(i)).map(|r| ("readout", &r.id, &r.name));
                 let action = index("action").and_then(|i| project.actions.get(i)).map(|a| ("action", &a.id, &a.name));
+                if let Some(Put::Own { path, params, .. }) = index("own").and_then(|i| project.places.get(i)).map(|place| &place.what)
+                    && let Value::Table(table) = part
+                {
+                    for item in &mut table.items {
+                        match item.key.as_str() {
+                            "own" => item.value = path.as_str().into(),
+                            "params" => item.value = Value::List(params.iter().map(|id| id.as_str().into()).collect()),
+                            _ => {}
+                        }
+                    }
+                    continue;
+                }
                 if let Some((key, id, name)) = readout.or(action) {
                     let known = [(key, id.as_str()), ("name", name.as_str())];
                     if let Value::Table(table) = part {
@@ -133,7 +203,7 @@ pub fn run(args: &Args, report: &mut Report) -> Done<()> {
             report.summary = say!("画面を描いた（部品 {} 個）", "drew the window ({} parts)", parts.len());
         }
         // the owner of a text is turned from a number into an id too
-        let ids: Vec<Value> = parts.list().iter().map(|part| ["param", "readout", "action"].map(|key| part.at(key)).into_iter().find(|id| id.text().is_some()).cloned().unwrap_or(Value::Null)).collect();
+        let ids: Vec<Value> = parts.list().iter().map(|part| ["param", "readout", "action", "own"].map(|key| part.at(key)).into_iter().find(|id| id.text().is_some()).cloned().unwrap_or(Value::Null)).collect();
         let mut words = look.at("words").clone();
         if let Value::List(words) = &mut words {
             for word in words {
@@ -148,7 +218,20 @@ pub fn run(args: &Args, report: &mut Report) -> Done<()> {
         for word in words.list() {
             tell(word, report);
         }
-        report.extra.extend([("width", look.at("width").clone()), ("height", look.at("height").clone()), ("parts", parts), ("words", words)]);
+        let side = |key: &str| look.at(key).number().unwrap_or_default();
+        for part in parts.list() {
+            inside(part, side("width"), side("height"), report);
+        }
+        if args.has("--places") {
+            let file = folder.join("places.toml");
+            let written = places(&project, look, parts.list());
+            if let Err(files::Trouble { file, why }) = files::put(&file, written.as_bytes(), false) {
+                let problem = Problem::new("file", pick("ファイルを読み書きできない", "cannot read or write a file"));
+                return report.stop(FAILED, problem.at(file.display().to_string(), None).why(why.to_string()));
+            }
+            report.files.push((pick("いまの並び", "where everything is").into(), from(&args.root, &file)));
+        }
+        report.extra.extend([("width", look.at("width").clone()), ("height", look.at("height").clone()), ("parts", parts), ("names", look.at("names").clone()), ("words", words)]);
     }
     Ok(())
 }

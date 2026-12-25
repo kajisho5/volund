@@ -53,7 +53,7 @@ mod platform;
 mod runtime;
 #[cfg(test)]
 mod tests;
-/// The form for use from products is not settled yet
+/// Products use `draw`. The rest may still change
 #[doc(hidden)]
 pub mod view;
 mod window;
@@ -173,6 +173,14 @@ macro_rules! suite {
             }
         };
     };
+}
+
+/// What a part of your own for the window brings in all at once (`own` in a `[[place]]`, docs/window.md)
+pub mod draw {
+    pub use crate::view::motion::Spring;
+    pub use crate::view::piece::{Change, Key, Knob, Phase, Piece, Sound, Touch};
+    pub use crate::view::sheet::{ALARM, BOLD, FAINT, GROUND, HINT, INK, MARKS, NAME, PLAIN, SOFT, Sheet, Side, THIN, TITLE, UNIT, VALUE};
+    pub use crate::view::{Area, Point, at};
 }
 
 /// What the code of a product brings in all at once

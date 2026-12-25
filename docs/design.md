@@ -92,7 +92,7 @@ Everything else that other frameworks can do and VOLUND cannot is either planned
 | --- | --- | --- | --- |
 | D1 | The language is Rust. No third-party libraries | C++17 | The compiler stops mistakes such as reading past an array, using something already freed, and threads getting in each other's way. Product code needs no `unsafe`. Rust is also the only tool you need. The first version was in C++17 and was replaced on 2026-12-24 (it is kept in the `cpp` branch) |
 | D2 | CLAP, VST3 and AU connect directly through VOLUND's own interfaces. AAX is made from CLAP with clap-wrapper (MIT) | Everything with clap-wrapper; everything by hand | clap-wrapper's VST3 uses about 0.54 MB per instance and passes on only the last of the parameter changes that arrive in a block. In AU it cannot restart while running, and the notice of an offline export does not arrive (both confirmed in v0.16.0). Connecting directly needs only Rust, and AU can be made on a PC without a Mac (D15). AU was first planned with clap-wrapper and was changed on 2026-12-24. For AAX, the missing features are added and also proposed to the original project |
-| D3 | A window is written in HTML. If it uses only standard parts, VOLUND draws it directly; free HTML is shown in the OS's WebView | Everything in a WebView; everything drawn by hand | A WebView uses about 430 MB per window (11.1). If everything is drawn by hand, free-form windows are impossible |
+| D3 | `volund.toml` says where the parts go, and a part of your own is drawn in Rust, in the product. HTML of your own is shown in the OS's WebView | Everything in a WebView; HTML that VOLUND draws itself | A WebView uses about 430 MB per window (11.1). VOLUND could only ever draw a part of HTML and CSS, and nobody could tell which. A mistake in `volund.toml` is found by `volund check`, before anything is built |
 | D4 | The product is described only in `volund.toml` | Both in tables in the code and in the settings | It can be checked without compiling, and the window, the tables for control surfaces and the numbers all come from the same source |
 | D5 | The tool manages the numbers in `volund.lock` | People take care | If a number that has been released moves, the work of the users breaks |
 | D6 | The DSP is called on a grid of absolute positions | Passing the host's blocks as they are | Bugs in which the block size changes the sound are prevented by design |
@@ -132,12 +132,11 @@ src/              what products use: Effect, Block, the parameter types; the pro
 src/runtime/      what is the same in every format: grid, numbers, saving, presets, frame, bridge to the window
 src/formats/      interfaces for each format: CLAP, VST3, AU
 src/dsp/          optional DSP parts: filters, distortion, level, reverb, modulation, measurement
-src/platform/     the plugin's window on Windows, macOS and Linux
-src/draw/         draws the standard parts directly (light window)
+src/window/       the plugin's window on Windows, macOS and Linux
+src/view/         draws the window and its parts. Products reach it as volund::draw
 src/replay/       replay memory (the second pass is not computed)
 src/sheath/       the sheath (swapping and isolation)
 license/          optional parts: license activation and update notices
-ui/               the standard window parts and the JavaScript API
 tool/             the volund command, with the test host (host/) and the template (template/)
 tests/            tests of VOLUND itself, and examples broken on purpose
 examples/         examples
@@ -480,9 +479,9 @@ If a DAW forbids starting child processes, it runs in the same process, and the 
 
 ## 11. The window
 
-- Placing parts such as `<v-knob param="drive">` in `ui/index.html` is all it takes. No JavaScript is needed.
-- Without the file, a standard window is made automatically from the parameters.
-- The parts are knobs, sliders, switches, selectors, numbers, meters and curves. Colors and shapes can be changed with CSS variables.
+- A window is made automatically from the parameters. Nothing has to be written.
+- To put it together by hand, `[[place]]` in `volund.toml` says where each part goes and how large it is. It can start from the automatic one.
+- What is not there can be drawn in Rust, in the product: a function that returns a part. It can move several parameters at once and hear the sound. If it breaks, only that part stops.
 - It does not connect to the outside. Window parts and fonts are inside the plugin.
 - Everything can be used with the keyboard alone. Unless text is being typed, keys are handed back to the DAW (so the space bar for playback is not taken away). How far this works has to be tested in each DAW (not confirmed).
 
@@ -495,17 +494,23 @@ What turned out to be heavy was not the sound but the window. Results measured w
 | One instance of the DSP (9 of 10 products) | 0.13 to 0.29 MB |
 | One window (WebView) | about 430 MB |
 
-So there are two ways of drawing. The file you write is the same, and `volund forge` chooses automatically.
+So VOLUND draws the window itself, and the WebView is only for windows that cannot be made any other way:
 
 | Way of drawing | Chosen when | Memory |
 | --- | --- | --- |
-| Light window: drawn directly by VOLUND | it uses only the standard parts | expected to be about 10 MB (calculated only, not measured) |
-| Free window: the OS's WebView | you wrote HTML or JavaScript of your own | reduced by sharing the browser between open windows |
+| Light window: drawn directly by VOLUND | always, unless you ask for the other one | expected to be about 10 MB (calculated only, not measured) |
+| Free window: the OS's WebView | you want a page in HTML and JavaScript (`ui.engine = "web"`, not made yet) | reduced by sharing the browser between open windows |
 
 - Both return their memory when the window closes.
 - On Windows, the browser is shared with the [method Microsoft describes](https://learn.microsoft.com/microsoft-edge/webview2/concepts/performance). How much can be shared on macOS is not confirmed.
 - In the light window, VOLUND also takes care of the keyboard and of screen readers. Only for fields where Japanese is typed, the OS's input field is used.
-- Check U06 makes sure that both ways of drawing look the same.
+
+Putting a window together by hand, and what goes back and forth between a part of your own and the DAW:
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="images/figures/place-en-dark.svg">
+  <img src="images/figures/place-en-light.svg" width="760" alt="Each [[place]] in volund.toml puts a knob or a part of your own in the window. The part moves its parameters with values() and hears where they are with set()">
+</picture>
 
 For meters and graphs, the audio thread hands over the sound and the values. The window does the computing, so the audio thread only has to write:
 
@@ -820,7 +825,7 @@ The original code base is the shared part of SW AUDIO by SEVENTHWELL (a set of a
 | --- | --- | --- | --- |
 | The CLAP entry | 927 | `src/runtime/`, `src/formats/` | Features only that set of products needs are removed. Numbers are read from `volund.lock` |
 | Bridge to the window, presets, scaling | 528 | `src/runtime/` | Fixed names and folders become settings |
-| The plugin's window on the 3 OSes | 571 | `src/platform/` | The same |
+| The plugin's window on the 3 OSes | 571 | `src/window/` | The same |
 | Parameters, frame, background computation, preset format | 906 | `src/`, `src/runtime/` | The grid is built in |
 | Test host | 2,279 | `tool/host/` | Product-specific checks are removed. Results become a report |
 | DSP parts | 1,917 | `src/dsp/` | Rewritten in Rust |
@@ -891,7 +896,7 @@ Two promises hold for rows 3 and 4, because breaking them later would break the 
 | The math functions have to be maintained | Changes in those of the OS have no effect. After a change, the test that goes through every f32 input is run |
 | The original code base has not been tested in real DAWs | From stage 3 on, every stage is tested in DAWs and recorded |
 | Replay memory helps less than expected, or writes a lot to the SSD | Only heavy products are remembered. How often it helps and how much it writes are measured, and it is decided again in stage 4 |
-| Drawing and screen reader support for the light window have to be maintained | There are only 10 kinds of parts. Check U06 keeps the look the same as in the WebView |
+| Drawing and screen reader support for the light window have to be maintained | Every part is drawn with the same few lines and shades, and tests paint every one of them on both backgrounds |
 | The result of `assay` is taken as a guarantee of safety | The word "safe" is never shown. What could not be examined always stands next to the rest |
 | The protection in 14.5 is taken to mean that nobody can read a product | It is never called more than "more work to read". Its limits stand next to it |
 | Ultrasound or DC is removed from proper sound | Only when it makes up 90 % or more. Products that do it on purpose, and users, can turn it off |
@@ -922,3 +927,4 @@ Not confirmed yet:
 - 2026-12-25: approved the look of the standard window (11.2) and putting it into main.
 - 2026-12-26: decided that VOLUND being simply usable comes before everything else, that what other programs need from it is added, and that everything other frameworks can do and VOLUND cannot is to be made as well (19.1).
 - 2026-12-26: "protecting how a sound is made" (14.5) was added to the design only. Making it is not decided.
+- 2026-12-27: approved that `[[place]]` in `volund.toml` says where the parts of a window go, instead of HTML that VOLUND draws (D3), and putting it into main.
