@@ -22,7 +22,7 @@ volund temper             # できたものを検査する。--quick なら短�
 - `new` は、`--template compressor` のように、作りたいものに近い種類から始められる。`eq`、`compressor`、`limiter`、`gate`、`deesser`、`multiband`、`delay`、`reverb`、`chorus`、`phaser`、`pitch`、`crusher`、`stereo`、`synth`。書かなければ歪み（`drive`）。名前から `id`・`name` と構造体の名前を決める。`summary`・`features`・`[frame]`・`[[param]]` は見本のものなので、必ず書き換える。
 - `temper` は、公式の検査の `clap-validator` と `vst3-validator` も動かす。PATH に置くか、`VOLUND_CLAP_VALIDATOR`・`VOLUND_VST3_VALIDATOR` で場所を教える。
 - 問題には、見つかった値・正しい値・原因・直し方が付く。番号の意味と直した例は `volund explain S04`。ほかに分からないことは `volund docs hold` のように言葉で引く（この説明書・音の部品・窓の部品・仕様書が、道具の中に入っている。`volund docs` で一覧）。「未実施」は合格ではない。不合格も未実施も、理由を付けて人に伝える。基準をゆるめて通さない。
-- どのコマンドにも `--json`・`--quiet`・`--lang en|ja`（書かなければ英語。`new` のひな形の文も）・`-C <フォルダ>` がある。ほかに `look --set drive=12`（標準の画面を `build/look/` の PNG に描き、`--json` で部品の一覧を返す。`forge` のあとで）、`check --all <フォルダ>`（製品どうしの重なりも見る）、`forge --debug`・`--clean`・`--format clap`、`temper --only S01,R01`、`temper --record`（公開するときに、今のバージョンの曲と音を `tests/states/` に残す。コミットすると、次から、前の曲の音が変わったときに S14 で止まる）。
+- どのコマンドにも `--json`・`--quiet`・`--lang en|ja`（書かなければ英語。`new` のひな形の文も）・`-C <フォルダ>` がある。ほかに `look --set drive=12`（画面を `build/look/` の PNG に描く。`--json` の `parts` は部品の一覧、`words` は文字の全部で、どちらも場所つき。`forge` のあとで）、`check --all <フォルダ>`（製品どうしの重なりも見る）、`forge --debug`・`--clean`・`--format clap`、`temper --only S01,R01`、`temper --record`（公開するときに、今のバージョンの曲と音を `tests/states/` に残す。コミットすると、次から、前の曲の音が変わったときに S14 で止まる）。
 - `--json` では、標準出力が JSON だけになる。`ok`、`summary`、`problems`（`severity`・`code`・`title`・`where`・`found`・`expected`・`why`・`fix`。分からない項目は出ない）、`skipped`（未実施の理由）、`files` を読む。
 - 終了コード：0 成功、1 検査に不合格、2 使い方か設定の誤り、3 道具が足りない、4 ビルドの失敗、5 人の確認が要る、130 中断。
 
@@ -51,7 +51,7 @@ volund temper             # できたものを検査する。--quick なら短�
 | 項目 | 既定 | 決まり |
 | --- | --- | --- |
 | `id` | 必須 | 英小文字で始まる、小文字・数字・`_`・「.」。64 文字まで。`volund.` で始めない。公開したら変えない |
-| `name`・`help` | 必須 | 名前（32 文字まで。窓に出るので短くする。日本語も使える。切れるか、絵文字のように □ になる文字があると U04）と、何が変わるか・どんなときに使うか（200 文字まで） |
+| `name`・`help` | 必須 | 名前（32 文字まで。窓に出るので短くする。日本語も使える。切れるか、絵文字のように □ になる文字があると U04）と、何が変わるか・どんなときに使うか（200 文字まで。部品の上でマウスを休めると窓に出るので、使える文字は名前と同じ） |
 | `automate` | `true` | `false` は、試し聴きのように、ホストに記録させないもの |
 | `restart` | `false` | `true` は、変わったら `prepare()` からやり直すもの。遅延の長さが変わるつまみに付ける。自動化はできなくなる |
 | 連続の値：`min`・`max`・`default` | 必須 | `min < max`。`default` は範囲の中 |
@@ -73,7 +73,8 @@ Rust では、`id` の「.」が `_` になる（`filter.type` は `p.filter_typ
 
 ### 2.2 ページと番号
 
-- `[[page]]`（`name` と、1〜8 個の `params`）は、窓のページと、ホストの操作卓に出す並び（操作卓は、今は CLAP だけ）。書かなければ、製品のつまみ、枠のつまみの順に並び、窓は入るかぎり 1 枚になる。`[ui]` は、窓の開き方を変えるときだけ書く：`ui.size`（100 % のときの大きさ。`[560, 320]` のように書く。書かなければ、部品に要る大きさ）、`ui.zoom`（利用者が変えられる範囲。`[75, 300]` %）、`ui.theme`（`"light"`、`"dark"`、OS に合わせる `"auto"`。書かなければ `"auto"`）。
+- `[[page]]`（`name` と、1〜8 個の `params`）は、窓のページと、ホストの操作卓に出す並び（操作卓は、今は CLAP だけ）。書かなければ、製品のつまみ、枠のつまみの順に並び、窓は入るかぎり 1 枚になる。`[ui]` は、窓の開き方を変えるときだけ書く：`ui.size`（100 % のときの大きさ。`[560, 320]` のように書く。書かなければ、部品に要る大きさ）、`ui.zoom`（利用者が変えられる範囲。`[75, 300]` %）、`ui.theme`（`"light"`、`"dark"`、OS に合わせる `"auto"`。書かなければ `"auto"`）、`ui.hidden`（窓に出さないつまみの id）。
+- `[[place]]` は、窓を自分で組み立てるときに書く。1 つでも書くと、書いたものだけが窓に出る。だから `volund look --places` から始める。いまの並びのまま、全部を `build/look/places.toml` に書き出す。`place.id` は置くもの（つまみ・readout・action の id か、`volund.title`・`volund.sounds`・`volund.pages`）、`place.at` は左上（`[28, 84]`。必須）、`place.scale` は大きさ（0.5〜4）、`place.width` は名前・ボタン・幅の広いメーターの幅、`place.page` は出すページ。自分の部品なら、`id` の代わりに `place.own = "parts::pad"` と書く。製品の中の関数で、`Box<dyn Piece>` を返す。`place.params` が動かすつまみ、`place.readout` が聞くもの。そのまま動く例は `volund docs window 1.1`。
 - `[[readout]]`（8 個まで）は、窓に出すメーター。`readout.id`・`readout.name`（32 文字まで）は必須。`readout.kind` は、`"input"`・`"output"`・`"change"`（入る音、出る音、その 2 つの違い。書くだけで動く）、`"gain-reduction"`（下げた dB。`readout.max` は目盛りの端で、既定 18）、`"value"`（既定。目盛りの端 `readout.min`・`readout.max` は既定 0・1、単位は `readout.unit`）。あとの 2 つは、`process()` の終わりに `b.show(&p.gr, self.squeeze.reduction());` のように渡す（下げた dB は、プラスの数）。`readout.look` は見せ方（88 種類。グラフ・立体・水・火・光もある。仕様書 11.1 と `volund docs looks`）。
 - `[[action]]`（8 個まで）は、窓に出すボタン。`action.id`・`action.name`（32 文字まで）・`action.help` は必須。`action.look` は見た目：`"lap"`（既定）・`"ink"`・`"cut"`・`"strike"`・`"stack"`・`"curl"`・`"twang"`・`"keys"`・`"eclipse"`・`"ripple"`・`"shut"`・`"halftone"`・`"well"`。離すと決まる。`action.hold` を `true` にすると、0.9 秒押し続けて決まる（消すものに）。`control()` で毎回 `if cx.pressed(&p.learn) { … }` と聞く。続きのあるものは、`cx.show(&p.learn, 0.4)` で進み具合（0〜1）を見せる。押したことは保存されないので、結果は `cx.write(…)` でつまみに入れる。
 - `[[saved]]`（8 個まで）は、つまみではないけれどプロジェクトと一緒に保存する数の列。学習したノイズの形など。`saved.id` は必須、`saved.count` は個数（1〜4096。書かなければ 1）、`saved.default` は初めの値（0）。Rust では、`p.profile.now()` が `&[f32; 64]`、`cx.keep(&p.profile, &numbers)`（`b.keep` も）で次の格子から変わり、`p.profile.changed()` で計算し直すときが分かる（プロジェクトを開いたあとも）。`reset()` のあとも残る。
@@ -146,7 +147,7 @@ Rust では、`id` の「.」が `_` になる（`filter.type` は `p.filter_typ
 
 **そのほか**
 - Mix・Output・Bypass を自分で書かない。`[frame]` で選ぶ。混ぜる原音は、VOLUND が `latency()` の分だけ遅らせてそろえる。
-- 音を決める値は、全部つまみにする。保存されるのは、つまみだけ。
+- 音を決める値は、全部つまみにする。つまみでないものは `[[saved]]` に入れる。それ以外は保存されない。
 - `write()` は、人が頼んで値が決まったときに 1 回だけ呼ぶ。頼まれていないのに書くと、公式の検査に落ちる。聴いて決める製品なら、`Off`・`On` のつまみ（`automate = false`）を作り、`Off` に戻ったときに書く。
 
 ## 5. 例：サイドチェーンで下げる
@@ -294,7 +295,6 @@ volund::plugin!(KeyDuck);
 
 ## 8. まだできないこと
 
-- 自分で作る画面（`ui/index.html`）。DAW で開くのは、つまみを自動で並べた標準の画面。どんな画面になるかは、`volund look` が `build/look/` に描く絵で見られる。`--json` の `words` は、描いた文字の全部と、その場所。`ui.engine` は、書いても動かない。
-- 音符ごとの高さや強さの変化（MPE）、サンプルを鳴らす部品、3 チャンネル以上、64 ビットの音、録音スイッチ（`audio.live`）、操作卓の短い名前（`param.short`）。つまみでない値の保存、裏で行う重い計算、大きなデータを音声スレッドへ渡す部品、畳み込みの部品。要るものは自分で書く。
+- 音符ごとの高さや強さの変化（MPE）、サンプルを鳴らす部品、3 チャンネル以上、64 ビットの音、録音スイッチ（`audio.live`）、操作卓の短い名前（`param.short`）。窓からファイルを読み込んで音声スレッドへ渡す口、畳み込みの部品。要るものは自分で書く。
 - AAX、署名、配布、ライセンス認証（`[sign]`・`[ship]`・`[license]`）、利用者の AI とのつなぎ口（`[ai]`）。コマンドの `live`・`listen`・`mcp`・`seal`・`ship`。検査の S15・P05・R02〜R04・U01・U03・U05・U06・F03〜F05。
 - Windows と macOS の DAW では、まだ動かして確かめていない（AU は、どこの DAW でも動かしていない）。人に渡す前に、その OS で `volund temper` をかける。

@@ -1,5 +1,6 @@
 //! The contract of one part. It holds its own value and movement, and lists what to draw. Independent of the OS window: only touches and time decide
 
+use crate::glue::ParamInfo;
 use crate::view::canvas::{Canvas, TILE};
 use crate::view::line::{Point, at};
 use crate::view::sheet::{Sheet, Theme};
@@ -69,6 +70,45 @@ pub struct Change<'a> {
     pub late: usize,
 }
 
+/// A parameter that a part of your own moves (`params` of a `[[place]]`). Its values run from 0 to 1, like the way of a knob
+#[derive(Clone, Copy, Debug)]
+pub struct Knob(pub(crate) &'static ParamInfo);
+
+impl Knob {
+    /// The name people read
+    pub fn name(&self) -> &'static str {
+        self.0.name
+    }
+    /// The names of the steps. Empty for a continuous value
+    pub fn steps(&self) -> &'static [&'static str] {
+        self.0.steps
+    }
+    /// Where it stands at first
+    pub fn default(&self) -> f32 {
+        self.to_part(self.0.default_host())
+    }
+    /// The value in words, such as "6.0 dB"
+    pub fn text(&self, value: f32) -> String {
+        self.0.format(self.to_host(value))
+    }
+    /// The value in the unit people read. For steps, which step it is, from 0
+    pub fn value(&self, value: f32) -> f32 {
+        self.0.to_plain(self.0.clean_host(self.to_host(value))) as f32
+    }
+    /// From the value in the unit people read to its place from 0 to 1. The place of a mark on a scale, for example
+    pub fn place(&self, value: f32) -> f32 {
+        self.to_part(self.0.clean_host(self.0.to_host(f64::from(value))))
+    }
+
+    pub(crate) fn to_part(self, host: f64) -> f32 {
+        (host / self.0.host_max()) as f32
+    }
+    pub(crate) fn to_host(self, value: f32) -> f64 {
+        let host = f64::from(value).clamp(0.0, 1.0) * self.0.host_max();
+        if self.0.steps.is_empty() { host } else { host.round() }
+    }
+}
+
 pub trait Piece: Send {
     /// Width and height at 100 %
     fn size(&self) -> (f32, f32);
@@ -94,6 +134,16 @@ pub trait Piece: Send {
     /// For parts that take typing: can it be typed into now?
     fn writes(&self) -> bool {
         false
+    }
+    /// For a part that moves parameters: they stand here now, from 0 to 1, in the order of `params`. Comes before anything is drawn,
+    /// and whenever they move elsewhere (the DAW, a preset, another part). Never in the middle of a press on this part
+    fn set(&mut self, values: &[f32]) {
+        let _ = values;
+    }
+    /// For a part that moves parameters: where the part wants them, in the same order. Asked after every touch and key.
+    /// What differs from before goes to the DAW, which is also told when the press begins and ends
+    fn values(&self) -> &[f32] {
+        &[]
     }
     fn hear(&mut self, sound: &Sound) {
         let _ = sound;

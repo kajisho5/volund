@@ -1,14 +1,15 @@
 //! The hand and the mouse on the window: the table with all its cells, and all the orders (src/view/hand.rs)
 
 use super::gauge::readout;
+use super::place::{leak, own, pad, put, written};
 use super::press::ACTIONS;
 use super::rest::every_order;
 use super::view::SAMPLE;
-use crate::glue::{PageInfo, ParamInfo, PluginInfo};
+use crate::glue::{PageInfo, ParamInfo, PluginInfo, UiInfo};
 use crate::view::gauge::{Gauge, Reads};
 use crate::view::hand::{Do, Hand, Spot, Turn, next};
 use crate::view::line::{Area, Point, at};
-use crate::view::parts::Kind;
+use crate::view::parts::{Face, Kind};
 use crate::view::piece::{Key, Phase, Piece, Touch};
 use crate::view::screen::{Act, Screen};
 use crate::view::sheet::{LIGHT, Sheet};
@@ -65,19 +66,19 @@ enum Event {
     Wheel,
     Key(Key),
 }
-const NAMES: [&str; 7] = ["knob", "list", "switch", "page", "meter", "button", "empty place"];
-const EVENTS: [Event; 15] = [
-    Event::Down(0), Event::Down(1), Event::Down(2), Event::Down(3), Event::Down(4), Event::Down(5), Event::Down(6),
+const NAMES: [&str; 8] = ["knob", "list", "switch", "page", "meter", "button", "empty place", "part of the product"];
+const EVENTS: [Event; 16] = [
+    Event::Down(0), Event::Down(1), Event::Down(2), Event::Down(3), Event::Down(4), Event::Down(5), Event::Down(6), Event::Down(7),
     Event::Again, Event::Move, Event::Away, Event::Up, Event::Lost, Event::Wheel, Event::Key(Key::Up), Event::Key(Key::Enter),
 ];
 
 struct Desk {
     screen: Screen,
     values: Vec<f64>,
-    spots: [Point; 7],
+    spots: [Point; 8],
     at: Point,
     from: Point,
-    grabbed: Option<usize>, // the knob being moved, as seen by the host
+    grabbed: Vec<usize>, // the knobs being moved, as seen by the host
     pushed: bool,           // in the middle of a press, as seen by the meter
 }
 impl Desk {
@@ -90,8 +91,8 @@ impl Desk {
         let knob = first(Kind::Knob);
         let page = (0..500).flat_map(|y| (0..500).map(move |x| at(x as f32, y as f32))).find(|p| face.tab(*p) == Some(1)).unwrap();
         let page = at(page.x + 12.0, page.y + 12.0);
-        let spots = [at(middle(knob).x, knob.y0 + 49.0), middle(first(Kind::List)), middle(first(Kind::Switch)), page, middle(face.meters[0].area), middle(face.buttons[0]), at(1.0, 1.0)];
-        Desk { screen, values, spots, at: at(1.0, 1.0), from: at(1.0, 1.0), grabbed: None, pushed: false }
+        let spots = [at(middle(knob).x, knob.y0 + 49.0), middle(first(Kind::List)), middle(first(Kind::Switch)), page, middle(face.meters[0].area), middle(face.buttons[0].area), at(1.0, 1.0), middle(face.meters[1].area)];
+        Desk { screen, values, spots, at: at(1.0, 1.0), from: at(1.0, 1.0), grabbed: Vec::new(), pushed: false }
     }
     fn touch(&mut self, phase: Phase, p: Point, taps: u32) -> Vec<Act> {
         self.at = p;
@@ -131,12 +132,18 @@ impl Desk {
     fn follow(&mut self, acts: &[Act]) {
         for act in acts {
             match *act {
-                Act::Grab(i) => assert_eq!(self.grabbed.replace(i), None, "grabbed again before letting go"),
+                Act::Grab(i) => {
+                    assert!(!self.grabbed.contains(&i), "grabbed again before letting go");
+                    self.grabbed.push(i);
+                }
                 Act::Turn(i, x) => {
-                    assert_eq!(self.grabbed, Some(i), "moved without a grab");
+                    assert!(self.grabbed.contains(&i), "moved without a grab");
                     self.values[i] = x;
                 }
-                Act::Free(i) => assert_eq!(self.grabbed.take(), Some(i), "let go of something that was not grabbed"),
+                Act::Free(i) => {
+                    assert!(self.grabbed.contains(&i), "let go of something that was not grabbed");
+                    self.grabbed.retain(|k| *k != i);
+                }
                 Act::Press(_) => unreachable!("presses are handed over together by presses()"),
             }
         }
@@ -153,9 +160,13 @@ impl Desk {
 #[test]
 fn hand_in_every_order_press_and_release_are_a_pair() {
     let pages = &[PageInfo { name: "Main", params: &[6, 7, 9, 10] }, PageInfo { name: "Tone", params: &[8, 11] }];
-    let info: &'static PluginInfo = Box::leak(Box::new(PluginInfo { pages, auto_pages: false, actions: ACTIONS, readouts: vec![readout(&PROBE, 0)].leak(), ..SAMPLE }));
+    let info = leak(PluginInfo { pages, auto_pages: false, actions: ACTIONS, readouts: vec![readout(&PROBE, 0)].leak(), ..SAMPLE });
+    // The standard window, with a part of the product below it
+    let face = Face::new(info);
+    let places = [written(&face), vec![put(own(pad, &[6, 7]), 28.0, face.height)]].concat();
+    let info = leak(PluginInfo { ui: UiInfo { places: places.leak(), ..info.ui }, ..*info });
     let (mut plain, mut safe) = (Desk::new(info), Desk::new(info));
-    for (i, hand) in [Hand::Drag, Hand::Press, Hand::Press, Hand::Press, Hand::Pass, Hand::Pass, Hand::Idle].into_iter().enumerate() {
+    for (i, hand) in [Hand::Drag, Hand::Press, Hand::Press, Hand::Press, Hand::Pass, Hand::Pass, Hand::Idle, Hand::Pass].into_iter().enumerate() {
         let mut desk = Desk::new(info);
         desk.happen(Event::Down(i), false);
         assert_eq!(desk.screen.hand(), hand, "the place of the {} in the sample", NAMES[i]);
@@ -168,7 +179,8 @@ fn hand_in_every_order_press_and_release_are_a_pair() {
         let what = || format!("number {n}, {event:?} ({before:?} → {hand:?})");
         assert_eq!(acts[0], acts[1], "differs from taking the old press away first: {}", what());
         assert!(plain.values == safe.values && hand == safe.screen.hand(), "{}", what());
-        assert_eq!(plain.grabbed.is_some(), hand == Hand::Drag, "differs from what the host was told: {}", what());
+        assert!(!plain.grabbed.is_empty() == (hand == Hand::Drag) || hand == Hand::Pass, "differs from what the host was told: {}", what());
+        assert!(plain.grabbed == safe.grabbed, "{}", what());
         assert!(!plain.pushed || hand == Hand::Pass, "the meter was left pressed: {}", what());
         assert_eq!(plain.screen.presses().collect::<Vec<_>>(), safe.screen.presses().collect::<Vec<_>>(), "{}", what());
         if before != Hand::Idle && matches!(event, Event::Wheel | Event::Key(_)) {
