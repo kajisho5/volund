@@ -286,7 +286,7 @@ fn window_clap_opens_at_the_size_it_was_left() {
 }
 
 /// `[ui]`: the size at 100 %, how far it can be resized, and dark
-static WIDE: PluginInfo = PluginInfo { ui: UiInfo { size: Some((700, 300)), zoom: (1.0, 1.5), dark: Some(true) }, ..info(false) };
+static WIDE: PluginInfo = PluginInfo { ui: UiInfo { size: Some((700, 300)), zoom: (1.0, 1.5), dark: Some(true), ..UiInfo::STANDARD }, ..info(false) };
 struct WideKnobs(Params);
 impl Knobs for WideKnobs {
     const INFO: &'static PluginInfo = &WIDE;

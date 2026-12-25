@@ -183,7 +183,7 @@ impl<T> Unit<T> {
             if !WINDOW {
                 return 0;
             }
-            let place = shielded(|| Face::standard(it.info()).place(usize::try_from(index).ok()?));
+            let place = shielded(|| Face::new(it.info()).place(usize::try_from(index).ok()?));
             place.ok().flatten().map(|place| *to = place).is_some().into()
         }
         unsafe extern "C" fn press<T>(this: *mut c_void, index: c_int) {

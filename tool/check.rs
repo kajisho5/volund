@@ -7,7 +7,7 @@ use crate::lock::{self, Lock};
 use crate::look::rare;
 use crate::presets;
 use crate::process::wait_for;
-use crate::project::{self, Project};
+use crate::project::{self, Project, Put};
 use crate::report::{Done, FAILED, PERSON, Problem, Report, STOPPED, Stop, USAGE};
 use crate::suite;
 use crate::text::{pick, say};
@@ -38,6 +38,7 @@ pub fn inspect(root: &Path, report: &mut Report, force: bool) -> Done<(Project, 
     let mut product = project::load(root, report)?;
     product.presets = presets::read(&product, report);
     look_for_rare_letters(&product, report);
+    look_for_forgotten(&product, report);
     look_for_forbidden(root, report);
     let numbers = lock::update(&product, report, force);
     if numbers.is_ok() {
@@ -97,6 +98,31 @@ fn look_for_rare_letters(product: &Project, report: &mut Report) {
             let (title, fix) = rare(name);
             report.problem(Problem::new("U04", title).at(project::FILE, line).found(found).fix(fix).warning());
         }
+    }
+}
+
+/// A part of U02 that can be told without building: knobs that were forgotten when the window was put together by hand
+fn look_for_forgotten(product: &Project, report: &mut Report) {
+    if product.places.is_empty() && product.auto_pages {
+        return;
+    }
+    let is_there = |id: &String| {
+        let on_page = product.places.is_empty() && product.pages.iter().any(|page| page.params.contains(id));
+        let is_put = product.places.iter().any(|place| match &place.what {
+            Put::Param(own) => own == id,
+            Put::Own { params, .. } => params.contains(id),
+            _ => false,
+        });
+        on_page || is_put || product.hidden.contains(id) || (id == "volund.bypass" && product.places.is_empty())
+    };
+    for p in product.params.iter().filter(|p| !is_there(&p.id)) {
+        let title = say!("窓にないつまみ：{}", "not in the window: {}", p.id);
+        let fix = if product.places.is_empty() {
+            say!("[[page]] の params に足す。わざとなら ui.hidden に書く", "add it to params of a [[page]], or to ui.hidden if you mean it")
+        } else {
+            say!("id = \"{0}\" の [[place]] を足す。わざとなら ui.hidden に書く", "add a [[place]] with id = \"{0}\", or add it to ui.hidden if you mean it", p.id)
+        };
+        report.problem(Problem::new("U02", title).at(project::FILE, p.line).fix(fix).warning());
     }
 }
 

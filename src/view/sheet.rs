@@ -49,8 +49,10 @@ impl Shade {
     }
 }
 
-pub(crate) const BOLD: f32 = 6.5;
-pub(crate) const THIN: f32 = 1.2;
+/// How thick the line that shows a value is
+pub const BOLD: f32 = 6.5;
+/// How thick the lines around it are
+pub const THIN: f32 = 1.2;
 
 pub const NAME: Type = Type { size: 14.0, weight: 540.0, gap: 0.0 };
 pub const PLAIN: Type = Type { size: 14.0, weight: 500.0, gap: 0.0 };
@@ -104,6 +106,16 @@ impl<'a> Sheet<'a> {
         (if thick > 2.0 { thick * self.theme.thick } else { thick } * self.zoom).max(1.0)
     }
 
+    /// Draws, and if that breaks half-way, takes back what was drawn. false if it broke
+    pub(crate) fn unless_broken(&mut self, draw: impl FnOnce(&mut Self)) -> bool {
+        let (count, origin, clip, fade) = (self.out.len(), self.origin, self.clip, self.fade);
+        let went = crate::runtime::instance::shielded(|| draw(self)).is_ok();
+        if !went {
+            self.out.truncate(count);
+            (self.origin, self.clip, self.fade) = (origin, clip, fade);
+        }
+        went
+    }
     /// Draws with an offset
     pub fn shifted(&mut self, x: f32, y: f32, draw: impl FnOnce(&mut Self)) {
         let before = self.origin;

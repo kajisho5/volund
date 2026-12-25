@@ -32,7 +32,99 @@ look = "tilt"
 - What each one shows is in 11.1 of the [specification](spec.md). `[[readout]]` also takes the names in [More window parts](looks.md).
 - Only the parts you use go into the finished plugin.
 - After `volund forge`, run `volund look` to get images of the window in `build/look/`.
-- There is no way yet to draw a part of your own from the code of a product. New parts are added to VOLUND, following the chapters below.
+- If none of them fits, draw one yourself: in your product (1.1), or in VOLUND for everyone (chapter 3).
+
+### 1.1 A part of your own, in your product
+
+You can also draw a part in the product itself, and put it where you like. Nothing in VOLUND has to change. Say where it goes in `volund.toml`:
+
+```toml
+[[place]]
+own    = "parts::pad"
+params = ["tone", "volund.mix"]
+at     = [260, 70]
+```
+
+Write `mod parts;` in `src/lib.rs`, and this in `src/parts.rs`:
+
+```rust
+//! A pad that moves two parameters at once: the first one sideways, the second one up and down
+
+use volund::draw::*;
+
+const SIDE: f32 = 160.0;
+
+/// `own = "parts::pad"` in `volund.toml` names this function. `knobs` are its `params`, in that order
+pub fn pad(knobs: &[Knob]) -> Box<dyn Piece> {
+    Box::new(Pad { knobs: [knobs[0], knobs[1]], goal: [0.0; 2], seen: [Spring::new(0.0); 2] })
+}
+
+struct Pad {
+    knobs: [Knob; 2],
+    goal: [f32; 2],    // where the parameters stand, from 0 to 1
+    seen: [Spring; 2], // where the point is drawn. It follows `goal`
+}
+
+impl Piece for Pad {
+    fn size(&self) -> (f32, f32) {
+        (SIDE, SIDE + 24.0)
+    }
+
+    fn draw(&self, to: &mut Sheet) {
+        let p = at(self.seen[0].at * SIDE, (1.0 - self.seen[1].at) * SIDE);
+        to.frame(Area::of(0.0, 0.0, SIDE, SIDE), THIN, HINT);
+        to.line(at(p.x, 0.0), at(p.x, SIDE), THIN, FAINT);
+        to.line(at(0.0, p.y), at(SIDE, p.y), THIN, FAINT);
+        to.dot(p, 6.0, INK);
+        to.text(&self.knobs[0].text(self.goal[0]), at(0.0, SIDE + 18.0), UNIT, SOFT, Side::Left);
+        to.text(&self.knobs[1].text(self.goal[1]), at(SIDE, SIDE + 18.0), UNIT, SOFT, Side::Right);
+    }
+
+    fn step(&mut self, seconds: f32) -> bool {
+        let [x, y] = &mut self.seen;
+        x.go(self.goal[0], 0.03, 0.001, seconds) | y.go(self.goal[1], 0.03, 0.001, seconds)
+    }
+
+    fn touch(&mut self, touch: &Touch) {
+        if matches!(touch.phase, Phase::Down | Phase::Move) {
+            self.goal = [(touch.at.x / SIDE).clamp(0.0, 1.0), (1.0 - touch.at.y / SIDE).clamp(0.0, 1.0)];
+        }
+    }
+
+    fn key(&mut self, key: Key, fine: bool) -> bool {
+        let by = if fine { 0.001 } else { 0.01 };
+        let (i, by) = match key {
+            Key::Right => (0, by),
+            Key::Left => (0, -by),
+            Key::Up => (1, by),
+            Key::Down => (1, -by),
+            _ => return false,
+        };
+        self.goal[i] = (self.goal[i] + by).clamp(0.0, 1.0);
+        true
+    }
+
+    /// The parameters moved: in the DAW, by a preset, or in another part
+    fn set(&mut self, values: &[f32]) {
+        self.goal = [values[0], values[1]];
+    }
+
+    /// Read after every touch and key. What changed goes to the DAW
+    fn values(&self) -> &[f32] {
+        &self.goal
+    }
+
+    fn says(&self) -> String {
+        let one = |i: usize| format!("{} {}", self.knobs[i].name(), self.knobs[i].text(self.goal[i]));
+        format!("{}, {}", one(0), one(1))
+    }
+}
+```
+
+- With one `[[place]]`, everything else in the window needs one too. Run `volund look --places` first: it writes them all, just where things are now. Section 11.2 of the [specification](spec.md) has the rest.
+- What a part promises (chapter 2), and how to draw, move and touch (chapters 4 to 6), are the same for the parts inside VOLUND and for yours. `use volund::draw::*;` brings in all of it.
+- Two functions are only for parts that move parameters: `set(values)` tells where they stand, and `values()` is asked after each touch where they should go. Both use numbers from 0 to 1.
+- `volund look` draws it into an image. `volund temper` checks its text like that of every other part (U04).
 
 ## 2. What a part promises
 
@@ -43,7 +135,7 @@ A part is what it remembers, plus a function that draws it. Only three things re
   <img src="images/figures/piece-en-light.svg" width="760" alt="Sound reaches a part through hear(), the finger through touch() and time through step(), and each changes what the part remembers. draw() lays out lines from that alone, and only the tiles of 16×16 pixels that differ are painted again">
 </picture>
 
-Implement `Piece` from `src/view/piece.rs`. Only `size` and `draw` are required. Write the others when you need them.
+Implement `Piece` (`src/view/piece.rs`; in a product, `use volund::draw::*;`). Only `size` and `draw` are required. Write the others when you need them.
 
 | Function | When it is called | What it does |
 | --- | --- | --- |
@@ -54,6 +146,7 @@ Implement `Piece` from `src/view/piece.rs`. Only `size` and `draw` are required.
 | `key(key, fine)` | When a key is pressed while it has focus | Returns `true` if it used the key |
 | `step(seconds)` | Every frame | Moves on. Returns `true` while it still moves |
 | `draw(to)` | Every frame | Lays out lines and text for how it stands |
+| `set(values)`, `values()` | Only for a part that moves parameters (1.1) | Takes over where they stand, and says where they should go |
 | `reset()` | On a double press, for one | Goes back to the start |
 | `says()` | When the value is needed in words | Puts the value now into a sentence |
 

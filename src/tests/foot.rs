@@ -1,5 +1,6 @@
 //! The row below the window of a program without a DAW: the table with all its cells, all the orders, and what the columns say (src/view/foot.rs)
 
+use super::place::{leak, own, pad, put, written};
 use super::view::SAMPLE;
 use super::*;
 use crate::app::choice::{Choice, Midi};
@@ -173,6 +174,26 @@ fn foot_with_the_keys_alone() {
     assert!(desk.key(Key::Tab) && desk.key(Key::Enter));
     assert_eq!(desk.foot().wants(), [Want::Rows(Column::Output)]);
     assert!(desk.key(Key::Escape) && !desk.foot().is_open());
+}
+
+/// A part of the product and the columns of the foot are both reached with Tab, one after another, and each gets its own keys
+#[test]
+fn foot_below_a_part_of_the_product() {
+    const MOVED: &[u32] = &[SAMPLE.params[3].n, SAMPLE.params[4].n];
+    let mut places = written(&crate::view::parts::Face::new(&SAMPLE));
+    places.push(put(own(pad, MOVED), 40.0, 420.0));
+    let mut desk = Desk::new(leak(PluginInfo { ui: UiInfo { places: places.leak(), ..SAMPLE.ui }, ..SAMPLE }), LIGHT, 1.0);
+    let before = desk.screen.face.parts.len() + desk.screen.buttons.len() + 1; // with the name of the sound
+    (0..before + 1).for_each(|_| assert!(desk.key(Key::Tab)));
+    assert!(desk.key(Key::Right) && desk.foot().wants().is_empty());
+    assert!(matches!(desk.acts[..], [Act::Grab(3), Act::Turn(3, _), Act::Free(3)]), "{:?}", desk.acts);
+    desk.acts.clear();
+    for column in [Column::Output, Column::Input, Column::Rate] {
+        assert!(desk.key(Key::Tab) && desk.key(Key::Enter));
+        assert_eq!(desk.foot().wants(), [Want::Rows(column)]);
+        assert!(desk.key(Key::Escape) && desk.acts.is_empty());
+    }
+    desk.settle();
 }
 
 /// Something that cannot be is shown with its own name and not with the name of what was there before. Then everything is as it was
