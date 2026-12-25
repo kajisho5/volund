@@ -473,7 +473,8 @@ fn window_a_screen_reader_finds_moves_and_hears() {
     });
     if let Some(heard) = heard {
         assert!(heard.contains(&format!("focus {level}")), "{heard:?}");
-        assert!(heard.contains(&format!("{level} number 50.0")) && heard.contains(&format!("{level} value 0.500")), "{heard:?}");
+        let value = want(&clap, true).into_iter().find(|x| x.name == level).unwrap().value.unwrap();
+        assert!(heard.contains(&format!("{level} number 50.0")) && heard.contains(&format!("{level} value {value}")), "{heard:?}");
     }
     assert!(!peer.has_focus() || peer.focus() == window);
     assert_eq!(reader.focused().as_deref(), Some(level));

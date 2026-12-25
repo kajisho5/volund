@@ -467,6 +467,6 @@ fn window_every_interface_for_screen_readers_answers() {
     }
     assert!(FAILURE.contains(&call!(toggle.0, 3)) && aloud.wishes().is_empty());
     // Every count was given back, so nothing of it stays in memory
-    drop((toggle, forward, root, reader));
+    drop((toggle, forward, whole, root, reader));
     assert_eq!(Arc::strong_count(&aloud), 1);
 }
