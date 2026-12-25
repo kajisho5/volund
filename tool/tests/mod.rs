@@ -10,6 +10,7 @@ mod png;
 mod project;
 mod songs;
 mod synth;
+mod temper;
 #[path = "../../tests/scene.rs"]
 mod scene;
 

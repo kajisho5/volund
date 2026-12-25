@@ -20,7 +20,7 @@ volund temper             # できたものを検査する。--quick なら短�
 - `volund` は、`cargo install --git https://github.com/kajisho5/volund` で入る。要るのは Rust 1.91 以上。`forge --target all` で、Windows・macOS・Linux 用を、この PC だけで作れる（`--target windows macos` のようにも選べる。`build/windows/` のように分けて置く）。足りないものがあれば、入れ方を出して終了コード 3 で止まる。`volund doctor` は、足りないものを一度に探す。
 - `forge` を 1 度動かせば、`cargo check`・`cargo test`・rust-analyzer も使える。`volund.toml` を変えたら、もう一度 `forge` を動かす（忘れると、コンパイルで止まる）。
 - `new` は、`--template compressor` のように、作りたいものに近い種類から始められる。`eq`、`compressor`、`limiter`、`gate`、`deesser`、`multiband`、`delay`、`reverb`、`chorus`、`phaser`、`pitch`、`crusher`、`stereo`、`synth`。書かなければ歪み（`drive`）。名前から `id`・`name` と構造体の名前を決める。`summary`・`features`・`[frame]`・`[[param]]` は見本のものなので、必ず書き換える。
-- `temper` は、公式の検査の `clap-validator` と `vst3-validator` も動かす。PATH に置くか、`VOLUND_CLAP_VALIDATOR`・`VOLUND_VST3_VALIDATOR` で場所を教える。
+- `temper` は、公式の検査の `clap-validator` と `vst3-validator` も動かす。PATH に置くか、`VOLUND_CLAP_VALIDATOR`・`VOLUND_VST3_VALIDATOR` で場所を教える。macOS では `auval` も動かす。
 - 問題には、見つかった値・正しい値・原因・直し方が付く。番号の意味と直した例は `volund explain S04`。ほかに分からないことは `volund docs hold` のように言葉で引く（この説明書・音の部品・窓の部品・仕様書が、道具の中に入っている。`volund docs` で一覧）。「未実施」は合格ではない。不合格も未実施も、理由を付けて人に伝える。基準をゆるめて通さない。
 - どのコマンドにも `--json`・`--quiet`・`--lang en|ja`（書かなければ英語。`new` のひな形の文も）・`-C <フォルダ>` がある。ほかに `look --set drive=12`（標準の画面を `build/look/` の PNG に描き、`--json` で部品の一覧を返す。`forge` のあとで）、`check --all <フォルダ>`（製品どうしの重なりも見る）、`forge --debug`・`--clean`・`--format clap`、`temper --only S01,R01`、`temper --record`（公開するときに、今のバージョンの曲と音を `tests/states/` に残す。コミットすると、次から、前の曲の音が変わったときに S14 で止まる）。
 - `--json` では、標準出力が JSON だけになる。`ok`、`summary`、`problems`（`severity`・`code`・`title`・`where`・`found`・`expected`・`why`・`fix`。分からない項目は出ない）、`skipped`（未実施の理由）、`files` を読む。
@@ -296,5 +296,5 @@ volund::plugin!(KeyDuck);
 
 - 自分で作る画面（`ui/index.html`）。DAW で開くのは、つまみを自動で並べた標準の画面。どんな画面になるかは、`volund look` が `build/look/` に描く絵で見られる。`--json` の `words` は、描いた文字の全部と、その場所。`ui.engine` は、書いても動かない。
 - 音符ごとの高さや強さの変化（MPE）、サンプルを鳴らす部品、3 チャンネル以上、64 ビットの音、録音スイッチ（`audio.live`）、操作卓の短い名前（`param.short`）。つまみでない値の保存、裏で行う重い計算、大きなデータを音声スレッドへ渡す部品、畳み込みの部品。要るものは自分で書く。
-- AAX、署名、配布、ライセンス認証（`[sign]`・`[ship]`・`[license]`）、利用者の AI とのつなぎ口（`[ai]`）。コマンドの `live`・`listen`・`mcp`・`seal`・`ship`。検査の S15・P05・R02〜R04・U01・U03・U05・U06・F03〜F05。
+- AAX、署名、配布、ライセンス認証（`[sign]`・`[ship]`・`[license]`）、利用者の AI とのつなぎ口（`[ai]`）。コマンドの `live`・`listen`・`mcp`・`seal`・`ship`。検査の S15・P05・R02〜R04・U01・U03・U05・U06・F04〜F05。
 - Windows と macOS の DAW では、まだ動かして確かめていない（AU は、どこの DAW でも動かしていない）。人に渡す前に、その OS で `volund temper` をかける。

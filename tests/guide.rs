@@ -77,6 +77,9 @@ fn make(product: &Scene, words: &[&str], unread: &[&str]) {
     let mut expected = later();
     expected.extend(["C04", "C05"].map(str::to_string)); // with only one product there is nothing to compare it with. There is no AAX SDK either
     expected.extend([("clap", "F01"), ("vst3", "F02")].into_iter().filter(|one| !has_validator(one.0)).map(|one| one.1.to_string()));
+    if !cfg!(target_os = "macos") {
+        expected.insert("F03".to_string()); // auval
+    }
     expected.extend(UNCOUNTED.iter().chain(unread).map(|code| code.to_string()));
     if !product.text("volund.toml").contains("[[action]]") {
         expected.insert("S19".to_string()); // there are no buttons
@@ -107,7 +110,11 @@ fn every_kind_of_product() {
             if *kind == "synth" {
                 unread.push("S16"); // products that receive notes do not use replay
             }
-            make(&Scene { root: parent.path("worn-blade") }, &["--quick"], &unread);
+            let product = Scene { root: parent.path("worn-blade") };
+            make(&product, &["--quick"], &unread);
+            if cfg!(target_os = "macos") {
+                assert_eq!(product.json(&["temper", "--only", "F03"], 0).at("skipped").list(), [], "{kind}");
+            }
         }
     };
     thread::scope(|all| (0..3).for_each(|_| drop(all.spawn(work))));
