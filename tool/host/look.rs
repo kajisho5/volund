@@ -17,6 +17,7 @@ pub struct Wish {
     pub values: Vec<(u32, String)>, // つまみの番号と、人が読む値
     pub zoom: f32,
     pub dark: bool,
+    pub page: i32, // 0 から
 }
 
 fn look(b: &Bench) -> Done<Verdict> {
@@ -36,7 +37,7 @@ fn look(b: &Bench) -> Done<Verdict> {
     };
     // SAFETY: 口は、プラグインが消えるまである
     let inspector = unsafe { inspector.as_ref() };
-    let mut look = Look { zoom: b.options.look.zoom, dark: b.options.look.dark.into(), ..Look::default() };
+    let mut look = Look { zoom: b.options.look.zoom, dark: b.options.look.dark.into(), page: b.options.look.page, ..Look::default() };
     // SAFETY: 1 回目で大きさを聞き、2 回目で、そのとおりの場所を渡す
     let pixels = unsafe {
         (inspector.look)(inspector.this, &raw mut look, null_mut());
@@ -57,6 +58,7 @@ fn look(b: &Bench) -> Done<Verdict> {
         parts.push(table([
             ("kind", KINDS.get(place.kind as usize).copied().unwrap_or_default().into()),
             ("param", (place.param as usize).into()),
+            ("page", usize::try_from(place.page).map_or(Value::Null, |page| (page + 1).into())),
             ("name", b.params[i].name.as_str().into()),
             ("text", p.text(i, values[i]).into()),
             ("x", number(place.x)),

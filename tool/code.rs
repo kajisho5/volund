@@ -200,6 +200,7 @@ const _: () = {{
 {params}            ],
             pages: &[
 {pages}            ],
+            auto_pages: {auto_pages},
             mono: {mono},
             stereo: {stereo},
             sidechain: {sidechain},
@@ -227,6 +228,7 @@ const _: () = {{
         vst3_features = vst3_features(project),
         vst3 = vst3.join(", "),
         pages = pages.collect::<String>(),
+        auto_pages = project.auto_pages,
         news = all(&|p| format!("                {}: volund::{}::new({}),\n", member(&p.id), kind(p), slot(p).unwrap_or_default())),
         seats = all(&|p| format!("            visit(self.{}.seat());\n", member(&p.id))),
     )

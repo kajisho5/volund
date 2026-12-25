@@ -633,6 +633,8 @@ Every part with a value can be dragged, turned with the wheel, set to its defaul
 
 The window takes the keyboard only after a press inside it, and only while it needs it. It does not use the space bar, which stays with the DAW for playback.
 
+With two or more `[[page]]`, the window is split into those pages too, and you turn them by pressing the names along the top. Bypass shows on every page. A parameter that is on no page does not appear in the window. Without `page`, everything stays on one sheet as long as it fits in a height of 660 (pixels at 100 %); beyond that, the automatic pages of 8 are used. Moving on with Tab turns the page as well.
+
 If the names of the steps fit side by side, all of them are shown, with a thick line under the chosen one. Off and On alone become a switch, and names that do not fit become a list that opens. The value always changes the moment you press.
 
 `param.look` chooses the look of each parameter. Leave it out for the standard form. For a continuous value:
@@ -775,7 +777,7 @@ Every command has `--help`, `--json`, `--quiet`, `--lang ja|en` and `-C <folder>
 | `live` | `--isolate process\|off`, `--ui`, `--remove` | Swaps the code while you develop |
 | `temper` | `--quick`, `--only S01,R03`, `--record` | Runs the checks. `--quick` takes at most 60 seconds. `--record` keeps songs of the current version and their sound (chapter 15) |
 | `listen` | `--set drive=12`, `--input a.wav`, `--compare <earlier build>` | Measures the sound (chapter 16) |
-| `look` | `--set drive=12`, `--theme light\|dark`, `--zoom 2`, `--out <folder>` | Turns the window into an image (chapter 16) |
+| `look` | `--set drive=12`, `--theme light\|dark`, `--zoom 2`, `--page 2`, `--out <folder>` | Turns the window into an image (chapter 16) |
 | `explain <code>` | | Shows the cause, the fix and a corrected example |
 | `mcp` | `--root` | Connects to AI apps (chapter 17) |
 | `seal` | `--target macos\|windows\|aax`, `--dry-run` | Signs and verifies |
@@ -1019,9 +1021,10 @@ Has the finished plugin draw its own window into a PNG, and returns a list of it
 | `--set drive=12 shape=Hard` | Parameter values. Defaults if left out |
 | `--theme light\|dark` | Background. Both if left out |
 | `--zoom 2` | Size, 0.5 to 4 |
+| `--page 2` | Which page. The name in `[[page]]` works too. 1 if left out |
 | `--out <folder>` | Where to put the images. `build/look` if left out |
 
-In `--json`, each of the `parts` has `kind` (the names in 11.1), `param` (id), `name`, `text` (what it shows now), `x`, `y`, `width` and `height` (pixels at 100 %). The size of the image is in `width` and `height`.
+In `--json`, each of the `parts` has `kind` (the names in 11.1), `param` (id), `page` (which page it is on; `null` if it shows on every page), `name`, `text` (what it shows now), `x`, `y`, `width` and `height` (pixels at 100 %). The size of the image is in `width` and `height`.
 
 ## 17. Connecting AI
 

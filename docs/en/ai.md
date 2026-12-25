@@ -73,7 +73,7 @@ In Rust, the dots in an `id` become `_` (`filter.type` is `p.filter_type`). A st
 
 ### 2.2 Pages and numbers
 
-- `[[page]]` (a `name` and 1 to 8 `params`) sets the order on the host's control surface. Only CLAP uses it for now. If you leave it out, the product's parameters come first and the frame's after them, 8 to a page.
+- `[[page]]` (a `name` and 1 to 8 `params`) sets the pages of the window and the order on the host's control surface (for now, control surfaces only in CLAP). If you leave it out, the product's parameters come first and the frame's after them, and the window stays a single sheet as long as they fit.
 - The parameter numbers are kept in `volund.lock`. The host remembers values by these numbers, so neither a person nor an AI edits the file. Commit it together with `volund.toml`.
 - Once committed, a parameter's range, curve and order of steps cannot change (C03). What you can do is add a parameter under a new `id`, remove one, add steps at the end, and edit the name, the help text, the default, the unit and `smooth_ms`.
 - In a folder without git, C03 applies even before a commit. If nobody has received the product yet, delete `volund.lock` and run `volund check` again.

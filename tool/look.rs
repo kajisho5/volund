@@ -16,6 +16,7 @@ pub fn options() -> Vec<Opt> {
         Opt::value("--set", "drive=12", pick("つまみの値。並べて書ける", "parameter values; more than one is fine")).many(),
         Opt::choice("--theme", "light|dark", THEMES, pick("地の色。書かなければ両方", "background; both if left out")),
         Opt::value("--zoom", "2", pick("大きさ。0.5〜4。書かなければ 1", "size, 0.5 to 4; 1 if left out")),
+        Opt::value("--page", "2", pick("何ページ目か。名前でもよい。書かなければ 1", "which page, by number or name; 1 if left out")),
         Opt::value("--out", "DIR", pick("絵を置くフォルダ。書かなければ build/look", "folder for the images; build/look if left out")),
     ]
 }
@@ -28,6 +29,16 @@ pub fn run(args: &Args, report: &mut Report) -> Done<()> {
     }
     let (project, lock) = load(args, report)?;
     let mut shared: Vec<OsString> = vec!["--zoom".into(), zoom.into()];
+    if let Some(wanted) = args.text("--page") {
+        let names: Vec<&str> = project.pages.iter().map(|page| page.name.as_str()).collect();
+        let number = wanted.parse::<usize>().ok().and_then(|number| number.checked_sub(1)).filter(|&i| i < names.len());
+        let Some(page) = names.iter().position(|name| *name == wanted).or(number) else {
+            let title = say!("ないページ：{wanted}", "no such page: {wanted}");
+            let expected = say!("1〜{} の数か、名前（{}）", "1 to {}, or a name ({})", names.len(), names.join(", "));
+            return report.stop(USAGE, Problem::new("usage", title).expected(expected));
+        };
+        shared.extend(["--page".into(), page.to_string().into()]);
+    }
     for one in args.texts("--set") {
         let (id, value) = one.split_once('=').unwrap_or((&one, ""));
         let Some(number) = lock.numbers.get(id).filter(|_| one.contains('=')) else {

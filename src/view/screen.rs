@@ -5,7 +5,7 @@ use crate::runtime::inspect::Look;
 use crate::view::canvas::{Canvas, Mark, TILE, Tile};
 use crate::view::font;
 use crate::view::line::{Area, Point, at};
-use crate::view::motion::{Spring, ease, mix, span};
+use crate::view::motion::{Leap, Spring, ease, mix, span};
 use crate::runtime::taste::{CYCLE, Wave};
 use crate::view::parts::{Face, HEAD, Heard, Kind, MARGIN, Mood, Paper, Pose, Typing};
 use crate::view::piece::{Key, Phase, Touch, far};
@@ -34,6 +34,8 @@ enum Hold {
     Drag { part: usize, last: Point, exact: f64 },
     /// 離すと決まる
     Press(usize),
+    /// ページの名前の上
+    Page(usize),
     /// 開いた一覧の上
     Choose,
 }
@@ -61,6 +63,9 @@ pub(crate) struct Screen {
     pub height: usize,
     paper: Paper,
     poses: Vec<Pose>,
+    page: usize,
+    slide: Spring, // いま見えている所。ページの番号で数える
+    tab: Leap,     // 今のページの下の線
     taste: Option<Listen>,
     shown: Vec<f64>, // 今描いてある値
     turned: bool, // 前に step() してから、窓の側で値を変えた
@@ -84,8 +89,9 @@ impl Screen {
         let size = ((face.width * zoom).ceil() as usize, (face.height * zoom).ceil() as usize);
         let poses = face.parts.iter().map(|part| face.pose(part, values, sine)).collect();
         let stale = vec![true; face.parts.len()];
+        let tab = Leap::at(face.tab_line(0));
         let mut screen = Screen {
-            face, width: 0, height: 0, paper: Paper { theme, zoom, shift: at(0.0, 0.0) }, poses, taste: None, shown: values.into(), turned: false, stale, hold: None, open: None,
+            face, width: 0, height: 0, paper: Paper { theme, zoom, shift: at(0.0, 0.0) }, poses, page: 0, slide: Spring::new(0.0), tab, taste: None, shown: values.into(), turned: false, stale, hold: None, open: None,
             focus: None, typing: None, canvas: Canvas::new(0, 0, theme.ground),
         };
         screen.lay(size, zoom);
@@ -124,8 +130,40 @@ impl Screen {
         self.paper = Paper { zoom, shift, ..self.paper };
         self.canvas = Canvas::new(width, height, self.paper.theme.ground);
         self.canvas.show(0, self.face.title(&self.paper));
+        self.canvas.show(self.face.parts.len() + 2, self.tabs());
         self.stale.fill(true);
         self.redraw();
+    }
+    fn tabs(&self) -> Vec<Mark> {
+        if self.face.tabs.is_empty() { Vec::new() } else { self.face.tabs(&self.paper, &self.tab) }
+    }
+
+    // ---- ページ ----
+
+    /// ページをめくる。部品は、横に滑って入れ替わる
+    fn leaf(&mut self, page: usize) {
+        if page == self.page {
+            return;
+        }
+        self.page = page;
+        self.typing = None;
+        if self.focus.is_some_and(|part| self.face.parts[part].page.is_some_and(|own| own != page)) {
+            self.look_at(None);
+        }
+    }
+    /// 動かずに、そのページにする
+    pub(crate) fn open_at(&mut self, page: usize) {
+        self.leaf(page.min(self.face.tabs.len().max(1) - 1));
+        (self.slide, self.tab) = (Spring::new(self.page as f32), Leap::at(self.face.tab_line(self.page)));
+        self.lay((self.width, self.height), self.paper.zoom);
+    }
+    /// 部品を、横にどれだけずらして描くか。見えない所なら None
+    fn off(&self, part: usize) -> Option<f32> {
+        let off = self.face.parts[part].page.map_or(0.0, |page| page as f32 - self.slide.at);
+        (off.abs() < 0.999).then_some(off * self.face.width)
+    }
+    fn hit(&self, p: Point) -> Option<usize> {
+        self.face.hit(self.page, p)
     }
 
     /// 窓の画素を、等倍での場所にする
@@ -136,6 +174,10 @@ impl Screen {
     #[cfg(test)]
     pub(crate) fn theme(&self) -> Theme {
         self.paper.theme
+    }
+    #[cfg(test)]
+    pub(crate) fn page(&self) -> usize {
+        self.page
     }
     #[cfg(test)]
     pub(crate) fn zoom(&self) -> f32 {
@@ -207,6 +249,16 @@ impl Screen {
                 moving = true;
             }
         }
+        if !self.face.tabs.is_empty() {
+            if self.slide.go(self.page as f32, 0.05, 0.0008, seconds) {
+                self.face.parts.iter().zip(&mut self.stale).for_each(|(part, stale)| *stale |= part.page.is_some());
+                moving = true;
+            }
+            if self.tab.step(self.face.tab_line(self.page), true, seconds) {
+                self.canvas.show(self.face.parts.len() + 2, self.tabs());
+                moving = true;
+            }
+        }
         if let Some(open) = &mut self.open {
             let (columns, rows) = grid(&self.face, open.part);
             let fit = shown_columns(&self.face);
@@ -230,7 +282,11 @@ impl Screen {
         for i in 0..self.face.parts.len() {
             if std::mem::take(&mut self.stale[i]) {
                 let mood = Mood { focus: self.focus == Some(i), typing: self.typing.as_ref().filter(|typing| typing.part == i) };
-                self.canvas.show(i + 1, self.face.shapes(i, &self.paper, &self.shown, &self.poses[i], mood));
+                let marks = self.off(i).map_or(Vec::new(), |off| {
+                    let paper = Paper { shift: at(self.paper.shift.x + off, self.paper.shift.y), ..self.paper };
+                    self.face.shapes(i, &paper, &self.shown, &self.poses[i], mood)
+                });
+                self.canvas.show(i + 1, marks);
             }
         }
     }
@@ -325,7 +381,11 @@ impl Screen {
             self.typing = None; // 読めないまま、ほかを触った
         }
         self.look_at(None);
-        let Some(part) = self.face.hit(touch.at) else { return };
+        if let Some(page) = self.face.tab(touch.at) {
+            self.hold = Some(Hold::Page(page));
+            return;
+        }
+        let Some(part) = self.hit(touch.at) else { return };
         let param = self.face.parts[part].param;
         let info = self.face.param(part);
         if !matches!(self.face.parts[part].kind, Kind::Knob | Kind::Turn) || self.face.is_label(part, touch.at) {
@@ -379,7 +439,8 @@ impl Screen {
     fn release(&mut self, touch: &Touch, acts: &mut Vec<Act>) {
         match self.hold.take() {
             Some(Hold::Drag { part, .. }) => acts.push(Act::Free(self.face.parts[part].param)),
-            Some(Hold::Press(part)) if self.face.hit(touch.at) == Some(part) => {
+            Some(Hold::Page(page)) if self.face.tab(touch.at) == Some(page) => self.leaf(page),
+            Some(Hold::Press(part)) if self.hit(touch.at) == Some(part) => {
                 let param = self.face.parts[part].param;
                 match self.face.parts[part].kind {
                     Kind::Knob if far(touch.at, touch.from) < CLICK => self.type_into(part, ""),
@@ -409,7 +470,7 @@ impl Screen {
             return;
         }
         if self.hold.is_none()
-            && let Some(part) = self.face.hit(touch.at)
+            && let Some(part) = self.hit(touch.at)
         {
             // 選ぶものは、上に回すと前へ、下に回すと次へ
             let way = if matches!(self.face.parts[part].kind, Kind::Pick | Kind::List) { -turn } else { turn };
@@ -453,6 +514,9 @@ impl Screen {
         if key == Key::Tab {
             let count = self.face.parts.len();
             let next = self.focus.map_or(if fine { count - 1 } else { 0 }, |i| (i + if fine { count - 1 } else { 1 }) % count);
+            if let Some(page) = self.face.parts[next].page {
+                self.leaf(page);
+            }
             self.look_at(Some(next));
             return true;
         }
@@ -630,6 +694,7 @@ pub(crate) fn still(info: &'static PluginInfo, look: &mut Look, values: &[f64], 
     let mut screen = Screen::new(info, if look.dark == 0 { LIGHT } else { DARK }, zoom, values);
     (look.width, look.height) = (screen.width as i32, screen.height as i32);
     if let Some(to) = to {
+        screen.open_at(usize::try_from(look.page).unwrap_or(0));
         screen.listen(taste);
         screen.paint_into(to);
     }

@@ -72,6 +72,7 @@ pub struct Project {
     pub replay: bool,        // 覚えた音を返す仕組みを使うか
     pub params: Vec<Param>,  // Bypass、枠で選んだもの、製品のもの、の順
     pub pages: Vec<Page>,
+    pub auto_pages: bool, // [[page]] を書かずに、自動で分けた
     pub allows: Vec<Allow>,
     pub data: Vec<u8>, // 読んだままの中身
 }
@@ -724,6 +725,7 @@ pub fn load(root: &Path, report: &mut Report) -> Done<Project> {
         replay: is_on(a.at("replay")),
         params,
         pages,
+        auto_pages: listed.is_empty(),
         allows,
         data: raw,
     })

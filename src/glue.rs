@@ -46,7 +46,7 @@ pub enum Curve {
 }
 
 /// つまみ 1 つの説明
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 #[allow(missing_docs)]
 pub struct ParamInfo {
     pub n: u32, // volund.lock の番号
@@ -95,6 +95,7 @@ pub struct PluginInfo {
     pub vst3_id: [u8; 16],
     pub params: &'static [ParamInfo],
     pub pages: &'static [PageInfo],
+    pub auto_pages: bool, // [[page]] を書かずに、自動で 8 個ずつ分けた
     pub mono: bool,
     pub stereo: bool,
     pub sidechain: bool,

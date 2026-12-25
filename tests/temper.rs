@@ -84,7 +84,7 @@ static SAMPLES: LazyLock<Samples> = LazyLock::new(|| {
     let mut names: Vec<String> = fs::read_dir(&sources).unwrap().map(|one| one.unwrap().path().file_stem().unwrap().to_str().unwrap().to_string()).collect();
     names.retain(|name| name != "delay" && name != "raw");
     names.sort();
-    names.extend(broken_raw().into_iter().chain(["raw_none", "same_number", "first", "next_same", "next_late", "next_other"]).map(str::to_string));
+    names.extend(broken_raw().into_iter().chain(["raw_none", "same_number", "paged", "first", "next_same", "next_late", "next_other"]).map(str::to_string));
     for name in &names {
         make(&root.join(name), name, &sources, here);
     }
@@ -150,7 +150,7 @@ fn make(root: &Path, name: &str, sources: &Path, here: &Path) {
     put(&product, "Cargo.toml", &package);
     let source = match name {
         _ if is_raw(name) => "raw",
-        "same_number" | "first" | "next_same" | "next_late" | "next_other" => "good", // same_number は、同じ中身で、2 つのつまみの番号が同じ
+        "same_number" | "paged" | "first" | "next_same" | "next_late" | "next_other" => "good", // same_number は、同じ中身で、2 つのつまみの番号が同じ
         _ => name,
     };
     for (file, source) in [("src/lib.rs", source), ("src/delay.rs", "delay")] {
@@ -167,6 +167,7 @@ fn make(root: &Path, name: &str, sources: &Path, here: &Path) {
     let mut settings = match name {
         "bare" => SETTINGS.split("[frame]").next().unwrap().to_string(), // つまみは Bypass だけ
         "good" | "same_number" | "sidechain" => format!("{SETTINGS}\n[audio]\nsidechain = true\n"),
+        "paged" => paged(),
         "first" => first(),
         _ if name.starts_with("next_") => {
             let before = Scene::with(&first());
@@ -290,7 +291,7 @@ samples! { BROKEN_CLAP broken_clap:
 /// 使っていない見本がない
 #[test]
 fn every_sample_is_used() {
-    let others = ["crashes_on_open", "fixed_echo", "fixed_filter", "rate", "same_number", "tempo_hangs"]; // 下の試験で使う
+    let others = ["crashes_on_open", "fixed_echo", "fixed_filter", "paged", "rate", "same_number", "tempo_hangs"]; // 下の試験と look で使う
     let versions = ["first", "next_same", "next_late", "next_other"];
     let used: BTreeSet<_> = [GOOD, BROKEN, BROKEN_CLAP].into_iter().flatten().map(|one| one.0).chain(others).chain(versions).collect();
     let made = fs::read_dir(&SAMPLES.root).unwrap().map(|one| one.unwrap().path()).filter(|path| path.join("volund.toml").exists());
@@ -381,9 +382,13 @@ fn the_official_vst3_check() {
 
 /// name の見本を、forge が作ったように build/ へ置いた製品
 pub fn product(name: &str) -> Scene {
-    let scene = Scene::with(SETTINGS);
+    let scene = Scene::with(&if name == "paged" { paged() } else { SETTINGS.to_string() });
     build(&scene, name);
     scene
+}
+/// 窓が 2 ページに分かれるもの
+fn paged() -> String {
+    format!("{SETTINGS}\n[[page]]\nname = \"Tone\"\nparams = [\"drive\", \"shape\"]\n\n[[page]]\nname = \"Out\"\nparams = [\"size\", \"volund.mix\", \"volund.output\"]\n")
 }
 /// name の見本を、forge が作ったように build/ へ置く
 fn build(scene: &Scene, name: &str) {

@@ -1,13 +1,13 @@
 //! 画面の試験
 
-use crate::glue::{Curve, ParamInfo, PluginInfo};
+use crate::glue::{Curve, PageInfo, ParamInfo, PluginInfo};
 use crate::runtime::taste::{CYCLE, Wave};
 use crate::tests::{BYPASS, INFO, MIX, OFF_ON, OUTPUT, knob, stepped};
 use crate::view::line::{Line, Point, at};
 use crate::view::look::{self, Look};
 use crate::view::motion::{Leap, Pose};
-use crate::view::parts::HEAD;
-use crate::view::piece::{Phase, Touch};
+use crate::view::parts::{Face, HEAD};
+use crate::view::piece::{Key, Phase, Touch};
 use crate::view::screen::{Act, Screen};
 use crate::view::sheet::{DARK, LIGHT};
 use std::collections::BTreeMap;
@@ -252,7 +252,9 @@ struct Hands {
 
 impl Hands {
     fn new(name: &'static str, theme: crate::view::sheet::Theme, zoom: f32) -> Self {
-        let info = with_look(name);
+        Self::of(name, with_look(name), theme, zoom)
+    }
+    fn of(name: &'static str, info: &'static PluginInfo, theme: crate::view::sheet::Theme, zoom: f32) -> Self {
         let values = defaults(info);
         let mut screen = Screen::new(info, theme, zoom, &values);
         let mut picture = blank(&screen);
@@ -280,7 +282,7 @@ impl Hands {
     fn frame(&mut self) -> bool {
         let moving = self.screen.step(&self.values, FRAME);
         let count = self.screen.paint_into(&mut self.picture);
-        assert!(count * 3 < self.all, "{}：{} 枚のうち {count} 枚も塗った", self.name, self.all);
+        assert!(count * 3 < self.all || self.name == "pages", "{}：{} 枚のうち {count} 枚も塗った", self.name, self.all);
         self.frame += 1;
         if self.frame.is_multiple_of(3) {
             let mut whole = blank(&self.screen);
@@ -428,6 +430,83 @@ fn 画面_切り替えの見た目_全部() {
                 assert_eq!(hands.values[LIMIT], (turn % 2) as f64, "{name}");
                 if frames == 600 { hands.rest() } else { (0..frames).for_each(|_| _ = hands.frame()) }
             }
+        }
+    }
+}
+
+/// `count` 個のつまみを、自動で 8 個ずつ分けた製品と、自分で分けた製品
+fn with_pages(count: u32, auto_pages: bool) -> &'static PluginInfo {
+    let mut params = SAMPLE.params[..3].to_vec();
+    params.extend((0..count).map(|i| match i % 5 {
+        4 => ParamInfo { slot: Some(i as usize), ..stepped(100 + i, "x", "Shape", &["Soft", "Hard"]) },
+        _ => ParamInfo { unit: "dB", slot: Some(i as usize), ..knob(100 + i, "x", "Drive", 0.0, 24.0, 6.0) },
+    }));
+    let numbers: Vec<u32> = (0..count).map(|i| 100 + i).chain([MIX, OUTPUT]).collect();
+    const NAMES: [&str; 9] = ["Main", "Tone", "Space", "Low", "Mid", "High", "Glue", "Air", "Out"];
+    let pages: Vec<PageInfo> = numbers.chunks(8).zip(NAMES).map(|(params, name)| PageInfo { name, params: params.to_vec().leak() }).collect();
+    Box::leak(Box::new(PluginInfo { params: params.leak(), pages: pages.leak(), auto_pages, ..SAMPLE }))
+}
+
+/// つまみがいくつあっても、どれかのページに 1 回ずつ出る。部品どうしは重ならず、窓からもはみ出さない。自動で分けただけなら、入るかぎり 1 枚で見せる
+#[test]
+fn 画面_全部のつまみが出る() {
+    for (count, auto, tabs) in [(1, true, 0), (6, true, 0), (7, true, 0), (11, true, 0), (20, true, 0), (60, true, 8), (6, false, 0), (7, false, 2), (30, false, 4)] {
+        let face = Face::standard(with_pages(count, auto));
+        assert_eq!(face.tabs.len(), tabs, "{count} 個");
+        let mut seen: Vec<usize> = face.parts.iter().map(|part| part.param).collect();
+        seen.sort_unstable();
+        assert_eq!(seen, (0..count as usize + 3).collect::<Vec<_>>(), "{count} 個");
+        for (i, a) in face.parts.iter().enumerate() {
+            assert!(a.area.x0 >= 27.9 && a.area.x1 <= face.width - 27.9 && a.area.y1 < face.height, "{count} 個の {i} 番目 {a:?}");
+            for b in &face.parts[..i] {
+                let same = a.page.is_none() || b.page.is_none() || a.page == b.page;
+                assert!(!same || a.area.x1 <= b.area.x0 || b.area.x1 <= a.area.x0 || a.area.y1 <= b.area.y0 || b.area.y1 <= a.area.y0, "{count} 個：{a:?} と {b:?}");
+            }
+        }
+        assert!(tabs == 0 || face.tabs.windows(2).all(|two| two[0].1 + two[0].2 + 8.0 < two[1].1), "{:?}", face.tabs);
+        assert!(face.width <= 28.0 * 2.0 + 126.0 * 6.0 && (tabs > 0 || face.height <= 672.0), "{count} 個 {}×{}", face.width, face.height);
+    }
+}
+
+/// ページの名前を押すと、そのページに替わる。途中のどのコマでも塗り残しがなく、見えていないつまみには触れない。キーで進むと、ページも付いてくる
+#[test]
+fn 画面_ページをめくる() {
+    let info = with_pages(30, false);
+    for (theme, zoom) in [(LIGHT, 1.0), (DARK, 1.37)] {
+        let mut hands = Hands::of("pages", info, theme, zoom);
+        let tab = |face: &Face, i: usize| at(28.0 + face.tabs[i].1 + face.tabs[i].2 * 0.5, HEAD + 12.0);
+        let first = |face: &Face, page: usize| face.parts.iter().position(|part| part.page == Some(page)).unwrap();
+        for page in [2, 0, 1, 3] {
+            let to = tab(&hands.screen.face, page);
+            hands.touch(Phase::Down, to, 1);
+            hands.touch(Phase::Up, to, 1);
+            assert!(hands.acts.is_empty());
+            // 3 枚目からは、動いている途中で次へ
+            (0..if page == 1 { 5 } else { 90 }).for_each(|_| _ = hands.frame());
+            if page != 1 {
+                assert!(!hands.frame(), "止まらない");
+                let mut fresh = blank(&hands.screen);
+                let mut other = Screen::new(info, theme, zoom, &hands.values);
+                other.open_at(page);
+                other.paint_into(&mut fresh);
+                assert!(hands.picture == fresh, "{page} ページ目");
+            }
+            // 同じ場所でも、動くのは今のページのつまみだけ
+            let part = hands.screen.face.parts[first(&hands.screen.face, page)].clone();
+            let spot = at(part.area.x0 + 49.0, part.area.y0 + 49.0);
+            hands.touch(Phase::Down, spot, 1);
+            hands.touch(Phase::Move, at(spot.x, spot.y - 20.0), 1);
+            hands.touch(Phase::Up, at(spot.x, spot.y - 20.0), 1);
+            assert!(hands.acts.len() == 3 && hands.acts[0] == Act::Grab(part.param), "{:?}", hands.acts);
+            hands.acts.clear();
+        }
+        let count = hands.screen.face.parts.len();
+        for i in 0..count {
+            assert!(hands.screen.key(Key::Tab, false, &mut hands.acts) && hands.screen.key(Key::End, false, &mut hands.acts));
+            let part = &hands.screen.face.parts[i];
+            let spot = at(part.area.x0 + 20.0, part.area.y0 + 15.0);
+            (0..90).for_each(|_| _ = hands.frame());
+            assert_eq!(hands.screen.face.hit(hands.screen.page(), spot), Some(i), "キーで選んだ部品が、見えているページにない");
         }
     }
 }

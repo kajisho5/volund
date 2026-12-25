@@ -59,6 +59,25 @@ fn values_size_and_place() {
     assert_eq!(size(&scene, "build/look/light.png"), (double("width"), double("height")));
 }
 
+/// ページに分けた窓は、ページごとに描ける。部品の一覧には、どのページのものも入る
+#[test]
+fn pages() {
+    let scene = product("paged");
+    let picture = |page: &[&str]| {
+        let said = scene.json(&[&["look", "--theme", "light"], page].concat(), 0);
+        let pages = said.at("parts").list().iter().map(|part| (text(part, "param").to_string(), part.at("page").whole())).collect::<Vec<_>>();
+        let of = |name: &str| pages.iter().find(|part| part.0 == name).unwrap().1;
+        assert_eq!((of("drive"), of("shape"), of("size"), of("volund.output"), of("volund.bypass")), (Some(1), Some(1), Some(2), Some(2), None));
+        fs::read(scene.path("build/look/light.png")).unwrap()
+    };
+    let (first, second) = (picture(&[]), picture(&["--page", "2"]));
+    assert!(first != second && picture(&["--page", "1"]) == first && picture(&["--page", "Out"]) == second);
+    for wrong in ["0", "3", "Tnoe"] {
+        let said = scene.json(&["look", "--page", wrong], 2);
+        assert_eq!((summary(&said), text(only(&said), "expected")), (&*format!("ないページ：{wrong}"), "1〜2 の数か、名前（Tone, Out）"));
+    }
+}
+
 #[test]
 fn mistakes() {
     let scene = product("good");

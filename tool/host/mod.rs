@@ -87,6 +87,7 @@ fn read(args: &[OsString]) -> Option<(OsString, &'static str, Check, Options)> {
             }
             Some("--zoom") => options.look.zoom = value()?.parse().ok()?,
             Some("--dark") => options.look.dark = true,
+            Some("--page") => options.look.page = value()?.parse().ok()?,
             _ => plain.push(arg),
         }
     }

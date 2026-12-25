@@ -17,6 +17,8 @@ pub(crate) const MARGIN: f32 = 28.0;
 const WIDE: f32 = 98.0; // 部品 1 つの幅
 const STEP: f32 = 126.0; // 次の部品までの幅
 pub(crate) const HEAD: f32 = 58.0; // 製品の名前の行
+const TABS: f32 = 54.0; // ページの名前の行。ページが 1 つなら、ない
+const TALL: f32 = 660.0; // 自動で並べるとき、1 枚で見せる高さの上限
 const KNOB: f32 = 142.0; // つまみの行の高さ
 const ROW: f32 = 58.0; // 選ぶものの行の高さ
 const FOOT: f32 = 8.0;
@@ -70,6 +72,7 @@ pub(crate) enum Kind {
 pub(crate) struct Part {
     pub kind: Kind,
     pub param: usize, // `PluginInfo::params` の何番目か
+    pub page: Option<usize>, // どのページでも見えるなら None
     pub area: Area,
 }
 
@@ -136,7 +139,12 @@ pub(crate) struct Face {
     pub width: f32,
     pub height: f32,
     pub parts: Vec<Part>,
+    /// ページの名前と、その左の端、幅。1 つだけなら空
+    pub tabs: Vec<Word>,
 }
+
+/// 横に並べる名前と、その左の端、幅
+type Word = (&'static str, f32, f32);
 
 /// 段階のあるつまみの部品と、使う列の数。1 列に入らない選択肢は、2 列ぶんまで使い、それでも入らなければ開いて選ぶ形にする
 pub(crate) fn stepped(steps: &[&str]) -> (Kind, usize) {
@@ -149,48 +157,94 @@ pub(crate) fn stepped(steps: &[&str]) -> (Kind, usize) {
     }
 }
 
+/// 段階を、つまみの場所で回して選ぶか
+fn turns(info: &ParamInfo) -> bool {
+    info.curve == Curve::Step && matches!(look_of(info), Some(Look::Dial(_)))
+}
+/// つまみの場所に置くものと、その下に並べるもの
+fn sorted(info: &PluginInfo, shown: &[usize]) -> (Vec<usize>, Vec<usize>) {
+    shown.iter().partition(|&&i| info.params[i].curve != Curve::Step || turns(&info.params[i]))
+}
+/// 列の数。何行かになるなら、どの行も同じくらいの数にそろえる
+fn columns(info: &PluginInfo, shown: &[usize]) -> usize {
+    let (knobs, picks) = sorted(info, shown);
+    let even = knobs.len().div_ceil(knobs.len().div_ceil(COLUMNS).max(1));
+    even.max(picks.len()).clamp(3, COLUMNS)
+}
+fn across(columns: usize) -> f32 {
+    MARGIN * 2.0 + STEP * columns as f32 - (STEP - WIDE)
+}
+
+/// `top` から下へ、部品を並べる。戻り値は、部品と、下の端
+fn rows(info: &PluginInfo, shown: &[usize], columns: usize, page: Option<usize>, top: f32) -> (Vec<Part>, f32) {
+    let (knobs, picks) = sorted(info, shown);
+    let (mut parts, mut y) = (Vec::new(), top);
+    for row in knobs.chunks(columns) {
+        for (i, &param) in row.iter().enumerate() {
+            let kind = if turns(&info.params[param]) { Kind::Turn } else { Kind::Knob };
+            parts.push(Part { kind, param, page, area: Area::of(MARGIN + STEP * i as f32, y, WIDE, KNOB - 28.0) });
+        }
+        y += KNOB;
+    }
+    let mut column = 0;
+    for &param in &picks {
+        let (kind, span) = stepped(info.params[param].steps);
+        if column + span > columns {
+            (column, y) = (0, y + ROW);
+        }
+        parts.push(Part { kind, param, page, area: Area::of(MARGIN + STEP * column as f32, y, WIDE + STEP * (span - 1) as f32, ROW - 14.0) });
+        column += span;
+    }
+    (parts, if picks.is_empty() { y } else { y + ROW })
+}
+
+/// 名前を左から並べる。入りきらなければ、同じ幅ずつ分ける
+fn side_by_side(names: impl Iterator<Item = &'static str> + Clone, room: f32) -> Vec<Word> {
+    let count = names.clone().count() as f32;
+    let widths = names.clone().map(|name| font::width(name, NAME)).collect::<Vec<_>>();
+    let gap = ((room - widths.iter().sum::<f32>()) / (count - 1.0).max(1.0)).min(26.0);
+    if gap < 12.0 {
+        let one = room / count;
+        return names.enumerate().map(|(i, name)| (name, one * i as f32, widths[i].min(one - 12.0))).collect();
+    }
+    let mut next = 0.0;
+    let place = |(name, wide)| {
+        let x = next;
+        next += wide + gap;
+        (name, x, wide)
+    };
+    names.zip(widths).map(place).collect()
+}
+
 impl Face {
     /// 標準の画面。つまみは上、選ぶものは下に並べ、Bypass は名前の行の右に置く
     pub(crate) fn standard(info: &'static PluginInfo) -> Self {
-        let shown: Vec<usize> = match info.pages.first() {
-            Some(page) => page.params.iter().filter_map(|&n| info.params.iter().position(|p| p.n == n)).collect(),
-            None => {
-                let own = (0..info.params.len()).filter(|&i| info.params[i].slot.is_some());
-                own.chain((0..info.params.len()).filter(|&i| info.params[i].slot.is_none())).collect()
-            }
-        };
-        let shown = shown.into_iter().filter(|&i| !info.params[i].is_bypass());
-        let turns = |p: &ParamInfo| p.curve == Curve::Step && matches!(look_of(p), Some(Look::Dial(_)));
-        let (picks, knobs): (Vec<_>, Vec<_>) = shown.partition(|&i| info.params[i].curve == Curve::Step && !turns(&info.params[i]));
-        let columns = knobs.len().max(picks.len()).clamp(3, COLUMNS);
-        let mut parts = Vec::new();
-        let mut y = HEAD;
-        for row in knobs.chunks(columns) {
-            for (i, &param) in row.iter().enumerate() {
-                let kind = if turns(&info.params[param]) { Kind::Turn } else { Kind::Knob };
-                parts.push(Part { kind, param, area: Area::of(MARGIN + STEP * i as f32, y, WIDE, KNOB - 28.0) });
-            }
-            y += KNOB;
+        let find = |&n: &u32| info.params.iter().position(|p| p.n == n && !p.is_bypass());
+        let pages: Vec<Vec<usize>> = info.pages.iter().map(|page| page.params.iter().filter_map(find).collect()).collect();
+        let mut every = pages.concat();
+        if every.is_empty() {
+            let is_shown = |own: bool| move |&i: &usize| info.params[i].slot.is_some() == own && !info.params[i].is_bypass();
+            every = (0..info.params.len()).filter(is_shown(true)).chain((0..info.params.len()).filter(is_shown(false))).collect();
         }
-        let mut column = 0;
-        let mut any = false;
-        for param in picks {
-            let (kind, span) = stepped(info.params[param].steps);
-            if column + span > columns {
-                (column, y) = (0, y + ROW);
+        let mut count = columns(info, &every);
+        let (mut parts, mut height) = rows(info, &every, count, None, HEAD);
+        let mut tabs = Vec::new();
+        // 自動で分けただけのページは、入るかぎり 1 枚で見せる
+        if pages.len() > 1 && !(info.auto_pages && height <= TALL) {
+            count = pages.iter().map(|page| columns(info, page)).max().unwrap_or(count);
+            tabs = side_by_side(info.pages.iter().map(|page| page.name), across(count) - MARGIN * 2.0);
+            (parts, height) = (Vec::new(), 0.0);
+            for (i, page) in pages.iter().enumerate() {
+                let (more, bottom) = rows(info, page, columns(info, page), Some(i), HEAD + TABS);
+                parts.extend(more);
+                height = bottom.max(height);
             }
-            parts.push(Part { kind, param, area: Area::of(MARGIN + STEP * column as f32, y, WIDE + STEP * (span - 1) as f32, ROW - 14.0) });
-            column += span;
-            any = true;
         }
-        if any {
-            y += ROW;
-        }
-        let width = MARGIN * 2.0 + STEP * columns as f32 - (STEP - WIDE);
+        let width = across(count);
         if let Some(param) = info.params.iter().position(ParamInfo::is_bypass) {
-            parts.push(Part { kind: Kind::Switch, param, area: Area::of(width - MARGIN - WIDE, 14.0, WIDE, 32.0) });
+            parts.push(Part { kind: Kind::Switch, param, page: None, area: Area::of(width - MARGIN - WIDE, 14.0, WIDE, 32.0) });
         }
-        Face { info, width, height: y + FOOT, parts }
+        Face { info, width, height: height + FOOT, parts, tabs }
     }
 
     pub(crate) fn place(&self, index: usize) -> Option<Place> {
@@ -201,7 +255,8 @@ impl Face {
             Kind::Turn | Kind::Pick | Kind::List => 2,
         };
         let a = part.area;
-        Some(Place { kind, param: self.info.params[part.param].n, x: a.x0, y: a.y0, width: a.x1 - a.x0, height: a.y1 - a.y0 })
+        let page = part.page.map_or(-1, |page| page as i32);
+        Some(Place { kind, param: self.info.params[part.param].n, page, x: a.x0, y: a.y0, width: a.x1 - a.x0, height: a.y1 - a.y0 })
     }
 
     /// 太い線の、行き先（始まりと終わり）
@@ -265,7 +320,7 @@ impl Face {
                     }
                     (Kind::Switch, ends) if info.is_bypass() => to.bypass(part.area, info, ends),
                     (Kind::Switch, ends) => to.switch(part.area, info, ends),
-                    (Kind::Pick, ends) => to.pick(part.area, info, ends, leap.thick()),
+                    (Kind::Pick, ends) => to.names(part.area, &words(info, part.area).collect::<Vec<_>>(), ends, leap.thick()),
                     (Kind::List, _) => to.list(part.area, info, value),
                 },
                 Pose::Walk { walk, wave } => {
@@ -294,9 +349,27 @@ impl Face {
         &self.info.params[self.parts[index].param]
     }
 
-    /// その場所にある部品。少し外れていてもよい
-    pub(crate) fn hit(&self, p: Point) -> Option<usize> {
-        self.parts.iter().position(|part| part.area.grown(8.0).has(p))
+    /// そのページの、その場所にある部品。少し外れていてもよい
+    pub(crate) fn hit(&self, page: usize, p: Point) -> Option<usize> {
+        self.parts.iter().position(|part| part.page.is_none_or(|own| own == page) && part.area.grown(8.0).has(p))
+    }
+    /// ページの名前の行。太い線は、今のページの下
+    pub(crate) fn tabs(&self, paper: &Paper, line: &Leap) -> Vec<Mark> {
+        paper.draw(|to| to.names(Self::tab_area(self.width), &self.tabs, line.ends(), line.thick()))
+    }
+    fn tab_area(width: f32) -> Area {
+        Area::of(MARGIN, HEAD - 4.0, width - MARGIN * 2.0, 34.0)
+    }
+    pub(crate) fn tab_line(&self, page: usize) -> (f32, f32) {
+        self.tabs.get(page).map_or((0.0, 0.0), |(_, x, wide)| (*x, x + wide))
+    }
+    /// その場所にある、ページの名前
+    pub(crate) fn tab(&self, p: Point) -> Option<usize> {
+        let area = Self::tab_area(self.width);
+        if self.tabs.is_empty() || !(area.y0..area.y1).contains(&p.y) {
+            return None;
+        }
+        self.tabs.iter().position(|(_, x, wide)| (area.x0 + x - 8.0..area.x0 + x + wide + 8.0).contains(&p.x))
     }
     /// つまみの、名前の行か。押すと、数を打てる
     pub(crate) fn is_label(&self, index: usize, p: Point) -> bool {
@@ -332,8 +405,8 @@ fn middle(area: Area) -> Point {
     at((area.x0 + area.x1) * 0.5, area.y0 + 49.0)
 }
 
-/// 並べて見せる名前と、その左の端、幅
-fn words(info: &ParamInfo, area: Area) -> impl Iterator<Item = (&'static str, f32, f32)> {
+/// 並べて見せる段階
+fn words(info: &ParamInfo, area: Area) -> impl Iterator<Item = Word> {
     let widths: Vec<f32> = info.steps.iter().map(|step| font::width(step, NAME)).collect();
     let room = (area.x1 - area.x0 - widths.iter().sum::<f32>()) / (widths.len() as f32 - 1.0).max(1.0);
     let mut next = 0.0;
@@ -401,13 +474,13 @@ impl Sheet<'_> {
     }
 
     /// 名前を並べ、選んだものの下を太くする。`thick` は、太さが何倍か
-    fn pick(&mut self, area: Area, info: &ParamInfo, (from, to): (f32, f32), thick: f32) {
+    fn names(&mut self, area: Area, words: &[Word], (from, to): (f32, f32), thick: f32) {
         let y = area.y0 + 19.0;
         self.line(at(area.x0, y + 13.0), at(area.x1, y + 13.0), THIN, FAINT);
-        for (step, x, wide) in words(info, area) {
+        for &(step, x, wide) in words {
             // 線が下にある分だけ、濃く、太くなる
             let on = ((to.min(x + wide) - from.max(x)) / wide).clamp(0.0, 1.0);
-            self.text(step, at(area.x0 + x, y), between(PLAIN, NAME, on), INK.times(0.6 + 0.4 * on), Side::Left);
+            self.fitted(step, at(area.x0 + x, y), between(PLAIN, NAME, on), INK.times(0.6 + 0.4 * on), Side::Left, wide + 0.5);
         }
         self.line(at(area.x0 + from, y + 13.0), at(area.x0 + to, y + 13.0), UNDER * thick, INK);
     }
