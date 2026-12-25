@@ -158,6 +158,44 @@ pub(crate) fn change(old: &str, new: &str, from: Point, how: Type) -> Area {
     }
 }
 
+/// 文字ごとの、形の番号と左の端（1 が文字の大きさの 1000 分の 1）。書体にない文字があれば None
+#[cfg(test)]
+pub(crate) fn letters(text: &str, how: Type) -> Option<Vec<(usize, i32)>> {
+    placed(text, how).map(|(glyph, x, _)| Some((glyph?, (x * 1000.0 / how.size).round() as i32))).collect()
+}
+
+/// 1 文字の輪郭を、SVG の道の書き方で。1 が文字の大きさの 1000 分の 1、縦は下向き
+#[cfg(test)]
+pub(crate) fn outline(glyph: usize, weight: f32) -> String {
+    use std::fmt::Write;
+    let heavy = (weight - LIGHT) / (HEAVY - LIGHT);
+    let put = |k: Knot| ((k.x + k.dx * heavy).round() as i32, -(k.y + k.dy * heavy).round() as i32);
+    let mut out = String::new();
+    let mut last = (0, 0);
+    let mut go = |sign: char, knots: &[Knot]| {
+        out.push(sign);
+        for (i, &knot) in knots.iter().enumerate() {
+            let to = put(knot);
+            let (x, y) = (to.0 - last.0, to.1 - last.1);
+            // 負の数の前には、間がいらない
+            write!(out, "{}{x}{}{y}", if i > 0 && x >= 0 { " " } else { "" }, if y >= 0 { " " } else { "" }).unwrap();
+            if i + 1 == knots.len() {
+                last = to;
+            }
+        }
+    };
+    for contour in &FONT.glyphs[glyph].contours {
+        go('m', &[contour.start]);
+        for segment in &contour.segments {
+            match *segment {
+                Segment::Straight(end) => go('l', &[end]),
+                Segment::Curve(control, end) => go('q', &[control, end]),
+            }
+        }
+    }
+    out
+}
+
 pub(crate) const NOTHING: (usize, usize) = (usize::MAX, 0);
 
 /// 文字の並びが覆う割合。`x`・`y` から `width`×`height` 画素

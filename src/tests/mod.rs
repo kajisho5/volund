@@ -10,6 +10,8 @@ mod grid;
 mod host;
 mod knobs;
 mod math;
+mod figure;
+mod order;
 mod realtime;
 mod replay;
 mod reset;

@@ -1,5 +1,6 @@
 //! 製品とホストの間の仕組み（docs/spec.md 5〜9 章）。ホストの形式によらない
 
+pub(crate) mod atom;
 pub(crate) mod board;
 pub(crate) mod core;
 pub(crate) mod denormals;

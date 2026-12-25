@@ -244,7 +244,7 @@ mod fake {
 }
 use fake::{ALIVE, Thing};
 
-fn mac() -> &'static Mac {
+pub(super) fn mac() -> &'static Mac {
     static MAC: OnceLock<Mac> = OnceLock::new();
     // SAFETY: find() は、その名前の関数か、値の場所を返す
     MAC.get_or_init(|| unsafe { Mac::new(fake::find) }.unwrap())

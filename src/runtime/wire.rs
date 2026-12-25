@@ -3,10 +3,11 @@
 
 use crate::effect::GRID;
 use crate::glue::{PluginInfo, Reading};
-use std::sync::atomic::{AtomicU32, AtomicU64, Ordering, fence};
+use crate::runtime::atom::{AtomicU32, AtomicU64, fence};
+use std::sync::atomic::Ordering;
 use std::sync::{Arc, OnceLock};
 
-const SOUND: usize = 1 << 14; // 48 kHz で 0.34 秒。窓が 1 秒に 60 回読むので、ふつうは 1/20 しか使わない
+pub(crate) const SOUND: usize = 1 << 14; // 48 kHz で 0.34 秒。窓が 1 秒に 60 回読むので、ふつうは 1/20 しか使わない
 const QUIET: f32 = 0.1; // これだけの秒数、何も届かなければ、ホストが止まったとみなす
 
 /// 1 人が書き、1 人が読む輪。読むのが遅れたら、古い分から消える
@@ -20,6 +21,11 @@ impl Ring {
     pub(crate) fn new(size: usize) -> Self {
         // 0 で作ると、OS は触るまでメモリを割り当てない。音声スレッドで初めて触ることにならないように、0 でない数で埋める
         Ring { begun: AtomicU64::new(0), done: AtomicU64::new(0), cells: (0..size).map(|_| AtomicU64::new(1)).collect() }
+    }
+    /// 試験で、読み書きの場所を見分ける。手順（src/tests/order.rs）の番号の順
+    #[cfg(test)]
+    pub(crate) fn spots(&self) -> Vec<usize> {
+        vec![self.begun.place(), self.done.place(), self.cells[0].place()]
     }
     fn cell(&self, i: u64) -> &AtomicU64 {
         &self.cells[(i % self.cells.len() as u64) as usize]

@@ -1,0 +1,64 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 372" width="760" height="372" fill="none" color="#eceef1" style="--alarm:#ff522e" font-family="Geist,'Hiragino Sans','Noto Sans JP','Noto Sans CJK JP','Yu Gothic UI',sans-serif" role="img">
+<title>音のスレッドから窓へ、待たずに音を渡す輪</title>
+<style>@keyframes go{to{offset-distance:100%}}.go{offset-rotate:0deg;animation:go linear infinite}@media(prefers-reduced-motion:reduce){.go{display:none}}</style>
+<defs>
+<path id="n12" d="m47 156l50-156l-55 0l0-124l126 0l0 110l-63 170l-58 0"/>
+<path id="n17" d="m100 0l0-95l410 0l0 95l-410 0m158 0l0-510l-158 0l0-84l68 0q41 0 65-11q25-10 35-36q11-25 11-69l83 0l0 710l-104 0"/>
+<path id="n19" d="m301 16q-122 0-188-57q-66-57-71-149l107-6q6 62 47 89q41 28 105 28q43 0 79-12q36-13 58-39q22-27 22-71q0-66-43-97q-44-31-116-31l-59 0l0-92l59 0q58 0 97-23q38-24 38-81q0-51-32-78q-33-28-99-28q-67 0-100 26q-33 26-40 70l-106-7q10-82 73-133q63-51 173-51q75 0 128 24q54 23 82 66q28 44 28 104q0 65-41 105q-42 42-121 56l0-17q87 10 137 61q50 51 50 129q0 68-34 116q-33 48-94 73q-60 25-139 25"/>
+<path id="n20" d="m389 0l0-149l-358 0l0-89l346-472l116 0l0 465l87 0l0 96l-87 0l0 149l-104 0m-239-245l239 0l0-318l-239 318"/>
+<path id="n22" d="m306 16q-83 0-141-37q-57-37-87-109q-30-72-30-173q0-89 15-165q15-77 50-135q33-57 87-90q55-33 134-33q96 0 150 47q55 48 76 126l-104 8q-12-39-39-63q-29-23-84-23q-84 0-131 71q-48 71-51 217l-19-4q11-34 38-63q26-29 66-47q40-18 90-18q71 0 124 30q54 30 83 84q30 54 30 125q0 79-33 135q-32 56-90 87q-58 30-134 30m2-94q65 0 107-42q42-42 42-115q0-46-18-80q-18-34-50-53q-32-18-75-18q-45 0-80 18q-36 19-56 53q-21 34-21 80q0 46 19 81q18 36 52 56q34 20 80 20"/>
+<path id="n24" d="m305 16q-80 0-141-24q-62-24-96-71q-35-47-35-116q0-77 48-128q46-50 125-68l2 20q-64-16-102-55q-39-39-39-105q0-56 30-100q29-44 82-70q52-25 126-25q73 0 126 25q54 26 82 70q29 44 29 100q0 66-38 105q-37 39-102 55l2-20q80 18 126 68q46 51 46 128q0 69-34 116q-34 47-95 71q-62 24-142 24m0-96q74 0 120-31q44-31 44-94q0-57-41-94q-39-35-123-35q-83 0-124 35q-40 37-40 94q0 63 44 94q44 31 120 31m0-340q61 0 96-27q34-27 34-80q0-47-33-75q-33-29-97-29q-64 0-97 29q-33 28-33 75q0 53 34 80q33 27 96 27"/>
+</defs>
+<path d="M484 176A104 104 0 1 1 380 72" stroke="currentColor" stroke-width="1.2" stroke-opacity="0.5"/>
+<path d="M473.2 188.3L478.2 188.9" stroke="currentColor" stroke-width="1.2" stroke-opacity="0.5"/>
+<path d="M470.8 200.3L475.6 201.6" stroke="currentColor" stroke-width="1.2" stroke-opacity="0.5"/>
+<path d="M466.8 212.0L471.5 213.9" stroke="currentColor" stroke-width="1.2" stroke-opacity="0.5"/>
+<path d="M461.4 223.0L465.7 225.5" stroke="currentColor" stroke-width="1.2" stroke-opacity="0.5"/>
+<path d="M454.6 233.2L458.5 236.3" stroke="currentColor" stroke-width="1.2" stroke-opacity="0.5"/>
+<path d="M446.5 242.5L450.0 246.0" stroke="currentColor" stroke-width="1.2" stroke-opacity="0.5"/>
+<path d="M437.2 250.6L440.3 254.5" stroke="currentColor" stroke-width="1.2" stroke-opacity="0.5"/>
+<path d="M427.0 257.4L429.5 261.7" stroke="currentColor" stroke-width="1.2" stroke-opacity="0.5"/>
+<path d="M416.0 262.8L417.9 267.5" stroke="currentColor" stroke-width="1.2" stroke-opacity="0.5"/>
+<path d="M404.3 266.8L405.6 271.6" stroke="currentColor" stroke-width="1.2" stroke-opacity="0.5"/>
+<path d="M392.3 269.2L392.9 274.2" stroke="currentColor" stroke-width="1.2" stroke-opacity="0.5"/>
+<path d="M380.0 270.0L380.0 275.0" stroke="currentColor" stroke-width="1.2" stroke-opacity="0.5"/>
+<path d="M367.7 269.2L367.1 274.2" stroke="currentColor" stroke-width="1.2" stroke-opacity="0.5"/>
+<path d="M355.7 266.8L354.4 271.6" stroke="currentColor" stroke-width="1.2" stroke-opacity="0.5"/>
+<path d="M344.0 262.8L342.1 267.5" stroke="currentColor" stroke-width="1.2" stroke-opacity="0.5"/>
+<path d="M333.0 257.4L330.5 261.7" stroke="currentColor" stroke-width="1.2" stroke-opacity="0.5"/>
+<path d="M322.8 250.6L319.7 254.5" stroke="currentColor" stroke-width="1.2" stroke-opacity="0.5"/>
+<path d="M313.5 242.5L310.0 246.0" stroke="currentColor" stroke-width="1.2" stroke-opacity="0.5"/>
+<path d="M305.4 233.2L301.5 236.3" stroke="currentColor" stroke-width="1.2" stroke-opacity="0.5"/>
+<path d="M298.6 223.0L294.3 225.5" stroke="currentColor" stroke-width="1.2" stroke-opacity="0.5"/>
+<path d="M293.2 212.0L288.5 213.9" stroke="currentColor" stroke-width="1.2" stroke-opacity="0.5"/>
+<path d="M289.2 200.3L284.4 201.6" stroke="currentColor" stroke-width="1.2" stroke-opacity="0.5"/>
+<path d="M286.8 188.3L281.8 188.9" stroke="currentColor" stroke-width="1.2" stroke-opacity="0.5"/>
+<path d="M286.0 176.0L281.0 176.0" stroke="currentColor" stroke-width="1.2" stroke-opacity="0.5"/>
+<path d="M286.8 163.7L281.8 163.1" stroke="currentColor" stroke-width="1.2" stroke-opacity="0.5"/>
+<path d="M289.2 151.7L284.4 150.4" stroke="currentColor" stroke-width="1.2" stroke-opacity="0.5"/>
+<path d="M293.2 140.0L288.5 138.1" stroke="currentColor" stroke-width="1.2" stroke-opacity="0.5"/>
+<path d="M298.6 129.0L294.3 126.5" stroke="currentColor" stroke-width="1.2" stroke-opacity="0.5"/>
+<path d="M305.4 118.8L301.5 115.7" stroke="currentColor" stroke-width="1.2" stroke-opacity="0.5"/>
+<path d="M313.5 109.5L310.0 106.0" stroke="currentColor" stroke-width="1.2" stroke-opacity="0.5"/>
+<path d="M322.8 101.4L319.7 97.5" stroke="currentColor" stroke-width="1.2" stroke-opacity="0.5"/>
+<path d="M333.0 94.6L330.5 90.3" stroke="currentColor" stroke-width="1.2" stroke-opacity="0.5"/>
+<path d="M344.0 89.2L342.1 84.5" stroke="currentColor" stroke-width="1.2" stroke-opacity="0.5"/>
+<path d="M355.7 85.2L354.4 80.4" stroke="currentColor" stroke-width="1.2" stroke-opacity="0.5"/>
+<path d="M367.7 82.8L367.1 77.8" stroke="currentColor" stroke-width="1.2" stroke-opacity="0.5"/>
+<path d="M20 72H380A104 104 0 0 1 484 176V260C484 286.4 501.6 304 528 304H740" stroke="currentColor" stroke-width="6.5"/>
+<g transform="translate(337.81 182)scale(0.027)" fill="currentColor"><use href="#n17" x="0"/><use href="#n22" x="576"/><use href="#n12" x="1153"/><use href="#n19" x="1330"/><use href="#n24" x="1906"/><use href="#n20" x="2482"/></g>
+<text x="380" y="204" font-size="13" font-weight="400" text-anchor="middle" fill="currentColor" fill-opacity="0.6">サンプルの輪</text>
+<text x="20" y="56" font-size="15" font-weight="600" text-anchor="start" fill="currentColor">音のスレッド</text>
+<text x="20" y="96" font-size="13" font-weight="400" text-anchor="start" fill="currentColor" fill-opacity="0.6">待たない。メモリを確保しない</text>
+<text x="20" y="124" font-size="13" font-weight="400" text-anchor="start" fill="currentColor" fill-opacity="0.6">書くもの：入った音、出た音、</text>
+<text x="20" y="142" font-size="13" font-weight="400" text-anchor="start" fill="currentColor" fill-opacity="0.6">b.show() の値</text>
+<text x="740" y="288" font-size="15" font-weight="600" text-anchor="end" fill="currentColor">窓のスレッド</text>
+<text x="740" y="328" font-size="13" font-weight="400" text-anchor="end" fill="currentColor" fill-opacity="0.6">1 秒に 60 回読んで、ピークや周波数を計算し、</text>
+<text x="740" y="346" font-size="13" font-weight="400" text-anchor="end" fill="currentColor" fill-opacity="0.6">変わった所だけを塗る</text>
+<text x="20" y="328" font-size="13" font-weight="400" text-anchor="start" fill="currentColor" fill-opacity="0.6">読むのが遅れたら、古い分から消える。</text>
+<text x="20" y="346" font-size="13" font-weight="400" text-anchor="start" fill="currentColor" fill-opacity="0.6">窓を閉じている間は、何も書かない</text>
+<circle class="go" r="7.5" fill="currentColor" style="offset-path:path('M20 72H380A104 104 0 0 1 484 176V260C484 286.4 501.6 304 528 304H740');animation-duration:6s;animation-delay:-0s"/>
+<circle class="go" r="7.5" fill="currentColor" style="offset-path:path('M20 72H380A104 104 0 0 1 484 176V260C484 286.4 501.6 304 528 304H740');animation-duration:6s;animation-delay:-1.5s"/>
+<circle class="go" r="7.5" fill="currentColor" style="offset-path:path('M20 72H380A104 104 0 0 1 484 176V260C484 286.4 501.6 304 528 304H740');animation-duration:6s;animation-delay:-3s"/>
+<circle class="go" r="7.5" fill="currentColor" style="offset-path:path('M20 72H380A104 104 0 0 1 484 176V260C484 286.4 501.6 304 528 304H740');animation-duration:6s;animation-delay:-4.5s"/>
+</svg>

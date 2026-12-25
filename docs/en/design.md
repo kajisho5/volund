@@ -106,36 +106,17 @@ The name comes from the legendary smith who made famous swords. The names of the
 
 ## 6. The whole picture
 
-```mermaid
-flowchart LR
-  A["volund.toml<br/>product, parameters"] --> F["volund forge"]
-  B["src<br/>DSP"] --> F
-  C["ui/index.html<br/>window (optional)"] --> F
-  F --> K["CLAP"]
-  F --> V["VST3"]
-  F --> U["AU"]
-  K --> X["AAX"]
-  K --> T["volund temper"]
-  V --> T
-  U --> T
-  X --> T
-  T --> S["volund seal"]
-  S --> H["volund ship"]
-  H --> N["the user's computer<br/>checked with volund assay"]
-```
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="../images/figures/make-en-dark.svg">
+  <img src="../images/figures/make-en-light.svg" width="760" alt="volund forge takes volund.toml (product, parameters), src (the sound) and ui (your own window, planned), and makes CLAP, VST3 and AU (AAX is planned). volund temper checks every format, and volund seal and volund ship (planned) sign and deliver it">
+</picture>
 
 Inside, while it is running:
 
-```mermaid
-flowchart TB
-  H["DAW"] <--> W["format interfaces<br/>CLAP, VST3, AU: direct; AAX: clap-wrapper"]
-  W <--> R["VOLUND runtime<br/>numbers, saving, frame, grid"]
-  R <--> M["replay memory<br/>the second pass is returned from here"]
-  R <--> E["the product's DSP"]
-  R <--> G["bridge to the window"]
-  G <--> L["window of standard parts<br/>drawn directly by VOLUND"]
-  G <--> P["free window<br/>the OS's WebView"]
-```
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="../images/figures/inside-en-dark.svg">
+  <img src="../images/figures/inside-en-light.svg" width="760" alt="Sound goes from the DAW through the format interface (CLAP, VST3, AU) and VOLUND (grid, knobs, saving, bypass) to the DSP of the product, and back the same way. The second playback turns back at the memory inside VOLUND. The window only exchanges values with VOLUND, and the sound never waits for it">
+</picture>
 
 Folders:
 
@@ -228,14 +209,10 @@ People who write products do not have to do anything. A product that never stops
 
 Even while there is sound, neither the parameters nor the song position do anything unusual in most grid cells, so checks that are not needed there are skipped. Whichever path is taken, not a single bit of the sound differs:
 
-```mermaid
-flowchart TB
-  A["split the block from the DAW<br/>into grid cells"] --> B{"frame parameters, a jump in the song,<br/>replay memory or a window watching?"}
-  B -- "yes" --> F["normal path<br/>check everything"]
-  B -- "no" --> C{"resting, and silent?"}
-  C -- "yes" --> E["compute nothing<br/>output silence, only time moves on"]
-  C -- "no" --> D["short path<br/>only control(), process() and the check for broken values"]
-```
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="../images/figures/paths-en-dark.svg">
+  <img src="../images/figures/paths-en-light.svg" width="760" alt="Sound from the DAW is cut into steps of 32 samples, and each step takes one of three paths. With a frame knob, a jump in the song, the memory or an open window, every check runs. When nothing happens, only the code of the product and a check for broken values run. When resting and silent, nothing is computed. The sound is bit for bit the same on every path">
+</picture>
 
 ### 7.5 The same sound on every OS and CPU
 
@@ -255,6 +232,34 @@ VOLUND has these functions of its own.
 - For f64, the answer is the closest value or, rarely, the one next to it. Every CPU computes in the same order, so when it is the next one, it is the same next one everywhere.
 
 The only differences left are the sign of 0 and the handling of tiny numbers around 10 to the power of −38, which do not reach the sound. When the version of Rust changes, formulas in the standard library may change, and with them the last digit.
+
+### 7.6 Handing over between threads
+
+The DAW thread, the audio thread and the window thread never wait for each other. Instead of locks, they use promises about the order of reads and writes (the `Ordering` of atomics). With one wrong promise, the code still works on x86, and loses something now and then only on ARM, such as Apple silicon.
+
+What one mistake does, on the way from a turned knob to the sound:
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="../images/figures/knob-en-dark.svg">
+  <img src="../images/figures/knob-en-light.svg" width="760" alt="The order of two threads on the way from a turned knob to the sound. In the old way, the audio thread clears the notice with a plain write. On ARM the clearing lands late, only the mark of a knob turned by the DAW in between is left behind, and the sound never hears it. In the new way, reading and clearing are one move, nothing slips in, and the next block hears it">
+</picture>
+
+The lines in the figure are drawn from an order found by really running the steps. Every handover is checked in three ways (`src/tests/order.rs`):
+
+1. The steps are copied into a small model, and every order that can happen on x86 and ARM is tried.
+2. Steps with one promise removed must break. If they do not, the model has missed something.
+3. The real code is run once, and its reads, writes and promises are compared with the steps one by one.
+
+| Handover | From, to | What must hold |
+| --- | --- | --- |
+| Turned knob (AU) | DAW → audio | A mark is never left behind. With the mark comes the new value |
+| Value moved in the window | window → audio | The same |
+| Loaded settings | DAW → audio | Never mixed with the old settings |
+| Requests | audio → main thread of the DAW | With the request comes its reason |
+| Bell (AU) | audio → main thread of the DAW | A request that did not ring is still served |
+| Ring for the meters | audio → window | Data still being written is always dropped |
+| Room | both ways | Only one is inside, and sees what the last one left |
+| Space for remembered sound | background thread ⇄ audio | Once it is known to be there, its content is visible |
 
 ## 8. Formats and numbers
 
@@ -324,19 +329,10 @@ No review or certification by Avid is needed.
 
 ## 10. The sheath: swapping and isolation
 
-```mermaid
-flowchart LR
-  subgraph D["the DAW's process"]
-    H["DAW"] <--> S["sheath<br/>outer CLAP"]
-    S <--> P["window"]
-  end
-  subgraph K["child process"]
-    C1["inner plugin (old)"]
-    C2["inner plugin (new)"]
-  end
-  S <-->|"shared memory"| K
-  C1 -.->|"swap"| C2
-```
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="../images/figures/sheath-en-dark.svg">
+  <img src="../images/figures/sheath-en-light.svg" width="760" alt="Only the sheath (the outer CLAP) and the window live in the process of the DAW. The inner plugin runs in a child process and exchanges sound with the sheath through shared memory. When a new inner plugin is ready, it takes the place of the old one. This is a design and does not run yet">
+</picture>
 
 The DAW only sees the sheath. Both the sheath and the inner plugin are CLAP, so the DAW does not notice when the inside is replaced.
 
@@ -395,18 +391,10 @@ So there are two ways of drawing. The file you write is the same, and `volund fo
 
 For meters and graphs, the audio thread hands over the sound and the values. The window does the computing, so the audio thread only has to write:
 
-```mermaid
-flowchart LR
-  subgraph A["audio thread (never waits, never allocates)"]
-    S["sound in and sound out"] --> W["write into the ring<br/>only while a window is watching"]
-    P["values of the product<br/>b.show(), cx.show()"] --> W
-  end
-  subgraph G["window thread (60 times a second)"]
-    R["read what is new<br/>if reading is late, old data is dropped"] --> M["compute peaks, spectrum, loudness"]
-    M --> D["repaint only what changed"]
-  end
-  W --> R
-```
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="../images/figures/meters-en-dark.svg">
+  <img src="../images/figures/meters-en-light.svg" width="760" alt="The audio thread writes the sound going in, the sound coming out and the values of the product (b.show(), cx.show()) into a ring, only while a window is watching. The window thread reads what is new 60 times a second, computes peaks, spectrum and loudness, and repaints only what changed. If it reads late, old data is dropped">
+</picture>
 
 ### 11.2 The look
 

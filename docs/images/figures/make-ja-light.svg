@@ -1,0 +1,64 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 330" width="760" height="330" fill="none" color="#111317" style="--alarm:#ed3b17" font-family="Geist,'Hiragino Sans','Noto Sans JP','Noto Sans CJK JP','Yu Gothic UI',sans-serif" role="img">
+<title>1 つのコードから、全部の形式を作って確かめるまで</title>
+<style>@keyframes go{to{offset-distance:100%}}.go{offset-rotate:0deg;animation:go linear infinite}@media(prefers-reduced-motion:reduce){.go{display:none}}</style>
+<defs>
+<path id="b14" d="m39 0l0-140l146 0l0 140l-146 0"/>
+<path id="b15" d="m35 110l295-860l126 0l-296 860l-125 0"/>
+<path id="b19" d="m310 16q-127 0-196-59q-69-59-75-157l133-6q6 57 42 83q37 26 96 26q39 0 71-12q32-11 51-35q18-24 18-62q0-58-38-86q-40-28-105-28l-61 0l0-103l61 0q51 0 86-21q35-22 35-73q0-46-29-71q-29-25-88-25q-60 0-90 24q-29 23-35 63l-133-8q10-87 77-139q67-53 181-53q80 0 136 24q56 24 85 67q29 45 29 106q0 64-41 104q-42 42-121 56l0-17q88 12 137 61q49 50 49 126q0 67-34 116q-34 48-97 73q-61 26-144 26"/>
+<path id="b33" d="m19 0l256-710l159 0l256 710l-136 0l-59-169l-281 0l-58 169l-137 0m233-280l205 0l-102-298l-103 298"/>
+<path id="b35" d="m372 16q-97 0-171-44q-74-44-116-127q-42-83-42-199q0-114 41-197q40-84 115-129q74-46 175-46q135 0 210 67q76 68 98 189l-136 6q-13-69-56-109q-42-40-116-40q-61 0-105 32q-44 31-68 90q-23 58-23 137q0 80 24 138q24 57 68 88q44 31 102 31q80 0 123-43q43-44 55-119l136 6q-14 83-54 143q-40 60-106 93q-65 33-154 33"/>
+<path id="b44" d="m80 0l0-710l130 0l0 670l-71-73l408 0l0 113l-467 0"/>
+<path id="b48" d="m80 0l0-710l274 0q126 0 196 60q70 60 70 166q0 70-32 122q-31 51-91 79q-60 28-143 28l-144 0l0 255l-130 0m130-369l139 0q66 0 101-29q36-29 36-86q0-55-36-84q-35-29-101-29l-139 0l0 228"/>
+<path id="b51" d="m349 16q-89 0-153-31q-64-31-101-87q-36-55-42-129l132-8q6 46 26 78q21 32 56 48q34 17 84 17q42 0 71-11q30-10 45-31q15-20 15-50q0-28-13-49q-13-21-50-38q-37-18-109-35q-89-21-142-46q-53-26-77-64q-24-38-24-96q0-63 31-110q31-47 88-73q58-27 138-27q84 0 143 31q60 30 93 83q34 52 42 121l-131 7q-5-39-23-68q-18-30-50-46q-32-16-76-16q-57 0-90 25q-32 27-32 68q0 28 14 48q13 18 48 32q35 15 98 29q95 20 151 51q56 30 80 72q24 41 24 94q0 65-33 112q-33 48-93 73q-60 26-140 26"/>
+<path id="b52" d="m227 0l0-597l-216 0l0-113l561 0l0 113l-215 0l0 597l-130 0"/>
+<path id="b53" d="m349 16q-87 0-151-33q-64-33-98-93q-35-61-35-144l0-456l130 0l0 456q0 75 40 116q41 41 114 41q75 0 115-41q40-41 40-116l0-456l130 0l0 456q0 83-35 144q-35 60-98 93q-64 33-152 33"/>
+<path id="b54" d="m276 0l-257-710l137 0l199 565l199-565l136 0l-257 710l-157 0"/>
+<path id="b67" d="m302 12q-80 0-139-34q-59-35-91-98q-33-63-33-147q0-85 33-147q32-62 91-97q59-35 139-35q68 0 121 24q53 24 87 69q33 45 41 108l-132 7q-8-51-39-78q-32-26-78-26q-62 0-96 46q-34 46-34 129q0 83 34 129q34 46 96 46q46 0 79-27q31-28 38-84l132 6q-7 64-40 111q-33 47-87 72q-53 26-122 26"/>
+<path id="b68" d="m260 12q-68 0-117-34q-50-34-77-97q-27-63-27-148q0-86 27-148q27-62 77-97q51-34 117-34q56 0 99 23q42 23 63 64l0-251l129 0l0 710l-121 0l-3-79q-22 43-67 67q-44 24-100 24m39-104q40 0 68-20q27-20 42-59q13-40 13-96q0-58-13-96q-15-39-42-59q-28-21-68-21q-58 0-93 47q-34 48-34 129q0 80 34 127q35 48 93 48"/>
+<path id="b69" d="m301 12q-80 0-139-34q-58-35-90-98q-33-63-33-147q0-85 33-147q32-62 90-97q58-35 136-35q77 0 134 34q57 34 88 98q32 64 32 154l0 28l-380 0q4 71 38 106q35 35 92 35q43 0 72-19q27-19 40-54l130 8q-21 78-86 123q-65 45-157 45m-129-329l247 0q-4-65-37-97q-33-31-84-31q-51 0-85 33q-33 32-41 95"/>
+<path id="b70" d="m127 0l0-555q0-73 40-113q40-42 124-42l104 0l0 99l-80 0q-31 0-45 17q-15 15-15 46l0 548l-128 0m-76-435l0-99l337 0l0 99l-337 0"/>
+<path id="b71" d="m298 162q-71 0-120-19q-50-19-81-53q-30-34-42-79l132-10q10 30 35 47q25 17 76 17q59 0 92-26q31-27 31-84l0-67q-19 39-61 63q-42 22-94 22q-66 0-117-32q-51-32-81-91q-29-59-29-136q0-76 29-135q29-58 80-92q50-33 116-33q58 0 100 26q42 26 61 69l0-83l125 0l0 487q0 68-31 115q-32 46-88 70q-57 24-133 24m-2-289q58 0 91-42q35-43 35-117q0-50-15-86q-14-35-44-55q-28-19-67-19q-59 0-91 43q-33 43-33 117q0 73 34 116q33 43 90 43"/>
+<path id="b73" d="m71 0l0-534l128 0l0 534l-128 0m-2-606l0-112l132 0l0 112l-132 0"/>
+<path id="b76" d="m199 0q-59 0-94-30q-34-30-34-97l0-583l128 0l0 570q0 21 10 31q10 9 29 9l40 0l0 100l-79 0"/>
+<path id="b77" d="m71 0l0-534l116 0l4 131l-13-6q10-43 32-73q23-31 55-48q32-16 71-16q68 0 110 39q42 38 54 105l-18 0q8-47 31-79q22-32 55-48q34-17 76-17q55 0 95 23q40 24 61 69q22 45 22 110l0 344l-128 0l0-310q0-66-22-99q-22-34-69-34q-31 0-52 17q-22 16-34 46q-12 30-12 73l0 307l-118 0l0-307q0-65-21-100q-20-36-69-36q-31 0-52 17q-22 16-35 46q-11 31-11 73l0 307l-128 0"/>
+<path id="b78" d="m71 0l0-534l116 0l4 149l-15-6q8-55 33-89q25-35 61-50q36-16 79-16q59 0 100 25q40 26 61 72q21 45 21 105l0 344l-128 0l0-302q0-45-9-76q-9-32-29-48q-21-17-55-17q-52 0-81 37q-30 36-30 104l0 302l-128 0"/>
+<path id="b79" d="m302 12q-79 0-138-34q-60-35-92-98q-33-63-33-147q0-85 33-148q32-62 92-96q59-35 138-35q79 0 138 35q59 34 91 96q33 63 33 148q0 84-33 147q-32 63-91 98q-59 34-138 34m0-104q61 0 96-46q34-46 34-129q0-83-34-129q-35-47-96-47q-62 0-96 47q-34 46-34 129q0 83 34 129q34 46 96 46"/>
+<path id="b80" d="m71 150l0-684l122 0l2 113l-12-5q20-59 66-89q45-31 106-31q76 0 127 37q50 38 75 101q25 64 25 141q0 76-25 140q-26 63-76 101q-50 38-127 38q-40 0-74-14q-35-14-59-40q-25-26-35-61l13-10l0 263l-128 0m253-242q58 0 92-47q34-46 34-128q0-82-34-129q-34-47-92-47q-38 0-67 20q-28 19-43 58q-15 40-15 98q0 57 14 97q16 39 44 59q29 19 67 19"/>
+<path id="b82" d="m71 0l0-534l119 0l5 148l-10-3q12-76 45-111q33-34 91-34l49 0l0 109l-49 0q-42 0-69 13q-26 12-40 37q-13 25-13 68l0 307l-128 0"/>
+<path id="b83" d="m288 12q-82 0-136-23q-53-23-81-64q-28-41-32-93l131-6q7 42 34 65q27 23 84 23q45 0 68-14q25-15 25-46q0-18-9-30q-9-13-33-21q-25-10-72-18q-81-15-127-35q-46-20-64-52q-19-31-19-76q0-75 58-121q57-47 169-47q76 0 126 24q49 25 75 65q25 41 29 90l-129 6q-2-25-13-45q-11-20-33-31q-22-12-57-12q-46 0-69 18q-24 19-24 48q0 22 10 36q9 14 32 22q23 10 63 16q82 12 131 32q47 22 68 53q20 32 20 76q0 77-61 118q-61 42-164 42"/>
+<path id="b84" d="m284 0q-80 0-118-37q-37-37-37-116l0-506l128 0l0 494q0 37 16 51q17 14 50 14l75 0l0 100l-114 0m-238-435l0-99l352 0l0 99l-352 0"/>
+<path id="b85" d="m246 12q-81 0-128-54q-47-53-47-148l0-344l128 0l0 312q0 67 22 98q21 32 68 32q52 0 81-34q28-35 28-101l0-307l128 0l0 534l-117 0l-3-146l17 4q-13 76-58 115q-45 39-119 39"/>
+<path id="b86" d="m216 0l-195-534l136 0l135 405l136-405l136 0l-196 534l-152 0"/>
+</defs>
+<path d="M128 96C165 96 165 160 202 160" stroke="currentColor" stroke-width="1.2" stroke-opacity="0.5"/>
+<path d="M128 224C165 224 165 160 202 160" stroke="currentColor" stroke-width="1.2" stroke-opacity="0.5"/>
+<g transform="translate(20 88)scale(0.015)" fill="currentColor"><use href="#b86" x="0"/><use href="#b79" x="559"/><use href="#b76" x="1157"/><use href="#b85" x="1445"/><use href="#b78" x="2041"/><use href="#b68" x="2630"/><use href="#b14" x="3251"/><use href="#b84" x="3476"/><use href="#b79" x="3887"/><use href="#b77" x="4481"/><use href="#b76" x="5359"/></g>
+<text x="20" y="107" font-size="13" font-weight="400" text-anchor="start" fill="currentColor" fill-opacity="0.6">製品とつまみ</text>
+<g transform="translate(20 146)scale(0.015)" fill="currentColor"><use href="#b83" x="0"/><use href="#b82" x="544"/><use href="#b67" x="913"/><use href="#b15" x="1484"/></g>
+<text x="20" y="184" font-size="13" font-weight="400" text-anchor="start" fill="currentColor" fill-opacity="0.6">音の計算</text>
+<g transform="translate(20 218)scale(0.015)" fill="currentColor"><use href="#b85" x="0"/><use href="#b73" x="583"/><use href="#b15" x="841"/></g>
+<text x="20" y="237" font-size="13" font-weight="400" text-anchor="start" fill="currentColor" fill-opacity="0.6">自由な画面（予定）</text>
+<path d="M20 160H284" stroke="currentColor" stroke-width="6.5"/>
+<g transform="translate(198 144)scale(0.015)" fill="currentColor"><use href="#b86" x="0"/><use href="#b79" x="559"/><use href="#b76" x="1157"/><use href="#b85" x="1445"/><use href="#b78" x="2041"/><use href="#b68" x="2630"/><use href="#b70" x="3487"/><use href="#b79" x="3873"/><use href="#b82" x="4467"/><use href="#b71" x="4836"/><use href="#b69" x="5447"/></g>
+<text x="198" y="184" font-size="13" font-weight="400" text-anchor="start" fill="currentColor" fill-opacity="0.6">作る</text>
+<path d="M284 160C307 160 307 82 330 82H420C443 82 443 160 466 160" stroke="currentColor" stroke-width="1.2" stroke-opacity="0.5"/>
+<g transform="translate(355.25 71)scale(0.015)" fill="currentColor"><use href="#b35" x="0"/><use href="#b44" x="715"/><use href="#b33" x="1281"/><use href="#b48" x="1970"/></g>
+<path d="M284 160C307 160 307 134 330 134H420C443 134 443 160 466 160" stroke="currentColor" stroke-width="1.2" stroke-opacity="0.5"/>
+<g transform="translate(356.16 123)scale(0.015)" fill="currentColor"><use href="#b54" x="0"/><use href="#b51" x="676"/><use href="#b52" x="1304"/><use href="#b19" x="1888"/></g>
+<path d="M284 160C307 160 307 186 330 186H420C443 186 443 160 466 160" stroke="currentColor" stroke-width="1.2" stroke-opacity="0.5"/>
+<g transform="translate(364.57 175)scale(0.015)" fill="currentColor"><use href="#b33" x="0"/><use href="#b53" x="693"/></g>
+<path d="M284 160C307 160 307 238 330 238H420C443 238 443 160 466 160" stroke="currentColor" stroke-width="1.2" stroke-opacity="0.25"/>
+<text x="375" y="227" font-size="15" font-weight="600" text-anchor="middle" fill="currentColor">AAX（予定）</text>
+<path d="M466 160H512" stroke="currentColor" stroke-width="6.5"/>
+<path d="M512 160H740" stroke="currentColor" stroke-width="1.2" stroke-opacity="0.5"/>
+<g transform="translate(470 144)scale(0.015)" fill="currentColor"><use href="#b86" x="0"/><use href="#b79" x="559"/><use href="#b76" x="1157"/><use href="#b85" x="1445"/><use href="#b78" x="2041"/><use href="#b68" x="2630"/><use href="#b84" x="3487"/><use href="#b69" x="3898"/><use href="#b77" x="4478"/><use href="#b80" x="5352"/><use href="#b69" x="5963"/><use href="#b82" x="6543"/></g>
+<text x="470" y="184" font-size="13" font-weight="400" text-anchor="start" fill="currentColor" fill-opacity="0.6">音・安全・窓・形式を</text>
+<text x="470" y="202" font-size="13" font-weight="400" text-anchor="start" fill="currentColor" fill-opacity="0.6">確かめる</text>
+<text x="740" y="144" font-size="15" font-weight="600" text-anchor="end" fill="currentColor">seal、ship</text>
+<text x="740" y="184" font-size="13" font-weight="400" text-anchor="end" fill="currentColor" fill-opacity="0.6">署名して配る</text>
+<text x="740" y="202" font-size="13" font-weight="400" text-anchor="end" fill="currentColor" fill-opacity="0.6">（予定）</text>
+<text x="20" y="312" font-size="13" font-weight="400" text-anchor="start" fill="currentColor" fill-opacity="0.6">太い線は、どの形式も通る道。形式ごとに書くコードはない</text>
+<circle class="go" r="6" fill="currentColor" style="offset-path:path('M20 160H284C307 160 307 82 330 82H420C443 82 443 160 466 160H740');animation-duration:7s;animation-delay:-0s"/>
+<circle class="go" r="6" fill="currentColor" style="offset-path:path('M20 160H284C307 160 307 134 330 134H420C443 134 443 160 466 160H740');animation-duration:7s;animation-delay:-2.33s"/>
+<circle class="go" r="6" fill="currentColor" style="offset-path:path('M20 160H284C307 160 307 186 330 186H420C443 186 443 160 466 160H740');animation-duration:7s;animation-delay:-4.66s"/>
+</svg>

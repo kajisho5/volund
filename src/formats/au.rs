@@ -12,6 +12,7 @@ use crate::effect::Effect;
 use crate::glue::Knobs;
 use crate::glue::{Curve, ParamInfo};
 use crate::memory::Buffer;
+use crate::runtime::atom::{AtomicBool, AtomicI32, AtomicPtr, AtomicU32, AtomicU64};
 use crate::runtime::denormals::NoDenormals;
 use crate::runtime::engine::{Io, Place};
 use crate::runtime::inspect::Inspector;
@@ -22,7 +23,7 @@ use abi::Answer;
 use mac::{Mac, Ref};
 use std::ffi::c_void;
 use std::ptr::{NonNull, null, null_mut};
-use std::sync::atomic::{AtomicBool, AtomicI32, AtomicPtr, AtomicU32, AtomicU64, Ordering};
+use std::sync::atomic::Ordering;
 use std::sync::{Arc, Mutex, OnceLock, Weak};
 
 const FIRST_RATE: f64 = 44100.0; // ホストが決めるまでの、サンプルレート
@@ -108,7 +109,7 @@ enum Source {
 
 /// 決めた時刻に動くもの。時刻は、ブロックの頭から数えたサンプル
 #[derive(Clone, Copy)]
-struct Move {
+pub(crate) struct Move {
     param: usize,
     order: usize, // 届いた順
     start: f64,
@@ -142,7 +143,7 @@ impl Move {
 }
 
 /// ホストが動かしたつまみ。AU では、どのスレッドからでも、いつでも届く
-struct Turned {
+pub(crate) struct Turned {
     values: Box<[AtomicU64]>, // 次のブロックの頭での値。f64 のビット
     marks: Box<[AtomicU64]>,  // その値が新しいもの。1 つのつまみが 1 ビット
     any: AtomicBool,          // marks のどれかが立っているか
@@ -150,7 +151,7 @@ struct Turned {
 }
 
 impl Turned {
-    fn new(params: usize) -> Self {
+    pub(crate) fn new(params: usize) -> Self {
         let zeros = |n| (0..n).map(|_| AtomicU64::new(0)).collect();
         Turned { values: zeros(params), marks: zeros(params.div_ceil(64)), any: AtomicBool::new(false), timed: Room::new(Self::list(params)) }
     }
@@ -158,10 +159,16 @@ impl Turned {
         Vec::with_capacity(2 * params + 64)
     }
 
-    fn set(&self, i: usize, x: f64) {
+    /// 試験で、読み書きの場所を見分ける。手順（src/tests/order.rs）の番号の順
+    #[cfg(test)]
+    pub(crate) fn spots(&self) -> Vec<usize> {
+        vec![self.marks[0].place(), self.any.place(), self.values[0].place()]
+    }
+
+    pub(crate) fn set(&self, i: usize, x: f64) {
         self.values[i].store(x.to_bits(), Ordering::Relaxed);
         self.marks[i / 64].fetch_or(1 << (i % 64), Ordering::Release);
-        self.any.store(true, Ordering::Release);
+        self.any.swap(true, Ordering::Release); // store だと、2 本のスレッドが続けて回したとき、前の人の印が見えないことがある
     }
 
     /// 時刻の決まっている変化。置き場がなければ、最後の値だけは合うようにする
@@ -179,9 +186,9 @@ impl Turned {
 
     /// まだ音に届いていないものを忘れる
     fn clear(&self) {
-        self.any.store(false, Ordering::Relaxed);
+        self.any.swap(false, Ordering::Acquire);
         for marks in &self.marks {
-            marks.store(0, Ordering::Relaxed);
+            marks.swap(0, Ordering::Relaxed);
         }
         if let Some(mut timed) = self.timed.enter() {
             timed.clear();
@@ -190,7 +197,7 @@ impl Turned {
 
     /// 音声スレッドで受け取る。`moves` は空であること
     #[inline]
-    fn take(&self, stage: &mut Stage, it: &Instance, moves: &mut Vec<Move>) {
+    pub(crate) fn take(&self, stage: &mut Stage, it: &Instance, moves: &mut Vec<Move>) {
         if self.any.load(Ordering::Relaxed) {
             self.take_marks(stage, it);
         }
@@ -202,8 +209,9 @@ impl Turned {
         }
     }
 
+    /// 知らせを消してから、印を取る。逆の順に届くと、その間に回した分の印だけが残って、音に届かない（src/tests/order.rs）
     fn take_marks(&self, stage: &mut Stage, it: &Instance) {
-        self.any.store(false, Ordering::Relaxed);
+        self.any.swap(false, Ordering::Acquire);
         for (word, marks) in self.marks.iter().enumerate() {
             let mut left = marks.swap(0, Ordering::Acquire);
             while left != 0 {
@@ -435,7 +443,7 @@ impl Au {
 
     /// 溜まっている頼みごとを、メインスレッドで片付ける
     fn serve(&self) {
-        self.rung.store(false, Ordering::Release);
+        self.rung.swap(false, Ordering::AcqRel); // store だと、下の頼みごとを、消す前に読んでしまうことがある
         if self.it().takes(ASK_RESTART) {
             self.it().restart_asked();
             self.restart();
@@ -1380,4 +1388,18 @@ pub(crate) fn make(product: Product, mac: Option<&'static Mac>) -> *mut c_void {
 pub(crate) fn factory<E: Effect>() -> *mut c_void {
     const { assert!(E::Params::INFO.params.len() <= 4096, "つまみが多すぎる") };
     make(Product::of::<E>(), Mac::here())
+}
+
+/// 不具合を 1 つ起こして呼び鈴を鳴らすところと、それを片付けるところを、試験で 1 つずつ動かす。
+/// `check` に渡すのは、手順（src/tests/order.rs）の番号の順の場所と、その 2 つ
+#[cfg(test)]
+pub(crate) fn rehearse(product: Product, mac: &'static Mac, check: impl FnOnce(&[usize], &dyn Fn(), &dyn Fn())) {
+    // SAFETY: make() が持たせた数えを、ここで受け取る
+    let au = unsafe { Arc::from_raw(Au::make(product, mac)) };
+    let spots = [au.it().spots()[0][1], au.rung.place()];
+    let ask = || {
+        au.it().fail(&mut au.unit.room.enter().unwrap().stage);
+        au.ring_if_asked();
+    };
+    check(&spots, &ask, &|| au.serve());
 }

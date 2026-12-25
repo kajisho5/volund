@@ -1,0 +1,71 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 640" width="760" height="640" fill="none" color="#eceef1" style="--alarm:#ff522e" font-family="Geist,'Hiragino Sans','Noto Sans JP','Noto Sans CJK JP','Yu Gothic UI',sans-serif" role="img">
+<title>回したつまみが音に届くまでの順番</title>
+<style>@keyframes now{0%,4%{clip-path:inset(0 81% 0 0)}62%,100%{clip-path:inset(0)}}.now{animation:now 8s linear infinite}@media(prefers-reduced-motion:reduce){.now{animation:none}}</style>
+<defs>
+<path id="b33" d="m19 0l256-710l159 0l256 710l-136 0l-59-169l-281 0l-58 169l-137 0m233-280l205 0l-102-298l-103 298"/>
+<path id="b36" d="m80 0l0-710l237 0q170 0 261 92q92 93 92 264q0 170-90 262q-90 92-257 92l-243 0m130-113l107 0q110 0 164-60q54-60 54-181q0-124-54-183q-54-60-164-60l-107 0l0 484"/>
+<path id="b55" d="m228 0l-191-710l138 0l130 530l130-530l121 0l131 530l130-530l137 0l-189 710l-145 0l-124-486l-124 486l-144 0"/>
+</defs>
+<text x="20" y="28" font-size="13" font-weight="600" text-anchor="start" fill="currentColor" fill-opacity="0.6">書くだけで消す（前の書き方）</text>
+<path d="M150 74H740" stroke="currentColor" stroke-width="1.2" stroke-opacity="0.5"/>
+<g transform="translate(20 79)scale(0.015)" fill="currentColor"><use href="#b36" x="0"/><use href="#b33" x="676"/><use href="#b55" x="1278"/></g>
+<path d="M150 256H740" stroke="currentColor" stroke-width="1.2" stroke-opacity="0.5"/>
+<text x="20" y="261" font-size="15" font-weight="600" text-anchor="start" fill="currentColor">音のスレッド</text>
+<text x="20" y="143" font-size="13" font-weight="400" text-anchor="start" fill="currentColor" fill-opacity="0.6">つまみの印</text>
+<text x="20" y="197" font-size="13" font-weight="400" text-anchor="start" fill="currentColor" fill-opacity="0.6">印の知らせ</text>
+<text x="324.81482" y="280" font-size="13" font-weight="400" text-anchor="middle" fill="currentColor">印を取る</text>
+<text x="434.07407" y="60" font-size="13" font-weight="400" text-anchor="middle" fill="currentColor">印を付ける</text>
+<text x="543.3333" y="60" font-size="13" font-weight="400" text-anchor="middle" fill="currentColor">知らせる</text>
+<text x="215.55556" y="280" font-size="13" font-weight="400" text-anchor="middle" fill="currentColor">知らせを消す</text>
+<text x="150" y="314" font-size="15" font-weight="600" text-anchor="start" fill="currentColor">消したことが、遅れて届く。印だけが残り、回したつまみは音に届かない</text>
+<text x="20" y="348" font-size="13" font-weight="600" text-anchor="start" fill="currentColor" fill-opacity="0.6">交換して消す（今の書き方）</text>
+<path d="M150 394H740" stroke="currentColor" stroke-width="1.2" stroke-opacity="0.5"/>
+<g transform="translate(20 399)scale(0.015)" fill="currentColor"><use href="#b36" x="0"/><use href="#b33" x="676"/><use href="#b55" x="1278"/></g>
+<path d="M150 576H740" stroke="currentColor" stroke-width="1.2" stroke-opacity="0.5"/>
+<text x="20" y="581" font-size="15" font-weight="600" text-anchor="start" fill="currentColor">音のスレッド</text>
+<text x="20" y="463" font-size="13" font-weight="400" text-anchor="start" fill="currentColor" fill-opacity="0.6">つまみの印</text>
+<text x="20" y="517" font-size="13" font-weight="400" text-anchor="start" fill="currentColor" fill-opacity="0.6">印の知らせ</text>
+<text x="230.45456" y="600" font-size="13" font-weight="400" text-anchor="middle" fill="currentColor">知らせを消す</text>
+<text x="364.54547" y="600" font-size="13" font-weight="400" text-anchor="middle" fill="currentColor">印を取る</text>
+<text x="498.63635" y="380" font-size="13" font-weight="400" text-anchor="middle" fill="currentColor">印を付ける</text>
+<text x="632.7273" y="380" font-size="13" font-weight="400" text-anchor="middle" fill="currentColor">知らせる</text>
+<text x="150" y="634" font-size="15" font-weight="600" text-anchor="start" fill="currentColor">読むのと消すのが 1 つの動きになり、割り込まれない。次のブロックで音に届く</text>
+<use href="#all" opacity=".16"/>
+<g class="now"><path d="M0 0H760V640H0Z"/><g id="all">
+<path d="M150 138H324.81482" stroke="currentColor" stroke-width="6.5"/>
+<path d="M324.81482 138H434.07407" stroke="currentColor" stroke-width="1.2" stroke-opacity="0.5"/>
+<path d="M434.07407 138H740" stroke="var(--alarm)" stroke-width="6.5"/>
+<path d="M150 192H652.5925" stroke="currentColor" stroke-width="6.5"/>
+<path d="M652.5925 192H740" stroke="currentColor" stroke-width="1.2" stroke-opacity="0.5"/>
+<path d="M324.8 256L324.8 138" stroke="currentColor" stroke-width="1.2"/>
+<circle cx="324.81482" cy="256" r="5" fill="currentColor"/>
+<circle cx="324.81482" cy="138" r="5" fill="currentColor"/>
+<path d="M434.1 74L434.1 138" stroke="currentColor" stroke-width="1.2"/>
+<circle cx="434.07407" cy="74" r="5" fill="currentColor"/>
+<circle cx="434.07407" cy="138" r="5" fill="currentColor"/>
+<path d="M543.3 74L543.3 192" stroke="currentColor" stroke-width="1.2"/>
+<circle cx="543.3333" cy="74" r="5" fill="currentColor"/>
+<circle cx="543.3333" cy="192" r="5" fill="currentColor"/>
+<path d="M215.6 256L652.6 192" stroke="currentColor" stroke-width="1.2"/>
+<circle cx="215.55556" cy="256" r="5" fill="currentColor"/>
+<circle cx="652.5925" cy="192" r="5" fill="currentColor"/>
+<path d="M150 458H364.54547" stroke="currentColor" stroke-width="6.5"/>
+<path d="M364.54547 458H498.63635" stroke="currentColor" stroke-width="1.2" stroke-opacity="0.5"/>
+<path d="M498.63635 458H740" stroke="currentColor" stroke-width="6.5"/>
+<path d="M150 512H230.45456" stroke="currentColor" stroke-width="6.5"/>
+<path d="M230.45456 512H632.7273" stroke="currentColor" stroke-width="1.2" stroke-opacity="0.5"/>
+<path d="M632.7273 512H740" stroke="currentColor" stroke-width="6.5"/>
+<path d="M230.5 576L230.5 512" stroke="currentColor" stroke-width="1.2"/>
+<circle cx="230.45456" cy="576" r="5" fill="currentColor"/>
+<circle cx="230.45456" cy="512" r="5" fill="currentColor"/>
+<path d="M364.5 576L364.5 458" stroke="currentColor" stroke-width="1.2"/>
+<circle cx="364.54547" cy="576" r="5" fill="currentColor"/>
+<circle cx="364.54547" cy="458" r="5" fill="currentColor"/>
+<path d="M498.6 394L498.6 458" stroke="currentColor" stroke-width="1.2"/>
+<circle cx="498.63635" cy="394" r="5" fill="currentColor"/>
+<circle cx="498.63635" cy="458" r="5" fill="currentColor"/>
+<path d="M632.7 394L632.7 512" stroke="currentColor" stroke-width="1.2"/>
+<circle cx="632.7273" cy="394" r="5" fill="currentColor"/>
+<circle cx="632.7273" cy="512" r="5" fill="currentColor"/>
+</g></g>
+</svg>

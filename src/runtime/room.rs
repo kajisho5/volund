@@ -1,9 +1,10 @@
 //! 1 度に 1 本のスレッドだけが入れる部屋。
 //! ホストがスレッドの使い分けを守っていれば、待つことはない。守らないホストでも、2 本が同時に触ってメモリを壊すことはない
 
+use crate::runtime::atom::AtomicBool;
 use std::cell::UnsafeCell;
 use std::ops::{Deref, DerefMut};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::Ordering;
 use std::time::{Duration, Instant};
 
 pub(crate) struct Room<T> {
@@ -17,6 +18,12 @@ pub(crate) struct Guest<'a, T>(&'a Room<T>);
 impl<T> Room<T> {
     pub(crate) fn new(inside: T) -> Self {
         Room { busy: AtomicBool::new(false), inside: UnsafeCell::new(inside) }
+    }
+
+    /// 試験で、読み書きの場所を見分ける。手順（src/tests/order.rs）の番号の順
+    #[cfg(test)]
+    pub(crate) fn spots(&self) -> Vec<usize> {
+        vec![self.busy.place()]
     }
 
     /// 音声スレッドから。だれかがいれば、待たずに None

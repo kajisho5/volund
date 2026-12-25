@@ -3,6 +3,7 @@
 use crate::effect::Effect;
 use crate::glue::{Knobs, ParamInfo, PluginInfo};
 use crate::memory::NoMemory;
+use crate::runtime::atom::{AtomicBool, AtomicU8, AtomicU32, AtomicU64, fence};
 use crate::runtime::board::Socket;
 use crate::runtime::core::{Body, make};
 use crate::runtime::denormals::NoDenormals;
@@ -15,7 +16,7 @@ use crate::view::screen::Listen;
 use std::any::Any;
 use std::collections::BTreeMap;
 use std::panic::{AssertUnwindSafe, catch_unwind};
-use std::sync::atomic::{AtomicBool, AtomicU8, AtomicU32, AtomicU64, Ordering, fence};
+use std::sync::atomic::Ordering;
 use std::sync::{Arc, Mutex, MutexGuard, Once, PoisonError};
 
 /// 製品 1 つ。これがあれば、プラグインを何個でも作れる
@@ -224,10 +225,18 @@ impl Instance {
         self.starts.load(Ordering::Relaxed)
     }
 
+    /// 試験で、読み書きの場所を見分ける。手順（src/tests/order.rs）の番号の順に：頼みごと、読み込み、窓で動かしたこと
+    #[cfg(test)]
+    pub(crate) fn spots(&self) -> [Vec<usize>; 3] {
+        let value = |i: usize| self.values[i].0.place();
+        [vec![self.failed.place(), self.asks.place()], vec![self.loads.place(), value(0), value(1)], vec![self.hands[0].place(), self.handed.place(), value(0)]]
+    }
+
     // ---- ホストへの頼みごと ----
 
+    /// 起きたことを書いてから呼ぶ。takes() した人には、それも見える
     fn ask(&self, what: u8) {
-        self.asks.fetch_or(what, Ordering::Relaxed);
+        self.asks.fetch_or(what, Ordering::Release);
     }
     /// ホストへの頼みごと（ASK_*）が、溜まっているか
     #[inline]
@@ -236,7 +245,7 @@ impl Instance {
     }
     /// 同じことを聞いて、溜まっていたら受け取る
     pub(crate) fn takes(&self, what: u8) -> bool {
-        self.asks(what) && self.asks.fetch_and(!what, Ordering::Relaxed) & what != 0
+        self.asks(what) && self.asks.fetch_and(!what, Ordering::Acquire) & what != 0
     }
     fn ask_restart(&self) {
         if !self.restarting.swap(true, Ordering::Relaxed) {

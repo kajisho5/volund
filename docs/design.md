@@ -106,36 +106,17 @@
 
 ## 6. 全体の形
 
-```mermaid
-flowchart LR
-  A["volund.toml<br/>製品・パラメータ"] --> F["volund forge"]
-  B["src<br/>音の処理"] --> F
-  C["ui/index.html<br/>画面（任意）"] --> F
-  F --> K["CLAP"]
-  F --> V["VST3"]
-  F --> U["AU"]
-  K --> X["AAX"]
-  K --> T["volund temper"]
-  V --> T
-  U --> T
-  X --> T
-  T --> S["volund seal"]
-  S --> H["volund ship"]
-  H --> N["使う人の手元<br/>volund assay で確かめる"]
-```
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="images/figures/make-ja-dark.svg">
+  <img src="images/figures/make-ja-light.svg" width="760" alt="volund.toml（製品とつまみ）、src（音の計算）、ui（自由な画面、予定）を volund forge が受け取り、CLAP・VST3・AU（予定：AAX）を作る。volund temper がどの形式も確かめ、volund seal と volund ship（予定）が署名して配る">
+</picture>
 
 動いているときの中身：
 
-```mermaid
-flowchart TB
-  H["DAW"] <--> W["形式の口<br/>CLAP・VST3・AU は直接、AAX は clap-wrapper"]
-  W <--> R["VOLUND ランタイム<br/>番号・保存・枠・格子"]
-  R <--> M["記憶<br/>2 回目の再生はここから返す"]
-  R <--> E["製品の音の処理"]
-  R <--> G["画面の橋渡し"]
-  G <--> L["標準部品だけの画面<br/>VOLUND が直接描く"]
-  G <--> P["自由な画面<br/>OS の WebView"]
-```
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="images/figures/inside-ja-dark.svg">
+  <img src="images/figures/inside-ja-light.svg" width="760" alt="音は DAW、形式の口（CLAP・VST3・AU）、VOLUND（格子・つまみ・保存・Bypass）、製品の音の計算の順に通り、同じ道を戻る。2 回目の再生は、VOLUND の記憶から折り返す。窓は VOLUND とだけ値をやりとりし、音は窓を待たない">
+</picture>
 
 フォルダ：
 
@@ -228,14 +209,10 @@ VOLUND は、呼び方そのものを変える。
 
 鳴っている間も、つまみも曲の位置も動いていない格子がほとんどなので、そこでは要らない確かめを省く。どの道を通っても、音は 1 ビットも違わない：
 
-```mermaid
-flowchart TB
-  A["DAW から届いたブロックを<br/>格子に分ける"] --> B{"枠のつまみ・曲の飛び・<br/>記憶・見ている窓があるか"}
-  B -- "ある" --> F["ふつうの手順<br/>全部を確かめる"]
-  B -- "ない" --> C{"休んでいて、無音か"}
-  C -- "はい" --> E["計算しない<br/>無音のまま先へ進む"]
-  C -- "いいえ" --> D["短い手順<br/>control() と process() と、壊れた値の確かめだけ"]
-```
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="images/figures/paths-ja-dark.svg">
+  <img src="images/figures/paths-ja-light.svg" width="760" alt="DAW から来た音を 32 サンプルずつに分け、格子ごとに 3 つの道のどれかを通す。枠のつまみ・曲の飛び・記憶・見ている窓があれば、全部を確かめる。何も起きていなければ、製品の計算と、壊れた値の確かめだけ。休んでいて無音なら、計算しない。どの道でも、音は 1 ビットも違わない">
+</picture>
 
 ### 7.5 どの OS・CPU でも同じ音
 
@@ -255,6 +232,34 @@ VOLUND は、この関数を自分で持つ。
 - f64 の答えは、いちばん近い値か、まれにその隣。どの CPU でも同じ順に計算するので、隣になるときも、同じ隣になる。
 
 残る違いは、0 の符号と、10 の −38 乗ほどの小さな数の扱いだけで、音には出ない。Rust のバージョンが変わると、標準ライブラリの式が変わって、最後の桁が変わることはある。
+
+### 7.6 スレッドの間の受け渡し
+
+DAW のスレッド、音のスレッド、窓のスレッドは、お互いを待たない。鍵の代わりに、読み書きの順番の約束（atomic の `Ordering`）で渡す。この約束を 1 つ間違えると、x86 では動くのに、Apple シリコンなどの ARM でだけ、まれに取りこぼす。
+
+1 つ間違えると何が起きるか。回したつまみが音に届くまで：
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="images/figures/knob-ja-dark.svg">
+  <img src="images/figures/knob-ja-light.svg" width="760" alt="回したつまみが音に届くまでの、2 本のスレッドの順番。前の書き方では、音のスレッドが知らせを書くだけで消す。ARM では消したことが遅れて届き、その間に DAW が回したつまみの印だけが残って、音に届かない。今の書き方では、読むのと消すのが 1 つの動きになるので割り込まれず、次のブロックで音に届く">
+</picture>
+
+図の線は、手順を実際に動かして得た順番から引いている。受け渡しは、どれも次の 3 つで確かめる（`src/tests/order.rs`）：
+
+1. 手順を短い模型に写し、x86 と ARM で起こりうる順番を、全部試す。
+2. 約束を 1 つ外した手順では、必ず崩れる（崩れなければ、模型のほうが見落としている）。
+3. 本物のコードを 1 度動かし、した読み書きと順番の約束が、手順と 1 つずつ同じかを比べる。
+
+| 受け渡し | どこから、どこへ | 守ること |
+| --- | --- | --- |
+| 回したつまみ（AU） | DAW → 音 | 印だけが残らない。印を取ったら、新しい値が見える |
+| 窓で動かした値 | 窓 → 音 | 同じ |
+| 読み込んだ設定 | DAW → 音 | 前の設定と混ざらない |
+| 頼みごと | 音 → DAW のメインスレッド | 受け取ったら、理由も見える |
+| 呼び鈴（AU） | 音 → DAW のメインスレッド | 鳴らさなかった頼みごとも、必ず片付く |
+| メーターの輪 | 音 → 窓 | 書いている途中のものは、必ず捨てる |
+| 部屋 | どちらからも | 1 人だけ入り、前の人の続きが見える |
+| 覚えた音の置き場 | 裏のスレッド ⇄ 音 | 渡したと分かったら、中身も見える |
 
 ## 8. 形式と番号
 
@@ -324,19 +329,10 @@ Avid の審査や認定は要らない。
 
 ## 10. 鞘：差し替えと隔離
 
-```mermaid
-flowchart LR
-  subgraph D["DAW のプロセス"]
-    H["DAW"] <--> S["鞘<br/>CLAP の外側"]
-    S <--> P["画面"]
-  end
-  subgraph K["子プロセス"]
-    C1["中身（古い）"]
-    C2["中身（新しい）"]
-  end
-  S <-->|"共有メモリ"| K
-  C1 -.->|"差し替え"| C2
-```
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="images/figures/sheath-ja-dark.svg">
+  <img src="images/figures/sheath-ja-light.svg" width="760" alt="DAW のプロセスには、鞘（CLAP の外側）と画面だけがある。中身は子プロセスで動き、鞘と共有メモリで音をやりとりする。新しい中身ができたら、古い中身と替える。設計だけで、まだ動かない">
+</picture>
 
 DAW から見えるのは鞘だけ。鞘も中身も同じ CLAP なので、中身を入れ替えても DAW は気づかない。
 
@@ -395,18 +391,10 @@ DAW が子プロセスの起動を禁じている場合は、同じプロセス�
 
 メーターとグラフには、音のスレッドが音と値を渡す。計算は窓の側でするので、音のスレッドは書くだけで済む：
 
-```mermaid
-flowchart LR
-  subgraph A["音のスレッド（待たない、メモリを確保しない）"]
-    S["入った音と、出た音"] --> W["輪に書く<br/>窓が見ているときだけ"]
-    P["製品の値<br/>b.show()・cx.show()"] --> W
-  end
-  subgraph G["窓のスレッド（1 秒に 60 回）"]
-    R["新しい分を読む<br/>遅れたら、古い分は捨てる"] --> M["ピーク・周波数・<br/>ラウドネスを計算"]
-    M --> D["変わった所だけを塗る"]
-  end
-  W --> R
-```
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="images/figures/meters-ja-dark.svg">
+  <img src="images/figures/meters-ja-light.svg" width="760" alt="音のスレッドは、入った音・出た音・製品の値（b.show()・cx.show()）を、窓が見ているときだけ輪に書く。窓のスレッドは、1 秒に 60 回、新しい分を読み、ピーク・周波数・ラウドネスを計算し、変わった所だけを塗る。読むのが遅れたら、古い分は捨てる">
+</picture>
 
 ### 11.2 見た目
 

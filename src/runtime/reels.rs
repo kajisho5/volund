@@ -2,11 +2,12 @@
 
 use crate::effect::{GRID, Transport};
 use crate::memory::{Buffer, CACHE_LINE, NoMemory, Number};
+use crate::runtime::atom::{AtomicBool, AtomicPtr, AtomicUsize};
 use crate::runtime::knobs::Change;
 use crate::runtime::print::Stamp;
 use std::io;
 use std::ptr::null_mut;
-use std::sync::atomic::{AtomicBool, AtomicPtr, AtomicUsize, Ordering};
+use std::sync::atomic::Ordering;
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError, Weak};
 use std::thread::JoinHandle;
 use std::time::Duration;
@@ -316,14 +317,19 @@ impl History {
 // ---- 倉庫番との受け渡し -----------------------------------------------------
 
 /// 1 本のスレッドから、もう 1 本のスレッドへ渡す
-struct Pipe<T, const N: usize> {
+pub(crate) struct Pipe<T, const N: usize> {
     from: AtomicUsize,
     to: AtomicUsize,
     slots: [AtomicPtr<T>; N],
 }
 
 impl<T, const N: usize> Pipe<T, N> {
-    fn new() -> Self {
+    /// 試験で、読み書きの場所を見分ける。手順（src/tests/order.rs）の番号の順
+    #[cfg(test)]
+    pub(crate) fn spots(&self) -> Vec<usize> {
+        vec![self.to.place(), self.slots[0].place(), self.from.place()]
+    }
+    pub(crate) fn new() -> Self {
         Pipe { from: AtomicUsize::new(0), to: AtomicUsize::new(0), slots: std::array::from_fn(|_| AtomicPtr::new(null_mut())) }
     }
     fn is_full(&self) -> bool {
@@ -333,7 +339,7 @@ impl<T, const N: usize> Pipe<T, N> {
         self.to.load(Ordering::Acquire).wrapping_sub(self.from.load(Ordering::Acquire))
     }
     /// 渡す側。いっぱいなら、そのまま返す
-    fn push(&self, x: Box<T>) -> Result<(), Box<T>> {
+    pub(crate) fn push(&self, x: Box<T>) -> Result<(), Box<T>> {
         if self.is_full() {
             return Err(x);
         }
@@ -343,7 +349,7 @@ impl<T, const N: usize> Pipe<T, N> {
         Ok(())
     }
     /// 受け取る側
-    fn pop(&self) -> Option<Box<T>> {
+    pub(crate) fn pop(&self) -> Option<Box<T>> {
         let from = self.from.load(Ordering::Relaxed);
         if from == self.to.load(Ordering::Acquire) {
             return None;

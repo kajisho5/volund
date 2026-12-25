@@ -1,0 +1,443 @@
+//! 設計書の図を、窓の部品と同じ線と書体で描く（SVG）。太い線は 1 つの図に 1 本の道だけで、あとは細い。
+//! 順番の図は、order.rs の手順を動かした結果から作るので、手順が変われば図も変わる
+
+use super::order::{self, Chip, Step, Way};
+use crate::view::font::{Type, letters, outline, width};
+use crate::view::line::{Point, at};
+use crate::view::sheet::Side::{Left, Middle, Right};
+use crate::view::sheet::{self, BOLD, Side, THIN, VALUE};
+use std::collections::{BTreeMap, BTreeSet};
+use std::fmt::Write;
+use std::path::Path;
+
+const HEAD: Type = Type { size: 15.0, weight: 600.0, gap: 0.0 };
+const BODY: Type = Type { size: 13.0, weight: 480.0, gap: 0.0 };
+const WIDE: f32 = 760.0;
+const EDGE: f32 = 20.0;
+
+/// 日本語と英語
+#[derive(Clone, Copy)]
+struct Say(&'static str, &'static str);
+
+struct Paper {
+    english: bool,
+    tall: f32,
+    body: String,
+    timed: String,
+    mark: usize,
+    style: String,
+    shapes: BTreeMap<String, String>, // 使った文字の形。同じ文字は、1 度だけ置いて使い回す
+}
+
+impl Paper {
+    fn new(english: bool, tall: f32) -> Self {
+        Paper { english, tall, body: String::new(), timed: String::new(), mark: 0, style: String::new(), shapes: BTreeMap::new() }
+    }
+    fn pick(&self, text: Say) -> &'static str {
+        if self.english { text.1 } else { text.0 }
+    }
+
+    fn line(&mut self, path: &str, thick: f32, shade: f32) {
+        let tone = if shade < 1.0 { format!(" stroke-opacity=\"{shade}\"") } else { String::new() };
+        writeln!(self.body, "<path d=\"{path}\" stroke=\"currentColor\" stroke-width=\"{thick}\"{tone}/>").unwrap();
+    }
+    fn alarm(&mut self, path: &str) {
+        writeln!(self.body, "<path d=\"{path}\" stroke=\"var(--alarm)\" stroke-width=\"{BOLD}\"/>").unwrap();
+    }
+    fn dot(&mut self, p: Point, r: f32) {
+        writeln!(self.body, "<circle cx=\"{}\" cy=\"{}\" r=\"{r}\" fill=\"currentColor\"/>", p.x, p.y).unwrap();
+    }
+
+    /// 改行ごとに 1 行。`p` は 1 行目の下の線
+    fn text(&mut self, text: Say, p: Point, how: Type, shade: f32, from: Side) {
+        let step = (how.size * 1.42).round();
+        for (i, line) in self.pick(text).split('\n').enumerate() {
+            let p = at(p.x, p.y + step * i as f32);
+            let wide = width(line, how) - how.gap;
+            let left = p.x - match from {
+                Left => 0.0,
+                Middle => wide * 0.5,
+                Right => wide,
+            };
+            let tone = if shade < 1.0 { format!(" fill-opacity=\"{shade}\"") } else { String::new() };
+            // 英数字は輪郭で入れる。どの PC で見ても、同じ書体になる
+            if let Some(letters) = letters(line, how) {
+                let round = |x: f32| (x * 100.0).round() / 100.0;
+                write!(self.body, "<g transform=\"translate({} {})scale({})\" fill=\"currentColor\"{tone}>", round(left), round(p.y), how.size / 1000.0).unwrap();
+                for (glyph, x) in letters {
+                    let name = format!("{}{glyph}", ["n", "b"][usize::from(how.weight > 500.0)]);
+                    let shape = self.shapes.entry(name.clone()).or_insert_with(|| outline(glyph, how.weight));
+                    if !shape.is_empty() {
+                        write!(self.body, "<use href=\"#{name}\" x=\"{x}\"/>").unwrap();
+                    }
+                }
+                self.body += "</g>\n";
+            } else {
+                let anchor = match from {
+                    Left => "start",
+                    Middle => "middle",
+                    Right => "end",
+                };
+                let weight = if how.weight > 550.0 { 600 } else { 400 };
+                writeln!(self.body, "<text x=\"{}\" y=\"{}\" font-size=\"{}\" font-weight=\"{weight}\" text-anchor=\"{anchor}\" fill=\"currentColor\"{tone}>{line}</text>", p.x, p.y, how.size).unwrap();
+            }
+        }
+    }
+    fn head(&mut self, text: Say, p: Point, from: Side) {
+        self.text(text, p, HEAD, 1.0, from);
+    }
+    fn note(&mut self, text: Say, p: Point, from: Side) {
+        self.text(text, p, BODY, 0.6, from);
+    }
+
+    /// ここから close() までは、左から右へ、時間が進むにつれて現れる
+    fn open(&mut self) {
+        self.mark = self.body.len();
+    }
+    fn close(&mut self) {
+        let part = self.body.split_off(self.mark);
+        self.timed += &part;
+    }
+
+    /// 道の上を流れる点
+    fn flow(&mut self, path: &str, r: f32, seconds: f32, delay: f32) {
+        writeln!(self.body, "<circle class=\"go\" r=\"{r}\" fill=\"currentColor\" style=\"offset-path:path('{path}');animation-duration:{seconds}s;animation-delay:-{delay}s\"/>").unwrap();
+        if self.style.is_empty() {
+            self.style = "@keyframes go{to{offset-distance:100%}}.go{offset-rotate:0deg;animation:go linear infinite}@media(prefers-reduced-motion:reduce){.go{display:none}}".into();
+        }
+    }
+
+    fn end(mut self, dark: bool, title: Say) -> String {
+        if !self.timed.is_empty() {
+            // 透明な四角で、切り取る割合の基準を、図の全体にそろえる
+            let all = format!("<path d=\"M0 0H{WIDE}V{}H0Z\"/>", self.tall);
+            write!(self.body, "<use href=\"#all\" opacity=\".16\"/>\n<g class=\"now\">{all}<g id=\"all\">\n{}</g></g>\n", self.timed).unwrap();
+            self.style += "@keyframes now{0%,4%{clip-path:inset(0 81% 0 0)}62%,100%{clip-path:inset(0)}}.now{animation:now 8s linear infinite}@media(prefers-reduced-motion:reduce){.now{animation:none}}";
+        }
+        let theme = if dark { sheet::DARK } else { sheet::LIGHT };
+        let hex = |c: [u8; 3]| format!("#{:02x}{:02x}{:02x}", c[0], c[1], c[2]);
+        let shapes: String = self.shapes.iter().filter(|(_, d)| !d.is_empty()).map(|(name, d)| format!("<path id=\"{name}\" d=\"{d}\"/>\n")).collect();
+        let Paper { tall, body, style, .. } = &self;
+        format!(
+            "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 {WIDE} {tall}\" width=\"{WIDE}\" height=\"{tall}\" fill=\"none\" color=\"{}\" style=\"--alarm:{}\" font-family=\"Geist,'Hiragino Sans','Noto Sans JP','Noto Sans CJK JP','Yu Gothic UI',sans-serif\" role=\"img\">\n<title>{}</title>\n<style>{style}</style>\n<defs>\n{shapes}</defs>\n{body}</svg>\n",
+            hex(theme.ink),
+            hex(theme.alarm),
+            self.pick(title),
+        )
+    }
+}
+
+// ---- 1 格子ごとの道（docs/design.md 7.4） ----
+
+fn paths(english: bool) -> (Paper, Say) {
+    let (mut to, mid) = (Paper::new(english, 348.0), 176.0);
+    let (fork, join, end) = (232.0, 628.0, WIDE - EDGE);
+    // 32 サンプルずつに切れた線
+    let step = 26.0;
+    let mut x = fork - 8.0 * step;
+    while x < fork {
+        to.line(&format!("M{x} {mid}H{}", x + step - 3.0), BOLD, 1.0);
+        x += step;
+    }
+    to.line(&format!("M{fork} {mid}H{end}"), BOLD, 1.0);
+    let side = |y: f32| {
+        let (a, b, d) = (fork, join, 58.0);
+        format!("M{a} {mid}C{} {mid} {} {y} {} {y}H{}C{} {y} {} {mid} {b} {mid}", a + d * 0.6, a + d * 0.4, a + d, b - d, b - d * 0.4, b - d * 0.6)
+    };
+    let (up, down) = (side(56.0), side(296.0));
+    to.line(&up, THIN, 0.5);
+    to.line(&down, THIN, 0.5);
+    let middle = 0.5 * (fork + join);
+    to.head(Say("何かが起きた", "Something happens"), at(middle, 44.0), Middle);
+    to.note(Say("枠のつまみ、曲の飛び、記憶、見ている窓。\n全部を確かめながら進む", "A frame knob, a jump in the song,\nthe memory, an open window.\nEvery check runs"), at(middle, 78.0), Middle);
+    to.head(Say("何も起きていない", "Nothing happens"), at(middle, 160.0), Middle);
+    to.note(Say("製品の計算と、壊れた値の確かめだけ", "Only your code, and a check for broken values"), at(middle, 200.0), Middle);
+    to.head(Say("休んでいて、無音", "Resting, and silent"), at(middle, 284.0), Middle);
+    to.note(Say("計算しない", "Nothing is computed"), at(middle, 318.0), Middle);
+    to.head(Say("DAW から来た音", "Sound from the DAW"), at(fork - 8.0 * step, 160.0), Left);
+    to.note(Say("32 サンプルずつに分ける", "Cut into steps\nof 32 samples"), at(fork - 8.0 * step, 200.0), Left);
+    to.head(Say("出る音", "Sound out"), at(end, 160.0), Right);
+    to.note(Say("どの道でも\n1 ビットも違わない", "Bit for bit the same\non every path"), at(end, 200.0), Right);
+    let main = format!("M{} {mid}H{end}", fork - 8.0 * step);
+    for i in 0..5 {
+        to.flow(&main, 7.5, 7.0, i as f32 * 1.4);
+    }
+    let start = fork - 8.0 * step;
+    for (path, delay) in [(&up, 0.7), (&down, 4.2)] {
+        to.flow(&format!("M{start} {mid}H{fork}{}H{end}", &path[path.find('C').unwrap()..]), 5.0, 7.0, delay);
+    }
+    (to, Say("1 格子（32 サンプル）ごとに、3 つの道のどれかを通る", "Each step of 32 samples takes one of three paths"))
+}
+
+// ---- 音から窓へ（docs/design.md 11.1） ----
+
+fn meters(english: bool) -> (Paper, Say) {
+    let (mut to, mid, r) = (Paper::new(english, 372.0), at(380.0, 176.0), 104.0);
+    let (top, low) = (mid.y - r, mid.y + r + 24.0);
+    // 1 本の線が、左から来て、輪に乗り、右へ出ていく
+    let turn = 44.0;
+    let way = format!(
+        "M{EDGE} {top}H{}A{r} {r} 0 0 1 {} {}V{}C{} {} {} {low} {} {low}H{}",
+        mid.x, mid.x + r, mid.y, low - turn, mid.x + r, low - turn * 0.4, mid.x + r + turn * 0.4, mid.x + r + turn, WIDE - EDGE
+    );
+    to.line(&format!("M{} {}A{r} {r} 0 1 1 {} {top}", mid.x + r, mid.y, mid.x), THIN, 0.5);
+    // 1 目盛りずつ回す。sin() は OS によって最後の桁が違い、図が変わってしまう
+    let (mut sin, mut cos) = (0.0_f64, 1.0_f64);
+    for i in 0..48 {
+        if i > 12 {
+            let (sin, cos) = (sin as f32, cos as f32);
+            let (a, b) = (r - 10.0, r - 5.0);
+            to.line(&format!("M{:.1} {:.1}L{:.1} {:.1}", mid.x + sin * a, mid.y - cos * a, mid.x + sin * b, mid.y - cos * b), THIN, 0.5);
+        }
+        let (s, c) = (0.13052619222005157, 0.9914448613738104); // 360 度の 48 分の 1
+        (sin, cos) = (sin * c + cos * s, cos * c - sin * s);
+    }
+    to.line(&way, BOLD, 1.0);
+    let size = crate::runtime::wire::SOUND;
+    let number: &'static str = format!("{},{:03}", size / 1000, size % 1000).leak();
+    to.text(Say(number, number), at(mid.x, mid.y + 6.0), VALUE, 1.0, Middle);
+    to.note(Say("サンプルの輪", "samples, in a ring"), at(mid.x, mid.y + 28.0), Middle);
+    to.head(Say("音のスレッド", "Audio thread"), at(EDGE, top - 16.0), Left);
+    to.note(Say("待たない。メモリを確保しない", "Never waits, never allocates"), at(EDGE, top + 24.0), Left);
+    to.note(Say("書くもの：入った音、出た音、\nb.show() の値", "Writes the sound in, the sound out,\nand the values from b.show()"), at(EDGE, top + 52.0), Left);
+    to.head(Say("窓のスレッド", "Window thread"), at(WIDE - EDGE, low - 16.0), Right);
+    to.note(Say("1 秒に 60 回読んで、ピークや周波数を計算し、\n変わった所だけを塗る", "Reads 60 times a second, works out peaks\nand spectrum, paints only what changed"), at(WIDE - EDGE, low + 24.0), Right);
+    to.note(Say("読むのが遅れたら、古い分から消える。\n窓を閉じている間は、何も書かない", "Read too late, and the oldest part is gone.\nWith the window closed, nothing is written"), at(EDGE, low + 24.0), Left);
+    for i in 0..4 {
+        to.flow(&way, 7.5, 6.0, i as f32 * 1.5);
+    }
+    (to, Say("音のスレッドから窓へ、待たずに音を渡す輪", "The ring that hands sound to the window without waiting"))
+}
+
+// ---- 作る流れ（docs/design.md 6 章） ----
+
+fn make(english: bool) -> (Paper, Say) {
+    let (mut to, mid) = (Paper::new(english, 330.0), 160.0);
+    let (forge, fan, temper, done, end) = (202.0, 284.0, 466.0, 512.0, WIDE - EDGE);
+    let bend = |x0: f32, y0: f32, x1: f32, y1: f32| format!("M{x0} {y0}C{} {y0} {} {y1} {x1} {y1}", x0 * 0.5 + x1 * 0.5, x0 * 0.5 + x1 * 0.5);
+    let from = 128.0;
+    for y in [mid - 64.0, mid + 64.0] {
+        to.line(&bend(from, y, forge, mid), THIN, 0.5);
+    }
+    to.head(Say("volund.toml", "volund.toml"), at(EDGE, mid - 72.0), Left);
+    to.note(Say("製品とつまみ", "Knobs, names"), at(EDGE, mid - 53.0), Left);
+    to.head(Say("src/", "src/"), at(EDGE, mid - 14.0), Left);
+    to.note(Say("音の計算", "The sound"), at(EDGE, mid + 24.0), Left);
+    to.head(Say("ui/", "ui/"), at(EDGE, mid + 58.0), Left);
+    to.note(Say("自由な画面（予定）", "Your own window\n(planned)"), at(EDGE, mid + 77.0), Left);
+    to.line(&format!("M{EDGE} {mid}H{fan}"), BOLD, 1.0);
+    to.head(Say("volund forge", "volund forge"), at(forge - 4.0, mid - 16.0), Left);
+    to.note(Say("作る", "Builds"), at(forge - 4.0, mid + 24.0), Left);
+    let formats = [("CLAP", -78.0), ("VST3", -26.0), ("AU", 26.0), ("AAX", 78.0)];
+    let mut ways = Vec::new();
+    for (name, dy) in formats {
+        let (y, a, b) = (mid + dy, fan + 46.0, temper - 46.0);
+        let way = format!("{}H{b}{}", bend(fan, mid, a, y), &bend(b, y, temper, mid)[format!("M{b} {y}").len()..]);
+        to.line(&way, THIN, if name == "AAX" { 0.25 } else { 0.5 });
+        let label = if name == "AAX" { Say("AAX（予定）", "AAX (planned)") } else { Say(name, name) };
+        to.head(label, at(0.5 * (a + b), y - 11.0), Middle);
+        ways.push(way);
+    }
+    to.line(&format!("M{temper} {mid}H{done}"), BOLD, 1.0);
+    to.line(&format!("M{done} {mid}H{end}"), THIN, 0.5);
+    to.head(Say("volund temper", "volund temper"), at(temper + 4.0, mid - 16.0), Left);
+    to.note(Say("音・安全・窓・形式を\n確かめる", "Checks sound, safety,\nwindow and formats"), at(temper + 4.0, mid + 24.0), Left);
+    to.head(Say("seal、ship", "seal, ship"), at(end, mid - 16.0), Right);
+    to.note(Say("署名して配る\n（予定）", "Signs and\ndelivers (planned)"), at(end, mid + 24.0), Right);
+    to.note(Say("太い線は、どの形式も通る道。形式ごとに書くコードはない", "The thick line is shared by every format. You write no code for any one of them"), at(EDGE, 312.0), Left);
+    for (i, way) in ways.iter().take(3).enumerate() {
+        to.flow(&format!("M{EDGE} {mid}H{fan}{}H{end}", &way[way.find('C').unwrap()..]), 6.0, 7.0, i as f32 * 2.33);
+    }
+    (to, Say("1 つのコードから、全部の形式を作って確かめるまで", "From one code base to every format, checked"))
+}
+
+// ---- 動いているときの中身（docs/design.md 6 章） ----
+
+fn inside(english: bool) -> (Paper, Say) {
+    let (mut to, top, low) = (Paper::new(english, 352.0), 112.0, 252.0);
+    let (end, r) = (592.0, 0.5 * (low - top));
+    let way = format!("M{EDGE} {top}H{end}A{r} {r} 0 0 1 {end} {low}H{EDGE}");
+    let zones = [
+        (EDGE, Say("DAW", "DAW"), Say("音を渡し、\n受け取る", "Hands over sound,\ntakes it back")),
+        (152.0, Say("形式の口", "Format"), Say("CLAP・VST3・AU", "CLAP, VST3, AU")),
+        (300.0, Say("VOLUND", "VOLUND"), Say("32 サンプルに分け、つまみを\nならし、保存と Bypass を持つ", "Steps of 32 samples, smooth\nknobs, saving, bypass")),
+        (536.0, Say("製品の音の計算", "Your code"), Say("ここだけを書く", "The only part you write")),
+    ];
+    for (x, name, what) in zones {
+        if x > EDGE {
+            to.line(&format!("M{} 36V{}", x - 14.0, low + 28.0), THIN, 0.16);
+        }
+        to.head(name, at(x, 50.0), Left);
+        to.note(what, at(x, 69.0), Left);
+    }
+    to.line(&way, BOLD, 1.0);
+    let short = format!("M{EDGE} {top}H430A{r} {r} 0 0 1 430 {low}H{EDGE}");
+    to.line(&format!("M430 {top}A{r} {r} 0 0 1 430 {low}"), THIN, 0.5);
+    to.head(Say("記憶", "Memory"), at(484.0, 178.0), Right);
+    to.note(Say("2 回目の再生は、\nここで折り返す", "The second playback\nturns back here"), at(484.0, 197.0), Right);
+    to.line(&format!("M330 {low}V318H360"), THIN, 0.5);
+    to.head(Say("窓", "Window"), at(370.0, 323.0), Left);
+    to.note(Say("値とメーター。音は待たせない", "Knobs and meters. The sound never waits for it"), at(if english { 437.0 } else { 394.0 }, 323.0), Left);
+    for i in 0..4 {
+        to.flow(&way, 7.5, 8.0, i as f32 * 2.0);
+    }
+    to.flow(&short, 5.0, 6.6, 1.0);
+    (to, Say("DAW から来た音が、製品の計算で折り返して戻るまで", "Sound comes in from the DAW, turns around in your code, and goes back"))
+}
+
+// ---- 差し替えと隔離（docs/design.md 10 章） ----
+
+fn sheath(english: bool) -> (Paper, Say) {
+    let (mut to, top, low) = (Paper::new(english, 336.0), 100.0, 252.0);
+    let (wall, end) = (400.0, 500.0);
+    let arc = |inset: f32| {
+        let r = 0.5 * (low - top) - inset;
+        format!("H{end}A{r} {r} 0 0 1 {end} {}", low - inset)
+    };
+    let new = format!("M{EDGE} {top}{}H{EDGE}", arc(0.0));
+    let old = format!("M{EDGE} {top}H{}C{} {top} {} {} {} {}{}H{}C{} {} {} {low} {} {low}H{EDGE}", wall - 60.0, wall - 35.0, wall - 35.0, top + 34.0, wall - 10.0, top + 34.0, arc(34.0), wall - 10.0, wall - 35.0, low - 34.0, wall - 35.0, wall - 60.0);
+    to.line(&old, THIN, 0.5);
+    to.line(&new, BOLD, 1.0);
+    to.line(&format!("M{wall} 28V{}", low + 28.0), THIN, 0.5);
+    to.head(Say("DAW", "DAW"), at(EDGE, 44.0), Left);
+    to.note(Say("見えるのは、鞘だけ", "Sees only the sheath"), at(EDGE, 63.0), Left);
+    to.head(Say("鞘", "Sheath"), at(210.0, 44.0), Left);
+    to.note(Say("DAW の中に残る薄い殻。\n窓もこちら側", "A thin shell that stays in\nthe DAW, with the window"), at(210.0, 63.0), Left);
+    to.head(Say("別のプロセス", "A separate process"), at(wall + 16.0, 44.0), Left);
+    to.note(Say("ここが落ちても、DAW は落ちない", "It can crash. The DAW does not"), at(wall + 16.0, 63.0), Left);
+    to.head(Say("新しい中身", "New code"), at(end + 92.0, 180.0), Left);
+    to.note(Say("20 ms かけて移る", "Fades in over 20 ms"), at(end + 92.0, 199.0), Left);
+    to.note(Say("古い中身", "Old code"), at(end + 28.0, 181.0), Right);
+    to.note(Say("共有メモリで受け渡す", "Handed across in shared memory"), at(wall - 12.0, low + 26.0), Right);
+    to.note(Say("設計。まだ動かない", "Design. Not running yet"), at(EDGE, 318.0), Left);
+    for i in 0..4 {
+        to.flow(&new, 7.5, 8.0, i as f32 * 2.0);
+    }
+    (to, Say("DAW を開いたまま、中身だけを替える", "Swapping the code while the DAW stays open"))
+}
+
+// ---- 届く順番（order.rs の手順から作る） ----
+
+struct Talk<'a> {
+    chip: Chip,
+    memory: &'a [u8],
+    places: &'a [Say],
+    threads: [(Say, &'a [Step], &'a [Say]); 2],
+    verdict: Say,
+    is_bad: bool,
+}
+
+/// 横は、届いた順。遅れて届くものは、斜めの線になる
+fn talk(to: &mut Paper, top: f32, talk: &Talk, way: &Way) {
+    let steps = talk.threads.each_ref().map(|t| order::moves(t.1));
+    // 描くのは、図に名前を書いた場所を変えたものだけ。Swap は、読みと書きのうちの書き
+    let shown = |m: &order::Move| m.writes.is_some_and(|(place, _)| place < talk.places.len());
+    let seen: Vec<_> = way.iter().filter(|(t, i, _)| shown(&steps[*t][*i])).collect();
+    let (left, right) = (150.0, WIDE - EDGE);
+    // 遅れて届くものは、頼んだ時にも 1 列とる。あとに書いてあるもののうち、いちばん早く届いたものの前
+    let overtaken = |k: usize| (0..k).find(|&j| seen[j].0 == seen[k].0 && seen[j].1 > seen[k].1);
+    let columns: Vec<(usize, bool)> = (0..seen.len()).flat_map(|j| (j + 1..seen.len()).filter(|&k| overtaken(k) == Some(j)).map(|k| (k, true)).chain([(j, false)]).collect::<Vec<_>>()).collect();
+    let gap = (right - left) / (columns.len() as f32 + 0.4);
+    let when = |k: usize, asked: bool| columns.iter().position(|&c| c == (k, asked)).map(|i| left + gap * (i as f32 + 0.6));
+    let x = |k: usize| when(k, false).unwrap_or(right);
+    let lanes = [top, top + 74.0 + 54.0 * talk.places.len() as f32];
+    let place = |p: usize| top + 64.0 + 54.0 * p as f32;
+    for (t, (name, ..)) in talk.threads.iter().enumerate() {
+        to.line(&format!("M{left} {}H{right}", lanes[t]), THIN, 0.5);
+        to.head(*name, at(EDGE, lanes[t] + 5.0), Left);
+    }
+    for (p, name) in talk.places.iter().enumerate() {
+        to.text(*name, at(EDGE, place(p) + 5.0), BODY, 0.6, Left);
+        to.open();
+        let mut from = (left, talk.memory[p]);
+        for (to_x, value) in seen.iter().enumerate().map(|(k, step)| (x(k), step.2[p])).chain([(right, u8::MAX)]) {
+            if value != from.1 {
+                let path = format!("M{} {}H{to_x}", from.0, place(p));
+                match from.1 {
+                    0 => to.line(&path, THIN, 0.5),
+                    _ if talk.is_bad && to_x == right => to.alarm(&path),
+                    _ => to.line(&path, BOLD, 1.0),
+                }
+                from = (to_x, value);
+            }
+        }
+        to.close();
+    }
+    for (k, (t, i, _)) in seen.iter().enumerate() {
+        let Some((p, _)) = steps[*t][*i].writes else { continue };
+        let (a, b) = (at(when(k, true).unwrap_or(x(k)), lanes[*t]), at(x(k), place(p)));
+        to.open();
+        to.line(&format!("M{:.1} {}L{:.1} {}", a.x, a.y, b.x, b.y), THIN, 1.0);
+        to.dot(a, 5.0);
+        to.dot(b, 5.0);
+        to.close();
+        let nth = seen.iter().filter(|(u, j, _)| u == t && j < i).count();
+        to.text(talk.threads[*t].2[nth], at(a.x, a.y + [-14.0, 24.0][*t]), BODY, 1.0, Middle);
+    }
+    to.head(talk.verdict, at(left, lanes[1] + 58.0), Left);
+}
+
+fn knob(english: bool) -> (Paper, Say) {
+    let mut to = Paper::new(english, 640.0);
+    let places = [Say("つまみの印", "Mark on the knob"), Say("印の知らせ", "Notice of a mark")];
+    let host = [Say("印を付ける", "marks the knob"), Say("知らせる", "gives notice")];
+    let audio = [Say("知らせを消す", "clears the notice"), Say("印を取る", "takes the marks")];
+    let names = [Say("DAW", "DAW"), Say("音のスレッド", "Audio thread")];
+    let one = |old: bool| {
+        let threads: [&[Step]; 2] = if old { [order::OLD_TURN, order::OLD_TAKE] } else { [order::TURN, order::TAKE] };
+        let way = order::way(Chip::Arm, &order::TURNED, &threads, |memory, _| memory[0] == 1 && memory[1] == u8::from(!old));
+        let verdict = if old {
+            Say("消したことが、遅れて届く。印だけが残り、回したつまみは音に届かない", "The clearing lands late. The mark is left behind, and the sound never hears it")
+        } else {
+            Say("読むのと消すのが 1 つの動きになり、割り込まれない。次のブロックで音に届く", "Reading and clearing are one move. Nothing slips in, and the next block hears it")
+        };
+        (Talk { chip: Chip::Arm, memory: &order::TURNED, places: &places, threads: [(names[0], threads[0], &host), (names[1], threads[1], &audio)], verdict, is_bad: old }, way)
+    };
+    for (top, old) in [(74.0, true), (394.0, false)] {
+        let title = if old { Say("書くだけで消す（前の書き方）", "Clearing with a plain write (before)") } else { Say("交換して消す（今の書き方）", "Clearing with an exchange (now)") };
+        to.text(title, at(EDGE, top - 46.0), MARKS_HEAD, 0.6, Left);
+        let (say, way) = one(old);
+        assert_eq!(say.chip, Chip::Arm);
+        talk(&mut to, top, &say, &way);
+    }
+    (to, Say("回したつまみが音に届くまでの順番", "The order in which a turned knob reaches the sound"))
+}
+const MARKS_HEAD: Type = Type { size: 13.0, weight: 560.0, gap: 0.0 };
+
+type Figure = fn(bool) -> (Paper, Say);
+const FIGURES: [(&str, Figure); 6] = [("make", make), ("inside", inside), ("paths", paths), ("meters", meters), ("sheath", sheath), ("knob", knob)];
+
+/// 図の全部：（ファイルの名前、中身）
+fn figures() -> Vec<(String, String)> {
+    let mut all = Vec::new();
+    for (name, draw) in FIGURES {
+        for (lang, english) in [("ja", false), ("en", true)] {
+            for (theme, dark) in [("light", false), ("dark", true)] {
+                let (paper, title) = draw(english);
+                all.push((format!("{name}-{lang}-{theme}.svg"), paper.end(dark, title)));
+            }
+        }
+    }
+    all
+}
+
+/// 設計書に載せてある図が、今のコードから描いたものと同じか。違ったら、`VOLUND_FIGURES=write cargo test --lib 図_` で書き直す
+#[test]
+fn 図_設計書のものが_今のコードと同じ() {
+    let folder = Path::new(env!("CARGO_MANIFEST_DIR")).join("docs/images/figures");
+    let figures = figures();
+    if std::env::var_os("VOLUND_FIGURES").is_some() {
+        for (name, svg) in &figures {
+            std::fs::write(folder.join(name), svg).unwrap();
+        }
+    }
+    let texts = ["docs/design.md", "docs/en/design.md"].map(|path| std::fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join(path)).unwrap());
+    let old: Vec<&str> = figures.iter().filter(|(name, svg)| std::fs::read_to_string(folder.join(name)).ok().as_ref() != Some(svg)).map(|(name, _)| name.as_str()).collect();
+    assert!(old.is_empty(), "図が古い：{old:?}。VOLUND_FIGURES=write cargo test --lib 図_ で書き直し、設計書の文も確かめる");
+    for (name, _) in &figures {
+        assert!(texts[usize::from(name.contains("-en-"))].contains(&format!("images/figures/{name}")), "{name} が、設計書のどこにもない");
+    }
+    let known: BTreeSet<_> = figures.iter().map(|(name, _)| name.clone()).collect();
+    let there: BTreeSet<_> = std::fs::read_dir(&folder).unwrap().map(|file| file.unwrap().file_name().into_string().unwrap()).collect();
+    assert_eq!(there, known);
+}

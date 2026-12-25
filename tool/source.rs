@@ -43,6 +43,7 @@ pub const FILES: &[(&str, &[u8])] = files![
     "params.rs"
     "platform/linux.rs"
     "platform/windows.rs"
+    "runtime/atom.rs"
     "runtime/board.rs"
     "runtime/core.rs"
     "runtime/denormals.rs"

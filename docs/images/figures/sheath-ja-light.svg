@@ -1,0 +1,28 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 336" width="760" height="336" fill="none" color="#111317" style="--alarm:#ed3b17" font-family="Geist,'Hiragino Sans','Noto Sans JP','Noto Sans CJK JP','Yu Gothic UI',sans-serif" role="img">
+<title>DAW を開いたまま、中身だけを替える</title>
+<style>@keyframes go{to{offset-distance:100%}}.go{offset-rotate:0deg;animation:go linear infinite}@media(prefers-reduced-motion:reduce){.go{display:none}}</style>
+<defs>
+<path id="b33" d="m19 0l256-710l159 0l256 710l-136 0l-59-169l-281 0l-58 169l-137 0m233-280l205 0l-102-298l-103 298"/>
+<path id="b36" d="m80 0l0-710l237 0q170 0 261 92q92 93 92 264q0 170-90 262q-90 92-257 92l-243 0m130-113l107 0q110 0 164-60q54-60 54-181q0-124-54-183q-54-60-164-60l-107 0l0 484"/>
+<path id="b55" d="m228 0l-191-710l138 0l130 530l130-530l121 0l131 530l130-530l137 0l-189 710l-145 0l-124-486l-124 486l-144 0"/>
+</defs>
+<path d="M20 100H340C365 100 365 134 390 134H500A42 42 0 0 1 500 218H390C365 218 365 252 340 252H20" stroke="currentColor" stroke-width="1.2" stroke-opacity="0.5"/>
+<path d="M20 100H500A76 76 0 0 1 500 252H20" stroke="currentColor" stroke-width="6.5"/>
+<path d="M400 28V280" stroke="currentColor" stroke-width="1.2" stroke-opacity="0.5"/>
+<g transform="translate(20 44)scale(0.015)" fill="currentColor"><use href="#b36" x="0"/><use href="#b33" x="676"/><use href="#b55" x="1278"/></g>
+<text x="20" y="63" font-size="13" font-weight="400" text-anchor="start" fill="currentColor" fill-opacity="0.6">見えるのは、鞘だけ</text>
+<text x="210" y="44" font-size="15" font-weight="600" text-anchor="start" fill="currentColor">鞘</text>
+<text x="210" y="63" font-size="13" font-weight="400" text-anchor="start" fill="currentColor" fill-opacity="0.6">DAW の中に残る薄い殻。</text>
+<text x="210" y="81" font-size="13" font-weight="400" text-anchor="start" fill="currentColor" fill-opacity="0.6">窓もこちら側</text>
+<text x="416" y="44" font-size="15" font-weight="600" text-anchor="start" fill="currentColor">別のプロセス</text>
+<text x="416" y="63" font-size="13" font-weight="400" text-anchor="start" fill="currentColor" fill-opacity="0.6">ここが落ちても、DAW は落ちない</text>
+<text x="592" y="180" font-size="15" font-weight="600" text-anchor="start" fill="currentColor">新しい中身</text>
+<text x="592" y="199" font-size="13" font-weight="400" text-anchor="start" fill="currentColor" fill-opacity="0.6">20 ms かけて移る</text>
+<text x="528" y="181" font-size="13" font-weight="400" text-anchor="end" fill="currentColor" fill-opacity="0.6">古い中身</text>
+<text x="388" y="278" font-size="13" font-weight="400" text-anchor="end" fill="currentColor" fill-opacity="0.6">共有メモリで受け渡す</text>
+<text x="20" y="318" font-size="13" font-weight="400" text-anchor="start" fill="currentColor" fill-opacity="0.6">設計。まだ動かない</text>
+<circle class="go" r="7.5" fill="currentColor" style="offset-path:path('M20 100H500A76 76 0 0 1 500 252H20');animation-duration:8s;animation-delay:-0s"/>
+<circle class="go" r="7.5" fill="currentColor" style="offset-path:path('M20 100H500A76 76 0 0 1 500 252H20');animation-duration:8s;animation-delay:-2s"/>
+<circle class="go" r="7.5" fill="currentColor" style="offset-path:path('M20 100H500A76 76 0 0 1 500 252H20');animation-duration:8s;animation-delay:-4s"/>
+<circle class="go" r="7.5" fill="currentColor" style="offset-path:path('M20 100H500A76 76 0 0 1 500 252H20');animation-duration:8s;animation-delay:-6s"/>
+</svg>
