@@ -9,6 +9,8 @@ use crate::runtime::denormals::NoDenormals;
 use crate::runtime::engine::{Engine, Io, Place, Trouble};
 use crate::runtime::replay::{Plan, Use, WORTH};
 use crate::runtime::state::{load_state, save_state};
+use crate::runtime::taste::Taste;
+use crate::view::screen::Listen;
 use std::any::Any;
 use std::collections::BTreeMap;
 use std::panic::{AssertUnwindSafe, catch_unwind};
@@ -172,6 +174,11 @@ impl Instance {
         (it, stage)
     }
 
+    /// 今のつまみでの音の形を聞くためのもの。鳴っている 1 個とは別に作る
+    pub(crate) fn taste(&self) -> Listen {
+        let mut taste = Taste::new(self.product);
+        Box::new(move |values| taste.wave(values))
+    }
     pub(crate) fn info(&self) -> &'static PluginInfo {
         self.product.info
     }

@@ -9,6 +9,7 @@ use std::collections::HashMap;
 use std::fs;
 use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
+use volund::glue::gait;
 
 pub const FILE: &str = "volund.toml";
 const MAX_PARAMS: usize = 1024;
@@ -28,6 +29,7 @@ pub struct Param {
     pub k: f64,
     pub min_label: Option<String>,
     pub max_label: Option<String>,
+    pub look: Option<String>, // 窓で選んだときの動き
     pub short: Vec<String>, // 操作卓に出す名前。長い順
     pub smooth_ms: f64,
     pub automate: bool,
@@ -117,7 +119,7 @@ pub const NOT_YET: [Later; 10] = [
     ("param.short", "操作卓の短い表示", "short names on control surfaces"),
     ("readout", "測った値の受け渡し", "readouts"),
     ("action", "画面のボタン", "buttons in the window"),
-    ("ui", "画面", "the window"),
+    ("ui", "窓の大きさや描き方の指定", "setting the size and the engine of the window"),
     ("ai.connect", "利用者の AI とのつなぎ口", "the connection to the user's AI"),
     ("sign", "署名", "signing"),
     ("ship", "出荷", "shipping"),
@@ -264,6 +266,17 @@ fn frame() -> Vec<Rule> {
     let others = frame_params().into_iter().map(|(key, _)| key).filter(|key| !matches!(*key, "bypass" | "mix"));
     std::iter::once(mix.or(false)).chain(others.map(|key| flag(key, false))).collect()
 }
+/// 選ぶつまみの、`look` に書ける名前
+const LOOKS: &[&str] = &{
+    let mut names = [""; gait::ALL.len()];
+    let mut i = 0;
+    while i < names.len() {
+        names[i] = gait::ALL[i].0;
+        i += 1;
+    }
+    names
+};
+
 pub fn param() -> Vec<Rule> {
     let steps = pick("2〜128 個の名前。1 つ 32 文字まで", "2 to 128 names of up to 32 characters");
     let short = pick("1 つ以上の名前を、長い順に。1 つ 32 文字まで", "one or more names, longest first, up to 32 characters each");
@@ -287,6 +300,7 @@ pub fn param() -> Vec<Rule> {
         Rule::new("smooth_ms", pick("0〜1000 の数", "a number from 0 to 1000"), "20", smooth).or(20.0),
         flag("automate", true),
         flag("restart", false),
+        choice("look", LOOKS),
     ]
 }
 fn page() -> Vec<Rule> {
@@ -393,6 +407,23 @@ fn check_steps(source: &mut Source, at: &Section, steps: &[String]) {
     }
 }
 
+/// 線の動きが見えるのは、窓で名前が横に並ぶつまみだけ。ほかでは何も起きないので、知らせておく
+fn check_look(source: &mut Source, at: &Section, steps: &[String]) {
+    let Some(found) = at.data.get("look") else { return };
+    let steps: Vec<&str> = steps.iter().map(String::as_str).collect();
+    if gait::fits(&steps) {
+        return;
+    }
+    let (why, fix) = if steps == ["Off", "On"] {
+        (pick("Off と On だけのつまみは、切り替えになる", "Off and On become a switch"), pick("look を消す", "remove look"))
+    } else {
+        let why = pick("名前が横に入りきらないので、開いて選ぶ形になる", "the names do not fit side by side, so they become a list");
+        (why, pick("look を消すか、段階の名前を短くする", "remove look, or shorten the step names"))
+    };
+    let title = say!("このつまみでは、{0} は何もしない", "{0} has no effect on this parameter", at.label("look"));
+    source.bad(at, "look", Problem::new("", title).warning().found(shown(found)).why(why).fix(fix));
+}
+
 /// 段階のあるつまみの、値の決まり
 fn stepped(source: &mut Source, at: &Section, v: &Value, param: &mut Param) {
     for key in ["min", "max", "curve", "k", "unit", "min_label", "max_label", "smooth_ms"] {
@@ -409,6 +440,7 @@ fn stepped(source: &mut Source, at: &Section, v: &Value, param: &mut Param) {
     }
     param.steps = strings(steps);
     check_steps(source, at, &param.steps);
+    check_look(source, at, &param.steps);
     let default = v.at("default");
     if let Some(found) = steps.list().iter().position(|step| step == default) {
         param.default = found as f64;
@@ -423,6 +455,12 @@ fn stepped(source: &mut Source, at: &Section, v: &Value, param: &mut Param) {
 
 /// 連続するつまみの、値の決まり（5.1）
 fn continuous(source: &mut Source, at: &Section, v: &Value, param: &mut Param) {
+    if let Some(found) = at.data.get("look") {
+        let title = say!("連続するパラメータに {0} は使えない", "{0} cannot be used for a continuous parameter", at.label("look"));
+        let why = pick("名前を並べて選ぶつまみの、下の線の動きを決めるもの", "it sets how the line under the chosen name moves");
+        let fix = pick("look を消すか、steps を書く", "remove look, or add steps");
+        source.bad(at, "look", Problem::new("", title).found(shown(found)).why(why).fix(fix));
+    }
     let rules = self::param();
     let rule = |key: &str| rules.iter().find(|rule| rule.key == key);
     for rule in ["min", "max", "default"].into_iter().filter_map(rule) {
@@ -505,6 +543,7 @@ fn read_param(source: &mut Source, at: &Section, before: &[Param], members: &mut
         max: 1.0,
         min_label: v.at("min_label").text().map(str::to_string),
         max_label: v.at("max_label").text().map(str::to_string),
+        look: v.at("look").text().map(str::to_string),
         short: strings(v.at("short")),
         smooth_ms: v.at("smooth_ms").number().unwrap_or(20.0),
         automate: is_on(v.at("automate")),

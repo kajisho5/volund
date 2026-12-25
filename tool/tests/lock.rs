@@ -177,7 +177,7 @@ fn changes_of_meaning() {
             ("default = 6.0", "default = 6.0\ncurve = \"skew\"\nk = 2", "curve = \"skew\", k = 2.0"),
             ("[\"Soft\", \"Hard\"]", "[\"Hard\", \"Soft\"]", "Soft が 2 番目"),
             ("[\"Soft\", \"Hard\"]", "[\"Soft\", \"Middle\", \"Hard\"]", "Hard が 3 番目"),
-            ("steps   = [\"Soft\", \"Hard\"]\ndefault = \"Soft\"", "min = 0\nmax = 1\ndefault = 0", "kind = \"range\""),
+            ("steps   = [\"Soft\", \"Hard\"]\ndefault = \"Soft\"\nlook    = \"waveform\"", "min = 0\nmax = 1\ndefault = 0", "kind = \"range\""),
         ] {
             let text = changed(old, new);
             let problem = case.refused(&text);

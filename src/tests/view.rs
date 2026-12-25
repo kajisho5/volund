@@ -1,11 +1,18 @@
 //! 画面の試験
 
 use crate::glue::{Curve, ParamInfo, PluginInfo};
+use crate::runtime::taste::{CYCLE, Wave};
 use crate::tests::{BYPASS, INFO, MIX, OFF_ON, OUTPUT, knob, stepped};
+use crate::view::gait::{self, Gait};
 use crate::view::line::{Line, at};
 use crate::view::motion::{Leap, Pose};
+use crate::view::parts::HEAD;
 use crate::view::screen::Screen;
 use crate::view::sheet::{DARK, LIGHT};
+use std::cell::Cell;
+use std::collections::BTreeMap;
+use std::rc::Rc;
+use std::sync::Mutex;
 
 /// どの種類の部品も出てくる製品
 pub(super) static SAMPLE: PluginInfo = PluginInfo {
@@ -133,6 +140,95 @@ fn 画面_選ぶ線は太くなってから動く() {
     let mut knob = Leap::at(from);
     knob.step(goal, false, FRAME);
     assert!(knob.ends().1 > from.1 && knob.thick() == 1.0);
+}
+
+/// 選ぶ部品の動きを、全部同じ 1 つにした製品
+fn with_gait(gait: &'static Gait) -> &'static PluginInfo {
+    static MADE: Mutex<BTreeMap<usize, &'static PluginInfo>> = Mutex::new(BTreeMap::new());
+    MADE.lock().unwrap().entry(std::ptr::from_ref(gait).addr()).or_insert_with(|| {
+        let params: Vec<ParamInfo> = SAMPLE.params.iter().map(|p| ParamInfo { gait: gait::fits(p.steps).then_some(gait), ..*p }).collect();
+        Box::leak(Box::new(PluginInfo { params: params.leak(), ..SAMPLE }))
+    })
+}
+/// drive が大きいほど、選んだものが後ろほど、角ばる音
+fn square(values: &[f64]) -> Option<Wave> {
+    let hard = 1.0 + 8.0 * values[3] as f32 + 3.0 * values[5] as f32;
+    Some(std::array::from_fn(|i| (hard * (std::f32::consts::TAU * i as f32 / CYCLE as f32).sin()).clamp(-1.0, 1.0)))
+}
+
+/// どの動きも、途中のどのコマでも塗り残しがなく、選んだものの下で止まり、続けて押しても最後に押したものに着く
+#[test]
+fn 画面_選ぶ線の動き_全部() {
+    for (name, gait) in gait::ALL {
+        for (theme, zoom) in [(LIGHT, 1.0), (DARK, 1.37)] {
+            let info = with_gait(gait);
+            let mut values = defaults(info);
+            let mut kept = Screen::new(info, theme, zoom, &values);
+            kept.listen(|| Box::new(square));
+            let mut picture = blank(&kept);
+            let all = kept.paint_into(&mut picture);
+            // 0.4 秒おきに押す。最後は、動いている途中で 2 回変える
+            for (turn, (param, to, frames)) in [(5, 1.0, 24), (8, 2.0, 24), (5, 0.0, 24), (8, 0.0, 3), (8, 1.0, 5), (8, 2.0, 600)].into_iter().enumerate() {
+                values[param] = to;
+                let mut moved = 0;
+                for frame in 0..frames {
+                    if !kept.step(&values, FRAME) {
+                        break;
+                    }
+                    let count = kept.paint_into(&mut picture);
+                    assert!(count * 3 < all, "{name}：{all} 枚のうち {count} 枚も塗った");
+                    moved += usize::from(count > 0);
+                    if frame % 3 == 0 {
+                        let mut whole = blank(&kept);
+                        kept.canvas.spoil_all();
+                        kept.paint_into(&mut whole);
+                        assert!(picture == whole, "{name} の {turn} 回目、{frame} コマ目");
+                    }
+                }
+                assert!(moved >= 3, "{name} の {turn} 回目に、動かなかった");
+            }
+            assert!(!kept.step(&values, FRAME), "{name} が止まらない");
+            let mut fresh = blank(&kept);
+            let mut other = Screen::new(info, theme, zoom, &values);
+            other.listen(|| Box::new(square));
+            other.paint_into(&mut fresh);
+            assert!(picture == fresh, "{name} が、選んだものの下で止まらない");
+        }
+    }
+}
+
+/// 波形の線は、ほかのつまみを動かしても変わる。動かし続けても、聞き直すのは 1 秒に 15 回くらいまで
+#[test]
+fn 画面_波形の線は聞き直す() {
+    let heard = Rc::new(Cell::new(0));
+    let count = heard.clone();
+    let info = with_gait(&gait::WAVEFORM);
+    let mut values = defaults(info);
+    let mut screen = Screen::new(info, LIGHT, 1.0, &values);
+    screen.listen(|| {
+        Box::new(move |values| {
+            count.set(count.get() + 1);
+            square(values)
+        })
+    });
+    let mut picture = blank(&screen);
+    screen.paint_into(&mut picture);
+    let (before, line) = (picture.clone(), (HEAD as usize + 142 + 20) * screen.width..(HEAD as usize + 142 + 44) * screen.width);
+    heard.set(0);
+    for i in 0..60 {
+        values[3] = f64::from(i) / 60.0;
+        screen.step(&values, FRAME);
+    }
+    assert!((8..=2 * 16).contains(&heard.get()), "{} 回", heard.get()); // 波形の線は 2 つある
+    while screen.step(&values, FRAME) {}
+    screen.paint_into(&mut picture);
+    assert!(before[line.clone()] != picture[line], "Drive を動かしても、線の形が同じ");
+    // 何も変わらなければ、聞き直さない
+    heard.set(0);
+    (0..60).for_each(|_| assert!(!screen.step(&values, FRAME)));
+    assert_eq!(heard.get(), 0);
+    // 波形の線がない窓は、製品をもう 1 つ作ることもしない
+    Screen::new(&SAMPLE, LIGHT, 1.0, &values).listen(|| panic!("聞こうとした"));
 }
 
 /// 線がかかる所の見積もり（span）は、1 画素も落とさない

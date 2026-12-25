@@ -6,7 +6,8 @@ use crate::view::canvas::{Canvas, Mark, TILE, Tile};
 use crate::view::font;
 use crate::view::line::{Area, Point, at};
 use crate::view::motion::{Leap, Spring, ease, mix, span};
-use crate::view::parts::{Face, HEAD, Kind, MARGIN, Mood, Paper, Typing};
+use crate::runtime::taste::{CYCLE, Wave};
+use crate::view::parts::{Face, HEAD, Heard, Kind, MARGIN, Mood, Paper, Pose, Typing};
 use crate::view::piece::{Key, Phase, Touch, far};
 use crate::view::sheet::{DARK, GROUND, INK, LIGHT, NAME, Side, THIN, Theme};
 
@@ -47,13 +48,22 @@ struct Open {
     closing: bool,
 }
 
+/// ホスト値を渡すと、選んだ音の 1 周期を返す。鳴らせなければ None
+pub(crate) type Listen = Box<dyn FnMut(&[f64]) -> Option<Wave>>;
+
+fn sine() -> Wave {
+    std::array::from_fn(|i| (std::f32::consts::TAU * i as f32 / CYCLE as f32).sin())
+}
+
 pub(crate) struct Screen {
     pub face: Face,
     pub width: usize,
     pub height: usize,
     paper: Paper,
-    poses: Vec<Leap>,
+    poses: Vec<Pose>,
+    taste: Option<Listen>,
     shown: Vec<f64>, // 今描いてある値
+    turned: bool, // 前に step() してから、窓の側で値を変えた
     stale: Vec<bool>, // 値のほかの理由で、描き直す部品
     hold: Option<Hold>,
     open: Option<Open>,
@@ -72,14 +82,35 @@ impl Screen {
     pub(crate) fn new(info: &'static PluginInfo, theme: Theme, zoom: f32, values: &[f64]) -> Self {
         let face = Face::standard(info);
         let size = ((face.width * zoom).ceil() as usize, (face.height * zoom).ceil() as usize);
-        let poses = face.parts.iter().map(|part| Leap::at(face.goal(part, values))).collect();
+        let pose = |part| match face.walk(part, values) {
+            Some(walk) => Pose::Walk { walk, wave: Box::new(Heard::new(sine())) },
+            None => Pose::Leap(Leap::at(face.goal(part, values))),
+        };
+        let poses = face.parts.iter().map(pose).collect();
         let stale = vec![true; face.parts.len()];
         let mut screen = Screen {
-            face, width: 0, height: 0, paper: Paper { theme, zoom, shift: at(0.0, 0.0) }, poses, shown: values.into(), stale, hold: None, open: None,
+            face, width: 0, height: 0, paper: Paper { theme, zoom, shift: at(0.0, 0.0) }, poses, taste: None, shown: values.into(), turned: false, stale, hold: None, open: None,
             focus: None, typing: None, canvas: Canvas::new(0, 0, theme.ground),
         };
         screen.lay(size, zoom);
         screen
+    }
+
+    /// 波形の線に使う、製品の音の聞き方を渡す。波形の線がなければ、受け取らない
+    pub(crate) fn listen(&mut self, taste: impl FnOnce() -> Listen) {
+        if !self.poses.iter().any(|pose| matches!(pose, Pose::Walk { walk, .. } if walk.hears())) {
+            return;
+        }
+        let mut taste = taste();
+        // 鳴らせない製品は、まっすぐな線になる
+        let first = taste(&self.shown).unwrap_or([0.0; CYCLE]);
+        for (pose, stale) in self.poses.iter_mut().zip(&mut self.stale) {
+            if let Pose::Walk { wave, .. } = pose {
+                (**wave, *stale) = (Heard::new(first), true);
+            }
+        }
+        self.taste = Some(taste);
+        self.redraw();
     }
 
     /// 大きさを変えて、全部を描き直す
@@ -127,17 +158,37 @@ impl Screen {
     /// ホストの値を届けて、`seconds` だけ時間を進める。まだ動いているものがあれば true
     pub(crate) fn step(&mut self, values: &[f64], seconds: f32) -> bool {
         let held = self.held();
+        let mut changed = false;
         for (i, part) in self.face.parts.iter().enumerate() {
             let k = part.param;
             // 自分で動かしている間は、ホストから遅れて返る古い値を使わない
             if held != Some(k) && values[k] != self.shown[k] {
                 self.shown[k] = values[k];
                 self.stale[i] = true;
+                changed = true;
             }
         }
+        changed |= std::mem::take(&mut self.turned);
         let mut moving = false;
         for (i, part) in self.face.parts.iter().enumerate() {
-            if self.poses[i].step(self.face.goal(part, &self.shown), part.kind == Kind::Pick, seconds) {
+            let went = match &mut self.poses[i] {
+                Pose::Leap(leap) => leap.step(self.face.goal(part, &self.shown), part.kind == Kind::Pick, seconds),
+                Pose::Walk { walk, wave } => {
+                    walk.pick(self.shown[part.param] as usize);
+                    let walked = walk.step(seconds);
+                    let mut heard = wave.step(seconds);
+                    if let Some(taste) = self.taste.as_mut().filter(|_| walk.hears()) {
+                        wave.due |= changed;
+                        if wave.due && wave.wait == 0.0 {
+                            // 聞けなければ、今の形のままにする
+                            wave.hear(taste(&self.shown).unwrap_or(wave.goal()));
+                        }
+                        heard |= wave.due || wave.is_moving();
+                    }
+                    walked || heard
+                }
+            };
+            if went {
                 self.stale[i] = true;
                 moving = true;
             }
@@ -508,6 +559,7 @@ impl Screen {
             return false;
         }
         self.shown[param] = to;
+        self.turned = true;
         for (i, part) in self.face.parts.iter().enumerate() {
             self.stale[i] |= part.param == param;
         }
@@ -533,11 +585,12 @@ fn column_width(face: &Face, part: usize) -> f32 {
 }
 
 /// 窓を開かずに、1 枚の絵を描く。`to` が None なら、大きさだけを `look` に書く
-pub(crate) fn still(info: &'static PluginInfo, look: &mut Look, values: &[f64], to: Option<&mut [u32]>) {
+pub(crate) fn still(info: &'static PluginInfo, look: &mut Look, values: &[f64], taste: impl FnOnce() -> Listen, to: Option<&mut [u32]>) {
     let zoom = if look.zoom.is_finite() { look.zoom.clamp(0.5, 4.0) } else { 1.0 };
     let mut screen = Screen::new(info, if look.dark == 0 { LIGHT } else { DARK }, zoom, values);
     (look.width, look.height) = (screen.width as i32, screen.height as i32);
     if let Some(to) = to {
+        screen.listen(taste);
         screen.paint_into(to);
     }
 }

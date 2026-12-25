@@ -9,7 +9,9 @@ pub mod abi {
 
 pub use crate::formats::clap::abi::Entry as ClapEntry;
 pub use crate::params::Seat;
+pub use crate::view::gait;
 use crate::Effect;
+use crate::view::gait::Gait;
 #[cfg(target_os = "macos")]
 use crate::formats::au;
 use crate::formats::{clap, vst3};
@@ -64,6 +66,7 @@ pub struct ParamInfo {
     pub max_label: Option<&'static str>,
     pub steps: &'static [&'static str],
     pub slot: Option<usize>, // 製品のつまみなら、何番目か。共通の枠のものは None
+    pub gait: Option<&'static Gait>, // 窓で選んだときの、線の動き。None なら標準
 }
 
 /// つまみのまとまり（8 個まで）

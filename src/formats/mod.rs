@@ -78,11 +78,11 @@ impl<T> Unit<T> {
             let (it, look) = unsafe { (&(*this.cast::<Unit<T>>()).it, &mut *look) };
             let _ = shielded(|| {
                 let values: Vec<f64> = (0..it.info().params.len()).map(|i| it.value(i)).collect();
-                still(it.info(), look, &values, None);
+                still(it.info(), look, &values, || it.taste(), None);
                 if !to.is_null() {
                     // SAFETY: to には、大きさのとおりの場所がある
                     let to = unsafe { std::slice::from_raw_parts_mut(to, look.width as usize * look.height as usize) };
-                    still(it.info(), look, &values, Some(to));
+                    still(it.info(), look, &values, || it.taste(), Some(to));
                 }
             });
         }

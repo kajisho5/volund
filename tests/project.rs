@@ -39,6 +39,8 @@ static MISTAKES: LazyLock<Vec<Mistake>> = LazyLock::new(|| {
         ("同じ項目が 2 回", "version  = \"0.1.0\"", "version = \"0.1.0\"\nversion = \"0.1.1\"".into(), "C01", "\"0.1.1\"", "2 回"),
         ("同じ表が 2 回", "[ui]", "[maker]\nname = \"x\"\n[ui]".into(), "C01", "[maker]", "2 回"),
         ("配列が閉じていない", "[\"distortion\"]", "[\"distortion\"".into(), "C01", "[\"distortion\"", "閉じて"),
+        ("数のつまみに look", "default = 6.0", "default = 6.0\nlook = \"chase\"".into(), "C01", "look = \"chase\"", "steps を書く"),
+        ("ない動き", "\"waveform\"", "\"wavefrom\"".into(), "C01", "look    = \"wavefrom\"", "waveform"),
         ("型違い", "min     = 0.0", "min = \"0\"".into(), "C01", "min = \"0\"", "有限の数"),
         ("数ではなく真偽", "min     = 0.0", "min = true".into(), "C01", "min = true", "有限の数"),
         ("真偽ではなく数", "sidechain = false", "sidechain = 0".into(), "C01", "sidechain = 0", "true か false"),
@@ -163,6 +165,27 @@ fn mistakes_in_english() {
     }
 }
 
+/// 線の動きを決めても、名前が横に並ばないつまみでは何も起きない。使えるので、止めずに知らせる
+#[test]
+fn a_look_without_effect() {
+    let scene = Scene::new();
+    let steps = "[\"Soft\", \"Hard\"]\ndefault = \"Soft\"";
+    for (new, why) in [
+        ("[\"Off\", \"On\"]\ndefault = \"On\"", "切り替え"),
+        ("[\"Soft\", \"A Rather Long Name Of A Step\"]\ndefault = \"Soft\"", "開いて選ぶ"),
+        ("[\"Soft\", \"Warm\", \"Hard\", \"Fold\"]\ndefault = \"Soft\"", ""),
+    ] {
+        scene.put("volund.toml", changed(steps, new));
+        let said = scene.json(&["check"], 0);
+        let found: Vec<_> = said.at("problems").list().iter().filter(|problem| text(problem, "title").contains("look")).collect();
+        if why.is_empty() {
+            assert!(found.is_empty(), "{said}");
+        } else {
+            assert!(found.len() == 1 && text(found[0], "severity") == "warning" && text(found[0], "why").contains(why), "{said}");
+        }
+    }
+}
+
 /// どの項目も、決めた範囲の端は通り、その隣は通らない
 #[test]
 fn limits() {
@@ -205,6 +228,7 @@ fn limits() {
         ("param.short", "default = 6.0", "default = 6.0\nshort = @", all(&["[\"Drv\", \"Dr\"]", "[\"D\"]"]), all(&["[]", "[\"Dr\", \"Drv\"]", &long_short])),
         ("param.steps の数", "[\"Soft\", \"Hard\"]\ndefault = \"Soft\"", "@", vec![steps(2), steps(128)], vec![steps(1), steps(129)]),
         ("param.steps の名前", "\"Hard\"", "@", sizes("H", &[1, 32]), sizes("H", &[33])),
+        ("param.look", "\"waveform\"", "@", all(&["\"chase\"", "\"gather\"", "\"dent\""]), all(&["\"Waveform\"", "\"\"", "1"])),
         ("page.name", "\"Main\"", "@", sizes("M", &[1, 32]), sizes("M", &[33])),
         ("page.params", PARAMS, "params = @", all(&["[\"drive\"]"]), all(&["[]", "[\"drive\", \"drive\"]"])),
         ("page.params の数", "[ui]", "@", vec![page(1), page(8)], vec![page(9)]),

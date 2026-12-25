@@ -111,6 +111,7 @@ name    = "Shape"
 help    = "Kind of distortion. Soft is gentle, Hard has sharp corners"
 steps   = ["Soft", "Hard"]
 default = "Soft"
+look    = "waveform"
 
 [[page]]
 name   = "Main"
@@ -150,6 +151,7 @@ An unknown item is an error, so that a typo is never missed.
 | `param.curve`, `k` | | `lin` | 5.1 |
 | `param.unit` | | none | Used for display |
 | `param.min_label`, `max_label` | | none | What to show at the ends (`Off`, `∞` and so on) |
+| `param.look` | | `gather` | How the line under the chosen name moves in the window: one of the 12 in the table of 11.1. Only for a parameter whose names stand side by side |
 | `param.short` | | automatic | Short names for control surfaces, longest first |
 | `param.smooth_ms` | | `20` | 0 to 1000 |
 | `param.automate` | | `true` | `false` is for monitoring, such as a listen switch. It is always `false` for parameters with `restart = true` |
@@ -171,6 +173,7 @@ An unknown item is an error, so that a typo is never missed.
 - Steps become a Rust enum. The name of the type comes from the id (`filter.type` → `FilterType`), the names of the steps from their text (Soft Clip → `SoftClip`, 1/4 → `_1_4`, -6 dB → `Minus6DB`, C# → `CSharp`). Digits, Latin, Greek and Cyrillic letters, kana, kanji and hangul are used. Everything else is treated as a space, and if nothing remains the step is called by its position counted from 0, as in `Step2`. Steps whose names would be the same, and names that product code uses, such as `Params`, `Block` and `Option`, are refused.
 - Numbers are 0, or between 1.2e-38 and 3.4e38 in size, because they are given to the DSP as `f32`.
 - `unit` is up to 16 characters; steps, pages and end labels are up to 32. With `steps`, items such as `min`, `max`, `curve`, `unit` and `smooth_ms` cannot be used.
+- `look` can only be written together with `steps`. It has no effect when the names do not stand side by side (11.1), and `check` warns about that.
 - `skew` needs `k`. The range of `fader` is fixed at −100 to 10 dB.
 - Without `page`, the product's parameters come first and the frame's after them (without Bypass), 8 to a page.
 - The features `audio-effect`, `mono` and `stereo` are added automatically. Instrument features are refused.
@@ -629,6 +632,25 @@ Every part with a value can be dragged, turned with the wheel, set to its defaul
 | Tab, arrows, Home, End | Next part, move a little, to the end | The same |
 
 The window takes the keyboard only after a press inside it, and only while it needs it. It does not use the space bar, which stays with the DAW for playback.
+
+If the names of the steps fit side by side, all of them are shown, with a thick line under the chosen one. Off and On alone become a switch, and names that do not fit become a list that opens. `param.look` sets how the line moves to the next name. The value always changes the moment you press.
+
+| `look` | Movement |
+| --- | --- |
+| `gather` (default) | Swells the moment you press, holds, then goes |
+| `waveform` | The line takes the shape of the chosen sound |
+| `chase` | The front leaves first, the back catches up |
+| `swim` | Swims across as a wave |
+| `drop` | Only the weight flows, through the thin line |
+| `pluck` | The thin line shakes like a string |
+| `bounce` | Balls up and hops over |
+| `roll` | Curls into a wheel and rolls |
+| `surge` | The gathered weight turns into the height of a wave |
+| `inchworm` | Arches, then reaches forward |
+| `grains` | Breaks into grains, flies, and joins again |
+| `dent` | The chosen spot sinks, and the line slides into it |
+
+The shape of `waveform` is not a fixed picture. VOLUND makes one more instance of the product, apart from the one you hear, runs a 750 Hz sine at 0 dBFS through it for about 0.1 seconds, and draws one cycle of what comes out. The other parameters keep their current values, and the frame (Mix, Output and so on) is left out. The highest point is always drawn at the same height. While you keep moving a knob, it listens again up to 15 times a second.
 
 ### 11.2 JavaScript
 

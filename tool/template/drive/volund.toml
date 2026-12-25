@@ -30,3 +30,4 @@ name    = "Shape"
 help    = "{{歪み方。Soft はなだらか、Hard は角が立つ|Kind of distortion. Soft is gentle, Hard has sharp corners}}"
 steps   = ["Soft", "Hard"]
 default = "Soft"
+look    = "waveform"

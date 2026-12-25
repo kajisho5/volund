@@ -88,7 +88,8 @@ impl Window {
     /// まだ、OS の窓は開かない
     pub(crate) fn new(it: &Instance, dark: bool) -> Self {
         let values = values_of(it);
-        let screen = Screen::new(it.info(), if dark { DARK } else { LIGHT }, 1.0, &values);
+        let mut screen = Screen::new(it.info(), if dark { DARK } else { LIGHT }, 1.0, &values);
+        screen.listen(|| it.taste());
         let size = (screen.width as u32, screen.height as u32);
         let mut window = Window { screen, zoom: 1.0, size, dots: 1.0, surface: None, values, last: None, pressed: None, taps: 0, whole: true, keys: false };
         // ホストが教えてくれるまでは、利用者が OS に決めた細かさ

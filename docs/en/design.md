@@ -393,7 +393,7 @@ Out of 3 proposals shown as images, the one drawn with lines only was chosen. It
 | Thick and thin lines | 6.5 and 1.2 (half as dark). On black, thick lines are 5 % thinner, because a bright line of the same width looks thicker |
 | Knob | Radius 46, 270 degrees clockwise from the lower left. With negative and positive values, it grows from 0 |
 | Layout | Parts are 98 wide, 28 apart, with a margin of 28. Continuous values on top, choices below, Bypass at the right of the product name |
-| Choices | A switch if the steps are just Off and On. If the names fit side by side, all of them are shown, with a thick line under the chosen one. If not, only the current one is shown, and it opens. The line swells the moment you press, holds for 0.085 seconds, then moves to the next name. The value changes at once |
+| Choices | A switch if the steps are just Off and On. If the names fit side by side, all of them are shown, with a thick line under the chosen one. If not, only the current one is shown, and it opens. The line swells the moment you press, holds for 0.085 seconds, then moves to the next name. The value changes at once. There are 12 movements to choose from. With `waveform`, sound is run through the product, and the wave that comes out becomes the line |
 | Colours | White `#ffffff` with ink `#111317`, black `#16181b` with ink `#eceef1`. The only other colours are `#ed3b17` and `#ff522e`, for what a person may have to act on (such as Bypass being on) |
 | Typeface | Letters, digits and signs of Geist (OFL 1.1). Values 27, names 14, units 12. The shapes take 29 KB |
 | Not used | Shadows, gradients, images, cards with round corners |

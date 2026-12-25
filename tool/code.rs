@@ -118,11 +118,13 @@ fn info(p: &Param, n: i64, slot: Option<usize>) -> String {
     } else {
         (0.0, p.steps.len() as f64 - 1.0, 1.0, 0.0, "Step")
     };
-    let Param { id, name, help, unit, default, automate, restart, min_label, max_label, steps, .. } = p;
+    let Param { id, name, help, unit, default, automate, restart, min_label, max_label, steps, look, .. } = p;
+    // 標準の動きは、もう窓に入っている
+    let gait = look.as_ref().filter(|look| *look != "gather").map_or("None".to_string(), |look| format!("Some(&volund::glue::gait::{})", look.to_uppercase()));
     format!(
         "                ParamInfo {{ n: {n}, id: {id:?}, name: {name:?}, help: {help:?}, unit: {unit:?}, min: {min:?}, max: {max:?}, \
          default: {default:?}, k: {k:?}, smooth_ms: {smooth:?}, curve: Curve::{curve}, automate: {automate}, restart: {restart}, \
-         min_label: {min_label:?}, max_label: {max_label:?}, steps: &{steps:?}, slot: {slot:?} }},\n"
+         min_label: {min_label:?}, max_label: {max_label:?}, steps: &{steps:?}, slot: {slot:?}, gait: {gait} }},\n"
     )
 }
 

@@ -2,6 +2,7 @@
 
 pub(crate) mod canvas;
 pub(crate) mod font;
+pub mod gait;
 pub mod kit;
 pub(crate) mod line;
 pub mod motion;

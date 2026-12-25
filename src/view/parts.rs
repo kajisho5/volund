@@ -2,9 +2,11 @@
 
 use crate::glue::{Curve, ParamInfo, PluginInfo};
 use crate::runtime::inspect::Place;
+use crate::runtime::taste::{CYCLE, Wave};
 use crate::view::canvas::Mark;
 use crate::view::font;
 use crate::view::line::{Area, Point, at};
+use crate::view::gait::{Ends, Walk};
 use crate::view::motion::Leap;
 use crate::view::sheet::{ALARM, BOLD, FAINT, INK, NAME, PLAIN, SOFT, Shade, Sheet, Side, THIN, TITLE, Theme, UNIT, VALUE, between};
 
@@ -65,6 +67,61 @@ pub(crate) struct Part {
     pub area: Area,
 }
 
+/// 部品 1 つの、動いている様子
+pub(crate) enum Pose {
+    /// 標準の線
+    Leap(Leap),
+    /// 設定で選んだ動き
+    Walk { walk: Walk, wave: Box<Heard> },
+}
+
+/// 選んだ音の波形。つまみが動くと、今の形から新しい形へ、なめらかに移る
+pub(crate) struct Heard {
+    now: Wave,
+    goal: Wave,
+    pub due: bool, // 音の形が変わったかもしれない
+    pub wait: f32, // 次に聞くまでの秒数
+}
+
+impl Heard {
+    const PACE: f32 = 0.05;
+    const EVERY: f32 = 1.0 / 15.0; // つまみを動かし続けている間、聞き直す間
+
+    pub(crate) fn new(wave: Wave) -> Self {
+        Heard { now: wave, goal: wave, due: false, wait: 0.0 }
+    }
+    pub(crate) fn hear(&mut self, wave: Wave) {
+        (self.goal, self.due, self.wait) = (wave, false, Self::EVERY);
+    }
+    pub(crate) fn goal(&self) -> Wave {
+        self.goal
+    }
+    pub(crate) fn is_moving(&self) -> bool {
+        self.now != self.goal
+    }
+    /// 絵が変わるなら true
+    pub(crate) fn step(&mut self, seconds: f32) -> bool {
+        self.wait = (self.wait - seconds).max(0.0);
+        if !self.is_moving() {
+            return false;
+        }
+        let near = 1.0 - (-seconds / Self::PACE).exp();
+        let far = self.now.iter().zip(&self.goal).map(|(now, goal)| (goal - now).abs()).fold(0.0, f32::max);
+        if far < 0.004 {
+            self.now = self.goal;
+        } else {
+            self.now.iter_mut().zip(&self.goal).for_each(|(now, goal)| *now += (goal - *now) * near);
+        }
+        true
+    }
+    fn at(&self, phase: f32) -> f32 {
+        let place = phase * CYCLE as f32;
+        let i = place as usize;
+        let (a, b) = (self.now[i % CYCLE], self.now[(i + 1) % CYCLE]);
+        a + (b - a) * place.fract()
+    }
+}
+
 /// 画面 1 つの中身
 pub(crate) struct Face {
     info: &'static PluginInfo,
@@ -73,8 +130,15 @@ pub(crate) struct Face {
     pub parts: Vec<Part>,
 }
 
-fn is_switch(info: &ParamInfo) -> bool {
-    matches!(info.steps, ["Off", "On"])
+/// 段階のあるつまみの部品と、使う列の数。1 列に入らない選択肢は、2 列ぶんまで使い、それでも入らなければ開いて選ぶ形にする
+pub(crate) fn stepped(steps: &[&str]) -> (Kind, usize) {
+    let need = steps.iter().map(|step| font::width(step, NAME)).sum::<f32>() + 14.0 * (steps.len() as f32 - 1.0);
+    match need {
+        _ if *steps == ["Off", "On"] => (Kind::Switch, 1),
+        need if need <= WIDE => (Kind::Pick, 1),
+        need if need <= WIDE + STEP && steps.len() <= 4 => (Kind::Pick, 2),
+        _ => (Kind::List, 1),
+    }
 }
 
 impl Face {
@@ -98,18 +162,10 @@ impl Face {
             }
             y += KNOB;
         }
-        // 1 列に入らない選択肢は、2 列ぶんまで使い、それでも入らなければ開いて選ぶ形にする
         let mut column = 0;
         let mut any = false;
         for param in picks {
-            let p = &info.params[param];
-            let need: f32 = p.steps.iter().map(|step| font::width(step, NAME)).sum::<f32>() + 14.0 * (p.steps.len() as f32 - 1.0);
-            let (kind, span) = match need {
-                _ if is_switch(p) => (Kind::Switch, 1),
-                need if need <= WIDE => (Kind::Pick, 1),
-                need if need <= WIDE + STEP && p.steps.len() <= 4 => (Kind::Pick, 2),
-                _ => (Kind::List, 1),
-            };
+            let (kind, span) = stepped(info.params[param].steps);
             if column + span > columns {
                 (column, y) = (0, y + ROW);
             }
@@ -159,32 +215,46 @@ impl Face {
         }
     }
 
+    /// 設定で選んだ動きをする部品なら、その線。名前が並ばず、開いて選ぶ形になったものは、標準のまま
+    pub(crate) fn walk(&self, part: &Part, values: &[f64]) -> Option<Walk> {
+        let info = &self.info.params[part.param];
+        let gait = info.gait.filter(|_| part.kind == Kind::Pick)?;
+        let places: Vec<Ends> = words(info, part.area).map(|(_, x, wide)| (x, x + wide)).collect();
+        Some(Walk::new(*gait, places, part.area.x1 - part.area.x0, values[part.param] as usize))
+    }
+
     /// 製品の名前
     pub(crate) fn title(&self, paper: &Paper) -> Vec<Mark> {
         paper.draw(|to| to.text(self.info.name.to_str().unwrap_or_default(), at(MARGIN, 36.0), TITLE, INK, Side::Left))
     }
 
     /// 部品 1 つの、描くものの並び。`values` はホスト値で、`params` と同じ並び
-    pub(crate) fn shapes(&self, index: usize, paper: &Paper, values: &[f64], pose: &Leap, mood: Mood) -> Vec<Mark> {
+    pub(crate) fn shapes(&self, index: usize, paper: &Paper, values: &[f64], pose: &Pose, mood: Mood) -> Vec<Mark> {
         let part = &self.parts[index];
-        let (info, value, ends) = (&self.info.params[part.param], values[part.param], pose.ends());
+        let (info, value) = (&self.info.params[part.param], values[part.param]);
+        let leap = match pose {
+            Pose::Leap(leap) => leap,
+            Pose::Walk { walk, wave } => {
+                let line = at(part.area.x0, part.area.y0 + 32.0);
+                return paper.draw(|to| {
+                    to.shifted(line.x, line.y, |to| walk.draw(to, info.steps, &|phase| wave.at(phase)));
+                    if mood.focus {
+                        to.focus(part, info);
+                    }
+                });
+            }
+        };
+        let ends = leap.ends();
         paper.draw(|to| {
             match part.kind {
                 Kind::Knob => to.knob(part.area, info, value, ends, mood.typing),
                 Kind::Switch if info.is_bypass() => to.bypass(part.area, info, ends),
                 Kind::Switch => to.switch(part.area, info, ends),
-                Kind::Pick => to.pick(part.area, info, ends, pose.thick()),
+                Kind::Pick => to.pick(part.area, info, ends, leap.thick()),
                 Kind::List => to.list(part.area, info, value),
             }
             if mood.focus {
-                // キーで動かす部品の左に、短い線を立てる
-                let y = match part.kind {
-                    Kind::Knob => part.area.y0 + 99.0,
-                    _ if info.is_bypass() => part.area.y0 + 17.0,
-                    _ => part.area.y0 + 14.0,
-                };
-                let x = if info.is_bypass() { part.area.x1 + 8.0 } else { part.area.x0 - 9.0 };
-                to.line(at(x, y - 7.0), at(x, y + 7.0), 3.0, INK);
+                to.focus(part, info);
             }
         })
     }
@@ -234,6 +304,17 @@ fn words(info: &ParamInfo, area: Area) -> impl Iterator<Item = (&'static str, f3
 
 /// 標準の画面だけで使う描き方
 impl Sheet<'_> {
+    /// キーで動かす部品の左に、短い線を立てる
+    fn focus(&mut self, part: &Part, info: &ParamInfo) {
+        let y = match part.kind {
+            Kind::Knob => part.area.y0 + 99.0,
+            _ if info.is_bypass() => part.area.y0 + 17.0,
+            _ => part.area.y0 + 14.0,
+        };
+        let x = if info.is_bypass() { part.area.x1 + 8.0 } else { part.area.x0 - 9.0 };
+        self.line(at(x, y - 7.0), at(x, y + 7.0), 3.0, INK);
+    }
+
     fn knob(&mut self, area: Area, info: &ParamInfo, value: f64, (from, to): (f32, f32), typing: Option<&Typing>) {
         let mid = at((area.x0 + area.x1) * 0.5, area.y0 + 49.0);
         self.ring(mid, RING, 0.0, 1.0, THIN, FAINT);

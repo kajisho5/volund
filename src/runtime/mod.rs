@@ -15,6 +15,7 @@ pub(crate) mod replay;
 pub(crate) mod room;
 pub(crate) mod samples;
 pub(crate) mod state;
+pub(crate) mod taste;
 pub(crate) mod text;
 pub(crate) mod thread;
 pub(crate) mod values;
