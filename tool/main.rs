@@ -4,6 +4,7 @@ mod check;
 mod cli;
 mod code;
 mod docs;
+mod doctor;
 mod explain;
 mod files;
 mod forge;

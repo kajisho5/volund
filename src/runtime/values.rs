@@ -208,7 +208,8 @@ fn normalized(text: &str) -> String {
     s.trim_matches([' ', '\t', '\r', '\n']).to_ascii_lowercase()
 }
 
-/// The number at the front, and the text after it
+/// The number at the front, and the text after it. The decimal mark can be a point or a comma. "1,000" is one or a thousand depending on
+/// the country, so it is not guessed, and gives None
 fn number(s: &str) -> Option<(f64, &str)> {
     let (sign, digits) = match s.as_bytes().first()? {
         b'-' => (-1.0, &s[1..]),
@@ -227,12 +228,16 @@ fn number(s: &str) -> Option<(f64, &str)> {
                 }
                 any = true;
             }
-            '.' if !point => point = true,
+            '.' | ',' if !point => point = true,
             _ => {
                 end = i;
                 break;
             }
         }
+    }
+    let has_groups = digits[..end].split_once(',').is_some_and(|(whole, rest)| rest.len() == 3 && (1..=3).contains(&whole.len()) && !whole.starts_with('0'));
+    if has_groups || digits[end..].starts_with(['.', ',']) {
+        return None;
     }
     let v = sign * value / place;
     (any && v.is_finite()).then(|| (v, digits[end..].trim_start_matches(' ')))

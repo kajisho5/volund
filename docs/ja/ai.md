@@ -17,7 +17,7 @@ volund forge              # ビルドする。build/ に .clap と .vst3 がで�
 volund temper             # できたものを検査する。--quick なら短い検査だけ
 ```
 
-- `volund` は、`cargo install --git https://github.com/kajisho5/volund` で入る。要るのは Rust 1.91 以上。`forge --target all` で、Windows・macOS・Linux 用を、この PC だけで作れる（`--target windows macos` のようにも選べる。`build/windows/` のように分けて置く）。足りないものがあれば、入れ方を出して終了コード 3 で止まる。
+- `volund` は、`cargo install --git https://github.com/kajisho5/volund` で入る。要るのは Rust 1.91 以上。`forge --target all` で、Windows・macOS・Linux 用を、この PC だけで作れる（`--target windows macos` のようにも選べる。`build/windows/` のように分けて置く）。足りないものがあれば、入れ方を出して終了コード 3 で止まる。`volund doctor` は、足りないものを一度に探す。
 - `forge` を 1 度動かせば、`cargo check`・`cargo test`・rust-analyzer も使える。`volund.toml` を変えたら、もう一度 `forge` を動かす（忘れると、コンパイルで止まる）。
 - `new` は、`--template compressor` のように、作りたいものに近い種類から始められる。`eq`、`compressor`、`limiter`、`gate`、`deesser`、`multiband`、`delay`、`reverb`、`chorus`、`phaser`、`pitch`、`crusher`、`stereo`、`synth`。書かなければ歪み（`drive`）。名前から `id`・`name` と構造体の名前を決める。`summary`・`features`・`[frame]`・`[[param]]` は見本のものなので、必ず書き換える。
 - `temper` は、公式の検査の `clap-validator` と `vst3-validator` も動かす。PATH に置くか、`VOLUND_CLAP_VALIDATOR`・`VOLUND_VST3_VALIDATOR` で場所を教える。
@@ -296,5 +296,5 @@ volund::plugin!(KeyDuck);
 
 - 自分で作る画面（`ui/index.html`）。DAW で開くのは、つまみを自動で並べた標準の画面。どんな画面になるかは、`volund look` が `build/look/` に描く絵で見られる。`--json` の `words` は、描いた文字の全部と、その場所。`ui.engine` は、書いても動かない。
 - 音符ごとの高さや強さの変化（MPE）、サンプルを鳴らす部品、3 チャンネル以上、64 ビットの音、録音スイッチ（`audio.live`）、操作卓の短い名前（`param.short`）。つまみでない値の保存、裏で行う重い計算、大きなデータを音声スレッドへ渡す部品、畳み込みの部品。要るものは自分で書く。
-- AAX、署名、配布、ライセンス認証（`[sign]`・`[ship]`・`[license]`）、利用者の AI とのつなぎ口（`[ai]`）。コマンドの `live`・`listen`・`mcp`・`seal`・`ship`・`doctor`。検査の S15・P05・R02〜R04・U01・U03・U05・U06・F03〜F05。
+- AAX、署名、配布、ライセンス認証（`[sign]`・`[ship]`・`[license]`）、利用者の AI とのつなぎ口（`[ai]`）。コマンドの `live`・`listen`・`mcp`・`seal`・`ship`。検査の S15・P05・R02〜R04・U01・U03・U05・U06・F03〜F05。
 - Windows と macOS の DAW では、まだ動かして確かめていない（AU は、どこの DAW でも動かしていない）。人に渡す前に、その OS で `volund temper` をかける。

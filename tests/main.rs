@@ -4,6 +4,7 @@ mod check;
 mod cli;
 mod code;
 mod docs;
+mod doctor;
 mod english;
 #[cfg(target_os = "linux")]
 mod forge;

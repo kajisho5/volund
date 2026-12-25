@@ -77,7 +77,7 @@ Now have your DAW scan its plug-ins again, and First Blade is in the list. The f
 
 Messages are in English. Add `--lang ja` to any command for Japanese; with `volund new`, it also puts the comments and help texts of your new project in Japanese.
 
-You can also build for other systems on the same machine. You don't need a Mac or Visual Studio. If a Rust component is missing, VOLUND shows the command that installs it.
+You can also build for other systems on the same machine. You don't need a Mac or Visual Studio. If something is missing, `volund doctor` shows the command that installs it.
 
 ```bash
 volund forge --target all              # Windows, macOS and Linux, in separate folders such as build/windows/
@@ -94,6 +94,7 @@ You edit two files: `volund.toml` for the product and its knobs, and `src/lib.rs
 | `volund temper` | Runs 36 checks on the finished plugin. Runs `clap-validator` and `vst3-validator` as well if you have them |
 | `volund explain` | Takes the code of a check and explains the cause and the fix |
 | `volund docs` | Looks up the documents for the version of the tool, by chapter or by word |
+| `volund doctor` | Tells you what this computer still needs, with the command that installs it |
 
 ## Goals and current state
 

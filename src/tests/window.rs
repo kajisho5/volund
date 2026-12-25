@@ -370,6 +370,14 @@ fn window_clap_takes_the_keys_only_while_a_number_is_typed() {
     clap.beat();
     assert!((clap.rig.value(LEVEL) - 0.72).abs() < 1e-9, "{}", clap.rig.value(LEVEL));
     assert_eq!(peer.focus(), before, "gives the keys back once the typing is done");
+    // In many countries the decimal mark is a comma
+    peer.press(window, x, y + 56.0);
+    peer.release(window, x, y + 56.0);
+    clap.beat();
+    peer.type_in(window, ",25\n");
+    clap.beat();
+    clap.beat();
+    assert!((clap.rig.value(LEVEL) - 0.25).abs() < 1e-9, "{}", clap.rig.value(LEVEL));
     clap.close();
 }
 

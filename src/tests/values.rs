@@ -132,6 +132,9 @@ fn text_typed_in_is_read() {
         (&HZ, "99999999", 20000.0), (&HZ, "-5", 20.0), (&DB, "-3", -3.0), (&DB, "−3 dB", -3.0), (&DB, "－３　ｄＢ", -3.0), (&DB, "+3DB", 3.0), (&DB, "-.5", -0.5),
         (&DB, "00003.", 3.0), (&MS, "1.5s", 1500.0), (&MS, "500 ms", 500.0), (&SEC, "500ms", 0.5), (&FADER, "off", -100.0), (&FADER, "ＯＦＦ", -100.0),
         (&RATIO, "∞", 20.0),
+        // In many countries the decimal mark is a comma
+        (&DB, "-0,5", -0.5), (&DB, "1,5", 1.5), (&DB, ",5 dB", 0.5), (&DB, "3,", 3.0), (&DB, "３，５", 3.5), (&HZ, "1,25 kHz", 1250.0), (&MS, "0,125 s", 125.0),
+        (&HZ, "0440,500", 440.5), (&HZ, "1234,567", 1234.567), (&HZ, "1.234", 20.0),
     ] {
         let x = info.parse(text).unwrap_or_else(|| panic!("'{text}' cannot be read"));
         assert!((info.to_plain(x) - plain).abs() <= 1e-6 * plain.abs(), "'{text}' is {}", info.to_plain(x));
@@ -139,9 +142,13 @@ fn text_typed_in_is_read() {
     assert_eq!(INFO.params[SIZE as usize - 1].parse(" ＬＡＲＧＥ "), Some(1.0));
     assert_eq!(mode().parse("D"), None);
     for bad in [
-        "", " ", "　", "abc", "dB", "-", ".", "+.", "--3", "1.2.3", "1e3", "0x10", "1 2", "1,000", "0,5", "３，０", "3 Hz", "3 dBx", "NaN", "inf", "∞", "\u{FFFD}",
+        "", " ", "　", "abc", "dB", "-", ".", "+.", "--3", "1.2.3", "1e3", "0x10", "1 2", ",", "1,2,3", "1.000,5", "1,000.5", "3 Hz", "3 dBx", "NaN", "inf", "∞", "\u{FFFD}",
     ] {
         assert_eq!(DB.parse(bad), None, "'{bad}'");
+    }
+    // A thousand, or one? It is not guessed
+    for bad in ["1,000", "1,000 Hz", "１，０００", "-12,500", "440,000", "1,000,000"] {
+        assert_eq!(HZ.parse(bad), None, "'{bad}'");
     }
 }
 

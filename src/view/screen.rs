@@ -725,7 +725,7 @@ impl Screen {
                 Kind::Turn | Kind::Pick => self.set(param, (self.shown[param] + 1.0) % (info.host_max() + 1.0), acts),
                 Kind::List => self.unfold(part),
             },
-            Key::Char(c) if kind == Kind::Knob && (c.is_ascii_digit() || "+-.".contains(c)) => self.type_into(part, c.encode_utf8(&mut [0; 4])),
+            Key::Char(c) if kind == Kind::Knob && (c.is_ascii_digit() || "+-.,".contains(c)) => self.type_into(part, c.encode_utf8(&mut [0; 4])),
             _ => return false,
         }
         true

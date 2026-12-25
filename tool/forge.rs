@@ -364,9 +364,7 @@ impl Forge<'_> {
 
     /// The place where the Rust in use is installed
     fn sysroot(&self) -> Option<PathBuf> {
-        let said = process::run(tool("RUSTC", "rustc").args(["--print", "sysroot"]).current_dir(&self.project.root), Duration::from_secs(60)).ok()?;
-        let place = PathBuf::from(String::from_utf8(said.out).ok()?.trim());
-        place.join("lib").join("rustlib").is_dir().then_some(place)
+        sysroot(&self.project.root)
     }
 
     /// On a computer with the source of the standard library installed, its place gets into the result. This setting turns it back into the original name, the same as on a computer without it
@@ -488,7 +486,7 @@ fn alone(build: &Path) -> Result<File, Trouble> {
 }
 
 /// A tool of Rust. An environment variable can name another one
-fn tool(variable: &str, name: &str) -> Command {
+pub fn tool(variable: &str, name: &str) -> Command {
     let mut path = env::var_os("PATH").unwrap_or(if cfg!(windows) { "." } else { "/usr/bin:/bin" }.into());
     let home = env::var_os("CARGO_HOME").map(PathBuf::from).or(env::home_dir().map(|home| home.join(".cargo")));
     if let Some(home) = home {
@@ -549,7 +547,7 @@ fn forget_if_missed(work: &Path, triples: &[&str]) -> Result<(), Trouble> {
 
 // ---- Missing tools ----
 
-fn rustup() -> &'static str {
+pub fn rustup() -> &'static str {
     if cfg!(windows) {
         pick(
             "https://rustup.rs の rustup-init.exe を動かす（途中で、Visual Studio の C++ の部品も入れる）",
@@ -559,7 +557,7 @@ fn rustup() -> &'static str {
         "curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh"
     }
 }
-fn linker() -> &'static str {
+pub fn linker() -> &'static str {
     match consts::OS {
         "windows" => pick(
             "Visual Studio Installer で「C++ によるデスクトップ開発」を入れる",
@@ -568,6 +566,31 @@ fn linker() -> &'static str {
         "macos" => "xcode-select --install",
         _ => pick("Ubuntu と Debian なら: sudo apt install gcc", "on Ubuntu or Debian: sudo apt install gcc"),
     }
+}
+
+/// How to get rust-lld, which links without the tools of the computer
+pub fn lld() -> &'static str {
+    pick(
+        "https://rustup.rs の Rust には付いてくる。ほかの Rust を使うなら、volund.toml に [build] linker = \"system\" と書く",
+        "it comes with Rust from https://rustup.rs; with another Rust, write [build] linker = \"system\" in volund.toml",
+    )
+}
+
+/// The place where the Rust used in root is installed
+pub fn sysroot(root: &Path) -> Option<PathBuf> {
+    let said = process::run(tool("RUSTC", "rustc").args(["--print", "sysroot"]).current_dir(root), Duration::from_secs(60)).ok()?;
+    let place = PathBuf::from(String::from_utf8(said.out).ok()?.trim());
+    place.join("lib").join("rustlib").is_dir().then_some(place)
+}
+
+/// If the Rust that said this about its version is too old, the problem and how to fix it
+pub fn check_age(told: &str) -> Option<(Problem, String)> {
+    let needed = env!("CARGO_PKG_RUST_VERSION");
+    if version(told).is_none_or(|now| Some(now) >= version(needed)) {
+        return None;
+    }
+    let problem = Problem::new("tool", pick("Rust が古い", "Rust is too old")).found(told).expected(say!("{needed} 以上", "{needed} or newer"));
+    Some((problem, format!("rustup update  /  {}", rustup())))
 }
 
 /// The version in a text like "cargo 1.88.0 (…)"
@@ -631,11 +654,7 @@ impl Forge<'_> {
         for (title, spot, label, message) in errors.iter().take(MAX_ERRORS) {
             if title.starts_with("linker `") && title.ends_with("` not found") {
                 let problem = Problem::new("tool", pick("プログラムをつなぐ道具（リンカー）がない", "no linker found"));
-                let own = pick(
-                    "https://rustup.rs の Rust には付いてくる。ほかの Rust を使うなら、volund.toml に [build] linker = \"system\" と書く",
-                    "it comes with Rust from https://rustup.rs; with another Rust, write [build] linker = \"system\" in volund.toml",
-                );
-                return self.report.stop(MISSING, problem.found(*title).fix(if title.contains("rust-lld") { own } else { linker() }));
+                return self.report.stop(MISSING, problem.found(*title).fix(if title.contains("rust-lld") { lld() } else { linker() }));
             }
             if title.starts_with("linking with ") {
                 self.explain_linker(title, message);
@@ -671,15 +690,12 @@ impl Forge<'_> {
 
     /// If Rust is too old, says how to fix it and stops
     fn check_rust(&mut self) -> Done<()> {
-        let needed = env!("CARGO_PKG_RUST_VERSION");
         let said = process::run(tool("CARGO", "cargo").arg("--version").current_dir(&self.project.root), Duration::from_secs(60));
         let told = said.map(|said| String::from_utf8_lossy(&said.out).trim().to_string()).unwrap_or_default();
-        if version(&told).is_none_or(|now| Some(now) >= version(needed)) {
-            return Ok(());
+        match check_age(&told) {
+            Some((problem, fix)) => self.report.stop(MISSING, problem.fix(fix)),
+            None => Ok(()),
         }
-        let problem = Problem::new("tool", pick("Rust が古い", "Rust is too old")).found(told);
-        let problem = problem.expected(say!("{needed} 以上", "{needed} or newer")).fix(format!("rustup update  /  {}", rustup()));
-        self.report.stop(MISSING, problem)
     }
 
     /// A failure of cargo itself. The reason is in the paragraph that begins with "error: "

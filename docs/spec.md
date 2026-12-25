@@ -782,8 +782,10 @@ Every part with a value can be dragged, turned with the wheel, set to its defaul
 | Wheel | 1 % per notch | To the next one |
 | While holding Shift | An eighth of the movement when dragging, a tenth with the wheel and the arrow keys | The same |
 | Double click, Delete | Back to the default | Back to the default |
-| Press the name, type a digit | Type a number and a unit. Enter accepts, Escape cancels | None |
+| Press the name, type a digit | Type a number and a unit. The decimal mark can be a point or a comma. Enter accepts, Escape cancels | None |
 | Tab, arrows, Home, End | Next part, move a little, to the end | The same |
+
+`1,000` means one in some countries and a thousand in others, so it is not accepted. Type `1000` or `1`.
 
 Each `[[action]]` sits at the bottom, lined up with the columns of the parameters, in the order written. If they all fit to the right of the choices, they share that row. They show on every page. A button counts when you let go. With `hold = true` it counts after 0.9 seconds of pressing, and shows how far along you are. To call it off, move outside before you let go. Tab and Enter work too (Enter starts a hold, Escape calls it off).
 
@@ -1111,6 +1113,22 @@ Every command has `--help`, `--json`, `--quiet`, `--lang en|ja` and `-C <folder>
 - The results do not contain the folders of the computer that made them. With the same version of Rust, the files are the same whichever folder you build in (confirmed only for builds made on a Linux PC).
 - After the first `forge`, `cargo check` and rust-analyzer work as they are.
 - The test host is inside `volund`. Each check runs in a separate process, so that testing goes on even if the plugin crashes or hangs.
+
+### Finding what is missing (`doctor`)
+
+`volund doctor` works in any folder, also before there is a project. It does not judge from names: it asks each tool for its version, and builds an empty library the way `forge` does. It takes a few seconds, removes what it made, installs nothing and does not use the network.
+
+| What | Needed | Without it |
+| --- | --- | --- |
+| Rust 1.91 or later | Yes | Nothing can be built. Exit code 3 |
+| The standard library for this computer. On macOS, those for Apple silicon and Intel | Yes | The same |
+| A linker: `rust-lld`, which comes with Rust. In a project with `build.linker = "system"`, the one of this computer | Yes | The same |
+| The standard libraries for the other systems | | `forge --target` cannot build for them |
+| git | | C03 cannot compare with the last commit |
+| `clap-validator`, `vst3-validator` | | F01 and F02 are skipped |
+
+- Everything that is missing comes with the command that installs it, or the address to get it from. The command is on a line of its own.
+- With `--json`, `tools` has one item for each: `name`, `state` (`ready` or `missing`), `needed`, `use` (what it is for, if it is not needed), and `found` or `fix`.
 
 ### Putting it where the DAW looks (`forge --install`)
 

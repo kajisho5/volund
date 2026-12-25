@@ -77,7 +77,7 @@ DAW でプラグインを探し直すと、一覧に First Blade が出てくる
 
 コマンドの表示は英語。どのコマンドも、`--lang ja` を付けると日本語になる。`volund new` に付けると、ひな形の説明の文も日本語になる。
 
-ほかの OS 用も、同じ PC で作れる。Mac も Visual Studio も要らない。足りない Rust の部品があれば、入れるコマンドが出る。
+ほかの OS 用も、同じ PC で作れる。Mac も Visual Studio も要らない。足りないものがあれば、`volund doctor` が、入れるコマンドを出す。
 
 ```bash
 volund forge --target all              # Windows・macOS・Linux 用を、build/windows/ のように分けて置く
@@ -94,6 +94,7 @@ volund forge --target windows macos    # 選んで作る
 | `volund temper` | できたプラグインを 36 項目で検査する。`clap-validator` と `vst3-validator` があれば、一緒に流す |
 | `volund explain` | 検査の番号から、原因と直し方を出す |
 | `volund docs` | 道具と同じバージョンの説明書を、章か言葉で引く |
+| `volund doctor` | この PC に足りないものを、入れるコマンドと一緒に知らせる |
 
 ## 目指すことと、今
 

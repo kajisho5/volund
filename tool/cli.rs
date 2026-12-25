@@ -2,7 +2,7 @@
 
 use crate::report::{Done, FAILED, OK, Problem, Report, STOPPED, Stop, USAGE};
 use crate::text::{nearest, pick, say, speak_english};
-use crate::{VERSION, check, docs, explain, forge, look, new, process, temper};
+use crate::{VERSION, check, docs, doctor, explain, forge, look, new, process, temper};
 use std::env;
 use std::ffi::{OsStr, OsString};
 use std::io::{ErrorKind, Write};
@@ -35,7 +35,7 @@ const COMMANDS: [Command; 13] = {
         command(&["mcp"], "AI アプリとつなぐ", "connect to an AI app", None),
         command(&["seal", "sign"], "署名する", "sign and notarize", None),
         command(&["ship", "release"], "配布物を作る", "make the files to hand out", None),
-        command(&["doctor"], "足りない道具を調べる", "look for missing tools", None),
+        command(&["doctor"], "足りない道具を調べる", "look for missing tools", Some((doctor::options, doctor::run))),
     ]
 };
 

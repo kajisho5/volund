@@ -7,13 +7,13 @@ use std::process::Stdio;
 
 const KEYS: [&str; 8] = ["volund", "command", "ok", "summary", "relaxed", "problems", "skipped", "files"];
 const COMMANDS: [&str; 13] = ["new", "check", "forge", "live", "temper", "listen", "look", "explain", "docs", "mcp", "seal", "ship", "doctor"];
-const NOT_YET: [&str; 6] = ["live", "listen", "mcp", "seal", "ship", "doctor"];
+const NOT_YET: [&str; 5] = ["live", "listen", "mcp", "seal", "ship"];
 
 /// However it ends, standard output is JSON and nothing else. The exit code and ok agree
 #[test]
 fn json_only() {
     let scene = Scene::new();
-    let cases: [(&[&str], i32, &str); 21] = [
+    let cases: [(&[&str], i32, &str); 20] = [
         (&["--version"], 0, "volund"),
         (&["--help"], 0, "volund"),
         (&["check", "--help"], 0, "check"),
@@ -27,7 +27,6 @@ fn json_only() {
         (&["forge"], 2, "forge"),
         (&["build"], 2, "forge"),
         (&["forge", "--format", "exe"], 2, "forge"),
-        (&["doctor"], 2, "doctor"),
         (&["explain"], 2, "explain"),
         (&["explain", "Z01"], 2, "explain"),
         (&["explain", "C01"], 0, "explain"),
