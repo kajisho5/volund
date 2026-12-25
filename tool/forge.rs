@@ -255,10 +255,10 @@ impl Forge<'_> {
         files::put(&library.join("Cargo.toml"), source::manifest().as_bytes(), false)?;
         let source = library.join("src");
         let old = check::walk(&source, false).into_iter().flat_map(|folder| folder.files);
-        for path in old.filter(|path| !source::FILES.iter().any(|(name, _)| *path == source.join(name))) {
+        for path in old.filter(|path| !source::files().any(|(name, _)| *path == source.join(name))) {
             files::remove(&path)?; // 前のバージョンの VOLUND にだけあったファイル
         }
-        for (name, data) in source::FILES {
+        for (name, data) in source::files() {
             files::put(&source.join(name), data, false)?;
         }
         Ok(())

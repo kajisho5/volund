@@ -8,13 +8,25 @@ use crate::view::canvas::{Canvas, TILE};
 use crate::view::gauge::{ALL, Gauge, Reads, Scale};
 use crate::view::line::{Area, Point, at};
 use crate::view::parts::{Face, Paper};
-use crate::view::piece::{Phase, Sound, Touch};
+use crate::view::piece::{Phase, Piece, Sound, Touch};
 use crate::view::screen::{Act, Screen};
 use crate::view::sheet::{DARK, LIGHT, Theme};
 use std::f32::consts::TAU;
 
+#[path = "../../tool/png.rs"]
+mod png;
+
 const FRAME: f32 = 1.0 / 60.0;
 const RATE: f32 = 48000.0;
+
+/// 部品に、窓と同じ速さで音を聞かせる。`wave` は、時刻（秒）から左右の音
+pub(crate) fn play(piece: &mut dyn Piece, seconds: f32, mut wave: impl FnMut(f32) -> [f32; 2]) {
+    for frame in 0..(seconds * 60.0) as usize {
+        let (left, right): (Vec<f32>, Vec<f32>) = (0..800).map(|i| <(f32, f32)>::from(wave((frame * 800 + i) as f32 / RATE))).unzip();
+        piece.hear(&Sound { left: &left, right: &right, rate: RATE });
+        piece.step(FRAME);
+    }
+}
 
 /// この見せ方の、できるだけ字の長くなるもの
 pub(super) fn readout(gauge: &'static Gauge, slot: usize) -> ReadoutInfo {
@@ -277,6 +289,83 @@ fn メーター_聞こえる大きさ() {
     }
 }
 
+/// 目で見るときの音：低い太鼓、低音、和音、細かい音。`time` は秒
+fn band(time: f32) -> [f32; 2] {
+    let tone = |hertz: f32| (TAU * (hertz * time).fract()).sin();
+    let since = |every: f32| time % every;
+    let (beat, tick) = (since(0.5), since(0.25));
+    let drum = (TAU * (50.0 * beat - 4.0 * (-beat * 30.0).exp())).sin() * (-beat * 9.0).exp() * 0.4;
+    let low = (1..9).map(|k| tone(82.4 * k as f32) / k as f32).sum::<f32>() * 0.1;
+    let mut noise = (time * RATE) as u32;
+    noise = (noise ^ 61 ^ (noise >> 16)).wrapping_mul(9);
+    noise = (noise ^ (noise >> 4)).wrapping_mul(0x27d4_eb2d);
+    let fine = ((noise ^ (noise >> 15)) as f32 / u32::MAX as f32 - 0.5) * (-tick * 40.0).exp() * 0.25;
+    [0, 1].map(|side| {
+        let notes = [329.6, 392.0, 493.9, 659.3].into_iter().enumerate();
+        let chord = notes.map(|(i, hertz)| (1..5).map(|k| tone(hertz * k as f32) / (k * k) as f32).sum::<f32>() * if i % 2 == side { 0.07 } else { 0.03 });
+        drum + low + fine + chord.sum::<f32>() * (-since(1.0) * 1.5).exp()
+    })
+}
+
+/// 目で見るための絵：VOLUND_LOOK=tilt,peak cargo test --release --lib look_sheets -- --ignored --nocapture
+/// 1 つの名前につき、target/looks/<名前>.png が 1 枚。上が白、下が黒。左から、無音、小さい音、大きい音、大きい音の中でなぞったところ。
+/// VOLUND_SONG=<48 kHz、左右交互の 32 ビット小数だけのファイル> と書けば、その曲で描く
+#[test]
+#[ignore = "絵を書き出す。目で見るときだけ"]
+fn look_sheets() {
+    let song = std::env::var("VOLUND_SONG").map(|path| std::fs::read(path).unwrap()).unwrap_or_default();
+    let song: Vec<[f32; 2]> = song.as_chunks::<8>().0.iter().map(|b| [0, 4].map(|at| f32::from_le_bytes([b[at], b[at + 1], b[at + 2], b[at + 3]]))).collect();
+    let part = |frame: usize, loud: f32| -> [Vec<f32>; 2] {
+        [0, 1].map(|c| (frame * 800..(frame + 1) * 800).map(|i| loud * if song.is_empty() { band(i as f32 / RATE)[c] } else { song[i % song.len()][c] }).collect())
+    };
+    let folder = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("target/looks");
+    std::fs::create_dir_all(&folder).unwrap();
+    for name in std::env::var("VOLUND_LOOK").expect("VOLUND_LOOK に、見たい look の名前を書く").split(',') {
+        let gauge = crate::view::gauge::find(name).unwrap_or_else(|| panic!("{name} という look はない"));
+        let info: &PluginInfo = Box::leak(Box::new(PluginInfo { readouts: vec![ReadoutInfo { name: gauge.name, ..readout(gauge, 0) }].leak(), ..SAMPLE }));
+        let (mut rows, mut wide, mut times) = (Vec::new(), 0, Vec::new());
+        for theme in [LIGHT, DARK] {
+            let shots = [(0.0, false), (0.03, false), (1.0, false), (1.0, true)].map(|(loud, touched)| {
+                let mut window = Window::new(info, theme, 2.0);
+                let area = window.screen.face.meters[0].area;
+                let mut picture = vec![0; window.screen.width * window.screen.height];
+                for frame in 0..300 {
+                    if touched && frame >= 260 {
+                        let t = (frame - 260) as f32 / 40.0;
+                        let to = at(area.x0 + (area.x1 - area.x0) * (0.3 + 0.4 * t), area.y0 + (area.y1 - area.y0) * (0.5 + 0.2 * (t * 6.0).sin()));
+                        window.touch(if frame == 260 { Phase::Down } else { Phase::Move }, to, 1);
+                    }
+                    let mut news = news(info, frame, loud);
+                    let before = part(frame, loud);
+                    if info.readouts[0].reading == Reading::Change {
+                        news.sound = [before.clone(), before.map(|part| part.iter().map(|x| (x * 2.0).tanh() * 0.6).collect())];
+                    } else {
+                        news.sound = [before.clone(), before];
+                    }
+                    let clock = std::time::Instant::now();
+                    window.screen.hear(&news);
+                    window.screen.step(&window.values, FRAME);
+                    window.screen.paint_into(&mut picture);
+                    if loud == 1.0 && frame > 60 {
+                        times.push(clock.elapsed().as_secs_f64() * 1000.0);
+                    }
+                }
+                let [x0, x1] = [area.x0 - 12.0, area.x1 + 12.0].map(|x| (x * 2.0) as usize);
+                let [y0, y1] = [area.y0 - 28.0, area.y1 + 12.0].map(|y| (y * 2.0) as usize);
+                (y0..y1).map(|y| picture[y * window.screen.width + x0..y * window.screen.width + x1].to_vec()).collect::<Vec<_>>()
+            });
+            for y in 0..shots[0].len() {
+                let row = shots.iter().flat_map(|shot| shot[y].iter().copied()).collect::<Vec<_>>();
+                wide = row.len();
+                rows.extend(row);
+            }
+        }
+        let path = folder.join(format!("{name}.png"));
+        std::fs::write(&path, png::write(wide, &rows)).unwrap();
+        println!("{name}：平均 {:.2} ms、最長 {:.2} ms（2 倍の大きさ、大きい音） {}", times.iter().sum::<f64>() / times.len() as f64, times.iter().fold(0.0, |a: f64, b| a.max(*b)), path.display());
+    }
+}
+
 /// メーターごとの、1 コマの重さ：cargo test --release --lib メーター_速さ -- --include-ignored --nocapture
 #[test]
 #[ignore = "速さを測るだけ"]
@@ -315,15 +404,9 @@ fn メーター_速さ() {
 /// つり合いのメーター：ピンクノイズで水平、低い音で左、高い音で右が沈む。押している間は動かない
 #[test]
 fn メーター_つり合い() {
-    let lean = |piece: &dyn crate::view::piece::Piece| piece.says().split(' ').nth(1).unwrap().parse::<f32>().unwrap();
-    let hear = |piece: &mut dyn crate::view::piece::Piece, seconds: f32, wave: &mut dyn FnMut(f32) -> f32| {
-        for frame in 0..(seconds * 60.0) as usize {
-            let part: Vec<f32> = (0..800).map(|i| wave((frame * 800 + i) as f32 / RATE)).collect();
-            piece.hear(&Sound { left: &part, right: &part, rate: RATE });
-            piece.step(FRAME);
-        }
-    };
-    let new = || (crate::view::gauge::TILT.make)(&Scale { unit: "", min: 0.0, max: 0.0, wide: 160.0 });
+    let lean = |piece: &dyn Piece| piece.says().split(' ').nth(1).unwrap().parse::<f32>().unwrap();
+    let hear = |piece: &mut dyn Piece, seconds: f32, wave: &mut dyn FnMut(f32) -> f32| play(piece, seconds, |time| [wave(time); 2]);
+    let new = || (crate::view::gauge::find("tilt").unwrap().make)(&Scale { unit: "", min: 0.0, max: 0.0, wide: 160.0 });
     // 20 Hz〜20 kHz に、3 分の 1 オクターブずつ、同じ強さの音を並べる。1 オクターブごとの強さは、ピンクノイズと同じ
     let mut pink = |t: f32| (0..31).map(|i| (TAU * (20.0 * 2.0_f32.powf(i as f32 / 3.0) * t).fract() + i as f32 * i as f32).sin()).sum::<f32>() * 0.03;
     let mut even = new();

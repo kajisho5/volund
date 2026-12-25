@@ -1,14 +1,15 @@
 //! 測った値の見せ方。`volund.toml` の `[[readout]]` に `look = "peak"` のように書いて選ぶ。使ったものだけが、製品に入る
 
+pub use crate::view::kit::change::{DIFFERENCE, GHOST, OVERLAY, RESIDUE, TRANSFER};
 pub use crate::view::kit::meter::{CORRELATION, HISTORY, LADDER, LEVEL, LOUDNESS, NEEDLE, NOTES, PEAK, REDUCTION, SCOPE, SPECTROGRAM, SPECTRUM, STAGE, SWELL, TRACE};
 pub use crate::view::kit::show::{
     BARS, MIRROR, WAVE, ROLL, RAIN, CONTOURS, RIVERS, SIDES, PHASE, HABITS, SCORE, CHORD, STRINGS, CORONA, BLOOM, MATRIX, FLOW, AIR, BEATS, MOIRE, SWING,
     DRIFT, MOON, WATERFALL, TERRAIN, SPHERE, TORUS, BLOCKS, TUNNEL, HELIX, SPIKES, RIPPLE, SPEAKER, RIBBON, VORTEX, SHELL, LATHE, CAROUSEL, GROOVE,
     LATTICE, STRANDS, SPRING, GYRO, CUBE, ROOM, DOME, ORBIT, TIE, FADERS, MARBLE, PLUME, SWARM, CAUSTICS, AURORA, BEAMS, BEADS, POOL, FIRE, BOLT, SMOKE, SAND, GRASS,
 };
-pub use crate::view::kit::tilt::TILT;
 use crate::glue::{Reading, ReadoutInfo};
-pub use crate::view::kit::change::{DIFFERENCE, GHOST, OVERLAY, RESIDUE, TRANSFER};
+use crate::view::kit::more;
+pub use crate::view::kit::more::one;
 use crate::view::piece::Piece;
 use std::fmt;
 
@@ -84,9 +85,9 @@ impl Gauge {
     }
 }
 
-/// 全部。それぞれの種類の、初めのものが標準
-pub const ALL: &[&Gauge] = &[
-    &PEAK, &SWELL, &NEEDLE, &LADDER, &LOUDNESS, &SPECTRUM, &SPECTROGRAM, &HISTORY, &SCOPE, &CORRELATION, &STAGE, &NOTES, &TILT, // 音
+/// 仕様書の表に載せるもの。それぞれの種類の、初めのものが標準
+pub const BASE: &[&Gauge] = &[
+    &PEAK, &SWELL, &NEEDLE, &LADDER, &LOUDNESS, &SPECTRUM, &SPECTROGRAM, &HISTORY, &SCOPE, &CORRELATION, &STAGE, &NOTES, // 音
     // グラフ
     &BARS, &MIRROR, &WAVE, &ROLL, &RAIN, &CONTOURS, &RIVERS, &SIDES, &PHASE, &HABITS, &SCORE, &CHORD, &STRINGS, &CORONA, &BLOOM, &MATRIX, &FLOW, &AIR,
     &BEATS, &MOIRE, &SWING, &DRIFT, &MOON,
@@ -99,6 +100,17 @@ pub const ALL: &[&Gauge] = &[
     &REDUCTION, // 下げた分
     &TRACE, &LEVEL, // 値
 ];
+
+/// 全部
+pub const ALL: &[&Gauge] = &{
+    let mut all = [BASE[0]; BASE.len() + more::GAUGES.len()];
+    let mut i = 0;
+    while i < all.len() {
+        all[i] = if i < BASE.len() { BASE[i] } else { more::GAUGES[i - BASE.len()] };
+        i += 1;
+    }
+    all
+};
 
 /// 全部の名前
 pub const NAMES: &[&str] = &{

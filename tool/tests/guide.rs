@@ -46,8 +46,10 @@ fn every_feature() {
 #[test]
 fn the_window_guide() {
     let guide = include_str!("../../docs/window.md");
-    assert_eq!(between(guide, "```rust\n", "```"), include_str!("../../src/view/kit/tilt.rs"));
-    for (item, count) in [("[[param]]", look::NAMES.len()), ("[[readout]]", gauge::NAMES.len()), ("[[action]]", beat::NAMES.len())] {
+    assert_eq!(between(guide, "```rust\n", "```"), include_str!("../../src/view/kit/more/tilt.rs"));
+    let show = between(guide, "```rust\nshow! {", "```");
+    assert!(include_str!("../../src/view/kit/more/pendulums.rs").contains(show), "{show}");
+    for (item, count) in [("[[param]]", look::NAMES.len()), ("[[readout]]", gauge::BASE.len()), ("[[action]]", beat::NAMES.len())] {
         let row = guide.lines().find(|line| line.starts_with(&format!("| `{item}` |"))).unwrap();
         assert_eq!(row.trim_end_matches(" |").rsplit(' ').next(), Some(&*count.to_string()), "{row}");
     }
@@ -59,7 +61,8 @@ fn every_look() {
     for (spec, next) in [(include_str!("../../docs/spec.md"), "\n### 11.2"), (include_str!("../../docs/en/spec.md"), "\n### 11.2")] {
         let part = between(spec, "\n### 11.1", next);
         let mut listed: Vec<_> = part.lines().filter_map(|line| line.strip_prefix("| `")).filter_map(|line| line.split('`').next()).filter(|name| !name.starts_with("v-") && *name != "look").collect();
-        let mut names = [look::NAMES, gauge::NAMES, beat::NAMES].concat();
+        let base: Vec<_> = gauge::BASE.iter().map(|gauge| gauge.name).collect(); // 増やしていくものは docs/looks.md に、コードから書く
+        let mut names = [look::NAMES, &base, beat::NAMES].concat();
         listed.sort_unstable();
         names.sort_unstable();
         assert_eq!(listed, names);

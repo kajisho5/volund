@@ -785,7 +785,6 @@ Each `[[readout]]` sits below the product's name, lined up with the columns of t
 | `correlation` | How alike left and right are, −1 to +1 |
 | `stage` | Where between left and right the sound comes from |
 | `notes` | Which of the 12 notes are strong |
-| `tilt` | Low notes against high notes. The louder half sinks. It holds still while pressed |
 
 Graphs. They hold still while pressed, and pressing twice puts them back:
 
@@ -890,6 +889,8 @@ For `value`:
 | --- | --- |
 | `trace` (default) | A line of the last 6 seconds. It holds still while pressed |
 | `level` | Only the value now. If the scale crosses 0, it grows left or right from 0 |
+
+The names in [More window parts](looks.md) work too.
 
 `loudness`, `spectrum`, `spectrogram`, `history`, `overlay`, `difference`, `ghost`, `residue` and `trace` are wide, and spread into what is free in their row.
 
@@ -1257,8 +1258,8 @@ The documents are inside `volund` as well. You always read the text for the vers
 
 | Command | What it prints |
 | --- | --- |
-| `volund docs` | The chapters of the four books |
-| `volund docs guide` | A whole book. `guide` is the guide for AI agents, `parts` the DSP parts, `window` the window parts, `spec` this specification |
+| `volund docs` | The chapters of the five books |
+| `volund docs guide` | A whole book. `guide` is the guide for AI agents, `parts` the DSP parts, `window` the window parts, `looks` more names for look, `spec` this specification |
 | `volund docs spec 5.5` | Only that chapter. With `5`, 5.1 and the rest come along |
 | `volund docs hold` | The places with that word |
 | `volund docs spec tail` | Searches inside one book |

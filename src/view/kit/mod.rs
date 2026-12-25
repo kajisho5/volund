@@ -11,6 +11,7 @@ pub mod knob;
 pub mod light;
 pub mod list;
 pub mod meter;
+pub mod more;
 pub mod nature;
 pub mod pick;
 pub mod plot;
@@ -20,7 +21,6 @@ pub mod slide;
 pub mod solid;
 pub mod switch;
 pub mod tell;
-pub mod tilt;
 pub mod water;
 pub mod write;
 
@@ -51,6 +51,7 @@ pub const ALL: &[Group] = &[
     Group { name: ["Numbers and words", "数と文字"], entries: write::ALL },
     Group { name: ["Lists and menus", "一覧とメニュー"], entries: list::ALL },
     Group { name: ["Meters", "メーター"], entries: meter::ALL },
+    Group { name: ["More", "もっと"], entries: more::ENTRIES },
     Group { name: ["Before and after", "前と後"], entries: change::CHANGE },
     Group { name: ["Graphs", "グラフ"], entries: show::GRAPH },
     Group { name: ["Solids", "立体"], entries: show::SOLID },

@@ -9,7 +9,7 @@ use crate::view::sheet::{FAINT, INK, MARKS, SOFT, Sheet, Side};
 use std::f32::consts::TAU;
 
 /// 製品の窓で使うための 1 行：名前、何を見せるか、描いてある所の左と右の端、作り方
-pub const TILT: Gauge = Gauge { name: "tilt", reads: Reads::Sound, area: (16.0, 144.0), make: |_| Box::new(Tilt::default()) };
+pub const GAUGE: Gauge = Gauge { name: "tilt", reads: Reads::Sound, area: (16.0, 144.0), make: |_| Box::new(Tilt::default()) };
 /// 部品の一覧に載せる 1 行：英語と日本語の、名前と説明
 pub const ENTRY: Entry = Entry {
     name: ["Tilt", "つり合い"],
@@ -89,5 +89,24 @@ impl Piece for Tilt {
     /// 今の値を言葉にする
     fn says(&self) -> String {
         format!("Tilt {:+.1} dB", self.lean.at * 12.0)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::tests::play;
+
+    /// 答えの分かっている音で確かめる
+    #[test]
+    fn the_louder_half_sinks() {
+        let hear = |notes: &[f32]| {
+            let mut tilt = Tilt::default();
+            play(&mut tilt, 2.0, |time| [notes.iter().map(|hertz| (TAU * (hertz * time).fract()).sin() * 0.3).sum(); 2]);
+            tilt.lean.at
+        };
+        assert!(hear(&[100.0]) < -0.95);
+        assert!(hear(&[6000.0]) > 0.95);
+        assert!(hear(&[100.0, 6000.0]).abs() < 0.05);
     }
 }

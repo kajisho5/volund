@@ -99,7 +99,7 @@ fn words_the_compiler_keeps() {
 /// 段階の型に付けると困る名前が、断る一覧に全部ある。下の 4 つは、製品のコードにはまず出てこないので許す
 #[test]
 fn names_of_the_prelude() {
-    let library = source::FILES.iter().find(|(name, _)| *name == "lib.rs").unwrap().1;
+    let library = source::files().find(|(name, _)| *name == "lib.rs").unwrap().1;
     let library = std::str::from_utf8(library).unwrap();
     let prelude = library.split_once("pub mod prelude {").unwrap().1;
     let is_type = |word: &&str| word.starts_with(|c: char| c.is_ascii_uppercase()) && word.chars().nth(1).is_some_and(|c| c.is_ascii_lowercase());
@@ -174,7 +174,7 @@ fn the_library_inside() {
     let mut found = Vec::new();
     look(&here.join("src"), &mut found);
     let names: BTreeSet<_> = found.iter().map(|path| files::from(&here.join("src"), path)).filter(|name| !name.starts_with("tests/")).collect();
-    assert_eq!(names, source::FILES.iter().map(|(name, _)| name.to_string()).collect());
+    assert_eq!(names, source::files().map(|(name, _)| name.to_string()).collect());
     assert!(source::manifest().contains(&format!("version = \"{}\"", env!("CARGO_PKG_VERSION"))));
 }
 

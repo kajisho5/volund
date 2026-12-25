@@ -2,7 +2,8 @@
 
 use crate::view::at;
 use crate::view::kit::ear::{self, Ear};
-use crate::view::kit::{ALL, Entry, LARGE};
+use crate::view::gauge::{self, Reads};
+use crate::view::kit::{ALL, Entry, LARGE, more};
 use crate::view::piece::{Key, Phase, Sound, Stage, Touch};
 use crate::view::sheet::{DARK, LIGHT};
 use std::collections::HashSet;
@@ -152,7 +153,48 @@ fn 部品_一覧() {
         same.extend(entry.name.into_iter().filter(|name| !names.insert(*name)));
     }
     assert!(same.is_empty(), "同じ名前がある：{same:?}");
-    assert_eq!(names.len(), 200 * 2);
+    assert_eq!(names.len(), (199 + more::GAUGES.len()) * 2);
+}
+
+/// 増やしていく部品の名前の表。日本語と英語
+fn table(english: bool) -> String {
+    let pick = |two: [&'static str; 2]| two[usize::from(!english)];
+    let mut text = pick([
+        "# More window parts\n\nNames for `look` in `[[readout]]`, on top of the tables in 11.1 of the [specification](spec.md). [Window parts](window.md), chapter 3, shows how to make one.\n\nThis page is written from the code, so do not edit it by hand: `VOLUND_LOOKS=write cargo test --lib tests::kit`\n",
+        "# もっとある窓の部品\n\n[仕様書](spec.md) 11.1 の表のほかに、`[[readout]]` の `look` に書ける名前。作り方は、[窓の部品](window.md) の 3 章にある。\n\nこのページはコードから書いている。手では直さない：`VOLUND_LOOKS=write cargo test --lib tests::kit`\n",
+    ]).to_string();
+    let kinds = [
+        (Reads::Sound, ["For sound (`input`, `output`)", "音（`input`・`output`）で使えるもの"]),
+        (Reads::Change, ["For `change`", "`change` で使えるもの"]),
+        (Reads::Drop, ["For `gain-reduction`", "`gain-reduction` で使えるもの"]),
+        (Reads::Value, ["For `value`", "`value` で使えるもの"]),
+    ];
+    let parts: Vec<_> = more::GAUGES.iter().zip(more::ENTRIES).collect();
+    let there = kinds.iter().filter(|kind| parts.iter().any(|(gauge, _)| gauge.reads == kind.0));
+    for (i, (reads, title)) in there.enumerate() {
+        text += &format!("\n## {}. {}\n\n{}\n", i + 1, pick(*title), pick(["| `look` | Name | How it is shown |\n| --- | --- | --- |", "| `look` | 名前 | 見せ方 |\n| --- | --- | --- |"]));
+        for (gauge, entry) in parts.iter().filter(|(gauge, _)| gauge.reads == *reads) {
+            text += &format!("| `{}` | {} | {} |\n", gauge.name, pick(entry.name), pick(entry.say));
+        }
+    }
+    text
+}
+
+/// 名前はファイルの名前と同じで、ほかと重ならない。説明書の表は、今のコードと同じ
+#[test]
+fn 部品_増やしたものの名前と表() {
+    for (gauge, file) in more::GAUGES.iter().zip(more::FILES) {
+        assert_eq!(gauge.name.replace('-', "_"), *file, "look の名前と、ファイルの名前が違う");
+    }
+    let mut names = HashSet::new();
+    assert!(gauge::NAMES.iter().all(|name| names.insert(name)), "同じ look がある");
+    for (path, english) in [("docs/looks.md", false), ("docs/en/looks.md", true)] {
+        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join(path);
+        if std::env::var_os("VOLUND_LOOKS").is_some() {
+            std::fs::write(&path, table(english)).unwrap();
+        }
+        assert!(std::fs::read_to_string(&path).is_ok_and(|text| text == table(english)), "{path:?} が古い。VOLUND_LOOKS=write cargo test --lib tests::kit で書き直す");
+    }
 }
 
 /// つかんだまま、離した知らせが来ずに、続けて 2 回押したことになっても落ちない。点や音符が、つかんでいる間に減ることがある

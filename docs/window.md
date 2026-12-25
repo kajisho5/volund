@@ -26,10 +26,10 @@ look = "tilt"
 | 書く所 | 選べるもの | 種類の数 |
 | --- | --- | --- |
 | `[[param]]` | つまみ・切り替え・並べた名前 | 27 |
-| `[[readout]]` | メーター・グラフ・立体・水や火や光 | 83 |
+| `[[readout]]` | メーター・グラフ・立体・水や火や光 | 82 |
 | `[[action]]` | ボタン | 13 |
 
-- 名前の全部と、それぞれの見せ方は、[仕様書](spec.md) 11.1 にある。
+- それぞれの見せ方は、[仕様書](spec.md) 11.1 にある。`[[readout]]` には、ほかに [もっとある窓の部品](looks.md) の名前も書ける。
 - 使った部品だけが、できあがったプラグインに入る。
 - `volund forge` のあとで `volund look` を動かすと、窓の絵が `build/look/` にできる。
 - 製品のコードの中で、自分だけの部品を描く口は、まだない。新しい部品は、次の章からの手順で VOLUND に足す。
@@ -70,7 +70,7 @@ look = "tilt"
 
 ### 3.1 書く
 
-`src/view/kit/tilt.rs` を作る。
+`src/view/kit/more/tilt.rs` を作る。1 つの部品は、試験も入れて 1 つのファイルに書く。
 
 ```rust
 //! 低い音と高い音のつり合い。作り方の説明（docs/window.md 3 章）は、このファイルをそのまま載せている
@@ -84,7 +84,7 @@ use crate::view::sheet::{FAINT, INK, MARKS, SOFT, Sheet, Side};
 use std::f32::consts::TAU;
 
 /// 製品の窓で使うための 1 行：名前、何を見せるか、描いてある所の左と右の端、作り方
-pub const TILT: Gauge = Gauge { name: "tilt", reads: Reads::Sound, area: (16.0, 144.0), make: |_| Box::new(Tilt::default()) };
+pub const GAUGE: Gauge = Gauge { name: "tilt", reads: Reads::Sound, area: (16.0, 144.0), make: |_| Box::new(Tilt::default()) };
 /// 部品の一覧に載せる 1 行：英語と日本語の、名前と説明
 pub const ENTRY: Entry = Entry {
     name: ["Tilt", "つり合い"],
@@ -166,20 +166,49 @@ impl Piece for Tilt {
         format!("Tilt {:+.1} dB", self.lean.at * 12.0)
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::tests::play;
+
+    /// 答えの分かっている音で確かめる
+    #[test]
+    fn the_louder_half_sinks() {
+        let hear = |notes: &[f32]| {
+            let mut tilt = Tilt::default();
+            play(&mut tilt, 2.0, |time| [notes.iter().map(|hertz| (TAU * (hertz * time).fract()).sin() * 0.3).sum(); 2]);
+            tilt.lean.at
+        };
+        assert!(hear(&[100.0]) < -0.95);
+        assert!(hear(&[6000.0]) > 0.95);
+        assert!(hear(&[100.0, 6000.0]).abs() < 0.05);
+    }
+}
 ```
 
 ### 3.2 載せる
 
-足す所は 6 つ。`meter.rs` の一覧は見本に並べるためのもので、ほかは、忘れるとコンパイラか試験が教える。
+`src/view/kit/more/list.rs` に、ファイルの名前を 1 行足す。
 
-| ファイル | 足すもの |
-| --- | --- |
-| `src/view/kit/mod.rs` | `pub mod tilt;` |
-| `src/view/kit/meter.rs` の `ALL` | `super::tilt::ENTRY,` |
-| `src/view/gauge.rs` | `pub use crate::view::kit::tilt::TILT;` と、`ALL` に `&TILT` |
-| `tool/source.rs` | `"view/kit/tilt.rs"` |
-| `docs/spec.md` の 11.1 | 表に 1 行 |
-| `docs/en/spec.md` の 11.1 | 表に 1 行 |
+```rust
+more! {
+    tilt
+}
+```
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="images/figures/list-ja-dark.svg">
+  <img src="images/figures/list-ja-light.svg" width="760" alt="list.rs にファイルの名前を 1 つ足すと、4 つの所に入る。volund.toml で選べる look、でたらめに触る試験にも使う部品の一覧、名前の表 docs/looks.md、道具が製品に書き出すファイル">
+</picture>
+
+- ファイルには、`GAUGE`（製品の窓で使う 1 行）と `ENTRY`（部品の一覧に載せる 1 行）が要る。
+- `GAUGE` の `name` は、ファイルの名前と同じにする。`_` だけは `-` に変える。
+- 名前の表は、コードから書き直す：
+
+```bash
+VOLUND_LOOKS=write cargo test --lib tests::kit
+```
 
 ### 3.3 使う
 
@@ -199,16 +228,23 @@ look = "tilt"
 
 ```bash
 cargo test --release --lib -- tests::kit tests::gauge
-cargo test --bin volund every_look
+cargo test --release --lib -- kit::more
+cargo test --bin volund
 ```
 
 - でたらめに触っても、少しずつ塗った絵が、全部を塗り直した絵と 1 画素も違わない。
 - どう触ったあとでも、初めの絵に戻る。
 - 触らなければ、描くのをやめる。
 - 隣の部品にはみ出さない。
-- 仕様書の表に、書き忘れがない（`every_look`）。
+- 名前がほかと重ならず、名前の表がコードと同じ。
 
-測り方が正しいかは、部品ごとに試験を書く。`tilt` なら、どの高さも同じ強さの音で水平になり、100 Hz で左、6 kHz で右が沈むこと（`src/tests/gauge.rs`）。
+```bash
+VOLUND_LOOK=tilt cargo test --release --lib look_sheets -- --ignored --nocapture
+```
+
+これで `target/looks/tilt.png` ができる。左から、無音、小さい音、大きい音、大きい音の中でなぞったところ。上が白い地、下が黒い地。1 コマの時間も出る。名前は `,` でつなげば何個でも書ける。
+
+測り方が正しいかは、部品ごとに、同じファイルの終わりに試験を書く。答えの分かっている音を `play()` で聞かせて、数を比べる。
 
 ## 4. 描く
 
@@ -271,7 +307,19 @@ cargo test --bin volund every_look
 | `src/view/kit/ear.rs` の `Ear` | 20 Hz〜20 kHz を 96 に分けた大きさ（dB）、左右のどちら寄りか、左右のそろい具合 |
 | `src/view/kit/field.rs` の `Field` | `Ear` に加えて、なめらかにした 0〜1 の大きさ、低い音・中・高い音、12 の音の名前、直前の約 5 秒 |
 
-`Field` を使うグラフと立体は、形を決める関数を 1 つ書くだけで作れる（`src/view/kit/graph.rs`・`solid.rs`）。水や火のように、前の様子から次が決まるものは、`src/view/kit/nature.rs` の `Life` を実装する。
+`Field` を使うグラフと立体は、形を決める関数を 1 つ書くだけで作れる。3 章の `GAUGE`・`ENTRY`・`Piece` の代わりに、`show!` の 1 つで済む。
+
+```rust
+show! { "pendulums" ["Pendulum wave", "振り子の波"]
+    ["One pendulum for each band, low to high. They all meet again every 40 seconds", "音の高さごとに 1 本。左が低い音。ずれては、40 秒ごとに全部がそろう"]
+    Hold draw }
+```
+
+| 作れるもの | 書くもの | 手本 |
+| --- | --- | --- |
+| グラフ。押している間は止まる | `Hold` と、`fn(&mut Plate, &Scene)` | `src/view/kit/more/pendulums.rs`・`src/view/kit/graph.rs` |
+| 立体。引くと回る | `Turn` と、`fn(&mut Plate, &Scene)` | `src/view/kit/solid.rs` |
+| 水や火のように、前の様子から次が決まるもの | `Life` と、`Life` を実装した型 | `src/view/kit/water.rs`・`fire.rs` |
 
 ## 8. つまみ・ボタン・名前の線
 

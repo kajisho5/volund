@@ -3,11 +3,12 @@
 use crate::has_japanese;
 use crate::scene::{Scene, between};
 
-const PAIRS: [(&str, &str, &str, &str); 5] = [
+const PAIRS: [(&str, &str, &str, &str); 6] = [
     ("docs/ai.md", include_str!("../docs/ai.md"), "docs/en/ai.md", include_str!("../docs/en/ai.md")),
     ("docs/spec.md", include_str!("../docs/spec.md"), "docs/en/spec.md", include_str!("../docs/en/spec.md")),
     ("docs/parts.md", include_str!("../docs/parts.md"), "docs/en/parts.md", include_str!("../docs/en/parts.md")),
     ("docs/window.md", include_str!("../docs/window.md"), "docs/en/window.md", include_str!("../docs/en/window.md")),
+    ("docs/looks.md", include_str!("../docs/looks.md"), "docs/en/looks.md", include_str!("../docs/en/looks.md")),
     ("docs/design.md", include_str!("../docs/design.md"), "docs/en/design.md", include_str!("../docs/en/design.md")),
 ];
 const README: (&str, &str) = (include_str!("../README.ja.md"), include_str!("../README.md"));

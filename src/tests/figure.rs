@@ -290,6 +290,32 @@ fn button(english: bool) -> (Paper, Say) {
     (to, Say("窓のボタンを押してから、製品が動き、進み具合が窓へ戻るまで", "From a press in the window to the product, and the progress back to the window"))
 }
 
+// ---- 名前を 1 つ足すと入る所（docs/window.md 3.2） ----
+
+fn list(english: bool) -> (Paper, Say) {
+    let mut to = Paper::new(english, 268.0);
+    let (mid, from, fork, end) = (134.0, 200.0, 236.0, 372.0);
+    to.line(&format!("M{EDGE} {mid}H{fork}"), BOLD, 1.0);
+    to.head(Say("list.rs", "list.rs"), at(EDGE, mid - 16.0), Left);
+    to.note(Say("ファイルの名前を 1 つ足す", "Add the name of your file"), at(EDGE, mid + 28.0), Left);
+    let ends = [
+        (Say("製品の look", "look in a product"), Say("volund.toml で選べる", "Pick it in volund.toml")),
+        (Say("部品の一覧", "The list of parts"), Say("でたらめに触る試験にも入る", "And the tests that touch it at random")),
+        (Say("名前の表", "The table of names"), Say("docs/looks.md を日本語と英語で", "docs/looks.md, in Japanese and English")),
+        (Say("volund コマンド", "The volund command"), Say("製品に書き出すファイルに入る", "Writes the file into every product")),
+    ];
+    for (i, (name, what)) in ends.into_iter().enumerate() {
+        let y = 32.0 + 68.0 * i as f32;
+        let way = format!("M{fork} {mid}C{} {mid} {} {y} {} {y}H{end}", fork + 44.0, fork + 32.0, fork + 76.0);
+        to.line(&way, THIN, 0.5);
+        to.dot(at(end, y), 5.0);
+        to.head(name, at(end + 18.0, y + 5.0), Left);
+        to.note(what, at(end + 18.0, y + 25.0), Left);
+        to.flow(&format!("M{from} {mid}H{fork}{}", &way[way.find('C').unwrap()..]), 5.0, 4.0, i as f32);
+    }
+    (to, Say("list.rs に名前を 1 つ足すと、4 つの所の全部に入る", "One name in list.rs reaches all four places"))
+}
+
 // ---- 窓の部品の約束（docs/window.md 2 章） ----
 
 fn piece(english: bool) -> (Paper, Say) {
@@ -534,7 +560,7 @@ fn knob(english: bool) -> (Paper, Say) {
 const MARKS_HEAD: Type = Type { size: 13.0, weight: 560.0, gap: 0.0 };
 
 type Figure = fn(bool) -> (Paper, Say);
-const FIGURES: [(&str, Figure); 9] = [("make", make), ("inside", inside), ("paths", paths), ("meters", meters), ("change", change), ("button", button), ("piece", piece), ("sheath", sheath), ("knob", knob)];
+const FIGURES: [(&str, Figure); 10] = [("make", make), ("inside", inside), ("paths", paths), ("meters", meters), ("change", change), ("button", button), ("piece", piece), ("list", list), ("sheath", sheath), ("knob", knob)];
 
 /// 図の全部：（ファイルの名前、中身）
 fn figures() -> Vec<(String, String)> {

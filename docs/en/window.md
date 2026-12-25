@@ -26,10 +26,10 @@ look = "tilt"
 | Where | What you can pick | Looks |
 | --- | --- | --- |
 | `[[param]]` | Knobs, switches, rows of names | 27 |
-| `[[readout]]` | Meters, graphs, solids, water, fire and light | 83 |
+| `[[readout]]` | Meters, graphs, solids, water, fire and light | 82 |
 | `[[action]]` | Buttons | 13 |
 
-- All the names, and what each one shows, are in 11.1 of the [specification](spec.md).
+- What each one shows is in 11.1 of the [specification](spec.md). `[[readout]]` also takes the names in [More window parts](looks.md).
 - Only the parts you use go into the finished plugin.
 - After `volund forge`, run `volund look` to get images of the window in `build/look/`.
 - There is no way yet to draw a part of your own from the code of a product. New parts are added to VOLUND, following the chapters below.
@@ -70,7 +70,7 @@ The example is `tilt`, a meter that shows which is louder, the low notes or the 
 
 ### 3.1 Write it
 
-Create `src/view/kit/tilt.rs`.
+Create `src/view/kit/more/tilt.rs`. One part is one file, tests included.
 
 ```rust
 //! Low notes against high notes. The guide (docs/window.md, chapter 3) prints this file as it is
@@ -84,7 +84,7 @@ use crate::view::sheet::{FAINT, INK, MARKS, SOFT, Sheet, Side};
 use std::f32::consts::TAU;
 
 /// One line for product windows: name, what it reads, left and right edge of the drawing, how to make it
-pub const TILT: Gauge = Gauge { name: "tilt", reads: Reads::Sound, area: (16.0, 144.0), make: |_| Box::new(Tilt::default()) };
+pub const GAUGE: Gauge = Gauge { name: "tilt", reads: Reads::Sound, area: (16.0, 144.0), make: |_| Box::new(Tilt::default()) };
 /// One line for the list of parts: name and description, in English and Japanese
 pub const ENTRY: Entry = Entry {
     name: ["Tilt", "…"],
@@ -166,20 +166,49 @@ impl Piece for Tilt {
         format!("Tilt {:+.1} dB", self.lean.at * 12.0)
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::tests::play;
+
+    /// Checked with sounds whose answer is known
+    #[test]
+    fn the_louder_half_sinks() {
+        let hear = |notes: &[f32]| {
+            let mut tilt = Tilt::default();
+            play(&mut tilt, 2.0, |time| [notes.iter().map(|hertz| (TAU * (hertz * time).fract()).sin() * 0.3).sum(); 2]);
+            tilt.lean.at
+        };
+        assert!(hear(&[100.0]) < -0.95);
+        assert!(hear(&[6000.0]) > 0.95);
+        assert!(hear(&[100.0, 6000.0]).abs() < 0.05);
+    }
+}
 ```
 
 ### 3.2 List it
 
-There are 6 places to add it to. The list in `meter.rs` is for showing it among the samples. If you forget any of the others, the compiler or a test tells you.
+Add the name of the file to `src/view/kit/more/list.rs`, on a line of its own.
 
-| File | What to add |
-| --- | --- |
-| `src/view/kit/mod.rs` | `pub mod tilt;` |
-| `ALL` in `src/view/kit/meter.rs` | `super::tilt::ENTRY,` |
-| `src/view/gauge.rs` | `pub use crate::view::kit::tilt::TILT;`, and `&TILT` in `ALL` |
-| `tool/source.rs` | `"view/kit/tilt.rs"` |
-| `docs/spec.md`, 11.1 | One row in the table |
-| `docs/en/spec.md`, 11.1 | One row in the table |
+```rust
+more! {
+    tilt
+}
+```
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="../images/figures/list-en-dark.svg">
+  <img src="../images/figures/list-en-light.svg" width="760" alt="One file name in list.rs reaches four places: look in volund.toml, the list of parts that the tests touch at random, the table of names in docs/looks.md, and the files the tool writes into a product">
+</picture>
+
+- The file needs a `GAUGE` (one line for product windows) and an `ENTRY` (one line for the list of parts).
+- The `name` in `GAUGE` is the name of the file. Only `_` turns into `-`.
+- The table of names is written from the code:
+
+```bash
+VOLUND_LOOKS=write cargo test --lib tests::kit
+```
 
 ### 3.3 Use it
 
@@ -199,16 +228,23 @@ A part that is on the list goes through these tests without any extra work.
 
 ```bash
 cargo test --release --lib -- tests::kit tests::gauge
-cargo test --bin volund every_look
+cargo test --release --lib -- kit::more
+cargo test --bin volund
 ```
 
 - However it is touched, painting only what changed gives the same picture as painting everything, to the pixel.
 - It goes back to the first picture, whatever was done to it.
 - Left alone, it stops drawing.
 - It does not spill over its neighbours.
-- No row is missing from the specification (`every_look`).
+- Its name is not taken, and the table of names matches the code.
 
-Whether it measures correctly needs a test of its own. For `tilt`: it lies level when every pitch is equally strong, the left sinks at 100 Hz, and the right at 6 kHz (`src/tests/gauge.rs`).
+```bash
+VOLUND_LOOK=tilt cargo test --release --lib look_sheets -- --ignored --nocapture
+```
+
+This writes `target/looks/tilt.png`: from the left, silence, a quiet sound, a loud sound, and a loud sound while a finger drags across it. White ground on top, black below. It also prints the time for a frame. Join names with `,` to draw as many as you like.
+
+Whether it measures correctly needs a test of its own, at the end of the same file. Let it hear a sound with a known answer through `play()`, and compare the numbers.
 
 ## 4. Draw
 
@@ -271,7 +307,19 @@ A press can end with `Leave` and no `Up`. Whatever lasts only while pressed has 
 | `Ear` in `src/view/kit/ear.rs` | The level (dB) of 96 bands from 20 Hz to 20 kHz, which side each leans to, and how alike left and right are |
 | `Field` in `src/view/kit/field.rs` | On top of `Ear`: smoothed levels from 0 to 1, low, middle and high, the 12 notes, and about the last 5 seconds |
 
-Graphs and solids that use `Field` take only one function that decides the shape (`src/view/kit/graph.rs`, `solid.rs`). For things like water and fire, where the next moment follows from the last, implement `Life` from `src/view/kit/nature.rs`.
+Graphs and solids that use `Field` take only one function that decides the shape. A single `show!` stands in for `GAUGE`, `ENTRY` and `Piece` from chapter 3.
+
+```rust
+show! { "pendulums" ["Pendulum wave", "…"]
+    ["One pendulum for each band, low to high. They all meet again every 40 seconds", "…"]
+    Hold draw }
+```
+
+| What you get | What to write | Examples |
+| --- | --- | --- |
+| A graph. It holds still while pressed | `Hold` and a `fn(&mut Plate, &Scene)` | `src/view/kit/more/pendulums.rs`, `src/view/kit/graph.rs` |
+| A solid. Drag to turn it | `Turn` and a `fn(&mut Plate, &Scene)` | `src/view/kit/solid.rs` |
+| Things like water and fire, where the next moment follows from the last | `Life` and a type that implements `Life` | `src/view/kit/water.rs`, `fire.rs` |
 
 ## 8. Knobs, buttons and the line under names
 

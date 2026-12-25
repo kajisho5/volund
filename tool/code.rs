@@ -4,7 +4,7 @@ use crate::lock::{self, Lock};
 use crate::names::{member, step_name, type_name};
 use crate::project::{self, Action, Param, Project, Readout};
 use volund::glue::fingerprint;
-use volund::glue::gauge::Reads;
+use volund::glue::gauge::{self, Reads};
 use volund::glue::look::{self, Look};
 
 /// CLAP の分類に近い、VST3 の分類。なければ「Fx」だけになる
@@ -148,10 +148,10 @@ fn measured(r: &Readout, slot: usize) -> String {
         Reads::Drop => format!("Drop {{ slot: {slot}, max: {max:?} }}"),
         Reads::Value => format!("Value {{ slot: {slot}, min: {min:?}, max: {max:?} }}"),
     };
+    let place = if gauge::BASE.iter().any(|one| one.name == look.name) { look.name.to_uppercase() } else { format!("one::{}", look.name.replace('-', "_")) };
     format!(
         "                volund::glue::ReadoutInfo {{ id: {id:?}, name: {name:?}, unit: {unit:?}, reading: volund::glue::Reading::{reading}, \
-         look: &volund::glue::gauge::{} }},\n",
-        look.name.to_uppercase()
+         look: &volund::glue::gauge::{place} }},\n"
     )
 }
 

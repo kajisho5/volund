@@ -1,9 +1,7 @@
 //! 音の絵の一覧。製品の窓では、`[[readout]]` の `look` で選ぶ。使ったものだけが、製品に入る
 
-use super::form::{Form, Hand};
-use super::nature::{Life, Nature};
 use super::{Entry, LARGE, fire, grain, graph, light, solid, water};
-use crate::view::gauge::{Gauge, Reads};
+use crate::view::gauge::{Gauge, Reads, Scale};
 use crate::view::line::Area;
 use crate::view::piece::Piece;
 
@@ -14,26 +12,30 @@ const SIDE: f32 = 16.0;
 /// 大きさを決めて作る
 pub type Make = fn(f32, f32) -> Box<dyn Piece>;
 
-fn plot(wide: f32, high: f32) -> Area {
+pub fn plot(wide: f32, high: f32) -> Area {
     Area { x0: SIDE, y0: 8.0, x1: wide - SIDE, y1: high - 8.0 }
+}
+/// 製品の窓で使う 1 行
+pub const fn gauge(name: &'static str, make: fn(&Scale) -> Box<dyn Piece>) -> Gauge {
+    Gauge { name, reads: Reads::Sound, area: (SIDE, 382.0 - SIDE), make }
 }
 macro_rules! make {
     (Life $of:ty) => {
         |wide, high| {
-            let life = |w: f32, h: f32| -> Box<dyn Life> { Box::new(<$of>::new(w, h)) };
-            Box::new(Nature::new(life, (wide, high), plot(wide, high)))
+            let life = |w: f32, h: f32| -> Box<dyn $crate::view::kit::nature::Life> { Box::new(<$of>::new(w, h)) };
+            Box::new($crate::view::kit::nature::Nature::new(life, (wide, high), $crate::view::kit::show::plot(wide, high)))
         }
     };
     ($hand:ident $draw:path) => {
-        |wide, high| Box::new(Form::new($draw, Hand::$hand, (wide, high), plot(wide, high)))
+        |wide, high| {
+            let hand = $crate::view::kit::form::Hand::$hand;
+            Box::new($crate::view::kit::form::Form::new($draw, hand, (wide, high), $crate::view::kit::show::plot(wide, high)))
+        }
     };
 }
 macro_rules! shows {
     ($all:ident $makes:ident $($name:ident $word:literal [$en:literal, $ja:literal] [$say:literal, $setsumei:literal] $how:ident $draw:path;)*) => {
-        $(pub const $name: Gauge = Gauge {
-            name: $word, reads: Reads::Sound, area: (SIDE, 382.0 - SIDE),
-            make: |scale| { let make: Make = make!($how $draw); make(scale.wide, HIGH) },
-        };)*
+        $(pub const $name: Gauge = gauge($word, |scale| { let make: Make = make!($how $draw); make(scale.wide, HIGH) });)*
         pub const $all: &[Entry] = &[
             $(Entry { name: [$en, $ja], say: [$say, $setsumei], make: || { let make: Make = make!($how $draw); make(LARGE, HIGH) } }),*
         ];
@@ -41,6 +43,17 @@ macro_rules! shows {
         pub const $makes: &[Make] = &[$(make!($how $draw)),*];
     };
 }
+/// 増やしていく部品（more/）で、`GAUGE` と `ENTRY` をまとめて書く。音の絵 1 つ分
+macro_rules! show {
+    ($word:literal [$en:literal, $ja:literal] [$say:literal, $setsumei:literal] $how:ident $draw:path) => {
+        const MAKE: $crate::view::kit::show::Make = $crate::view::kit::show::make!($how $draw);
+        pub const GAUGE: $crate::view::gauge::Gauge = $crate::view::kit::show::gauge($word, |scale| MAKE(scale.wide, $crate::view::kit::show::HIGH));
+        pub const ENTRY: $crate::view::kit::Entry = $crate::view::kit::Entry {
+            name: [$en, $ja], say: [$say, $setsumei], make: || MAKE($crate::view::kit::LARGE, $crate::view::kit::show::HIGH),
+        };
+    };
+}
+pub(crate) use {make, show};
 
 shows! { NATURE NATURE_MAKES
     MARBLE "marble" ["Marbling", "墨流し"] ["Tap to drop ink. Hold for ink and water in turn. Drag to stir", "押すと墨が落ちる。押し続けると墨と水が交互に。なぞると混ざる"] Life water::Marble;

@@ -4,8 +4,17 @@ macro_rules! files {
     ($($name:literal)*) => { &[$(($name, include_bytes!(concat!("../src/", $name)))),*] };
 }
 
+macro_rules! more {
+    ($($file:ident)*) => { &[$((concat!("view/kit/more/", stringify!($file), ".rs"), include_bytes!(concat!(env!("CARGO_MANIFEST_DIR"), "/src/view/kit/more/", stringify!($file), ".rs")))),*] };
+}
+/// 増やしていく部品。一覧は、部品の側と同じファイルから読む
+const MORE: &[(&str, &[u8])] = include!("../src/view/kit/more/list.rs");
+
 /// src/ のファイル。src/tests/ は、製品では使わない
-pub const FILES: &[(&str, &[u8])] = files![
+pub fn files() -> impl Iterator<Item = (&'static str, &'static [u8])> {
+    FILES.iter().chain(MORE).copied()
+}
+const FILES: &[(&str, &[u8])] = files![
     "dsp/filter.rs"
     "dsp/level.rs"
     "dsp/measure.rs"
@@ -85,6 +94,8 @@ pub const FILES: &[(&str, &[u8])] = files![
     "view/kit/list.rs"
     "view/kit/meter.rs"
     "view/kit/mod.rs"
+    "view/kit/more/list.rs"
+    "view/kit/more/mod.rs"
     "view/kit/nature.rs"
     "view/kit/pick.rs"
     "view/kit/plot.rs"
@@ -94,7 +105,6 @@ pub const FILES: &[(&str, &[u8])] = files![
     "view/kit/solid.rs"
     "view/kit/switch.rs"
     "view/kit/tell.rs"
-    "view/kit/tilt.rs"
     "view/kit/water.rs"
     "view/kit/write.rs"
     "view/latch.rs"

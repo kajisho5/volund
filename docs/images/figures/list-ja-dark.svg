@@ -1,0 +1,35 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 268" width="760" height="268" fill="none" color="#eceef1" style="--alarm:#ff522e" font-family="Geist,'Hiragino Sans','Noto Sans JP','Noto Sans CJK JP','Yu Gothic UI',sans-serif" role="img">
+<title>list.rs に名前を 1 つ足すと、4 つの所の全部に入る</title>
+<style>@keyframes go{to{offset-distance:100%}}.go{offset-rotate:0deg;animation:go linear infinite}@media(prefers-reduced-motion:reduce){.go{display:none}}</style>
+<defs>
+<path id="b14" d="m39 0l0-140l146 0l0 140l-146 0"/>
+<path id="b73" d="m71 0l0-534l128 0l0 534l-128 0m-2-606l0-112l132 0l0 112l-132 0"/>
+<path id="b76" d="m199 0q-59 0-94-30q-34-30-34-97l0-583l128 0l0 570q0 21 10 31q10 9 29 9l40 0l0 100l-79 0"/>
+<path id="b82" d="m71 0l0-534l119 0l5 148l-10-3q12-76 45-111q33-34 91-34l49 0l0 109l-49 0q-42 0-69 13q-26 12-40 37q-13 25-13 68l0 307l-128 0"/>
+<path id="b83" d="m288 12q-82 0-136-23q-53-23-81-64q-28-41-32-93l131-6q7 42 34 65q27 23 84 23q45 0 68-14q25-15 25-46q0-18-9-30q-9-13-33-21q-25-10-72-18q-81-15-127-35q-46-20-64-52q-19-31-19-76q0-75 58-121q57-47 169-47q76 0 126 24q49 25 75 65q25 41 29 90l-129 6q-2-25-13-45q-11-20-33-31q-22-12-57-12q-46 0-69 18q-24 19-24 48q0 22 10 36q9 14 32 22q23 10 63 16q82 12 131 32q47 22 68 53q20 32 20 76q0 77-61 118q-61 42-164 42"/>
+<path id="b84" d="m284 0q-80 0-118-37q-37-37-37-116l0-506l128 0l0 494q0 37 16 51q17 14 50 14l75 0l0 100l-114 0m-238-435l0-99l352 0l0 99l-352 0"/>
+</defs>
+<path d="M20 134H236" stroke="currentColor" stroke-width="6.5"/>
+<g transform="translate(20 118)scale(0.015)" fill="currentColor"><use href="#b76" x="0"/><use href="#b73" x="290"/><use href="#b83" x="548"/><use href="#b84" x="1073"/><use href="#b14" x="1526"/><use href="#b82" x="1751"/><use href="#b83" x="2121"/></g>
+<text x="20" y="162" font-size="13" font-weight="400" text-anchor="start" fill="currentColor" fill-opacity="0.6">ファイルの名前を 1 つ足す</text>
+<path d="M236 134C280 134 268 32 312 32H372" stroke="currentColor" stroke-width="1.2" stroke-opacity="0.5"/>
+<circle cx="372" cy="32" r="5" fill="currentColor"/>
+<text x="390" y="37" font-size="15" font-weight="600" text-anchor="start" fill="currentColor">製品の look</text>
+<text x="390" y="57" font-size="13" font-weight="400" text-anchor="start" fill="currentColor" fill-opacity="0.6">volund.toml で選べる</text>
+<circle class="go" r="5" fill="currentColor" style="offset-path:path('M200 134H236C280 134 268 32 312 32H372');animation-duration:4s;animation-delay:-0s"/>
+<path d="M236 134C280 134 268 100 312 100H372" stroke="currentColor" stroke-width="1.2" stroke-opacity="0.5"/>
+<circle cx="372" cy="100" r="5" fill="currentColor"/>
+<text x="390" y="105" font-size="15" font-weight="600" text-anchor="start" fill="currentColor">部品の一覧</text>
+<text x="390" y="125" font-size="13" font-weight="400" text-anchor="start" fill="currentColor" fill-opacity="0.6">でたらめに触る試験にも入る</text>
+<circle class="go" r="5" fill="currentColor" style="offset-path:path('M200 134H236C280 134 268 100 312 100H372');animation-duration:4s;animation-delay:-1s"/>
+<path d="M236 134C280 134 268 168 312 168H372" stroke="currentColor" stroke-width="1.2" stroke-opacity="0.5"/>
+<circle cx="372" cy="168" r="5" fill="currentColor"/>
+<text x="390" y="173" font-size="15" font-weight="600" text-anchor="start" fill="currentColor">名前の表</text>
+<text x="390" y="193" font-size="13" font-weight="400" text-anchor="start" fill="currentColor" fill-opacity="0.6">docs/looks.md を日本語と英語で</text>
+<circle class="go" r="5" fill="currentColor" style="offset-path:path('M200 134H236C280 134 268 168 312 168H372');animation-duration:4s;animation-delay:-2s"/>
+<path d="M236 134C280 134 268 236 312 236H372" stroke="currentColor" stroke-width="1.2" stroke-opacity="0.5"/>
+<circle cx="372" cy="236" r="5" fill="currentColor"/>
+<text x="390" y="241" font-size="15" font-weight="600" text-anchor="start" fill="currentColor">volund コマンド</text>
+<text x="390" y="261" font-size="13" font-weight="400" text-anchor="start" fill="currentColor" fill-opacity="0.6">製品に書き出すファイルに入る</text>
+<circle class="go" r="5" fill="currentColor" style="offset-path:path('M200 134H236C280 134 268 236 312 236H372');animation-duration:4s;animation-delay:-3s"/>
+</svg>

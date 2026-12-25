@@ -785,7 +785,6 @@ Off と On だけの切り替えで使えるもの：
 | `correlation` | 左右がどれだけ同じか。−1〜+1 |
 | `stage` | 音が、左右のどこから聞こえるか |
 | `notes` | 12 の音の、どれが強いか |
-| `tilt` | 低い音と高い音のつり合い。大きいほうが沈む。押している間は止まる |
 
 グラフ。押している間は止まり、2 回押すと元に戻る：
 
@@ -890,6 +889,8 @@ Off と On だけの切り替えで使えるもの：
 | --- | --- |
 | `trace`（既定） | 直前の 6 秒の線。押している間は止まる |
 | `level` | 今の値だけ。0 をまたぐ目盛りなら、0 から左右へ伸びる |
+
+ほかに、[もっとある窓の部品](looks.md) の表の名前も書ける。
 
 `loudness`・`spectrum`・`spectrogram`・`history`・`overlay`・`difference`・`ghost`・`residue`・`trace` は横に広く、行の空いた所まで広がる。
 
@@ -1257,8 +1258,8 @@ AU（バージョン 2、種類は `aufx`）の決まり：
 
 | 書き方 | 出すもの |
 | --- | --- |
-| `volund docs` | 4 冊の章の一覧 |
-| `volund docs guide` | 1 冊の全部。`guide` は AI 用の説明書、`parts` は音の部品、`window` は窓の部品、`spec` はこの仕様書 |
+| `volund docs` | 5 冊の章の一覧 |
+| `volund docs guide` | 1 冊の全部。`guide` は AI 用の説明書、`parts` は音の部品、`window` は窓の部品、`looks` は look に書ける名前の続き、`spec` はこの仕様書 |
 | `volund docs spec 5.5` | その章だけ。`5` と書けば、5.1 から後ろも一緒に出す |
 | `volund docs hold` | その言葉がある所 |
 | `volund docs spec tail` | その 1 冊の中だけで探す |
