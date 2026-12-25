@@ -22,6 +22,12 @@ use win32::Surface;
 #[cfg(target_os = "linux")]
 use x11::Surface;
 
+#[cfg(test)]
+thread_local! {
+    /// 窓が動いた回数。試験が、時計を待つのに使う
+    pub(crate) static TICKS: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
+}
+
 /// 1 秒に 60 回、様子を見る。描くのは、変わった所だけ
 pub(crate) const BEAT: u32 = 16; // ミリ秒
 
@@ -165,6 +171,8 @@ impl Window {
 
     /// 届いたことを受け取り、時間を進めて、変わった所を描く。戻り値は、ホストに伝えること
     pub(crate) fn tick(&mut self, it: &Instance) -> Vec<Act> {
+        #[cfg(test)]
+        TICKS.set(TICKS.get() + 1);
         let now = Instant::now();
         // 止まっていた間の時間を、1 度に進めない
         let seconds = self.last.replace(now).map_or(0.0, |last| (now - last).as_secs_f32().min(0.1));

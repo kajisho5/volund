@@ -3,9 +3,10 @@
 //! `cargo test --lib -- --test-threads=1` なら、試験がメインスレッドで動くので、本物の窓に載せる
 
 use super::super::{LEVEL, Rig, Scope, product_of};
-use super::{INFO, fresh_of, middle};
+use super::{INFO, check, fresh_of, middle};
 use crate::formats::au::mac::{Mac, borrowed};
 use crate::formats::au::{abi, make};
+use crate::window::TICKS;
 use crate::window::cocoa::{Area, Cocoa, Id, Spot, send};
 use std::ffi::{CString, c_char, c_void};
 use std::ptr::{null, null_mut};
@@ -235,17 +236,23 @@ impl Drop for Peer {
     }
 }
 
-/// OS の知らせを配る。窓の時計が 1 回は動くだけの間、待つ
+/// OS の知らせを配る。窓の時計が 1 回動いたら、戻る
 pub fn wait_for_clock() {
+    let before = TICKS.get();
+    assert!(run_until(Duration::from_secs(5), || TICKS.get() != before), "時計が動かない");
+}
+/// OS の知らせを、`done` になるまで配る。なったかどうかを返す
+fn run_until(long: Duration, done: impl Fn() -> bool) -> bool {
     let (mac, more, start) = (Cocoa::here().unwrap(), more(), Instant::now());
     // SAFETY: 上に書いたとおり
     unsafe {
         let clock = send!(mac, mac.class(c"NSRunLoop"), c"currentRunLoop"; Id);
-        while start.elapsed() < Duration::from_millis(40) {
+        while !done() && start.elapsed() < long {
             let until = send!(mac, mac.class(c"NSDate"), c"dateWithTimeIntervalSinceNow:", 0.005 => f64; Id);
             send!(mac, clock, c"runMode:beforeDate:", *more.NSDefaultRunLoopMode.cast::<Id>() => Id, until => Id; i8);
         }
     }
+    done()
 }
 
 /// macOS では、断られるようにする手立てがない
@@ -334,7 +341,7 @@ fn 窓_au_ホストと同じ手順で開いて引くと値が動き_どちらを
         let mut unit = Unit::new();
         let (holder, window) = unit.open();
         let first: Vec<f64> = INFO.params.iter().map(crate::glue::ParamInfo::default_host).collect();
-        assert!(unit.peer.picture(window, width, height) == fresh_of(&first, width, height), "初めの絵");
+        check(&unit.peer.picture(window, width, height), &fresh_of(&first, width, height), width, "初めの絵");
         unit.peer.press(window, x, y);
         wait_for_clock();
         for i in 1..=10 {
@@ -349,17 +356,17 @@ fn 窓_au_ホストと同じ手順で開いて引くと値が動き_どちらを
         let dispose = |unit: &Unit| assert_eq!(unsafe { (unit.peer.more.AudioComponentInstanceDispose)(instance) }, 0);
         if window_first {
             unit.close(holder);
-            wait_for_clock();
+            run_until(Duration::from_millis(100), || false);
             assert!((unit.level() - 0.2).abs() < 1e-6);
             let (again, _) = unit.open(); // もう 1 度開ける
             unit.close(again);
             dispose(&unit);
         } else {
             dispose(&unit);
-            wait_for_clock(); // 時計が残っていれば、ここで落ちる
+            run_until(Duration::from_millis(100), || false); // 時計が残っていれば、ここで落ちる
             unit.close(holder);
         }
-        wait_for_clock();
+        run_until(Duration::from_millis(100), || false);
         drop(pool); // 覚えられていた NSView が、ここで消える
     }
 }

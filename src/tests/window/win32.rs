@@ -1,6 +1,7 @@
 //! 窓を触る人とホストの、Windows での動き
 
 use super::super::Rig;
+use super::HIDDEN;
 use std::ffi::c_void;
 use std::ptr::{null, null_mut};
 use std::sync::{Mutex, MutexGuard, PoisonError};
@@ -28,7 +29,6 @@ unsafe extern "system" {
     fn PeekMessageW(to: *mut Message, window: Handle, first: u32, last: u32, how: u32) -> i32;
     fn DispatchMessageW(message: *const Message) -> isize;
     fn GetFocus() -> Handle;
-    fn SetCursorPos(x: i32, y: i32) -> i32;
     fn ClientToScreen(window: Handle, point: *mut [i32; 2]) -> i32;
     fn GetDC(window: Handle) -> Handle;
     fn ReleaseDC(window: Handle, dc: Handle) -> i32;
@@ -41,6 +41,7 @@ unsafe extern "system" {
     fn SelectObject(dc: Handle, object: Handle) -> Handle;
     fn DeleteObject(object: Handle) -> i32;
     fn DeleteDC(dc: Handle) -> i32;
+    fn GetClipBox(dc: Handle, area: *mut [i32; 4]) -> i32;
     fn BitBlt(to: Handle, x: i32, y: i32, width: i32, height: i32, from: Handle, from_x: i32, from_y: i32, how: u32) -> i32;
 }
 
@@ -100,7 +101,13 @@ impl Peer {
             let bitmap = CreateDIBSection(to, &raw const shape, 0, &raw mut pixels, null_mut(), 0);
             let before = SelectObject(to, bitmap);
             assert_ne!(BitBlt(to, 0, 0, width, height, from, 0, 0, COPY), 0);
-            let picture = std::slice::from_raw_parts(pixels, (width * height) as usize).iter().map(|x| x & 0xff_ffff).collect();
+            // 画面の外にある所は、読めない
+            let mut seen = [0; 4];
+            GetClipBox(from, &raw mut seen);
+            let [left, top, right, bottom] = seen;
+            let points = std::slice::from_raw_parts(pixels, (width * height) as usize).iter().enumerate();
+            let is_seen = |i: usize| (left..right).contains(&(i as i32 % width)) && (top..bottom).contains(&(i as i32 / width));
+            let picture = points.map(|(i, x)| if is_seen(i) { x & 0xff_ffff } else { HIDDEN }).collect();
             SelectObject(to, before);
             DeleteObject(bitmap);
             DeleteDC(to);
@@ -112,29 +119,19 @@ impl Peer {
         // SAFETY: 上に書いたとおり
         unsafe { SendMessageW(handle(window), message, a, b) };
     }
-    /// 本物のマウスも、そこへ動かす。窓が開いたときなどに、OS が今の場所を知らせてくることがある
-    fn go(window: usize, x: f32, y: f32) -> [i32; 2] {
-        let mut at = [x as i32, y as i32];
-        // SAFETY: 上に書いたとおり
-        unsafe {
-            ClientToScreen(handle(window), &raw mut at);
-            SetCursorPos(at[0], at[1]);
-        }
-        at
-    }
     pub fn press(&mut self, window: usize, x: f32, y: f32) {
-        Self::go(window, x, y);
         Self::tell(window, 0x201, 1, pair(x, y));
     }
     pub fn drag(&mut self, window: usize, x: f32, y: f32) {
-        Self::go(window, x, y);
         Self::tell(window, 0x200, 1, pair(x, y));
     }
     pub fn release(&mut self, window: usize, x: f32, y: f32) {
         Self::tell(window, 0x202, 0, pair(x, y));
     }
     pub fn wheel(&mut self, window: usize, x: f32, y: f32, up: bool, fine: bool) {
-        let at = Self::go(window, x, y);
+        let mut at = [x as i32, y as i32];
+        // SAFETY: 上に書いたとおり
+        unsafe { ClientToScreen(handle(window), &raw mut at) };
         let turn = if up { 120_i16 } else { -120 };
         Self::tell(window, 0x20a, usize::from(turn as u16) << 16 | usize::from(fine) << 2, pair(at[0] as f32, at[1] as f32));
     }
@@ -185,6 +182,10 @@ pub fn wait_for_clock() {
         // SAFETY: 上に書いたとおり
         if unsafe { PeekMessageW(&raw mut message, null_mut(), 0, 0, 1) } == 0 {
             std::thread::sleep(Duration::from_millis(1));
+            continue;
+        }
+        // 本物のマウスが今どこにあるかの知らせは、配らない。試験のマウスと混ざる
+        if (0x200..=0x20e).contains(&message.code) || message.code == 0x2a3 {
             continue;
         }
         // SAFETY: 同じ

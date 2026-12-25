@@ -77,6 +77,23 @@ pub(super) fn middle(param: u32) -> (f32, f32) {
     let part = face.parts.iter().find(|part| INFO.params[part.param].n == param).unwrap();
     ((part.area.x0 + part.area.x1) * 0.5, part.area.y0 + 49.0)
 }
+/// 画面の外や、親の窓の外にあって、読めない所
+#[cfg_attr(not(windows), expect(dead_code, reason = "ほかの OS では、全部を読める"))]
+pub(super) const HIDDEN: u32 = u32::MAX;
+/// 窓の絵が、待っている絵と同じか。違えば、どこが違うかを言う
+pub(super) fn check(shown: &[u32], want: &[u32], width: u32, what: &str) {
+    assert_eq!(shown.len(), want.len(), "{what}");
+    let seen = shown.iter().filter(|x| **x != u32::MAX).count();
+    assert!(seen * 4 > shown.len(), "{what}：見えている所が少なすぎる（{seen} / {}）", shown.len());
+    let wrong: Vec<usize> = (0..want.len()).filter(|i| shown[*i] != u32::MAX && shown[*i] != want[*i]).collect();
+    let Some(first) = wrong.first() else { return };
+    let (width, last) = (width as usize, wrong[wrong.len() - 1]);
+    let (left, right) = wrong.iter().fold((width, 0), |(left, right), i| (left.min(i % width), right.max(i % width)));
+    panic!(
+        "{what}：{} 点が違う。横 {left}〜{right}、縦 {}〜{}。はじめの点は {:06x}（{:06x} のはず）",
+        wrong.len(), first / width, last / width, shown[*first], want[*first]
+    );
+}
 /// 今の値で、初めから描いた絵
 fn fresh(rig: &Rig, width: u32, height: u32) -> Vec<u32> {
     fresh_of(&INFO.params.iter().map(|p| rig.value(p.n)).collect::<Vec<_>>(), width, height)
@@ -98,7 +115,7 @@ fn 窓_clap_開いて引くと音とホストと絵に届く() {
     let clap = Clap::open(&mut rig, peer.parent);
     let window = peer.children()[0];
     let (width, height) = clap.size();
-    assert!(peer.picture(window, width, height) == fresh(clap.rig, width, height), "初めの絵");
+    check(&peer.picture(window, width, height), &fresh(clap.rig, width, height), width, "初めの絵");
 
     // LEVEL は 0〜1 で、初めは 0。40 画素上げると 0.2
     let (x, y) = middle(LEVEL);
@@ -123,17 +140,17 @@ fn 窓_clap_開いて引くと音とホストと絵に届く() {
     assert_eq!(level(clap.rig), wanted);
     assert!((clap.rig.value(LEVEL) - 0.2).abs() < 1e-9);
     clap.settle();
-    assert!(peer.picture(window, width, height) == fresh(clap.rig, width, height), "引いたあとの絵");
+    check(&peer.picture(window, width, height), &fresh(clap.rig, width, height), width, "引いたあとの絵");
 
     // ホストが動かした値も、絵に出る
     clap.rig.play(&Audio::new(64), &[(0, LEVEL, 0.9)], 64);
     clap.settle();
-    assert!(peer.picture(window, width, height) == fresh(clap.rig, width, height), "ホストが動かしたあとの絵");
+    check(&peer.picture(window, width, height), &fresh(clap.rig, width, height), width, "ホストが動かしたあとの絵");
 
     // 上に別の窓が乗って、なくなっても、元の絵に戻る
     peer.cover(window);
     clap.beat();
-    assert!(peer.picture(window, width, height) == fresh(clap.rig, width, height), "隠れて出てきたあとの絵");
+    check(&peer.picture(window, width, height), &fresh(clap.rig, width, height), width, "隠れて出てきたあとの絵");
     clap.close();
     assert!(peer.children().is_empty(), "閉じても窓が残っている");
 }
@@ -196,7 +213,7 @@ fn 窓_clap_大きさを変える() {
             assert!((clap.gui.set_size)(plugin, w, h));
             clap.beat();
             assert_eq!(clap.size(), (w, h));
-            assert!(peer.picture(window, w, h) == fresh(clap.rig, w, h), "{w}×{h}");
+            check(&peer.picture(window, w, h), &fresh(clap.rig, w, h), w, &format!("{w}×{h}"));
         }
     }
     clap.close();

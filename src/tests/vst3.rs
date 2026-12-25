@@ -1134,7 +1134,7 @@ mod frame {
 
 #[test]
 fn 窓_vst3_開いて引くとホストに伝わり_閉じると全部返す() {
-    use super::window::{Peer, Server, fresh_of, middle};
+    use super::window::{Peer, Server, check, fresh_of, middle};
     use crate::window::KIND;
     let _server = Server::start();
     let mut peer = Peer::new();
@@ -1174,7 +1174,7 @@ fn 窓_vst3_開いて引くとホストに伝わり_閉じると全部返す() {
     let shown = |peer: &mut Peer, zoom: f32| {
         let (w, h) = (size().right as u32, size().bottom as u32);
         let values: Vec<f64> = INFO.params.iter().map(|p| host.value(p.n) * if p.steps.is_empty() { 1.0 } else { p.steps.len() as f64 - 1.0 }).collect();
-        assert!(peer.picture(window, w, h) == fresh_of(&values, w, h), "拡大 {zoom} の絵");
+        check(&peer.picture(window, w, h), &fresh_of(&values, w, h), w, &format!("拡大 {zoom} の絵"));
     };
     shown(&mut peer, 1.0);
 
@@ -1205,7 +1205,8 @@ fn 窓_vst3_開いて引くとホストに伝わり_閉じると全部返す() {
     shown(&mut peer, zoom);
     let mut wanted = abi::Rect { left: 10, top: 20, right: 10 + before.right * 3, bottom: 25 };
     assert_eq!(call!(view => check_size(&raw mut wanted)), Answer::OK);
-    assert!((wanted.left, wanted.top) == (10, 20) && wanted.right - 10 >= before.right);
+    // 高さが足りないので、いちばん小さい大きさ（4 分の 3）になる
+    assert_eq!((wanted.left, wanted.top, wanted.right - 10), (10, 20, (f64::from(before.right) * 0.75 * f64::from(zoom)).round() as i32));
 
     // つかんだまま閉じても、動かし終わりを伝える
     peer.press(window, x * zoom, y * zoom);

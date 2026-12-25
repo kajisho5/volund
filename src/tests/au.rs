@@ -1170,6 +1170,9 @@ fn au_性質の大きさは答えと同じで場所が足りなくても入る�
         abi::HOST_CALLBACKS, abi::ELEMENT_NAME, abi::STRING_FROM_VALUE, abi::CLUMP_NAME, abi::PRESENT_PRESET, abi::OFFLINE_RENDER, abi::VALUE_FROM_STRING,
         abi::INSPECTOR,
     ];
+    // 窓は、macOS だけ
+    #[cfg(target_os = "macos")]
+    let known = [&known[..17], &[abi::COCOA_UI], &known[17..]].concat();
     assert_eq!(found.into_keys().collect::<Vec<_>>(), known);
     let mut size = 0;
     assert_eq!(call!(host, GetProperty GET_PROPERTY(abi::LATENCY, abi::GLOBAL, 0, (&raw mut size).cast(), null_mut())), Answer::BAD_ARGUMENT);
