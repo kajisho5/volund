@@ -1,4 +1,4 @@
-//! つまみ。輪は、まっすぐな線を曲げたもの
+//! Knobs. A ring is a straight line, bent
 
 use super::{Entry, Grip, SMALL, digits, hertz, hertz_text};
 use crate::view::Type;
@@ -28,10 +28,10 @@ const MID: Point = at(80.0, 62.0);
 const R: f32 = 48.0;
 const THIN: f32 = 1.2;
 const BOLD: f32 = 6.5;
-const TURN: Point = at(0.707, -0.707); // 右と上で増える
+const TURN: Point = at(0.707, -0.707); // goes up to the right and upward
 const LONG: f32 = 150.0;
 
-/// 角度のない輪の上の場所。真上を 0 として、左右に 135 度まで
+/// A place on the ring, not in degrees. 0 is straight up, and it reaches 135 degrees to each side
 fn place(value: f32) -> f32 {
     (value - 0.5) * 0.75
 }
@@ -46,7 +46,7 @@ fn label(to: &mut Sheet, number: &str, unit: &str, name: &str) {
     to.text(name, at(MID.x, 130.0), NAME, INK, Side::Middle);
 }
 
-/// 数 1 つのつまみに共通の受け答え
+/// What knobs with one number answer in common
 macro_rules! one_grip {
     () => {
         fn size(&self) -> (f32, f32) {
@@ -67,27 +67,27 @@ macro_rules! one_grip {
     };
 }
 
-// ---- 製品の窓でも使える見た目（`view::dial`）
+// ---- Looks that also work in the window of a product (`view::dial`)
 
-/// 値 1 つの部品。描き方と動き方は `dial` が決める
+/// A part for one value. `dial` decides how it is drawn and how it moves
 pub(super) struct Dialed {
     dial: Dial,
     turn: Turn,
     name: &'static str,
-    /// 値（段階なら番号）を、数と単位にする
+    /// Turns the value (the number of the step, if it has steps) into a number and a unit
     show: fn(f32) -> (String, &'static str),
-    exact: f64, // 0〜1。段階や 0 に引き寄せる前
+    exact: f64, // 0 to 1, before it is pulled to a step or to 0
     usual: f64,
     last: Option<Point>,
 }
 
 impl Dialed {
-    /// `zero` は、太い線が伸び始める所。`count` は、段階の数
+    /// `zero` is where the bold line starts to grow. `count` is how many steps there are
     pub(super) fn new(dial: Dial, (usual, zero): (f32, f32), count: usize, name: &'static str, show: fn(f32) -> (String, &'static str)) -> Self {
         let value = if count > 0 { (usual * (count as f32 - 1.0)).round() } else { usual };
         Dialed { dial, turn: Turn::new(value, zero, count), name, show, exact: usual.into(), usual: usual.into(), last: None }
     }
-    /// 大きさと、(0, 0) の場所
+    /// The size, and where (0, 0) is
     fn fit(&self) -> (Fit, Point) {
         match self.dial.form {
             Form::Flat => (Fit { size: 128.0, long: 128.0, low: false }, at(16.0, 52.0)),
@@ -101,7 +101,7 @@ impl Dialed {
         if self.dial.steps { (exact * self.top()).round() as f32 } else { self.dial.snapped(&self.turn, exact) as f32 }
     }
     fn add(&mut self, by: f64) {
-        // 段階のあるものは、1 段ずつ
+        // If it has steps, one step at a time
         let to = if self.dial.steps { ((self.exact * self.top()).round() + by.signum()) / self.top() } else { self.exact + by };
         self.exact = to.clamp(0.0, 1.0);
     }
@@ -207,13 +207,13 @@ fn vernier() -> Dialed {
     Dialed::new(dial::VERNIER, (0.5, 0.0), 0, "Fine", |v| (signed(((v - 0.5) * 2000.0).round() / 10.0), "cents"))
 }
 
-// ---- はば：両端を別々に
+// ---- Span: two ends, each on its own
 
 struct Span {
     low: Grip,
     high: Grip,
     ends: [Spring; 2],
-    part: usize, // 0 が低いほう、1 が高いほう、2 が両方
+    part: usize, // 0 is the lower one, 1 the higher one, 2 both
     grow: [Spring; 2],
 }
 
@@ -271,7 +271,7 @@ impl Piece for Span {
             self.high.drag(touch, TURN, LONG);
         }
         if self.part == 2 && touch.phase == Phase::Move {
-            // 両方を動かすときは、はばを保つ
+            // When both move, the span is kept
             let by = [self.low.value - low, self.high.value - high].into_iter().min_by(|a, b| a.abs().total_cmp(&b.abs())).unwrap_or(0.0);
             (self.low.value, self.high.value) = (low + by, high + by);
         }
@@ -296,7 +296,7 @@ impl Piece for Span {
     }
 }
 
-// ---- ゆれ幅：外側で値、内側でゆれ幅
+// ---- Depth: the value outside, how far it moves inside
 
 struct Depth {
     grip: Grip,
@@ -325,7 +325,7 @@ impl Piece for Depth {
         let (v, d) = (self.end.at, self.wide.at);
         to.arc(MID, R, place(0.0), place(1.0), THIN, FAINT);
         to.arc(MID, R, place(0.0), place(v.max(0.012)), BOLD, INK);
-        // 内側の細い輪が、ゆれる範囲。太い所が、いまいる場所
+        // The thin ring inside is the range it moves over. The thick spot is where it is now
         let r = R - 10.0;
         let (a, b) = ((v - d).max(0.0), (v + d).min(1.0));
         to.arc(MID, r, place(a), place(b.max(a + 0.004)), 1.6 + 1.6 * self.grow.at, INK);
@@ -370,7 +370,7 @@ impl Piece for Depth {
     }
 }
 
-// ---- 終わりなし：何周でも回る
+// ---- Endless: goes round and round
 
 struct Endless {
     turns: f32,
@@ -393,7 +393,7 @@ impl Piece for Endless {
         on_knob(at)
     }
     fn draw(&self, to: &mut Sheet) {
-        // 目盛りは輪といっしょに回り、真上に来た所だけ太く長くなる
+        // The marks turn with the ring, and only the ones that reach the top grow thick and long
         for i in 0..48 {
             let turn = (i as f32 / 48.0 + self.turns + 0.5).rem_euclid(1.0) - 0.5;
             let near = (-(turn * 11.0).powi(2)).exp();
@@ -415,7 +415,7 @@ impl Piece for Endless {
             return true;
         }
         if self.last.is_some() {
-            // 止まっている指は、惰性をつけない
+            // A finger that rests gives it no momentum
             self.speed *= (-seconds / 0.05).exp();
             return true;
         }
@@ -465,14 +465,14 @@ impl Piece for Endless {
     }
 }
 
-// ---- 入れ子：1 つに 3 つの値
+// ---- Nest: three values in one
 
 struct Nest {
     grips: [Grip; 3],
     ends: [Spring; 3],
     thick: [Spring; 3],
     part: usize,
-    shown: f32, // 触った輪の値を、出しておく残りの秒数
+    shown: f32, // seconds left to show the value of the ring that was touched
 }
 
 const RADII: [f32; 3] = [52.0, 40.0, 28.0];
@@ -543,14 +543,14 @@ impl Piece for Nest {
     }
 }
 
-// ---- しきい値：太さは、その大きさより上に音がいた時間の割合
+// ---- Threshold: the thickness is the share of time that the sound was above that level
 
 const LEVELS: usize = 60;
 
 struct Threshold {
     grip: Grip,
     end: Spring,
-    seen: [f32; LEVELS], // 1 dB ごとの、音がいた時間（古いものは忘れる）
+    seen: [f32; LEVELS], // how long the sound was at each 1 dB (old time is forgotten)
     grow: Spring,
 }
 

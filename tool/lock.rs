@@ -1,4 +1,4 @@
-//! 番号の記録（volund.lock）。決まりは docs/spec.md 4 章
+//! The record of numbers (volund.lock). The rules are in docs/spec.md, chapter 4
 
 use crate::files;
 use crate::git::{self, git};
@@ -17,15 +17,15 @@ pub const FILE: &str = "volund.lock";
 const FORMAT: i64 = 1;
 
 pub struct Lock {
-    pub numbers: HashMap<String, i64>, // つまみの id → 番号
+    pub numbers: HashMap<String, i64>, // id of the knob → number
     ids: Ids,
 }
 
-/// 製品の番号。名前と値
+/// The numbers of the product: name and value
 type Ids = Vec<(&'static str, String)>;
 
 impl Lock {
-    /// 製品の番号。vst3・au_type・au_subtype・aax_product
+    /// A number of the product: vst3, au_type, au_subtype, aax_product
     pub fn id(&self, name: &str) -> &str {
         find(&self.ids, name).unwrap_or_default()
     }
@@ -35,10 +35,10 @@ fn find<'a>(ids: &'a Ids, name: &str) -> Option<&'a str> {
     ids.iter().find(|id| id.0 == name).map(|id| id.1.as_str())
 }
 
-// ---- 製品の番号 ----
-// plugin.id だけから決まる。式を変えると、出した製品の番号が変わるので、変えない
+// ---- The numbers of the product ----
+// They are decided by plugin.id alone. Changing the formulas would change the numbers of products already released, so they never change
 
-/// 4 文字のコード。AU の決まり（大文字を 1 つ以上）に合うよう、1 文字目を大文字にする
+/// A 4-character code. The first character is a capital, to fit the rule of AU (at least one capital)
 pub fn code(seed: &str) -> String {
     const LETTERS: &[u8] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789";
     let mut n = sha256(seed.as_bytes())[..8].iter().fold(0_u64, |n, &byte| n << 8 | u64::from(byte));
@@ -50,7 +50,7 @@ pub fn code(seed: &str) -> String {
     [26, LETTERS.len(), LETTERS.len(), LETTERS.len()].map(&mut next).iter().collect()
 }
 
-/// AU の種類。エフェクト、音符も受け取るエフェクト、楽器
+/// The kind of the AU: effect, effect that also takes notes, instrument
 fn au_type(project: &Project) -> &'static str {
     match (project.instrument, project.notes) {
         (true, _) => "aumu",
@@ -63,7 +63,7 @@ fn product_ids(project: &Project) -> Ids {
     let id = &project.id;
     let [product, mono, mut stereo] = ["", ":mono", ":stereo"].map(|part| code(&format!("{id}{part}")));
     if stereo == mono {
-        stereo = code(&format!("{id}:stereo2")); // 同じでは、AAX がモノとステレオを見分けられない
+        stereo = code(&format!("{id}:stereo2")); // if they were the same, AAX could not tell mono from stereo
     }
     vec![
         ("plugin", id.to_string()),
@@ -77,9 +77,9 @@ fn product_ids(project: &Project) -> Ids {
     ]
 }
 
-// ---- ファイル ----
+// ---- The file ----
 
-/// volund.lock の中身
+/// The contents of volund.lock
 #[derive(Default)]
 struct Record {
     ids: Ids,
@@ -90,14 +90,14 @@ impl Record {
     fn param(&self, id: &str) -> Option<&Entry> {
         self.params.iter().find(|entry| entry.id == id)
     }
-    /// ここにあるつまみのうち、other にないか、番号が違うもの
+    /// Of the knobs here, those that are not in other or have another number there
     fn moved(&self, other: &Record) -> Vec<&str> {
         let differs = |entry: &&Entry| other.param(&entry.id).is_none_or(|here| here.n != entry.n);
         self.params.iter().filter(differs).map(|entry| entry.id.as_str()).collect()
     }
 }
 
-/// つまみ 1 つの記録
+/// The record of one knob
 #[derive(Clone)]
 struct Entry {
     n: i64,
@@ -106,7 +106,7 @@ struct Entry {
     retired: bool,
 }
 
-/// 変わると、保存した自動化の意味が変わるもの
+/// What changes the meaning of saved automation when it changes
 #[derive(Clone)]
 enum Kind {
     Step { count: usize, steps: Vec<String> },
@@ -122,7 +122,7 @@ impl Kind {
         Kind::Range { min: p.min, max: p.max, curve: p.curve.clone(), k: bent.then_some(p.k) }
     }
 
-    /// 記録に書く項目
+    /// The items written into the record
     fn items(&self) -> Vec<(&'static str, Value)> {
         match self {
             Kind::Step { count, steps } if steps.is_empty() => vec![("kind", "step".into()), ("count", (*count).into())],
@@ -135,8 +135,8 @@ impl Kind {
         }
     }
 
-    /// 記録の self から now に変わったときの（今の値, 記録の値）。意味が変わっていなければ None。
-    /// 段階は、名前を直すことと、末尾に足すことだけ認める
+    /// When self, the record, has changed to now: (the value now, the recorded value). None if the meaning has not changed.
+    /// For steps, only correcting a name and adding at the end are accepted
     fn changes(&self, now: &Kind) -> Option<(String, String)> {
         if let (Kind::Step { count: before, steps: old }, Kind::Step { count, steps: new }) = (self, now)
             && before <= count
@@ -190,7 +190,7 @@ fn parse(raw: &[u8], report: &mut Report) -> Done<Record> {
         "do not edit it; restore the committed one: git checkout HEAD -- {FILE}. \
          If it was never committed and you never handed out the product, delete it and run this again"
     );
-    // 2 つのブランチが、どちらもつまみを足したとき
+    // when 2 branches have both added a knob
     if let Some(row) = raw.split(|&b| b == b'\n').position(|row| row.starts_with(b"<<<<<<<")) {
         let fix = say!(
             "公開しているほうの記録を残して、もう一度実行する。main へ取り込むときと rebase は git checkout --ours {FILE}、\
@@ -251,7 +251,7 @@ fn parse(raw: &[u8], report: &mut Report) -> Done<Record> {
     if source.errors > 0 { Err(Stop(FAILED)) } else { Ok(record) }
 }
 
-/// 手元の記録。まだなければ空
+/// The record at hand. Empty if there is none yet
 fn read(root: &Path, report: &mut Report) -> Done<Record> {
     match fs::read(root.join(FILE)) {
         Ok(raw) => parse(&raw, report),
@@ -263,25 +263,25 @@ fn read(root: &Path, report: &mut Report) -> Done<Record> {
     }
 }
 
-/// git にコミットしてある記録。これを守る。git の外なら None で、手元のものを全部守る
+/// The record committed to git. This is the one to protect. Outside git it is None, and everything at hand is protected
 fn committed(root: &Path, here: &Record) -> Option<Record> {
     if !git::is_inside(root) {
         return None;
     }
     let mut sides = Vec::new();
     for side in ["HEAD", "MERGE_HEAD"] {
-        // MERGE_HEAD は、ほかのブランチを取り込んでいる途中にだけある
+        // MERGE_HEAD exists only while another branch is being merged
         if let Some(raw) = git(root, &["show", &format!("{side}:./{FILE}")]) {
-            sides.push(parse(&raw, &mut Report::new("check")).ok()?); // 壊れたものをコミットしていれば、手元のものを守る
+            sides.push(parse(&raw, &mut Report::new("check")).ok()?); // if a broken one was committed, protects the one at hand
         }
     }
-    // 取り込みの途中で番号がぶつかったら、人が選んで手元に残したほうを守る
+    // if numbers clash during a merge, protects the side that a person chose to keep at hand
     let chosen = sides.iter().position(|side| side.moved(here).is_empty()).unwrap_or(0);
     Some(if sides.is_empty() { Record::default() } else { sides.swap_remove(chosen) })
 }
 
 fn content(ids: &Ids, params: &[Entry]) -> String {
-    let mut out = format!("# volund が書く。人は直さず、volund.toml と一緒にコミットする\nformat = {FORMAT}\n\n[ids]\n");
+    let mut out = format!("# Written by volund. Do not edit it; commit it together with volund.toml\nformat = {FORMAT}\n\n[ids]\n");
     for (i, (key, value)) in ids.iter().enumerate() {
         if i == 6 {
             out += "\n[ids.aax_native]\n";
@@ -303,8 +303,8 @@ fn content(ids: &Ids, params: &[Entry]) -> String {
 
 fn write(root: &Path, content: &str, report: &mut Report) -> Done<()> {
     let path = root.join(FILE);
-    let path = fs::canonicalize(&path).unwrap_or(path); // リンクなら、リンクを残して指す先を書く
-    let same = |now: String| now.replace("\r\n", "\n") == content; // git は、取り出すときに改行を変えることがある
+    let path = fs::canonicalize(&path).unwrap_or(path); // if it is a link, the link stays and what it points to is written
+    let same = |now: String| now.replace("\r\n", "\n") == content; // git may change the line endings when it checks a file out
     if fs::read_to_string(&path).is_ok_and(same) {
         return Ok(());
     }
@@ -314,16 +314,16 @@ fn write(root: &Path, content: &str, report: &mut Report) -> Done<()> {
     })
 }
 
-// ---- 番号付け ----
+// ---- Giving numbers ----
 
-/// 互換を壊す変更の知らせ方
+/// How to report changes that break compatibility
 struct Breaks {
-    force: bool, // 人が volund check --break で認めた
+    force: bool, // a person accepted it with volund check --break
     in_git: bool,
 }
 
 impl Breaks {
-    /// undo は元に戻す方法。accepted は、手元の volund.lock がもうこの変更に合っているか
+    /// undo is how to put it back. accepted is whether the volund.lock at hand already matches this change
     fn tell(&self, report: &mut Report, problem: Problem, undo: &str, accepted: bool) {
         if self.force {
             let fix = pick("人が認めたので、記録を書き直した。volund.toml と一緒にコミットする", "accepted by a person and recorded; commit it together with volund.toml");
@@ -345,10 +345,10 @@ impl Breaks {
     }
 }
 
-/// 新しいつまみに番号を付けて、volund.lock に書く。互換を壊す変更は C03 で知らせて、何も書かない。
+/// Gives numbers to new knobs and writes them to volund.lock. Changes that break compatibility are reported as C03, and nothing is written.
 ///
-/// コミットする前の記録は、まだ誰も使っていないので、自由に書き直す。
-/// force は、人が volund check --break で認めたとき。壊す変更も書き、注意として残す
+/// A record that is not committed yet is not used by anyone, so it is rewritten freely.
+/// force is for when a person accepted it with volund check --break. Breaking changes are written too, and stay as a warning
 pub fn update(project: &Project, report: &mut Report, force: bool) -> Done<Lock> {
     let here = read(&project.root, report)?;
     let saved = committed(&project.root, &here);
@@ -373,7 +373,7 @@ pub fn update(project: &Project, report: &mut Report, force: bool) -> Done<Lock>
     }
     let maker = find(&kept.ids, "maker").unwrap_or(&project.maker_code);
     if !ids.is_empty() && maker != project.maker_code {
-        // AU と AAX は、作者のコードと製品のコードの組で見分ける
+        // AU and AAX tell plug-ins apart by the pair of maker code and product code
         let problem = Problem::new("C03", say!("maker.code が、{FILE} の記録と違う", "maker.code differs from the record in {FILE}"))
             .at(project::FILE, None)
             .found(&project.maker_code)

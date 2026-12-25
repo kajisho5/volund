@@ -1,17 +1,17 @@
-//! 計算の関数（sin・exp・pow など）。どの OS・CPU でも、1 ビットも違わない答えになる。
+//! Math functions (sin, exp, pow and so on). The answers are bit-identical on every OS and CPU.
 //!
-//! OS にあるものは、OS と、そのバージョンと、CPU の種類で、答えの最後の桁が違う。それを使うと、同じ製品でも、
-//! Windows で作った曲が Mac で少し違う音になる。ここにあるものは、足し算・引き算・掛け算・割り算・平方根だけで書いた。
-//! その 5 つは、どの CPU でも答えが決まっている。
+//! In those of the OS, the last digit of the answer differs by OS, its version and the kind of CPU. With them, even the same product
+//! would make a song from Windows sound a little different on a Mac. Those here use only addition, subtraction, multiplication, division and square roots.
+//! The answers of these five are fixed on every CPU.
 //!
-//! 製品では、ふつうに `x.sin()` と書けば、ここにつながる（`names.rs`）。
+//! In a product, simply write `x.sin()` and it ends up here (`names.rs`).
 //!
-//! | | 答え |
+//! | | Answer |
 //! | --- | --- |
-//! | f32 | 数学の答えに、いちばん近い値 |
-//! | f64 | ほとんどは、いちばん近い値。まれに、その隣 |
+//! | f32 | The value closest to the mathematical answer |
+//! | f64 | Mostly the closest value. Rarely, the one next to it |
 
-#![allow(clippy::neg_cmp_op_on_partial_ord)] // !(a < b) と書いて、NaN も、端の値と同じ道へ送る
+#![allow(clippy::neg_cmp_op_on_partial_ord)] // written as !(a < b), so that NaN goes the same way as the values at the edge
 
 mod atan;
 mod exp;
@@ -27,15 +27,15 @@ pub(crate) use names::choose;
 pub(crate) use names::hold;
 use pair::Pair;
 
-/// 掛けて足す計算の仕方。1 度にする命令のある CPU では、それを使うほうが速い。どちらでも、関数の答えは同じ
+/// How to multiply and add. On a CPU with an instruction that does it at once, using that is faster. Either way, the functions give the same answers
 trait Way {
     const HAS_INSTRUCTION: bool;
-    /// a * b + c。途中の端数が変わるので、f32 の関数だけが使う。いちばん近い f32 は 1 つしかないから、答えは変わらない
+    /// a * b + c. What is left over on the way differs, so only the f32 functions use it. There is only one closest f32, so the answer does not change
     fn add(a: f64, b: f64, c: f64) -> f64;
-    /// a * b と、その端数。どちらの仕方でも、ちょうど同じになる
+    /// a * b and what is left over. Exactly the same either way
     fn product(a: f64, b: f64) -> Pair;
-    /// a - b * few を、丸め 1 度で。few は 26 桁（2 進）までの数で、b * few は a に近いこと（半分から 2 倍まで）。
-    /// 分けて計算しても、最後の引き算のほかには誤差が出ないので、どちらの仕方でも、ちょうど同じになる
+    /// a - b * few, rounded once. few has at most 26 (binary) digits, and b * few is close to a (from half of it to twice).
+    /// Even when computed in parts, nothing but the last subtraction has an error, so it is exactly the same either way
     fn less(a: f64, b: f64, few: f64) -> f64;
 }
 #[cfg(target_arch = "x86_64")]
@@ -74,23 +74,23 @@ impl Way for Fused {
     }
 }
 
-/// a * b + c を、丸め 1 度の命令で。x86 で a.mul_add(b, c) と書くと、最適化しないビルドでは fma という名前の関数を呼び、
-/// それは names.rs からここへ戻ってきて、終わらない
+/// a * b + c with the instruction that rounds once. With a.mul_add(b, c) on x86, a build without optimization calls a function named fma,
+/// which comes back here from names.rs and never ends
 #[cfg(target_arch = "x86_64")]
 #[inline(always)]
 fn fuse(a: f64, b: f64, c: f64) -> f64 {
     use std::arch::x86_64::{_mm_cvtsd_f64, _mm_fmadd_sd, _mm_set_sd};
-    // SAFETY: Fused は、この命令のある CPU でだけ選ばれる（names.rs の choose）
+    // SAFETY: Fused is chosen only on a CPU that has this instruction (choose in names.rs)
     unsafe { _mm_cvtsd_f64(_mm_fmadd_sd(_mm_set_sd(a), _mm_set_sd(b), _mm_set_sd(c))) }
 }
 #[cfg(target_arch = "x86_64")]
 #[inline(always)]
 fn fuse_single(a: f32, b: f32, c: f32) -> f32 {
     use std::arch::x86_64::{_mm_cvtss_f32, _mm_fmadd_ss, _mm_set_ss};
-    // SAFETY: fuse と同じ
+    // SAFETY: the same as fuse
     unsafe { _mm_cvtss_f32(_mm_fmadd_ss(_mm_set_ss(a), _mm_set_ss(b), _mm_set_ss(c))) }
 }
-#[cfg(target_arch = "aarch64")] // いつも 1 つの命令になる
+#[cfg(target_arch = "aarch64")] // always becomes one instruction
 #[inline(always)]
 fn fuse(a: f64, b: f64, c: f64) -> f64 {
     a.mul_add(b, c)

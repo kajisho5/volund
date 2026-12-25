@@ -1,8 +1,8 @@
-//! 検査のホスト：<プラグイン> <番号> [--rate 48000] [--mix 2] [--frame 1,2,3] [--limit -100] [--lang ja|en]
-//!   --mix は Mix の、--frame は共通の枠の、つまみの番号。--limit は、ゆるめた基準。--songs は、前のバージョンの曲の記録があるフォルダ
-//! 記録するとき：<プラグイン> record --songs <フォルダ> --out <書くフォルダ> [--new 0.2.0]
-//! 画面を描くとき：<プラグイン> look --out <書くファイル> [--set 番号=値] [--zoom 2] [--dark]
-//! 1 項目だけを検査し、結果を 1 行の JSON で出す。落ちた項目が分かるように、volund temper は項目ごとに別のプロセスで呼ぶ
+//! The host for the checks: <plug-in> <code> [--rate 48000] [--mix 2] [--frame 1,2,3] [--limit -100] [--lang ja|en]
+//! --mix is the number of the Mix knob, --frame those of the knobs of the common frame. --limit is the relaxed limit. --songs is the folder with the records of songs from earlier versions
+//! To record: <plug-in> record --songs <folder> --out <folder to write to> [--new 0.2.0]
+//! To draw the window: <plug-in> look --out <file to write to> [--set number=value] [--zoom 2] [--dark]
+//! Checks just one item and gives the result as one line of JSON. volund temper calls it in a separate process for each item, so that it is clear which item crashed
 
 pub mod bench;
 mod buttons;
@@ -31,9 +31,9 @@ use std::process::ExitCode;
 use std::sync::Once;
 use std::time::Duration;
 
-const STUCK: f64 = 10.0; // 1 回の呼び出しが、これより長くかかったら打ち切る（秒）
+const STUCK: f64 = 10.0; // if one call takes longer than this, it is cut off (in seconds)
 
-/// 結果を出す。2 回目からは何もしない
+/// Prints the result. Does nothing from the second time on
 fn print(code: &str, it: &Verdict) {
     static PRINTED: Once = Once::new();
     PRINTED.call_once(|| {
@@ -57,7 +57,7 @@ fn open(b: &Bench) -> Done<Verdict> {
     Ok(passed(say!("つまみ {} 個、{}", "{} parameters, {}", b.params.len(), channels)))
 }
 
-/// 1 項目を検査して、結果を出してから、プラグインを閉じる。閉じるときに落ちても、結果は残る
+/// Checks one item, prints the result, and then closes the plug-in. Even if closing crashes, the result stays
 fn examine(path: &Path, code: &str, check: Check, options: Options) -> Done<()> {
     let is_vst3 = path.extension().is_some_and(|x| x == "vst3");
     let module = if is_vst3 { vst3::open(path)? } else { clap::open(path)? };
@@ -66,7 +66,7 @@ fn examine(path: &Path, code: &str, check: Check, options: Options) -> Done<()> 
     Ok(())
 }
 
-/// 命令の並び。分からなければ None
+/// The words of the command. None if they are not understood
 fn read(args: &[OsString]) -> Option<(OsString, &'static str, Check, Options)> {
     let mut options = Options { rate: 48000.0, mix: None, frame: Vec::new(), limit: None, songs: PathBuf::new(), out: PathBuf::new(), new: None, actions: Vec::new(), look: look::Wish::default() };
     let mut plain = Vec::new();
@@ -101,7 +101,7 @@ fn read(args: &[OsString]) -> Option<(OsString, &'static str, Check, Options)> {
     Some((path, code, *check, options))
 }
 
-/// 呼び出しが終わらなければ、結果を出して、後片付けなしで終わる
+/// If a call does not end, prints the result and exits without cleaning up
 fn watch(code: &'static str) {
     unsafe extern "C" {
         fn _exit(code: i32) -> !;
@@ -112,7 +112,7 @@ fn watch(code: &'static str) {
         }
         let found = say!("{STUCK} 秒たっても戻らない", "no return after {STUCK} seconds");
         print(code, &failed(say!("1 回の呼び出しが終わらない", "One call never returns"), found, say!("すぐに戻る", "a prompt return")));
-        // SAFETY: 止まっているプラグインの後片付けは、呼べない
+        // SAFETY: a plug-in that is stuck cannot be asked to clean up
         unsafe { _exit(0) }
     });
 }
@@ -123,7 +123,7 @@ pub fn main(args: &[OsString]) -> ExitCode {
         unsafe extern "system" {
             fn SetErrorMode(mode: u32) -> u32;
         }
-        // SAFETY: 落ちたときや DLL が足りないときに、知らせの窓で止まらないようにするだけ
+        // SAFETY: only keeps a message window from stopping it after a crash or when a DLL is missing
         unsafe { SetErrorMode(0x0001 | 0x0002) };
     }
     let Some((path, code, check, options)) = read(args) else { return ExitCode::from(2) };

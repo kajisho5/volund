@@ -1,15 +1,15 @@
-//! 描いたものの並びから、変わった所だけを塗る。絵は持たず、16×16 画素ごとに、そのつど式から計算する
+//! From the list of what to draw, paints only what changed. Holds no pictures: every 16×16 pixels are computed from the formulas each time
 
 use crate::view::font::{self, Mask, Type};
 use crate::view::line::{Area, Line, Pen, Point, at};
 
-/// 1 枚の幅と高さ（画素）
+/// The width and height of one tile (pixels)
 pub(crate) const TILE: usize = 16;
 const SIDE: f32 = TILE as f32;
 
 pub type Rgb = [u8; 3];
 
-/// 色と、濃さ（0〜256）
+/// A color and how dense it is (0 to 256)
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) struct Ink {
     pub rgb: Rgb,
@@ -20,17 +20,17 @@ pub(crate) struct Ink {
 pub(crate) enum Shape {
     Line(Line),
     Text { text: String, from: Point, how: Type },
-    /// 点で囲んだ形
+    /// A shape enclosed by points
     Fill(Outline),
-    /// 同じ大きさの升目。`dense` は左上から 1 行ずつ、升ごとの濃さ
+    /// A grid of squares of the same size. `dense` holds how dense each square is, row by row from the top left
     Cells { area: Area, columns: usize, dense: Vec<u8> },
 }
 
-/// 点で囲んだ形の集まり。右回りの形は塗り、左回りの形はその分をくり抜く。塗る形どうしは、重なっていてよい
+/// A set of shapes enclosed by points. Clockwise ones are filled, counterclockwise ones cut out their part. The filled ones may overlap
 #[derive(Clone, Debug, Default, PartialEq)]
 pub(crate) struct Outline {
     pub points: Vec<Point>,
-    /// 形ごとの、`points` の終わりの場所
+    /// Where each shape ends in `points`
     pub ends: Vec<usize>,
 }
 
@@ -40,7 +40,7 @@ impl Outline {
         self.ends.push(self.points.len());
     }
 
-    /// 場所ごとに太さが違う線。点は、線の真ん中と太さの半分
+    /// A line whose thickness differs from place to place. The points are the middle of the line and half the thickness
     pub(crate) fn stroke(points: &[(Point, f32)]) -> Self {
         let mut all = Outline::default();
         let mut last: Option<[Point; 2]> = None;
@@ -54,7 +54,7 @@ impl Outline {
             let (nx, ny) = (dy / long, -dx / long);
             let side = |p: Point, w: f32| at(p.x + nx * w, p.y + ny * w);
             let start = [side(a, wa), side(a, -wa)];
-            // 折れ目の外側にできるすき間を、三角で埋める
+            // The gap that opens on the outside of a fold is filled with a triangle
             if let Some([l, r]) = last {
                 let turn = |p: Point, q: Point| (p.x - a.x) * (q.y - a.y) - (p.y - a.y) * (q.x - a.x);
                 if turn(l, start[0]) > 0.0 {
@@ -76,12 +76,12 @@ impl Outline {
         area.grown(1.0)
     }
 
-    /// `i` 番目の形の、点の並び
+    /// The points of the `i`-th shape
     fn ring(&self, i: usize) -> &[Point] {
         &self.points[if i == 0 { 0 } else { self.ends[i - 1] }..self.ends[i]]
     }
 
-    /// どの 1 枚に、どの形がかかるか。細い線は窓を広く通っても、かかる所はわずかなので、塗るのもここだけにする
+    /// Which shape touches which tile. Even when a thin line runs far across the window it touches only a little, so only that is painted
     fn spots(&self, within: &Area) -> Vec<Spot> {
         let mut all = Vec::new();
         for ring in 0..self.ends.len() {
@@ -96,7 +96,7 @@ impl Outline {
         all
     }
 
-    /// 1 枚の、画素ごとの覆う割合。`x`・`y` は左上。何もかからなければ `None`
+    /// How much each pixel of a tile is covered. `x` and `y` are the top left. `None` if nothing touches it
     fn cover(&self, spots: &[Spot], x: usize, y: usize) -> Option<Cover> {
         let tile = (y / TILE, x / TILE);
         let here = &spots[spots.partition_point(|spot| spot.tile < tile)..];
@@ -128,17 +128,17 @@ impl Outline {
     }
 }
 
-/// 1 枚の、画素ごとの覆う割合
+/// How much each pixel of a tile is covered
 type Cover = [[f32; TILE]; TILE];
 
-/// `ring` 番目の形が、上から何枚目・左から何枚目にかかるか
+/// Which tile, counted from the top and from the left, the `ring`-th shape touches
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 struct Spot {
     tile: (usize, usize),
     ring: usize,
 }
 
-/// 画素の範囲にかかる、`TILE` ごとの番号。空の範囲（∞）は、始まりのほうが大きくなって、何も選ばれない
+/// The numbers, counted in `TILE`, that a range of pixels touches. In an empty range (∞) the start is the larger one, and nothing is chosen
 fn tiles(from: f32, to: f32) -> std::ops::Range<usize> {
     (from / SIDE).max(0.0) as usize..(to / SIDE).ceil().max(0.0) as usize
 }
@@ -153,7 +153,7 @@ impl Shape {
         }
     }
 
-    /// 前と同じ種類で、一部だけが変わったときの、変わる所の範囲
+    /// If it is the same kind as before and only part of it changed, the area that changes
     fn change(&self, old: &Shape) -> Option<Area> {
         match (self, old) {
             (Shape::Line(new), Shape::Line(old)) => Some(new.change(old)),
@@ -165,7 +165,7 @@ impl Shape {
     }
 }
 
-/// 塗るための準備をした形
+/// A shape prepared for painting
 enum Brush<'a> {
     Line(Pen),
     Mask(Mask),
@@ -173,26 +173,26 @@ enum Brush<'a> {
     Cells(Box<Cells<'a>>),
 }
 
-/// 塗るための準備をした升目
+/// A grid of squares prepared for painting
 struct Cells<'a> {
     area: &'a Area,
-    across: Vec<usize>, // 左の端から 1 画素ごとの、升の列
+    across: Vec<usize>, // the column of the square for each pixel from the left end
     columns: usize,
     dense: &'a [u8],
-    /// 升の濃さごとの、塗る濃さ（0〜256）
+    /// How densely to paint (0 to 256), for each density of a square
     inks: [u16; 256],
-    /// 升の濃さごとの、地に塗ったあとの色
+    /// The color after painting on the ground, for each density of a square
     colors: [u32; 256],
 }
 
 impl Cells<'_> {
-    /// 窓の上から `y` 番目の画素は、上から何行目の升か
+    /// Which row of squares, from the top, the `y`-th pixel from the top of the window is in
     fn row(&self, y: usize) -> usize {
         let rows = self.dense.len() / self.columns;
         (((y as f32 + 0.5 - self.area.y0) / (self.area.y1 - self.area.y0) * rows as f32).max(0.0) as usize).min(rows - 1)
     }
 
-    /// ほかに何もかからない 1 枚。色は濃さだけで決まるので、表を引くだけで済む
+    /// A tile that nothing else touches. The color follows from the density alone, so a table lookup is enough
     fn tile(&self, part: &Area, x: usize, y: usize) -> [u32; TILE * TILE] {
         let mut pixels = [self.colors[0]; TILE * TILE];
         let (left, right) = (part.x0.floor() as usize - x, part.x1.ceil() as usize - x);
@@ -208,7 +208,7 @@ impl Cells<'_> {
         pixels
     }
 
-    /// 窓の左から `x` 番目より右の、`row` 行目の濃さ。塗るのは `area` の中だけなので、`x` は必ず `area` の中にある
+    /// The densities of row `row` from the `x`-th pixel of the window to the right. Only the inside of `area` is painted, so `x` is always within `area`
     fn inks(&self, x: usize, row: usize, out: &mut [u16]) {
         let row = &self.dense[row * self.columns..][..self.columns];
         out.iter_mut().zip(&self.across[(x as f32 - self.area.x0) as usize..]).for_each(|(to, &column)| *to = self.inks[usize::from(row[column])]);
@@ -236,7 +236,7 @@ impl<'a> Brush<'a> {
         }
     }
 
-    /// 1 行の、続いた画素を覆う割合。`x`・`y` は、最初の画素の左上。`cover` は、点で囲んだ形の、この 1 枚ぶん
+    /// How much each pixel of a run in one row is covered. `x` and `y` are the top left of the first pixel. `cover` is this tile's part of a shape enclosed by points
     fn row(&self, x: usize, y: usize, cover: Option<&Cover>, out: &mut [f32]) {
         match self {
             Brush::Line(pen) => pen.row(x as f32 + 0.5, y as f32 + 0.5, out),
@@ -256,39 +256,39 @@ impl<'a> Brush<'a> {
                     }
                 }
             }
-            Brush::Cells(_) => {} // 割合ではなく濃さを持っているので、tile() がじかに使う
+            Brush::Cells(_) => {} // it holds densities, not how much is covered, so tile() uses it directly
         }
     }
 }
 
-/// 描いた文字 1 つを読み戻したもの。場所は、大文字の上から、文字の下の線まで
+/// One text that was drawn, read back. The place runs from the top of the capitals to the baseline
 #[derive(Clone, Debug)]
 pub(crate) struct Said {
     pub text: String,
     pub area: Area,
-    /// 入りきらずに、途中で切れているか
+    /// Is it cut off because it did not fit?
     pub cut: bool,
-    /// 書体になく、□ になった文字の数
+    /// How many characters the typeface lacks and that became □
     pub lost: usize,
 }
 
-/// 描くもの 1 つ
+/// One thing to draw
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct Mark {
     pub shape: Shape,
     pub ink: Ink,
-    /// この範囲の外には描かない。画素の境目にそろえてある
+    /// Nothing is drawn outside this area. Aligned to the pixel edges
     pub clip: Area,
 }
 
 struct Item {
     mark: Mark,
     area: Area,
-    spots: Vec<Spot>, // 点で囲んだ形だけ。ほかは空
+    spots: Vec<Spot>, // only for shapes enclosed by points. Empty for the others
 }
 
 impl Item {
-    /// `window` は窓の全体
+    /// `window` is the whole window
     fn new(mark: Mark, window: &Area) -> Self {
         let area = mark.shape.area().cut(&mark.clip).cut(window);
         let spots = if let Shape::Fill(outline) = &mark.shape { outline.spots(&area) } else { Vec::new() };
@@ -296,16 +296,16 @@ impl Item {
     }
 }
 
-/// 窓 1 枚。描くものは、部品ごとの組に分けて持つ
+/// One window. What to draw is held in groups, one for each part
 pub(crate) struct Canvas {
     ground: Rgb,
     width: usize,
     height: usize,
     groups: Vec<Vec<Item>>,
-    stale: Vec<bool>, // 塗り直す所
+    stale: Vec<bool>, // what to paint again
 }
 
-/// 塗り終わった 1 枚。`pixels` は 1 行 `TILE` 個で、使うのは `width`×`height` 個。1 個は 0x00RRGGBB
+/// One painted tile. `pixels` has `TILE` per row, of which `width`×`height` are used. Each is 0x00RRGGBB
 pub(crate) struct Tile<'a> {
     pub x: usize,
     pub y: usize,
@@ -320,7 +320,7 @@ impl Canvas {
         Canvas { ground, width, height, groups: Vec::new(), stale }
     }
 
-    /// `group` 番目の組を入れ替える。前と違う所だけを、塗り直す所にする
+    /// Replaces the `group`-th group. Only what differs from before is marked to be painted again
     pub(crate) fn show(&mut self, group: usize, marks: Vec<Mark>) {
         if self.groups.len() <= group {
             self.groups.resize_with(group + 1, Vec::new);
@@ -358,7 +358,7 @@ impl Canvas {
         self.groups[group] = items;
     }
 
-    /// 描いてある文字と、その組。見えないものは除く
+    /// The texts that are drawn, and their groups. Those that cannot be seen are left out
     pub(crate) fn words(&self) -> impl Iterator<Item = (usize, Said)> {
         let marks = self.groups.iter().enumerate().flat_map(|(group, items)| items.iter().map(move |item| (group, &item.mark)));
         marks.filter_map(|(group, mark)| {
@@ -372,7 +372,7 @@ impl Canvas {
         })
     }
 
-    /// 全部を塗り直す
+    /// Paints everything again
     pub(crate) fn spoil_all(&mut self) {
         self.stale.fill(true);
     }
@@ -385,7 +385,7 @@ impl Canvas {
         item.spots.iter().for_each(|spot| self.stale[spot.tile.0 * columns + spot.tile.1] = true);
     }
 
-    /// 同じ場所にある 2 枚の板を比べて、違う所だけを塗り直す。1 升が 1 画素でなければ false
+    /// Compares two plates in the same place and paints again only what differs. false unless one square is one pixel
     fn spoil_cells(&mut self, new: &Item, old: &Item) -> bool {
         let (Shape::Cells { area, columns, dense }, Shape::Cells { area: place, columns: count, dense: before }) = (&new.mark.shape, &old.mark.shape) else { return false };
         let (wide, high) = ((area.x1 - area.x0) as usize, (area.y1 - area.y0) as usize);
@@ -393,7 +393,7 @@ impl Canvas {
             return false;
         }
         let across = self.width.div_ceil(TILE);
-        let (left, top) = (new.area.x0 as usize, new.area.y0 as usize); // 窓に見えている所
+        let (left, top) = (new.area.x0 as usize, new.area.y0 as usize); // what can be seen in the window
         let (right, foot) = (new.area.x1.ceil() as usize, new.area.y1.ceil() as usize);
         for y in top..foot {
             let from = (y as f32 - area.y0) as usize * wide;
@@ -423,7 +423,7 @@ impl Canvas {
         }
     }
 
-    /// 塗り直す所だけを塗って、1 枚ずつ渡す。戻り値は、塗った枚数
+    /// Paints only what has to be painted again and hands over the tiles one by one. Returns how many were painted
     pub(crate) fn paint(&mut self, mut give: impl FnMut(&Tile)) -> usize {
         let columns = self.width.div_ceil(TILE);
         let mut stale = Vec::new();
@@ -434,7 +434,7 @@ impl Canvas {
             stale.push((x, y));
         }
         self.stale.fill(false);
-        // 塗る所にかかるものだけを準備する
+        // Prepares only what touches the places to paint
         let touched = |item: &&Item| item.area.touches(&all) && stale.iter().any(|&(x, y)| item.area.touches(&Area::of(x as f32, y as f32, SIDE, SIDE)));
         let brushes: Vec<(&Item, Brush)> = self.groups.iter().flatten().filter(touched).map(|item| (item, Brush::new(item, &all, self.ground))).collect();
         for &(x, y) in &stale {
@@ -450,7 +450,7 @@ impl Canvas {
         if let (Some((item, Brush::Cells(cells))), None) = (touching.next(), touching.next()) {
             return cells.tile(&item.area.cut(&here), x, y);
         }
-        // 赤・緑・青ごと、1 行ごと。1 行を 16 個の 16 ビットの数で持つと、どの CPU でも 8 個ずつまとめて計算できる
+        // One row each of red, green and blue. With a row held as 16 numbers of 16 bits, every CPU can compute 8 of them at a time
         let mut colors = self.ground.map(|color| [[u16::from(color); TILE]; TILE]);
         let middle = at(here.x0 + SIDE * 0.5, here.y0 + SIDE * 0.5);
         for (item, brush) in brushes {
@@ -466,11 +466,11 @@ impl Canvas {
             if cover.is_none() && matches!(brush, Brush::Fill(..)) {
                 continue;
             }
-            // 1 枚の中でも、かかっている所だけ
+            // Within the tile too, only where it touches
             let part = item.area.cut(&here);
             let (left, right) = (part.x0.floor() as usize - x, part.x1.ceil() as usize - x);
-            let mut dense = [0_u16; TILE]; // 0〜256
-            let mut last = None; // 今 dense に入っている、升の行
+            let mut dense = [0_u16; TILE]; // 0 to 256
+            let mut last = None; // the row of squares that is in dense now
             for row in part.y0.floor() as usize - y..part.y1.ceil() as usize - y {
                 let (left, right) = match brush {
                     Brush::Line(pen) => {
@@ -492,13 +492,13 @@ impl Canvas {
                     brush.row(x + left, y + row, cover.as_ref(), &mut part[left..right]);
                     let full = f32::from(item.mark.ink.dense);
                     for (to, cover) in dense.iter_mut().zip(&part) {
-                        // 2 の 23 乗を足すと、いちばん近い整数が、数の下のほうの桁にそのまま入る。整数への変換より速い
+                        // Adding 2 to the 23rd puts the nearest integer straight into the low digits of the number. Faster than converting to an integer
                         *to = (cover * full + 8_388_608.0).to_bits() as u16;
                     }
                 }
                 for (color, new) in colors.iter_mut().zip(item.mark.ink.rgb) {
                     let new = u16::from(new);
-                    // 255 × 256 ＋ 128 は、16 ビットに収まる
+                    // 255 × 256 + 128 fits in 16 bits
                     color[row].iter_mut().zip(&dense).for_each(|(old, a)| *old = (*old * (256 - a) + new * a + 128) >> 8);
                 }
             }

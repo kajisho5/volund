@@ -1,4 +1,4 @@
-//! 本物の OS に窓を開いて、触る。Linux では、試験ごとに別の X11 のサーバー（Xvfb）を使う
+//! Opens a window on the real OS and touches it. On Linux, each test uses an X11 server of its own (Xvfb)
 
 use super::*;
 use crate::view::parts::Face;
@@ -20,7 +20,7 @@ pub(super) use win32::*;
 #[cfg(target_os = "linux")]
 pub(crate) use x11::*;
 
-/// CLAP の窓。ホストは時計を持たない
+/// A CLAP window. The host has no clock
 struct Clap<'a> {
     rig: &'a mut Rig,
     gui: &'static abi::Gui,
@@ -29,7 +29,7 @@ impl Clap<'_> {
     fn open(rig: &mut Rig, parent: usize) -> Clap<'_> {
         let gui: &'static abi::Gui = rig.find(abi::GUI);
         let plugin = rig.plugin;
-        // SAFETY: plugin は、rig が消えるまで生きている。渡すものは、呼び終わるまで生きている
+        // SAFETY: plugin lives until rig is gone. What is passed lives until the call ends
         unsafe {
             assert!((gui.is_supported)(plugin, KIND.0.as_ptr(), false));
             assert!(!(gui.is_supported)(plugin, KIND.0.as_ptr(), true) && !(gui.is_supported)(plugin, c"other".as_ptr(), false));
@@ -44,7 +44,7 @@ impl Clap<'_> {
     fn beat(&self) {
         Peer::turn_clock(self.rig);
     }
-    /// 動き終わるまで
+    /// Until the movement ends
     fn settle(&self) {
         let start = Instant::now();
         while start.elapsed() < Duration::from_millis(900) {
@@ -53,48 +53,48 @@ impl Clap<'_> {
     }
     fn size(&self) -> (u32, u32) {
         let (mut width, mut height) = (0, 0);
-        // SAFETY: open() と同じ
+        // SAFETY: the same as in open()
         unsafe { assert!((self.gui.size)(self.rig.plugin, &raw mut width, &raw mut height)) };
         (width, height)
     }
-    /// 窓がなくなったことに気付くまで
+    /// Until it notices that the window is gone
     fn lose(self) {
-        // Linux では、次の時計で気付く。ほかでは、時計も窓と一緒になくなるので、ホストが閉じるときになる
+        // On Linux it notices at the next beat of the clock. Elsewhere the clock goes with the window, so that is when the host closes it
         #[cfg(target_os = "linux")]
         (0..2).for_each(|_| self.beat());
         #[cfg(not(target_os = "linux"))]
         self.close();
     }
     fn close(self) {
-        // SAFETY: 同じ
+        // SAFETY: the same
         unsafe { (self.gui.destroy)(self.rig.plugin) };
     }
 }
 
-/// つまみの部品の、輪のまんなか
+/// The middle of the ring in the part of a knob
 pub(super) fn middle(param: u32) -> (f32, f32) {
     let face = Face::standard(&INFO);
     let part = face.parts.iter().find(|part| INFO.params[part.param].n == param).unwrap();
     ((part.area.x0 + part.area.x1) * 0.5, part.area.y0 + 49.0)
 }
-/// 画面の外や、親の窓の外にあって、読めない所
-#[cfg_attr(not(windows), expect(dead_code, reason = "ほかの OS では、全部を読める"))]
+/// A place that cannot be read, because it is off the screen or outside the parent window
+#[cfg_attr(not(windows), expect(dead_code, reason = "on the other OSes everything can be read"))]
 pub(super) const HIDDEN: u32 = u32::MAX;
-/// 窓の絵が、待っている絵と同じか。違えば、どこが違うかを言う
+/// Is the picture in the window the same as the one expected? If not, says where it differs
 pub(super) fn check(shown: &[u32], want: &[u32], width: u32, what: &str) {
     assert_eq!(shown.len(), want.len(), "{what}");
     let seen = shown.iter().filter(|x| **x != u32::MAX).count();
-    assert!(seen * 4 > shown.len(), "{what}：見えている所が少なすぎる（{seen} / {}）", shown.len());
+    assert!(seen * 4 > shown.len(), "{what}: too little of it can be seen ({seen} / {})", shown.len());
     let wrong: Vec<usize> = (0..want.len()).filter(|i| shown[*i] != u32::MAX && shown[*i] != want[*i]).collect();
     let Some(first) = wrong.first() else { return };
     let (width, last) = (width as usize, wrong[wrong.len() - 1]);
     let (left, right) = wrong.iter().fold((width, 0), |(left, right), i| (left.min(i % width), right.max(i % width)));
     panic!(
-        "{what}：{} 点が違う。横 {left}〜{right}、縦 {}〜{}。はじめの点は {:06x}（{:06x} のはず）",
+        "{what}: {} pixels differ. Across {left} to {right}, down {} to {}. The first one is {:06x} (should be {:06x})",
         wrong.len(), first / width, last / width, shown[*first], want[*first]
     );
 }
-/// 今の値で、初めから描いた絵
+/// A picture painted from scratch with the current values
 fn fresh(rig: &Rig, width: u32, height: u32) -> Vec<u32> {
     fresh_of(&INFO.params.iter().map(|p| rig.value(p.n)).collect::<Vec<_>>(), width, height)
 }
@@ -107,8 +107,8 @@ pub(super) fn fresh_of(values: &[f64], width: u32, height: u32) -> Vec<u32> {
 }
 
 #[test]
-fn 窓_重い絵でも_描く時間は全体の_4_割まで() {
-    // (1 回に描く時間, 1 秒に描く回数の下と上)
+fn window_heavy_pictures_take_at_most_40_percent_of_the_time() {
+    // (time to draw once, fewest and most drawings in 1 second)
     for (cost, least, most) in [(1.0, 62, 63), (6.0, 62, 63), (8.0, 31, 32), (12.0, 31, 32), (20.0, 15, 21), (60.0, 7, 9)] {
         let (start, cost) = (Instant::now(), Duration::from_secs_f32(cost / 1000.0));
         let (mut pace, mut now, mut count) = (Pace::default(), start, 0);
@@ -119,18 +119,18 @@ fn 窓_重い絵でも_描く時間は全体の_4_割まで() {
                 count += 1;
                 now += cost;
             }
-            // 次に時計が鳴るまで待つ
+            // Wait until the clock beats next
             let beat = Duration::from_millis(BEAT.into());
             now = start + beat * ((now - start).as_micros() / beat.as_micros() + 1) as u32;
         }
-        assert!((least..=most).contains(&count), "{cost:?} の絵を、1 秒に {count} 回描いた");
-        // 休む長さには上限があるので、60 ミリ秒もかかる絵だけは半分を超える
-        assert!(cost > Duration::from_millis(33) || cost * count <= Duration::from_millis(410), "{cost:?} の絵に {:?} 使った", cost * count);
+        assert!((least..=most).contains(&count), "drew a picture of {cost:?} {count} times in 1 second");
+        // The length of a break has a limit, so only a picture that takes as long as 60 milliseconds goes over half
+        assert!(cost > Duration::from_millis(33) || cost * count <= Duration::from_millis(410), "a picture of {cost:?} took {:?}", cost * count);
     }
 }
 
 #[test]
-fn 窓_clap_開いて引くと音とホストと絵に届く() {
+fn window_clap_drag_reaches_the_sound_the_host_and_the_picture() {
     let _server = Server::start();
     let mut peer = Peer::new();
     let mut rig = rig::<Scope>(&[]);
@@ -138,21 +138,21 @@ fn 窓_clap_開いて引くと音とホストと絵に届く() {
     let clap = Clap::open(&mut rig, peer.parent);
     let window = peer.children()[0];
     let (width, height) = clap.size();
-    check(&peer.picture(window, width, height), &fresh(clap.rig, width, height), width, "初めの絵");
+    check(&peer.picture(window, width, height), &fresh(clap.rig, width, height), width, "the first picture");
 
-    // LEVEL は 0〜1 で、初めは 0。40 画素上げると 0.2
+    // LEVEL is 0 to 1 and starts at 0. Dragging up by 40 pixels gives 0.2
     let (x, y) = middle(LEVEL);
     clap.rig.told.clear();
     peer.press(window, x, y);
     clap.beat();
     clap.rig.run(&Audio::new(64));
     let level = |rig: &Rig| rig.told.iter().filter(|told| told.param == LEVEL).map(|told| told.kind).collect::<Vec<_>>();
-    assert_eq!(level(clap.rig), [abi::GESTURE_BEGIN], "つかんだだけ");
+    assert_eq!(level(clap.rig), [abi::GESTURE_BEGIN], "only grabbed");
     for i in 1..=10 {
         peer.drag(window, x, y - 4.0 * i as f32);
         clap.beat();
         let out = clap.rig.run(&Audio::new(64));
-        assert!((out.0[1][63] - 0.02 * i as f32).abs() < 1e-6, "音に届いていない：{}", out.0[1][63]);
+        assert!((out.0[1][63] - 0.02 * i as f32).abs() < 1e-6, "did not reach the sound: {}", out.0[1][63]);
     }
     peer.release(window, x, y - 40.0);
     clap.beat();
@@ -163,23 +163,23 @@ fn 窓_clap_開いて引くと音とホストと絵に届く() {
     assert_eq!(level(clap.rig), wanted);
     assert!((clap.rig.value(LEVEL) - 0.2).abs() < 1e-9);
     clap.settle();
-    check(&peer.picture(window, width, height), &fresh(clap.rig, width, height), width, "引いたあとの絵");
+    check(&peer.picture(window, width, height), &fresh(clap.rig, width, height), width, "the picture after the drag");
 
-    // ホストが動かした値も、絵に出る
+    // A value moved by the host appears in the picture too
     clap.rig.play(&Audio::new(64), &[(0, LEVEL, 0.9)], 64);
     clap.settle();
-    check(&peer.picture(window, width, height), &fresh(clap.rig, width, height), width, "ホストが動かしたあとの絵");
+    check(&peer.picture(window, width, height), &fresh(clap.rig, width, height), width, "the picture after the host moved it");
 
-    // 上に別の窓が乗って、なくなっても、元の絵に戻る
+    // Even when another window has been on top and is gone again, the picture is back as it was
     peer.cover(window);
     clap.beat();
-    check(&peer.picture(window, width, height), &fresh(clap.rig, width, height), width, "隠れて出てきたあとの絵");
+    check(&peer.picture(window, width, height), &fresh(clap.rig, width, height), width, "the picture after it was covered and came back");
     clap.close();
-    assert!(peer.children().is_empty(), "閉じても窓が残っている");
+    assert!(peer.children().is_empty(), "the window is still there after closing");
 }
 
 #[test]
-fn 窓_clap_音を流していなくても届き_2_回押すと戻り_ホイールでも動く() {
+fn window_clap_works_without_sound_with_double_press_and_wheel() {
     let _server = Server::start();
     let mut peer = Peer::new();
     let mut rig = rig::<Scope>(&[(LEVEL, 0.5)]);
@@ -192,7 +192,7 @@ fn 窓_clap_音を流していなくても届き_2_回押すと戻り_ホイー�
     }
     clap.beat();
     assert!((clap.rig.value(LEVEL) - 0.53).abs() < 1e-9, "{}", clap.rig.value(LEVEL));
-    peer.wheel(window, x, y, false, true); // Shift で細かく
+    peer.wheel(window, x, y, false, true); // with Shift, in fine steps
     clap.beat();
     assert!((clap.rig.value(LEVEL) - 0.529).abs() < 1e-9, "{}", clap.rig.value(LEVEL));
     for _ in 0..2 {
@@ -201,7 +201,7 @@ fn 窓_clap_音を流していなくても届き_2_回押すと戻り_ホイー�
     }
     clap.beat();
     assert_eq!(clap.rig.value(LEVEL), 0.0);
-    // 止まっている間に決めた値で、鳴り始める
+    // It starts to sound with the value set while it was stopped
     peer.wheel(window, x, y, true, false);
     clap.beat();
     assert!(clap.rig.start(48000.0));
@@ -211,27 +211,27 @@ fn 窓_clap_音を流していなくても届き_2_回押すと戻り_ホイー�
 }
 
 #[test]
-fn 窓_clap_大きさを変える() {
+fn window_clap_resizing() {
     let _server = Server::start();
     let mut peer = Peer::new();
     let mut rig = rig::<Scope>(&[]);
     let clap = Clap::open(&mut rig, peer.parent);
     let window = peer.children()[0];
     let (width, height) = clap.size();
-    // SAFETY: Clap::open() と同じ
+    // SAFETY: the same as in Clap::open()
     unsafe {
         let plugin = clap.rig.plugin;
         assert!((clap.gui.can_resize)(plugin));
         let mut hints = abi::ResizeHints { across: false, down: false, keep_shape: false, width: 0, height: 0 };
         assert!((clap.gui.resize_hints)(plugin, &raw mut hints) && hints.keep_shape && (hints.width, hints.height) == (width, height));
-        // 比を守った大きさに直す。小さすぎるもの、大きすぎるものも
+        // Corrects to a size that keeps the proportions, also when it is too small or too large
         for (w, h) in [(width * 2, height), (width, height * 2), (1, 1), (90000, 90000), (width * 3 / 2, height * 3 / 2)] {
             let (mut a, mut b) = (w, h);
             assert!((clap.gui.adjust_size)(plugin, &raw mut a, &raw mut b));
             assert!((a as f32 / b as f32 / (width as f32 / height as f32) - 1.0).abs() < 0.01, "{w}×{h} → {a}×{b}");
             assert!(a >= width / 2 && a <= width * 3 + 1);
         }
-        // 比の合わない大きさにされても、入る大きさで描く
+        // Even if given a size of other proportions, it draws at the size that fits
         for (w, h) in [(width * 3 / 2, height * 3 / 2), (width + 211, height), (width, height + 100), (width / 2, height / 3), (width, height)] {
             assert!((clap.gui.set_size)(plugin, w, h));
             clap.beat();
@@ -243,7 +243,7 @@ fn 窓_clap_大きさを変える() {
 }
 
 #[test]
-fn 窓_clap_数を打つ間だけキーを預かる() {
+fn window_clap_takes_the_keys_only_while_a_number_is_typed() {
     let _server = Server::start();
     let mut peer = Peer::new();
     let mut rig = rig::<Scope>(&[]);
@@ -251,10 +251,10 @@ fn 窓_clap_数を打つ間だけキーを預かる() {
     let window = peer.children()[0];
     let before = peer.focus();
     let (x, y) = middle(LEVEL);
-    // 名前の行を押すと、打てるようになる
+    // Press the line with the name, and you can type
     peer.press(window, x, y + 56.0);
     peer.release(window, x, y + 56.0);
-    // 絵が重くて、描くのを休んでいる回でも、すぐに預かる
+    // It takes them at once, even at a beat where drawing takes a break because the picture is heavy
     RESTING.set(true);
     clap.beat();
     RESTING.set(false);
@@ -263,13 +263,13 @@ fn 窓_clap_数を打つ間だけキーを預かる() {
     clap.beat();
     clap.beat();
     assert!((clap.rig.value(LEVEL) - 0.72).abs() < 1e-9, "{}", clap.rig.value(LEVEL));
-    assert_eq!(peer.focus(), before, "打ち終わったら、キーを返す");
+    assert_eq!(peer.focus(), before, "gives the keys back once the typing is done");
     clap.close();
 }
 
-/// つかんでいる途中で、ホストが窓を隠すか、ほかの親へ移す。離した知らせは来ないので、こちらで離す
+/// While a knob is held, the host hides the window or moves it to another parent. No release will come, so it lets go by itself
 #[test]
-fn 窓_clap_隠しても移しても_つかんだままにしない() {
+fn window_clap_hidden_or_moved_does_not_leave_a_knob_held() {
     let _server = Server::start();
     let mut peer = Peer::new();
     let (x, y) = middle(LEVEL);
@@ -281,7 +281,7 @@ fn 窓_clap_隠しても移しても_つかんだままにしない() {
         clap.beat();
         clap.rig.run(&Audio::new(64));
         assert_eq!(clap.rig.told.last().map(|told| told.kind), Some(abi::GESTURE_BEGIN));
-        // SAFETY: Clap::open() と同じ
+        // SAFETY: the same as in Clap::open()
         unsafe {
             if moved {
                 assert!((clap.gui.set_parent)(clap.rig.plugin, &abi::Window { kind: KIND.0.as_ptr(), handle: std::ptr::without_provenance_mut(peer.parent) }));
@@ -290,16 +290,16 @@ fn 窓_clap_隠しても移しても_つかんだままにしない() {
             }
         }
         clap.rig.run(&Audio::new(64));
-        assert_eq!(clap.rig.told.last().map(|told| told.kind), Some(abi::GESTURE_END), "移した：{moved}");
+        assert_eq!(clap.rig.told.last().map(|told| told.kind), Some(abi::GESTURE_END), "moved: {moved}");
         let window = peer.children()[0];
         peer.release(window, x, y);
         clap.close();
     }
 }
 
-/// ホストが先に親の窓を消す、閉じずに捨てる、つかんだまま閉じる、など
+/// The host destroys the parent window first, throws it away without closing, closes it while a knob is held, and so on
 #[test]
-fn 窓_clap_変な終わり方でも落ちず_つかんだままにしない() {
+fn window_clap_strange_ends_do_not_crash_or_leave_a_knob_held() {
     let _server = Server::start();
     let mut peer = Peer::new();
     let (x, y) = middle(LEVEL);
@@ -321,17 +321,17 @@ fn 窓_clap_変な終わり方でも落ちず_つかんだままにしない() {
         rig.run(&Audio::new(64));
         assert_eq!(rig.told.last().map(|told| told.kind), Some(abi::GESTURE_END));
     }
-    drop(rig); // 窓を閉じずに捨てる
+    drop(rig); // thrown away without closing the window
 
-    // 親がない、サーバーがない
+    // No parent, no server
     let mut rig = super::rig::<Scope>(&[]);
     let gui: &abi::Gui = rig.find(abi::GUI);
     let window = |handle: usize| abi::Window { kind: KIND.0.as_ptr(), handle: std::ptr::without_provenance_mut(handle) };
-    // SAFETY: Clap::open() と同じ
+    // SAFETY: the same as in Clap::open()
     unsafe {
         assert!((gui.create)(rig.plugin, KIND.0.as_ptr(), false));
         assert!(!(gui.set_parent)(rig.plugin, &window(0)));
-        #[cfg(not(target_os = "macos"))] // NSView かどうかは、確かめようがない
+        #[cfg(not(target_os = "macos"))] // there is no way to check whether it is an NSView
         assert!(!(gui.set_parent)(rig.plugin, &window(0xdead)));
         break_system();
         assert!(!(gui.set_parent)(rig.plugin, &window(peer.parent)));

@@ -1,4 +1,4 @@
-//! 画面の試験
+//! Tests of the picture in the window
 
 use crate::glue::{Curve, PageInfo, ParamInfo, PluginInfo};
 use crate::runtime::taste::{CYCLE, Wave};
@@ -14,7 +14,7 @@ use std::collections::BTreeMap;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 
-/// どの種類の部品も出てくる製品
+/// A product in which every kind of part appears
 pub(super) static SAMPLE: PluginInfo = PluginInfo {
     name: c"First Blade",
     params: &[
@@ -42,9 +42,9 @@ fn blank(screen: &Screen) -> Vec<u32> {
 
 const FRAME: f32 = 1.0 / 60.0;
 
-/// 少しずつ塗り直した絵は、最初から塗った絵と 1 画素も違わない。動いている途中は、どの時刻でも塗り残しがない
+/// A picture painted again bit by bit is the same, to the pixel, as one painted from scratch. While it moves, nothing is left unpainted at any moment
 #[test]
-fn 画面_変わった所だけ塗っても同じ絵() {
+fn screen_painting_only_what_changed_gives_the_same_picture() {
     for (info, theme, zoom) in [(&SAMPLE, LIGHT, 1.0), (&INFO, DARK, 1.0), (&SAMPLE, DARK, 1.37), (&SAMPLE, LIGHT, 2.0)] {
         let (mut values, mut seed) = (defaults(info), 7_u32);
         let mut kept = Screen::new(info, theme, zoom, &values);
@@ -57,36 +57,36 @@ fn 画面_変わった所だけ塗っても同じ絵() {
         for turn in 0..60 {
             let i = (dice() * values.len() as f64) as usize;
             let (p, top) = (&info.params[i], info.params[i].host_max());
-            // 小さな動きも、端から端への動きも
+            // Small movements, and movements from end to end
             let to = if turn % 3 == 0 { dice() } else { values[i] / top + dice() * 0.06 - 0.03 };
             values[i] = p.clean_host(to * (top + if p.curve == Curve::Step { 0.999 } else { 0.0 }));
-            // 3 回に 1 回は、動き終わる前に次へ
+            // One time in 3, on to the next before the movement ends
             let mut frames = if turn % 3 == 1 { 5 } else { 200 };
             while kept.step(&values, FRAME) && frames > 0 {
                 let count = kept.paint_into(&mut picture);
-                assert!(count * 4 < all, "1 つ動かすだけで、{all} 枚のうち {count} 枚も塗った");
+                assert!(count * 4 < all, "moving just one painted {count} of {all} tiles");
                 frames -= 1;
             }
             kept.paint_into(&mut picture);
             if turn % 3 != 1 {
                 kept.step(&values, FRAME);
-                assert_eq!(kept.paint_into(&mut picture), 0, "動き終わっても塗っている");
+                assert_eq!(kept.paint_into(&mut picture), 0, "still painting after the movement ended");
                 let mut fresh = blank(&kept);
                 Screen::new(info, theme, zoom, &values).paint_into(&mut fresh);
-                assert!(picture == fresh, "{turn} 回目に、つまみ {i} を {} にしたあと", values[i]);
+                assert!(picture == fresh, "turn {turn}: after setting knob {i} to {}", values[i]);
             }
-            // 途中の形でも、全部を塗り直した絵と同じ
+            // In-between shapes are also the same as a picture in which everything was painted again
             let mut whole = blank(&kept);
             kept.canvas.spoil_all();
             kept.paint_into(&mut whole);
-            assert!(picture == whole, "{turn} 回目の途中");
+            assert!(picture == whole, "in the middle of turn {turn}");
         }
     }
 }
 
-/// 先の端が先に伸び、後ろの端があとから着く。行き過ぎず、0.75 秒で止まり、画面の間隔が違っても同じ時刻に同じ形になる
+/// The front end reaches out first, the back end follows. No overshoot, still after 0.75 seconds, and the same shape at the same time at any frame rate
 #[test]
-fn 画面_線の動き() {
+fn screen_movement_of_the_line() {
     let goal = (54.0, 85.0);
     let mut fine = Pose::at((0.0, 28.0));
     let (mut longest, mut before) = (0.0_f32, fine.ends());
@@ -108,9 +108,9 @@ fn 画面_線の動き() {
     assert!(!fine.step(goal, FRAME));
 }
 
-/// 選ぶ部品は、次のコマでもう太くなり、ためてから出て、元の太さで止まる。途中で選び直しても、止まらずに向きを変える
+/// A part for choosing is thicker by the next frame, waits, sets off, and stops at its old thickness. Another choice on the way turns it round without a stop
 #[test]
-fn 画面_選ぶ線は太くなってから動く() {
+fn screen_line_under_a_choice_swells_before_it_moves() {
     let (from, goal, back) = ((0.0, 28.0), (54.0, 85.0), (100.0, 128.0));
     let run = |frames: f32, count: usize| {
         let mut line = Leap::at(from);
@@ -123,7 +123,7 @@ fn 画面_選ぶ線は太くなってから動く() {
     assert!(first.thick() > 1.2 && first.ends() == from, "{first:?}");
     assert!(run(1.0, 5).thick() > 2.2 && run(1.0, 5).ends() == from);
     assert!(run(1.0, 8).ends().1 > from.1 + 5.0, "{:?}", run(1.0, 8));
-    let (fine, coarse) = (run(0.25, 48), run(12.0, 1)); // 0.2 秒
+    let (fine, coarse) = (run(0.25, 48), run(12.0, 1)); // 0.2 seconds
     assert!((fine.ends().1 - coarse.ends().1).abs() < 0.02 && (fine.thick() - coarse.thick()).abs() < 0.002, "{fine:?} {coarse:?}");
     let mut done = run(1.0, 60);
     assert!(done.ends() == goal && done.thick() == 1.0 && !done.step(goal, true, FRAME), "{done:?}");
@@ -131,18 +131,18 @@ fn 画面_選ぶ線は太くなってから動く() {
     let mut line = run(1.0, 8);
     let before = line.ends();
     line.step(back, true, FRAME);
-    assert!(line.ends().1 > before.1, "動いている途中で選び直したら、止まった");
-    // 0.4 秒おきに続けて押しても、毎回太くなる
+    assert!(line.ends().1 > before.1, "it stopped when another was chosen on the way");
+    // Even when pressed every 0.4 seconds, it swells every time
     let mut quick = run(1.0, 24);
     (0..4).for_each(|_| assert!(quick.step(from, true, FRAME)));
     assert!(quick.thick() > 2.0 && (quick.ends().0 - goal.0).abs() < 2.0, "{quick:?}");
-    // つまみは、ためずにすぐ動く
+    // A knob moves at once, without holding
     let mut knob = Leap::at(from);
     knob.step(goal, false, FRAME);
     assert!(knob.ends().1 > from.1 && knob.thick() == 1.0);
 }
 
-/// どのつまみも、使えるものなら同じ 1 つの見た目にした製品
+/// A product in which every knob that can take it has the same one look
 pub(super) fn with_look(name: &'static str) -> &'static PluginInfo {
     static MADE: Mutex<BTreeMap<&str, &'static PluginInfo>> = Mutex::new(BTreeMap::new());
     MADE.lock().unwrap().entry(name).or_insert_with(|| {
@@ -154,15 +154,15 @@ pub(super) fn with_look(name: &'static str) -> &'static PluginInfo {
 fn named(kind: impl Fn(&Look) -> bool) -> Vec<&'static str> {
     look::NAMES.iter().copied().filter(|name| kind(&look::find(name).unwrap())).collect()
 }
-/// drive が大きいほど、選んだものが後ろほど、角ばる音
+/// The larger drive is, and the later the choice, the squarer the wave
 fn square(values: &[f64]) -> Option<Wave> {
     let hard = 1.0 + 8.0 * values[3] as f32 + 3.0 * values[5] as f32;
     Some(std::array::from_fn(|i| (hard * (std::f32::consts::TAU * i as f32 / CYCLE as f32).sin()).clamp(-1.0, 1.0)))
 }
 
-/// どの動きも、途中のどのコマでも塗り残しがなく、選んだものの下で止まり、続けて押しても最後に押したものに着く
+/// Every movement: nothing left unpainted at any frame on the way, it stops under what was chosen, and after repeated presses it reaches the last one pressed
 #[test]
-fn 画面_選ぶ線の動き_全部() {
+fn screen_all_movements_of_the_line_under_a_choice() {
     let names = named(|look| matches!(look, Look::Gait(_)));
     assert_eq!(names.len(), 12);
     for name in names {
@@ -173,7 +173,7 @@ fn 画面_選ぶ線の動き_全部() {
             kept.listen(|| Box::new(square));
             let mut picture = blank(&kept);
             let all = kept.paint_into(&mut picture);
-            // 0.4 秒おきに押す。最後は、動いている途中で 2 回変える
+            // Pressed every 0.4 seconds. At the end, changed twice while it is moving
             for (turn, (param, to, frames)) in [(5, 1.0, 24), (8, 2.0, 24), (5, 0.0, 24), (8, 0.0, 3), (8, 1.0, 5), (8, 2.0, 600)].into_iter().enumerate() {
                 values[param] = to;
                 let mut moved = 0;
@@ -182,30 +182,30 @@ fn 画面_選ぶ線の動き_全部() {
                         break;
                     }
                     let count = kept.paint_into(&mut picture);
-                    assert!(count * 3 < all, "{name}：{all} 枚のうち {count} 枚も塗った");
+                    assert!(count * 3 < all, "{name}: painted {count} of {all} tiles");
                     moved += usize::from(count > 0);
                     if frame % 3 == 0 {
                         let mut whole = blank(&kept);
                         kept.canvas.spoil_all();
                         kept.paint_into(&mut whole);
-                        assert!(picture == whole, "{name} の {turn} 回目、{frame} コマ目");
+                        assert!(picture == whole, "{name}, turn {turn}, frame {frame}");
                     }
                 }
-                assert!(moved >= 3, "{name} の {turn} 回目に、動かなかった");
+                assert!(moved >= 3, "{name} did not move in turn {turn}");
             }
-            assert!(!kept.step(&values, FRAME), "{name} が止まらない");
+            assert!(!kept.step(&values, FRAME), "{name} does not stop");
             let mut fresh = blank(&kept);
             let mut other = Screen::new(info, theme, zoom, &values);
             other.listen(|| Box::new(square));
             other.paint_into(&mut fresh);
-            assert!(picture == fresh, "{name} が、選んだものの下で止まらない");
+            assert!(picture == fresh, "{name} does not stop under what was chosen");
         }
     }
 }
 
-/// 波形の線は、ほかのつまみを動かしても変わる。動かし続けても、聞き直すのは 1 秒に 15 回くらいまで
+/// The waveform line changes when other knobs are moved too. While one keeps moving, it listens again only up to about 15 times a second
 #[test]
-fn 画面_波形の線は聞き直す() {
+fn screen_waveform_line_listens_again() {
     let heard = Arc::new(AtomicUsize::new(0));
     let count = heard.clone();
     let info = with_look("waveform");
@@ -225,19 +225,19 @@ fn 画面_波形の線は聞き直す() {
         values[3] = f64::from(i) / 60.0;
         screen.step(&values, FRAME);
     }
-    assert!((8..=2 * 16).contains(&heard.load(Ordering::Relaxed)), "{} 回", heard.load(Ordering::Relaxed)); // 波形の線は 2 つある
+    assert!((8..=2 * 16).contains(&heard.load(Ordering::Relaxed)), "{} times", heard.load(Ordering::Relaxed)); // there are two waveform lines
     while screen.step(&values, FRAME) {}
     screen.paint_into(&mut picture);
-    assert!(before[line.clone()] != picture[line], "Drive を動かしても、線の形が同じ");
-    // 何も変わらなければ、聞き直さない
+    assert!(before[line.clone()] != picture[line], "the line has the same shape after Drive was moved");
+    // If nothing changes, it does not listen again
     heard.store(0, Ordering::Relaxed);
     (0..60).for_each(|_| assert!(!screen.step(&values, FRAME)));
     assert_eq!(heard.load(Ordering::Relaxed), 0);
-    // 波形の線がない窓は、製品をもう 1 つ作ることもしない
-    Screen::new(&SAMPLE, LIGHT, 1.0, &values).listen(|| panic!("聞こうとした"));
+    // A window with no waveform line does not make one more instance of the product either
+    Screen::new(&SAMPLE, LIGHT, 1.0, &values).listen(|| panic!("it tried to listen"));
 }
 
-/// 窓を、利用者の手で動かす。途中のどのコマでも、塗り残しがないことを確かめる
+/// Moves the window with the hand of a user. Checks at every frame on the way that nothing is left unpainted
 struct Hands {
     name: &'static str,
     info: &'static PluginInfo,
@@ -261,7 +261,7 @@ impl Hands {
         let all = screen.paint_into(&mut picture);
         Hands { name, info, screen, values, picture, all, from: at(0.0, 0.0), acts: Vec::new(), frame: 0 }
     }
-    /// つまみ `param` の部品の左上から
+    /// From the top left of the part of the knob `param`
     fn place(&self, param: usize, x: f32, y: f32) -> Point {
         let area = self.screen.face.parts.iter().find(|part| part.param == param).unwrap().area;
         at(area.x0 + x, area.y0 + y)
@@ -278,27 +278,27 @@ impl Hands {
             }
         }
     }
-    /// 1 コマ。まだ動いていれば true
+    /// One frame. true while it still moves
     fn frame(&mut self) -> bool {
         let moving = self.screen.step(&self.values, FRAME);
         let count = self.screen.paint_into(&mut self.picture);
-        assert!(count * 3 < self.all || self.name == "pages", "{}：{} 枚のうち {count} 枚も塗った", self.name, self.all);
+        assert!(count * 3 < self.all || self.name == "pages", "{}: out of {} tiles, painted {count}", self.name, self.all);
         self.frame += 1;
         if self.frame.is_multiple_of(3) {
             let mut whole = blank(&self.screen);
             self.screen.canvas.spoil_all();
             self.screen.paint_into(&mut whole);
-            assert!(self.picture == whole, "{} の {} コマ目に、塗り残しがある", self.name, self.frame);
+            assert!(self.picture == whole, "{}, frame {}: something is left unpainted", self.name, self.frame);
         }
         moving
     }
-    /// 止まるまで待って、初めからその値だった絵と同じことを確かめる
+    /// Waits until it stops, and checks that the picture is the same as one that had these values from the start
     fn rest(&mut self) {
-        assert!((0..600).any(|_| !self.frame()), "{} が止まらない", self.name);
+        assert!((0..600).any(|_| !self.frame()), "{} does not stop", self.name);
         self.frame();
         let mut fresh = blank(&self.screen);
         Screen::new(self.info, self.screen_theme(), self.zoom(), &self.values).paint_into(&mut fresh);
-        assert!(self.picture == fresh, "{} が、値の所で止まらない", self.name);
+        assert!(self.picture == fresh, "{} does not stop at the value", self.name);
     }
     fn screen_theme(&self) -> crate::view::sheet::Theme {
         self.screen.theme()
@@ -313,9 +313,9 @@ const OUT: usize = 2;
 const PHASE: usize = 8;
 const LIMIT: usize = 7;
 
-/// つまみの見た目はどれも、押して引けば動き、離すと止まり、2 回押すと既定に戻る。ホストには、つかんだ・動いた・離した、の順で届く
+/// Every look of a knob moves when dragged, stops when let go, and goes back to the default on a double press. The host gets grab, move, let go, in that order
 #[test]
-fn 画面_つまみの見た目_全部() {
+fn screen_all_looks_of_a_knob() {
     let names = named(|look| look.suits(&[]));
     assert_eq!(names.len(), 8, "{names:?}");
     for name in names {
@@ -324,7 +324,7 @@ fn 画面_つまみの見た目_全部() {
             for param in [DRIVE, OUT] {
                 let before = hands.values[param];
                 hands.acts.clear();
-                // うずまきは回す、線は横へ引く、ほかは上へ引く
+                // The spiral is turned, the lines are dragged sideways, the others are dragged up
                 let path = |i: f32| match name {
                     "coil" => at(49.0 + 40.0 * (i * 0.4).sin(), 49.0 - 40.0 * (i * 0.4).cos()),
                     "line" | "string" => at(40.0 + 6.0 * i, 76.0),
@@ -338,31 +338,31 @@ fn 画面_つまみの見た目_全部() {
                     hands.frame();
                 }
                 let after = hands.values[param];
-                assert!((after - before).abs() > 0.05, "{name}：引いても動かない {before} → {after}");
+                assert!((after - before).abs() > 0.05, "{name}: does not move when dragged, {before} → {after}");
                 (0..40).for_each(|_| _ = hands.frame());
                 let end = hands.place(param, path(8.0).x, path(8.0).y);
                 hands.touch(Phase::Up, end, 1);
                 assert!(hands.acts.first() == Some(&Act::Grab(param)) && hands.acts.last() == Some(&Act::Free(param)), "{name} {:?}", hands.acts);
                 assert_eq!(hands.acts.iter().filter(|act| matches!(act, Act::Grab(_) | Act::Free(_))).count(), 2);
                 hands.rest();
-                assert_eq!(hands.values[param], after, "{name}：離したあとに値が動いた");
-                // 自動化で動いても、途中の絵が崩れない
+                assert_eq!(hands.values[param], after, "{name}: the value moved after it was let go");
+                // Moving by automation does not break the picture on the way either
                 hands.values[param] = 0.03;
                 (0..7).for_each(|_| _ = hands.frame());
                 hands.values[param] = 0.98;
                 hands.rest();
                 hands.touch(Phase::Down, start, 2);
                 hands.touch(Phase::Up, start, 2);
-                assert_eq!(hands.values[param], hands.info.params[param].default_host(), "{name}：2 回押しても戻らない");
+                assert_eq!(hands.values[param], hands.info.params[param].default_host(), "{name}: a double press does not bring it back");
                 hands.rest();
             }
         }
     }
 }
 
-/// 0 で引っかかる見た目は、0 の近くで 0 になり、通り過ぎれば離れる
+/// A look that catches at 0 becomes 0 near 0, and comes loose once it is past
 #[test]
-fn 画面_まんなかで引っかかる() {
+fn screen_looks_that_catch_in_the_middle() {
     for (name, y) in [("centre", 49.0), ("string", 76.0)] {
         let mut hands = Hands::new(name, LIGHT, 1.0);
         hands.values[OUT] = 0.4;
@@ -380,9 +380,9 @@ fn 画面_まんなかで引っかかる() {
     }
 }
 
-/// 段階を回して選ぶ見た目。長い名前でも、開かずに選べる。引くと 1 段ずつ、いちばん近い段に止まる
+/// Looks for turning through steps. Even long names can be chosen without opening. Dragging goes one step at a time and stops at the nearest one
 #[test]
-fn 画面_段を回して選ぶ_全部() {
+fn screen_all_looks_for_turning_through_steps() {
     let names = named(|look| look.suits(&["Low", "High"]) && matches!(look, Look::Dial(_)));
     assert_eq!(names, ["notch", "dock"]);
     for name in names {
@@ -413,9 +413,9 @@ fn 画面_段を回して選ぶ_全部() {
     }
 }
 
-/// 切り替えの見た目はどれも、押すと入り、もう 1 度押すと切れる。動いている途中で押し直しても、最後の値の形で止まる
+/// Every look of a switch goes on when pressed and off when pressed again. Pressed again while it moves, it stops in the shape of the last value
 #[test]
-fn 画面_切り替えの見た目_全部() {
+fn screen_all_looks_of_a_switch() {
     let names = named(|look| look.suits(&["Off", "On"]));
     assert_eq!(names.len(), 5, "{names:?}");
     for name in names {
@@ -434,7 +434,7 @@ fn 画面_切り替えの見た目_全部() {
     }
 }
 
-/// `count` 個のつまみを、自動で 8 個ずつ分けた製品と、自分で分けた製品
+/// A product with `count` knobs, put on pages of 8 automatically or by its maker
 pub(super) fn with_pages(count: u32, auto_pages: bool) -> &'static PluginInfo {
     let mut params = SAMPLE.params[..3].to_vec();
     params.extend((0..count).map(|i| match i % 5 {
@@ -447,30 +447,30 @@ pub(super) fn with_pages(count: u32, auto_pages: bool) -> &'static PluginInfo {
     Box::leak(Box::new(PluginInfo { params: params.leak(), pages: pages.leak(), auto_pages, ..SAMPLE }))
 }
 
-/// つまみがいくつあっても、どれかのページに 1 回ずつ出る。部品どうしは重ならず、窓からもはみ出さない。自動で分けただけなら、入るかぎり 1 枚で見せる
+/// However many knobs, each appears once on some page. Parts do not overlap or stick out of the window. Split only automatically, it is one sheet while it fits
 #[test]
-fn 画面_全部のつまみが出る() {
+fn screen_shows_every_knob() {
     for (count, auto, tabs) in [(1, true, 0), (6, true, 0), (7, true, 0), (11, true, 0), (20, true, 0), (60, true, 8), (6, false, 0), (7, false, 2), (30, false, 4)] {
         let face = Face::standard(with_pages(count, auto));
-        assert_eq!(face.tabs.len(), tabs, "{count} 個");
+        assert_eq!(face.tabs.len(), tabs, "{count} knobs");
         let mut seen: Vec<usize> = face.parts.iter().map(|part| part.param).collect();
         seen.sort_unstable();
-        assert_eq!(seen, (0..count as usize + 3).collect::<Vec<_>>(), "{count} 個");
+        assert_eq!(seen, (0..count as usize + 3).collect::<Vec<_>>(), "{count} knobs");
         for (i, a) in face.parts.iter().enumerate() {
-            assert!(a.area.x0 >= 27.9 && a.area.x1 <= face.width - 27.9 && a.area.y1 < face.height, "{count} 個の {i} 番目 {a:?}");
+            assert!(a.area.x0 >= 27.9 && a.area.x1 <= face.width - 27.9 && a.area.y1 < face.height, "{count} knobs, number {i}, {a:?}");
             for b in &face.parts[..i] {
                 let same = a.page.is_none() || b.page.is_none() || a.page == b.page;
-                assert!(!same || a.area.x1 <= b.area.x0 || b.area.x1 <= a.area.x0 || a.area.y1 <= b.area.y0 || b.area.y1 <= a.area.y0, "{count} 個：{a:?} と {b:?}");
+                assert!(!same || a.area.x1 <= b.area.x0 || b.area.x1 <= a.area.x0 || a.area.y1 <= b.area.y0 || b.area.y1 <= a.area.y0, "{count} knobs: {a:?} and {b:?}");
             }
         }
         assert!(tabs == 0 || face.tabs.windows(2).all(|two| two[0].1 + two[0].2 + 8.0 < two[1].1), "{:?}", face.tabs);
-        assert!(face.width <= 28.0 * 2.0 + 126.0 * 6.0 && (tabs > 0 || face.height <= 672.0), "{count} 個 {}×{}", face.width, face.height);
+        assert!(face.width <= 28.0 * 2.0 + 126.0 * 6.0 && (tabs > 0 || face.height <= 672.0), "{count} knobs, {}×{}", face.width, face.height);
     }
 }
 
-/// ページの名前を押すと、そのページに替わる。途中のどのコマでも塗り残しがなく、見えていないつまみには触れない。キーで進むと、ページも付いてくる
+/// Pressing the name of a page turns to it. Nothing is left unpainted at any frame, and hidden knobs cannot be touched. Moving on with keys turns the page too
 #[test]
-fn 画面_ページをめくる() {
+fn screen_turning_pages() {
     let info = with_pages(30, false);
     for (theme, zoom) in [(LIGHT, 1.0), (DARK, 1.37)] {
         let mut hands = Hands::of("pages", info, theme, zoom);
@@ -481,17 +481,17 @@ fn 画面_ページをめくる() {
             hands.touch(Phase::Down, to, 1);
             hands.touch(Phase::Up, to, 1);
             assert!(hands.acts.is_empty());
-            // 3 枚目からは、動いている途中で次へ
+            // From the 3rd one on, to the next while it is still moving
             (0..if page == 1 { 5 } else { 90 }).for_each(|_| _ = hands.frame());
             if page != 1 {
-                assert!(!hands.frame(), "止まらない");
+                assert!(!hands.frame(), "it does not stop");
                 let mut fresh = blank(&hands.screen);
                 let mut other = Screen::new(info, theme, zoom, &hands.values);
                 other.open_at(page);
                 other.paint_into(&mut fresh);
-                assert!(hands.picture == fresh, "{page} ページ目");
+                assert!(hands.picture == fresh, "page {page}");
             }
-            // 同じ場所でも、動くのは今のページのつまみだけ
+            // At the same place, only the knob of the current page moves
             let part = hands.screen.face.parts[first(&hands.screen.face, page)].clone();
             let spot = at(part.area.x0 + 49.0, part.area.y0 + 49.0);
             hands.touch(Phase::Down, spot, 1);
@@ -506,14 +506,14 @@ fn 画面_ページをめくる() {
             let part = &hands.screen.face.parts[i];
             let spot = at(part.area.x0 + 20.0, part.area.y0 + 15.0);
             (0..90).for_each(|_| _ = hands.frame());
-            assert_eq!(hands.screen.face.hit(hands.screen.page(), spot), Some(i), "キーで選んだ部品が、見えているページにない");
+            assert_eq!(hands.screen.face.hit(hands.screen.page(), spot), Some(i), "the part chosen with keys is not on the page that is shown");
         }
     }
 }
 
-/// 開いた一覧は、ページの名前も隠す。名前だけが違う 2 つの製品で、一覧を開いた絵が同じになる
+/// An open list hides the names of the pages too. In two products that differ only in those names, the picture with the list open is the same
 #[test]
-fn 画面_開いた一覧がページの名前を隠す() {
+fn screen_open_list_hides_the_names_of_the_pages() {
     const MANY: &[&str] = &["One", "Two", "Three", "Four", "Five", "Six", "Seven"];
     let open = |names: [&'static str; 2]| {
         let plain = with_pages(7, false);
@@ -531,12 +531,12 @@ fn 画面_開いた一覧がページの名前を隠す() {
     };
     let ((closed, opened), (other_closed, other_opened)) = (open(["Main", "Tone"]), open(["Wide", "Echo"]));
     assert!(closed != other_closed && closed != opened);
-    assert!(opened == other_opened, "ページの名前が、一覧の上に残っている");
+    assert!(opened == other_opened, "the name of a page is left on top of the list");
 }
 
-/// 線がかかる所の見積もり（span）は、1 画素も落とさない
+/// The estimate of where a line falls (span) does not miss a single pixel
 #[test]
-fn 画面_線がかかる所を落とさない() {
+fn screen_no_place_where_a_line_falls_is_missed() {
     let lines = [(at(61.3, 58.0), 46.0, 6.5), (at(60.0, 60.0), 55.5, 1.2), (at(70.0, 40.0), 9.0, 13.0), (at(64.0, 64.0), 3.0, 8.0)];
     for (center, r, thick) in lines {
         for to in [0.02, 0.5, 1.0] {
@@ -549,7 +549,7 @@ fn 画面_線がかかる所を落とさない() {
                     let span = pen.span(from, from + 16, y as f32 + 0.5);
                     assert!(span.start >= from && span.end <= from + 16);
                     let lost = (from..from + 16).filter(|x| !span.contains(x) && all[*x] > 0.0).count();
-                    assert_eq!(lost, 0, "半径 {r}、{y} 行目の {from} から");
+                    assert_eq!(lost, 0, "radius {r}, row {y}, from {from}");
                     some += span.len();
                 }
             }
@@ -558,12 +558,12 @@ fn 画面_線がかかる所を落とさない() {
     }
 }
 
-/// 目で見るとき用。VOLUND_LOOK にフォルダを書いて流すと、部品が動く様子を、1 秒 60 枚の絵にして置く
+/// For looking with your own eyes. Run it with a folder in VOLUND_LOOK, and it puts pictures of the parts moving there, 60 for each second
 #[test]
-#[ignore = "目で見るための絵を作る"]
-fn 画面_動きを見る() {
+#[ignore = "makes pictures to look at"]
+fn screen_watch_the_movement() {
     let Ok(folder) = std::env::var("VOLUND_LOOK") else { return };
-    // 時刻（秒）、つまみ、値
+    // Time (seconds), knob, value
     let script = [
         (0.5, 5, 1.0), (1.1, 5, 0.0), (1.7, 5, 1.0), (2.5, 8, 1.0), (3.0, 8, 2.0), (3.6, 8, 0.0), (4.3, 7, 0.0), (4.9, 7, 1.0),
         (5.6, 3, 0.72), (6.1, 4, 0.35), (6.6, 2, 0.8), (6.9, 1, 0.45), (7.5, 0, 1.0), (8.2, 0, 0.0),
@@ -589,12 +589,12 @@ fn 画面_動きを見る() {
     }
 }
 
-/// 速さを見るとき用。値を 1 つ変えて、変わった所を塗り直すまで
+/// For looking at the speed. From changing one value until what changed is painted again
 #[test]
-#[ignore = "速さを測る"]
-fn 画面_動かす速さ() {
+#[ignore = "measures the speed"]
+fn screen_speed_of_a_movement() {
     for zoom in [1.0_f32, 2.0] {
-        for (name, i, by) in [("つまみ＋数字", 3, 0.004), ("つまみ＋数字を大きく", 3, 0.13), ("選ぶ", 5, 1.0), ("切り替え", 7, 1.0)] {
+        for (name, i, by) in [("knob and number", 3, 0.004), ("knob and number, by a lot", 3, 0.13), ("choice", 5, 1.0), ("switch", 7, 1.0)] {
             let mut values = defaults(&SAMPLE);
             let mut screen = Screen::new(&SAMPLE, LIGHT, zoom, &values);
             let mut picture = blank(&screen);
@@ -603,12 +603,12 @@ fn 画面_動かす速さ() {
             for _ in 0..4000 {
                 values[i] = (values[i] + by) % if by == 1.0 { 2.0 } else { 1.0 };
                 let start = std::time::Instant::now();
-                screen.step(&values, 1.0); // 1 秒で、動き終わる
+                screen.step(&values, 1.0); // in 1 second, the movement ends
                 tiles += screen.paint_into(&mut picture);
                 times.push(start.elapsed().as_secs_f64() * 1.0e6);
             }
             times.sort_by(f64::total_cmp);
-            println!("{zoom} 倍 {name}：まん中 {:.1} µs、99 % {:.1} µs、{} 枚", times[2000], times[3960], tiles / 4000);
+            println!("{zoom}x {name}: median {:.1} µs, 99 % {:.1} µs, {} tiles", times[2000], times[3960], tiles / 4000);
         }
     }
 }

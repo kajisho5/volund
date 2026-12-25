@@ -1,4 +1,4 @@
-//! 番号の記録（docs/spec.md 4 章）
+//! The record of numbers (docs/spec.md, chapter 4)
 
 use super::scene::{SPEC, Scene, between, changed, example, replaced};
 use super::{errors, read};
@@ -12,7 +12,7 @@ const FIRST: &str = "volund.bypass 1, volund.mix 2, volund.output 3, drive 4, to
 fn width() -> String {
     PAN.replace("\"pan\"", "\"width\"")
 }
-/// new を、start の前に入れた見本
+/// The sample with new put in before start
 fn before(start: &str, new: &str) -> String {
     changed(start, &format!("{new}{start}"))
 }
@@ -24,7 +24,7 @@ fn numbers(lock: &Lock) -> String {
     all.sort();
     all.iter().map(|(n, id)| format!("{id} {n}")).collect::<Vec<_>>().join(", ")
 }
-/// C03 の知らせ。注意も入る
+/// What was reported as C03. Warnings are included
 fn told(report: &Report) -> Vec<&Problem> {
     report.problems.iter().filter(|problem| problem.code == "C03").collect()
 }
@@ -51,7 +51,7 @@ impl Case {
         }
         Case { scene, git }
     }
-    /// いまの volund.toml で番号を付ける
+    /// Gives numbers with the present volund.toml
     fn again(&self, force: bool) -> (Option<Lock>, Report) {
         let (project, mut report) = read(&self.scene);
         let project = project.unwrap_or_else(|| panic!("{}", report.lines().join("\n")));
@@ -67,7 +67,7 @@ impl Case {
         self.scene.put("volund.toml", text);
         self.again(force)
     }
-    /// 注意もなしに通るはずの text の番号。git の中では、コミットまでする
+    /// The numbers of text, which should pass without even a warning. Inside git, it also commits
     fn numbers(&self, text: &str) -> String {
         let (lock, report) = self.update(text, false);
         assert!(told(&report).is_empty(), "{}", report.lines().join("\n"));
@@ -79,7 +79,7 @@ impl Case {
             self.scene.commit();
         }
     }
-    /// 断られて、volund.lock が変わらないはずの text の、ただ 1 つの理由
+    /// The only reason given for text, which should be refused with volund.lock unchanged
     fn refused(&self, text: &str) -> Problem {
         let before = self.record();
         let (_, mut report) = self.update(text, false);
@@ -97,12 +97,12 @@ impl Case {
     }
 }
 
-/// 同じことを、git の外と中で試す
+/// Tries the same thing outside git and inside it
 fn both(test: impl Fn(&Case)) {
     [false, true].into_iter().for_each(|git| test(&Case::new(git)));
 }
 
-/// 式を変えると、出した製品の番号が変わる。ここの値は変えてはいけない
+/// If the formula changes, the numbers of released products change. The values here must not be changed
 #[test]
 fn the_formula() {
     let case = Case::new(false);
@@ -111,7 +111,7 @@ fn the_formula() {
     assert_eq!(["vst3", "au_type", "au_subtype", "aax_product"].map(|name| lock.id(name)), ["cd507416f60c5c9aa331e47f59419a98", "aufx", "McAJ", "McAJ"]);
     assert!(case.record().contains("mono   = \"Wzs3\"\nstereo = \"P4qo\"\n"), "{}", case.record());
 
-    // 計算すると、モノとステレオが同じになる id（1,800 万個の中に 2 つあった）
+    // an id for which mono and stereo come out the same when computed (there were 2 in 18 million)
     let case = Case::new(false);
     case.numbers(&changed("com.example.first-blade", "com.example.p2941925"));
     assert!(case.record().contains("mono   = \"WHQk\"\nstereo = \"Iis4\"\n"), "{}", case.record());
@@ -135,16 +135,16 @@ fn numbers_never_move() {
 
         let tone = example()[example().find("[[param]]\nid      = \"tone\"").unwrap()..].split_inclusive("\n\n").next().unwrap();
         let without = changed(tone, "");
-        assert_eq!(case.numbers(&replaced(&without, "[[page]]", &format!("{tone}[[page]]"))), FIRST); // 並べ替え
+        assert_eq!(case.numbers(&replaced(&without, "[[page]]", &format!("{tone}[[page]]"))), FIRST); // a new order
 
         let gone = replaced(&without, "params = [\"drive\", \"tone\"", "params = [\"drive\"");
         assert_eq!(case.numbers(&gone), "volund.bypass 1, volund.mix 2, volund.output 3, drive 4, shape 6");
         let record = case.record();
         let retired: Vec<_> = record.split("[[param]]").filter(|entry| entry.contains("retired = true")).collect();
-        assert_eq!(retired.len(), 3, "{record}"); // tone、pan、volund.delta
+        assert_eq!(retired.len(), 3, "{record}"); // tone, pan and volund.delta
 
         assert_eq!(case.numbers(example()), FIRST);
-        assert_eq!(case.numbers(&before("[[page]]", &width())), format!("{FIRST}, width 9")); // 消したつまみの番号は使わない
+        assert_eq!(case.numbers(&before("[[page]]", &width())), format!("{FIRST}, width 9")); // the number of a removed knob is not used
         assert_ne!(case.record(), first);
     });
 }
@@ -155,14 +155,14 @@ fn a_second_run_writes_nothing() {
         case.numbers(example());
         let made = case.record();
         for text in [made.clone(), made.replace('\n', "\r\n")] {
-            case.write(&text); // Windows の git は、取り出すときに改行を変える
+            case.write(&text); // git on Windows changes the line ends when it checks files out
             let date = || fs::metadata(case.scene.path(FILE)).unwrap().modified().unwrap();
             let before = date();
             case.numbers(example());
             assert_eq!(date(), before);
         }
         let names: Vec<_> = case.scene.files("").into_iter().filter(|name| !name.starts_with(".git/")).collect();
-        assert_eq!(names, ["volund.lock", "volund.toml"]); // 一時ファイルが残らない
+        assert_eq!(names, ["volund.lock", "volund.toml"]); // no temporary file is left
     });
 }
 
@@ -175,18 +175,18 @@ fn changes_of_meaning() {
             ("min     = 0.0", "min = -6", "min = -6.0"),
             ("curve   = \"log\"", "", "curve = \"lin\""),
             ("default = 6.0", "default = 6.0\ncurve = \"skew\"\nk = 2", "curve = \"skew\", k = 2.0"),
-            ("[\"Soft\", \"Hard\"]", "[\"Hard\", \"Soft\"]", "Soft が 2 番目"),
-            ("[\"Soft\", \"Hard\"]", "[\"Soft\", \"Middle\", \"Hard\"]", "Hard が 3 番目"),
+            ("[\"Soft\", \"Hard\"]", "[\"Hard\", \"Soft\"]", "Soft is number 2"),
+            ("[\"Soft\", \"Hard\"]", "[\"Soft\", \"Middle\", \"Hard\"]", "Hard is number 3"),
             ("steps   = [\"Soft\", \"Hard\"]\ndefault = \"Soft\"\nlook    = \"waveform\"", "min = 0\nmax = 1\ndefault = 0", "kind = \"range\""),
         ] {
             let text = changed(old, new);
             let problem = case.refused(&text);
             assert!(found(&problem).contains(seen), "{}", found(&problem));
             assert!(text.lines().nth(problem.line.unwrap() - 1).unwrap().starts_with("id "));
-            assert!(fix(&problem).contains("人が volund check --break を実行する"));
-            assert_eq!(fix(&problem).contains("volund.lock を消して"), !case.git); // git の外でだけ勧める
+            assert!(fix(&problem).contains("a person must run volund check --break"));
+            assert_eq!(fix(&problem).contains("delete volund.lock"), !case.git); // suggested only outside git
         }
-        assert_eq!(expected(&case.refused(&changed("[\"Soft\", \"Hard\"]", "[\"Hard\", \"Soft\"]"))), "Soft が 1 番目");
+        assert_eq!(expected(&case.refused(&changed("[\"Soft\", \"Hard\"]", "[\"Hard\", \"Soft\"]"))), "Soft is number 1");
     });
 }
 
@@ -195,7 +195,7 @@ fn steps_may_grow_and_be_renamed() {
     both(|case| {
         case.numbers(example());
         case.numbers(&replaced(&changed("[\"Soft\", \"Hard\"]", "[\"Smooth\", \"Hard\", \"Fold\"]"), "default = \"Soft\"", "default = \"Smooth\""));
-        assert!(found(&case.refused(example())).contains("count")); // 減らすのはだめ
+        assert!(found(&case.refused(example())).contains("count")); // having fewer is not allowed
     });
 }
 
@@ -214,11 +214,11 @@ fn another_product() {
         case.numbers(example());
         let problem = case.refused(&changed("com.example.first-blade", "com.example.second-blade"));
         assert_eq!((found(&problem), expected(&problem)), ("com.example.second-blade", "com.example.first-blade"));
-        assert!(fix(&problem).contains("人が volund check --break を実行する"));
+        assert!(fix(&problem).contains("a person must run volund check --break"));
     });
 }
 
-/// AU と AAX は、作者のコードと製品のコードの組で見分ける
+/// AU and AAX tell products apart by the pair of the maker's code and the product's code
 #[test]
 fn another_maker() {
     both(|case| {
@@ -233,7 +233,7 @@ fn another_maker() {
     });
 }
 
-/// 4 章の例（段階の名前と plugin がない、前の形）も読める。番号と ID は、書いてあるものを使う
+/// The example in chapter 4 (the older form, without the names of the steps and without plugin) can be read too. The numbers and IDs written in it are used
 #[test]
 fn the_older_form() {
     both(|case| {
@@ -254,22 +254,22 @@ fn a_broken_file() {
         let good = case.record();
         let swap = |old: &str, new: &str| replaced(&good, old, new);
         let vst3 = good.lines().find(|line| line.starts_with("vst3")).unwrap();
-        // 名前、中身、指すはずの行に入っている文字
+        // the name, the contents, and the text that is in the line it should point to
         let cases = [
-            ("書き方", swap("n     = 4", "n = "), "n = "),
-            ("衝突", swap("n     = 6", "<<<<<<< HEAD\nn     = 6\n=======\nn = 7\n>>>>>>> other"), "<<<<<<<"),
-            ("同じ番号", swap("n     = 6", "n     = 5"), "n     = 5"),
-            ("同じ id", swap("id    = \"shape\"", "id    = \"tone\""), "n     = 6"),
-            ("0 番", swap("n     = 4", "n     = 0"), "n     = 0"),
-            ("大きすぎる番号", swap("n     = 6", "n     = 2147483648"), "2147483648"),
-            ("番号がない", swap("n     = 4\n", ""), "[[param]]"),
-            ("id がない", swap("id    = \"drive\"\n", ""), "[[param]]"),
-            ("種類がない", swap("kind  = \"range\"\n", ""), "[[param]]"),
-            ("数でない範囲", swap("max   = 24.0", "max   = \"24\""), "max   = \"24\""),
-            ("新しい形式", swap("format = 1", "format = 2"), "format = 2"),
-            ("範囲がない", swap("max   = 24.0\ncurve", "curve"), "[[param]]"),
-            ("短い ID", swap(vst3, "vst3 = \"12\""), "vst3"),
-            ("空", String::new(), ""),
+            ("wrong syntax", swap("n     = 4", "n = "), "n = "),
+            ("a conflict", swap("n     = 6", "<<<<<<< HEAD\nn     = 6\n=======\nn = 7\n>>>>>>> other"), "<<<<<<<"),
+            ("the same number", swap("n     = 6", "n     = 5"), "n     = 5"),
+            ("the same id", swap("id    = \"shape\"", "id    = \"tone\""), "n     = 6"),
+            ("number 0", swap("n     = 4", "n     = 0"), "n     = 0"),
+            ("a number that is too large", swap("n     = 6", "n     = 2147483648"), "2147483648"),
+            ("no number", swap("n     = 4\n", ""), "[[param]]"),
+            ("no id", swap("id    = \"drive\"\n", ""), "[[param]]"),
+            ("no kind", swap("kind  = \"range\"\n", ""), "[[param]]"),
+            ("a range that is not a number", swap("max   = 24.0", "max   = \"24\""), "max   = \"24\""),
+            ("a newer format", swap("format = 1", "format = 2"), "format = 2"),
+            ("no range", swap("max   = 24.0\ncurve", "curve"), "[[param]]"),
+            ("a short ID", swap(vst3, "vst3 = \"12\""), "vst3"),
+            ("empty", String::new(), ""),
         ];
         for (name, text, line) in cases {
             case.write(&text);
@@ -279,10 +279,10 @@ fn a_broken_file() {
             let told = text.lines().nth(problem.line.unwrap() - 1).unwrap_or_default();
             assert!(told.contains(line), "{name}: {told}");
             assert!(!text.is_empty() || problem.found.is_none());
-            assert_eq!(case.record(), text); // 直すのは人
+            assert_eq!(case.record(), text); // a person repairs it
         }
         case.write("format = 2\n");
-        assert!(fix(&case.refused(example())).contains("volund を新しいバージョンにする"));
+        assert!(fix(&case.refused(example())).contains("update volund"));
     });
 }
 
@@ -301,7 +301,7 @@ fn missing_ids_are_filled() {
     });
 }
 
-/// リンクなら、リンクを残して、指す先を書く
+/// If it is a link, the link stays and the file it points to is written
 #[cfg(unix)]
 #[test]
 fn a_linked_file() {
@@ -320,7 +320,7 @@ fn a_folder_instead_of_the_file() {
     fs::create_dir(case.scene.path(FILE)).unwrap();
     let (lock, report) = case.update(example(), false);
     assert!(lock.is_none());
-    assert_eq!(errors(&report)[0].title, "volund.lock を読めない");
+    assert_eq!(errors(&report)[0].title, "cannot read volund.lock");
 }
 
 #[test]
@@ -336,7 +336,7 @@ fn accepted_by_a_person() {
     });
 }
 
-// ---- git の中では、コミットした記録を守る ----
+// ---- Inside git, the committed record is protected ----
 
 #[test]
 fn free_before_the_first_commit() {
@@ -369,7 +369,7 @@ fn a_deleted_record_comes_back() {
     assert_eq!(case.record(), before);
 }
 
-/// 記録を手で直しても、番号はコミットしてあるものに戻る
+/// Even if the record is edited by hand, the numbers go back to the committed ones
 #[test]
 fn an_edited_record() {
     let case = Case::new(true);
@@ -386,12 +386,12 @@ fn an_edited_record() {
         let (lock, report) = case.again(false);
         assert_eq!(numbers(&lock.unwrap()), FIRST);
         let [problem] = told(&report)[..] else { panic!("{}", report.lines().join("\n")) };
-        assert!(problem.title.contains("コミットしてある番号に戻した"));
+        assert!(problem.title.contains("the committed numbers were restored"));
         assert_eq!(case.record(), good);
     }
 }
 
-/// 記録のほうを volund.toml に合わせて直しても、通らない
+/// Editing the record to match volund.toml does not get it through either
 #[test]
 fn a_record_edited_to_match() {
     let case = Case::new(true);
@@ -400,16 +400,16 @@ fn a_record_edited_to_match() {
     case.write(&replaced(&good, "min   = 0.0\nmax   = 24.0", "min   = 0.0\nmax   = 36.0"));
     let problem = case.refused(&wide(example()));
     assert_eq!((found(&problem), expected(&problem)), ("max = 36.0", "max = 24.0"));
-    assert!(fix(&problem).contains("人が volund check --break で認めたものなら、コミットする"));
+    assert!(fix(&problem).contains("If a person accepted it with volund check --break, commit it"));
     for (old, new) in [("com.example.first-blade", "com.example.second-blade"), ("Exmp", "Othr")] {
         case.write(&good.replace(old, new));
         let problem = case.refused(&example().replace(old, new));
         assert_eq!(expected(&problem), old);
-        assert!(fix(&problem).contains("認めたものなら、コミットする"));
+        assert!(fix(&problem).contains("If a person accepted it with volund check --break, commit it"));
     }
 }
 
-/// 取り込んだコミットと、手元のまだコミットしていない番号がぶつかったら、手元のほうを振り直す
+/// If a commit that was brought in clashes with numbers here that are not committed yet, the ones here are given new numbers
 #[test]
 fn a_number_taken_by_the_commit() {
     let case = Case::new(true);
@@ -424,7 +424,7 @@ fn a_number_taken_by_the_commit() {
     assert_eq!(numbers(&lock.unwrap()), format!("{FIRST}, width 7, pan 8"));
 }
 
-/// 壊れた記録をコミットしていたら、手元の記録のほうを守る
+/// If a broken record was committed, the record here is the one that is protected
 #[test]
 fn a_broken_commit() {
     let case = Case::new(true);
@@ -436,7 +436,7 @@ fn a_broken_commit() {
     case.refused(&wide(example()));
 }
 
-/// 2 つのブランチが別のパラメータを足しても、案内のとおりにすれば、公開した main の番号は動かない
+/// Even if 2 branches add different parameters, following the advice keeps the numbers of the published main as they are
 #[test]
 fn a_merge() {
     let case = Case::new(true);
@@ -455,10 +455,10 @@ fn a_merge() {
         assert!(fix(errors(&report)[0]).contains(side));
         git(&["checkout", side, FILE]);
         for _ in 0..2 {
-            let (lock, report) = case.again(false); // コミットする前に、何度動かしても同じ
+            let (lock, report) = case.again(false); // the same however many times it runs before the commit
             assert!(told(&report).is_empty());
             assert_eq!(numbers(&lock.unwrap()), format!("{FIRST}, width 7, pan 8"));
         }
-        git(&["reset", "-q", "--hard"]); // merge --abort は、同じ中身でも、merge のあとに書き直したファイルがあると断ることがある
+        git(&["reset", "-q", "--hard"]); // merge --abort sometimes refuses if a file was written again after the merge, even with the same contents
     }
 }

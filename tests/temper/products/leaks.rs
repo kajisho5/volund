@@ -1,4 +1,4 @@
-//! R05：`prepare()` のたびに確保して、消さない
+//! R05: allocates on every `prepare()` and never frees
 
 use volund::prelude::*;
 

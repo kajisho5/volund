@@ -1,21 +1,21 @@
-//! 2 のべき乗と、e のべき乗から作れるもの。
+//! Powers of 2, and what can be made from powers of e.
 //!
-//! e^x = 2^(k/128) * e^r と分ける。2^(k/128) は表にあり、r は ±0.0027 までなので、短い式で足りる
+//! Splits e^x = 2^(k/128) * e^r. 2^(k/128) is in a table, and r is at most ±0.0027, so a short formula is enough
 
 use super::Way;
 use super::pair::{LN2, LN10, PER_LN2, Pair, fraction, near, sum, top};
 
-/// 足すと、いちばん近い整数が、いちばん下の桁に出る数（1.5 * 2^52）
+/// A number that, once added, leaves the nearest whole number in the lowest digits (1.5 * 2^52)
 pub(super) const SHIFT: f64 = 6_755_399_441_055_744.0;
 const STEPS: f64 = 128.0;
-/// これより 0 に近ければ、x と、x^3 の項だけで足りる
+/// Closer to 0 than this, x and the x^3 term are enough
 pub(super) const NEAR: f64 = 1.0 / 1_048_576.0;
-/// ln(2)/128 を 2 つに分けたもの。1 つ目は 35 桁なので、k を掛けても誤差が出ない
+/// ln(2)/128 in two parts. The first has 35 digits, so multiplying it by k has no error
 const STEP: [f64; 2] = [0.005415212347998022, 1.2655086083325438e-13];
-/// log10(2)/128 も、同じように
+/// log10(2)/128 in the same way
 const STEP_TEN: [f64; 2] = [0.0023517968410260437, 9.880939360664394e-14];
 
-/// 2^(i/128)。hi は 26 桁
+/// 2^(i/128). hi has 26 digits
 pub(super) static POWERS: [Pair; 128] = {
     let mut table = [Pair::exact(1.0); 128];
     let mut i = 1;
@@ -26,7 +26,7 @@ pub(super) static POWERS: [Pair; 128] = {
     table
 };
 
-/// 2^(i/128) にいちばん近い f64 と、その端数（割合）。k を足すだけで 2^(k/128) になるように、指数の分は先に引いておく
+/// The f64 closest to 2^(i/128) and what is left over (as a ratio). The exponent part is already taken off, so that adding k gives 2^(k/128)
 static ROUNDED: [(u64, f64); 128] = {
     let (mut table, mut i) = ([(0, 0.0); 128], 0);
     while i < 128 {
@@ -37,7 +37,7 @@ static ROUNDED: [(u64, f64); 128] = {
     table
 };
 
-/// e^x を、足し算の列から。|x| < 0.7
+/// e^x from the series. |x| < 0.7
 const fn series(x: Pair) -> Pair {
     let mut total = Pair::exact(1.0);
     let mut n = 28;
@@ -48,7 +48,7 @@ const fn series(x: Pair) -> Pair {
     total
 }
 
-/// x + tail = k * ln(2)/128 + r の、k と r
+/// k and r of x + tail = k * ln(2)/128 + r
 #[inline(always)]
 fn reduce(x: f64, tail: f64) -> (i64, Pair) {
     let at = x * (STEPS * PER_LN2.hi) + SHIFT;
@@ -63,13 +63,13 @@ fn curve(r: f64) -> f64 {
     r2 * ((0.5 + r * (1.0 / 6.0)) + r2 * ((1.0 / 24.0 + r * (1.0 / 120.0)) + r2 * (1.0 / 720.0)))
 }
 
-/// 2^e。e は -1022 から 1023 まで
+/// 2^e. e is -1022 to 1023
 #[inline(always)]
 fn two_to(e: i64) -> f64 {
     f64::from_bits(((1023 + e) as u64) << 52)
 }
 
-/// 2^(k/128) * e^r。答えの 2^e は、別に返す
+/// 2^(k/128) * e^r. The 2^e of the answer is returned separately
 #[inline(always)]
 fn power(k: i64, r: Pair) -> (Pair, i64) {
     let base = POWERS[(k & 127) as usize];
@@ -77,7 +77,7 @@ fn power(k: i64, r: Pair) -> (Pair, i64) {
     (Pair::new(base.hi, base.lo + (base.hi + base.lo) * rest), k >> 7)
 }
 
-/// e^(x + tail)。大きすぎるときは ∞、小さすぎるときは 0
+/// e^(x + tail). ∞ when too large, 0 when too small
 pub(super) fn exp(x: f64, tail: f64) -> Pair {
     if !(x.abs() < 746.0) {
         return Pair::exact(if x > 0.0 { f64::INFINITY } else if x < 0.0 { 0.0 } else { x });
@@ -87,7 +87,7 @@ pub(super) fn exp(x: f64, tail: f64) -> Pair {
     scaled(y, e)
 }
 
-/// 2^e を掛ける。表せる範囲の端では、1 つの数にしてから、2 度に分けて掛ける
+/// Multiplies by 2^e. At the edge of the range, it first becomes a single number and is then multiplied in two steps
 #[inline(always)]
 fn scaled(y: Pair, e: i64) -> Pair {
     match e {
@@ -97,7 +97,7 @@ fn scaled(y: Pair, e: i64) -> Pair {
     }
 }
 
-/// 2^(k/128) * e^r を、1 つの数で。k は `at` の下の桁に入っている
+/// 2^(k/128) * e^r as a single number. k is in the low digits of `at`
 #[inline(always)]
 fn quick_power(at: f64, r: f64) -> f64 {
     let k = at.to_bits();
@@ -105,10 +105,10 @@ fn quick_power(at: f64, r: f64) -> f64 {
     let base = f64::from_bits(base.wrapping_add(k << 45));
     base + base * (rest + (r + curve(r)))
 }
-/// これより大きいか小さい指数では、1 つの数だけで計算すると、途中の桁が足りなくなる
+/// With an exponent larger or smaller than this, computing with a single number runs out of digits on the way
 pub(super) const QUICK: f64 = 690.0;
 
-/// e^x を、1 つの数で
+/// e^x as a single number
 #[inline(always)]
 pub(super) fn quick_exp(x: f64) -> f64 {
     if !(x.abs() < QUICK) {
@@ -118,14 +118,14 @@ pub(super) fn quick_exp(x: f64) -> f64 {
     let k = at - SHIFT;
     quick_power(at, (x - k * STEP[0]) - k * STEP[1])
 }
-/// e^x を、1 つの数で。|x| < QUICK
+/// e^x as a single number. |x| < QUICK
 #[inline(always)]
 pub(super) fn quick_exp_of(x: Pair) -> f64 {
     let at = x.hi * (STEPS * PER_LN2.hi) + SHIFT;
     let k = at - SHIFT;
     quick_power(at, (x.hi - k * STEP[0]) - (k * STEP[1] - x.lo))
 }
-/// 2^x を、1 つの数で
+/// 2^x as a single number
 #[inline(always)]
 pub(super) fn quick_exp2(x: f64) -> f64 {
     if !(x.abs() < QUICK / LN2.hi) {
@@ -135,7 +135,7 @@ pub(super) fn quick_exp2(x: f64) -> f64 {
     quick_power(at, (x - (at - SHIFT) * (1.0 / STEPS)) * LN2.hi)
 }
 
-/// 10^x を、1 つの数で
+/// 10^x as a single number
 #[inline(always)]
 pub(super) fn quick_exp10<W: Way>(x: f64) -> f64 {
     if !(x.abs() < QUICK / LN10.hi) {
@@ -149,15 +149,15 @@ pub(super) fn quick_exp10<W: Way>(x: f64) -> f64 {
 /// 2^x
 pub(super) fn exp2(x: f64) -> Pair {
     if !(x.abs() < 1080.0) {
-        return exp(x, 0.0); // ∞、0、NaN
+        return exp(x, 0.0); // ∞, 0, NaN
     }
     let at = x * STEPS + SHIFT;
-    let r = x - (at - SHIFT) * (1.0 / STEPS); // 誤差なし
+    let r = x - (at - SHIFT) * (1.0 / STEPS); // no error
     let (y, e) = power(i64::from(at.to_bits() as i32), Pair::exact(r * LN2.hi));
     scaled(y, e)
 }
 
-/// e^x - 1。x が 0 に近くても、桁を失わない
+/// e^x - 1. Loses no digits even when x is close to 0
 pub(super) fn exp_m1(x: f64) -> Pair {
     if !(x.abs() < 709.0) {
         return if x < 0.0 { Pair::exact(-1.0) } else { exp(x, 0.0) };
@@ -169,7 +169,7 @@ pub(super) fn exp_m1(x: f64) -> Pair {
     }
     let base = POWERS[(k & 127) as usize].times(two_to(k >> 7));
     let head = top(r.hi);
-    let (less, main) = (sum(base.hi, -1.0), base.hi * head); // base.hi も head も 26 桁なので、誤差なし
+    let (less, main) = (sum(base.hi, -1.0), base.hi * head); // base.hi and head both have 26 digits, so no error
     let total = sum(less.hi, main);
     near(total.hi, total.lo + less.lo + (base.lo + base.lo * (r.hi + rest) + base.hi * ((r.hi - head) + rest)))
 }
@@ -180,7 +180,7 @@ pub(super) fn sinh<W: Way>(x: f64) -> Pair {
         return Pair::new(x, x * x * x * (1.0 / 6.0));
     }
     let y = if a < 40.0 {
-        let less = exp_m1(a); // e^a = 1 + less なので、sinh(a) = (less + less / (1 + less)) / 2
+        let less = exp_m1(a); // e^a = 1 + less, so sinh(a) = (less + less / (1 + less)) / 2
         let one = sum(1.0, less.hi);
         less.plus(less.div::<W>(Pair::new(one.hi, one.lo + less.lo))).times(0.5)
     } else {
@@ -199,7 +199,7 @@ pub(super) fn cosh<W: Way>(x: f64) -> Pair {
     up.plus(Pair::exact(1.0).div::<W>(up)).times(0.5)
 }
 
-/// e^a / 2。e^a が大きすぎても、半分なら表せることがある
+/// e^a / 2. Even when e^a is too large, half of it may still fit
 fn half_exp(a: f64) -> Pair {
     if !(a < 720.0) {
         return exp(a, 0.0);
@@ -224,7 +224,7 @@ pub(super) fn tanh<W: Way>(x: f64) -> Pair {
     if x.is_sign_negative() { y.negative() } else { y }
 }
 
-/// 掛け算の誤差まで含めた、x * y の指数
+/// The exponential of x * y, including the error of the multiplication
 #[inline(always)]
 pub(super) fn exp_of_product<W: Way>(y: f64, ln: Pair) -> Pair {
     let whole = W::product(y, ln.hi);

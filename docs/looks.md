@@ -1,27 +1,27 @@
-# もっとある窓の部品
+# More window parts
 
-[仕様書](spec.md) 11.1 の表のほかに、`[[readout]]` の `look` に書ける名前。作り方は、[窓の部品](window.md) の 3 章にある。
+Names for `look` in `[[readout]]`, on top of the tables in 11.1 of the [specification](spec.md). [Window parts](window.md), chapter 3, shows how to make one.
 
-このページはコードから書いている。手では直さない：`VOLUND_LOOKS=write cargo test --lib tests::kit`
+This page is written from the code, so do not edit it by hand: `VOLUND_LOOKS=write cargo test --lib tests::kit`
 
-## 1. 音（`input`・`output`）で使えるもの
+## 1. For sound (`input`, `output`)
 
-| `look` | 名前 | 見せ方 |
+| `look` | Name | How it is shown |
 | --- | --- | --- |
-| `black-hole` | ブラックホール | 3 秒の聞こえる大きさで、穴が育つ。低い音で円盤が明るくなる。引くと、上から見られる |
-| `cracked-ice` | 割れる氷 | 音が割れるたびに、ひびが 1 本。2 回押すまで残る。押すと、離すまでのひびが走る |
-| `ferrofluid` | 磁性流体 | 31 の高さ。左が低い音。強い所だけ、とげが急に立つ。指は磁石になる |
-| `field-lines` | 磁力線 | 左右の音が 2 つの極。同じ音ほど線がつながり、打ち消し合う音は押し合って離れる。極は動かせる |
-| `glowbugs` | ホタル | 60 の光が、打点にそろっていく。規則正しい音ほど早い。押すと、近くがいっせいに光る |
-| `hourglass` | 砂時計 | 音の余韻が消えていく間、砂が落ちる。60 dB 下がると落ち切る。それが残響の長さ。押すとひっくり返る |
-| `pendulums` | 振り子の波 | 音の高さごとに 1 本。左が低い音。ずれては、40 秒ごとに全部がそろう |
-| `rock-garden` | 枯山水 | 石 1 つが 1 オクターブ。左が低い音。強いほど大きく、砂の筋がよける。石は動かせる |
-| `sediment` | 音の地層 | 曲の初めからの大きさが、1 秒ずつ積もる。厚いほど大きく、黒いほど低い音。押すと、その層の時刻と大きさ |
-| `snow-crystal` | 雪の結晶 | 打点ごとに 1 段育つ。同じ曲なら同じ形、違う曲なら違う形。押すと溶けて、初めから育つ |
-| `tilt` | つり合い | 大きいほうが沈む。押している間は止まる |
+| `black-hole` | Black hole | The hole grows with the last 3 seconds of loudness. The bass lights the disc. Drag to see it from above |
+| `cracked-ice` | Cracked ice | One crack for each time the sound clips. They stay until you press twice. Press for a crack that heals |
+| `ferrofluid` | Ferrofluid | 31 bands, low on the left. A spike jumps up only where a band is strong. Your finger is a magnet |
+| `field-lines` | Field lines | Left and right are two poles. Lines join where the two sides agree, and push apart where they would cancel. Drag a pole |
+| `glowbugs` | Glowbugs | Sixty lights, each on its own time, that fall in step with the hits. The steadier the beat, the sooner. Tap to light the ones nearby |
+| `hourglass` | Hourglass | The sand runs while a sound dies away, and the last grain falls when it is 60 dB down. That is the length of the reverb. Press to turn it over |
+| `pendulums` | Pendulum wave | One pendulum for each band, low to high. They all meet again every 40 seconds |
+| `rock-garden` | Rock garden | Ten stones, one for each octave, low on the left. The sand parts around the loud ones. Drag a stone to move it |
+| `sediment` | Sediment | The whole song so far, laid down a second at a time. Thick is loud, black is bass, and the past is pressed thin. Hold a layer to read it |
+| `snow-crystal` | Snow crystal | It grows one step on every hit, and no two songs grow the same one. Press to melt it and start again |
+| `tilt` | Tilt | The louder half sinks. Hold to freeze |
 
-## 2. `gain-reduction` で使えるもの
+## 2. For `gain-reduction`
 
-| `look` | 名前 | 見せ方 |
+| `look` | Name | How it is shown |
 | --- | --- | --- |
-| `windfall` | 落ちるリンゴ | 床がしきい値。音を下げた分だけ跳ね上がり、落ちて弾む。押している間は止まる |
+| `windfall` | Windfall | The floor is the threshold. Each time the level is turned down, the apple is thrown that high, then falls and bounces. Hold to freeze |

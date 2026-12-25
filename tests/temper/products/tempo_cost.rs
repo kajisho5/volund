@@ -1,4 +1,4 @@
-//! S11：テンポが変わるたびに、重い表を作り直す
+//! S11: rebuilds a heavy table every time the tempo changes
 
 use volund::prelude::*;
 

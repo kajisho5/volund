@@ -1,4 +1,4 @@
-//! 窓 1 枚の中身。値・時間・触れたことだけで決まり、OS の窓とは関係ない
+//! What is in one window. Decided only by the values, time and touches; it has nothing to do with the OS window
 
 use crate::effect::GRID;
 use crate::glue::{Curve, PluginInfo, Reading};
@@ -15,37 +15,37 @@ use crate::view::parts::{Face, HEAD, Heard, Kind, MARGIN, Mood, Paper, Pose, Typ
 use crate::view::piece::{Change, Key, Phase, Piece, Sound, Touch, far};
 use crate::view::sheet::{DARK, GROUND, INK, LIGHT, NAME, Side, THIN, Theme};
 
-const LONG: f64 = 200.0; // これだけ引くと、端から端まで動く
-const FINE: f64 = 0.125; // Shift を押している間の細かさ
-const CLICK: f32 = 4.0; // これより動かなければ、押しただけとみなす
-const ROW: f32 = 26.0; // 開いた一覧の、1 行の高さ
-const COLUMN: f32 = 112.0; // 開いた一覧の、1 列の幅の下限
-const MOST: usize = 24; // 打てる文字の数
+const LONG: f64 = 200.0; // dragging this far moves it from end to end
+const FINE: f64 = 0.125; // how fine it is while Shift is pressed
+const CLICK: f32 = 4.0; // if it moves no more than this, it counts as just a press
+const ROW: f32 = 26.0; // the height of one row in an opened list
+const COLUMN: f32 = 112.0; // the least width of one column in an opened list
+const MOST: usize = 24; // how many characters can be typed
 
-/// 利用者がしたこと。番号は `PluginInfo::params` の何番目か
+/// What the user did. The number is the index in `PluginInfo::params`
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) enum Act {
     Grab(usize),
-    /// ホスト値
+    /// The host value
     Turn(usize, f64),
     Free(usize),
-    /// ボタンを押した。番号は `PluginInfo::actions` の何番目か
+    /// A button was pressed. The number is the index in `PluginInfo::actions`
     Press(usize),
 }
 
-/// 押している途中のこと
+/// What is in the middle of being pressed
 #[derive(Clone, Copy, Debug, PartialEq)]
 enum Hold {
-    /// 引いて動かしている。細かい動きをためるため、丸める前の値も持つ
+    /// Being moved by dragging. Holds the value before rounding too, so that fine movements add up
     Drag { part: usize, last: Point, exact: f64 },
-    /// 離すと決まる
+    /// Counts on release
     Press(usize),
-    /// ページの名前の上
+    /// On the name of a page
     Page(usize),
-    /// メーターの上
+    /// On a meter
     Meter(usize),
     Button(usize),
-    /// 開いた一覧の上
+    /// On an opened list
     Choose,
 }
 impl Hold {
@@ -58,17 +58,17 @@ impl Hold {
     }
 }
 
-/// 開いた一覧
+/// An opened list
 struct Open {
     part: usize,
-    over: usize, // 印を付けている行
-    way: Spring, // 0 で閉じ、1 で開いた形
+    over: usize, // the marked row
+    way: Spring, // the shape is closed at 0 and open at 1
     mark: Spring,
-    slide: Spring, // 入りきらないときの、送った列の数
+    slide: Spring, // when it does not fit, how many columns it has scrolled
     closing: bool,
 }
 
-/// ホスト値を渡すと、選んだ音の 1 周期を返す。鳴らせなければ None
+/// Given host values, returns one cycle of the chosen sound. None if it cannot be sounded
 pub(crate) type Listen = Box<dyn FnMut(&[f64]) -> Option<Wave> + Send>;
 
 fn sine() -> Wave {
@@ -81,31 +81,31 @@ pub(crate) struct Screen {
     pub height: usize,
     paper: Paper,
     poses: Vec<Pose>,
-    pub meters: Vec<Box<dyn Piece>>, // face.meters と同じ並び
-    pub buttons: Vec<Button>, // face.buttons と同じ並び
-    pressed: Vec<usize>, // 決まったボタン。まだ渡していないもの
-    over: Option<usize>,         // マウスが上にあるメーター
+    pub meters: Vec<Box<dyn Piece>>, // in the same order as face.meters
+    pub buttons: Vec<Button>, // in the same order as face.buttons
+    pressed: Vec<usize>, // buttons that counted and have not been handed over yet
+    over: Option<usize>,         // the meter the mouse is over
     page: usize,
-    slide: Spring, // いま見えている所。ページの番号で数える
-    tab: Leap,     // 今のページの下の線
+    slide: Spring, // what can be seen now. Counted in page numbers
+    tab: Leap,     // the line under the current page
     taste: Option<Listen>,
-    shown: Vec<f64>, // 今描いてある値
-    turned: bool, // 前に step() してから、窓の側で値を変えた
-    stale: Vec<bool>, // 値のほかの理由で、描き直す部品。そのあとにボタン
+    shown: Vec<f64>, // the values that are drawn now
+    turned: bool, // a value was changed on the window's side since the last step()
+    stale: Vec<bool>, // parts to draw again for reasons other than their value. The buttons come after them
     hold: Option<Hold>,
     open: Option<Open>,
-    focus: Option<usize>, // キーで動かすもの。部品の数より大きければ、その先のボタン
+    focus: Option<usize>, // what the keys move. If it is larger than the number of parts, the buttons that follow them
     typing: Option<Typing>,
     pub canvas: Canvas,
 }
 
-/// 縦横の比が違うときに、入る大きさ
+/// The size that fits when the ratio of width to height is different
 pub(crate) fn zoom_for(face: &Face, width: f32, height: f32) -> f32 {
     (width / face.width).min(height / face.height)
 }
 
 impl Screen {
-    /// 初めの絵は、もう動き終わった形
+    /// The first picture is already the shape after moving
     pub(crate) fn new(info: &'static PluginInfo, theme: Theme, zoom: f32, values: &[f64]) -> Self {
         let face = Face::standard(info);
         let size = ((face.width * zoom).ceil() as usize, (face.height * zoom).ceil() as usize);
@@ -122,13 +122,13 @@ impl Screen {
         screen
     }
 
-    /// 波形の線に使う、製品の音の聞き方を渡す。波形の線がなければ、受け取らない
+    /// Hands over the way to listen to the product's sound, for the waveform line. Without a waveform line, it is not taken
     pub(crate) fn listen(&mut self, taste: impl FnOnce() -> Listen) {
         if !self.poses.iter().any(|pose| matches!(pose, Pose::Walk { walk, .. } if walk.hears())) {
             return;
         }
         let mut taste = taste();
-        // 鳴らせない製品は、まっすぐな線になる
+        // For a product that cannot be sounded, it becomes a straight line
         let first = taste(&self.shown).unwrap_or([0.0; CYCLE]);
         for (pose, stale) in self.poses.iter_mut().zip(&mut self.stale) {
             if let Pose::Walk { wave, .. } = pose {
@@ -139,7 +139,7 @@ impl Screen {
         self.redraw();
     }
 
-    /// 大きさを変えて、全部を描き直す
+    /// Changes the size and draws everything again
     pub(crate) fn resize(&mut self, width: usize, height: usize) {
         self.lay((width, height), zoom_for(&self.face, width as f32, height as f32));
     }
@@ -147,7 +147,7 @@ impl Screen {
         (self.width, self.height) = (width, height);
         let spare = |size: usize, own: f32| ((size as f32 / zoom - own) * 0.5).max(0.0);
         let shift = if width as f32 - self.face.width * zoom < 1.0 && height as f32 - self.face.height * zoom < 1.0 {
-            at(0.0, 0.0) // 1 画素に満たない余りで、線の位置をずらさない
+            at(0.0, 0.0) // a remainder of less than one pixel does not shift the lines
         } else {
             at(spare(width, self.face.width), spare(height, self.face.height))
         };
@@ -163,9 +163,9 @@ impl Screen {
         if self.face.tabs.is_empty() { Vec::new() } else { self.face.tabs(&self.paper, &self.tab) }
     }
 
-    // ---- 測った値 ----
+    // ---- Measured values ----
 
-    /// 届いた音と値を、メーターに聞かせる
+    /// Lets the meters hear the sound and values that arrived
     pub(crate) fn hear(&mut self, news: &News) {
         for (meter, piece) in self.face.meters.iter().zip(&mut self.meters) {
             let sound = |which: usize| Sound { left: &news.sound[which][0], right: &news.sound[which][1], rate: news.rate };
@@ -194,7 +194,7 @@ impl Screen {
             self.canvas.show(2 + self.face.parts.len() + i, marks);
         }
     }
-    /// メーターに触れたことを渡す。続けて 2 回押すと、初めの様子に戻る
+    /// Tells a meter that it was touched. Pressing twice in a row puts it back to how it began
     fn touch_meter(&mut self, i: usize, touch: &Touch) {
         let from = self.face.meter_from(i);
         let near = |p: Point| at(p.x - from.x, p.y - from.y);
@@ -205,9 +205,9 @@ impl Screen {
         }
     }
 
-    // ---- ページ ----
+    // ---- Pages ----
 
-    /// ページをめくる。部品は、横に滑って入れ替わる
+    /// Turns the page. The parts slide sideways and change places
     fn leaf(&mut self, page: usize) {
         if page == self.page {
             return;
@@ -218,13 +218,13 @@ impl Screen {
             self.look_at(None);
         }
     }
-    /// 動かずに、そのページにする
+    /// Goes to that page without moving
     pub(crate) fn open_at(&mut self, page: usize) {
         self.leaf(page.min(self.face.tabs.len().max(1) - 1));
         (self.slide, self.tab) = (Spring::new(self.page as f32), Leap::at(self.face.tab_line(self.page)));
         self.lay((self.width, self.height), self.paper.zoom);
     }
-    /// 部品を、横にどれだけずらして描くか。見えない所なら None
+    /// How far sideways a part is drawn from its place. None if it cannot be seen there
     fn off(&self, part: usize) -> Option<f32> {
         let off = self.face.parts[part].page.map_or(0.0, |page| page as f32 - self.slide.at);
         (off.abs() < 0.999).then_some(off * self.face.width)
@@ -233,7 +233,7 @@ impl Screen {
         self.face.hit(self.page, p)
     }
 
-    /// 窓の画素を、等倍での場所にする
+    /// Turns window pixels into a place at 100 %
     pub(crate) fn place(&self, x: f32, y: f32) -> Point {
         at(x / self.paper.zoom - self.paper.shift.x, y / self.paper.zoom - self.paper.shift.y)
     }
@@ -251,11 +251,11 @@ impl Screen {
         self.paper.zoom
     }
 
-    /// 文字を打っている途中か。この間だけ、キーをホストから預かる
+    /// Is text being typed? Only during this are the keys taken from the host
     pub(crate) fn writes(&self) -> bool {
         self.typing.is_some()
     }
-    /// 動かしている途中のつまみ
+    /// The knob that is being moved
     fn held(&self) -> Option<usize> {
         match self.hold {
             Some(Hold::Drag { part, .. }) => Some(self.face.parts[part].param),
@@ -263,15 +263,15 @@ impl Screen {
         }
     }
 
-    // ---- 時間と値 ----
+    // ---- Time and values ----
 
-    /// ホストの値を届けて、`seconds` だけ時間を進める。まだ動いているものがあれば true。メーターは、音しだいなので数えない
+    /// Brings in the host's values and moves time on by `seconds`. true if anything is still moving. Meters do not count, since they depend on the sound
     pub(crate) fn step(&mut self, values: &[f64], seconds: f32) -> bool {
         let held = self.held();
         let mut changed = false;
         for (i, part) in self.face.parts.iter().enumerate() {
             let k = part.param;
-            // 自分で動かしている間は、ホストから遅れて返る古い値を使わない
+            // While the window itself is moving it, the old values that come back late from the host are not used
             if held != Some(k) && values[k] != self.shown[k] {
                 self.shown[k] = values[k];
                 self.stale[i] = true;
@@ -290,7 +290,7 @@ impl Screen {
                     if let Some(taste) = self.taste.as_mut().filter(|_| walk.hears()) {
                         wave.due |= changed;
                         if wave.due && wave.wait == 0.0 {
-                            // 聞けなければ、今の形のままにする
+                            // If it cannot be heard, it stays in the current shape
                             wave.hear(taste(&self.shown).unwrap_or(wave.goal()));
                         }
                         heard |= wave.due || wave.is_moving();
@@ -375,19 +375,19 @@ impl Screen {
         }
     }
 
-    /// 開いた一覧を描き直す
+    /// Draws the opened list again
     fn unroll(&mut self) {
         let marks = self.open.as_ref().map_or(Vec::new(), |open| self.list(open));
-        self.canvas.show(2 + self.face.parts.len() + self.meters.len() + self.buttons.len(), marks); // いちばん上
+        self.canvas.show(2 + self.face.parts.len() + self.meters.len() + self.buttons.len(), marks); // at the very top
     }
 
-    // ---- 描く ----
+    // ---- Drawing ----
 
-    /// 塗り直す所を塗って、1 枚ずつ渡す。戻り値は、塗った枚数
+    /// Paints what has to be painted again and hands over the tiles one by one. Returns how many were painted
     pub(crate) fn paint(&mut self, give: impl FnMut(&Tile)) -> usize {
         self.canvas.paint(give)
     }
-    /// 塗り直す所を塗って、窓 1 枚ぶんの場所に置く
+    /// Paints what has to be painted again and puts it in a place the size of one window
     pub(crate) fn paint_into(&mut self, to: &mut [u32]) -> usize {
         let width = self.width;
         self.paint(|tile| {
@@ -398,7 +398,7 @@ impl Screen {
         })
     }
 
-    /// 一覧。名前の下の線が窓の幅まで伸びて、その下に名前が並ぶ
+    /// The list. The line under the name grows to the width of the window, and the names line up below it
     fn list(&self, open: &Open) -> Vec<Mark> {
         let (part, info) = (&self.face.parts[open.part], self.face.param(open.part));
         let (_, rows) = grid(&self.face, open.part);
@@ -427,9 +427,9 @@ impl Screen {
         })
     }
 
-    // ---- 触れる ----
+    // ---- Touching ----
 
-    /// 指やマウス。`acts` に、ホストへ伝えることを足す。どの場面で何をするかは、[`hand::next`] の表にある
+    /// The finger or the mouse. Adds to `acts` what to tell the host. What to do in which situation is in the table of [`hand::next`]
     pub(crate) fn touch(&mut self, touch: &Touch, acts: &mut Vec<Act>) {
         let mut aim = None;
         let turn = match touch.phase {
@@ -471,7 +471,7 @@ impl Screen {
             (Do::Pass, Some(Hold::Button(i))) => self.touch_button(i, touch),
             (Do::Hover, _) => self.hover(touch),
             (Do::Nudge, _) => self.wheel(touch, acts),
-            (Do::Grab | Do::Default | Do::Pull | Do::Free | Do::Decide | Do::Pass, _) => unreachable!("押しているものと、表が食い違う"),
+            (Do::Grab | Do::Default | Do::Pull | Do::Free | Do::Decide | Do::Pass, _) => unreachable!("what is pressed and the table disagree"),
         }
         if touch.phase == Phase::Leave
             && let Some(i) = self.over.take()
@@ -484,17 +484,17 @@ impl Screen {
         self.hold.map_or(Hand::Idle, Hold::hand)
     }
 
-    /// ほかを触った。打っていた数を決め、キーの行き先から外す
+    /// Something else was touched. Settles the number that was being typed, and the keys no longer go to the part
     fn settle_keys(&mut self, acts: &mut Vec<Act>) {
         if self.open.as_ref().is_some_and(|open| !open.closing) {
             return;
         }
         if !self.finish_typing(acts) {
-            self.typing = None; // 読めないまま、ほかを触った
+            self.typing = None; // something else was touched while it still could not be read
         }
         self.look_at(None);
     }
-    /// ここを押すと、何を押したことになるか
+    /// What would be pressed by pressing here
     fn aim(&self, p: Point) -> Option<Hold> {
         if self.open.as_ref().is_some_and(|open| !open.closing) {
             return Some(Hold::Choose);
@@ -508,13 +508,13 @@ impl Screen {
             Some(Hold::Drag { part, last: p, exact: self.shown[self.face.parts[part].param] / self.face.param(part).host_max() })
         })
     }
-    /// 開いた一覧の、指の下の行に印を付ける
+    /// Marks the row under the finger in the opened list
     fn follow(&mut self, p: Point) {
         if let (Some(i), Some(open)) = (self.row(p), &mut self.open) {
             open.over = i;
         }
     }
-    /// 押さずに、上を通った
+    /// Passed over it without pressing
     fn hover(&mut self, touch: &Touch) {
         self.follow(touch.at);
         let touch = &Touch { phase: Phase::Over, ..*touch };
@@ -531,7 +531,7 @@ impl Screen {
     fn grab(&mut self, part: usize, mut exact: f64, touch: &Touch, acts: &mut Vec<Act>) {
         let param = self.face.parts[part].param;
         acts.push(Act::Grab(param));
-        // 押した所へ飛ぶ見た目もある
+        // Some looks jump to where they are pressed
         if let Pose::Dial { dial, turn } = &mut self.poses[part] {
             let (fit, from) = self.face.fit(part, dial);
             if let Some(to) = dial.press(turn, &fit, at(touch.at.x - from.x, touch.at.y - from.y)) {
@@ -545,7 +545,7 @@ impl Screen {
 
     fn pull(&mut self, part: usize, last: Point, mut exact: f64, touch: &Touch, acts: &mut Vec<Act>) {
         let (param, info) = (self.face.parts[part].param, self.face.param(part));
-        // 段階のあるものは、1 段ぶんを 36 画素で
+        // For those with steps, one step takes 36 pixels, or fewer when there are many
         let long = if info.curve == Curve::Step { LONG.min(36.0 * info.host_max()) } else { LONG };
         let to = if let Pose::Dial { dial, turn } = &mut self.poses[part] {
             let (fit, from) = self.face.fit(part, dial);
@@ -561,7 +561,7 @@ impl Screen {
         self.turn_to(param, to, acts);
     }
 
-    /// 離すと決まるものを、離した
+    /// Something that counts on release was released
     fn decide(&mut self, hold: Hold, touch: &Touch, acts: &mut Vec<Act>) {
         match hold {
             Hold::Page(page) if self.face.tab(touch.at) == Some(page) => self.leaf(page),
@@ -576,7 +576,7 @@ impl Screen {
                 }
             }
             Hold::Choose => {
-                // 開いたときと同じ 1 回で、離しても閉じない。外を押したら、選ばずに閉じる
+                // Releasing in the same single press that opened it does not close it. Pressing outside closes it without choosing
                 if let Some(i) = self.row(touch.at) {
                     self.choose(i, acts);
                 } else if !self.on_list(touch.at) {
@@ -595,15 +595,15 @@ impl Screen {
             return;
         }
         if let Some(part) = self.hit(touch.at) {
-            // 選ぶものは、上に回すと前へ、下に回すと次へ
+            // For choices, turning up goes to the previous one, turning down to the next one
             let way = if matches!(self.face.parts[part].kind, Kind::Pick | Kind::List) { -turn } else { turn };
             self.nudge(part, f64::from(way), touch.fine, acts);
         }
     }
 
-    // ---- キー ----
+    // ---- Keys ----
 
-    /// 使ったら true。使わなかったものは、ホストに返す
+    /// true if it was used. What was not used goes back to the host
     pub(crate) fn key(&mut self, key: Key, fine: bool, acts: &mut Vec<Act>) -> bool {
         let used = self.pass(key, fine, acts);
         self.redraw();
@@ -677,24 +677,24 @@ impl Screen {
         for i in [std::mem::replace(&mut self.focus, part), part].into_iter().flatten() {
             self.stale[i] = true;
             if let Some(button) = i.checked_sub(self.face.parts.len()) {
-                self.buttons[button].leave(); // Enter で回り始めた長押し
+                self.buttons[button].leave(); // a hold that was started with Enter
             }
         }
     }
 
-    // ---- ボタン ----
+    // ---- Buttons ----
 
     fn touch_button(&mut self, i: usize, touch: &Touch) {
         if self.buttons[i].touch(touch) {
             self.pressed.push(i);
         }
     }
-    /// 決まったボタンを、順に渡す。長押しは、触っていないときに決まるので、`step` のあとで呼ぶ
+    /// Hands over the buttons that counted, in order. A hold counts while nothing is touched, so this is called after `step`
     pub(crate) fn presses(&mut self) -> impl Iterator<Item = usize> {
         std::mem::take(&mut self.pressed).into_iter()
     }
 
-    /// ホストが、この窓をキーの行き先から外した
+    /// The host took the keys away from this window
     pub(crate) fn leave(&mut self) {
         if let Some(typing) = self.typing.take() {
             self.stale[typing.part] = true;
@@ -703,7 +703,7 @@ impl Screen {
         self.redraw();
     }
 
-    // ---- 数を打つ ----
+    // ---- Typing numbers ----
 
     fn type_into(&mut self, part: usize, text: &str) {
         self.look_at(Some(part));
@@ -733,7 +733,7 @@ impl Screen {
         }
         true
     }
-    /// 打った数にする。空なら、変えずに終わる。読めなければ、直せるように残して false
+    /// Sets it to the typed number. If empty, ends without changing it. If it cannot be read, leaves it so that it can be corrected, and returns false
     fn finish_typing(&mut self, acts: &mut Vec<Act>) -> bool {
         let Some(typing) = &mut self.typing else { return true };
         let (part, text) = (typing.part, typing.text.trim().to_owned());
@@ -749,7 +749,7 @@ impl Screen {
         true
     }
 
-    // ---- 一覧 ----
+    // ---- List ----
 
     fn unfold(&mut self, part: usize) {
         let now = self.shown[self.face.parts[part].param] as usize;
@@ -771,7 +771,7 @@ impl Screen {
     fn on_list(&self, p: Point) -> bool {
         p.y > HEAD - 8.0
     }
-    /// 開いた一覧の、その場所の行
+    /// The row at that place in the opened list
     fn row(&self, p: Point) -> Option<usize> {
         let open = self.open.as_ref().filter(|open| !open.closing)?;
         let (_, rows) = grid(&self.face, open.part);
@@ -782,27 +782,27 @@ impl Screen {
         Some(column as usize * rows + row as usize).filter(|i| *i < self.face.param(open.part).steps.len())
     }
 
-    // ---- 値 ----
+    // ---- Values ----
 
-    /// 1 刻みずつ動かす。段階のあるものは 1 段、ほかは 1 %（細かくは 0.1 %）
+    /// Moves notch by notch. One step for those with steps, 1 % for the others (0.1 % when fine)
     fn nudge(&mut self, part: usize, by: f64, fine: bool, acts: &mut Vec<Act>) {
         let (param, info) = (self.face.parts[part].param, self.face.param(part));
         let to = if info.curve == Curve::Step { self.shown[param] + by.signum() * by.abs().ceil() } else { self.shown[param] + by * if fine { 0.001 } else { 0.01 } };
         self.set(param, to, acts);
     }
-    /// 押して、値を決めて、離す
+    /// Presses, sets the value, and releases
     fn set(&mut self, param: usize, to: f64, acts: &mut Vec<Act>) {
         let from = acts.len();
         acts.push(Act::Grab(param));
         if self.turn(param, to, acts) { acts.push(Act::Free(param)) } else { acts.truncate(from) }
     }
-    /// 0〜1 の場所へ。段階のあるものは、いちばん近い段
+    /// To a place from 0 to 1. For those with steps, the nearest step
     fn turn_to(&mut self, param: usize, to: f64, acts: &mut Vec<Act>) {
         let info = &self.face.info().params[param];
         let to = if info.curve == Curve::Step { (to * info.host_max()).round() } else { to };
         self.turn(param, to, acts);
     }
-    /// 値が変わったら true
+    /// true if the value changed
     fn turn(&mut self, param: usize, to: f64, acts: &mut Vec<Act>) -> bool {
         let info = &self.face.info().params[param];
         let to = info.clean_host(to.clamp(0.0, info.host_max()));
@@ -819,7 +819,7 @@ impl Screen {
     }
 }
 
-/// 開いた一覧の、列と行の数。窓の高さに入る行の数だけ並べて、次の列へ
+/// How many columns and rows an opened list has. As many rows as fit in the height of the window, then the next column
 fn grid(face: &Face, part: usize) -> (usize, usize) {
     let rows = (((face.height - HEAD - 6.0) / ROW) as usize).max(1);
     (face.param(part).steps.len().div_ceil(rows), rows)
@@ -827,7 +827,7 @@ fn grid(face: &Face, part: usize) -> (usize, usize) {
 fn shown_columns(face: &Face) -> usize {
     (((face.width - MARGIN * 2.0) / COLUMN) as usize).max(1)
 }
-/// 名前が長ければ、列を広くする。1 列だけなら、窓の幅まで使ってよい
+/// If the names are long, the columns get wider. If there is only one column, it may use up to the width of the window
 fn column_width(face: &Face, part: usize) -> f32 {
     let (columns, _) = grid(face, part);
     let most = (face.width - MARGIN * 2.0) / columns.min(shown_columns(face)) as f32;
@@ -835,19 +835,19 @@ fn column_width(face: &Face, part: usize) -> f32 {
     need.clamp(COLUMN.min(most), most)
 }
 
-/// 窓を開かずに描く
+/// Drawing without opening a window
 impl Screen {
     pub(crate) fn of(info: &'static PluginInfo, look: &Look, values: &[f64]) -> Self {
         let zoom = if look.zoom.is_finite() { look.zoom.clamp(0.5, 4.0) } else { 1.0 };
         Screen::new(info, if look.dark == 0 { LIGHT } else { DARK }, zoom, values)
     }
 
-    /// 頼まれたページと一覧を開き、動き終わった形にする
+    /// Opens the requested page and list, in the shape after moving
     pub(crate) fn settle(&mut self, look: &Look, values: &[f64], taste: impl FnOnce() -> Listen, play: impl FnOnce(&mut dyn FnMut(&News, f32))) {
         self.open_at(usize::try_from(look.page).unwrap_or(0));
         self.listen(taste);
         if !self.meters.is_empty() {
-            // 音のないメーターの絵では何も分からないので、見本の音を鳴らしたところを描く
+            // A picture of a meter without sound tells nothing, so it is drawn while playing sample sound
             play(&mut |news, seconds| {
                 self.hear(news);
                 self.step(values, seconds);
@@ -860,7 +860,7 @@ impl Screen {
         }
     }
 
-    /// いま描いてある文字の全部を、場所と一緒に読み戻す。場所は等倍での画素。初めの数は Face::place() の番号で、製品の名前とページの名前なら None
+    /// Reads back all the text drawn now with its place (pixels at 100 %). The first number is that of Face::place(), or None for the product and page names
     pub(crate) fn words(&self) -> Vec<(Option<usize>, Said)> {
         let list = 2 + self.face.parts.len() + self.meters.len() + self.buttons.len();
         let of = |group: usize| if group == list { self.open.as_ref().map(|open| open.part) } else { group.checked_sub(2) };

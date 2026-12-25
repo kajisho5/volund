@@ -1,4 +1,4 @@
-//! build/volund.rs（docs/spec.md 6.2 章）。本当にコンパイルして、製品から見える値を確かめる
+//! build/volund.rs (docs/spec.md 6.2). Really compiles it and checks the values the product sees
 
 use crate::scene::{Scene, between, example, replaced};
 use crate::{finish, told};
@@ -6,10 +6,10 @@ use std::fs::{self, File};
 use std::path::Path;
 use std::sync::LazyLock;
 
-/// 書き方を間違えると、別の文字になるか、コンパイルできない文字
+/// Text that turns into other text, or does not compile, if it is written the wrong way
 const NASTY: [&str; 6] = ["引用 \" と \\ と \\n", "三連 {} {0} }}", "なめらか 🗡 é", "%s %d {} // /* */", "'x' \\u{3042} \\x41 1", "r#\"(x)\"#"];
 
-/// 製品から見えるものの全部。文字は、バイトの並びで出す
+/// Everything the product can see. Text is printed as a row of bytes
 const DUMP: &str = r#"
 use volund::Steps;
 use volund::glue::Knobs;
@@ -39,7 +39,7 @@ fn main() {
 }
 "#;
 
-/// つまみの数と順番だけ
+/// Only the number of knobs and their order
 const COUNT: &str = r#"
 use volund::glue::Knobs;
 
@@ -53,14 +53,14 @@ fn main() {
 }
 "#;
 
-/// ほかの cargo test と、同じ場所を同時に使わないように
+/// So that the same place is not used at the same time as another cargo test
 static KEY: LazyLock<File> = LazyLock::new(|| {
     let key = File::create(Path::new(env!("CARGO_TARGET_TMPDIR")).join("生成コード の 鍵")).unwrap();
     key.lock().unwrap();
     key
 });
 
-/// いつも同じ場所に作る。VOLUND を 1 度だけコンパイルして、使い回す。できるプログラムの置き場が同じなので、name は試験ごとに変える
+/// Always made in the same place, so that VOLUND is compiled once and reused. The programs all end up in one place, so name differs for each test
 fn product(name: &str) -> Scene {
     LazyLock::force(&KEY);
     let product = Scene { root: Path::new(env!("CARGO_TARGET_TMPDIR")).join("生成コード").join(name) };
@@ -71,17 +71,17 @@ fn product(name: &str) -> Scene {
     product
 }
 
-/// text から作ったコードを、source から使う。出したものを返す。警告も失敗とみなす
+/// Uses the code made from text in source, and returns what it printed. Warnings count as failures too
 fn run(product: &Scene, text: &str, source: &str) -> String {
     product.put("volund.toml", text);
     product.put("src/main.rs", source);
-    told(product.volund(&["forge", "--json"]).env("CARGO", "no-such-cargo"), 3); // コードを作った所で止まる
+    told(product.volund(&["forge", "--json"]).env("CARGO", "no-such-cargo"), 3); // stops right after the code is made
     let said = finish(product.command("cargo").args(["run", "--quiet"]).env("CARGO_TARGET_DIR", product.path("../target")));
     assert_eq!((said.code, &*said.err), (Some(0), ""));
     said.out
 }
 
-/// 見本の、つまみより前
+/// The part of the sample before the knobs
 fn head() -> &'static str {
     example().split_once("[[param]]").unwrap().0
 }
@@ -89,13 +89,13 @@ fn quoted(text: &str) -> String {
     format!("\"{}\"", text.replace('\\', "\\\\").replace('"', "\\\""))
 }
 
-/// volund.toml と volund.lock の中身が、src/glue.rs の決めた項目に、そのまま入る
+/// The contents of volund.toml and volund.lock go unchanged into the items that src/glue.rs defines
 #[test]
 fn contents_arrive_unchanged() {
     let summary = NASTY.join(" ");
     let mut text = replaced(head(), "[frame]", "[frame]\nautogain = true\ndelta = true");
     text = replaced(&text, "sidechain = false", "sidechain = true\nlive = \"bypass\"\nreplay = false");
-    text = replaced(&text, "\"入力を持ち上げて歪ませ、高い音を丸める\"", &quoted(&summary));
+    text = replaced(&text, &quoted(between(head(), "summary  = \"", "\"")), &quoted(&summary));
 
     let curves = [
         ("lin", "-1e-7", "3.4e38", "automate = false", "", "(-1e-7, 3.4e38, 3.4e38, 1.0, 20.0, Lin, false, false, (false, true))"),
@@ -113,7 +113,7 @@ fn contents_arrive_unchanged() {
         let (id, label) = (format!("{curve}.b_c"), quoted(name));
         text += &format!("[[param]]\nid = \"{id}\"\nname = {label}\nhelp = \"\"\"\n1 行目\n{}\"\"\"\n", &label[1..label.len() - 1]);
         text += &format!("min = {min}\nmax = {max}\ndefault = {max}\ncurve = \"{curve}\"\nmax_label = {label}\n{more}\n");
-        let low = if curve == "fader" { Some("Off") } else { None }; // 書いていなくても付く
+        let low = if curve == "fader" { Some("Off") } else { None }; // added even if it is not written
         put(numbers.to_string(), &[&id, name, &format!("1 行目\n{name}"), unit].into_iter().chain(low).chain([name]).collect::<Vec<_>>());
     }
     let mut steps = vec!["Soft Clip", "1/4", "-6 dB", "+6 dB", "C#", "なめらか", "★", "×2", "A-B", "é", "D・E", "x²", "E -6"];
@@ -141,21 +141,21 @@ fn contents_arrive_unchanged() {
     let mut shown = out.lines();
     expected.iter().for_each(|line| assert_eq!(shown.next(), Some(&**line)));
     let pages: Vec<_> = shown.map(|page| page.split_once("] [").unwrap().1).collect();
-    assert_eq!(pages, ["6, 7, 8, 9, 10, 11, 2, 3]", "4, 5]"]); // 製品のつまみ、枠のつまみの順に、8 個ずつ
+    assert_eq!(pages, ["6, 7, 8, 9, 10, 11, 2, 3]", "4, 5]"]); // the knobs of the product, then those of the frame, 8 to a page
 }
 
 #[test]
 fn no_params_and_many() {
     let product = product("counts");
     let (before, frame) = head().split_once("[frame]").unwrap();
-    assert!(!frame.contains("\n[")); // [frame] が、つまみの前の最後の表
+    assert!(!frame.contains("\n[")); // [frame] is the last table before the knobs
     let many: String = (0..1024).map(|i| format!("[[param]]\nid = \"p{i}\"\nname = \"P{i}\"\nhelp = \"試し\"\nmin = 0\nmax = 1\ndefault = 0\n")).collect();
     for (text, counts) in [(before, "1 0 0"), (head(), "3 0 1"), (&(head().to_string() + &many), "1027 1024 129")] {
         assert_eq!(run(&product, text, COUNT).lines().next(), Some(counts));
     }
 }
 
-/// 並べ替えても、ホストに見せる順番は番号の順。slot は volund.toml の順
+/// Even after reordering, the host sees them in the order of their numbers. slot follows the order in volund.toml
 #[test]
 fn numbers_follow_the_lock() {
     let product = product("order");

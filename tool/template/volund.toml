@@ -1,4 +1,4 @@
-# {{製品の情報とパラメータ。項目の一覧と決まりは volund docs spec 3|The product and its parameters. For the items and their rules: volund docs spec 3 --lang en}}
+# {{製品の情報とパラメータ。項目の一覧と決まりは volund docs spec 3 --lang ja|The product and its parameters. For the items and their rules: volund docs spec 3}}
 # {{plugin.id と [maker] は、公開する前に自分のものへ直す。公開したら変えない|Before you release, change plugin.id and [maker] to your own. After that, never change them}}
 
 [plugin]

@@ -1,39 +1,39 @@
-//! つまみ：届いた変化を格子の頭で効かせ、なめらかにつなぐ（docs/spec.md 7.2）
+//! Knobs: the changes that come in take effect at the start of a cell and are joined smoothly (docs/spec.md 7.2)
 
 use crate::effect::GRID;
 use crate::glue::ParamInfo;
 use crate::memory::Number;
 use crate::runtime::board::Socket;
 
-const TINY: f64 = 1e-6; // ホスト値の差がこれより小さければ、急な変化とはみなさない
-const SAME_SLOPE: f64 = 0.1; // 傾きの違いがこの割合までなら、1 本の線とみなす
+const TINY: f64 = 1e-6; // a difference in host values smaller than this is not treated as a sudden change
+const SAME_SLOPE: f64 = 0.1; // slopes that differ by no more than this share are treated as one line
 
-// ---- 届いた変化 -------------------------------------------------------------
+// ---- the changes that came in ------------------------------------------------
 
-/// 1 つのつまみに、前の格子の頭から届いた変化
+/// The change that reached one knob since the start of the previous cell
 #[derive(Clone, Copy, Debug, Default)]
 pub(crate) struct Change {
     pub knob: u32,
-    pub jump: bool,  // つながずに、すぐその値にする
-    pub goal: f64,   // つまみが指しているホスト値
-    pub moved: f64,  // ホストが線で送ってきた動きのうち、いちばん長い線が動いた量
-    pub length: f64, // その長さ（サンプル）
+    pub jump: bool,  // goes to the value at once, without joining
+    pub goal: f64,   // the host value the knob points to
+    pub moved: f64,  // of the movement the host sent as lines, how far the longest line moved
+    pub length: f64, // its length (samples)
 }
-// SAFETY: 全部のビットが 0 なら、default() と同じ値
+// SAFETY: if all bits are 0, it is the same value as default()
 unsafe impl Number for Change {}
 
-/// 届いた変化を、次の格子の頭まで集めておく
+/// Collects the changes that come in until the start of the next cell
 #[derive(Default)]
 pub(crate) struct Inbox {
     seats: Vec<Wish>,
-    changes: Vec<Change>, // つまみ 1 つにつき 1 つまで。初めに全部の場所を取ってあるので、あとから増えない
+    changes: Vec<Change>, // at most one for each knob. All the room is taken at the beginning, so it does not grow later
 }
 
 struct Wish {
     info: &'static ParamInfo,
-    wanted: f64,       // 最後に指されたホスト値
-    at: Option<usize>, // 届いた変化が、changes の何番目か
-    line: (f64, f64),  // 今つながっている線の、動いた量と長さ
+    wanted: f64,       // the last host value that was asked for
+    at: Option<usize>, // which one in changes the change that came in is
+    line: (f64, f64),  // how far the line that goes on now has moved, and its length
 }
 
 impl Inbox {
@@ -61,8 +61,8 @@ impl Inbox {
         }
     }
 
-    /// set() までの動きのうち、ホストが線で送ってきた区間。
-    /// 同じ傾きが続いているあいだは 1 本の線とみなし、次の格子の頭までで、いちばん長い線を覚えておく
+    /// The part of the movement up to set() that the host sent as a line.
+    /// While the slope stays the same it is treated as one line, and the longest line up to the start of the next cell is remembered
     pub(crate) fn along(&mut self, i: usize, moved: f64, samples: f64) {
         if moved == 0.0 {
             return;
@@ -114,35 +114,35 @@ impl Inbox {
     }
 }
 
-// ---- つまみ -----------------------------------------------------------------
+// ---- knobs ------------------------------------------------------------------
 
 #[derive(Default)]
 pub(crate) struct Knobs {
     slots: Vec<Slot>,
-    moving: Vec<usize>, // 初めに全部の場所を取ってある
+    moving: Vec<usize>, // all the room is taken at the beginning
     past: Vec<u32>,
-    base: usize, // 値の並びの頭が、格子の何番目か
+    base: usize, // where in the cell the row of values begins
 }
 
 struct Slot {
     info: &'static ParamInfo,
     socket: Socket,
-    width: f64,  // 急な変化を、何格子かけてつなぐか（端数もある）。0 なら、すぐ動かす
-    span: usize, // それを切り上げた数
-    past: usize, // つないでいる間の、過ぎた span 格子の目標。Knobs::past の何番目からか。0〜1 を整数にして入れる
-    sum: u64,    // そのうち、新しいほうから window 個の合計
-    window: usize, // 0 なら、つなぐ途中のものはない
-    at: usize,     // 次に書く所
-    calm: usize,   // 急な変化が最後に来てからの、格子の数
-    still: usize,  // 目標が最後に動いてからの、格子の数
-    x: f64,        // 今のホスト値（なめらかにつないだ途中）
-    goal: f64,     // つまみが指しているホスト値
-    aim: f64,      // 上を、人が読む単位に直した値
-    shown: f64,    // 製品に見せている、つまみが指す値
-    last: f64,     // 前の格子の頭での目標
-    end: f64,      // この格子の終わりの値
-    gain_end: f64, // この格子の終わりのゲイン（dB のとき）
-    moved: f64,    // この格子の Change にあったもの
+    width: f64,  // over how many cells a sudden change is joined (fractions count too). With 0 it moves at once
+    span: usize, // the same, rounded up
+    past: usize, // the targets of the past span cells while joining: where they begin in Knobs::past. 0 to 1 is stored as an integer
+    sum: u64,    // of those, the sum of the newest window ones
+    window: usize, // with 0, nothing is being joined
+    at: usize,     // where to write next
+    calm: usize,   // the number of cells since the last sudden change
+    still: usize,  // the number of cells since the target last moved
+    x: f64,        // the host value now (on its way while being joined smoothly)
+    goal: f64,     // the host value the knob points to
+    aim: f64,      // the same, turned into the unit people read
+    shown: f64,    // the value the knob points to, as shown to the product
+    last: f64,     // the target at the start of the previous cell
+    end: f64,      // the value at the end of this cell
+    gain_end: f64, // the gain at the end of this cell (for dB)
+    moved: f64,    // what was in the Change of this cell
     length: f64,
     moving: bool,
     fresh: bool,
@@ -150,7 +150,7 @@ struct Slot {
 
 impl Knobs {
     /// # Safety
-    /// `socket` の元の `Board` は、この `Knobs` のメソッドを呼ぶ間、生きていて、貸し出されていないこと
+    /// The `Board` that `socket` came from is alive and not lent out while the methods of this `Knobs` are called
     pub(crate) unsafe fn add(&mut self, info: &'static ParamInfo, socket: Socket) {
         let mut s = Slot {
             info, socket, width: 0.0, span: 0, past: 0, sum: 0, window: 0, at: 0, calm: 0, still: 0,
@@ -186,31 +186,31 @@ impl Knobs {
         self.slots[i].goal
     }
 
-    /// この格子の終わりでの値
+    /// The value at the end of this cell
     #[cfg(test)]
     pub(crate) fn end(&self, i: usize) -> f64 {
         self.slots[i].end
     }
 
-    /// 今の値に影響する、いちばん古い変化までの格子の数
+    /// How many cells back the oldest change is that still affects the values now
     pub(crate) fn reach(&self) -> usize {
         3 * self.slots.iter().map(|s| s.span).max().unwrap_or(0)
     }
 
-    /// 全部が目標の値に着いていて、つなぐ途中のものがない
+    /// All have reached their target values, and nothing is being joined
     pub(crate) fn arrived(&self) -> bool {
         self.moving.iter().map(|&i| &self.slots[i]).all(|s| {
-            // SAFETY: add() の約束どおり、値の置き場は貸し出されていない
+            // SAFETY: as promised in add(), the place of the values is not lent out
             !s.socket.is_range() || (s.window == 0 && s.end == s.aim && unsafe { s.socket.knob() }.flat)
         })
     }
 
-    /// 届いた変化も、動いている途中のものもない
+    /// No change has come in, and nothing is on the move
     #[inline]
     pub(crate) fn is_calm(&self, inbox: &Inbox) -> bool {
         inbox.changes().is_empty() && self.moving.is_empty()
     }
-    /// 格子の頭。どれかの値が前の格子と違うか、まだ動いている途中なら true
+    /// The start of a cell. True if any value differs from the previous cell or is still on the move
     #[inline(always)]
     pub(crate) fn advance(&mut self, changes: &[Change]) -> bool {
         if changes.is_empty() && self.moving.is_empty() {
@@ -220,7 +220,7 @@ impl Knobs {
         true
     }
 
-    /// 届いた変化は、受け取って空にする
+    /// Takes the changes that came in and empties them
     #[inline(always)]
     pub(crate) fn take(&mut self, inbox: &mut Inbox) -> bool {
         let moved = self.advance(inbox.changes());
@@ -258,7 +258,7 @@ impl Knobs {
         }
     }
 
-    /// 今すぐこの値にする。次の格子の頭で、全部を「変わった」と知らせる
+    /// Sets them to these values right now. At the start of the next cell, reports all of them as "changed"
     pub(crate) fn settle(&mut self, host_value: impl Fn(usize) -> f64) {
         for (i, s) in self.slots.iter_mut().enumerate() {
             s.aim(host_value(i));
@@ -267,18 +267,18 @@ impl Knobs {
         self.tell_all(true);
     }
 
-    /// 全部を「変わった」と知らせる。今すぐか、次の格子の頭で
+    /// Reports all of them as "changed", right now or at the start of the next cell
     pub(crate) fn tell_all(&mut self, at_next: bool) {
         for i in 0..self.slots.len() {
             let s = &mut self.slots[i];
             s.fresh = at_next;
-            // SAFETY: add() の約束どおり、値の置き場は貸し出されていない
+            // SAFETY: as promised in add(), the place of the values is not lent out
             unsafe { s.socket.knob() }.changed = true;
             self.touch(i);
         }
     }
 
-    /// 次に計算する区切りが、格子の何番目から始まるか。動いている値の並びの頭を、そこに合わせる
+    /// Where in the cell the next part to compute begins. Lines up the start of the rows of moving values with it
     #[inline]
     pub(crate) fn offset(&mut self, from: usize) {
         if from != self.base {
@@ -289,7 +289,7 @@ impl Knobs {
     fn shift(&mut self, from: usize) {
         if let Some(by) = from.checked_sub(self.base) {
             for &i in &self.moving {
-                // SAFETY: add() の約束どおり、値の置き場は貸し出されていない
+                // SAFETY: as promised in add(), the place of the values is not lent out
                 unsafe { self.slots[i].socket.shift(by) };
             }
         }
@@ -303,9 +303,9 @@ impl Slot {
         self.aim = self.info.to_plain(host_value);
     }
 
-    /// 1 つ進める。次の格子でも見る必要があれば true
+    /// Moves on by one. True if it has to be looked at in the next cell too
     fn step(&mut self, past: &mut [u32]) -> bool {
-        // SAFETY: Knobs::add() の約束どおり、値の置き場は貸し出されていない
+        // SAFETY: as promised in Knobs::add(), the place of the values is not lent out
         let knob = unsafe { self.socket.knob() };
         let mut changed = std::mem::take(&mut self.fresh);
 
@@ -332,25 +332,25 @@ impl Slot {
         self.end = to;
         knob.target = self.aim as f32;
         knob.changed = changed;
-        // SAFETY: 上と同じ。knob は、もう使わない
+        // SAFETY: the same as above. knob is not used any more
         unsafe { self.socket.fill(from, to) };
         if self.socket.is_level() {
             let gain = if from == to && !changed { self.gain_end } else { self.info.plain_to_gain(to) };
-            // SAFETY: 上と同じ
+            // SAFETY: the same as above
             unsafe { self.socket.fill_gains(if self.span == 0 { gain } else { self.gain_end }, gain) };
             self.gain_end = gain;
         }
         changed || self.window > 0 || from != to
     }
 
-    /// つながずに、目標の値にする
+    /// Goes to the target value without joining
     fn jump(&mut self) {
         (self.x, self.last) = (self.goal, self.goal);
         (self.shown, self.end) = (self.aim, self.aim);
         self.length = 0.0;
         (self.window, self.sum) = (0, 0);
         self.fresh = true;
-        // SAFETY: Knobs::add() の約束どおり、値の置き場は貸し出されていない
+        // SAFETY: as promised in Knobs::add(), the place of the values is not lent out
         unsafe {
             let knob = self.socket.knob();
             knob.target = self.aim as f32;
@@ -363,12 +363,12 @@ impl Slot {
         }
     }
 
-    /// 目標に向けて 1 格子ぶん進め、格子の終わりでの値を返す。
-    /// 線で送られてきた動きには、そのまま付いていく（遅れは 1 格子）。急に変わったら、平均でつなぐ
+    /// Moves one cell toward the target, and returns the value at the end of the cell.
+    /// Movement sent as a line is followed as it is (one cell late). A sudden change is joined with an average
     fn approach(&mut self, past: &mut [u32]) -> f64 {
         let goal = self.goal;
         let step = goal - self.last;
-        // 線として届いた分。全範囲を width 格子で動くより速い線は、急な変化とみなす
+        // The part that came as a line. A line faster than crossing the full range in width cells is treated as a sudden change
         let steady = if self.length > (GRID / 2) as f64 && self.moved * step > 0.0 {
             (self.moved.abs() / self.length * GRID as f64).min(1.0 / self.width)
         } else {
@@ -380,17 +380,17 @@ impl Slot {
         x
     }
 
-    /// 急に変わったあとは、過ぎた width 格子の目標の平均にする。1 回だけの変化なら、width 格子で着く直線になる。
-    /// 急な変化が span 格子のあいだ来なければ、平均する長さを 1 格子ずつ縮めて、線に付いていく動きに戻る。
-    /// 整数で足し引きするので、3 * span 格子より前のことは、今の値に少しも残らない（記憶が、これを当てにしている）
+    /// After a sudden change, the value is the average of the targets over the past width cells. A single change becomes a straight line that arrives in width cells.
+    /// If no sudden change comes for span cells, the average is made shorter one cell at a time, until it is following lines again.
+    /// Integers are added and subtracted, so nothing from before 3 * span cells is left in the value now (the replay memory relies on this)
     fn average(&mut self, past: &mut [u32], sudden: bool) -> f64 {
         const ONE: f64 = 4_294_967_295.0;
         let whole = |x: f64| (x * ONE + 0.5) as u32;
         let (goal, span) = (self.goal, self.span);
         let past = &mut past[self.past..self.past + span];
-        let back = |at: usize, n: usize| if at >= n { at - n } else { at + span - n }; // n 格子前
+        let back = |at: usize, n: usize| if at >= n { at - n } else { at + span - n }; // n cells ago
         if sudden {
-            let before = whole(self.x); // 平均に入れる前の格子は、ずっと今の値だったことにする
+            let before = whole(self.x); // the cells before those in the average are taken to have had the present value all along
             while self.window < span {
                 self.window += 1;
                 past[back(self.at, self.window)] = before;
@@ -416,10 +416,10 @@ impl Slot {
             if self.window < span {
                 return sum / (ONE * self.window as f64);
             }
-            // いちばん古い格子は、端数だけ入れる
+            // Only the fraction of the oldest cell is counted
             return (sum - (span as f64 - self.width) * f64::from(past[back(self.at, span)])) / (ONE * self.width);
         }
-        (self.window, self.sum) = (0, 0); // 平均する全部が、今の目標になった
+        (self.window, self.sum) = (0, 0); // everything in the average has become the present target
         goal
     }
 }

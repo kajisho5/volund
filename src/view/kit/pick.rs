@@ -1,4 +1,4 @@
-//! いくつかから 1 つを選ぶ。どれも同じ「下の太い線」で、移り方だけが違う。動きは `view::gait`
+//! Choosing one of several. They all have the same "bold line below", and differ only in how it moves over. The motion is in `view::gait`
 
 use super::{Entry, enters};
 use crate::view::gait::{self, Gait, Walk};
@@ -31,7 +31,7 @@ entries! {
 
 const W: f32 = 128.0;
 const LEFT: f32 = 16.0;
-const LINE: f32 = 46.0; // 線の高さ
+const LINE: f32 = 46.0; // height of the line
 const WORDS: [&str; 3] = ["Soft", "Warm", "Hard"];
 
 struct Pick {
@@ -39,7 +39,7 @@ struct Pick {
     pressed: Option<usize>,
 }
 
-/// 見せるための、歪みの形
+/// The shape of the distortion, for show
 fn bend(i: usize, v: f32) -> f32 {
     match i {
         0 => (1.5 * v).tanh() / 1.5_f32.tanh(),

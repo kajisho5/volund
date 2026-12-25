@@ -1,4 +1,4 @@
-//! 部品のひとそろい。どれも「1 本の線」の、太さ・長さ・曲がり具合だけでできている
+//! A full set of parts. All of them are made only of how thick, how long and how bent "one line" is
 
 pub mod change;
 pub mod ear;
@@ -29,20 +29,20 @@ use crate::view::line::{Area, Point, at};
 use crate::view::piece::{Key, Phase, Piece, Touch};
 use crate::view::sheet::{GROUND, INK, Shade, Sheet};
 
-/// 一覧に載せる部品 1 つ。言葉は、英語と日本語
+/// One part on the list. The words are in English and Japanese
 pub struct Entry {
     pub name: [&'static str; 2],
     pub say: [&'static str; 2],
     pub make: fn() -> Box<dyn Piece>,
 }
 
-/// 組 1 つ
+/// One group
 pub struct Group {
     pub name: [&'static str; 2],
     pub entries: &'static [Entry],
 }
 
-/// 全部の組
+/// All the groups
 pub const ALL: &[Group] = &[
     Group { name: ["Choosers", "選ぶ"], entries: pick::ALL },
     Group { name: ["Knobs", "つまみ"], entries: knob::ALL },
@@ -62,17 +62,17 @@ pub const ALL: &[Group] = &[
     Group { name: ["Made for one synth", "1 台のための絵"], entries: show::OWN },
 ];
 
-/// 小さい部品の大きさ
+/// Size of a small part
 pub const SMALL: (f32, f32) = (160.0, 150.0);
-/// 横に広い部品の幅
+/// Width of a wide part
 pub const LARGE: f32 = 344.0;
 
-/// 0〜1 の値 1 つと、それをつかむ手
+/// One value from 0 to 1, and the hand that holds it
 #[derive(Clone, Copy, Debug)]
 pub struct Grip {
     pub value: f32,
     pub usual: f32,
-    /// つかんでいる間の、前の場所
+    /// The last place, while it is held
     last: Option<Point>,
 }
 
@@ -96,7 +96,7 @@ impl Grip {
         self.set(self.value + by);
     }
 
-    /// `way` の向きに `long` 画素動かすと、端から端まで動く。細かく（Shift）なら 8 分の 1。続けて 2 回押すと既定に戻る
+    /// Moving `long` pixels along `way` goes from end to end. Fine (Shift) is an eighth of that. Two presses in a row go back to the default
     pub fn drag(&mut self, touch: &Touch, way: Point, long: f32) {
         match touch.phase {
             Phase::Down if touch.taps == 2 => self.reset(),
@@ -115,7 +115,7 @@ impl Grip {
         }
     }
 
-    /// 矢印で 1 %（Shift で 0.1 %）、Home と End で両端、Delete で既定
+    /// Arrows move 1 % (0.1 % with Shift), Home and End go to the ends, Delete to the default
     pub fn key(&mut self, key: Key, fine: bool) -> bool {
         let step = if fine { 0.001 } else { 0.01 };
         match key {
@@ -130,24 +130,24 @@ impl Grip {
     }
 }
 
-/// 0〜1 を、20 Hz〜20 kHz にする
+/// Turns 0 to 1 into 20 Hz to 20 kHz
 pub fn hertz(value: f32) -> f32 {
     20.0 * 1000.0_f32.powf(value)
 }
 
-/// 桁をそろえる。100 以上は 0 桁、10 以上は 1 桁、それ未満は 2 桁
+/// Evens out the digits. No decimals from 100 up, 1 from 10 up, 2 below that
 pub fn digits(v: f32) -> String {
     let size = v.abs();
     let text = format!("{:.*}", if size >= 99.95 { 0 } else if size >= 9.995 { 1 } else { 2 }, v);
     if text.trim_matches(|c| "-0.".contains(c)).is_empty() { text.trim_start_matches('-').into() } else { text }
 }
 
-/// 周波数を、数と単位にする
+/// Turns a frequency into a number and a unit
 pub fn hertz_text(hz: f32) -> (String, &'static str) {
     if hz >= 999.5 { (digits(hz / 1000.0), "kHz") } else { (digits(hz), "Hz") }
 }
 
-/// 押して、同じ所で離すと決まる場所
+/// A place that acts when you press it and let go on the same spot
 #[derive(Clone, Copy, Debug)]
 pub struct Push {
     pub area: Area,
@@ -161,7 +161,7 @@ impl Push {
     pub fn mid(&self) -> Point {
         at((self.area.x0 + self.area.x1) * 0.5, (self.area.y0 + self.area.y1) * 0.5)
     }
-    /// 離して決まったら true。押したまま外へ出ると、取りやめになる
+    /// true if letting go settled it. Moving outside while pressed calls it off
     pub fn touch(&mut self, touch: &Touch) -> bool {
         let on = self.area.grown(6.0).has(touch.at);
         match touch.phase {
@@ -175,12 +175,12 @@ impl Push {
     }
 }
 
-/// 決める操作のキーか
+/// Whether this is a key that accepts
 pub fn enters(key: Key) -> bool {
     matches!(key, Key::Enter | Key::Char(' '))
 }
 
-/// `ink` の範囲を墨で塗り、その上にかかる絵だけを地の色に変える
+/// Paints the area `ink` black, and turns only the drawing on top of it into the ground color
 pub fn poured(to: &mut Sheet, ink: Area, draw: impl Fn(&mut Sheet, Shade)) {
     draw(to, INK);
     if ink.x1 - ink.x0 > 0.3 && ink.y1 - ink.y0 > 0.3 {
@@ -189,7 +189,7 @@ pub fn poured(to: &mut Sheet, ink: Area, draw: impl Fn(&mut Sheet, Shade)) {
     }
 }
 
-/// 四角のふちを、上のまんなかから時計回りに測った場所（0〜1 で 1 周）
+/// A place on the edge of a rectangle, measured clockwise from the middle of the top (0 to 1 is one turn)
 pub fn rim(area: Area, from: f32, to: f32) -> Vec<Point> {
     let (w, h) = (area.x1 - area.x0, area.y1 - area.y0);
     let long = 2.0 * (w + h);

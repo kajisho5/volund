@@ -1,4 +1,4 @@
-//! ボタン。押した手ごたえを、線の太さと長さで返す
+//! Buttons. They answer a press with the thickness and length of lines
 
 use super::{Entry, Push, SMALL, digits, enters, poured, rim};
 use crate::view::beat::{self, Look};
@@ -48,7 +48,7 @@ fn word(to: &mut Sheet, text: &str, shade: Shade) {
     to.text(text, at(MID.x, MID.y + 5.0), NAME, shade, Side::Middle);
 }
 
-// ---- 1 度だけ起きること。見た目 13 種類
+// ---- What happens only once. 13 looks
 
 struct Act {
     button: Button,
@@ -88,7 +88,7 @@ impl Piece for Act {
     }
 }
 
-// ---- 入り切り
+// ---- Latch
 
 struct Latch {
     push: Push,
@@ -136,7 +136,7 @@ impl Piece for Latch {
     }
 }
 
-// ---- 押す間だけ
+// ---- Listen
 
 struct Listen {
     push: Push,
@@ -189,7 +189,7 @@ impl Piece for Listen {
     }
 }
 
-// ---- M・S・R
+// ---- M, S, R
 
 struct Strip {
     keys: [Push; 3],
@@ -215,7 +215,7 @@ impl Piece for Strip {
             let ink = Area { y0: self.tops[i].at.min(area.y1 - 1.0), ..area };
             let mid = self.keys[i].mid();
             if i == 2 && self.on[2] {
-                // 録音できる状態だけは、人が気づく必要がある
+                // Only being ready to record is something a person has to notice
                 to.text(letter, at(mid.x, mid.y + 5.0), NAME, INK, Side::Middle);
                 to.block(ink, ALARM);
                 to.within(ink, |to| to.text(letter, at(mid.x, mid.y + 5.0), NAME, crate::view::sheet::GROUND, Side::Middle));
@@ -262,11 +262,11 @@ impl Piece for Strip {
     }
 }
 
-// ---- 学ぶ
+// ---- Learn
 
 struct Learn {
     push: Push,
-    left: f32, // 聴く残りの秒数
+    left: f32, // seconds left to listen
     time: f32,
     peak: f32,
     value: f32,
@@ -293,7 +293,7 @@ impl Piece for Learn {
         let ink = Area { x1: mix(FACE.x0, FACE.x1, done), ..FACE };
         poured(to, ink, |to, shade| word(to, if self.left > 0.0 { "Listening" } else { "Learn" }, shade));
         if self.left > 0.0 {
-            // 先の端と後ろの端が、追いかけっこをしながら回る
+            // The front end and the back end go around, chasing each other
             let t = self.time * 0.9;
             let inner = Area { x0: FACE.x0 + 2.0, y0: FACE.y0 + 2.0, x1: FACE.x1 - 2.0, y1: FACE.y1 - 2.0 };
             let long = 0.16 + 0.1 * (t * TAU).sin();
@@ -341,13 +341,13 @@ impl Piece for Learn {
     }
 }
 
-// ---- たたく
+// ---- Tap
 
 struct Tap {
     push: Push,
     bpm: f32,
     time: f32,
-    beat: f32, // 拍の中の場所
+    beat: f32, // where in the beat it is
     taps: Vec<f32>,
     hit: Spring,
 }
@@ -417,7 +417,7 @@ impl Piece for Tap {
     }
 }
 
-// ---- 戻す・やり直す
+// ---- Undo
 
 const STEPS: [f32; 9] = [0.3, 0.44, 0.38, 0.7, 0.62, 0.85, 0.55, 0.72, 0.5];
 
@@ -454,7 +454,7 @@ impl Piece for Undo {
             let mid = at(key.mid().x + way * (4.0 * self.kick[i].at + if key.down { 2.0 } else { 0.0 }), key.mid().y);
             let live = if i == 0 { self.now > 0 } else { self.now + 1 < STEPS.len() };
             let shade = if live { INK } else { INK.times(0.28) };
-            // 曲がって戻る矢印
+            // An arrow that bends back
             let arc = |t: f32| at(mid.x + way * (-9.0 + 18.0 * t), mid.y + 4.0 - 9.0 * (PI * t).sin());
             to.path((0..=16).map(|i| arc(i as f32 / 16.0)), 2.6, shade);
             let tip = arc(1.0);
@@ -495,7 +495,7 @@ impl Piece for Undo {
     }
 }
 
-// ---- くらべる
+// ---- Compare
 
 struct Compare {
     b: bool,
@@ -529,7 +529,7 @@ impl Piece for Compare {
         to.text("B", at(123.0, 120.0), NAME, INK.times(0.55 + 0.45 * near(1.0)), Side::Middle);
         let (x0, x1) = self.line.ends();
         to.line(at(x0, 130.0), at(x1, 130.0), 4.0, INK);
-        // まんなかの矢印は、いまの側をもう一方に写す
+        // The arrow in the middle copies the side shown now to the other one
         let way = if self.b { -1.0 } else { 1.0 };
         let x = 80.0 + way * 8.0 * self.kick.at;
         to.line(at(x - 8.0, 115.0), at(x + 8.0, 115.0), 1.8, if self.copied { FAINT } else { INK });
@@ -572,7 +572,7 @@ impl Piece for Compare {
     }
 }
 
-// ---- 再生
+// ---- Play
 
 struct Play {
     push: Push,
@@ -595,7 +595,7 @@ impl Piece for Play {
         let (x, y, t) = (80.0, 50.0, self.turn.at);
         let size = if self.push.down { 0.9 } else { 1.0 };
         let p = |a: (f32, f32), b: (f32, f32)| at(x + mix(a.0, b.0, t) * size, y + mix(a.1, b.1, t) * size);
-        // 三角をまんなかで 2 つに分け、それぞれを棒にする
+        // Split the triangle in two at the middle, and turn each half into a bar
         to.fill([p((-15.0, -22.0), (-16.0, -20.0)), p((2.5, -11.0), (-5.0, -20.0)), p((2.5, 11.0), (-5.0, 20.0)), p((-15.0, 22.0), (-16.0, 20.0))], INK);
         to.fill([p((2.0, -11.3), (5.0, -20.0)), p((20.0, 0.0), (16.0, -20.0)), p((20.0, 0.0), (16.0, 20.0)), p((2.0, 11.3), (5.0, 20.0))], INK);
         to.line(at(16.0, 104.0), at(144.0, 104.0), 1.2, FAINT);
@@ -633,7 +633,7 @@ impl Piece for Play {
     }
 }
 
-// ---- メニュー
+// ---- Menu
 
 struct Menu {
     push: Push,
@@ -653,7 +653,7 @@ impl Piece for Menu {
     }
     fn draw(&self, to: &mut Sheet) {
         let t = self.turn.at;
-        // 先に真ん中に集まり、それから回る
+        // First they gather in the middle, then they turn
         let (join, turn) = (ease(span(t, 0.0, 0.5)), (t - 0.4).max(0.0) / 0.6);
         let long = if self.push.down { 13.0 } else { 15.0 };
         for way in [-1.0, 1.0] {
@@ -688,7 +688,7 @@ impl Piece for Menu {
     }
 }
 
-// ---- 足す
+// ---- Add
 
 struct Add {
     push: Push,
@@ -737,7 +737,7 @@ impl Piece for Add {
     }
 }
 
-// ---- 録音
+// ---- Record
 
 struct Record {
     push: Push,
@@ -764,7 +764,7 @@ impl Piece for Record {
             let turn = self.time * 0.5;
             to.arc(mid, 25.0, turn, turn + 0.22, 3.0, ALARM);
         }
-        // 丸と四角の間は、角の丸さだけを変える
+        // Between the circle and the square, only the roundness of the corners changes
         let (r, power) = (mix(15.0, 12.0, t) * if self.push.down { 0.88 } else { 1.0 }, mix(2.0, 9.0, t.clamp(0.0, 1.0)));
         to.fill(
             (0..64).map(|i| (i as f32 / 64.0 * TAU).sin_cos()).map(|(sin, cos)| {
@@ -806,7 +806,7 @@ impl Piece for Record {
     }
 }
 
-// ---- 保存
+// ---- Save
 
 struct Save {
     push: Push,
@@ -827,7 +827,7 @@ impl Piece for Save {
     }
     fn draw(&self, to: &mut Sheet) {
         let t = self.time.unwrap_or(-1.0);
-        // 枠が 1 本の線につぶれ、線が進み具合になり、また枠に開く
+        // The frame collapses into one line, the line becomes the progress, and then it opens into the frame again
         let shut = ease(span(t, 0.0, 0.22)) * (1.0 - ease(span(t, 0.3 + WAIT, 0.55 + WAIT)));
         let half = mix(22.0, 1.0, shut);
         let area = Area { x0: FACE.x0, y0: MID.y - half, x1: FACE.x1, y1: MID.y + half };
@@ -836,7 +836,7 @@ impl Piece for Save {
         }
         if shut > 0.02 {
             to.line(at(FACE.x0, MID.y), at(FACE.x1, MID.y), 1.2, FAINT);
-            // 進みは、はじめ速く、途中でためらい、最後に追いつく
+            // The progress is fast at first, hesitates on the way, and catches up at the end
             let x = span(t, 0.2, 0.2 + WAIT);
             let way = 0.62 * ease(x * 1.8) + 0.38 * ease(span(x, 0.7, 1.0));
             to.line(at(FACE.x0, MID.y), at(mix(FACE.x0, FACE.x1, way), MID.y), 5.0, INK.times(ease(shut * 2.0)));

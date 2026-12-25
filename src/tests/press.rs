@@ -1,4 +1,4 @@
-//! 窓のボタンを押したことが、製品に届く（docs/spec.md 5.5）
+//! A press of a button in the window reaches the product (docs/spec.md 5.5)
 
 use super::*;
 use crate::effect::GRID;
@@ -17,11 +17,11 @@ pub(super) const ACTIONS: &[ActionInfo] = &[
     ActionInfo { id: "learn", name: "Learn", help: "", slot: 0, look: &beat::LAP, feel: Feel::Press },
     ActionInfo { id: "clear", name: "Clear", help: "", slot: 1, look: &beat::CUT, feel: Feel::Hold },
 ];
-/// 初めの 4 つ（Bypass・Mix・Output・Auto gain）のない製品
+/// A product without the first 4 (Bypass, Mix, Output, Auto gain)
 static LEAN: PluginInfo = PluginInfo { params: SHORT.params.split_at(4).1, ..SHORT };
 pub(super) static SHORT: PluginInfo = PluginInfo { actions: ACTIONS, replay: true, ..info(false) };
 
-/// Learn を押すごとに音量が 0.1 上がり、Clear で 0 に戻る。押してからの格子の数を見せる
+/// Each press of Learn raises the volume by 0.1, and Clear brings it back to 0. Shows the number of cells since the press
 #[derive(Default)]
 pub(super) struct Louder {
     by: f32,
@@ -63,15 +63,15 @@ impl Deck {
         engine.prepare(48000.0, 2, false, &info.params.iter().map(|p| p.default_host()).collect::<Vec<_>>()).unwrap();
         Deck { engine, wire, at: 0 }
     }
-    /// 左右に同じ音を入れて、左の音を返す
+    /// Passes the same sound to left and right, and returns the left
     fn run(&mut self, input: &[f32]) -> Vec<f32> {
         let mut out = [vec![9.0; input.len()], vec![9.0; input.len()]];
         let to = out.each_mut().map(|x| x.as_mut_ptr());
         let from = [input.as_ptr(); 2];
-        // SAFETY: どれも同じ長さで、この関数が終わるまで動かない
+        // SAFETY: all have the same length and do not move until this function ends
         let io = unsafe { Io::new(&from, &[], &to) };
         let transport = Transport { playing: true, tempo: 120.0, beat: self.at as f64 / 24000.0, ..Transport::default() };
-        let watching = NoMemory::new(); // 押しても、メモリを確保しない
+        let watching = NoMemory::new(); // no memory is allocated on a press either
         self.engine.place(&Place { transport, sample: Some(self.at as i64), has_bar: false });
         self.engine.begin_block(input.len());
         assert_eq!(self.engine.run(&io, 0, input.len()), input.len());
@@ -85,9 +85,9 @@ fn near(got: &[f32], want: f32) -> bool {
     got.iter().all(|x| (x - want).abs() < 1.0e-6)
 }
 
-/// 押した次の格子の頭で、1 回だけ届く。ブロックの長さにも、窓が見ているかにもよらない
+/// Arrives only once, at the start of the cell after the press. Neither the block length nor a window looking on makes a difference
 #[test]
-fn 押す_次の格子で_1_回だけ届く() {
+fn press_arrives_only_once_in_the_next_cell() {
     for info in [&SHORT, &LEAN] {
         for (block, watched) in [(1, false), (7, true), (32, false), (100, true), (512, false), (512, true)] {
             let mut deck = Deck::new(info, Use::Never);
@@ -100,9 +100,9 @@ fn 押す_次の格子で_1_回だけ届く() {
     }
 }
 
-/// 続けて押した分は、1 格子に 1 回ずつ、全部届く。別のボタンは、同じ格子で届く
+/// Presses one after another all arrive, one per cell. Another button arrives in the same cell
 #[test]
-fn 押す_続けて押した分も_全部届く() {
+fn press_after_press_all_arrive() {
     let mut deck = Deck::new(&LEAN, Use::Never);
     deck.run(&[1.0; GRID]);
     (0..3).for_each(|_| deck.engine.press(0));
@@ -111,12 +111,12 @@ fn 押す_続けて押した分も_全部届く() {
     assert_eq!(heads, [1.0, 2.0, 3.0, 3.0, 3.0]);
     deck.engine.press(1);
     deck.engine.press(0);
-    assert!(near(&deck.run(&[1.0; GRID]), 0.0), "Learn のあとに Clear が見える");
+    assert!(near(&deck.run(&[1.0; GRID]), 0.0), "Clear is seen after Learn");
 }
 
-/// 休んでいる間に押した分は、音が戻ったときに届く。それまで、製品は呼ばれない
+/// Presses made during a rest arrive when sound comes back. Until then, the product is not called
 #[test]
-fn 押す_休んでいる間に押すと_音が来たときに届く() {
+fn press_during_a_rest_arrives_when_sound_comes() {
     for (info, before) in [(&SHORT, 0), (&LEAN, 0), (&LEAN, 11)] {
         let mut deck = Deck::new(info, Use::Never);
         deck.run(&[0.0; 4096]);
@@ -131,9 +131,9 @@ fn 押す_休んでいる間に押すと_音が来たときに届く() {
     }
 }
 
-/// 音を始める前や、始め直す間に押した分も、なくならない
+/// Presses made before the sound starts, or while it starts again, are not lost either
 #[test]
-fn 押す_始め直しても_残っている() {
+fn press_is_still_there_after_starting_again() {
     let mut deck = Deck::new(&LEAN, Use::Never);
     deck.engine.press(0);
     deck.engine.reset();
@@ -142,9 +142,9 @@ fn 押す_始め直しても_残っている() {
     assert!(near(&deck.run(&[1.0; 640]), 0.1));
 }
 
-/// 覚えた音を返している途中で押したら、計算に戻ってから届く。そのあとは、もう覚えた音を使わない
+/// A press while remembered sound is being returned arrives once it is back to computing. After that, remembered sound is no longer used
 #[test]
-fn 押す_覚えた音を返している途中でも_届く() {
+fn press_arrives_even_while_remembered_sound_is_returned() {
     let sound = Audio::noise(48000).0[0].clone();
     let mut deck = Deck::new(&SHORT, Use::Always);
     let play = |deck: &mut Deck, press: Option<usize>| -> Vec<f32> {
@@ -160,26 +160,26 @@ fn 押す_覚えた音を返している途中でも_届く() {
     };
     deck.engine.press(0);
     play(&mut deck, None);
-    // 押したことのある 1 個は、いつも計算する
+    // An instance that has ever been pressed always computes
     assert_eq!(deck.engine.replay().map_or(0, Replay::spared), 0);
     let mut deck = Deck::new(&SHORT, Use::Always);
     play(&mut deck, None);
     play(&mut deck, None);
     let spared = deck.engine.replay().map_or(0, Replay::spared);
-    assert!(spared > 700, "覚えた音を使っていない：{spared}");
+    assert!(spared > 700, "remembered sound is not used: {spared}");
     let out = play(&mut deck, Some(100));
     let after = deck.engine.replay().map_or(0, Replay::spared);
     let first = out.iter().position(|x| *x != 0.0).unwrap();
-    assert!((12800..12800 + 960).contains(&first), "20 ミリ秒までに届かない：{first}");
+    assert!((12800..12800 + 960).contains(&first), "does not arrive within 20 milliseconds: {first}");
     assert!(first % GRID == 0 && out[first..].iter().zip(&sound[first..]).all(|(y, x)| (y - x * 0.1).abs() < 1.0e-6));
     assert_eq!(deck.engine.waiting(), 0);
     play(&mut deck, None);
-    assert!(deck.engine.replay().map_or(0, Replay::spared) == after, "押したあとも、覚えた音を使っている");
+    assert!(deck.engine.replay().map_or(0, Replay::spared) == after, "remembered sound is still used after the press");
 }
 
-/// 製品が見せた進み具合が、窓に届く。休みの間は 0
+/// The progress the product shows reaches the window. During a rest it is 0
 #[test]
-fn 押す_進み具合が窓に届く() {
+fn press_progress_reaches_the_window() {
     let mut deck = Deck::new(&LEAN, Use::Never);
     let mut watch = Watch::new(&deck.wire);
     deck.engine.press(0);

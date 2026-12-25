@@ -1,4 +1,4 @@
-//! AU の、窓の口。ホストは、組（クラス）の名前を聞いて、その組に NSView を作らせる。閉じる知らせはなく、ホストが NSView を放したら終わり
+//! The window interface of AU. The host asks for the name of a class and has it make an NSView. Nothing tells of closing; releasing the NSView is the end
 
 use super::mac::Mac;
 use super::{Au, abi, lock};
@@ -13,19 +13,19 @@ use std::path::Path;
 use std::ptr::{null, null_mut};
 use std::sync::{Arc, OnceLock, Weak};
 
-/// 開いた窓 1 枚。ホストに渡した NSView と、AU の両方が持つ。どちらが先になくなってもよい
+/// One open window. The NSView handed to the host and the AU both hold it. Either may go away first
 pub(super) struct Opened {
     au: Weak<Au>,
     window: Room<Option<Window>>,
 }
 
 impl Opened {
-    /// 窓を 1 回分動かす
+    /// Moves the window on by one frame
     fn beat(&self) {
         let Some(au) = self.au.upgrade() else { return };
         let acts = match self.window.try_enter() {
             Some(mut window) => window.as_mut().map_or(Vec::new(), |window| window.tick(au.it())),
-            None => return, // 窓を動かしている途中で、ホストがまた呼んだ
+            None => return, // the host called again while the window was being moved on
         };
         au.act(&acts);
     }
@@ -49,7 +49,7 @@ impl Opened {
 }
 
 impl Au {
-    /// 利用者がしたことを、音とホストに届ける
+    /// Delivers what the user did to the sound and to the host
     fn act(&self, acts: &[Act]) {
         for act in acts {
             match *act {
@@ -72,27 +72,27 @@ impl Au {
         windows.iter().for_each(|opened| opened.close());
     }
 
-    /// ホストに渡す NSView を作る
+    /// Makes the NSView to hand to the host
     fn open_window(&self) -> Result<Id, String> {
         let mac = Cocoa::here().map_err(|why| why.to_string())?;
         let class = holder_class(mac);
         if class.is_null() {
-            return Err("窓の種類を登録できない".into());
+            return Err("the window class cannot be registered".into());
         }
         let mut window = Window::new(self.it(), false);
         let size = window.size();
         let area = Area { at: Spot::default(), width: size.0.into(), height: size.1.into() };
         let opened = Arc::new(Opened { au: self.own.clone(), window: Room::new(None) });
-        // SAFETY: 呼び名と形は、AppKit の決まりのとおり。holder が持つ数えは、gone() が返す
+        // SAFETY: the names and forms follow the rules of AppKit. gone() gives back the count that holder holds
         unsafe {
             let holder = send!(mac, class, c"alloc"; Id);
             let holder = send!(mac, holder, c"initWithFrame:", area => Area; Id);
             if holder.is_null() {
-                return Err("NSView を作れない".into());
+                return Err("the NSView cannot be made".into());
             }
             mac.put_inside(holder, Arc::into_raw(opened.clone()).cast_mut().cast());
             let beat = Beat {
-                // 窓は、opened が消える前に閉じる。動かしている途中で放されてもよいように、数えを 1 つ増やしておく
+                // The window closes before opened goes away. One count is added, so that it may be released even in the middle of moving on
                 call: |to| {
                     Arc::increment_strong_count(to.cast::<Opened>());
                     Arc::from_raw(to.cast::<Opened>()).beat();
@@ -113,17 +113,17 @@ impl Au {
     }
 }
 
-/// `COCOA_UI` の答え
+/// The answer to `COCOA_UI`
 pub(super) fn class(mac: &Mac) -> Option<abi::CocoaUi> {
     let cocoa = Cocoa::here().ok()?;
     let class = maker_class(cocoa);
     let path = this_file()?;
-    // 「製品.component/Contents/MacOS/製品」の、いちばん上のフォルダ
+    // The top folder of "Product.component/Contents/MacOS/Product"
     let folder = Path::new(path.to_str().ok()?).ancestors().nth(3)?.to_str()?;
     if class.is_null() {
         return None;
     }
-    // SAFETY: 呼び名と形は、macOS の決まりのとおり。folder は、終わりに 0 のある文字にして渡す
+    // SAFETY: the names and forms follow the rules of macOS. folder is passed as text that ends in 0
     unsafe {
         let folder = CString::new(folder).ok()?;
         let folder = send!(cocoa, cocoa.class(c"NSString"), c"stringWithUTF8String:", folder.as_ptr() => *const c_char; Id);
@@ -138,7 +138,7 @@ fn once(place: &OnceLock<usize>, make: impl FnOnce() -> Id) -> Id {
     std::ptr::with_exposed_provenance_mut(*place.get_or_init(|| make().expose_provenance()))
 }
 
-/// NSView を作る組。ホストは、名前で見つけて、1 個作って使う
+/// The class that makes the NSView. The host finds it by name, makes one and uses it
 fn maker_class(mac: &'static Cocoa) -> Id {
     static MADE: OnceLock<usize> = OnceLock::new();
     once(&MADE, || {
@@ -146,11 +146,11 @@ fn maker_class(mac: &'static Cocoa) -> Id {
             (c"interfaceVersion", version as *const c_void, c"I@:"),
             (c"uiViewForAudioUnit:withSize:", open as *const c_void, c"@@:^{ComponentInstanceRecord=[1q]}{CGSize=dd}"),
         ];
-        // SAFETY: 名前と形は、AUCocoaUIBase の決まりのとおり
+        // SAFETY: the names and forms follow the rules of AUCocoaUIBase
         unsafe {
             let class = mac.make_class(c"NSObject", "VolundAu", open as *const c_void, &methods);
             if !class.is_null() {
-                // この決まりを守る組かどうかを、先に確かめるホストがある。その名前を知っているのは、確かめるホストのほう
+                // Some hosts first check whether the class conforms to this protocol. The one that knows its name is the host that checks
                 let rules = (mac.objc_getProtocol)(c"AUCocoaUIBase".as_ptr());
                 if !rules.is_null() {
                     (mac.class_addProtocol)(class, rules);
@@ -169,22 +169,22 @@ unsafe extern "C" fn open(_me: Id, _: *const c_void, instance: *mut c_void, _siz
         let mut au: *const Au = null();
         let mut size = size_of::<*const Au>() as u32;
         let mac = Mac::here()?;
-        // SAFETY: instance は、ホストが作った、この製品の AU。答えは、この製品の AU だけが知っている番号なので、必ず自分の場所
+        // SAFETY: instance is an AU of this product that the host made. Only an AU of this product knows the number, so the answer is always its own place
         let au = unsafe {
             let done = (mac.AudioUnitGetProperty)(instance, abi::SELF, abi::GLOBAL, 0, (&raw mut au).cast(), &raw mut size);
             (done == abi::Answer::OK).then_some(au)?.as_ref()?
         };
-        au.open_window().map_err(|why| complain(&format!("{}: 窓を開けなかった（{why}）", au.it().info().name.to_string_lossy()))).ok()
+        au.open_window().map_err(|why| complain(&format!("{}: the window could not be opened ({why})", au.it().info().name.to_string_lossy()))).ok()
     });
     made.ok().flatten().unwrap_or(null_mut())
 }
 
-/// ホストに渡す、入れ物の NSView の組
+/// The class of the NSView handed to the host as a container
 fn holder_class(mac: &'static Cocoa) -> Id {
     static MADE: OnceLock<usize> = OnceLock::new();
     once(&MADE, || {
         let methods: [Method; 2] = [(c"dealloc", gone as *const c_void, c"v@:"), (c"setFrameSize:", resized as *const c_void, c"v@:{CGSize=dd}")];
-        // SAFETY: 名前と形は、AppKit の決まりのとおり
+        // SAFETY: the names and forms follow the rules of AppKit
         unsafe {
             let class = mac.make_class(c"NSView", "VolundHolder", gone as *const c_void, &methods);
             if !class.is_null() {
@@ -194,10 +194,10 @@ fn holder_class(mac: &'static Cocoa) -> Id {
         }
     })
 }
-/// ホストが放した。窓を閉じる
+/// The host released it. Closes the window
 unsafe extern "C" fn gone(holder: Id, name: *const c_void) {
     let Ok(mac) = Cocoa::here() else { return };
-    // SAFETY: holder は、holder_class() の組の物。中にあるのは、open_window() で増やした数えか、0
+    // SAFETY: holder is of the class from holder_class(). What it holds is the count added in open_window(), or 0
     unsafe {
         let opened = mac.inside(holder).cast::<Opened>().cast_const();
         if !opened.is_null() {
@@ -215,7 +215,7 @@ unsafe extern "C" fn gone(holder: Id, name: *const c_void) {
 }
 unsafe extern "C" fn resized(holder: Id, name: *const c_void, size: Spot) {
     let Ok(mac) = Cocoa::here() else { return };
-    // SAFETY: 同じ
+    // SAFETY: the same
     unsafe {
         send_up!(mac, holder, name, size => Spot);
         if let Some(opened) = mac.inside(holder).cast::<Opened>().as_ref() {

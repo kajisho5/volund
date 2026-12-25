@@ -1,4 +1,4 @@
-//! S12：モノのときにも、2 つ目のチャンネルを読む
+//! S12: reads the second channel even in mono
 
 use volund::prelude::*;
 

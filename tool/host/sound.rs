@@ -1,4 +1,4 @@
-//! S：音の検査
+//! S: the checks of sound
 
 use super::bench::{Bench, Curve, Random, Sound, Take, Values, play, play_in, timed};
 use super::check::{
@@ -28,11 +28,11 @@ pub const ITEMS: Items = &[
     ("S13", untouched),
 ];
 
-// ---- S01 ブロックの長さ -----------------------------------------------------
+// ---- S01 block lengths ------------------------------------------------------
 
 fn block_lengths(b: &Bench) -> Done<Verdict> {
     let mut input = b.noise(0.6, 1);
-    input.add(&b.silence(0.4)); // 無音で計算を休む製品もあるので、休みに入る所と戻る所も比べる
+    input.add(&b.silence(0.4)); // some products rest from computing in silence, so the places where the rest begins and ends are compared too
     input.add(&b.noise(0.5, 2));
     let mut top = 0.0_f64;
     for (n, s) in b.settings(2).iter().enumerate() {
@@ -54,25 +54,25 @@ fn block_lengths(b: &Bench) -> Done<Verdict> {
     Ok(passed(dbfs(top)))
 }
 
-// ---- S02 サンプルレート -----------------------------------------------------
+// ---- S02 sample rates -------------------------------------------------------
 
-const LOWEST: i32 = -13; // 1 kHz の 2^(k/3) 倍の高さ（50 Hz〜8 kHz）
+const LOWEST: i32 = -13; // pitches of 2^(k/3) times 1 kHz (50 Hz to 8 kHz)
 const PITCHES: usize = 23;
-const EDGES: [f64; 9] = [0.0, 5.0, 10.0, 20.0, 40.0, 80.0, 160.0, 320.0, 640.0]; // 音が始まってからと、止まってからの区切り（ミリ秒）
-const PERIOD: f64 = 0.1; // 入れる音が繰り返す長さと、鳴らす長さ（秒）
+const EDGES: [f64; 9] = [0.0, 5.0, 10.0, 20.0, 40.0, 80.0, 160.0, 320.0, 640.0]; // the borders after the sound starts, and after it stops (in milliseconds)
+const PERIOD: f64 = 0.1; // how long the sound going in takes to repeat, and how long it plays (in seconds)
 const SOUNDING: f64 = 0.8;
-const TONES: std::ops::RangeInclusive<usize> = 4..=1000; // 入れる音は、10 Hz の倍数の正弦波を重ねたもの（40 Hz〜10 kHz）
-const LEVEL: f64 = -15.0; // その平均（dBFS）
-/// 楽器は、曲を替えて何度も弾いて平均する。鳴る高さが少ないと、残響の山と谷がどこに来るかだけで、大きさが変わって見える
+const TONES: std::ops::RangeInclusive<usize> = 4..=1000; // the sound going in is a stack of sine waves at multiples of 10 Hz (40 Hz to 10 kHz)
+const LEVEL: f64 = -15.0; // its average (dBFS)
+/// An instrument plays many times with different songs, and the average is taken. With few pitches sounding, the level would seem to change just by where the peaks and dips of the reverb fall
 const TIMES: usize = 8;
 
-/// 高さごとの大きさと、時間ごとの大きさ（どちらもエネルギー。入れた音を 1 とする）
+/// The level for each pitch, and the level for each moment (both as energy, with the sound going in as 1)
 struct Portrait {
     pitches: Vec<f64>,
     moments: Vec<f64>,
 }
 
-/// step ずつ回る点。sin と cos を毎回計算するより速い
+/// A point that turns by step each time. Faster than computing sin and cos every time
 struct Turning {
     x: f64,
     y: f64,
@@ -88,7 +88,7 @@ impl Turning {
     }
 }
 
-/// どのレートでも同じ波になる音
+/// A sound with the same wave at every rate
 fn chord(b: &Bench, period: usize, frames: usize) -> Sound {
     let level = 10_f64.powf(LEVEL / 20.0) * (2.0 / TONES.count() as f64).sqrt();
     let mut sound = Sound::silence(b.channels, frames);
@@ -152,14 +152,14 @@ fn portrait(b: &Bench, values: &[f64]) -> Done<Portrait> {
     Ok(Portrait { pitches, moments })
 }
 
-/// いちばん大きく変わった所と、その変化（dB）
+/// The place that changed the most, and by how much (in dB)
 fn largest_change(from: &[f64], to: &[f64]) -> (usize, f64) {
     let floor = 1e-3 * from.iter().chain(to).fold(1.0, |top: f64, x| top.max(*x));
     let changes = from.iter().zip(to).map(|(from, to)| 10.0 * (to.max(floor) / from.max(floor)).log10());
     changes.enumerate().fold((0, 0.0), |worst: (usize, f64), next| if next.1.abs() > worst.1.abs() { next } else { worst })
 }
 
-/// 192 kHz の音を、96 kHz の音と比べる。正しい作りなら、レートを上げるほど差は縮む。48 kHz のつもりの係数や長さなら、倍ずれたままになる
+/// Compares the sound at 192 kHz with the sound at 96 kHz. If it is made correctly, the difference shrinks as the rate goes up. With a coefficient or length meant for 48 kHz, it stays off by a factor of 2
 fn same_at_any_rate(b: &Bench) -> Done<Verdict> {
     let half = b.at(b.rate() / 2.0);
     let limit = b.limit(3.0);
@@ -191,15 +191,15 @@ fn same_at_any_rate(b: &Bench) -> Done<Verdict> {
     Ok(passed(say!("差は最大 {top:.1} dB", "at most {top:.1} dB apart")))
 }
 
-// ---- S03 遅延 ---------------------------------------------------------------
+// ---- S03 latency ------------------------------------------------------------
 
-/// 1 つの設定で測った遅延
+/// The latency measured with one setting
 struct Lateness {
-    told: usize,         // 報告した遅延
-    offset: Option<i64>, // 報告より、何サンプル遅れて（負なら早く）出てきたか。読み取れない音なら None
-    heard: bool,         // 音が出たか
+    told: usize,         // the latency it reported
+    offset: Option<i64>, // how many samples later than reported it came out (earlier if negative). None if it cannot be read from the sound
+    heard: bool,         // did sound come out?
 }
-/// `shift` は、音を入れる時刻を何サンプル遅らせるか
+/// `shift` is how many samples later the sound goes in
 fn lateness(b: &Bench, values: &[f64], shift: usize) -> Done<Lateness> {
     let mut p = b.ready(values)?;
     let told = p.latency();
@@ -207,12 +207,12 @@ fn lateness(b: &Bench, values: &[f64], shift: usize) -> Done<Lateness> {
     let due = hit + told;
     let still = Sound::silence(b.channels, due + b.samples(0.5));
     let mut click = still.clone();
-    // 楽器の鍵は、1 サンプルで離すと、立ち上がる前に消えてしまう
+    // if the key of an instrument is released after 1 sample, the note is gone before it rises
     let long = if b.inputs == 0 { b.samples(0.05) } else { 1 };
     click.channels.iter_mut().for_each(|x| x[hit..hit + long].fill(0.5));
     let (without, with) = (play(&mut *p, &b.take(still))?, play(&mut *b.ready(values)?, &b.take(click))?);
 
-    // 雑音を足す製品でも読めるように、1 サンプルの音を入れたときと入れないときの差を見る
+    // looks at the difference between putting in a sound of 1 sample and not, so that it can be read even in a product that adds noise
     let both = || with.channels.iter().zip(&without.channels);
     let energy: Vec<f64> = (0..with.frames()).map(|i| both().map(|(x, y)| (f64::from(x[i]) - f64::from(y[i])).powi(2)).sum()).collect();
     Ok(Lateness { told, offset: offset_of(b, &energy, due), heard: with.top() > 0.0 })
@@ -226,7 +226,7 @@ fn offset_of(b: &Bench, energy: &[f64], due: usize) -> Option<i64> {
     let when = |share: f64| sum.partition_point(|x| *x < share * total);
     let after = |at: usize| Some(at as i64 - due as i64);
     if b.inputs == 0 {
-        // 楽器の音は、0 から立ち上がる。どんなに小さくても、1 ミリ秒までに鳴り始めていれば、遅れていない
+        // the sound of an instrument rises from 0. If it has begun to sound within 1 millisecond, however quietly, it is not late
         let first = energy.iter().position(|x| *x > 0.0)?;
         return if (due..=due + b.samples(0.001)).contains(&first) { Some(0) } else { after(first) };
     }
@@ -236,7 +236,7 @@ fn offset_of(b: &Bench, energy: &[f64], due: usize) -> Option<i64> {
         return after(peak);
     }
     if when(0.95) - when(0.05) > b.samples(0.005) {
-        return None; // 残響のように広がった音からは、遅延を読み取れない
+        return None; // the latency cannot be read from sound that is spread out, as with a reverb
     }
     let first = energy.iter().position(|x| *x > energy[peak] * 1e-12)?;
     if first > due {
@@ -248,14 +248,14 @@ fn offset_of(b: &Bench, energy: &[f64], due: usize) -> Option<i64> {
 fn latency(b: &Bench) -> Done<Verdict> {
     let mut settings = b.settings(3);
     for s in &mut settings {
-        // 枠の Mix と Delta は、報告した遅延どおりに遅らせた原音を足す。それを測っても意味がないので、初めの値にしておく
+        // Mix and Delta in the frame add the dry signal, delayed by exactly the reported latency. Measuring that would mean nothing, so they stay at their initial values
         s.values.iter_mut().enumerate().filter(|(i, _)| b.framed[*i]).for_each(|(i, x)| *x = b.params[i].initial);
     }
     let limit = b.limit(0.0);
     let (mut note, mut heard) = (None, false);
     let restarting: Vec<usize> = (0..b.params.len()).filter(|i| b.restarts[*i]).collect();
     for (n, group) in settings.iter().enumerate() {
-        // 遅延が変わりうるのは、作り直しになるつまみだけ
+        // the latency can only change with the knobs that ask for a restart
         if n > 0 && restarting.iter().all(|i| group.values[*i] == settings[0].values[*i]) {
             continue;
         }
@@ -271,9 +271,9 @@ fn latency(b: &Bench) -> Done<Verdict> {
                 read = Some(values);
             }
         }
-        // 効果として遅らせる製品もある。1 つの設定でも合えば正しい。どの設定でも同じだけずれるか、早すぎるなら、報告が間違い
+        // some products delay the sound as an effect. If it fits with even one setting, it is right. If it is off by the same amount with every setting, or too early, the report is wrong
         let Some(read) = read else { continue };
-        // 点を取って止める製品では、音を入れる時刻で 1 サンプル変わる。本当に報告が違うなら、いつ入れても同じだけずれる
+        // in a product that takes samples and holds them, it changes by 1 sample with the time the sound goes in. If the report is really wrong, it is off by the same amount whenever the sound goes in
         for shift in 1..=32 {
             if offsets.iter().any(|offset| offset.abs() as f64 <= limit) {
                 break;
@@ -309,7 +309,7 @@ fn latency(b: &Bench) -> Done<Verdict> {
     Ok(note.map_or_else(|| skipped(say!("どの設定でも、遅延を読み取れる音が出なかった", "No setting gave a sound from which the latency can be read")), passed))
 }
 
-// ---- S04 残響の長さ ---------------------------------------------------------
+// ---- S04 the length of the tail ---------------------------------------------
 
 fn tail(b: &Bench) -> Done<Verdict> {
     let mut note = String::new();
@@ -325,13 +325,13 @@ fn tail(b: &Bench) -> Done<Verdict> {
             continue;
         }
         let told = told as usize;
-        // いつも雑音を足している製品では、その雑音は残響に数えない
+        // in a product that always adds noise, that noise does not count as tail
         let limit = (top * 1e-4).max(2.0 * last_part(&idle));
 
         let enough = b.samples(120.0);
-        let (mut last, mut at) = (0, 0); // 入力が止まってから、最後に limit を超えた所まで
+        let (mut last, mut at) = (0, 0); // from when the input stops to the last place that went over limit
         while at < told.max(last) + b.samples(3.0) && at < enough {
-            // 位置が飛ぶと音を消す製品もあるので、曲は続ける
+            // some products mute when the position jumps, so the song goes on
             let y = play(&mut *p, &b.take_from(b.silence(0.1), (idle.frames() + loud.frames() + at) as i64))?;
             for x in &y.channels {
                 if let Some(i) = x.iter().rposition(|x| x.is_nan() || f64::from(x.abs()) > limit) {
@@ -372,7 +372,7 @@ fn after_reset(b: &Bench) -> Done<Verdict> {
                 after[i] = before[i];
             }
             if after[i] != before[i] {
-                dirty.curves.push(Curve::new(i, [(0, before[i]), (jump, before[i]), (jump + 1, after[i])])); // つまみが動いている途中で止める
+                dirty.curves.push(Curve::new(i, [(0, before[i]), (jump, before[i]), (jump + 1, after[i])])); // stops while the knob is moving
             }
         }
         let mut p = b.ready(before)?;
@@ -383,7 +383,7 @@ fn after_reset(b: &Bench) -> Done<Verdict> {
             p.reset();
             let mut now = after.clone();
             let mine = b.written()?;
-            now.iter_mut().enumerate().filter(|(i, _)| mine[*i]).for_each(|(i, x)| *x = p.value(i)); // 製品が自分で決めた値は、reset() のあとも残る
+            now.iter_mut().enumerate().filter(|(i, _)| mine[*i]).for_each(|(i, x)| *x = p.value(i)); // values the product decided by itself stay after reset()
             let (y, fresh) = (play(&mut *p, &next)?, play(&mut *b.ready(&now)?, &next)?);
             if let Some(gap) = first_change(b, &y, &fresh) {
                 let title = if is_still {
@@ -398,7 +398,7 @@ fn after_reset(b: &Bench) -> Done<Verdict> {
     Ok(passed(""))
 }
 
-// ---- S06 壊れた入力 ---------------------------------------------------------
+// ---- S06 broken input -------------------------------------------------------
 
 fn broken_input(b: &Bench) -> Done<Verdict> {
     const BLOCK: usize = 64;
@@ -430,7 +430,7 @@ fn broken_input(b: &Bench) -> Done<Verdict> {
                 }
             }
         }
-        // 枠が無音にして隠していても、いつまでも立ち直らないなら不合格
+        // even if the frame hides it by muting, it fails if it never recovers
         play(&mut *p, &b.take(b.noise(1.0, 2)))?;
         p.take_complaint();
         play(&mut *p, &b.take(b.noise(0.1, 3)))?;
@@ -444,10 +444,10 @@ fn broken_input(b: &Bench) -> Done<Verdict> {
     Ok(passed(""))
 }
 
-// ---- 重さ（S07・S11） -------------------------------------------------------
+// ---- Cost (S07 and S11) -----------------------------------------------------
 
 enum Kind {
-    Warm, // 比べない区間
+    Warm, // a stretch that is not compared
     Usual,
     Unusual(String),
 }
@@ -456,8 +456,8 @@ struct Lap {
     kind: Kind,
     best: f64,
 }
-/// 区間の並びを何度も通し、区間ごとに、いちばん短かった時間だけを残す。
-/// ほかのプログラムに邪魔された回は長くなるだけなので、通すほど本当の重さに近づく
+/// Goes through a row of stretches many times, and keeps only the shortest time for each stretch.
+/// A round disturbed by other programs only takes longer, so the more rounds, the closer it gets to the real cost
 struct Laps {
     block: usize,
     song: i64,
@@ -468,11 +468,11 @@ impl Laps {
     fn new(block: usize, takes: Vec<Take>) -> Self {
         Laps { block, song: 0, takes, laps: Vec::new() }
     }
-    /// `take` は、渡した並びの中の番号
+    /// `take` is its number in the row that was passed
     fn add(&mut self, take: usize, kind: Kind) {
         self.laps.push(Lap { take, kind, best: f64::INFINITY });
     }
-    /// 出てきた音が全部、有限なら true
+    /// true if all the sound that came out is finite
     fn round(&mut self, p: &mut dyn Plugin) -> Done<bool> {
         let mut is_finite = true;
         for lap in &mut self.laps {
@@ -485,7 +485,7 @@ impl Laps {
         }
         Ok(is_finite)
     }
-    /// いちばん重い区間が、ふつうの区間の何倍か。時計が進まない所では None
+    /// How many times the usual stretches the most expensive one costs. None where the clock does not move
     fn worst(&self) -> Option<(f64, &str)> {
         let usual: Vec<f64> = self.laps.iter().filter(|lap| matches!(lap.kind, Kind::Usual)).map(|lap| lap.best).collect();
         let normal = usual.iter().sum::<f64>() / usual.len() as f64;
@@ -499,9 +499,9 @@ impl Laps {
         }
         (normal > 0.0).then_some((top.0 / normal, top.1))
     }
-    /// 基準までなら Ok(何倍か)。だめなときと、測れないときは Err
+    /// Ok(how many times) if within the limit. Err if it is not, or if it cannot be measured
     fn weigh(&mut self, p: &mut dyn Plugin, limit: f64, setting: &str, title: String) -> Done<Result<f64, Verdict>> {
-        // 基準を超えていたら、混んでいるせいかもしれないので、20 秒までは通し直して確かめる
+        // if it is over the limit, the computer may just be busy, so it goes through again for up to 20 seconds to make sure
         const ROUNDS: usize = 5;
         const PATIENCE: usize = 60;
         let until = Instant::now() + Duration::from_secs(20);
@@ -534,7 +534,7 @@ fn silence_cost(b: &Bench) -> Done<Verdict> {
         play_in(&mut *p, &usual, &[4096])?;
         let lap = began.elapsed().as_secs_f64();
 
-        const LEVELS: [f32; 3] = [1e-39, 1e-36, 1e-20]; // 記憶や 2 乗の途中で、特別に小さい数になる大きさ
+        const LEVELS: [f32; 3] = [1e-39, 1e-36, 1e-20]; // levels that become specially small numbers in the audio state or while being squared
         let tiny = |level: f32| {
             let mut take = usual.clone();
             take.input.channels.iter_mut().chain(&mut take.side.channels).flatten().for_each(|x| *x = *x * 5.0 * level);
@@ -550,7 +550,7 @@ fn silence_cost(b: &Bench) -> Done<Verdict> {
             (0..2).for_each(|_| laps.add(2 + i, Kind::Unusual(say!("入力の大きさ {level:.0e}", "input level {level:.0e}"))));
             laps.add(USUAL, Kind::Warm);
         }
-        // 残響がごく小さい値になるまで、長く無音を入れる（軽い製品で 30 秒ぶん）
+        // puts in silence for long, until the tail becomes tiny (30 seconds' worth for a light product)
         for i in 0..(0.5 / lap).clamp(4.0, 120.0) as usize {
             laps.add(STILL, Kind::Unusual(say!("無音にして {:.2} 秒後", "after {:.2} s of silence", 0.25 * i as f64)));
         }
@@ -563,7 +563,7 @@ fn silence_cost(b: &Bench) -> Done<Verdict> {
     Ok(passed(say!("普段の {top:.2} 倍", "{top:.2} times the usual")))
 }
 
-/// ふつうに進む値の、一部だけをおかしくする
+/// Spoils only a part of values that otherwise move on as usual
 type Spoil = fn(Transport, &mut Random) -> Transport;
 const ODD: [(&str, &str, Spoil); 15] = [
     ("テンポ 0", "tempo 0", |t, _| Transport { tempo: 0.0, ..t }),
@@ -611,7 +611,7 @@ fn transport_cost(b: &Bench) -> Done<Verdict> {
     Ok(passed(say!("普段の {top:.2} 倍", "{top:.2} times the usual")))
 }
 
-// ---- S08・S09・S10 始め方と区切り方 ----------------------------------------
+// ---- S08, S09 and S10 ways to start and ways to divide ----------------------
 
 fn odd_blocks(b: &Bench) -> Done<Verdict> {
     let mut top = 0.0_f64;
@@ -640,7 +640,7 @@ fn restarted(b: &Bench) -> Done<Verdict> {
             play_in(&mut *p, &take, &[frames])?;
             p.stop();
             if b.written()?.contains(&true) {
-                p.set(&s.values); // 製品が自分で決めた値を、元に戻す
+                p.set(&s.values); // puts back the values the product decided by itself
             }
             b.start(&mut *p, b.rate(), 4096, false)?;
             let gap = difference(&fresh, &play(&mut *p, &take)?);
@@ -674,13 +674,13 @@ fn bounce_twice(b: &Bench) -> Done<Verdict> {
     Ok(passed(""))
 }
 
-// ---- S12・S13 つなぎ方と素通し ----------------------------------------------
+// ---- S12 and S13 connections and passing through ----------------------------
 
 fn layouts(b: &Bench) -> Done<Verdict> {
     let channels_name = |n: usize| if n == 2 { pick("ステレオ", "stereo") } else { pick("モノ", "mono") };
     let mut accepted = Vec::new();
     for s in b.settings(1) {
-        // サイドチェーンの（チャンネル数、つなぐか）
+        // of the sidechain: (number of channels, is it connected?)
         let sides: &[_] = if b.side_channels > 0 { &[(1, true), (1, false), (2, true), (2, false)] } else { &[(0, false)] };
         for (channels, &(lanes, connected)) in (1..=CHANNELS).flat_map(|channels| sides.iter().map(move |side| (channels, side))) {
             let mut take = b.take(Sound::noise(channels, b.samples(0.3), 1));
@@ -700,13 +700,13 @@ fn layouts(b: &Bench) -> Done<Verdict> {
             let sound = match play(&mut *p, &take) {
                 Ok(y) if y.top().is_finite() => y,
                 Ok(_) => return Ok(not_finite(&place)),
-                Err(Stop::Broken(why)) => return Ok(stopped(&why, &place)), // ないチャンネルを読む製品は、ここで止まる
+                Err(Stop::Broken(why)) => return Ok(stopped(&why, &place)), // a product that reads a channel that does not exist stops here
                 Err(other) => return Err(other),
             };
             if connected || lanes == 0 {
                 continue;
             }
-            // つないでいないとき、口を切るホストと、無音を渡し続けるホストがある。どちらでも同じ音になるか
+            // when nothing is connected, some hosts turn the input off, and some keep passing silence. Is the sound the same with both?
             take.side = Sound::silence(lanes, take.input.frames());
             let mut p = b.create()?;
             if !p.layout(channels, lanes, true)? {
@@ -735,7 +735,7 @@ fn untouched(b: &Bench) -> Done<Verdict> {
     }
     let take = b.take(b.noise(0.5, 1));
     let settings = b.settings(2);
-    let mut cases: Vec<(Values, Vec<Curve>, usize, String)> = Vec::new(); // 設定、つまみの動き、比べ始める所、名前
+    let mut cases: Vec<(Values, Vec<Curve>, usize, String)> = Vec::new(); // the settings, the movement of the knobs, where to start comparing, the name
     if let Some(bypass) = b.bypass {
         let pressed = b.samples(0.2) + 5;
         for s in &settings {

@@ -1,4 +1,4 @@
-//! 窓のボタン。持っているのは、押した場所と 3 つの時計だけ。形は `beat` の式が決める
+//! A button of the window. All it holds is where it was pressed and three clocks. The formulas in `beat` decide the shape
 
 use crate::view::beat::{Beat, Look};
 use crate::view::line::{Area, Point, at};
@@ -6,25 +6,25 @@ use crate::view::motion::Spring;
 use crate::view::piece::{Phase, Touch};
 use crate::view::sheet::{INK, Sheet};
 
-const HOLD: f32 = 0.9; // 長押しが決まるまでの秒数
-const SPILL: f32 = 24.0; // 押したまま、これだけ外へ出たら取りやめ
-const DONE: f32 = 0.995; // 進み具合が、ここまで来たら終わり
-const LEAST: f32 = 0.055; // 速く押しても、これだけは沈めてから離す（秒）。押したことが目に見える
-const AFTER: f32 = 1.0; // 終わったあとの動きの長さ（秒）
+const HOLD: f32 = 0.9; // seconds until a hold counts
+const SPILL: f32 = 24.0; // this far outside while pressed calls it off
+const DONE: f32 = 0.995; // it is over once the progress is this far
+const LEAST: f32 = 0.055; // however quick the press, it sinks for this long before it lets go (seconds). So that the press can be seen
+const AFTER: f32 = 1.0; // the length of the movement after it ends (seconds)
 
-/// 押し方
+/// How it is pressed
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Feel {
-    /// 押して、離したときに決まる
+    /// Counts when it is pressed and released
     Press,
-    /// 最後まで押し続けると決まる
+    /// Counts when it is held to the end
     Hold,
-    /// すぐ離せば決まり、押し続けても決まる。部品の一覧で、両方の動きを見せるため
+    /// Counts when released at once, and also when held. For showing both movements in the list of parts
     Either,
 }
 
 impl Feel {
-    /// 押してから、長押しの線が進み始めるまでの秒数
+    /// The seconds from the press until the line of the hold starts to move on
     fn wait(self) -> f32 {
         match self {
             Feel::Press => f32::INFINITY,
@@ -34,51 +34,51 @@ impl Feel {
     }
 }
 
-/// 押され方。どの場面で何をするかは、全部 [`next`] に書いてある
+/// How it is being pressed. What to do in which situation is all written in [`next`]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Push {
-    /// 離れている
+    /// Released
     Rest,
-    /// 指で押している
+    /// Pressed with a finger
     Down,
-    /// 指で押し続けて、長押しの線が進んでいる
+    /// Held with a finger, and the line of the hold is moving on
     Filling,
-    /// Enter で始めた長押しの線が、1 人で進んでいる
+    /// The line of a hold started with Enter moves on by itself
     Alone,
 }
-/// 起こること
+/// What happens
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Turn {
     Down,
     Enter,
-    /// 長押しの線が進み始めるまで、押し続けた
+    /// It was held until the line of the hold started to move on
     Wait,
-    /// ボタンの上で離した
+    /// Released on the button
     Up,
-    /// 外へ出た、取り上げられた、Escape を押した
+    /// Moved outside, was taken away, or Escape was pressed
     Lost,
-    /// 長押しの線が、終わりまで来た
+    /// The line of the hold reached the end
     Full,
-    /// 製品の作業が終わった
+    /// The work of the product ended
     Done,
 }
-/// すること
+/// What to do
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Do {
     Nothing,
-    /// 沈み始める
+    /// Start to sink
     Sink,
-    /// 沈んで、すぐ決まる
+    /// Sink and count at once
     Tap,
-    /// 決まる
+    /// Count
     Fire,
-    /// 決まって、終わりの動きを見せる
+    /// Count, and show the movement at the end
     Complete,
-    /// 終わりの動きだけを見せる
+    /// Show only the movement at the end
     Finish,
 }
 
-/// 全部のマス。様子や出来事を足すと、そのマスを全部決めるまで、組み立てが通らない
+/// Every cell of the table. If a state or an event is added, it does not build until all of its cells are decided
 pub(crate) const fn next(push: Push, feel: Feel, turn: Turn) -> (Push, Do) {
     use Feel::{Either, Hold, Press};
     use Push::{Alone, Down, Filling, Rest};
@@ -104,20 +104,20 @@ pub(crate) const fn next(push: Push, feel: Feel, turn: Turn) -> (Push, Do) {
         (Turn::Full, Rest | Down, Press | Hold | Either) => (push, Do::Nothing),
 
         (Turn::Done, Rest, Press | Hold | Either) => (Rest, Do::Finish),
-        // 押している途中なら、その押しを消さない
+        // If it is in the middle of a press, that press is not cleared
         (Turn::Done, Down | Filling | Alone, Press | Hold | Either) => (push, Do::Nothing),
     }
 }
 
-/// ボタン 1 つの、動いている様子
+/// How one button is moving
 pub(crate) struct Button {
     name: &'static str,
     feel: Feel,
     look: &'static Look,
     push: Push,
     beat: Beat,
-    lap: f32, // 長押しが進んだ割合
-    goal: f32, // 製品が見せた進み具合
+    lap: f32, // how much of the hold is done
+    goal: f32, // the progress the product showed
     way: Spring,
 }
 
@@ -126,7 +126,7 @@ impl Button {
         Button { name, feel, look, push: Push::Rest, beat: Beat::still(area), lap: 0.0, goal: 0.0, way: Spring::new(0.0) }
     }
 
-    /// 起きたことに合わせて、押され方を変える。戻り値は、決まったか
+    /// Changes how it is being pressed to match what happened. Returns whether it counted
     fn turn(&mut self, turn: Turn, at: Point) -> bool {
         let act;
         (self.push, act) = next(self.push, self.feel, turn);
@@ -147,13 +147,13 @@ impl Button {
         let start = self.beat.push(0.0, 0.0, 0.05).clamp(0.0, 1.0);
         self.beat = Beat { from: at(x.clamp(area.x0, area.x1), y.clamp(area.y0, area.y1)), held: 1.0e-4, start, gone: -1.0, fired: false, full: -1.0, ..self.beat };
     }
-    /// 終わりまで来た
+    /// Reached the end
     fn finish(&mut self) {
         self.lap = 0.0;
         self.beat = Beat { held: 0.0, start: 0.0, gone: -1.0, fired: false, full: 0.0, ..self.beat };
     }
 
-    /// 決まったら true。長押しは、ここでなく `step` で決まる
+    /// true if it counted. A hold counts not here but in `step`
     pub(crate) fn touch(&mut self, touch: &Touch) -> bool {
         let out = !self.beat.area.grown(SPILL).has(touch.at);
         let turn = match touch.phase {
@@ -165,17 +165,17 @@ impl Button {
         };
         self.turn(turn, touch.at)
     }
-    /// 取りやめる
+    /// Calls it off
     pub(crate) fn leave(&mut self) {
         self.turn(Turn::Lost, self.beat.from);
     }
-    /// Enter で押した。決まったら true。長押しは、線が 1 人で進み始める
+    /// Pressed with Enter. true if it counted. For a hold, the line starts to move on by itself
     pub(crate) fn enter(&mut self) -> bool {
         let Area { x0, y0, x1, y1 } = self.beat.area;
         self.turn(Turn::Enter, at((x0 + x1) * 0.5, (y0 + y1) * 0.5))
     }
 
-    /// 製品が見せた進み具合。1 まで来てから下がると、終わったことにする
+    /// The progress the product showed. When it falls after having reached 1, the work is taken as ended
     pub(crate) fn hear(&mut self, shown: &[f32]) {
         for x in shown.iter().filter(|x| !x.is_nan()).map(|x| x.clamp(0.0, 1.0)) {
             if self.goal >= DONE && x < DONE {
@@ -186,7 +186,7 @@ impl Button {
         }
     }
 
-    /// 時間を進める。戻り値は、絵が変わったかと、長押しが決まったか
+    /// Moves time on. Returns whether the picture changed, and whether a hold counted
     pub(crate) fn step(&mut self, seconds: f32) -> (bool, bool) {
         let mut moving = self.way.go(self.goal, 0.05, 0.002, seconds);
         let before = self.lap;
@@ -217,7 +217,7 @@ impl Button {
                 (b.held, b.start, b.gone, b.fired) = (0.0, 0.0, -1.0, false);
             }
         } else if b.held > 0.0 {
-            // 沈みきって押している間だけは、止まった絵
+            // Only while it is fully sunk and still pressed is the picture still
             let down = self.push != Push::Rest;
             moving |= b.held < 0.35 || !down;
             b.held += seconds;

@@ -1,5 +1,5 @@
-//! 文字。輪郭の曲線を持ち、画素を覆う面積を直接計算する。どの大きさ・太さでも、同じ 1 組のデータから描く。
-//! 書体は Geist（SIL Open Font License 1.1、third_party/geist/）の一部
+//! Text. Holds the curves of the outlines and computes directly the area they cover in each pixel. All sizes and weights are drawn from one set of data.
+//! The typeface is a part of Geist (SIL Open Font License 1.1, third_party/geist/)
 
 use crate::view::line::{Area, Point, at};
 use std::sync::LazyLock;
@@ -7,7 +7,7 @@ use std::sync::LazyLock;
 struct Glyph {
     code: u16,
     advance: f32,
-    heavier: f32, // 太いほうの幅との差
+    heavier: f32, // the difference to the width of the heavy one
     contours: Vec<Contour>,
 }
 
@@ -16,7 +16,7 @@ struct Contour {
     segments: Vec<Segment>,
 }
 
-/// 細いほうの場所と、太いほうとの差
+/// The place in the light one, and the difference to the heavy one
 #[derive(Clone, Copy)]
 struct Knot {
     x: f32,
@@ -33,10 +33,10 @@ enum Segment {
 
 struct Font {
     glyphs: Vec<Glyph>,
-    kerns: Vec<(u8, u8, i8)>, // 並べ替えてある
+    kerns: Vec<(u8, u8, i8)>, // sorted
 }
 
-/// 太さの範囲。データは両端の 2 つで、間はまっすぐつなぐ
+/// The range of weights. The data has the two ends, and what lies between is joined in a straight line
 const LIGHT: f32 = 450.0;
 const HEAVY: f32 = 650.0;
 
@@ -44,7 +44,7 @@ struct Reader(&'static [u8]);
 
 impl Reader {
     fn take<const N: usize>(&mut self) -> [u8; N] {
-        let (head, rest) = self.0.split_first_chunk().expect("geist.bin が途中で切れている");
+        let (head, rest) = self.0.split_first_chunk().expect("geist.bin is cut short");
         self.0 = rest;
         *head
     }
@@ -91,7 +91,7 @@ static FONT: LazyLock<Font> = LazyLock::new(|| {
 
 impl Font {
     fn find(&self, c: char) -> Option<usize> {
-        // 引き算の記号は、数字と同じ幅の線にする
+        // The minus sign is made a line as wide as a digit
         let code = if c == '-' { 0x2212 } else { u16::try_from(c as u32).ok()? };
         self.glyphs.iter().position(|glyph| glyph.code == code)
     }
@@ -101,16 +101,16 @@ impl Font {
     }
 }
 
-/// 書き方。長さの単位は画素
+/// How to write. Lengths are in pixels
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Type {
     pub size: f32,
     pub weight: f32,
-    /// 文字の間に足す長さ
+    /// The length added between characters
     pub gap: f32,
 }
 
-/// 1 文字ずつの、始まりの場所。書体にない文字は □ にする
+/// Where each character starts. Characters the typeface lacks become □
 fn placed(text: &str, how: Type) -> impl Iterator<Item = (Option<usize>, f32, f32)> {
     let (unit, heavy) = (how.size / 1000.0, (how.weight - LIGHT) / (HEAVY - LIGHT));
     let (mut x, mut last) = (0.0, None);
@@ -127,20 +127,20 @@ fn placed(text: &str, how: Type) -> impl Iterator<Item = (Option<usize>, f32, f3
     })
 }
 
-/// 大文字の高さ（文字の大きさを 1 として）
+/// The height of the capitals (with the size of the text as 1)
 pub(crate) const TALL: f32 = 0.71;
 
-/// 書体になく、□ になる文字の数
+/// How many characters the typeface lacks and become □
 pub(crate) fn lost(text: &str) -> usize {
     text.chars().filter(|&c| FONT.find(c).is_none()).count()
 }
 
-/// 文字の並びの幅
+/// The width of a run of characters
 pub(crate) fn width(text: &str, how: Type) -> f32 {
     placed(text, how).last().map_or(0.0, |(_, x, wide)| x + wide)
 }
 
-/// 左の端と、文字の下の線の場所が `from` のときの、塗る所をすべて含む範囲
+/// The area that contains everything to paint when the left end and the baseline are at `from`
 pub(crate) fn area(text: &str, from: Point, how: Type) -> Area {
     tall(from, how, 0.0, width(text, how))
 }
@@ -149,7 +149,7 @@ fn tall(from: Point, how: Type, x0: f32, x1: f32) -> Area {
     Area { x0: from.x + x0, y0: from.y - how.size, x1: from.x + x1, y1: from.y + how.size * 0.3 }.grown(1.0 + how.size * 0.08)
 }
 
-/// 同じ場所・同じ書き方で、文字だけが変わったときに、変わる所の範囲
+/// The area that changes when only the characters change, at the same place and in the same type
 pub(crate) fn change(old: &str, new: &str, from: Point, how: Type) -> Area {
     let mut area = Area::EMPTY;
     let (mut a, mut b) = (placed(old, how), placed(new, how));
@@ -166,13 +166,13 @@ pub(crate) fn change(old: &str, new: &str, from: Point, how: Type) -> Area {
     }
 }
 
-/// 文字ごとの、形の番号と左の端（1 が文字の大きさの 1000 分の 1）。書体にない文字があれば None
+/// For each character, the number of its shape and its left end (1 is a thousandth of the text size). None if there is a character the typeface lacks
 #[cfg(test)]
 pub(crate) fn letters(text: &str, how: Type) -> Option<Vec<(usize, i32)>> {
     placed(text, how).map(|(glyph, x, _)| Some((glyph?, (x * 1000.0 / how.size).round() as i32))).collect()
 }
 
-/// 1 文字の輪郭を、SVG の道の書き方で。1 が文字の大きさの 1000 分の 1、縦は下向き
+/// The outline of one character, written as an SVG path. 1 is a thousandth of the text size, and down is positive
 #[cfg(test)]
 pub(crate) fn outline(glyph: usize, weight: f32) -> String {
     use std::fmt::Write;
@@ -185,7 +185,7 @@ pub(crate) fn outline(glyph: usize, weight: f32) -> String {
         for (i, &knot) in knots.iter().enumerate() {
             let to = put(knot);
             let (x, y) = (to.0 - last.0, to.1 - last.1);
-            // 負の数の前には、間がいらない
+            // No space is needed before a negative number
             write!(out, "{}{x}{}{y}", if i > 0 && x >= 0 { " " } else { "" }, if y >= 0 { " " } else { "" }).unwrap();
             if i + 1 == knots.len() {
                 last = to;
@@ -206,26 +206,26 @@ pub(crate) fn outline(glyph: usize, weight: f32) -> String {
 
 pub(crate) const NOTHING: (usize, usize) = (usize::MAX, 0);
 
-/// 文字の並びが覆う割合。`x`・`y` から `width`×`height` 画素
+/// How much a run of characters covers. `width`×`height` pixels from `x` and `y`
 #[derive(Default)]
 pub(crate) struct Mask {
     pub x: i32,
     pub y: i32,
     pub width: usize,
     pub height: usize,
-    /// 1 行に `width + 1` 個
+    /// `width + 1` per row
     pub cover: Vec<f32>,
-    /// 今の 1 文字の、辺ごとの面積の増え方。`cover` と同じ並び
+    /// How the area grows at each edge of the current character. In the same order as `cover`
     edges: Vec<f32>,
-    /// `edges` に書いた列の、始まりと終わり
+    /// The first and last of the columns written to in `edges`
     columns: (usize, usize),
-    /// 計算する行
+    /// The rows to compute
     rows: std::ops::Range<usize>,
 }
 
 impl Mask {
-    /// `within` にかかる行だけを計算するように、場所を用意する。場所の数え方は `within` によらない
-    /// （端数の丸めが変わると、同じ絵にならない）
+    /// Makes room so that only the rows that touch `within` are computed. How places are counted does not depend on `within`
+    /// (if the rounding of fractions changed, the picture would not be the same)
     fn open(&mut self, area: &Area, within: &Area) {
         (self.x, self.y) = (area.x0.floor() as i32, area.y0.floor() as i32);
         (self.width, self.height) = ((area.x1.ceil() as i32 - self.x) as usize, (area.y1.ceil() as i32 - self.y) as usize);
@@ -279,7 +279,7 @@ impl Mask {
         }
     }
 
-    /// 1 文字ぶんの面積を足して、`edges` を空に戻す。文字ごとに分けるので、ほかの文字が変わっても、丸めまで同じになる
+    /// Adds the area of one character and empties `edges`. Done per character, so it is the same down to the rounding even if other characters change
     fn fill(&mut self) {
         let (first, last) = std::mem::replace(&mut self.columns, NOTHING);
         if first >= last {
@@ -297,7 +297,7 @@ impl Mask {
     }
 
     fn curve(&mut self, a: Point, c: Point, b: Point) {
-        // まっすぐな線とのずれが 1/20 画素より小さくなる数に分ける
+        // Split into as many as it takes for the difference to a straight line to be less than 1/20 of a pixel
         let bulge = (a.x - 2.0 * c.x + b.x).hypot(a.y - 2.0 * c.y + b.y);
         let pieces = (bulge * 5.0).sqrt().ceil().clamp(1.0, 24.0);
         let mut old = a;
@@ -315,7 +315,7 @@ impl Mask {
     }
 }
 
-/// 辺 1 本の、画素ごとの面積の増え方を足す。`edges` は 1 行に `width + 1` 個で、足すのは `rows` の行だけ。`columns` は、足した列の範囲
+/// Adds, for one edge, how the area grows from pixel to pixel. `edges` has `width + 1` per row; only `rows` are touched, and `columns` is what was touched
 pub(crate) fn edge(edges: &mut [f32], width: usize, rows: &std::ops::Range<usize>, columns: &mut (usize, usize), a: Point, b: Point) {
     if a.y == b.y {
         return;
@@ -338,7 +338,7 @@ pub(crate) fn edge(edges: &mut [f32], width: usize, rows: &std::ops::Range<usize
         let (l, r) = (ends[0].min(ends[1]), ends[0].max(ends[1]));
         columns.0 = columns.0.min(l.max(0.0) as usize);
         columns.1 = columns.1.max((r.max(0.0) as usize + 2).min(width + 1));
-        // 左にはみ出した分は、左の端に寄せる。右にはみ出した分は、ここには関係ない
+        // What sticks out on the left is moved to the left end. What sticks out on the right does not matter here
         if r <= 0.0 {
             row[0] += sign * high;
             continue;
@@ -368,7 +368,7 @@ pub(crate) fn edge(edges: &mut [f32], width: usize, rows: &std::ops::Range<usize
     }
 }
 
-/// 1 画素の中を通る、縦の長さ `high` の線。右側の面積だけ、その画素が覆われる
+/// A line of height `high` that passes through one pixel. The pixel is covered by the area to the right of it
 fn put(row: &mut [f32], cell: usize, from: f32, to: f32, high: f32) {
     let right = 1.0 - ((from + to) * 0.5 - cell as f32);
     row[cell] += high * right;

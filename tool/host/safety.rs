@@ -1,4 +1,4 @@
-//! R：実時間の安全の検査
+//! R: the checks of real-time safety
 
 use super::bench::{Bench, Curve, Random, play, play_in};
 use super::buttons::press;
@@ -10,7 +10,7 @@ use std::rc::Rc;
 
 pub const ITEMS: Items = &[("R01", allocations), ("R05", open_and_close)];
 
-// ---- R01 音声スレッドでの確保 -----------------------------------------------
+// ---- R01 allocations on the audio thread ------------------------------------
 
 fn allocations(b: &Bench) -> Done<Verdict> {
     if !heap_is_watched() {
@@ -19,7 +19,7 @@ fn allocations(b: &Bench) -> Done<Verdict> {
     for s in b.settings(2) {
         let mut p = b.ready_for(&s.values, 512, false)?;
         let before = heap();
-        let mut place = None; // 初めて数が増えたのは、何をしていたときか
+        let mut place = None; // what was going on when the number first grew
         let mut during = |ja, en| {
             let now = heap();
             if (now.taken, now.freed) != (before.taken, before.freed) {
@@ -89,9 +89,9 @@ fn allocations(b: &Bench) -> Done<Verdict> {
     Ok(passed(say!("0 回", "0 times")))
 }
 
-// ---- R05 開け閉め -----------------------------------------------------------
+// ---- R05 opening and closing ------------------------------------------------
 
-/// このプロセスが場所を取っている大きさ。分からない OS では 0
+/// How much space this process takes up. 0 on a system where this is not known
 fn mapped_bytes() -> i64 {
     let status = std::fs::read_to_string("/proc/self/status").unwrap_or_default();
     let size = status.lines().find_map(|line| line.strip_prefix("VmSize:")?.trim().strip_suffix(" kB")?.parse::<i64>().ok());
@@ -101,7 +101,7 @@ fn mapped_bytes() -> i64 {
 fn open_and_close(b: &Bench) -> Done<Verdict> {
     const TIMES: usize = 100;
     const EVERY: usize = 10;
-    const FIRST: usize = 50; // 初めのうちは、OS が使い回すために取っておく分が増える
+    const FIRST: usize = 50; // at first, what the system sets aside to use again grows
     if !heap_is_watched() {
         return Ok(skipped(say!("この OS では、まだ使用量を測れない", "Memory use cannot be measured on this OS yet")));
     }

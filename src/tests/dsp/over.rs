@@ -1,4 +1,4 @@
-//! 高い細かさで計算する部品
+//! A part that computes at a higher rate
 
 use super::shape::{dirt, on_grid};
 use super::*;
@@ -10,7 +10,7 @@ fn part(rate: f64, times: usize, live: bool) -> Oversample {
 }
 
 #[test]
-fn oversample_は_20_キロヘルツ_まで変えず_遅延は答えたとおり() {
+fn oversample_changes_nothing_up_to_20_khz_and_is_as_late_as_it_says() {
     for rate in [44100.0, 48000.0, 96000.0] {
         for times in [1, 2, 4, 8] {
             for live in [false, true] {
@@ -30,7 +30,7 @@ fn oversample_は_20_キロヘルツ_まで変えず_遅延は答えたとおり
                         worst.1 = worst.1.max(slip.abs());
                     }
                 }
-                println!("{rate} Hz {times} 倍 {}：遅延 {late}、大きさのずれ {:.4} dB、向きのずれ {:.4} 度", if live { "すぐ" } else { "ふつう" }, worst.0, worst.1);
+                println!("{rate} Hz {times} times {}: latency {late}, level off by {:.4} dB, phase off by {:.4} degrees", if live { "live" } else { "normal" }, worst.0, worst.1);
                 assert!(worst.0 < 0.01 && worst.1 < 0.02, "{rate} {times} {live} {worst:?}");
             }
         }
@@ -38,14 +38,14 @@ fn oversample_は_20_キロヘルツ_まで変えず_遅延は答えたとおり
 }
 
 #[test]
-fn oversample_は_折り返しを減らす() {
+fn oversample_reduces_aliasing() {
     const N: usize = 16384;
     for rate in [44100.0, 48000.0] {
         for live in [false, true] {
             let mut before = 0.0;
             for times in [1, 2, 4, 8] {
                 let mut part = part(rate, times, live);
-                // 4 倍の細かさの中に、そのまま収まる曲げ方（3 次）と、収まらない曲げ方
+                // Bending that fits as it is within 4 times the rate (third order), and bending that does not
                 let high = on_grid(10000.0, rate, N);
                 let x = sine(high, rate, 2 * N);
                 let cube: Vec<f32> = x.iter().map(|x| part.next(0, *x, |v| v - v * v * v / 3.0)).collect();
@@ -54,7 +54,7 @@ fn oversample_は_折り返しを減らす() {
                 let clip: Vec<f32> = sine(hz, rate, 2 * N).iter().map(|x| part.next(0, 4.0 * x, |v| v.clamp(-1.0, 1.0))).collect();
                 let clip = dirt(&clip[N..], hz, rate, 20000.0);
                 let cube = dirt(&cube[N..], high, rate, 20000.0);
-                println!("{rate} Hz {times} 倍 {}：3 次 {cube:.1} dB、頭打ち {clip:.1} dB", if live { "すぐ" } else { "ふつう" });
+                println!("{rate} Hz {times} times {}: third order {cube:.1} dB, clipped {clip:.1} dB", if live { "live" } else { "normal" });
                 if times > 1 {
                     assert!(cube < -90.0, "{times} {cube}");
                     assert!(clip < before - 3.0, "{times} {clip} {before}");

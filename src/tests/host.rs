@@ -1,10 +1,10 @@
-//! ホストとのやり取り：困ったホスト、困った製品、サイドチェーン、曲の位置
+//! Dealing with the host: awkward hosts, awkward products, the side-chain, the position in the song
 
 use super::*;
 use crate::effect::GRID;
 use std::cell::RefCell;
 
-/// mode が B の間、壊れた値を出す。level は、変わったときだけ読む
+/// Puts out broken values while mode is B. Reads level only when it changed
 #[derive(Default)]
 pub(super) struct Crack {
     size: f32,
@@ -22,7 +22,7 @@ impl Effect for Crack {
         self.ready = true;
     }
     fn process(&mut self, p: &Params, b: &mut Block) {
-        assert!(self.ready, "reset() のあと、control() なしで process() が呼ばれた");
+        assert!(self.ready, "process() was called after reset() without control()");
         for c in 0..b.channels() {
             let (x, y) = b.io(c);
             y.iter_mut().zip(x).for_each(|(y, x)| *y = if p.mode == Mode::B { f32::NAN } else { x * self.size });
@@ -33,7 +33,7 @@ impl Effect for Crack {
     }
 }
 
-/// 曲の位置を音にする。左が今の小節の頭、右が格子の何番目か
+/// Turns the position in the song into sound. Left is the start of the current bar, right is where in the cell it is
 #[derive(Default)]
 struct Clock;
 impl Effect for Clock {
@@ -48,7 +48,7 @@ impl Effect for Clock {
     }
 }
 
-/// 8 拍ぶん残る
+/// Lasts for 8 beats
 #[derive(Default)]
 struct Beats {
     tempo: f64,
@@ -64,7 +64,7 @@ impl Effect for Beats {
     }
 }
 
-/// 始めるときに、決めたことをする
+/// Does what was decided beforehand when it starts
 #[derive(Default)]
 struct Hooked;
 thread_local! {
@@ -82,11 +82,11 @@ impl Effect for Hooked {
     }
 }
 
-/// 作れない
+/// Cannot be made
 pub(super) struct Refuses;
 impl Default for Refuses {
     fn default() -> Self {
-        panic!("作りたくない")
+        panic!("does not want to be made")
     }
 }
 impl Effect for Refuses {
@@ -94,23 +94,23 @@ impl Effect for Refuses {
     fn process(&mut self, _: &Params, _: &mut Block) {}
 }
 
-/// mode が B になると、途中で止まる
+/// Stops halfway when mode becomes B
 #[derive(Default)]
 pub(super) struct Trips(Gain);
 impl Effect for Trips {
     type Params = Params;
     fn process(&mut self, p: &Params, b: &mut Block) {
-        assert!(p.mode != Mode::B, "つまずいた");
+        assert!(p.mode != Mode::B, "tripped");
         self.0.process(p, b);
     }
 }
 
-/// 言われたときに、言われた値を write() する
+/// Calls write() when told to, with the value it is told
 #[derive(Default)]
 pub(super) struct Pen {
     grid: usize,
 }
-thread_local! { pub(super) static PLAN: RefCell<Vec<(usize, f32)>> = const { RefCell::new(Vec::new()) }; } // 何番目の格子で、いくつに
+thread_local! { pub(super) static PLAN: RefCell<Vec<(usize, f32)>> = const { RefCell::new(Vec::new()) }; } // in which cell, and to what
 impl Effect for Pen {
     type Params = Params;
     fn reset(&mut self) {
@@ -132,43 +132,43 @@ impl Effect for Pen {
 }
 
 #[test]
-fn ホスト_製品が壊れた値を出したらその格子の残りを無音にし次の格子の頭からやり直す() {
+fn host_broken_value_silences_the_rest_of_the_cell_then_restarts() {
     let input = Audio::noise(640);
     let good = Audio::make(640, |c, i| if (128..320).contains(&i) { 0.0 } else { f64::from(input.0[c][i] * 0.5) });
     for cut in [1, 7, 32, 37, 640, -3] {
         let mut rig = rig::<Crack>(&[(LEVEL, 0.5)]);
-        assert_eq!(rig.play(&input, &[(100, MODE, 1.0), (300, MODE, 0.0)], cut).differs_at(&good), None, "{cut} ずつ");
+        assert_eq!(rig.play(&input, &[(100, MODE, 1.0), (300, MODE, 0.0)], cut).differs_at(&good), None, "{cut} at a time");
         assert!(rig.callbacks() > 0);
         rig.on_main_thread();
-        assert!(rig.take_log().contains("壊れた値"));
+        assert!(rig.take_log().contains("broken values"));
     }
 }
 
 #[test]
-fn ホスト_作る途中や始める途中で_panic_が起きてもホストへは漏らさない() {
+fn host_never_gets_a_panic_from_making_or_starting_a_product() {
     let mut hooked = rig::<Hooked>(&[]);
     hooked.stop();
-    HOOK.set(Some(|| panic!("始めたくない")));
+    HOOK.set(Some(|| panic!("no wish to start")));
     assert!(!hooked.start(48000.0));
     hooked.on_main_thread();
     let log = hooked.take_log();
-    assert!(log.contains("音を始められなかった") && log.contains("始めたくない") && log.contains("host.rs"), "{log}");
+    assert!(log.contains("could not start the audio") && log.contains("no wish to start") && log.contains("host.rs"), "{log}");
     HOOK.set(None);
     LATE.set(480_001);
     assert!(!hooked.start(48000.0));
     hooked.on_main_thread();
     let log = hooked.take_log();
-    assert!(log.contains("10 秒"), "{log}");
+    assert!(log.contains("10 seconds"), "{log}");
     LATE.set(0);
     assert!(hooked.start(48000.0));
 
     let factory = factory_of(Product::of::<Refuses>());
-    // SAFETY: factory は、いつまでもある。host は、作るのに失敗するので、すぐあとで使われない
+    // SAFETY: factory is there forever. Making it fails, so host is not used after this
     unsafe { assert!(((*factory).create)(factory, &raw const (*hooked.desk).host, INFO.id.as_ptr()).is_null()) };
 }
 
 #[test]
-fn ホスト_音の計算の途中で_panic_が起きたら無音にして止め入れ直すとまた鳴る() {
+fn host_panic_in_the_dsp_gives_silence_until_a_restart() {
     let (mut trips, input, none) = (rig::<Trips>(&[]), Audio::noise(64), Audio::new(64));
     assert_eq!(trips.run(&input), input);
     assert_eq!(trips.play(&input, &[(0, MODE, 1.0)], 64), none);
@@ -177,14 +177,14 @@ fn ホスト_音の計算の途中で_panic_が起きたら無音にして止め
     assert_eq!(std::mem::take(&mut trips.failures), 2);
     trips.on_main_thread();
     let log = trips.take_log();
-    assert!(log.contains("途中で異常が起きた") && log.contains("つまずいた"), "{log}");
+    assert!(log.contains("something went wrong while computing") && log.contains("tripped"), "{log}");
     trips.stop();
     assert!(trips.start(48000.0));
     assert_eq!(trips.play(&input, &[(0, MODE, 0.0)], 64), input);
 }
 
 #[test]
-fn ホスト_曲の位置を教えなくなったら止まっているものとして扱う() {
+fn host_no_longer_giving_the_position_counts_as_stopped() {
     let mut rig = rig::<Key>(&[]);
     rig.tempo = 120.0;
     rig.run(&Audio::noise(64));
@@ -195,30 +195,30 @@ fn ホスト_曲の位置を教えなくなったら止まっているものと�
 }
 
 #[test]
-fn ホスト_知らせの置き場が足りなければ残りを次のブロックで続きから送る() {
+fn host_short_of_room_for_messages_gets_the_rest_in_the_next_block() {
     PLAN.set(vec![(1, 0.25), (9, 0.5), (20, 0.75)]);
     for room in [1, 2, 3, 5] {
         let mut rig = rig::<Pen>(&[]);
         rig.room = room;
         rig.run(&Audio::new(6400));
-        assert_eq!(rig.value(LEVEL), 0.75); // 伝え終わっていなくても、値はもう変わっている
+        assert_eq!(rig.value(LEVEL), 0.75); // even if not all of it has been told, the value has already changed
         for (param, value) in [(LEVEL, 0.75), (MODE, 2.0)] {
             let (mut open, mut last) = (false, None);
             for told in rig.told.iter().filter(|x| x.param == param) {
-                assert_eq!(open, told.kind != abi::GESTURE_BEGIN, "始め・値・終わりの順でない：{:?}", rig.told);
+                assert_eq!(open, told.kind != abi::GESTURE_BEGIN, "not in the order start, value, end: {:?}", rig.told);
                 open = told.kind != abi::GESTURE_END;
                 last = if told.kind == abi::PARAM_VALUE { Some(told.value) } else { last };
             }
-            assert_eq!((open, last), (false, Some(value)), "{room} つずつ");
+            assert_eq!((open, last), (false, Some(value)), "{room} at a time");
         }
     }
 }
 
 #[test]
-fn ホスト_止める直前に製品が決めた値も失わない() {
+fn host_does_not_lose_a_value_the_product_set_just_before_a_stop() {
     PLAN.set(vec![(1, 0.25)]);
     let mut rig = rig::<Pen>(&[]);
-    rig.play(&Audio::new(40), &[], 40); // 効くのは 64 サンプル目なので、まだ伝えていない
+    rig.play(&Audio::new(40), &[], 40); // it takes effect at sample 64, so it has not been told yet
     assert_eq!(rig.told, []);
     rig.stop();
     assert_eq!(rig.value(LEVEL), 0.25);
@@ -229,37 +229,37 @@ fn ホスト_止める直前に製品が決めた値も失わない() {
 }
 
 #[test]
-fn ホスト_同じ値を_write_し続けても伝えるのは_1_回だけ() {
+fn host_is_told_only_once_when_the_same_value_is_written_again() {
     PLAN.set((0..100).map(|grid| (grid, 0.5)).collect());
     let mut rig = rig::<Pen>(&[]);
     rig.play(&Audio::new(3200), &[], 100);
-    assert_eq!(rig.told.len(), 6); // level と mode が、3 つずつ
+    assert_eq!(rig.told.len(), 6); // 3 each for level and mode
 }
 
 #[test]
-fn ホスト_サイドチェーンは切られている間は_none_になる() {
+fn host_switched_off_sidechain_becomes_none() {
     let (mut rig, input) = (side_rig::<Key>(&[]), Audio::noise(64));
     let (front, ports) = (rig.front, rig.find::<abi::PortsActivation>(abi::PORTS_ACTIVATION));
-    // SAFETY: plugin は、rig が消えるまで生きている
+    // SAFETY: plugin lives until rig is gone
     let set = |input, index, on, size| unsafe { (ports.set_active)(front.plugin, input, index, on, size) };
-    // SAFETY: 同じ
+    // SAFETY: the same
     assert!(unsafe { (ports.while_processing)(front.plugin) });
     rig.side = Some(Audio::noise_of(64, 0.5, 2));
     rig.run(&input);
-    assert!(CONNECTED.get()); // CLAP の口は、はじめは全部つながっている
+    assert!(CONNECTED.get()); // in CLAP, all ports are connected at first
     assert!(set(true, 1, false, 32));
     assert_eq!(rig.run(&input), input);
     assert!(!CONNECTED.get());
     assert!(set(true, 1, true, 0));
     rig.run(&input);
     assert!(CONNECTED.get());
-    assert!(!set(true, 2, true, 32)); // ない口
+    assert!(!set(true, 2, true, 32)); // a port that does not exist
     assert!(!set(false, 1, true, 32));
-    assert!(!set(true, 0, true, 64)); // 64 ビットの音は受け取れない
+    assert!(!set(true, 0, true, 64)); // 64-bit sound cannot be received
 }
 
 #[test]
-fn ホスト_主がモノでサイドチェーンがステレオなら左右の平均が届き壊れた値は_0_になる() {
+fn host_mono_main_gets_the_sidechain_mean_with_broken_values_as_0() {
     let mut key = Audio::noise_of(640, 0.5, 2);
     key.0[1][100] = f32::NAN;
     let mut rig = Rig::new(product_of::<Key>(&SIDE_INFO), &[], 48000.0, 1);
@@ -271,38 +271,38 @@ fn ホスト_主がモノでサイドチェーンがステレオなら左右の�
 }
 
 #[test]
-fn ホスト_できない並びをできると答えない() {
+fn host_is_not_told_that_an_impossible_layout_is_possible() {
     let mut rig = rig::<Gain>(&[]);
     rig.stop();
     let (front, ports) = (rig.front, rig.find::<abi::ConfigurablePorts>(abi::CONFIGURABLE_PORTS));
     let can = |wanted: &[(bool, u32, u32, Option<&CStr>)]| {
         let port = |&(input, index, channels, kind): &(_, _, _, Option<&CStr>)| abi::PortRequest { input, index, channels, kind: kind.map_or(null(), CStr::as_ptr), details: null() };
         let requests: Vec<_> = wanted.iter().map(port).collect();
-        // SAFETY: plugin は rig が消えるまで、requests は呼び終わるまで生きている
+        // SAFETY: plugin lives until rig is gone, and requests until the call ends
         unsafe { (ports.can_apply)(front.plugin, requests.as_ptr(), requests.len() as u32) }
     };
     let (mono, stereo, other) = (Some(c"mono"), Some(c"stereo"), Some(c"ambisonic"));
     assert!(can(&[(true, 0, 1, mono), (false, 0, 1, mono)]));
     assert!(can(&[(true, 0, 2, None)]));
-    assert!(!can(&[(true, 0, 1, mono)])); // 出力は 2 のまま
+    assert!(!can(&[(true, 0, 1, mono)])); // the output is still 2
     assert!(!can(&[(true, 0, 0, None), (false, 0, 2, stereo)]));
     assert!(!can(&[(true, 0, 2, other), (false, 0, 2, other)]));
-    assert!(!can(&[(true, 1, 2, stereo)])); // サイドチェーンはない
+    assert!(!can(&[(true, 1, 2, stereo)])); // there is no side-chain
     assert!(rig.start(48000.0));
 }
 
 #[test]
-fn ホスト_ブロックの途中で小節が替わると_bar_も進む() {
+fn host_bar_moves_on_when_it_changes_in_the_middle_of_a_block() {
     let expected = Audio::make(48000, |c, i| if c == 0 { i / 12000 * 4 } else { i % GRID } as f64);
     for cut in [32, 64, 37, 4096, -3] {
         let mut rig = rig::<Clock>(&[]);
-        rig.tempo = 960.0; // 12,000 サンプルで 4 拍。小節の頭が、ちょうど格子の頭になる
-        assert_eq!(rig.play(&Audio::new(48000), &[], cut).differs_at(&expected), None, "{cut} ずつ");
+        rig.tempo = 960.0; // 4 beats in 12,000 samples. The start of a bar falls exactly on the start of a cell
+        assert_eq!(rig.play(&Audio::new(48000), &[], cut).differs_at(&expected), None, "{cut} at a time");
     }
 }
 
 #[test]
-fn ホスト_テンポだけが変わっても残響の長さを読み直す() {
+fn host_changing_only_the_tempo_reads_the_tail_again() {
     let mut rig = rig::<Beats>(&[]);
     for (tempo, seconds) in [(120.0, 4), (60.0, 8)] {
         rig.tempo = tempo;
@@ -312,11 +312,11 @@ fn ホスト_テンポだけが変わっても残響の長さを読み直す() {
 }
 
 #[test]
-fn ホスト_打ち込まれた文字がだめなら元の値を変えない() {
+fn host_bad_typed_text_does_not_change_the_value() {
     let rig = rig::<Gain>(&[]);
     let read = |text: &CStr| {
         let mut x = 0.125;
-        // SAFETY: どれも、呼び終わるまで生きている
+        // SAFETY: all of them live until the call ends
         let ok = unsafe { (rig.params.from_text)(rig.plugin, GAIN, text.as_ptr(), &mut x) };
         assert!(ok || x == 0.125);
         ok.then_some(x)
@@ -325,7 +325,7 @@ fn ホスト_打ち込まれた文字がだめなら元の値を変えない() {
     for bad in [c"", c"abc", c"\xEF", c"\xEF\xBC", c"\xE2\x88", c"\xFF\xFE", c"3\xFF"] {
         assert_eq!(read(bad), None, "{bad:?}");
     }
-    // SAFETY: 同じ
+    // SAFETY: the same
     unsafe {
         assert!(!(rig.params.from_text)(rig.plugin, GAIN, null(), &mut 0.0));
         assert!(!(rig.params.from_text)(rig.plugin, 99, c"0".as_ptr(), &mut 0.0));

@@ -1,4 +1,4 @@
-//! 製品と、そのつまみ。ここにある状態だけで、続きの音が決まる
+//! The product and its knobs. The state here alone decides the sound that follows
 
 use crate::effect::{Block, Context, Effect, GRID, MAX_CHANNELS, Note, Setup, Transport};
 use crate::glue::{Knobs as _, ParamInfo, PluginInfo, Reading};
@@ -8,7 +8,7 @@ use crate::runtime::knobs::{Inbox, Knobs};
 use std::cell::Cell;
 use std::time::Instant;
 
-/// 製品の型を隠したもの。土台のほとんどを、製品ごとに作り直さずに済む
+/// Hides the type of the product. Most of the core need not be built again for each product
 pub(crate) trait Body: Send {
     fn prepare(&mut self, s: &Setup);
     fn reset(&mut self);
@@ -25,7 +25,7 @@ struct Made<E: Effect> {
     board: Board<E::Params>,
 }
 
-/// 製品を 1 つ作る。いっしょに、つまみの値の書き込み先を、製品のつまみの順に返す
+/// Makes one product. Along with it, returns where to write the knob values, in the order of the product's knobs
 pub(crate) fn make<E: Effect>() -> (Box<dyn Body>, Vec<Socket>) {
     let (board, sockets) = Board::new(E::Params::new(), |p, visit| p.each(visit));
     (Box::new(Made { effect: E::default(), board }), sockets)
@@ -58,13 +58,13 @@ impl<E: Effect> Body for Made<E> {
     }
 }
 
-/// 窓に届けるもの。ボタンの進み具合は、下げ幅と同じように、格子ごとに 0 から始めて、いちばん大きい値を残す
+/// What goes to the window. The progress of a button works like the gain reduction: it starts at 0 in every cell, and the largest value stays
 pub(crate) fn readings(info: &PluginInfo) -> impl Iterator<Item = Reading> {
     let buttons = info.actions.iter().map(|a| Reading::Drop { slot: a.slot, max: 1.0 });
     info.readouts.iter().map(|r| r.reading).chain(buttons)
 }
 
-/// 入力かサイドチェーンの、チャンネルごとの音。使わないチャンネルは空
+/// The sound of the input or the side-chain, by channel. Unused channels are empty
 pub(crate) type Lanes<'a> = [&'a [f32]; MAX_CHANNELS];
 
 pub(crate) struct Core {
@@ -72,15 +72,15 @@ pub(crate) struct Core {
     pub knobs: Knobs,
     body: Box<dyn Body>,
     sockets: Vec<Socket>,
-    slots: Vec<usize>, // つまみが、製品の何番目か
+    slots: Vec<usize>, // which of the product's knobs it is
     cx: Context,
     channels: usize,
     latency: usize,
-    writes: Vec<usize>, // write() のあった、つまみの番号。初めに全部の場所を取ってある
-    read: usize,        // そのうち、もう渡した数
+    writes: Vec<usize>, // the numbers of the knobs that had a write(). All the room is taken at the beginning
+    read: usize,        // how many of them have been handed over already
     wrote: bool,
-    rolls: bool,       // 音符を受け取る製品か
-    drops: Vec<usize>, // show() で渡される値のうち、格子ごとに 0 から始めるもの
+    rolls: bool,       // whether the product takes notes
+    drops: Vec<usize>, // of the values given with show(), those that start at 0 in every cell
 }
 
 impl Core {
@@ -93,17 +93,17 @@ impl Core {
         }
     }
 
-    /// 製品の `slot` 番目のつまみを足す。何番目になったかを返す
+    /// Adds knob number `slot` of the product. Returns which one it became
     pub(crate) fn add(&mut self, info: &'static ParamInfo, slot: usize) -> usize {
         self.inbox.add(info);
-        // SAFETY: Board は self.body が持つ。body のメソッドが返るときには、貸した & は終わっている
+        // SAFETY: self.body holds the Board. By the time a method of body returns, the & it lent has ended
         unsafe { self.knobs.add(info, self.sockets[slot]) };
         self.slots.push(slot);
         self.writes.reserve_exact(self.slots.len());
         self.slots.len() - 1
     }
 
-    /// メインスレッド。つまみの値を決めてから呼ぶ
+    /// Main thread. Call it after the knob values are decided
     pub(crate) fn prepare(&mut self, rate: f64, channels: usize, offline: bool) {
         self.channels = channels;
         self.writes.clear();
@@ -123,19 +123,19 @@ impl Core {
         self.latency
     }
 
-    // ---- ここから下は音声スレッド ----
+    // ---- from here on, the audio thread ----
 
-    /// 格子の頭での、曲の位置
+    /// The position in the song at the start of the cell
     #[inline]
     pub(crate) fn place(&mut self, t: &Transport) {
         self.cx.transport = *t;
     }
-    /// 格子の番号
+    /// The number of the grid cell
     #[inline]
     pub(crate) fn count(&mut self, grid: i64) {
         self.cx.grid = grid;
     }
-    /// place() から、時間だけが進んだ
+    /// Only time has moved on since place()
     #[inline]
     pub(crate) fn advance(&mut self, beat: f64, bar: f64) {
         (self.cx.transport.beat, self.cx.transport.bar) = (beat, bar);
@@ -143,9 +143,9 @@ impl Core {
     pub(crate) fn reset(&mut self) {
         self.body.reset();
     }
-    /// 今のつまみを渡してから、音を忘れさせる。残る長さが設定で決まる製品も、このあとすぐに、正しく答えられる
+    /// Hands over the knobs as they are now, then makes it forget the sound. A product whose tail depends on its settings can then answer correctly right away
     pub(crate) fn start_over(&mut self) {
-        self.cx.deaf.set(true); // 製品が、忘れる前の音から決めた値は、受け取らない
+        self.cx.deaf.set(true); // values the product decided from the sound before forgetting are not accepted
         self.control();
         self.cx.deaf.set(false);
         self.reset();
@@ -167,7 +167,7 @@ impl Core {
     pub(crate) fn is_calm(&self) -> bool {
         self.knobs.is_calm(&self.inbox)
     }
-    /// `from` は、格子の何番目から始まるか。`side` は、つながっていなければ `None`
+    /// `from` is where in the cell it begins. `side` is `None` if it is not connected
     #[inline]
     pub(crate) fn process(&mut self, input: Lanes, side: Option<Lanes>, output: [&mut [f32]; MAX_CHANNELS], from: usize) {
         self.knobs.offset(from);
@@ -180,31 +180,31 @@ impl Core {
             self.collect_writes();
         }
     }
-    /// 秒
+    /// Seconds
     pub(crate) fn tail(&self) -> f64 {
         self.body.tail()
     }
-    /// 秒
+    /// Seconds
     pub(crate) fn memory(&self) -> f64 {
         self.body.memory()
     }
-    /// 製品が、この格子で窓に見せた値
+    /// The values the product showed in the window in this cell
     pub(crate) fn shown(&self) -> &[Cell<f32>] {
         &self.cx.shown
     }
-    /// 製品に見せている、格子の番号
+    /// The number of the grid cell shown to the product
     pub(crate) fn grid(&self) -> i64 {
         self.cx.grid
     }
-    /// 製品が、それを読んだことがあるか
+    /// Whether the product has ever read it
     pub(crate) fn counted(&self) -> bool {
         self.cx.counted.get()
     }
-    /// 製品が、曲の位置を読んだことがあるか
+    /// Whether the product has ever read the position in the song
     pub(crate) fn asked(&self) -> bool {
         self.cx.asked.get()
     }
-    /// prepare() のあと、製品が一度でも write() したか
+    /// Whether the product has called write() even once since prepare()
     #[inline]
     pub(crate) fn wrote(&self) -> bool {
         self.wrote
@@ -214,7 +214,7 @@ impl Core {
         self.read < self.writes.len()
     }
 
-    /// 作り直しが要る設定は、作り直すまで前の値のまま鳴らすので、ここでは変えない
+    /// Settings that need a rebuild keep sounding with the previous value until then, so they are not changed here
     #[cold]
     fn collect_writes(&mut self) {
         self.wrote = true;
@@ -233,7 +233,7 @@ impl Core {
         }
     }
 
-    /// 渡し終わった分を詰める。場所を増やさないため
+    /// Closes up what has been handed over, so that no more room is needed
     fn make_room(&mut self) {
         if self.writes.len() == self.writes.capacity() {
             self.writes.drain(..self.read);
@@ -241,7 +241,7 @@ impl Core {
         }
     }
 
-    /// 製品が write() した値。（何番目のつまみか、ホスト値）。なくなったら `None`
+    /// A value the product gave to write(): (which knob, host value). `None` when there are no more
     pub(crate) fn next_write(&mut self) -> Option<(usize, f64)> {
         let Some(&i) = self.writes.get(self.read) else {
             self.writes.clear();
@@ -254,20 +254,20 @@ impl Core {
         Some((i, asked.map_or(self.inbox.wanted(i), |value| info.to_host(value))))
     }
 
-    /// 次の control() に、押されたボタンを見せる
+    /// Shows the pressed buttons to the next control()
     #[inline]
     pub(crate) fn press(&mut self, buttons: u32) {
         self.cx.pressed = buttons;
     }
-    /// 製品が、押されたかを聞いたボタン
+    /// The buttons the product asked about
     pub(crate) fn heeded(&self) -> u32 {
         self.cx.heeded.get()
     }
 
-    /// 1 格子の計算にかかる秒数を、試しの音を通して量る。`light` の半分より短いと分かったら、そこでやめる
+    /// Measures the seconds one cell takes to compute, with test sound. Stops as soon as it turns out to be less than half of `light`
     pub(crate) fn weigh(&mut self, light: f64, sidechain: bool) -> f64 {
         const ROUNDS: usize = 5;
-        const GRIDS: u32 = 32; // まとめて計算する製品があるので、1,024 サンプルずつの平均を比べる
+        const GRIDS: u32 = 32; // some products compute in batches, so averages over 1,024 samples are compared
         let mut seed = 1_u32;
         let noise: [[f32; GRID]; MAX_CHANNELS] = std::array::from_fn(|_| {
             std::array::from_fn(|_| {

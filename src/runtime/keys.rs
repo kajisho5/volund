@@ -1,33 +1,33 @@
-//! 届いた MIDI を、製品に渡す音符に直す：押し直し、サスティンペダル、ピッチベンド（docs/spec.md 5.6）
+//! Turns the MIDI that comes in into notes for the product: pressing again, the sustain pedal, pitch bend (docs/spec.md 5.6)
 
 use crate::effect::Note;
 
 const KEYS: usize = 128;
 const CHANNELS: usize = 16;
-/// ピッチベンドの幅（半音）
+/// The range of the pitch bend (semitones)
 const SPAN: f32 = 2.0;
-/// ピッチベンドとホイールが、次の値へ動く時間（秒）。MIDI の粗い段を、段差に聞こえなくする
+/// The time the pitch bend and the wheel take to move to the next value (seconds). Keeps the coarse steps of MIDI from being heard as steps
 const GLIDE: f64 = 0.005;
 
-/// 届いた知らせ 1 つ。形式ごとの違いは、もうない
+/// One message that came in. There are no differences between the formats any more
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) enum Message {
     On { channel: u8, key: u8, force: f32 },
-    /// `key` か `channel` がなければ、全部
+    /// All of them, if there is no `key` or no `channel`
     Off { channel: Option<u8>, key: Option<u8>, force: f32 },
-    /// ペダルを踏んでいても離す
+    /// Releases even while the pedal is down
     Cut { channel: Option<u8>, key: Option<u8> },
     Pedal { channel: u8, down: bool },
-    /// −1〜1
+    /// −1 to 1
     Bend(f32),
-    /// 0〜1
+    /// 0 to 1
     Wheel(f32),
-    /// ペダル、ベンド、ホイールを初めに戻す
+    /// Puts the pedal, the bend and the wheel back to where they began
     Calm { channel: u8 },
 }
 
 impl Message {
-    /// 使わないものなら None
+    /// None if it is one that is not used
     pub(crate) fn from_midi([status, a, b]: [u8; 3]) -> Option<Self> {
         let (channel, a, b) = (status & 15, a & 127, b & 127);
         let force = f32::from(b) / 127.0;
@@ -39,7 +39,7 @@ impl Message {
             (11, 120) => Message::Cut { channel: Some(channel), key: None },
             (11, 121) => Message::Calm { channel },
             (11, 123..=127) => Message::Off { channel: Some(channel), key: None, force: 0.0 },
-            // まん中（8192）でちょうど 0、両端でちょうど ±1 にする
+            // exactly 0 in the middle (8192), and exactly ±1 at both ends
             (14, _) => {
                 let x = (i32::from(b) << 7 | i32::from(a)) - 8192;
                 Message::Bend(x as f32 / if x < 0 { 8192.0 } else { 8191.0 })
@@ -49,23 +49,23 @@ impl Message {
     }
 }
 
-// ---- 設計の表 ----
+// ---- the table of the design ----
 //
-// 鍵 1 つに起こりうることの全部。鍵が押されたときも、設計書の図（docs/design.md 7.7）を描くときも、この表を引く。
-// `_` で残りをまとめない。様子や出来事を足すと、全部のマスを決めるまで、組み立てが通らない
+// Everything that can happen to one key. This table is looked up both when a key is pressed and when the figure in the design document (docs/design.md 7.7) is drawn.
+// The rest is not put together with `_`. Add a state or an event, and it does not compile until every cell of the table is decided
 
-/// 鍵 1 つ
+/// One key
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Key {
-    /// 鳴っていない。製品にも、離したと伝えてある
+    /// Not sounding. The product has been told of the release too
     Free,
-    /// 指で押している
+    /// Held with a finger
     Held,
-    /// 指は離した。ペダルを踏んでいるので、製品にはまだ伝えていない
+    /// The finger has let go. The pedal is down, so the product has not been told yet
     Kept,
 }
 
-/// 今の様子
+/// The state now
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct Now {
     pub key: Key,
@@ -73,44 +73,44 @@ pub(crate) struct Now {
     pub bypass: bool,
 }
 
-/// 起こること
+/// What can happen
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Event {
-    /// 鍵を押す
+    /// A key is pressed
     Press,
-    /// 鍵を離す。全部の鍵を離す
+    /// A key is released. All keys are released
     Lift,
-    /// ペダルを踏む
+    /// The pedal goes down
     PedalDown,
-    /// ペダルを上げる。コントローラーを初めに戻す
+    /// The pedal goes up. The controllers are put back to where they began
     PedalUp,
-    /// ペダルを踏んでいても、音を切る
+    /// The sound is cut, even while the pedal is down
     Cut,
-    /// 再生を止める、曲の位置が飛ぶ。製品の音も消える
+    /// Playback stops, or the song position jumps. The sound of the product goes away too
     Stop,
-    /// Bypass に入りきる。製品の音も消える
+    /// Bypass takes full effect. The sound of the product goes away too
     Bypass,
-    /// Bypass から戻る。鍵には何も起こらないので、設計の表だけにある
+    /// Coming back from Bypass. Nothing happens to the keys, so it is only in the table of the design
     #[cfg_attr(not(test), expect(dead_code))]
     Return,
 }
 
-/// 製品に伝えること
+/// What the product is told
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Tell {
     Nothing,
     On,
     Off,
-    /// 離してから、押す
+    /// Release, then press
     Again,
 }
 
-/// 次の様子と、製品に伝えること
+/// The next state, and what the product is told
 pub(crate) const fn next(now: Now, event: Event) -> (Now, Tell) {
     use Key::{Free, Held, Kept};
     let Now { key, pedal, bypass } = now;
     let (key, tell) = match (event, key) {
-        // Bypass の間は、押したことにしない
+        // during Bypass, it does not count as pressed
         (Event::Press, Free) => if bypass { (Free, Tell::Nothing) } else { (Held, Tell::On) },
         (Event::Press, Held | Kept) => (Held, Tell::Again),
         (Event::Lift, Held | Kept) => if pedal { (Kept, Tell::Nothing) } else { (Free, Tell::Off) },
@@ -118,10 +118,10 @@ pub(crate) const fn next(now: Now, event: Event) -> (Now, Tell) {
         (Event::Cut, Held | Kept) => (Free, Tell::Off),
         (Event::Lift | Event::Cut, Free) => (Free, Tell::Nothing),
         (Event::PedalDown | Event::Return, Free | Held | Kept) | (Event::PedalUp, Free | Held) => (key, Tell::Nothing),
-        // 製品も、鳴っていた音を忘れる
+        // the product, too, forgets the sound that was playing
         (Event::Stop | Event::Bypass, Free | Held | Kept) => (Free, Tell::Nothing),
     };
-    // ペダルは、Bypass の間も見ている
+    // the pedal is watched during Bypass too
     let pedal = match event {
         Event::PedalDown => true,
         Event::PedalUp | Event::Stop => false,
@@ -135,9 +135,9 @@ pub(crate) const fn next(now: Now, event: Event) -> (Now, Tell) {
     (Now { key, pedal, bypass }, tell)
 }
 
-// ---- 鍵の全部 ----
+// ---- all the keys ----
 
-/// どの鍵が、どの様子か
+/// Which key is in which state
 pub(crate) struct Keys {
     state: Box<[[Key; KEYS]; CHANNELS]>,
     pedals: [bool; CHANNELS],
@@ -148,12 +148,12 @@ impl Keys {
     pub(crate) fn new() -> Self {
         Keys { state: Box::new([[Key::Free; KEYS]; CHANNELS]), pedals: [false; CHANNELS], sounding: 0 }
     }
-    /// 製品に、離したとまだ伝えていない鍵の数
+    /// The number of keys whose release the product has not been told yet
     pub(crate) fn sounding(&self) -> u32 {
         self.sounding
     }
 
-    /// 音符にして渡す。離した知らせは、押した分だけが 1 度ずつ
+    /// Hands them on as notes. A release comes only for what was pressed, once each
     pub(crate) fn take(&mut self, message: Message, bypass: bool, tell: impl FnMut(Note)) {
         let (event, channel, key, force) = match message {
             Message::On { channel, key, force } => (Event::Press, Some(channel), Some(key), force),
@@ -165,12 +165,12 @@ impl Keys {
         };
         self.happen(event, bypass, channel, key, force, tell);
     }
-    /// 全部の鍵に起こること
+    /// What happens to all the keys
     pub(crate) fn all(&mut self, event: Event, bypass: bool) {
         self.happen(event, bypass, None, None, 0.0, |_| {});
     }
 
-    /// `channel` か `key` がなければ、全部に起こる
+    /// If there is no `channel` or no `key`, it happens to all of them
     fn happen(&mut self, event: Event, bypass: bool, channel: Option<u8>, key: Option<u8>, force: f32, mut tell: impl FnMut(Note)) {
         for channel in channel.map_or(0..CHANNELS as u8, |c| c & 15..(c & 15) + 1) {
             let pedal = &mut self.pedals[usize::from(channel)];
@@ -196,10 +196,10 @@ impl Keys {
 }
 
 fn within(force: f32) -> f32 {
-    if force > 0.0 { force.min(1.0) } else { 0.0 } // NaN も 0 になる
+    if force > 0.0 { force.min(1.0) } else { 0.0 } // NaN becomes 0 too
 }
 
-/// 次の値へ、まっすぐ動く。区切り方が違っても同じ値になるように、残りのサンプル数から求める
+/// Moves to the next value in a straight line. It is worked out from the samples left, so that the value is the same however the blocks are divided
 #[derive(Clone, Copy, Debug, Default)]
 pub(crate) struct Glide {
     to: f32,
@@ -207,7 +207,7 @@ pub(crate) struct Glide {
     left: u32,
 }
 impl Glide {
-    /// 今から `i` サンプル先
+    /// `i` samples from now
     #[inline]
     pub(crate) fn at(&self, i: usize) -> f32 {
         self.to - self.step * self.left.saturating_sub(i as u32) as f32
@@ -223,7 +223,7 @@ impl Glide {
     }
 }
 
-/// ピッチベンド（半音）と、モジュレーションホイール（0〜1）
+/// The pitch bend (semitones) and the modulation wheel (0 to 1)
 #[derive(Clone, Copy, Debug, Default)]
 pub(crate) struct Wheels {
     pub bend: Glide,

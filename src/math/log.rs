@@ -1,22 +1,22 @@
-//! 対数と、べき乗。
+//! Logarithms and powers.
 //!
-//! x = 2^k * z と分け、表の「z の逆数に近い、桁の少ない数」を z に掛けると、1 + r（r は ±0.008 まで）になる。
-//! ln(x) = k * ln(2) - ln(表の数) + ln(1 + r)
+//! Splits x = 2^k * z. Multiplying z by the "number with few digits close to the inverse of z" from the table gives 1 + r (r is at most ±0.008).
+//! ln(x) = k * ln(2) - ln(number in the table) + ln(1 + r)
 
 use super::Way;
 use super::exp::{QUICK, SHIFT, exp_of_product, quick_exp_of, quick_exp2, quick_exp10};
 use super::pair::{LN2, LN10, PER_LN2, PER_LN10, Pair, fraction, near, sum};
 
-/// ln(2) を 2 つに分けたもの。1 つ目は 2^-42 の倍数
+/// ln(2) in two parts. The first is a multiple of 2^-42
 const LN2_PARTS: [f64; 2] = [0.6931471805598903, 5.497923018708371e-14];
 
 pub(super) struct Step {
-    pub(super) inverse: f64, // z の逆数に近い数。8 桁（2 進）なので、z * inverse - 1 は 1 つの f64 に入りきる
-    pub(super) hi: f64,      // -ln(inverse) のうち、2^-42 の倍数の分
-    pub(super) lo: f64,      // その残り
+    pub(super) inverse: f64, // a number close to the inverse of z. It has 8 (binary) digits, so z * inverse - 1 fits in one f64
+    pub(super) hi: f64,      // the part of -ln(inverse) that is a multiple of 2^-42
+    pub(super) lo: f64,      // the rest of it
 }
 
-/// z の表。1 をまたぐ所では、ちょうど 1 を掛ける
+/// The table of z. Around 1, it multiplies by exactly 1
 pub(super) static STEPS: [Step; 128] = {
     let mut table = [const { Step { inverse: 1.0, hi: 0.0, lo: 0.0 } }; 128];
     let mut i = 0;
@@ -34,17 +34,17 @@ pub(super) static STEPS: [Step; 128] = {
     }
     table
 };
-/// z は 0.70703125 から、その 2 倍まで。1 は、表の 75 番目から
+/// z runs from 0.70703125 to twice that. 1 is at number 75 of the table
 const LOWEST: u64 = 0x3FE6_A000_0000_0000;
 const ONE: usize = 75;
 
-/// 2^-42 の倍数の分と、その残り。倍数の分どうしは、足しても誤差が出ない
+/// The part that is a multiple of 2^-42, and the rest. Adding the multiples has no error
 const fn in_steps(y: Pair) -> [f64; 2] {
     let hi = ((y.hi * 4_398_046_511_104.0) as i64) as f64 / 4_398_046_511_104.0; // 2^42
     [hi, (y.hi - hi) + y.lo]
 }
 
-/// ln(v) を、足し算の列から。v は 0.7 から 1.42 まで
+/// ln(v) from the series. v is 0.7 to 1.42
 const fn series(v: f64) -> Pair {
     let t = fraction(v - 1.0, v + 1.0);
     let t2 = t.slow_mul(t);
@@ -56,7 +56,7 @@ const fn series(v: f64) -> Pair {
     total.slow_mul(t)
 }
 
-/// x = 2^k * z の k と、表の何行目かと、z。x は、正の、ふつうの数
+/// k of x = 2^k * z, the row of the table, and z. x is a positive normal number
 #[inline(always)]
 pub(super) fn take_apart(x: f64) -> (f64, usize, f64) {
     let over = x.to_bits().wrapping_sub(LOWEST);
@@ -65,17 +65,17 @@ pub(super) fn take_apart(x: f64) -> (f64, usize, f64) {
     (f64::from_bits(SHIFT.to_bits().wrapping_add(k as u64)) - SHIFT, (over >> 45) as usize & 127, z)
 }
 
-/// (ln(1 + r) - r) / r^2 の、r のべきごとの係数。誤差がいちばん小さくなるように、少しずらした（2^-67.8）
+/// The coefficients of (ln(1 + r) - r) / r^2 for each power of r. Shifted a little so that the error is smallest (2^-67.8)
 const CURVE: [f64; 7] = [-0.5, 0.33333333333333387, -0.24999999999906272, 0.1999999999000205, -0.16666672338624172, 0.14286315649941786, -0.12402410925246794];
 
-/// ln(x)。x は正の有限の数
+/// ln(x). x is a positive finite number
 #[inline(always)]
 fn ln_parts<W: Way>(x: f64) -> Pair {
-    const LIFT: f64 = 18_014_398_509_481_984.0; // 2^54。小さすぎる数を、ふつうの数にする
+    const LIFT: f64 = 18_014_398_509_481_984.0; // 2^54. Turns a number that is too small into a normal one
     let ((k, i, z), lifted) = if x < f64::MIN_POSITIVE { (take_apart(x * LIFT), 54.0) } else { (take_apart(x), 0.0) };
     let (k, step) = (k - lifted, &STEPS[i]);
     let r = -W::less(1.0, z, step.inverse);
-    // 大きい順に、k * ln(2) + 表、r、-r^2/2。ここまでは誤差なしで足す
+    // From the largest down: k * ln(2) + table, r, -r^2/2. Up to here they are added without error
     let first = near(k * LN2_PARTS[0] + step.hi, r);
     let square = W::product(-0.5 * r, r);
     let second = near(first.hi, square.hi);
@@ -84,14 +84,14 @@ fn ln_parts<W: Way>(x: f64) -> Pair {
     let curve = r * r2 * ((c3 + r * c4) + r2 * ((c5 + r * c6) + r2 * (c7 + r * c8)));
     near(second.hi, curve + (first.lo + second.lo + (square.lo + step.lo + k * LN2_PARTS[1])))
 }
-/// 2 つに分けた数の ln。x.hi は 1 でない
+/// The ln of a number in two parts. x.hi is not 1
 #[inline(always)]
 fn ln_of_pair<W: Way>(x: Pair) -> Pair {
     let y = ln_parts::<W>(x.hi);
     near(y.hi, y.lo + x.lo / x.hi)
 }
 
-/// 対数が、ふつうの数にならないとき
+/// When the logarithm is not a normal number
 #[cold]
 fn ln_of_special(x: f64) -> Pair {
     Pair::exact(if x == 0.0 { f64::NEG_INFINITY } else if x > 0.0 { x } else { f64::NAN })
@@ -107,11 +107,11 @@ pub(super) fn log10<W: Way>(x: f64) -> Pair {
     if x > 0.0 && x < f64::INFINITY { ln_parts::<W>(x).mul::<W>(PER_LN10) } else { ln_of_special(x) }
 }
 
-/// 対数の底ごとに違うもの
+/// What differs by the base of the logarithm
 struct Base {
-    per: Pair,              // 1/ln(底)
-    two: [f64; 2],          // その底での 2 の対数。1 つ目は 2^-42 の倍数
-    steps: [[f64; 2]; 128], // その底での、STEPS の行ごとの対数。分け方も同じ
+    per: Pair,              // 1/ln(base)
+    two: [f64; 2],          // the logarithm of 2 in that base. The first is a multiple of 2^-42
+    steps: [[f64; 2]; 128], // the logarithm of every row of STEPS in that base, split the same way
     curve: [f64; 7],
 }
 const fn base(per: Pair, two: [f64; 2]) -> Base {
@@ -132,7 +132,7 @@ static E: Base = base(Pair::exact(1.0), LN2_PARTS);
 static TWO: Base = base(PER_LN2, [1.0, 0.0]);
 static TEN: Base = base(PER_LN10, [0.30102999566383914, 1.42050232272661e-13]);
 
-/// 対数を、1 つの数で。x は、正の、ふつうの数
+/// The logarithm as a single number. x is a positive normal number
 #[inline(always)]
 fn quick<W: Way>(x: f64, base: &Base) -> f64 {
     let (k, i, z) = take_apart(x);
@@ -144,7 +144,7 @@ fn quick<W: Way>(x: f64, base: &Base) -> f64 {
     let curve = r2 * ((c2 + r * c3) + r2 * ((c4 + r * c5) + r2 * ((c6 + r * c7) + r2 * c8)));
     first.hi + (curve + (first.lo + (main.lo + r * base.per.lo) + (base.steps[i][1] + k * base.two[1])))
 }
-/// 正の、ふつうの数か
+/// Whether it is a positive normal number
 #[inline(always)]
 fn is_usual(x: f64) -> bool {
     x.to_bits().wrapping_sub(f64::MIN_POSITIVE.to_bits()) < f64::INFINITY.to_bits() - f64::MIN_POSITIVE.to_bits()
@@ -162,7 +162,7 @@ pub(super) fn quick_log10<W: Way>(x: f64) -> f64 {
     if is_usual(x) { quick::<W>(x, &TEN) } else { log10::<W>(x).wide() }
 }
 
-/// ln(1 + x)。x が 0 に近くても、桁を失わない
+/// ln(1 + x). Loses no digits even when x is close to 0
 pub(super) fn ln_1p<W: Way>(x: f64) -> Pair {
     if x.abs() < 1.0 / 65_536.0 {
         return Pair::new(x, x * x * (x * (1.0 / 3.0 - x * 0.25) - 0.5));
@@ -171,7 +171,7 @@ pub(super) fn ln_1p<W: Way>(x: f64) -> Pair {
     if x > -1.0 && x < f64::INFINITY { ln_of_pair::<W>(one) } else { ln_of_special(one.hi) }
 }
 
-/// x^2 がこれより大きいと、1 を足しても引いても、答えに出ない
+/// When x^2 is larger than this, adding or subtracting 1 does not show in the answer
 const FAR: f64 = 268_435_456.0;
 
 pub(super) fn asinh<W: Way>(x: f64) -> Pair {
@@ -212,13 +212,13 @@ pub(super) fn atanh<W: Way>(x: f64) -> Pair {
     size.times(1.0_f64.copysign(x))
 }
 
-/// x^y を、1 つの数で
+/// x^y as a single number
 #[inline(always)]
 pub(super) fn quick_pow<W: Way>(x: f64, y: f64) -> f64 {
     if x == 10.0 {
-        return quick_exp10::<W>(y); // dB をゲインに直すときに必ず使う
+        return quick_exp10::<W>(y); // always used to turn dB into a gain
     }
-    // pow が特別に扱うものは、pow に任せる
+    // What pow treats specially is left to pow
     if is_usual(x) && x != 1.0 && x != 2.0 && y != 0.5 {
         let ln = ln_parts::<W>(x);
         let whole = W::product(y, ln.hi);
@@ -235,7 +235,7 @@ pub(super) fn pow<W: Way>(x: f64, y: f64) -> Pair {
     if x == 1.0 || y == 0.0 {
         return Pair::exact(1.0);
     }
-    // コンパイラは、2^y を exp2(y) に、x^0.5 を √x に置き換えることがある。置き換えても、しなくても、同じ答えにする
+    // The compiler may replace 2^y by exp2(y) and x^0.5 by √x. Give the same answer whether it does or not
     if x == 2.0 {
         return Pair::exact(quick_exp2(y));
     } else if x == 10.0 {
@@ -244,7 +244,7 @@ pub(super) fn pow<W: Way>(x: f64, y: f64) -> Pair {
     if y == 0.5 && x != f64::NEG_INFINITY {
         return Pair::exact(x.sqrt() + 0.0);
     }
-    let is_whole = y.abs() >= 9_007_199_254_740_992.0 || y as i64 as f64 == y; // 2^53 から上は、どれも整数
+    let is_whole = y.abs() >= 9_007_199_254_740_992.0 || y as i64 as f64 == y; // from 2^53 up, all are whole numbers
     let is_odd = is_whole && y.abs() < 9_007_199_254_740_992.0 && y as i64 & 1 == 1;
     let a = x.abs();
     let sign = if x.is_sign_negative() && is_odd { -1.0 } else { 1.0 };

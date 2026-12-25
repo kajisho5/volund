@@ -1,10 +1,10 @@
-//! 音量を変えるだけの、いちばん小さい見本
+//! The smallest example: it only changes the volume
 
 #![forbid(unsafe_code)]
 
 use volund::prelude::*;
 
-volund::params!(); // volund.toml から作られる
+volund::params!(); // made from volund.toml
 
 #[derive(Default)]
 struct PlainGain;

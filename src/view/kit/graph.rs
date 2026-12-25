@@ -1,4 +1,4 @@
-//! 音を測る、平らなグラフ。どれも、押している間は止まる
+//! Flat graphs that measure the sound. They all hold still while pressed
 
 use super::ear::BANDS;
 use super::field::WAVE;
@@ -8,7 +8,7 @@ use crate::view::motion::mix;
 use crate::view::plate::{Knot, Plate};
 use std::f32::consts::{PI, TAU};
 
-/// 上下の端。どのグラフも、同じ高さに収める
+/// The top and bottom ends. Every graph fits in the same height
 const TOP: f32 = 36.0;
 const FOOT: f32 = 294.0;
 
@@ -16,7 +16,7 @@ fn round(turn: f32, r: f32) -> Point {
     let (s, c) = turn.sin_cos();
     at(MID.x + s * r, MID.y - c * r)
 }
-/// 周波数の目盛り。100 Hz・1 kHz・10 kHz の所に、短い線
+/// Marks for frequency. Short lines at 100 Hz, 1 kHz and 10 kHz
 fn marks(to: &mut Plate, s: &Scene, y: f32) {
     for hz in [100.0_f32, 1000.0, 10000.0] {
         let x = s.along((hz / 20.0).ln() / 1000.0_f32.ln());
@@ -24,7 +24,7 @@ fn marks(to: &mut Plate, s: &Scene, y: f32) {
     }
 }
 
-/// 31 本の棒。3 分の 1 オクターブごと。上の短い線は、少し前のいちばん高い所
+/// 31 bars, one for each third of an octave. The short line above is the highest place a moment ago
 pub fn bars(to: &mut Plate, s: &Scene) {
     let n = 31;
     let wide = 328.0 * s.broad / n as f32;
@@ -35,7 +35,7 @@ pub fn bars(to: &mut Plate, s: &Scene) {
         let now = s.field.at(k, 0.0);
         let half = wide * 0.36;
         to.face(&[at(x - half, y(now) - 1.0), at(x + half, y(now) - 1.0), at(x + half, FOOT), at(x - half, FOOT)], 1.0);
-        // 直前の 1.2 秒の、いちばん高い所
+        // The highest place in the last 1.2 seconds
         let most = (0..24).map(|j| s.field.at(k, j as f32 * 0.05) - (j as f32 * 0.05 - 0.6).max(0.0) * 0.5).fold(0.0, f32::max);
         if most > 0.01 {
             to.face(&[at(x - half, y(most) - 6.0), at(x + half, y(most) - 6.0), at(x + half, y(most) - 3.6), at(x - half, y(most) - 3.6)], 1.0);
@@ -43,7 +43,7 @@ pub fn bars(to: &mut Plate, s: &Scene) {
     }
 }
 
-/// 上下に伸びる細い棒。まんなかの線から、同じだけ開く
+/// Thin bars that grow up and down. They open by the same amount from the line in the middle
 pub fn mirror(to: &mut Plate, s: &Scene) {
     let n = (76.0 * s.broad) as usize;
     lines(to, n, 1, |l, t| {
@@ -53,11 +53,11 @@ pub fn mirror(to: &mut Plate, s: &Scene) {
     });
 }
 
-/// 止まって見える波形。上がりながら 0 を通る所で、そろえて描く
+/// A waveform that looks still. Drawn so that it lines up where it rises through 0
 pub fn wave(to: &mut Plate, s: &Scene) {
     let wave = s.field.wave();
     to.line(at(s.along(0.0), MID.y), at(s.along(1.0), MID.y), 0.6, 0.45);
-    // 左右を別の線で。重なれば 1 本に見える
+    // Left and right as separate lines. Where they match, they look like one
     for side in 0..2 {
         to.run(wave.iter().enumerate().map(|(i, v)| {
             let v = if side == 0 { v.0 } else { v.1 };
@@ -66,7 +66,7 @@ pub fn wave(to: &mut Plate, s: &Scene) {
     }
 }
 
-/// 流れる波形。右の端がいま
+/// A flowing waveform. The right end is now
 pub fn roll(to: &mut Plate, s: &Scene) {
     let n = (118.0 * s.broad) as usize;
     let every = 4.6 / n as f32;
@@ -79,7 +79,7 @@ pub fn roll(to: &mut Plate, s: &Scene) {
     });
 }
 
-/// 音の写真を、丸の大きさで。横が時間、縦が高さ
+/// A spectrogram, in sizes of dots. Time across, pitch up
 pub fn rain(to: &mut Plate, s: &Scene) {
     let (rows, columns) = (30, (42.0 * s.broad) as usize);
     let every = 4.4 / columns as f32;
@@ -96,7 +96,7 @@ pub fn rain(to: &mut Plate, s: &Scene) {
     }
 }
 
-/// 低い音・中・高い音の 3 本の川。太さが大きさ
+/// Three rivers: low, middle and high. The width is the level
 pub fn rivers(to: &mut Plate, s: &Scene) {
     lines(to, 3, 90, |l, t| {
         let ago = (1.0 - t) * 4.4;
@@ -106,21 +106,21 @@ pub fn rivers(to: &mut Plate, s: &Scene) {
     });
 }
 
-/// 上がまんなかの音、下が広がりの音
+/// Up is the sound in the middle, down is the sound of the width
 pub fn sides(to: &mut Plate, s: &Scene) {
     let n = 190;
     to.line(at(s.along(0.0), MID.y), at(s.along(1.0), MID.y), 0.8, 1.0);
     lines(to, n, 1, |l, t| {
         let x = (l + 0.5) / n as f32;
         let (mid, side) = s.field.halves(x * (BANDS - 1) as f32);
-        // 線の束が、上と下で別の長さに伸びる
+        // The bundle of lines reaches a different length up and down
         let y = if t < 0.5 { MID.y - 126.0 * mid } else { MID.y + 126.0 * side };
         (at(s.along(x), y), 1.0, 1.0)
     });
     marks(to, s, FOOT);
 }
 
-/// 高さごとの、左右のそろい具合。上がそろっている、下が打ち消し合う
+/// How alike left and right are, for each pitch. Up is alike, down cancels
 pub fn phase(to: &mut Plate, s: &Scene) {
     for y in [TOP + 14.0, MID.y, FOOT - 14.0] {
         to.line(at(s.along(0.0), y), at(s.along(1.0), y), 0.6, 0.5);
@@ -133,7 +133,7 @@ pub fn phase(to: &mut Plate, s: &Scene) {
     marks(to, s, FOOT);
 }
 
-/// 高さごとに、どの大きさにどれだけの時間いたか。長くいた所ほど太い
+/// For each pitch, how much time it spent at each level. The longer it stayed, the thicker
 pub fn habits(to: &mut Plate, s: &Scene) {
     let n = 25;
     for i in 0..n {
@@ -148,7 +148,7 @@ pub fn habits(to: &mut Plate, s: &Scene) {
                 seen[a + 1] += t;
             }
         }
-        // 上から足していくと、「それより上にいた時間」になる
+        // Added up from the top, it becomes "the time spent above this"
         let x = s.along((i as f32 + 0.5) / n as f32);
         let mut above = 0.0;
         let mut row: Vec<Knot> = seen.iter().enumerate().rev().map(|(j, v)| {
@@ -161,21 +161,21 @@ pub fn habits(to: &mut Plate, s: &Scene) {
     }
 }
 
-/// 鳴った音の名前が流れる譜面。縦の線がいま
+/// A score where the notes that rang flow past. The vertical line is now
 pub fn score(to: &mut Plate, s: &Scene) {
     lines(to, 48, 130, |l, t| {
         let ago = (1.0 - t) * 4.6;
         let loud = s.field.note(l as usize, ago);
         (at(s.along(t), FOOT - 2.0 - l * 5.35), 4.4 * smooth(0.12, 0.7, loud), 1.0)
     });
-    // オクターブの区切り
+    // Where the octaves meet
     for octave in 0..=4 {
         let y = FOOT + 0.7 - octave as f32 * 64.2;
         to.line(at(s.along(0.0), y), at(s.along(1.0), y), 0.5, 0.4);
     }
 }
 
-/// 40 本の弦。鳴った高さの弦が震える
+/// 48 strings. The string at the pitch that sounds shakes
 pub fn strings(to: &mut Plate, s: &Scene) {
     lines(to, 48, 56, |l, t| {
         let loud = s.field.note(l as usize, 0.0);
@@ -184,7 +184,7 @@ pub fn strings(to: &mut Plate, s: &Scene) {
     });
 }
 
-/// 空気の粒。波形の圧力で、横に寄ったり離れたりする
+/// Grains of air. The pressure of the waveform moves them closer and apart, sideways
 pub fn air(to: &mut Plate, s: &Scene) {
     let wave = s.field.wave();
     let columns = (46.0 * s.broad) as usize;
@@ -198,7 +198,7 @@ pub fn air(to: &mut Plate, s: &Scene) {
     });
 }
 
-/// 風見の野原。左から右へ、低い音から高い音
+/// A field of wind vanes. From left to right, low to high
 pub fn flow(to: &mut Plate, s: &Scene) {
     let columns = (26.0 * s.broad) as usize;
     let w = s.round(12.0);
@@ -214,7 +214,7 @@ pub fn flow(to: &mut Plate, s: &Scene) {
     });
 }
 
-/// 17 個の振り子。長さが少しずつ違うので、そろったり崩れたりする
+/// 17 pendulums. Their lengths differ a little, so they fall in step and out again
 pub fn swing(to: &mut Plate, s: &Scene) {
     let n = 17;
     for i in 0..n {
@@ -229,7 +229,7 @@ pub fn swing(to: &mut Plate, s: &Scene) {
     }
 }
 
-/// 輪から外へ伸びる光の筋。下が低い音、上が高い音で、左右は同じ
+/// Rays of light that reach out from a ring. Low notes at the bottom, high notes at the top, the same left and right
 pub fn corona(to: &mut Plate, s: &Scene) {
     lines(to, 120, 1, |l, t| {
         let k = (l / 60.0 - 1.0).abs();
@@ -240,7 +240,7 @@ pub fn corona(to: &mut Plate, s: &Scene) {
     lines(to, 1, 100, |_, t| (round(TAU * t, r), 0.8 + 5.0 * s.low(0.0), 1.0));
 }
 
-/// ひまわりの種の並び。まんなかから外へ、低い音から高い音
+/// Laid out like the seeds of a sunflower. From the middle outward, low to high
 pub fn bloom(to: &mut Plate, s: &Scene) {
     dots(to, 440, |i| {
         let r = 6.2 * (i + 0.6).sqrt();
@@ -250,7 +250,7 @@ pub fn bloom(to: &mut Plate, s: &Scene) {
     });
 }
 
-/// 重なる 2 つの輪の列。低い音でずれて、縞が走る
+/// Two sets of rings on top of each other. The bass pulls them apart, and stripes run
 pub fn moire(to: &mut Plate, s: &Scene) {
     let off = 3.0 + 22.0 * s.field.part(super::field::Part::Low, 0.0).powi(2);
     lines(to, 46, 80, |l, t| {
@@ -261,7 +261,7 @@ pub fn moire(to: &mut Plate, s: &Scene) {
     });
 }
 
-/// 和音の形。5 度の順に並べた 12 の音を、強さで結ぶ
+/// The shape of a chord. Joins the 12 notes, placed in fifths, by their strength
 pub fn chord(to: &mut Plate, s: &Scene) {
     let loud = |n: usize| (0..4).map(|octave| s.field.note(n % 12 + 12 * octave, 0.0)).fold(0.0, f32::max);
     let place = |i: usize| round(TAU * i as f32 / 12.0, 34.0 + 96.0 * loud(i * 7).powf(0.6));
@@ -273,7 +273,7 @@ pub fn chord(to: &mut Plate, s: &Scene) {
     lines(to, 1, 90, |_, t| (round(TAU * t, 138.0), 0.6, 0.55));
 }
 
-/// 8 × 8 の明かり。左が低い音、上がいまの音
+/// 8 × 8 lights. Low on the left, now at the top
 pub fn matrix(to: &mut Plate, s: &Scene) {
     dots(to, 64, |i| {
         let (x, y) = (i % 8.0, (i / 8.0).floor());
@@ -282,7 +282,7 @@ pub fn matrix(to: &mut Plate, s: &Scene) {
     });
 }
 
-/// 遊星歯車の線。低い音で開く
+/// The line of a planetary gear. Opens with the bass
 pub fn drift(to: &mut Plate, s: &Scene) {
     let (w, open) = (s.round(24.0), 0.3 + 0.16 * s.low(0.0));
     lines(to, 1, 1000, |_, t| {
@@ -293,7 +293,7 @@ pub fn drift(to: &mut Plate, s: &Scene) {
     });
 }
 
-/// 満ち欠けする月。明るい所の線の太さが、音の高さごとの大きさ
+/// A moon that waxes and wanes. On the bright side, the thickness of the lines is the level at each pitch
 pub fn moon(to: &mut Plate, s: &Scene) {
     let (sun, cos) = s.round(8.0).sin_cos();
     let way = (sun, 0.45, 0.62 + 0.25 * cos);
@@ -308,13 +308,13 @@ pub fn moon(to: &mut Plate, s: &Scene) {
             let z = (1.0 - x * x - y * y).max(0.0).sqrt();
             let light = ((x * way.0 - y * way.1 + z * way.2) / long).clamp(0.0, 1.0);
             let ink = if s.dark { light } else { 1.0 - light };
-            // 線は、玉の丸みに沿って下にふくらむ
+            // The lines sag downward, along the round of the ball
             (at(MID.x + x * r, MID.y + y * r + z * 7.0), 0.3 + 6.6 * ink.powf(1.3) * (0.6 + 0.4 * loud), 1.0)
         }));
     }
 }
 
-/// 2 つの音が重なる水槽。山どうしは強め合い、山と谷は消し合う
+/// A tank of water where two sounds overlap. Crests make each other stronger, a crest and a trough cancel
 pub fn beats(to: &mut Plate, s: &Scene) {
     let (a, b) = (at(MID.x - 62.0, FOOT + 4.0), at(MID.x + 62.0, FOOT + 4.0));
     let w = s.round(1.0);
@@ -331,14 +331,14 @@ pub fn beats(to: &mut Plate, s: &Scene) {
     });
 }
 
-/// 高さごとの大きさの、細い地図。同じ大きさの所を線で結ぶ
+/// A finely drawn map of the level at each pitch. Lines join places of the same level
 pub fn contours(to: &mut Plate, s: &Scene) {
-    // 横が高さ、縦が時間の地形。となりの点との間で、線が通る所を結ぶ
+    // Land with pitch across and time up. Joins the places where a line passes between neighbouring points
     let (nx, ny) = (72, 40);
     let place = |x: f32, y: f32| at(s.along(x / (nx - 1) as f32), mix(FOOT, TOP, y / (ny - 1) as f32));
     let grid: Vec<f32> = (0..nx * ny).map(|k| {
         let (x, y) = ((k % nx) as f32 / (nx - 1) as f32, (k / nx) as f32 / (ny - 1) as f32);
-        // まわりもなだらかに混ぜて、線をなめらかにする
+        // Mix in what is around it, gently, to make the lines smooth
         let ago = y * 2.4;
         let mean = |d: f32| s.field.at(x * 25.0, (ago + d).max(0.0));
         (mean(-0.08) + 2.0 * mean(0.0) + mean(0.08)) * 0.25

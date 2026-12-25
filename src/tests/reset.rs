@@ -1,4 +1,4 @@
-//! reset() と入れ直し：前の音が残らず、新しく作ったときとビット単位で同じ音になる
+//! reset() and starting again: nothing is left of the sound before, and the sound is bit for bit the same as from a new one
 
 use super::*;
 
@@ -7,11 +7,11 @@ const ALL: &[u32] = &[BYPASS, MIX, OUTPUT, AUTO, DELTA, GAIN, LEVEL, MODE];
 fn like_new<E: Effect>(again: impl Fn(&mut Rig)) {
     for seed in 1..=8 {
         let mut used = rig::<E>(&[]);
-        used.play(&Audio::bursts(30011, 3000, 2000, seed), &moves(30011, 200, ALL, seed), -(seed as isize)); // 格子の途中で終わる
+        used.play(&Audio::bursts(30011, 3000, 2000, seed), &moves(30011, 200, ALL, seed), -(seed as isize)); // ends in the middle of a cell
         again(&mut used);
         let (mut fresh, input) = (rig::<E>(&used.settings()), Audio::noise_of(10000, 0.5, seed));
         assert_eq!(used.latency(), fresh.latency());
-        assert_eq!(used.run(&input).differs_at(&fresh.run(&input)), None, "種 {seed}");
+        assert_eq!(used.run(&input).differs_at(&fresh.run(&input)), None, "seed {seed}");
     }
 }
 
@@ -22,7 +22,7 @@ fn leaves_nothing<E: Effect>() {
     assert_eq!(rig.run(&Audio::new(5000)).differs_at(&Audio::new(5000)), None);
 }
 
-/// 借りた場所を、使い終わりに埋めておく
+/// Leaves the buffers it was lent filled up when it is done with them
 #[derive(Default)]
 struct Borrower;
 impl Effect for Borrower {
@@ -41,7 +41,7 @@ impl Effect for Borrower {
     fn process(&mut self, _: &Params, _: &mut Block) {}
 }
 
-/// 借りられないほど大きな置き場を頼む
+/// Asks for a buffer too large to be lent
 #[derive(Default)]
 struct Greedy;
 thread_local! { static COUNT: Cell<usize> = const { Cell::new(1) }; }
@@ -59,13 +59,13 @@ impl Effect for Greedy {
 }
 
 #[test]
-fn reset_前の音が残らない() {
+fn reset_leaves_nothing_of_the_sound_before() {
     leaves_nothing::<Late>();
     leaves_nothing::<Echo>();
 }
 
 #[test]
-fn reset_そのあとの音は新しく作ったときとビット単位で同じ() {
+fn reset_is_followed_by_sound_bit_for_bit_the_same_as_a_new_one() {
     let reset = |rig: &mut Rig| rig.reset();
     like_new::<Gain>(reset);
     like_new::<Late>(reset);
@@ -75,7 +75,7 @@ fn reset_そのあとの音は新しく作ったときとビット単位で同�
 }
 
 #[test]
-fn 入れ直し_違うレートで使ったあとも新しく作ったときとビット単位で同じ() {
+fn start_again_after_another_rate_is_bit_for_bit_the_same_as_new() {
     let again = |rig: &mut Rig| {
         rig.stop();
         assert!(rig.start(96000.0));
@@ -89,7 +89,7 @@ fn 入れ直し_違うレートで使ったあとも新しく作ったときと�
 }
 
 #[test]
-fn 入れ直し_ありえないレートは断りそのあとは普通に使える() {
+fn start_again_refuses_impossible_rates_and_then_works_as_usual() {
     let mut used = rig::<Echo>(&[]);
     used.run(&Audio::noise(1001));
     used.stop();
@@ -102,7 +102,7 @@ fn 入れ直し_ありえないレートは断りそのあとは普通に使え�
 }
 
 #[test]
-fn 置き場_どの型にも合う場所で_prepare_のたびに_0_で始まる() {
+fn buffer_suits_every_type_and_starts_at_0_on_every_prepare() {
     let mut rig = rig::<Borrower>(&[]);
     for _ in 0..5 {
         rig.stop();
@@ -111,16 +111,16 @@ fn 置き場_どの型にも合う場所で_prepare_のたびに_0_で始まる(
 }
 
 #[test]
-fn 置き場_借りられない大きさなら断って理由を残し直れば普通に使える() {
+fn buffer_too_large_is_refused_with_a_reason_and_later_works() {
     let mut greedy = rig::<Greedy>(&[]);
     greedy.stop();
-    // 掛け算があふれる、あふれないが大きすぎる、頼めるが断られる
+    // the multiplication overflows; it does not, but the size is too large; it can be asked for, but is refused
     for (k, count) in [usize::MAX / 8 + 2, usize::MAX / 16, isize::MAX as usize / 8 - 100].into_iter().enumerate() {
         COUNT.set(count);
-        assert!(!greedy.start(48000.0), "{count} 個");
+        assert!(!greedy.start(48000.0), "{count} items");
         assert_eq!(greedy.callbacks(), k + 1);
         greedy.on_main_thread();
-        assert_eq!(greedy.take_log(), "Unit: 音を始められなかった（メモリが足りない）");
+        assert_eq!(greedy.take_log(), "Unit: could not start the audio (not enough memory)");
     }
     COUNT.set(1);
     assert!(greedy.start(48000.0));

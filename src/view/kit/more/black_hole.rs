@@ -1,4 +1,4 @@
-//! ブラックホール。光る円盤が黒い穴を回り、裏側の光まで上へ曲がって見える。穴の大きさが、3 秒の聞こえる大きさ
+//! A black hole. A glowing disc goes around it, and even the light from the far side is seen, bent over the top. The size of the hole is the loudness over 3 seconds
 
 use crate::dsp::{Filter, Loudness, Part};
 use crate::effect::Setup;
@@ -20,21 +20,21 @@ pub const ENTRY: Entry = Entry {
     make: || Box::new(Hole::new(LARGE)),
 };
 
-// ---- 光の道
+// ---- The paths of light
 
-/// 光が落ちずに回れる、ぎりぎりの遠さ。穴の影の半径になる。長さは、穴の重さを 1 とする
+/// The closest that light can go around without falling in. It is the radius of the hole's shadow. Lengths take the weight of the hole as 1
 const EDGE: f32 = 5.196_152;
-const TURNS: usize = 96; // 1 周を分ける数
-const DEPTHS: usize = 24; // 1/r を分ける数
-const DEEP: (f32, f32) = (0.012, 0.18); // 1/r の範囲。円盤は、この中にある
+const TURNS: usize = 96; // parts in one turn
+const DEPTHS: usize = 24; // parts of 1/r
+const DEEP: (f32, f32) = (0.012, 0.18); // range of 1/r. The disc is inside it
 
-/// 円盤の上の点が、紙の上で穴からどれだけ離れて見えるか。見る人から測った角度と 1/r で引く。
-/// 光の道の式 u″ = 3u² − u（u = 1/r）を解いたもの。見る向きや穴の大きさが変わっても、同じ表が使える
+/// How far from the hole a point on the disc is seen on the paper. Looked up by the angle, measured from the viewer, and 1/r.
+/// It solves the equation for the path of light, u″ = 3u² − u (u = 1/r). The same table works for every viewing direction and every size of the hole
 struct Bent(Vec<[f32; DEPTHS]>);
 
 impl Bent {
     fn new() -> Self {
-        // 紙の上の遠さ。影のふちの近くほど細かく
+        // Distance on the paper. Finer close to the edge of the shadow
         let near = |i: usize, n: usize, most: f32| 1.0e-4 * (most / 1.0e-4_f32).powf(i as f32 / (n - 1) as f32);
         let inside = (0..32).map(|i| 0.02 + 0.15 * i as f32).chain((0..30).rev().map(|i| EDGE - near(i, 30, 0.45)));
         let aims: Vec<f32> = inside.chain((0..90).map(|i| EDGE + near(i, 90, 95.0))).collect();
@@ -49,7 +49,7 @@ impl Bent {
                     let (c, d) = (v + 0.5 * h * b, bend(u + 0.5 * h * a));
                     let (e, f) = (v + 0.5 * h * d, bend(u + 0.5 * h * c));
                     let (g, i) = (v + h * f, bend(u + h * e));
-                    // 落ちた光と、もう戻らない光は、そこで止める
+                    // Light that fell in, and light that will not come back, stops there
                     if (-0.5..1.0).contains(&u) {
                         (u, v) = (u + h / 6.0 * (a + 2.0 * c + 2.0 * e + g), v + h / 6.0 * (b + 2.0 * d + 2.0 * f + i));
                     }
@@ -60,13 +60,13 @@ impl Bent {
         }).collect();
         Bent((0..=TURNS).map(|turn| std::array::from_fn(|k| {
             let u = mix(DEEP.0, DEEP.1, k as f32 / (DEPTHS - 1) as f32);
-            // 遠くを狙うほど、u は小さい。間を取って、ちょうど u になる狙いを探す
+            // The farther out the aim, the smaller u is. Look between two aims for the one that gives exactly u
             let i = paths.iter().position(|path| path[turn] <= u).unwrap_or(paths.len() - 1).max(1);
             let (a, b) = (paths[i - 1][turn], paths[i][turn]);
             mix(aims[i - 1], aims[i], span(-u, -a, -b)) * u
         })).collect())
     }
-    /// 半径 `r` の点が、角度 `turn`（0〜2π）にあるときの、紙の上の遠さ
+    /// Distance on the paper of a point of radius `r` at the angle `turn` (0 to 2π)
     fn far(&self, r: f32, turn: f32) -> f32 {
         let (x, y) = (turn / TAU * TURNS as f32, span(1.0 / r, DEEP.0, DEEP.1) * (DEPTHS - 1) as f32);
         let (i, k) = ((x as usize).min(TURNS - 1), (y as usize).min(DEPTHS - 2));
@@ -76,10 +76,10 @@ impl Bent {
     }
 }
 
-// ---- 部品
+// ---- The part
 
-const QUIET: f32 = -70.0; // これより小さければ、音がないものとして扱う
-const FLAT: f32 = 0.15; // 円盤を見下ろす角度（ラジアン）。0 で真横
+const QUIET: f32 = -70.0; // anything quieter than this counts as no sound
+const FLAT: f32 = 0.15; // angle at which the disc is looked down on (radians). 0 is from the side
 const RINGS: usize = 31;
 
 struct Hole {
@@ -88,12 +88,12 @@ struct Hole {
     rate: f32,
     measure: Loudness,
     low: Filter,
-    power: [f32; 2], // 120 Hz より下と、全体の強さ
-    heard: f32,      // 3 秒の LUFS
-    since: f32,      // 前に音が届いてからの秒数
-    size: Spring,    // 0〜1。穴の大きさ
-    glow: Spring,    // 0〜1。円盤の明るさ
-    share: f32,      // 低い音の割合
+    power: [f32; 2], // power below 120 Hz, and of everything
+    heard: f32,      // LUFS over 3 seconds
+    since: f32,      // seconds since sound last arrived
+    size: Spring,    // 0 to 1. Size of the hole
+    glow: Spring,    // 0 to 1. Brightness of the disc
+    share: f32,      // share of low notes
     clock: f32,
     pace: f32,
     tilt: Spring,
@@ -109,22 +109,22 @@ impl Hole {
         }
     }
 
-    /// 円盤の輪 1 本。`behind` なら、穴の下を回って届いた、裏側の光
+    /// One ring of the disc. If `behind`, the light from the far side that came around under the hole
     fn ring(&self, to: &mut Plate, k: usize, behind: bool) {
         let part = k as f32 / (RINGS - 1) as f32;
-        let unit = mix(3.6, 8.6, self.size.at); // 穴の重さが何画素か
+        let unit = mix(3.6, 8.6, self.size.at); // how many pixels the weight of the hole is
         let (lift, flat) = self.tilt.at.sin_cos();
-        // 円盤の端。横からは幅いっぱい、上からは高さいっぱい
+        // The edge of the disc. The full width from the side, the full height from above
         let (wide, high) = (self.wide * 0.455, 99.0 / lift.max(0.05));
         let r = mix(6.0, (wide.powi(-6) + high.powi(-6)).powf(-1.0 / 6.0) / unit, part);
-        // 内側ほど明るく、速い。回る速さは r の 1.5 乗に反比例する
+        // The further in, the brighter and faster. The speed of turning is inversely proportional to r to the power of 1.5
         let light = mix(0.16, 1.0, self.glow.at) * (6.0 / r).powf(0.55) * smooth(1.04, 0.8, part);
         let slow = r.powf(-0.5);
         let layers = self.layers(part, 26.0 * slow * slow * slow);
         let dim = light * (1.0 - (3.0 / r).min(0.5)).powi(2) * if behind { 1.7 } else { 3.4 };
         let (cuts, squeeze) = if behind { (52, lift.max(0.03)) } else { (84, lift.max(0.03).sqrt()) };
         to.run((0..=cuts).map(|j| {
-            // 横から見ると左右の端で急に曲がるので、そこを細かく取る
+            // Seen from the side, it bends sharply at the left and right ends, so take finer steps there
             let (s, c) = (j as f32 / cuts as f32 * TAU).sin_cos();
             let long = (s * s + c * c * squeeze * squeeze).sqrt();
             let (sin, cos) = (s / long, c * squeeze / long);
@@ -132,15 +132,15 @@ impl Hole {
             let up = (cos * cos + sin * sin * lift * lift).sqrt().max(1.0e-4);
             let (far, side) = if behind { (self.bent.far(r, TAU - turn), -1.0) } else { (self.bent.far(r, turn), 1.0) };
             let p = at(side * far * cos / up * unit, -side * far * sin * lift / up * unit);
-            // こちらへ向かってくる左側は明るく、離れていく右側は暗い
+            // The left side, which comes toward you, is bright, and the right side, which moves away, is dark
             let toward = (1.0 + cos * flat * slow).powi(-4);
             let thick = (dim * toward * grain(&layers, (cos, sin))).clamp(0.0, 3.4);
             (p, thick.max(0.32), (0.3 + 0.7 * thick).min(1.0))
         }));
     }
 
-    /// 円盤のむら。内側ほど速く回るので、筋が巻いていく。巻きすぎる前に、12 秒ごとの 2 枚を入れ替える。
-    /// 1 枚は、1 周に 2・5・11 回の波。それぞれの、いまのずれ（cos と sin）と強さを返す
+    /// Unevenness of the disc. The inside turns faster, so the streaks wind up. Before they wind too tight, two sheets of 12 seconds each take turns.
+    /// One sheet has waves that repeat 2, 5 and 11 times in one turn. Returns the shift of each one now (cos and sin) and its strength
     fn layers(&self, part: f32, speed: f32) -> [Wave; 6] {
         std::array::from_fn(|i| {
             let lap = 0.5 * (i / 3) as f32;
@@ -155,7 +155,7 @@ impl Hole {
 
 type Wave = (f32, f32);
 
-/// 輪の上の向き `(cos, sin)` での、むら。何倍角かは、掛け算で作る
+/// The unevenness in the direction `(cos, sin)` on the ring. Multiples of the angle are made by multiplying
 fn grain(layers: &[Wave; 6], one: Wave) -> f32 {
     let by = |a: Wave, b: Wave| (a.0 * b.0 - a.1 * b.1, a.0 * b.1 + a.1 * b.0);
     let two = by(one, one);
@@ -195,7 +195,7 @@ impl Piece for Hole {
             (self.heard, self.power) = (QUIET, [0.0; 2]);
         }
         self.power = self.power.map(|power| power * (-seconds / 0.3).exp());
-        let sounds = self.power[1] > 0.03; // 0.3 秒ほどの平均が、-60 dBFS より上
+        let sounds = self.power[1] > 0.03; // the average over about 0.3 seconds is above -60 dBFS
         self.share = if sounds { (self.power[0] / self.power[1]).min(1.0) } else { 0.0 };
         let goal = f32::from(sounds);
         self.pace += (goal - self.pace) * (1.0 - (-seconds / 0.5).exp());
@@ -210,7 +210,7 @@ impl Piece for Hole {
     }
     fn draw(&self, to: &mut Sheet) {
         let area = plot(self.wide, HIGH);
-        let mid = at(self.wide * 0.5, (area.y0 + area.y1) * 0.5 + 8.0); // 裏の光が上へふくらむ分だけ、下げる
+        let mid = at(self.wide * 0.5, (area.y0 + area.y1) * 0.5 + 8.0); // moved down, because the light from behind bulges up
         to.plate(area, INK, |to| to.placed(mid, 1.0, at(0.0, 0.0), |to| {
             let shadow = EDGE * mix(3.6, 8.6, self.size.at);
             if to.dark {
@@ -221,7 +221,7 @@ impl Piece for Hole {
             }
             (0..RINGS).step_by(3).for_each(|k| self.ring(to, k, true));
             (0..RINGS).for_each(|k| self.ring(to, k, false));
-            // 穴の中は、いつも黒い。白い地では、手前を通る輪のほうが白く抜ける
+            // The inside of the hole is always black. On white ground, it is the ring in front that is left white
             if !to.dark {
                 to.wash(|to, row, y, px| {
                     if y.abs() < shadow + px {
@@ -290,7 +290,7 @@ mod tests {
         (TAU * (hertz * time).fract()).sin()
     }
 
-    /// 左右同じ 997 Hz・−23 dBFS は、−23.0 LUFS
+    /// 997 Hz at −23 dBFS, the same left and right, is −23.0 LUFS
     #[test]
     fn the_hole_is_as_large_as_it_is_loud() {
         let mut hole = Hole::new(LARGE);
@@ -302,7 +302,7 @@ mod tests {
         assert!(hole.size.at > small + 0.2);
     }
 
-    /// 60 Hz と 1 kHz を同じ強さで入れると、低い音は半分
+    /// With 60 Hz and 1 kHz at equal strength, half is low
     #[test]
     fn half_of_two_equal_tones_is_low() {
         let mut hole = Hole::new(LARGE);
@@ -310,7 +310,7 @@ mod tests {
         assert!((hole.share - 0.5).abs() < 0.03, "{}", hole.share);
     }
 
-    /// 遠くでは光はまっすぐ。近くでは、影のふちより内側には、裏の光は来ない
+    /// Far away, light goes straight. Close by, no light from behind arrives inside the edge of the shadow
     #[test]
     fn light_bends_only_near_the_hole() {
         let bent = Bent::new();
@@ -318,11 +318,11 @@ mod tests {
         assert!(bent.far(7.0, PI * 0.95) > 7.0 * (PI * 0.95).sin() + 3.0);
         for turn in [1.1, 1.3, 1.6] {
             let far = bent.far(10.0, PI * turn);
-            assert!(far > EDGE - 0.4 && far < 9.0, "{turn}：{far}");
+            assert!(far > EDGE - 0.4 && far < 9.0, "{turn}: {far}");
         }
     }
 
-    /// 音が止まると、止まって、初めの言葉に戻る
+    /// When the sound stops, it stops, and goes back to its first words
     #[test]
     fn it_rests_without_sound() {
         let mut hole = Hole::new(LARGE);

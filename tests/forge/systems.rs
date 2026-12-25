@@ -1,4 +1,4 @@
-//! どの OS 用も、この PC だけで作れるか（--target）。できたファイルの中身は、道具を使わずに、ここで直接読む
+//! Can this computer alone build for every OS (--target)? The files are read directly here, without any tools
 
 use super::{BENT, NAME, SOURCE, Shop, symlink};
 use crate::scene::{Scene, replaced};
@@ -7,7 +7,7 @@ use crate::{finish, only, text, texts, told};
 use std::fs;
 use std::path::Path;
 
-/// 相手の名前と、そこで読まれるファイル。CLAP と VST3
+/// The name of the target, and the files that are read there. CLAP and VST3
 const PLACES: [(&str, &str, &str); 5] = [
     ("windows", ".clap", ".vst3/Contents/x86_64-win/@.vst3"),
     ("windows-arm", ".clap", ".vst3/Contents/arm64-win/@.vst3"),
@@ -25,9 +25,9 @@ fn read(at: &Scene, target: &str) -> Vec<u8> {
     clap
 }
 
-// ---- ファイルの読み方 ----
+// ---- How to read the files ----
 
-/// できたライブラリ 1 つ。CPU の番号、外に見える名前、借りるライブラリ
+/// One finished library: the number of the CPU, the names visible outside, the libraries it borrows
 #[derive(Debug, PartialEq)]
 struct Library {
     cpu: u32,
@@ -47,7 +47,7 @@ fn windows(d: &[u8]) -> Library {
     let head = four(0x3c);
     assert_eq!(&d[head..head + 4], b"PE\0\0");
     let (count, top) = (number(d, head + 6, 2), head + 24 + number(d, head + 20, 2));
-    assert_eq!((number(d, head + 22, 2) & 0x2000 != 0, number(d, head + 24, 2)), (true, 0x20b)); // DLL、64 ビット
+    assert_eq!((number(d, head + 22, 2) & 0x2000 != 0, number(d, head + 24, 2)), (true, 0x20b)); // a DLL, 64-bit
     let place = |rva: usize| {
         let section = (0..count).map(|i| top + 40 * i).find(|at| (four(at + 12)..four(at + 12) + four(at + 8)).contains(&rva)).unwrap();
         rva - four(section + 12) + four(section + 20)
@@ -65,7 +65,7 @@ fn windows(d: &[u8]) -> Library {
 
 fn macos(d: &[u8]) -> Library {
     let four = |at| number(d, at, 4);
-    assert_eq!((four(0), four(12)), (0xfeed_facf, 6)); // 64 ビット、ライブラリ
+    assert_eq!((four(0), four(12)), (0xfeed_facf, 6)); // 64-bit, a library
     let (mut shows, mut borrows, mut at) = (Vec::new(), Vec::new(), 32);
     for _ in 0..four(16) {
         match four(at) {
@@ -76,7 +76,7 @@ fn macos(d: &[u8]) -> Library {
             }
             0xc => borrows.push(name(d, at + four(at + 8))),
             0xd => assert_eq!(name(d, at + four(at + 8)), "@rpath/com.example.first-blade"),
-            0x32 => assert_eq!((four(at + 8), four(at + 12)), (1, 11 << 16)), // macOS 11 から
+            0x32 => assert_eq!((four(at + 8), four(at + 12)), (1, 11 << 16)), // from macOS 11
             _ => {}
         }
         at += four(at + 4);
@@ -99,7 +99,7 @@ fn linux(d: &[u8]) -> Library {
     Library { cpu: number(d, 18, 2) as u32, shows, borrows: borrows.collect() }
 }
 
-/// 要る glibc の、いちばん新しいバージョン
+/// The newest version of glibc it needs
 fn newest_glibc(d: &[u8]) -> u32 {
     let found = d.windows(8).enumerate().filter(|(_, part)| *part == b"GLIBC_2.").map(|(i, _)| name(d, i + 8));
     found.map(|text| text.split('.').next().unwrap().parse().unwrap()).max().unwrap()
@@ -112,9 +112,9 @@ fn library(cpu: u32, shows: &[&str], borrows: &[&str]) -> Library {
     Library { cpu, shows: strings(shows), borrows: strings(borrows) }
 }
 
-// ---- 作る ----
+// ---- Building ----
 
-/// 計算の関数を全部使う製品にする。OS の関数は、つなぐための一覧にないので、VOLUND が 1 つでも持っていなければ、つなげない
+/// Makes the product use all the math functions. Those of the OS are not in the list for linking, so if VOLUND lacks even one, it does not link
 fn use_every_function(shop: &Shop) {
     let one = "x.sin() + x.cos() + (x + 1.0).sin() + (x + 2.0).cos() + x.tan() + x.asin() + x.acos() + x.atan() + x.atan2(y) + x.sinh() + x.cosh() + x.tanh() \
                + x.asinh() + x.acosh() + x.atanh() + x.exp() + x.exp2() + x.exp_m1() + x.ln() + x.log2() + x.log10() + x.ln_1p() + x.powf(y) + T::powf(10.0, x) \
@@ -124,7 +124,7 @@ fn use_every_function(shop: &Shop) {
     shop.put(SOURCE, source + &both);
 }
 
-/// この PC の道具でつなぐときは、OS の関数もつなげてしまう。それでも、使うのは VOLUND のもの
+/// When linking with the tools of this computer, the functions of the OS would link too. Even so, those of VOLUND are used
 #[test]
 fn math_with_the_linker_of_this_computer() {
     let shop = Shop::new();
@@ -157,7 +157,7 @@ fn every_system_from_here() {
     let entries = ["GetPluginFactory", "InitDll", "ExitDll", "clap_entry"];
     for (target, cpu) in [("windows", 0x8664), ("windows-arm", 0xaa64)] {
         let mut made = windows(&read(&shop, target));
-        // どれも Windows に入っている（user32 と gdi32 は窓に使う）。Visual C++ のランタイムは要らない
+        // all of them come with Windows (user32 and gdi32 are for the window). The Visual C++ runtime is not needed
         const OWN: [&str; 6] = ["kernel32.dll", "ntdll.dll", "ucrtbase.dll", "api-ms-win-core-synch-l1-2-0.dll", "user32.dll", "gdi32.dll"];
         made.borrows.retain(|name| !OWN.contains(&&**name));
         let mut shows = entries;
@@ -178,17 +178,17 @@ fn every_system_from_here() {
     for (target, cpu) in [("linux", 62), ("linux-arm", 183)] {
         let data = read(&shop, target);
         let mut made = linux(&data);
-        // どれも、2012 年からの Linux に入っている
+        // all of them have been in Linux since 2012
         made.borrows.retain(|name| !["libc.so.6", "libm.so.6", "libdl.so.2", "libpthread.so.0", "libgcc_s.so.1"].contains(&&**name) && !name.starts_with("ld-linux"));
         assert_eq!(made, library(cpu, &["GetPluginFactory", "ModuleEntry", "ModuleExit", "clap_entry"], &[]), "{target}");
         assert!(newest_glibc(&data) <= 17, "{target}");
     }
 
-    // 相手を選んでも、選ばなくても、この PC 用は同じもの
+    // with or without a target, the result for this computer is the same
     let here = if cfg!(target_arch = "aarch64") { "linux-arm" } else { "linux" };
     assert!(shop.ok(&[])[0].as_deref() == Some(&read(&shop, here)));
 
-    // 違うフォルダで作っても、同じもの
+    // built in another folder, it is the same
     let folder = Scene { root: shop.parent.path("べつの 所") };
     fs::create_dir(&folder.root).unwrap();
     let other = super::product(&folder);
@@ -203,7 +203,7 @@ fn every_system_from_here() {
     assert_eq!((shop.path("build/windows").exists(), shop.path(&format!("build/debug/{here}/{NAME}.clap")).exists()), (false, true));
 }
 
-/// 標準ライブラリが、一覧にない名前を使うとき（新しい Rust）。ここでは、alloc という名前の部品に、その役をさせる
+/// When the standard library uses a name that is not in the list (a newer Rust). Here a crate named alloc plays that part
 #[test]
 fn a_name_the_list_does_not_have() {
     let shop = Shop::new();
@@ -221,11 +221,11 @@ fn a_name_the_list_does_not_have() {
     assert!(finish(shop.command("nm").args(["-D", "--undefined-only"]).arg(&made)).out.contains(" a64l\n"));
     shop.json(&["temper", "--only", "S01"], 0);
     shop.put(SOURCE, replaced(&shop.text(SOURCE), " * alloc::one()", ""));
-    assert_eq!(shop.json(&["forge"], 0).at("problems").list().len(), 0); // もう使っていない
+    assert_eq!(shop.json(&["forge"], 0).at("problems").list().len(), 0); // no longer used
 }
 
-/// 決まった数の計算は、コンパイラが、作る PC の関数で先に済ませることがある。それでは、作る PC で音が変わる。
-/// ここの数は、Linux の sinh と、答えの最後の桁が違う。違えば panic で音が止まり、検査に落ちる
+/// For fixed numbers, the compiler may do the math in advance with the functions of the computer that builds. The sound would then change with that computer.
+/// For the numbers here, the last digit of the answer differs from the sinh of Linux. If it differs, a panic stops the sound and the check fails
 #[test]
 fn math_of_fixed_numbers() {
     let shop = Shop::new();
@@ -235,9 +235,9 @@ fn math_of_fixed_numbers() {
     shop.json(&["temper", "--only", "S01"], 0);
 }
 
-// ---- 足りない道具 ----
+// ---- Missing tools ----
 
-/// real の写し。中身はリンクなので、場所を取らない。この PC 用の標準ライブラリだけがある
+/// A copy of real. The contents are links, so it takes no space. It only has the standard library for this computer
 fn small_rust(real: &Path, to: &Path) {
     fs::create_dir_all(to).unwrap();
     for from in fs::read_dir(real).unwrap().map(|one| one.unwrap().path()) {
@@ -265,7 +265,7 @@ fn a_rust_without_the_other_systems() {
         let mut command = shop.volund(&[&["forge", "--json"], words].concat());
         told(command.env("PATH", rust.join("bin")).env("CARGO_HOME", &rust), code)
     };
-    // Rust の置き場所や、足してある部品（標準ライブラリのソースなど）で、できるものは変わらない
+    // neither the place of Rust nor added components (such as the source of the standard library) change what is made
     let made = shop.ok(&[]);
     forge(&["--clean"], 0);
     assert!(shop.made("build") == made);

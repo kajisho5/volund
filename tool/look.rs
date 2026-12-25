@@ -1,4 +1,4 @@
-//! volund look：画面を PNG にし、部品の一覧を返す（docs/spec.md 16.2）
+//! volund look: turns the window into a PNG and returns a list of its parts (docs/spec.md 16.2)
 
 use crate::cli::{Args, Opt};
 use crate::files::from;
@@ -21,7 +21,7 @@ pub fn options() -> Vec<Opt> {
     ]
 }
 
-/// 絵を見ない人にも、読めない文字を知らせる。いつも見るのは volund temper の U04
+/// Reports text that cannot be read, also to those who do not look at the image. The one that always looks is U04 of volund temper
 fn tell(word: &Value, report: &mut Report) {
     let text = word.at("text").text().unwrap_or_default();
     let (title, fix) = if word.at("missing").whole().is_some_and(|count| count > 0) {
@@ -81,12 +81,12 @@ pub fn run(args: &Args, report: &mut Report) -> Done<()> {
             return report.stop(FAILED, Problem::new("look", text("title")).found(text("found")).expected(text("expected")));
         }
         looks.push(said);
-        report.files.push((format!("{}（{theme}）", pick("画面", "window")), from(&args.root, &image)));
+        report.files.push((say!("画面（{theme}）", "window ({theme})"), from(&args.root, &image)));
     }
     if let Some(look) = looks.first() {
         let mut parts = look.at("parts").clone();
         if let Value::List(parts) = &mut parts {
-            // ホストは番号しか知らないので、ID に直す
+            // the host only knows numbers, so they are turned into ids
             for part in parts.iter_mut() {
                 let index = |key: &str| part.at(key).whole().and_then(|i| usize::try_from(i).ok());
                 let readout = index("readout").and_then(|i| project.readouts.get(i)).map(|r| ("readout", &r.id, &r.name));
@@ -112,7 +112,7 @@ pub fn run(args: &Args, report: &mut Report) -> Done<()> {
             }
             report.summary = say!("画面を描いた（部品 {} 個）", "drew the window ({} parts)", parts.len());
         }
-        // 文字の持ち主も、番号から ID に直す
+        // the owner of a text is turned from a number into an id too
         let ids: Vec<Value> = parts.list().iter().map(|part| ["param", "readout", "action"].map(|key| part.at(key)).into_iter().find(|id| id.text().is_some()).cloned().unwrap_or(Value::Null)).collect();
         let mut words = look.at("words").clone();
         if let Value::List(words) = &mut words {

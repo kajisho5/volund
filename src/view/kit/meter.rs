@@ -1,4 +1,4 @@
-//! メーター。鳴っている音を、線の太さと長さにする
+//! Meters. They turn the sound that is playing into the thickness and length of lines
 
 use super::ear::{BANDS, Ear, band_hertz};
 use crate::dsp::{Loudness as Measure, Part};
@@ -29,10 +29,10 @@ pub const ALL: &[Entry] = &[
     Entry { name: ["Spectrogram", "音の写真"], say: ["Time across, pitch up. Hold to freeze", "横が時間、縦が高さ。押すと止まる"], make: || Box::new(Spectrogram::new(LARGE)) },
 ];
 
-/// 横に広いものの、いちばん狭いときの幅。窓の 3 列ぶんと、左右の空き。行に空きがあれば、窓がもっと広くする
+/// How wide the wide ones are at their narrowest. Three columns of the window, and the space left and right. If the row has room, the window widens them
 const BROAD: f32 = 382.0;
 
-/// 製品の窓で使える見せ方。かっこの中は、描いてある所の左と右の端。窓の列にそろえるのに使う
+/// The looks that a product can use in its window. In parentheses, the left and right ends of what is drawn, used to line it up with the columns of the window
 macro_rules! gauges {
     ($($name:ident $word:literal $reads:ident ($from:expr, $to:expr) $make:expr;)*) => {
         $(pub const $name: Gauge = Gauge { name: $word, reads: Reads::$reads, area: ($from, $to), make: $make };)*
@@ -72,16 +72,16 @@ fn db(v: f32) -> f32 {
 fn top(side: &[f32]) -> f32 {
     side.iter().fold(0.0, |p, x| p.max(x.abs()))
 }
-/// メーターの下の数
+/// The number below a meter
 fn beneath(to: &mut Sheet, text: &str, side: Option<f32>) {
     to.text(text, at(side.unwrap_or(80.0), 180.0), NAME, INK, if side.is_some() { Side::Left } else { Side::Middle });
 }
-/// 目盛りの数字。端数は、あるときだけ
+/// A number on a scale. Decimals only when there are any
 fn brief(v: f32) -> String {
     let text = format!("{v:.1}");
     text.strip_suffix(".0").unwrap_or(&text).replace('-', "−")
 }
-/// 数字を、マイナスの記号つきで
+/// A number, written with a minus sign
 fn signed(v: f32) -> String {
     digits(v).replace('-', "−")
 }
@@ -94,14 +94,14 @@ macro_rules! meter {
     };
 }
 
-// ---- ピーク
+// ---- Peak
 
 struct Peak {
     level: [f32; 2],
-    hold: [(f32, f32); 2], // 大きさと、止めておく残りの秒数
+    hold: [(f32, f32); 2], // the level, and the seconds left to hold it
     clip: bool,
-    side: Option<f32>, // 数の左の端。なければ、まんなかにそろえる
-    lift: f32, // 見本の音は 0 dB を越えないので、少し持ち上げて、割れる所も見せる
+    side: Option<f32>, // the left edge of the numbers. Centered if there is none
+    lift: f32, // the sample sound never goes over 0 dB, so lift it a little to show it clipping too
 }
 
 impl Peak {
@@ -158,7 +158,7 @@ impl Piece for Peak {
     fn touch(&mut self, touch: &Touch) {
         self.clip &= touch.phase != Phase::Down;
     }
-    // 割れた印は、測った結果。設定ではないので、変わったことにはしない
+    // The clip mark is something that was measured. It is not a setting, so it does not count as a change
     fn reset(&mut self) {
         self.clip = false;
     }
@@ -167,7 +167,7 @@ impl Piece for Peak {
     }
 }
 
-// ---- 太るメーター
+// ---- Swell meter
 
 const LEVELS: usize = 60;
 
@@ -190,7 +190,7 @@ impl Piece for Swell {
             to.line(at(120.0, y((db + 60) as f32)), at(126.0, y((db + 60) as f32)), 1.2, FAINT);
             to.text(&format!("{db}").replace('-', "−"), at(132.0, y((db + 60) as f32) + 4.0), MARKS, SOFT, Side::Left);
         }
-        // その大きさより上に、どれだけの時間いたか
+        // How long it was above that level
         let total = self.seen.iter().sum::<f32>().max(1.0e-6);
         let mut above = total;
         let points: Vec<_> = self.seen.iter().enumerate().map(|(i, &t)| {
@@ -212,14 +212,14 @@ impl Piece for Swell {
     }
 }
 
-// ---- 下げ幅
+// ---- Reduction
 
 struct Reduction {
-    key: Option<f32>, // 見本では、届いた音の大きさから作る。製品では、届いた値をそのまま使う
+    key: Option<f32>, // in the sample, made from the level of the sound that arrives. In a product, the value that arrives is used as it is
     over: f32,
     max: f32,
     side: Option<f32>,
-    plot: (f32, f32), // 線を描く所の、左と右の端
+    plot: (f32, f32), // the left and right ends of where the line is drawn
     now: Spring,
     past: Vec<f32>,
     rest: f32,
@@ -240,7 +240,7 @@ impl Piece for Reduction {
             to.line(at(left, y(v)), at(right, y(v)), 1.0, HINT);
             to.text(&if v == 0.0 { "0".into() } else { format!("−{}", brief(v)) }, at(left - 6.0, y(v) + 4.0), MARKS, SOFT, Side::Right);
         }
-        // これまでの跡。右端が、いまの太い線につながる
+        // The trail so far. Its right end joins the bold line of now
         let n = self.past.len() as f32;
         let x = |i: f32| left + (right - 12.0 - left) * (i + 1.0 - self.rest / 0.05) / n;
         let points = self.past.iter().enumerate().map(|(i, &v)| at(x(i as f32).max(left), y(v)));
@@ -264,7 +264,7 @@ impl Piece for Reduction {
     }
     fn hear(&mut self, sound: &Sound) {
         let Some(env) = &mut self.key else {
-            // 前のコマからの、いちばん深い所
+            // The deepest place since the last frame
             self.over = sound.left.iter().copied().filter(|v| v.is_finite()).reduce(f32::max).unwrap_or(self.over);
             return;
         };
@@ -278,7 +278,7 @@ impl Piece for Reduction {
     }
 }
 
-// ---- 針
+// ---- Needle
 
 struct Needle {
     mean: f32,
@@ -289,7 +289,7 @@ impl Needle {
     fn new() -> Self {
         Needle { mean: 0.0, turn: Spring::new(0.0) }
     }
-    /// 目盛りの場所。昔の VU と同じで、電圧にまっすぐ
+    /// Where it is on the scale. Straight with the voltage, the same as on old VU meters
     fn place(vu: f32) -> f32 {
         (10.0_f32.powf(vu / 20.0) / 10.0_f32.powf(3.0 / 20.0)).clamp(0.0, 1.05)
     }
@@ -314,7 +314,7 @@ impl Piece for Needle {
         to.text("VU", at(80.0, 126.0), NAME, INK, Side::Middle);
     }
     fn step(&mut self, seconds: f32) -> bool {
-        // 0 VU を −14 dB とする
+        // 0 VU is −14 dB here
         let vu = db(self.mean * PI * 0.5 / 2.0_f32.sqrt()) + 14.0;
         self.turn.swing(Self::place(vu), 1.4, 0.09, 0.0008, seconds);
         true
@@ -326,7 +326,7 @@ impl Piece for Needle {
     }
 }
 
-// ---- はしご
+// ---- Ladder
 
 struct Ladder {
     level: [f32; 2],
@@ -372,7 +372,7 @@ impl Piece for Ladder {
     }
 }
 
-// ---- そろい具合
+// ---- Correlation
 
 struct Correlation {
     sums: [f32; 3],
@@ -394,7 +394,7 @@ impl Piece for Correlation {
         for v in [-1.0, 0.0, 1.0] {
             to.line(at(x(v), 32.0), at(x(v), 44.0), 1.2, FAINT);
         }
-        // このごろ通った範囲が、太い線になる
+        // The range it went through lately becomes a bold line
         let (a, b) = (self.now.at.min(self.slow.at), self.now.at.max(self.slow.at));
         to.line(at(x(a), 38.0), at(x(b), 38.0), 6.5, if a < 0.0 { ALARM } else { INK });
         to.line(at(x(self.now.at), 25.0), at(x(self.now.at), 51.0), 3.0, INK);
@@ -421,7 +421,7 @@ impl Piece for Correlation {
     }
 }
 
-// ---- ひろがり
+// ---- Scope
 
 #[derive(Default)]
 struct Scope {
@@ -436,7 +436,7 @@ impl Piece for Scope {
         for (dx, dy) in [(1.0, 1.0), (1.0, -1.0)] {
             to.line(at(mid.x - 44.0 * dx, mid.y - 44.0 * dy), at(mid.x + 44.0 * dx, mid.y + 44.0 * dy), 1.0, HINT);
         }
-        // 上が、左右でそろった音。速く動く所ほど細くする
+        // Up is the sound that is the same left and right. The faster it moves, the thinner
         let mut last: Option<Point> = None;
         let points: Vec<_> = self.ear.last(1024).step_by(3).map(|(l, r)| {
             let p = at(mid.x + (r - l) * 44.0 * self.size, mid.y - (l + r) * 44.0 * self.size);
@@ -458,7 +458,7 @@ impl Piece for Scope {
     }
 }
 
-// ---- 12 の音
+// ---- Notes
 
 struct Notes {
     ear: Ear,
@@ -489,7 +489,7 @@ impl Piece for Notes {
         let mut sums = [0.0_f32; 12];
         for (i, band) in self.ear.bands.iter().enumerate() {
             let hz = band_hertz(i as f32);
-            // 低すぎる所と高すぎる所は、音の名前に入れない
+            // What is too low or too high does not count toward the notes
             if (240.0..2600.0).contains(&hz) {
                 let key = 69.0 + 12.0 * (hz / 440.0).log2();
                 let power = 10.0_f32.powf(band / 10.0);
@@ -513,7 +513,7 @@ impl Piece for Notes {
     }
 }
 
-// ---- 置き場所
+// ---- Stage
 
 struct Stage {
     ear: Ear,
@@ -534,7 +534,7 @@ impl Piece for Stage {
         for r in [36.0, 68.0, 100.0] {
             to.arc(foot, r, -0.19, 0.19, 1.0, HINT);
         }
-        // 低い帯から高い帯へ、内側から外側へ。太さが大きさ
+        // From low bands to high ones, from the inside out. The thickness is the level
         let points = (4..BANDS - 6).map(|i| (around(foot, 14.0 + 92.0 * i as f32 / BANDS as f32, self.side[i] * 0.19 * 1.6), 0.4 + 13.0 * self.level[i]));
         to.taper(points, INK);
         to.text("L", at(20.0, 128.0), MARKS, SOFT, Side::Middle);
@@ -549,7 +549,7 @@ impl Piece for Stage {
             let side = (self.ear.sides[i] * 1.8).clamp(-0.6, 0.6);
             self.side[i] += (side - self.side[i]) * (1.0 - (-seconds / 0.12).exp());
         }
-        // となりとなめらかにつなぐ
+        // Joins smoothly with the neighbours
         for _ in 0..4 {
             for i in 1..BANDS - 1 {
                 self.side[i] = 0.4 * self.side[i] + 0.3 * (self.side[i - 1] + self.side[i + 1]);
@@ -563,7 +563,7 @@ impl Piece for Stage {
     }
 }
 
-// ---- 調律
+// ---- Tuner
 
 struct Tuner {
     string: usize,
@@ -587,7 +587,7 @@ impl Tuner {
         }
         (self.time, self.loud) = (0.0, 1.0);
     }
-    /// 音の高さ。ずらして重ね、いちばんよく合うずれを探す
+    /// The pitch. Lays the sound over itself, shifted, and looks for the shift that matches best
     fn pitch(&self, rate: f32) -> Option<f32> {
         let (n, most) = (1024, 640);
         let diff = |lag: usize| self.ring[..n].iter().zip(&self.ring[lag..]).map(|(a, b)| (a - b).powi(2)).sum::<f32>();
@@ -610,7 +610,7 @@ impl Piece for Tuner {
         let near = (1.0 - self.cents.at.abs() / 5.0).clamp(0.0, 1.0) * (self.loud * 8.0).min(1.0);
         let (name, _) = STRINGS[self.string];
         to.text(name, at(80.0, 62.0), Type { size: 40.0, weight: mix(420.0, 640.0, near), gap: -1.0 }, INK, Side::Middle);
-        // 弦そのもの。揺れが大きいほど太く見え、合うとまっすぐ太くなる
+        // The string itself. The more it shakes, the thicker it looks, and once in tune it is straight and thick
         let swing = self.loud * 7.0 * (1.0 - near);
         to.path((0..=64).map(|i| i as f32 / 64.0).map(|s| at(16.0 + 128.0 * s, 88.0 + swing * (PI * s).sin() * (self.time * 70.0).cos())), mix(1.6, 6.5, near), INK);
         let x = 80.0 + self.cents.at.clamp(-50.0, 50.0) * 1.2;
@@ -628,7 +628,7 @@ impl Piece for Tuner {
             self.loud = 0.0;
             return false;
         }
-        // 見本の弦：ずれた高さから、だんだん合っていく。高さは、この音から測る
+        // The string of the sample: starts out of tune and comes closer little by little. The pitch is measured from this sound
         let rate = 44100.0;
         let start = [-34.0, 28.0, -22.0, 41.0, -46.0, 18.0][self.string];
         let n = ((seconds * rate) as usize).min(2048);
@@ -669,20 +669,20 @@ impl Piece for Tuner {
     }
 }
 
-// ---- 聞こえる大きさ
+// ---- Loudness
 
 struct Loudness {
     wide: f32,
     measure: Measure,
     rate: f32,
-    heard: [f32; 3], // この 0.4 秒・3 秒・全体（LUFS）。何もなければ −∞
+    heard: [f32; 3], // the last 0.4 seconds, the last 3 seconds, and all of it (LUFS). −∞ if there is nothing
     now: Spring,
     short: Spring,
     target: usize,
     mark: Spring,
 }
 
-const QUIET: f32 = -70.0; // これより小さければ、音がないものとして扱う
+const QUIET: f32 = -70.0; // anything quieter than this counts as no sound
 const TARGETS: [(&str, f32); 3] = [("Stream", -14.0), ("Podcast", -16.0), ("TV", -24.0)];
 
 impl Loudness {
@@ -757,7 +757,7 @@ impl Piece for Loudness {
     }
 }
 
-// ---- 周波数
+// ---- Spectrum
 
 struct Spectrum {
     wide: f32,
@@ -784,7 +784,7 @@ impl Piece for Spectrum {
             to.text(text, at(x(i), 146.0), MARKS, SOFT, Side::Middle);
         }
         to.path((0..BANDS).map(|i| at(x(i as f32), y(self.most[i]))), 1.2, FAINT);
-        // 大きい帯ほど太い
+        // The louder the band, the thicker
         to.taper((0..BANDS).map(|i| (at(x(i as f32), y(self.level[i])), 1.6 + 5.4 * span(self.level[i], -60.0, -10.0))), INK);
         if let Some(over) = self.over {
             let i = ((over - 16.0) / (self.wide - 32.0) * (BANDS - 1) as f32).clamp(0.0, (BANDS - 1) as f32);
@@ -796,7 +796,7 @@ impl Piece for Spectrum {
     fn step(&mut self, seconds: f32) -> bool {
         self.ear.listen();
         for i in 0..BANDS {
-            // 高い所ほど持ち上げて、ふつうの音楽が平らに見えるようにする（1 オクターブ 3 dB）
+            // Lifts higher bands more, so that ordinary music looks flat (3 dB per octave)
             let now = self.ear.bands[i] + 3.0 * (band_hertz(i as f32) / 1000.0).log2();
             let pace = if now > self.level[i] { 0.02 } else { 0.14 };
             self.level[i] += (now.max(-90.0) - self.level[i]) * (1.0 - (-seconds / pace).exp());
@@ -823,11 +823,11 @@ impl Piece for Spectrum {
     }
 }
 
-// ---- これまで
+// ---- History
 
 struct History {
     wide: f32,
-    past: Vec<(f32, f32)>, // いちばん下と上
+    past: Vec<(f32, f32)>, // the lowest and the highest
     now: (f32, f32),
     rest: f32,
     held: bool,
@@ -878,7 +878,7 @@ impl Piece for History {
     }
 }
 
-// ---- 音の写真
+// ---- Spectrogram
 
 struct Spectrogram {
     wide: f32,
@@ -935,9 +935,9 @@ impl Piece for Spectrogram {
     }
 }
 
-// ---- 製品が決めた値
+// ---- Values the product decides
 
-/// 目盛りの端と、今の値
+/// The ends of the scale, and the value now
 struct Known {
     scale: Scale,
     last: f32,
@@ -946,7 +946,7 @@ struct Known {
 
 impl Known {
     fn new(scale: Scale) -> Self {
-        // 何も届かないうちは、0 か、0 にいちばん近い端
+        // Until something arrives, 0, or the end closest to 0
         let rest = 0.0_f32.clamp(scale.min, scale.max);
         Known { scale, last: rest, now: Spring::new(rest) }
     }
@@ -956,12 +956,12 @@ impl Known {
     fn step(&mut self, seconds: f32) {
         self.now.go(self.last, 0.03, (self.scale.max - self.scale.min) * 0.0005, seconds);
     }
-    /// 目盛りの中の場所。0〜1
+    /// Where it is on the scale. 0 to 1
     fn place(&self, v: f32) -> f32 {
         ((v - self.scale.min) / (self.scale.max - self.scale.min)).clamp(0.0, 1.0)
     }
     fn text(&self) -> String {
-        // 動いている途中の数でなく、届いた値を出す。細かさは、目盛りの広さで決める
+        // Shows the value that arrived, not a number on the way to it. How wide the scale is decides how fine the number is
         let wide = self.scale.max - self.scale.min;
         let digits = if wide >= 100.0 { 0 } else if wide >= 10.0 { 1 } else { 2 };
         let text = format!("{:.digits$}", self.last);
@@ -970,7 +970,7 @@ impl Known {
     }
 }
 
-/// 直前の 6 秒の動き
+/// How it moved in the last 6 seconds
 struct Trace {
     wide: f32,
     known: Known,
@@ -1026,7 +1026,7 @@ impl Piece for Trace {
     }
 }
 
-/// 今の値だけを、1 本の線で。マイナスとプラスのあるものは、0 から伸びる
+/// Only the value now, as one line. If there are both minus and plus, it grows from 0
 struct Level {
     known: Known,
 }

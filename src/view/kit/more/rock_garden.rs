@@ -1,4 +1,4 @@
-//! 枯山水。まっすぐな砂の筋が、石のまわりだけ輪になってよける。石 1 つが 1 オクターブで、強い所ほど大きい
+//! A rock garden. Straight furrows of sand curve into rings around the stones only. One stone is one octave, larger the stronger it is
 
 use crate::dsp::Fft;
 use crate::effect::Setup;
@@ -31,15 +31,15 @@ struct Garden {
     fresh: bool,
     since: f32,
     fft: Fft,
-    fade: Vec<f32>, // 始まりと終わりを 0 へならす形
-    power: [f32; MANY], // オクターブごとの強さ。いっぱいの正弦波が 1
+    fade: Vec<f32>, // the shape that fades the start and the end to 0
+    power: [f32; MANY], // power of each octave. A full sine is 1
     size: [Spring; MANY],
     spots: [[Spring; 2]; MANY],
     goals: [Point; MANY],
-    held: Option<(usize, Point)>, // つかんだ石と、指からのずれ
+    held: Option<(usize, Point)>, // the stone that is held, and how far it is from the finger
 }
 
-/// `i` 番目の石の、まんなかの周波数。31.25 Hz〜16 kHz
+/// The middle frequency of stone `i`. 31.25 Hz to 16 kHz
 fn middle(i: usize) -> f32 {
     1000.0 * 2.0_f32.powi(i as i32 - 5)
 }
@@ -52,34 +52,34 @@ impl Garden {
             size: [Spring::new(0.0); MANY], spots: goals.map(|p| [Spring::new(p.x), Spring::new(p.y)]), goals, held: None,
         }
     }
-    /// 初めの並び。左から右へ高くなり、上下は、どの 3 つも一直線にならないようにずらす
+    /// Where they are at first. Pitch rises from left to right, and up and down they are shifted so that no three are in a line
     fn home(wide: f32, i: usize) -> Point {
         let y = [0.64, 0.33, 0.72, 0.45, 0.24, 0.62, 0.36, 0.74, 0.47, 0.28][i];
         at(16.0 + (wide - 32.0) * (i as f32 + 0.62) / (MANY as f32 + 0.24), 8.0 + (HIGH - 16.0) * y)
     }
-    /// 1 オクターブごとの強さを測る
+    /// Measures the power of each octave
     fn listen(&mut self) -> [f32; MANY] {
         let past = self.ring[self.place..].iter().chain(&self.ring[..self.place]);
         let (mut re, mut im): (Vec<f32>, Vec<f32>) = past.zip(&self.fade).map(|(&(l, r), w)| (l * w, r * w)).unzip();
         self.fft.forward(&mut re, &mut im);
-        // 左右を実部と虚部に入れてあるので、上下の対の 2 乗を足すと、左右の強さの合計になる
+        // Left and right are in the real and the imaginary part, so adding the squares of the pairs from both halves gives the power of left and right together
         let both = |k: usize| re[k] * re[k] + im[k] * im[k] + re[SIZE - k] * re[SIZE - k] + im[SIZE - k] * im[SIZE - k];
         let step = self.rate / SIZE as f32;
         std::array::from_fn(|i| {
             let (from, to) = (middle(i) / 2.0_f32.sqrt() / step, (middle(i) * 2.0_f32.sqrt() / step).min(SIZE as f32 * 0.5 - 1.0));
             let sum: f32 = (from.round().max(1.0) as usize..=to.round() as usize).map(|k| {
-                // 端の 1 つは、帯にかかっている割合だけ数える
+                // The one at each end counts only by the share that is inside the band
                 let part = (k as f32 + 0.5).min(to) - (k as f32 - 0.5).max(from);
                 both(k) * part.clamp(0.0, 1.0)
             }).sum();
             sum / (SIZE as f32 * SIZE as f32 * 0.375)
         })
     }
-    /// 石の、見た目の半径
+    /// Radius of a stone, as it is seen
     fn stone(&self, i: usize) -> f32 {
         27.0 * self.size[i].at
     }
-    /// 石 1 つが、離れた所の砂を押す分。石のすぐ脇で半径いっぱい、離れるほど小さい
+    /// How far one stone pushes the sand at a distance. The whole radius right beside the stone, and less the farther away
     fn push(mid: Point, r: f32, p: Point) -> (f32, f32) {
         let (dx, dy) = (p.x - mid.x, p.y - mid.y);
         let far = (dx * dx + dy * dy).sqrt().max(1.0e-3);
@@ -89,7 +89,7 @@ impl Garden {
         let by = r * (-far / (1.9 * r)).exp() / far;
         (dx * by, dy * by)
     }
-    /// 砂の筋が、石をよけてどこを通るか
+    /// Where a furrow goes to get around the stones
     fn part(&self, stones: &[(Point, f32)], p: Point) -> Point {
         stones.iter().fold(p, |to, &(mid, r)| {
             let (dx, dy) = Self::push(mid, r, p);
@@ -98,12 +98,12 @@ impl Garden {
     }
     fn paint(&self, to: &mut Plate) {
         let area = plot(self.wide, HIGH);
-        // 砂がよける半径は、石より 5 画素だけ広い。そこに、最初の輪が通る
+        // The sand keeps clear of a radius 5 pixels larger than the stone. The first ring runs there
         let stones: Vec<(Point, f32)> = (0..MANY).filter(|&i| self.stone(i) > 0.3).map(|i| {
             let r = self.stone(i);
             (at(self.spots[i][0].at, self.spots[i][1].at), r + 5.0 * span(r, 0.0, 6.0))
         }).collect();
-        // ほかの石に押されて、輪がまんなかからずれる。その分だけ、先に戻しておく
+        // Pushed by the other stones, a ring moves off center. Move it back by that much beforehand
         let mut mids: Vec<(Point, f32)> = stones.clone();
         for _ in 0..3 {
             mids = (0..stones.len()).map(|i| {
@@ -136,7 +136,7 @@ impl Garden {
             let r = self.stone(i);
             if r > 0.3 {
                 let (mid, turn) = (at(self.spots[i][0].at, self.spots[i][1].at), i as f32 * 2.4);
-                // 片方が少し細い、丸い小石
+                // A round pebble, a little thinner on one side
                 let (sin, cos) = turn.sin_cos();
                 to.run((-2..=2).map(|k| {
                     let t = k as f32 * 0.5;
@@ -146,7 +146,7 @@ impl Garden {
             }
         }
     }
-    /// 石のすぐ脇では、筋が急に曲がる。離れすぎた 2 点の間を、半分ずつ細かくする
+    /// Right beside a stone, a furrow bends sharply. Where two points are too far apart, split the stretch in half, again and again
     fn join(&self, stones: &[(Point, f32)], y: f32, a: (f32, Point), b: (f32, Point), deep: usize, put: &mut impl FnMut(Point)) {
         let (dx, dy) = (b.1.x - a.1.x, b.1.y - a.1.y);
         if deep > 0 && dx * dx + dy * dy > 72.0 {
@@ -214,7 +214,7 @@ impl Piece for Garden {
                 if let Some((i, off)) = self.held {
                     let area = plot(self.wide, HIGH);
                     let mut to = at(touch.at.x + off.x, touch.at.y + off.y);
-                    // ほかの石には、輪 2 本分までしか近づかない
+                    // It comes no closer to other stones than the width of 2 rings
                     for j in (0..MANY).filter(|&j| j != i && self.stone(j) > 0.3) {
                         let (dx, dy) = (to.x - self.goals[j].x, to.y - self.goals[j].y);
                         let (far, least) = (dx.hypot(dy).max(0.1), self.stone(i) + self.stone(j) + 18.0);
@@ -252,11 +252,11 @@ mod tests {
     use crate::tests::play;
     use crate::view::kit::nature::Dice;
 
-    /// 1 オクターブごとに同じ強さの雑音（ピンクの雑音）なら、10 個の石が同じ大きさ
+    /// With noise that is equally strong in every octave (pink noise), the 10 stones are the same size
     #[test]
     fn pink_noise_makes_ten_equal_stones() {
         let mut garden = Garden::new(LARGE);
-        // たくさんの正弦波を、周波数の比で等しく並べる。1 オクターブに 12 本
+        // Many sines, spaced by the same ratio of frequency. 12 in one octave
         let mut dice = Dice(7);
         let tones: Vec<(f32, f32)> = (-12..120).map(|n| (middle(0) / 2.0_f32.sqrt() * 2.0_f32.powf((n as f32 + 0.5) / 12.0), dice.roll())).collect();
         let mut sums = [0.0; MANY];
@@ -271,11 +271,11 @@ mod tests {
         let db = sums.map(|sum| 10.0 * sum.log10());
         let (low, high) = db.iter().fold((0.0_f32, -200.0_f32), |a, &v| (a.0.min(v), a.1.max(v)));
         assert!(high - low < 1.0, "{db:.1?}");
-        // 1 本が 0.04 の正弦波 12 本分の強さ
+        // The power of 12 sines of 0.04 each
         assert!((db[5] - 10.0 * (12.0_f32 * 0.04 * 0.04).log10()).abs() < 0.5, "{db:.1?}");
     }
 
-    /// 125 Hz だけなら、石は 1 つ
+    /// With 125 Hz alone, there is one stone
     #[test]
     fn one_tone_makes_one_stone() {
         let mut garden = Garden::new(LARGE);
@@ -288,7 +288,7 @@ mod tests {
         assert!(!garden.step(0.02));
     }
 
-    /// 石をよけた筋は、石の中を通らない
+    /// A furrow that goes around a stone does not pass through it
     #[test]
     fn the_sand_goes_around_a_stone() {
         let garden = Garden::new(LARGE);

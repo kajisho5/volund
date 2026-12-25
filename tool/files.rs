@@ -1,10 +1,10 @@
-//! ファイルの読み書き。失敗したら、どのファイルかも返す
+//! Reading and writing files. On failure, it also returns which file it was
 
 use std::fs;
 use std::io::{self, ErrorKind};
 use std::path::{Path, PathBuf};
 
-/// 読み書きの失敗
+/// A failed read or write
 #[derive(Debug)]
 pub struct Trouble {
     pub file: PathBuf,
@@ -12,7 +12,7 @@ pub struct Trouble {
 }
 
 pub trait At<T> {
-    /// どのファイルでの失敗かを付ける
+    /// Adds which file it failed on
     fn at(self, file: &Path) -> Result<T, Trouble>;
 }
 impl<T> At<T> for io::Result<T> {
@@ -21,7 +21,7 @@ impl<T> At<T> for io::Result<T> {
     }
 }
 
-/// リンクなら、指す先。まだなくてもよい
+/// If it is a link, what it points to. That may not exist yet
 fn target(path: &Path) -> PathBuf {
     let mut path = path.to_path_buf();
     for _ in 0..40 {
@@ -31,8 +31,8 @@ fn target(path: &Path) -> PathBuf {
     path
 }
 
-/// 中身が同じなら触らない。変えるときは、別の名前で書いてから置き換える（途中で止まっても、使っている最中でも、壊さない）。
-/// リンクなら、リンクを残して、指す先を書く。戻り値は、書いたか
+/// Does not touch a file with the same contents. To change one, it writes under another name and then replaces it (this breaks nothing, even if stopped halfway or while the file is in use).
+/// If it is a link, the link stays and what it points to is written. Returns whether it wrote
 pub fn put(path: &Path, data: &[u8], runs: bool) -> Result<bool, Trouble> {
     if fs::read(path).is_ok_and(|now| now == data) {
         return Ok(false);
@@ -53,26 +53,26 @@ pub fn put(path: &Path, data: &[u8], runs: bool) -> Result<bool, Trouble> {
     };
     let done = write();
     if done.is_err() {
-        let _ = fs::remove_file(&temporary); // 書く前に失敗していれば、ない
+        let _ = fs::remove_file(&temporary); // if it failed before writing, there is none
     }
-    let _ = runs; // Windows では使わない
+    let _ = runs; // not used on Windows
     done.map(|()| true).at(path)
 }
 
-/// ファイルかフォルダを消す。なければ何もしない
+/// Deletes a file or folder. Does nothing if there is none
 pub fn remove(path: &Path) -> Result<(), Trouble> {
     let done = if path.is_dir() && !path.is_symlink() { fs::remove_dir_all(path) } else { fs::remove_file(path) };
     done.or_else(|e| if e.kind() == ErrorKind::NotFound { Ok(()) } else { Err(e) }).at(path)
 }
 
-/// フォルダの中の名前。順番をそろえる
+/// The names in the folder, always in the same order
 pub fn list(folder: &Path) -> io::Result<Vec<PathBuf>> {
     let mut all = fs::read_dir(folder)?.map(|entry| Ok(entry?.path())).collect::<io::Result<Vec<_>>>()?;
     all.sort();
     Ok(all)
 }
 
-/// 「/」でつないだ、base からの場所。base の中になければ、そのまま
+/// The path from base, joined with "/". If it is not inside base, it stays as it is
 pub fn from(base: &Path, path: &Path) -> String {
     let path = path.strip_prefix(base).unwrap_or(path).to_string_lossy();
     if cfg!(windows) { path.replace('\\', "/") } else { path.into_owned() }

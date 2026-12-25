@@ -1,4 +1,4 @@
-//! 検査から見たプラグイン。.clap と .vst3 の違いは、ここより下に隠す
+//! A plug-in as the checks see it. Everything below here hides the differences between .clap and .vst3
 
 use std::ffi::c_char;
 use std::ops::Deref;
@@ -6,14 +6,14 @@ use std::ptr::NonNull;
 use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
 use volund::glue::abi::Inspector;
 
-pub const CHANNELS: usize = 2; // モノかステレオだけ
-pub const ENDLESS: u32 = u32::MAX; // ずっと続く残響
+pub const CHANNELS: usize = 2; // only mono or stereo
+pub const ENDLESS: u32 = u32::MAX; // a tail that never ends
 
-/// 続けられない理由
+/// The reason why it cannot go on
 pub enum Stop {
-    /// 音の計算の途中で止まった。文は、分かれば、その場所と理由
+    /// Stopped in the middle of the audio processing. The text is the place and the reason, if they are known
     Broken(String),
-    /// 開けない、または、始められない
+    /// Cannot be opened, or cannot be started
     Refused(String),
 }
 pub type Done<T> = Result<T, Stop>;
@@ -22,12 +22,12 @@ pub fn refused<T>(what: &str) -> Done<T> {
     Err(Stop::Refused(what.into()))
 }
 
-/// つまみの値は、どの形式でも 0〜1 で扱う。段階のあるものは「何番目 / (段階の数 - 1)」
+/// The value of a knob is 0 to 1 in every format. For one with steps, it is "which one / (number of steps - 1)"
 #[derive(Clone, Default)]
 pub struct Param {
     pub id: u32,
     pub name: String,
-    pub steps: usize, // 段階の数。連続した値なら 0
+    pub steps: usize, // the number of steps. 0 for a continuous value
     pub initial: f64,
     pub automate: bool,
     pub bypass: bool,
@@ -36,23 +36,23 @@ pub struct Param {
 
 #[derive(Clone, Copy)]
 pub struct Point {
-    pub time: usize, // ブロックの先頭から
+    pub time: usize, // from the start of the block
     pub param: usize,
     pub value: f64,
 }
 
-/// 鍵を押す、離す
+/// Presses or releases a key
 #[derive(Clone, Copy)]
 pub struct Key {
     pub time: usize,
     pub key: u8,
-    pub force: f32, // 押した強さ。0 なら、離す
+    pub force: f32, // how hard it is pressed. 0 means release
 }
 
 #[derive(Clone, Copy)]
 pub struct Transport {
     pub playing: bool,
-    pub sample: i64, // 曲の頭からのサンプル数
+    pub sample: i64, // the number of samples from the start of the song
     pub tempo: f64,
     pub beat: f64,
     pub bar: f64,
@@ -65,33 +65,33 @@ impl Default for Transport {
     }
 }
 
-/// 音は、チャンネル数の分だけ入っている。残りは空
+/// Holds the sound of as many channels as there are. The rest are empty
 pub struct Block<'a> {
     pub frames: usize,
     pub input: [&'a [f32]; CHANNELS],
-    pub side: Option<[&'a [f32]; CHANNELS]>, // つながっていなければ None
+    pub side: Option<[&'a [f32]; CHANNELS]>, // None if it is not connected
     pub output: [&'a mut [f32]; CHANNELS],
-    pub points: &'a [Point], // 時刻の順
-    pub keys: &'a [Key],     // 時刻の順
+    pub points: &'a [Point], // in the order of time
+    pub keys: &'a [Key],     // in the order of time
     pub transport: Transport,
 }
 
-/// プラグイン 1 個の、外から見える形
+/// One plug-in, as it looks from outside
 #[derive(Default)]
 pub struct Face {
     pub params: Vec<Param>,
     pub channels: usize,
-    pub inputs: usize, // 音の入力。楽器なら 0、ほかは channels と同じ
-    pub notes: bool,   // 音符の口があるか
-    pub side_channels: usize, // サイドチェーンの口がなければ 0
-    pub inspector: Option<NonNull<Inspector>>, // VOLUND で作っていなければ None
+    pub inputs: usize, // audio inputs. 0 for an instrument, otherwise the same as channels
+    pub notes: bool,   // is there an input for notes?
+    pub side_channels: usize, // 0 if there is no sidechain input
+    pub inspector: Option<NonNull<Inspector>>, // None if it was not made with VOLUND
 }
 impl Face {
-    /// process() がエラーを返した
+    /// process() returned an error
     pub fn broke(&self) -> Stop {
         let mut text = [0 as c_char; 1000];
         if let Some(inspector) = self.inspector {
-            // SAFETY: 口は、プラグインが消えるまである。text には、渡した長さだけ書ける
+            // SAFETY: the interface exists until the plug-in is gone. text can be written to up to the length that is passed
             unsafe { (inspector.as_ref().trouble)(inspector.as_ref().this, text.as_mut_ptr(), text.len()) };
         }
         Stop::Broken(read_text(&text))
@@ -100,12 +100,12 @@ impl Face {
 
 pub trait Plugin {
     fn face(&self) -> &Face;
-    /// 届いた点のあいだを、直線でつなぐ形式か
+    /// Is it a format that joins the delivered points with straight lines?
     fn draws_lines(&self) -> bool;
 
-    /// 入れるチャンネル数を変える。`connected` は、サイドチェーンをつなぐか。受け付けなければ false
+    /// Changes the number of channels going in. `connected` is whether the sidechain is connected. false if it is not accepted
     fn layout(&mut self, channels: usize, side_channels: usize, connected: bool) -> Done<bool>;
-    /// 止まっているときに、全部のつまみを入れる
+    /// Puts in the values of all the knobs while it is stopped
     fn set(&mut self, values: &[f64]);
     fn start(&mut self, rate: f64, max_frames: usize, offline: bool) -> bool;
     fn stop(&mut self);
@@ -115,36 +115,36 @@ pub trait Plugin {
     fn tail(&self) -> u32;
 
     fn value(&self, param: usize) -> f64;
-    /// できなければ空
+    /// Empty if it cannot be done
     fn text(&self, param: usize, value: f64) -> String;
     fn parse(&self, param: usize, text: &str) -> Option<f64>;
 
     fn save(&self) -> Option<Vec<u8>>;
-    /// 1 回に `piece` バイトずつ読ませる
+    /// Lets it read `piece` bytes at a time
     fn load(&mut self, data: &[u8], piece: usize) -> bool;
 
-    /// 前に聞いてから、作り直しを頼まれたか
+    /// Has it asked for a restart since this was last asked?
     fn take_restart(&self) -> bool;
-    /// 前に聞いてから、エラーを知らせてきたか（知らせる口のない形式では、いつも false）
+    /// Has it reported an error since this was last asked? (always false for a format without a way to report)
     fn take_complaint(&self) -> bool;
-    /// 作ってから今までに、このつまみの値を自分で決めて知らせてきたか
+    /// Has it, since it was made, decided the value of this knob by itself and told us?
     fn wrote(&self, param: usize) -> bool;
 }
 
-/// 読み込んだプラグインのファイル
+/// The file of a plug-in that was loaded
 pub trait Module {
     fn create(&self) -> Done<Box<dyn Plugin + '_>>;
 }
 
-// ---- どちらの形式でも使う部品 ----
+// ---- Parts used for both formats ----
 
-/// 製品が、自分で値を決めて知らせてきたつまみ
+/// The knobs whose values the product has decided by itself and told us
 pub struct Heard(Vec<(u32, AtomicBool)>);
 impl Heard {
     pub fn new(params: &[Param]) -> Self {
         Heard(params.iter().map(|p| (p.id, AtomicBool::new(false))).collect())
     }
-    /// process() の途中で呼ばれるので、メモリを確保しない
+    /// Called in the middle of process(), so it allocates no memory
     pub fn note(&self, id: u32) {
         self.0.iter().filter(|(known, _)| *known == id).for_each(|(_, wrote)| wrote.store(true, Relaxed));
     }
@@ -153,7 +153,7 @@ impl Heard {
     }
 }
 
-/// プラグインがポインターを持ち続けるもの。持ち主が動いても、場所が変わらない
+/// Something the plug-in keeps a pointer to. Its place does not change even if its owner moves
 pub struct Fixed<T>(NonNull<T>);
 impl<T> Fixed<T> {
     pub fn new(it: T) -> Self {
@@ -166,18 +166,18 @@ impl<T> Fixed<T> {
 impl<T> Deref for Fixed<T> {
     type Target = T;
     fn deref(&self) -> &T {
-        // SAFETY: new() で作ってから、drop() するまである。変えるときは、中の Cell などを使う
+        // SAFETY: it exists from new() until drop(). To change it, use a Cell or the like inside it
         unsafe { self.0.as_ref() }
     }
 }
 impl<T> Drop for Fixed<T> {
     fn drop(&mut self) {
-        // SAFETY: new() で Box から出したもの。持ち主は 1 つ
+        // SAFETY: this came out of a Box in new(). It has one owner
         drop(unsafe { Box::from_raw(self.0.as_ptr()) });
     }
 }
 
-/// 0 で終わる文字。UTF-8 でない所は、置き換える
+/// Text that ends with a 0. Places that are not UTF-8 are replaced
 pub fn read_text(from: &[c_char]) -> String {
     let bytes: Vec<u8> = from.iter().take_while(|x| **x != 0).map(|x| x.to_ne_bytes()[0]).collect();
     String::from_utf8_lossy(&bytes).into_owned()

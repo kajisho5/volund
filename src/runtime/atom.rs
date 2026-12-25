@@ -1,5 +1,5 @@
-//! スレッドをまたぐ変数。中身は標準のもの。単体試験の中だけは、読み書きを書き留められる。
-//! 書き留めたものは、手順（src/tests/order.rs）が本物のコードと同じかを確かめるのに使う
+//! Variables that cross threads. What is inside is the standard ones. Only in the unit tests can the reads and writes be written down.
+//! What is written down is used to check that the steps (src/tests/order.rs) are the same as the real code
 
 #[cfg(not(test))]
 pub(crate) use std::sync::atomic::{AtomicBool, AtomicPtr, AtomicU8, AtomicU32, AtomicU64, AtomicUsize, fence};
@@ -17,10 +17,10 @@ pub(crate) mod watched {
     pub(crate) enum Act {
         Read,
         Write,
-        Swap, // 読んで書くのが、1 つの動きになるもの全部
+        Swap, // everything that reads and writes in one move
         Fence,
     }
-    /// 1 つの読み書き。場所は、変数のアドレス。フェンスなら 0
+    /// One read or write. The place is the address of the variable, or 0 for a fence
     pub(crate) type Seen = (Act, usize, Ordering);
 
     thread_local! {
@@ -28,14 +28,14 @@ pub(crate) mod watched {
     }
 
     fn note(act: Act, place: usize, order: Ordering) {
-        // スレッドの終わりでは、もう書き留める所がない
+        // At the end of a thread, there is no place left to write it down
         let _ = SEEN.try_with(|seen| {
             if let Some(seen) = &mut *seen.borrow_mut() {
                 seen.push((act, place, order));
             }
         });
     }
-    /// `run` の間に、このスレッドがした読み書き
+    /// The reads and writes this thread made during `run`
     pub(crate) fn seen(run: impl FnOnce()) -> Vec<Seen> {
         SEEN.set(Some(Vec::new()));
         run();
@@ -52,12 +52,12 @@ pub(crate) mod watched {
             #[derive(Default)]
             pub(crate) struct $name $(<$T>)? (atomic::$name $(<$T>)?);
 
-            #[allow(dead_code)] // どの型も、同じ口を持つ
+            #[allow(dead_code)] // every type has the same interface
             impl $(<$T>)? $name $(<$T>)? {
                 pub(crate) const fn new(x: $value) -> Self {
                     $name(atomic::$name::new(x))
                 }
-                /// 書き留めるときの場所
+                /// The place under which it is written down
                 pub(crate) fn place(&self) -> usize {
                     &raw const *self as usize
                 }

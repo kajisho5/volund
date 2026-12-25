@@ -1,4 +1,4 @@
-//! 1 台のシンセのために作った絵：ガラス・金床・息・潮・弦・熾火（おきび）。音で動き、指でも触れる
+//! Pictures made for one synth: glass, an anvil, breath, the tide, a string and embers. They move with the sound, and with the finger too
 
 use super::field::Part;
 use super::fire::curl;
@@ -9,7 +9,7 @@ use crate::view::plate::Plate;
 use std::array::from_fn;
 use std::f32::consts::{PI, TAU};
 
-/// `pace` 秒でほとんど追いつく
+/// Covers about 63 % of the way in `pace` seconds
 fn follow(now: &mut f32, goal: f32, pace: f32, seconds: f32) {
     *now += (goal - *now) * (1.0 - (-seconds / pace).exp());
 }
@@ -24,30 +24,30 @@ fn loudest(hits: [f32; 3]) -> f32 {
     hits.into_iter().fold(0.0, f32::max)
 }
 
-// ---- ガラス
+// ---- Glass
 
-const EVERY: f32 = 9.0; // 後ろの線の間
-const STEP: f32 = 9.0; // 線の点の間
+const EVERY: f32 = 9.0; // between the lines behind
+const STEP: f32 = 9.0; // between the points of a line
 
-/// カットした面 1 つ。後ろの線が、向きと場所を変えて見える
+/// One cut facet. The lines behind it are seen in another direction and another place
 struct Facet {
-    corners: Vec<(f32, f32)>, // 半径を 1 とした、遠さと向き
+    corners: Vec<(f32, f32)>, // distance and direction, with the radius as 1
     toward: f32,
-    /// 見える場所のずれ（外向き、横向き）と、縮み方
+    /// How far what is seen is shifted (outward, sideways), and how much it shrinks
     shift: (f32, f32),
     small: f32,
     mirror: bool,
-    lean: f32, // 傾き。明るさに使う
+    lean: f32, // the slant. Used for brightness
 }
 
-/// ひび。押した所から走り、先からふさがる
+/// A crack. It runs from where it was pressed, and closes from the tip
 struct Crack {
-    lines: Vec<Vec<(f32, f32)>>, // ガラスのまんなかからの、遠さと向き
+    lines: Vec<Vec<(f32, f32)>>, // distance and direction from the middle of the glass
     age: f32,
     force: f32,
 }
 
-/// カットガラス越しに見る音の波。強い音でひびが入り、ひとりでにふさがる
+/// The wave of the sound, seen through cut glass. A loud sound cracks it, and it heals by itself
 pub struct Glass {
     size: (f32, f32),
     facets: Vec<Facet>,
@@ -81,7 +81,7 @@ impl Glass {
     fn r(&self) -> f32 {
         self.size.1 * 0.44
     }
-    /// ひびを入れる。`p` は窓での場所
+    /// Puts in a crack. `p` is a place in the window
     fn strike(&mut self, p: Point, force: f32) {
         if self.cracks.len() >= 3 {
             self.cracks.remove(0);
@@ -104,7 +104,7 @@ impl Glass {
             line
         }).collect();
         let mut lines = spokes.clone();
-        // となりの筋どうしをつなぐ。くもの巣の形
+        // Join each spoke to the next. The shape of a spider's web
         for ring in [2, 4, 7] {
             for i in 0..count {
                 let next = &spokes[(i + 1) % count];
@@ -118,7 +118,7 @@ impl Glass {
         let polar = |line: Vec<Point>| line.into_iter().take_while(|p| p.x.hypot(p.y) <= 1.0).map(|p| (p.x.hypot(p.y), p.y.atan2(p.x) - self.turn)).collect();
         self.cracks.push(Crack { lines: lines.into_iter().map(polar).collect(), age: 0.0, force });
     }
-    /// 後ろの線 1 本の、いまの形
+    /// The shape now of one line behind
     fn thread(&self, x: f32) -> Vec<Point> {
         (0..=(self.size.1 / STEP) as usize + 1).map(|j| {
             let y = j as f32 * STEP;
@@ -131,7 +131,7 @@ impl Glass {
     }
 }
 
-/// へこみのない形の中にある分（0〜1 の始まりと終わり）
+/// The part that is inside a shape without dents (start and end, 0 to 1)
 fn clipped(corners: &[Point], a: Point, b: Point) -> Option<(f32, f32)> {
     let (mut from, mut to) = (0.0_f32, 1.0_f32);
     for (i, p) in corners.iter().enumerate() {
@@ -172,7 +172,7 @@ impl Life for Glass {
             self.held = None;
         }
         if let Some(from) = self.held {
-            // 窓からはみ出さない所まで
+            // Only as far as it does not spill out of the window
             let (w, h, r) = (self.size.0, self.size.1, self.r() + 2.0);
             self.mid = at((finger.at.x - from.x).clamp(r, w - r), (finger.at.y - from.y).clamp(r, h - r));
         }
@@ -194,7 +194,7 @@ impl Life for Glass {
         for facet in &self.facets {
             let corners: Vec<Point> = facet.corners.iter().map(|&(far, toward)| round(mid, far * r, toward + self.turn)).collect();
             let toward = facet.toward + self.turn;
-            // 左上からの光
+            // Light from the upper left
             let lit = facet.lean * (toward - (-2.36)).cos();
             to.face(&corners, (0.045 - 0.075 * lit).max(0.0));
             let (n, count) = (corners.iter().fold((0.0, 0.0), |sum, p| (sum.0 + p.x, sum.1 + p.y)), corners.len() as f32);
@@ -202,7 +202,7 @@ impl Life for Glass {
             let reach = corners.iter().map(|&p| far(p, heart)).fold(0.0, f32::max);
             let (s, c) = toward.sin_cos();
             let from = at(heart.x + (c * facet.shift.0 - s * facet.shift.1) * r, heart.y + (s * facet.shift.0 + c * facet.shift.1) * r);
-            // 後ろの点が、面のどこに見えるか。鏡の面では、面の向きを軸に裏返る
+            // Where on the facet a point behind it is seen. A mirror facet flips it around the direction of the facet
             let (s2, c2) = (2.0 * toward).sin_cos();
             let seen = |p: Point| {
                 let (x, y) = ((p.x - from.x) / facet.small, (p.y - from.y) / facet.small);
@@ -240,9 +240,9 @@ impl Life for Glass {
     }
 }
 
-// ---- 金床
+// ---- Anvil
 
-const FACE: f32 = 88.0; // 金床の高さ
+const FACE: f32 = 88.0; // height of the anvil
 const LEFT: [(f32, f32); 7] = [(0.0, -60.0), (0.075, -112.0), (0.3, -50.0), (0.5, -27.0), (0.66, -25.0), (0.84, -56.0), (1.0, -60.0)];
 const RIGHT: [(f32, f32); 6] = [(0.0, 68.0), (0.17, 68.0), (0.3, 42.0), (0.5, 27.0), (0.66, 26.0), (0.84, 58.0)];
 const IRON: usize = 44;
@@ -253,19 +253,19 @@ struct Spark {
     v: (f32, f32),
     life: f32,
     whole: f32,
-    /// 消えるときに、はじけて分かれる
+    /// Bursts into pieces when it goes out
     bursts: bool,
 }
 
-/// 金床。音が鳴り始めるたびに槌が打ち、火花が跳ねる
+/// An anvil. The hammer strikes each time a sound starts, and sparks fly
 pub struct Anvil {
     size: (f32, f32),
     sparks: Vec<Spark>,
     dice: Dice,
-    iron: [f32; IRON], // 鉄の厚さ（1 がもとの厚さ）
-    hammer: f32,       // 横の場所。金床のまんなかから
+    iron: [f32; IRON], // thickness of the iron (1 is the original thickness)
+    hammer: f32,       // where it is across, from the middle of the anvil
     goal: f32,
-    since: f32, // 打ってからの秒数
+    since: f32, // seconds since it struck
     force: f32,
 }
 
@@ -276,7 +276,7 @@ impl Anvil {
     fn top(&self) -> Point {
         at(self.size.0 * 0.5 - 6.0, self.size.1 - 10.0 - FACE)
     }
-    /// 鉄の `i` 番目の、横の場所
+    /// Where point `i` of the iron is, across
     fn iron_x(&self, i: usize) -> f32 {
         -46.0 + (self.size.0 * 0.5 + 60.0) * i as f32 / (IRON - 1) as f32
     }
@@ -289,7 +289,7 @@ impl Anvil {
         }
         let top = self.top();
         for _ in 0..(16.0 + 74.0 * force) as usize {
-            // 横へ低く飛ぶものが多い
+            // Most of them fly low, to the side
             let side = if self.dice.roll() < 0.5 { -1.0 } else { 1.0 };
             let up = self.dice.roll().powi(2) * 1.35 + 0.04;
             let speed = self.dice.within(130.0, 560.0) * (0.55 + 0.45 * force);
@@ -306,7 +306,7 @@ impl Anvil {
     }
 }
 
-/// 折れ線の表を読む
+/// Reads a table of points joined by straight lines
 fn read(table: &[(f32, f32)], x: f32) -> f32 {
     let after = table.iter().position(|p| p.0 >= x).unwrap_or(table.len() - 1).max(1);
     let (a, b) = (table[after - 1], table[after]);
@@ -327,7 +327,7 @@ impl Life for Anvil {
         if cue.finger.fresh {
             self.strike(self.goal, 0.85);
         } else if hit > 0.0 {
-            // 低い音は左、高い音は右を打つ
+            // Low notes strike on the left, high notes on the right
             let [low, middle, high] = cue.hits;
             let x = if cue.finger.down { self.goal } else { (-30.0 * low + 6.0 * middle + 44.0 * high) / (low + middle + high) + self.dice.within(-5.0, 5.0) };
             self.strike(reach(x), hit);
@@ -357,7 +357,7 @@ impl Life for Anvil {
         }
         self.sparks.retain(|spark| spark.life > 0.0);
         more.into_iter().for_each(|spark| self.spark(spark));
-        // 鉄は、ゆっくりもとの厚さに戻る
+        // The iron slowly goes back to its original thickness
         self.iron.iter_mut().for_each(|thick| follow(thick, 1.0, 1.6, dt));
         let thin = self.iron.iter().any(|thick| *thick < 0.998);
         if !thin {
@@ -367,7 +367,7 @@ impl Life for Anvil {
     }
     fn draw(&self, to: &mut Plate) {
         let top = self.top();
-        // 彫った絵のように、横の線の太さで丸みを見せる
+        // Like an engraving, the thickness of the horizontal lines shows how round it is
         let rows = 26;
         for j in 1..=rows {
             let t = j as f32 / rows as f32;
@@ -381,19 +381,19 @@ impl Life for Anvil {
         }
         to.line(at(top.x - 62.0, top.y), at(top.x + 68.0, top.y), 3.0, 1.0);
         to.line(at(4.0, self.size.1 - 8.5), at(self.size.0 - 4.0, self.size.1 - 8.5), 1.0, 0.45);
-        // 熱い鉄
+        // The hot iron
         to.run(self.iron.iter().enumerate().map(|(i, thick)| {
             let thick = 11.0 * thick;
             (at(top.x + self.iron_x(i), top.y - 4.0 - thick * 0.5), thick, 1.0)
         }));
         let i = ((self.hammer + 46.0) / (self.size.0 * 0.5 + 60.0) * (IRON - 1) as f32).clamp(0.0, (IRON - 1) as f32) as usize;
-        // 打った瞬間は下にあり、跳ね返って上で待つ
+        // At the moment of the strike it is down, then it bounces back and waits above
         let lift = HOVER * smooth(0.045, 0.42, self.since);
         let foot = at(top.x + self.hammer, top.y - 5.0 - 11.0 * self.iron[i] - lift);
         let tilt = -0.2 * smooth(0.045, 0.42, self.since);
         let (s, c) = tilt.sin_cos();
         let place = |x: f32, y: f32| at(foot.x + x * c - y * s, foot.y + x * s + y * c);
-        // 柄は右上へ伸びて、窓の外で握られている
+        // The handle reaches to the upper right, and is held outside the window
         to.line(place(8.0, -20.0), place(self.size.0, -20.0), 5.4, 1.0);
         let head = [place(-15.0, 0.0), place(-15.0, -34.0), place(-9.0, -40.0), place(9.0, -40.0), place(15.0, -34.0), place(15.0, 0.0)];
         to.face(&head, 0.0);
@@ -405,7 +405,7 @@ impl Life for Anvil {
             }));
         }
         to.run(head.iter().chain([&head[0]]).map(|&p| (p, 1.8, 1.0)));
-        // 打った所から広がる輪
+        // A ring that spreads from where it struck
         if self.since < 0.3 {
             let t = self.since / 0.3;
             let mid = at(top.x + self.hammer, top.y - 5.0);
@@ -417,16 +417,16 @@ impl Life for Anvil {
         }
         for spark in &self.sparks {
             let left = spark.life / spark.whole;
-            // 速いほど長い筋になる
+            // The faster, the longer the streak
             let back = at(spark.p.x - spark.v.0 * 0.055, spark.p.y - spark.v.1 * 0.055);
             to.run([(back, 0.3, 0.2), (spark.p, 0.9 + 1.7 * left, 1.0)]);
         }
     }
 }
 
-// ---- 息
+// ---- Breath
 
-/// 息の流れ。見えない玉が音の大きさだけふくらみ、線がよけて流れる
+/// A flow of breath. An unseen ball swells as much as the sound is loud, and the lines part and flow around it
 pub struct Breath {
     size: (f32, f32),
     mid: Point,
@@ -435,7 +435,7 @@ pub struct Breath {
     rush: f32,
     clock: f32,
     loud: f32,
-    rough: f32, // 息の音の強さ
+    rough: f32, // how strong the noise of the breath is
 }
 
 const CALM: f32 = 15.0;
@@ -459,7 +459,7 @@ impl Life for Breath {
         }
         follow(&mut self.mid.x, self.goal.x, 0.07, dt);
         follow(&mut self.mid.y, self.goal.y, 0.07, dt);
-        // 肺のように、少し行きすぎてから落ちつく
+        // Like a lung, it goes a little too far, then settles
         let goal = CALM + h * 0.36 * smooth(0.02, 0.95, self.loud);
         self.rush += ((goal - self.r) * 120.0 - self.rush * 15.0) * dt;
         self.r += self.rush * dt;
@@ -474,14 +474,14 @@ impl Life for Breath {
         let (w, h) = self.size;
         let (r2, count) = (self.r * self.r, 37);
         for i in 0..count {
-            // 玉のまんなかを通る線は作らない
+            // No line is made to pass through the middle of the ball
             let height = (i as f32 + 0.5) / count as f32 * h * 1.12 - h * 0.06 - self.mid.y;
             let height = if height.abs() < 0.8 { 0.8_f32.copysign(height) } else { height };
             let wake = (-(height / (18.0 + self.r * 0.8)).powi(2)).exp();
             let points = 92;
             to.run((0..=points).map(|k| {
                 let x = w * k as f32 / points as f32 - self.mid.x;
-                // 玉をよける流れの線。y³ − h y² + (x² − r²) y − h x² = 0 の、いちばん外の答え
+                // The line of flow around the ball. The outermost answer of y³ − h y² + (x² − r²) y − h x² = 0
                 let far = height.abs();
                 let mut y = far + self.r;
                 for _ in 0..6 {
@@ -492,7 +492,7 @@ impl Life for Breath {
                 let round = x * x + y * y;
                 let (q, two) = (r2 / round, (x * x - y * y) / round);
                 let speed = (1.0 - 2.0 * q * two + q * q).max(0.0).sqrt();
-                // 玉の後ろでは、渦になって揺れる
+                // Behind the ball, it sways in eddies
                 let behind = smooth(self.r * 0.6, self.r * 0.6 + 120.0, x);
                 let swirl = behind * wake * self.loud * ((x * 0.052 - self.clock * 9.0).sin() * 15.0 + (x * 0.13 - self.clock * 17.0 + height * 0.08).sin() * 9.0 * self.rough);
                 let gust = 0.5 + 0.5 * (x * 0.031 - self.clock * 11.0 + (height * 0.21).sin() * 2.4).sin();
@@ -504,9 +504,9 @@ impl Life for Breath {
     }
 }
 
-// ---- 潮
+// ---- Tide
 
-/// 月と潮。音が大きいほど潮が満ち、月の下がいちばん高くなる
+/// The moon and the tide. The louder the sound, the higher the tide, and it is highest below the moon
 pub struct Tide {
     size: (f32, f32),
     moon: Point,
@@ -532,7 +532,7 @@ impl Life for Tide {
         follow(&mut self.level, loud, 0.45, dt);
         self.clock += dt * (loud * 3.0).min(1.0);
         for (i, swell) in self.swell.iter_mut().enumerate() {
-            // 手前ほど低い音
+            // The nearer, the lower the note
             let row = 21.0 * (1.0 - i as f32 / (SEAS - 1) as f32) + 1.0;
             follow(swell, cue.field.at(row, 0.0), 0.13, dt);
         }
@@ -561,11 +561,11 @@ impl Life for Tide {
                 let off = (x - self.moon.x) / (46.0 + 34.0 * near);
                 let pull = (-off * off).exp() * h * (0.035 + 0.1 * self.level);
                 let c = self.clock * (1.5 - 0.5 * near);
-                // 山がとがり、谷が丸い、水の波の形
+                // The shape of a wave of water, with pointed crests and round troughs
                 let a = (x * long + seed - c * 2.6).sin();
                 let b = (x * long * 0.43 - seed * 1.7 + c * 1.5).sin();
                 let wave = 1.0 - ((0.5 * (a + b)).powi(2) + 0.02).sqrt() * 1.7;
-                // 月の光の道
+                // The path of the moonlight
                 let path = (x - self.moon.x) / (13.0 + 34.0 * near);
                 let glitter = (-path * path).exp() * smooth(-0.35, 0.75, (x * long * 2.6 + seed * 3.1 + c * 3.0).sin());
                 (at(x, base - pull - wave * tall), 0.75 + 0.55 * near + (2.2 + 2.6 * near) * glitter)
@@ -576,16 +576,16 @@ impl Life for Tide {
     }
 }
 
-// ---- 弦
+// ---- String
 
 const MODES: usize = 20;
 const GHOSTS: usize = 18;
 const CUTS: usize = 110;
 
-/// 1 本の弦。鳴っている倍音の形に震え、残像が重なる。つまんで離すと、はじける
+/// One string. It shakes in the shape of the harmonics that sound, and afterimages overlap. Pinch it and let go, and it is plucked
 pub struct Wire {
     size: (f32, f32),
-    /// 倍音ごとの、ふくらみと速さ
+    /// For each harmonic, how far it bulges and how fast it moves
     bend: [f32; MODES],
     rush: [f32; MODES],
     drive: [f32; MODES],
@@ -593,7 +593,7 @@ pub struct Wire {
     dice: Dice,
     past: [[f32; MODES]; GHOSTS],
     held: Option<Point>,
-    table: Vec<[f32; MODES]>, // 場所ごとの、倍音の形
+    table: Vec<[f32; MODES]>, // for each place, the shape of the harmonics
 }
 
 impl Wire {
@@ -602,7 +602,7 @@ impl Wire {
         let none = [0.0; MODES];
         Wire { size: (wide, high), bend: none, rush: none, drive: none, clock: 0.0, dice: Dice(5), past: [none; GHOSTS], held: None, table }
     }
-    /// 場所 `p`（0〜1）を `high` だけ引いた形の、倍音ごとの大きさ
+    /// The size of each harmonic for a string pulled by `high` at the place `p` (0 to 1)
     fn pulled(p: f32, high: f32) -> [f32; MODES] {
         from_fn(|k| {
             let n = (k + 1) as f32;
@@ -634,7 +634,7 @@ impl Life for Wire {
             }
             for k in 0..MODES {
                 let n = (k + 1) as f32;
-                // 目で追える速さまで、ゆっくりにした振動。高い倍音ほど早く消える
+                // The vibration, slowed down to a speed the eye can follow. The higher the harmonic, the sooner it goes out
                 let turn = TAU * 1.85 * n;
                 let (s, c) = (turn * dt).sin_cos();
                 let (x, v) = (self.bend[k], self.rush[k] / turn);
@@ -673,7 +673,7 @@ impl Life for Wire {
         } else {
             to.run((0..=CUTS).map(|i| (place(i, &self.past[0]), 2.8, 1.0)));
         }
-        // 両端の駒
+        // The bridges at both ends
         for x in [left, right] {
             to.line(at(x, mid - 26.0), at(x, mid + 26.0), 2.8, 1.0);
             to.dot(at(x, mid), 5.0, 1.0);
@@ -681,16 +681,16 @@ impl Life for Wire {
     }
 }
 
-// ---- 熾火
+// ---- Embers
 
 struct Coal {
     mid: Point,
     r: f32,
     shape: [f32; 10],
-    /// 音がないときの熱さ
+    /// How hot it is without sound
     base: f32,
     heat: f32,
-    row: f32, // 受け持つ音の高さ
+    row: f32, // the pitch it answers to
     seed: f32,
 }
 
@@ -703,7 +703,7 @@ struct Cinder {
     last: Point,
 }
 
-/// 熾火。炭が音で芯から熱くなり、火の粉が昇る。なぞると、息を吹きかけたように燃える
+/// Embers. Sound heats the coals from the core, and sparks rise. Stroke them, and they burn as if blown on
 pub struct Ember {
     size: (f32, f32),
     coals: Vec<Coal>,
@@ -757,7 +757,7 @@ impl Life for Ember {
             if finger.down {
                 goal += 1.1 * (-(far(coal.mid, finger.at) / 44.0).powi(2)).exp();
             }
-            // 炭ごとに、別々に揺らぐ
+            // Each coal flickers on its own
             goal *= 1.0 + 0.22 * self.loud * (self.clock * (5.0 + coal.seed) + coal.seed * 9.0).sin();
             let goal = goal.min(1.0);
             let pace = if goal > coal.heat { 0.05 } else { 0.5 };
@@ -769,7 +769,7 @@ impl Life for Ember {
         }
         let hit = loudest(cue.hits);
         if hit > 0.0 {
-            // いちばん熱い炭のあたりから上がる
+            // They rise from around the hottest coal
             let from = self.coals.iter().max_by(|a, b| (a.heat + (a.seed * 7.0).sin() * 0.3).total_cmp(&(b.heat + (b.seed * 7.0).sin() * 0.3))).map(|coal| coal.mid);
             if let Some(from) = from {
                 self.throw(from, (5.0 + 26.0 * hit) as usize, 62.0);
@@ -800,12 +800,12 @@ impl Life for Ember {
         for coal in &self.coals {
             let edge = Self::corners(coal, 1.0);
             to.face(&edge, 0.0);
-            // 冷めた炭は、年輪のような細い線
+            // A coal that has cooled shows thin lines, like the rings of a tree
             for k in 1..4 {
                 let ring = Self::corners(coal, 1.0 - 0.24 * k as f32);
                 to.run(ring.iter().chain([&ring[0]]).map(|&p| (p, 0.7, 0.4)));
             }
-            // 熱は芯から外へ広がる
+            // The heat spreads outward from the core
             if coal.heat > 0.03 {
                 let heat = coal.heat;
                 to.face(&Self::corners(coal, 0.2 + 0.72 * heat), 0.3 + 0.7 * smooth(0.0, 0.7, heat));

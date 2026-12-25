@@ -1,4 +1,4 @@
-//! S02：遅延は 1 ms なのに、いつも 48 サンプルと報告する。48 kHz でだけ正しい
+//! S02: the latency is 1 ms, but it always reports 48 samples. Correct only at 48 kHz
 
 mod delay;
 

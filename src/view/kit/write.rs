@@ -1,4 +1,4 @@
-//! 数と文字。読むだけでなく、その場で書き換えられる
+//! Numbers and words. Not only to be read: they can be changed on the spot
 
 use super::{Entry, Grip, LARGE, Push, digits, enters};
 use crate::view::Type;
@@ -21,7 +21,7 @@ pub const ALL: &[Entry] = &[
 
 const LOW: (f32, f32) = (160.0, 84.0);
 
-// ---- 数
+// ---- Number
 
 struct Number {
     grip: Grip,
@@ -38,7 +38,7 @@ impl Number {
         super::hertz(self.grip.value)
     }
     fn settle(&mut self) {
-        // 「1.5k」のような書き方も受け取る
+        // Also takes a form such as "1.5k"
         if let Some(text) = self.typed.take() {
             let kilo = text.ends_with(['k', 'K']);
             if let Ok(v) = text.trim_end_matches(['k', 'K']).parse::<f32>() {
@@ -81,7 +81,7 @@ impl Piece for Number {
     fn touch(&mut self, touch: &Touch) {
         match touch.phase {
             Phase::Down if touch.taps == 1 => self.settle(),
-            // 動かさずに離したら、打ち込む
+            // If it is let go without being moved, type into it
             Phase::Up if touch.taps == 1 && super::super::piece::far(touch.at, touch.from) < 3.0 => (self.typed, self.blink) = (Some(String::new()), 0.0),
             _ => {}
         }
@@ -123,12 +123,12 @@ impl Piece for Number {
     }
 }
 
-// ---- 回る数字
+// ---- Counter
 
 struct Counter {
-    value: i32, // 0.01 刻みの数
+    value: i32, // the number, in steps of 0.01
     wheels: [Spring; 5],
-    hold: Option<(usize, f32)>, // つかんだ桁と、残りの動き
+    hold: Option<(usize, f32)>, // the digit that is held, and the movement left over
 }
 
 const DIGITS: Type = Type { size: 34.0, weight: 460.0, gap: 0.0 };
@@ -140,7 +140,7 @@ impl Counter {
         c.wheels = std::array::from_fn(|i| Spring::new(c.goal(i)));
         c
     }
-    /// 桁の輪が、何目盛り回った所か。上の桁は、下の桁が 9 から 0 になる間だけ回る
+    /// How many marks the wheel of a digit has turned. A higher digit turns only while the digit below goes from 9 to 0
     fn goal(&self, i: usize) -> f32 {
         (self.value / 10_i32.pow(4 - i as u32)) as f32
     }
@@ -166,7 +166,7 @@ impl Piece for Counter {
                 for (n, y) in [(low, 0.0), (low + 1.0, 1.0)] {
                     let y = (y - part) * 40.0;
                     let digit = (n as i32).rem_euclid(10);
-                    // いちばん上の桁の 0 は出さない
+                    // The highest digit is not shown when it is 0
                     if i == 0 && n < 0.5 {
                         continue;
                     }
@@ -185,7 +185,7 @@ impl Piece for Counter {
     fn step(&mut self, seconds: f32) -> bool {
         (0..5).fold(false, |moving, i| {
             let goal = self.goal(i);
-            // 遠いときは、近くまで一気に回しておく
+            // If it is far away, turn it close in one go
             if (self.wheels[i].at - goal).abs() > 12.0 {
                 self.wheels[i].at = goal - 12.0 * (goal - self.wheels[i].at).signum();
             }
@@ -232,7 +232,7 @@ impl Piece for Counter {
     }
 }
 
-// ---- ひとつずつ
+// ---- Stepper
 
 struct Stepper {
     value: i32,
@@ -249,7 +249,7 @@ impl Stepper {
     fn go(&mut self, i: usize) {
         let next = (self.value + if i == 0 { -1 } else { 1 }).clamp(1, 32);
         self.kick[i] = Spring::new(1.0);
-        // 端では、行こうとして戻る
+        // At the end, it starts to go and comes back
         self.shift = Spring::new(if next == self.value { if i == 0 { 0.25 } else { -0.25 } } else if i == 0 { -1.0 } else { 1.0 });
         self.value = next;
     }
@@ -288,7 +288,7 @@ impl Piece for Stepper {
         for i in 0..2 {
             moving |= self.kick[i].go(0.0, 0.05, 0.004, seconds);
             if self.keys[i].down {
-                // 押し続けると、だんだん速くなる
+                // Kept pressed, it gets faster and faster
                 let before = self.held;
                 self.held += seconds;
                 let beat = |t: f32| ((t - 0.4).max(0.0) * mix(6.0, 22.0, span(t, 0.4, 2.4))) as i32;
@@ -329,7 +329,7 @@ impl Piece for Stepper {
     }
 }
 
-// ---- 単位
+// ---- Units
 
 struct Units {
     grip: Grip,
@@ -416,11 +416,11 @@ impl Piece for Units {
     }
 }
 
-// ---- 拍の長さ
+// ---- Beat length
 
 struct Beat {
     base: usize,
-    form: usize, // 0 はそのまま、1 は付点、2 は 3 連
+    form: usize, // 0 is plain, 1 is dotted, 2 is a triplet
     long: Spring,
     time: f32,
     line: Pose,
@@ -448,7 +448,7 @@ impl Piece for Beat {
     fn draw(&self, to: &mut Sheet) {
         to.text(BASES[self.base], at(16.0, 36.0), Type { size: 24.0, ..VALUE }, INK, Side::Left);
         to.text(&format!("{} ms at 120 BPM", digits(self.beats() * 500.0)), at(LARGE - 16.0, 34.0), UNIT, SOFT, Side::Right);
-        // 1 小節の中に、その長さの線を並べる。いま鳴っている 1 本が太い
+        // Lines of that length, side by side within one bar. The one that plays now is thick
         let full = LARGE - 32.0;
         let one = (self.long.at / 4.0 * full).max(3.0);
         let now = (self.time * 2.0 / 4.0) % 1.0 * full;
@@ -510,9 +510,9 @@ impl Piece for Beat {
     }
 }
 
-// ---- 名前・メモ
+// ---- Name and note
 
-/// 1 行か何行かの文字と、書いている場所
+/// Text of one line or several, and the place where it is being written
 #[derive(Clone, Debug, Default)]
 pub(super) struct Line {
     pub text: Vec<char>,
@@ -527,7 +527,7 @@ impl Line {
     pub(super) fn string(&self) -> String {
         self.text.iter().collect()
     }
-    /// 使ったキーなら true
+    /// true if it used the key
     pub(super) fn key(&mut self, key: Key, most: usize) -> bool {
         match key {
             Key::Char(c) if !c.is_control() => {
@@ -552,7 +552,7 @@ impl Line {
         }
         true
     }
-    /// 押した場所にいちばん近い、文字と文字の間
+    /// The gap between two characters that is closest to where it was pressed
     pub(super) fn point(&mut self, x: f32, how: Type) {
         let far = |i: usize| (wide(&self.text[..i].iter().collect::<String>(), how) - x).abs();
         self.place = (0..=self.text.len()).min_by(|&a, &b| far(a).total_cmp(&far(b))).unwrap_or(0);
@@ -591,7 +591,7 @@ impl Field {
     fn wide(&self) -> f32 {
         if self.kind == Kind::Name { 128.0 } else { LARGE - 32.0 }
     }
-    /// 折り返した行の、始まりと終わり
+    /// Start and end of each wrapped row
     fn rows(&self) -> Vec<(usize, usize)> {
         if self.kind == Kind::Name {
             return vec![(0, self.line.text.len())];
@@ -617,7 +617,7 @@ impl Field {
     fn text(&self, a: usize, b: usize) -> String {
         self.line.text[a..b].iter().collect()
     }
-    /// 書いている場所の、x と行
+    /// x and row of the place where it is being written
     fn goal(&self) -> (f32, f32) {
         let rows = self.rows();
         let row = rows.iter().rposition(|r| r.0 <= self.line.place).unwrap_or(0);
@@ -649,7 +649,7 @@ impl Piece for Field {
             }
             if self.open && self.blink % 1.0 < 0.55 {
                 let (x, y) = (16.0 - slip + self.caret[0].at + 1.0, base + 22.0 * self.caret[1].at);
-                // 動いている間は、横に太る
+                // While it moves, it gets fatter sideways
                 to.line(at(x, y - 15.0), at(x, y + 4.0), 2.0 + (self.caret[0].speed.abs() * 0.012).min(6.0), INK);
             }
         });
@@ -713,12 +713,12 @@ impl Piece for Field {
     }
 }
 
-// ---- さがす
+// ---- Search
 
 struct Search {
     line: Line,
     open: bool,
-    rows: Vec<Spring>, // 名前ごとの、見えている度合い
+    rows: Vec<Spring>, // how visible each name is
     places: Vec<Spring>,
     caret: Spring,
     blink: f32,
@@ -757,7 +757,7 @@ impl Piece for Search {
             to.line(at(45.0 + self.caret.at, 17.0), at(45.0 + self.caret.at, 35.0), 2.0, INK);
         }
         to.line(at(16.0, 44.0), at(LARGE - 16.0, 44.0), 1.2, FAINT);
-        // 残った数だけ、線が太い
+        // As much of the line is thick as there are names left
         let found = self.rows.iter().map(|r| r.at).sum::<f32>() / 8.0;
         to.line(at(16.0, 44.0), at(16.0 + (LARGE - 32.0) * found.clamp(0.0, 1.0), 44.0), 4.0, INK);
         let want = self.line.string().trim().to_lowercase();
@@ -766,7 +766,7 @@ impl Piece for Search {
             let (x, y) = (16.0 + if place > 3.5 { 164.0 } else { 0.0 }, 68.0 + 23.0 * (place % 4.0));
             to.faded(self.rows[i].at, |to| {
                 to.text(sound, at(x, y), NAME, INK, Side::Left);
-                // 合った文字の下に線を引く
+                // Underline the letters that match
                 if let (Some(a), false) = (sound.to_lowercase().find(&want), want.is_empty()) {
                     let from = if a == 0 { 0.0 } else { wide(&sound[..a], NAME) };
                     to.line(at(x + from, y + 4.5), at(x + wide(&sound[..a + want.len()], NAME), y + 4.5), 2.4, INK);
@@ -784,7 +784,7 @@ impl Piece for Search {
         for (i, hit) in hits.into_iter().enumerate() {
             moving |= self.rows[i].go(f32::from(hit), 0.035, 0.004, seconds);
             if hit {
-                // 列をまたぐときは、飛ぶ
+                // It jumps when it moves to the other column
                 if (self.places[i].at < 3.5) != (next < 3.5) {
                     self.places[i] = Spring::new(next);
                 }
@@ -841,7 +841,7 @@ impl Piece for Search {
     }
 }
 
-// ---- 番号
+// ---- Licence key
 
 struct Licence {
     text: Vec<char>,
@@ -864,7 +864,7 @@ impl Licence {
         27.0 + 17.6 * i as f32 + 9.0 * (i / 4) as f32
     }
     fn check(&mut self) {
-        // 見本の番号の決まり：文字の番号を足して 7 で割り切れる
+        // The rule for sample keys: the sum of the character codes can be divided by 7
         let sum: u32 = self.text.iter().map(|&c| c as u32).sum();
         let want: u32 = SAMPLE.chars().map(|c| c as u32).sum();
         self.good = sum % 7 == want % 7;
@@ -892,7 +892,7 @@ impl Piece for Licence {
                 }
             }
         });
-        // 合っていたら、1 本の線になって閉じる
+        // If it is right, it becomes one line and closes
         let on = self.right.at.clamp(0.0, 1.0);
         if on > 0.0 {
             to.line(at(20.0, 52.0), at(20.0 + (LARGE - 40.0) * on, 52.0), 4.0, INK);

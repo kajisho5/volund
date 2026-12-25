@@ -1,4 +1,4 @@
-//! VST3 の口。小さな代用のホストから、部品の関数を直接呼ぶ
+//! The VST3 interface. A small stand-in host calls the functions of the objects directly
 
 use super::host::Trips;
 use super::*;
@@ -11,24 +11,24 @@ use std::collections::BTreeMap;
 use std::mem::MaybeUninit;
 use std::sync::atomic::{AtomicBool, AtomicU32};
 
-/// 部品の関数を呼ぶ
+/// Calls a function of an object
 macro_rules! call {
     ($object:expr => $($name:ident).+($($arg:expr),*)) => {{
         let object = $object;
-        // SAFETY: 部品は、持ち主が消えるまで生きている。渡すものも、呼び終わるまで生きている
+        // SAFETY: the object lives until its owner is gone. What is passed also lives until the call is over
         unsafe { ((*(*object).table).$($name).+)(object.cast(), $($arg),*) }
     }};
 }
-/// 答えを書いてもらう。断られたら None
+/// Has the answer written. None if it was refused
 fn ask<T>(get: impl FnOnce(*mut T) -> Answer) -> Option<T> {
     let mut to = MaybeUninit::uninit();
-    // SAFETY: OK と答えたなら、書いてある
+    // SAFETY: if the answer was OK, it has been written
     (get(to.as_mut_ptr()) == Answer::OK).then(|| unsafe { to.assume_init() })
 }
 
-// ---- ホストの部品 -----------------------------------------------------------
+// ---- The objects of the host ---------------------------------------------------
 
-/// 参照は数えるだけで、消えるのは持ち主と一緒
+/// References are only counted. It goes away together with its owner
 #[repr(C)]
 struct Piece<T: 'static, D> {
     table: &'static T,
@@ -44,56 +44,56 @@ impl<T, D> Piece<T, D> {
         std::ptr::from_ref(self).cast_mut().cast()
     }
     /// # Safety
-    /// `this` は、`object()` が返したもの
+    /// `this` is what `object()` returned
     unsafe fn at<'a>(this: *mut c_void) -> &'a Self {
-        // SAFETY: 呼ぶ側の約束どおり
+        // SAFETY: as the caller promises
         unsafe { &*this.cast() }
     }
     unsafe extern "system" fn query(_: *mut c_void, _: *const abi::Id, to: *mut *mut c_void) -> Answer {
-        // SAFETY: プラグインが渡す、正しいもの
+        // SAFETY: valid, passed by the plugin
         unsafe { to.write(null_mut()) };
         Answer::NO_INTERFACE
     }
     unsafe extern "system" fn add_ref(this: *mut c_void) -> u32 {
-        // SAFETY: 同じ
+        // SAFETY: the same
         unsafe { Self::at(this) }.refs.fetch_add(1, Ordering::Relaxed) + 1
     }
     unsafe extern "system" fn release(this: *mut c_void) -> u32 {
-        // SAFETY: 同じ
+        // SAFETY: the same
         unsafe { Self::at(this) }.refs.fetch_sub(1, Ordering::Relaxed) - 1
     }
 }
-// SAFETY: 表は、ずっとある
+// SAFETY: the table is always there
 unsafe impl<T, D: Send> Send for Piece<T, D> {}
 
-/// つまみ 1 つの点の並び。(時刻, 値)
+/// The row of points of one knob. (time, value)
 type Points = Vec<(i32, f64)>;
 struct Line {
     param: u32,
     points: RefCell<Points>,
-    readable: bool, // false なら、点があると言うのに、聞かれると断る
+    readable: bool, // if false, it says there are points but refuses when asked for them
 }
 type Queue = Piece<abi::Queue, Line>;
 fn queue(param: u32, points: Points, readable: bool) -> Option<Box<Queue>> {
-    // SAFETY（ここから下の全部）：this は queue() などが作ったもの。ほかは、プラグインが渡す正しいもの
+    // SAFETY (everything from here down): this was made by queue() and the like. The rest is valid and passed by the plugin
     unsafe extern "system" fn param_of(this: *mut c_void) -> u32 {
-        // SAFETY: 上に書いたとおり
+        // SAFETY: as written above
         unsafe { Queue::at(this) }.data.param
     }
     unsafe extern "system" fn count(this: *mut c_void) -> i32 {
-        // SAFETY: 上に書いたとおり
+        // SAFETY: as written above
         unsafe { Queue::at(this) }.data.points.borrow().len() as i32
     }
     unsafe extern "system" fn get(this: *mut c_void, i: i32, time: *mut i32, value: *mut f64) -> Answer {
-        // SAFETY: 上に書いたとおり
+        // SAFETY: as written above
         let line = &unsafe { Queue::at(this) }.data;
         let Some(&(at, v)) = line.points.borrow().get(i as usize).filter(|_| line.readable) else { return Answer::INVALID };
-        // SAFETY: 上に書いたとおり
+        // SAFETY: as written above
         unsafe { (time.write(at), value.write(v)) };
         Answer::OK
     }
     unsafe extern "system" fn add(this: *mut c_void, time: i32, value: f64, _: *mut i32) -> Answer {
-        // SAFETY: 上に書いたとおり
+        // SAFETY: as written above
         unsafe { Queue::at(this) }.data.points.borrow_mut().push((time, value));
         Answer::OK
     }
@@ -101,22 +101,22 @@ fn queue(param: u32, points: Points, readable: bool) -> Option<Box<Queue>> {
     Some(Queue::of(&TABLE, Line { param, points: points.into(), readable }))
 }
 
-/// 1 ブロックの、つまみの変化の全部。None は、聞かれると null を返す
+/// All changes of the knobs in one block. For None, null is returned when asked
 type Changes = Piece<abi::Changes, RefCell<Vec<Option<Box<Queue>>>>>;
 fn all_changes(queues: Vec<Option<Box<Queue>>>) -> Box<Changes> {
     fn object(queue: &Option<Box<Queue>>) -> *mut Object<abi::Queue> {
         queue.as_ref().map_or(null_mut(), |queue| queue.object())
     }
     unsafe extern "system" fn count(this: *mut c_void) -> i32 {
-        // SAFETY: queue() に書いたとおり
+        // SAFETY: as written in queue()
         unsafe { Changes::at(this) }.data.borrow().len() as i32
     }
     unsafe extern "system" fn get(this: *mut c_void, i: i32) -> *mut Object<abi::Queue> {
-        // SAFETY: queue() に書いたとおり
+        // SAFETY: as written in queue()
         object(&unsafe { Changes::at(this) }.data.borrow()[i as usize])
     }
     unsafe extern "system" fn add(this: *mut c_void, param: *const u32, _: *mut i32) -> *mut Object<abi::Queue> {
-        // SAFETY: queue() に書いたとおり
+        // SAFETY: as written in queue()
         let (mut list, param) = unsafe { (Changes::at(this).data.borrow_mut(), *param) };
         if let Some(old) = list.iter().find(|x| x.as_ref().is_some_and(|x| x.data.param == param)) {
             return object(old);
@@ -131,16 +131,16 @@ fn changes(list: impl IntoIterator<Item = (u32, Points)>) -> Box<Changes> {
     all_changes(list.into_iter().map(|(param, points)| queue(param, points, true)).collect())
 }
 
-/// 保存の読み書き
+/// Reading and writing of saved data
 struct Bytes {
     data: RefCell<Vec<u8>>,
-    step: usize, // 1 回に受け渡しする長さの上限
+    step: usize, // the most that is handed over at a time
     at: Cell<usize>,
 }
 type Stream = Piece<abi::Stream, Bytes>;
 fn stream(data: &[u8], step: usize) -> Box<Stream> {
     unsafe extern "system" fn read(this: *mut c_void, to: *mut c_void, n: i32, got: *mut i32) -> Answer {
-        // SAFETY: queue() に書いたとおり。to には n バイト書ける
+        // SAFETY: as written in queue(). n bytes can be written to `to`
         unsafe {
             let Bytes { data, step, at } = &Stream::at(this).data;
             let (data, from) = (data.borrow(), at.get());
@@ -152,7 +152,7 @@ fn stream(data: &[u8], step: usize) -> Box<Stream> {
         Answer::OK
     }
     unsafe extern "system" fn write(this: *mut c_void, from: *mut c_void, n: i32, put: *mut i32) -> Answer {
-        // SAFETY: queue() に書いたとおり。from からは n バイト読める
+        // SAFETY: as written in queue(). n bytes can be read from `from`
         unsafe {
             let Bytes { data, step, .. } = &Stream::at(this).data;
             let n = (n as usize).min(*step);
@@ -171,32 +171,32 @@ fn stream(data: &[u8], step: usize) -> Box<Stream> {
     Stream::of(&TABLE, Bytes { data: data.to_vec().into(), step, at: Cell::new(0) })
 }
 
-/// プラグインから、メインスレッドで頼まれたこと
+/// What the plugin asked for on the main thread
 #[derive(Default)]
 struct Asked {
-    flags: Mutex<Vec<i32>>,           // 作り直しの頼み方
-    edits: Mutex<Vec<(u32, f64)>>,    // つまみの知らせ。動かし始めは値を −1、動かし終わりは −2 とする
+    flags: Mutex<Vec<i32>>,           // how a restart was asked for
+    edits: Mutex<Vec<(u32, f64)>>,    // notices about knobs. The value is −1 when a movement starts and −2 when it ends
     processing: AtomicBool,
-    tangled: AtomicBool,              // process() の途中で頼まれた
-    obeys: Cell<Option<(Face, i32)>>, // あれば、この頼み方のときに、音を止めて始め直す
+    tangled: AtomicBool,              // asked in the middle of process()
+    obeys: Cell<Option<(Face, i32)>>, // if there, the sound is stopped and started again when asked in this way
 }
 type Handler = Piece<abi::Handler, Asked>;
 fn handler() -> Box<Handler> {
     unsafe extern "system" fn begin(this: *mut c_void, param: u32) -> Answer {
-        // SAFETY: queue() に書いたとおり
+        // SAFETY: as written in queue()
         unsafe { perform(this, param, -1.0) }
     }
     unsafe extern "system" fn perform(this: *mut c_void, param: u32, value: f64) -> Answer {
-        // SAFETY: queue() に書いたとおり
+        // SAFETY: as written in queue()
         unsafe { Handler::at(this) }.data.edits.lock().unwrap().push((param, value));
         Answer::OK
     }
     unsafe extern "system" fn end(this: *mut c_void, param: u32) -> Answer {
-        // SAFETY: queue() に書いたとおり
+        // SAFETY: as written in queue()
         unsafe { perform(this, param, -2.0) }
     }
     unsafe extern "system" fn restart(this: *mut c_void, flags: i32) -> Answer {
-        // SAFETY: queue() に書いたとおり
+        // SAFETY: as written in queue()
         let asked = &unsafe { Handler::at(this) }.data;
         asked.flags.lock().unwrap().push(flags);
         asked.tangled.fetch_or(asked.processing.load(Ordering::Relaxed), Ordering::Relaxed);
@@ -212,7 +212,7 @@ fn handler() -> Box<Handler> {
     Handler::of(&TABLE, Asked::default())
 }
 impl Asked {
-    /// 遅延が変わったと頼まれた回数
+    /// How many times it was told that the latency changed
     fn restarts(&self) -> usize {
         self.flags.lock().unwrap().iter().filter(|flags| **flags == abi::LATENCY_CHANGED).count()
     }
@@ -221,20 +221,20 @@ impl Asked {
     }
 }
 
-// ---- ホスト -----------------------------------------------------------------
+// ---- The host ------------------------------------------------------------------
 
-/// ホスト値から、VST3 の 0〜1 へ
+/// From the host value to the 0 to 1 of VST3
 fn normal(param: u32, x: f64) -> f64 {
     let steps = INFO.params[param as usize - 1].steps.len();
     if steps > 0 { x / (steps - 1) as f64 } else { x }
 }
 fn query<T, U>(from: *mut Object<T>, id: &abi::Id) -> Option<*mut Object<U>> {
-    // SAFETY: どの部品も、表の初めに Unknown の 3 つがある
+    // SAFETY: every object has the 3 of Unknown at the start of its table
     let table = unsafe { &*(*from).table.cast::<abi::Unknown>() };
-    // SAFETY: from は生きている
+    // SAFETY: from is alive
     ask(|to| unsafe { (table.query)(from.cast(), id, to) }).map(<*mut c_void>::cast)
 }
-/// 入口から、番号で言われた形の部品を作る
+/// From the entry, makes an object of the shape named by the number
 fn create(product: Product, id: &abi::Id) -> Option<*mut Object<abi::Component>> {
     let factory = factory_of(product);
     assert_eq!(call!(factory => count()), 1);
@@ -242,14 +242,14 @@ fn create(product: Product, id: &abi::Id) -> Option<*mut Object<abi::Component>>
     ask(|to| call!(factory => create(&class, id, to))).map(<*mut c_void>::cast)
 }
 
-/// メインスレッドから使う部分。音を処理している間も使える。Host が消えたあとは使わない
+/// The part used from the main thread. It can be used while sound is being processed too. Not used after Host is gone
 #[derive(Clone, Copy)]
 struct Face {
     component: *mut Object<abi::Component>,
     processor: *mut Object<abi::Processor>,
     controller: *mut Object<abi::Controller>,
 }
-// SAFETY: 音の処理のほかは、どのスレッドから呼んでもよい
+// SAFETY: apart from processing sound, it may be called from any thread
 unsafe impl Send for Face {}
 impl Face {
     fn value(&self, param: u32) -> f64 {
@@ -280,7 +280,7 @@ impl Face {
     fn load(&self, data: &[u8]) -> bool {
         self.load_by(data, usize::MAX).0
     }
-    /// 読めたかと、読まれた長さ
+    /// Whether it could be read, and how much was read
     fn load_by(&self, data: &[u8], step: usize) -> (bool, usize) {
         let from = stream(data, step);
         (call!(self.component => set_state(from.object())) == Answer::OK, from.data.at.get())
@@ -290,7 +290,7 @@ impl Face {
 struct Host {
     face: Face,
     handler: Box<Handler>,
-    told: Option<Box<Changes>>, // 製品が決めた値の受け取り
+    told: Option<Box<Changes>>, // receives the values the product decides
     context: Option<abi::Position>,
     side: Option<Audio>,
     side_channels: i32,
@@ -303,7 +303,7 @@ impl std::ops::Deref for Host {
         &self.face
     }
 }
-/// 命令を数える試験（cost.rs）に貸す。形式の口を通して鳴らすだけ
+/// Lent to the test that counts instructions (cost.rs). Only plays through the interface of the format
 #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
 pub(super) fn player(product: Product) -> impl FnMut(&Audio, &[Event], isize) {
     let mut host = Host::new(product, &[]);
@@ -312,14 +312,14 @@ pub(super) fn player(product: Product) -> impl FnMut(&Audio, &[Event], isize) {
 fn host<E: Effect>(settings: &[(u32, f64)]) -> Host {
     Host::new(Product::of::<E>(), settings)
 }
-/// サイドチェーンつき
+/// With a side-chain
 fn side_host<E: Effect>() -> Host {
     Host::new(product_of::<E>(&SIDE_INFO), &[])
 }
 fn bus(channels: i32, buffers: *mut *mut f32) -> abi::BusBuffers {
     abi::BusBuffers { channels, silence: 0, buffers }
 }
-/// 音の場所も、つまみの変化もないもの
+/// One with no places for sound and no changes of knobs
 fn blank(frames: i32) -> abi::ProcessData {
     abi::ProcessData {
         mode: 0, sample_size: abi::SAMPLE_32, frames, input_count: 0, output_count: 0, inputs: null_mut(), outputs: null_mut(), in_changes: null_mut(),
@@ -357,7 +357,7 @@ impl Host {
     fn pause(&self, on: bool) {
         assert_eq!(call!(self.processor => set_processing((!on).into())), Answer::OK);
     }
-    /// サイドチェーンの口を入れるか切る。`side` は、切っている間も渡し続ける
+    /// Switches the side-chain bus on or off. `side` is still passed while it is off
     fn connect(&self, on: bool) {
         self.stop();
         assert_eq!(call!(self.component => activate_bus(abi::AUDIO, abi::INPUT, 1, on.into())), Answer::OK);
@@ -367,7 +367,7 @@ impl Host {
         &self.handler.data
     }
 
-    /// 1 ブロックを、`input` と `out` の `at` から処理して、無音の印を返す
+    /// Processes one block from `at` of `input` and `out`, and returns the silence flags
     fn block(&mut self, input: &Audio, out: &mut Audio, at: usize, frames: usize, changes: Option<&Changes>) -> u64 {
         let pointers = |x: &Audio| x.0.each_ref().map(|c| c[at..].as_ptr().cast_mut());
         let (mut from, mut key) = (pointers(input), pointers(self.side.as_ref().unwrap_or(input)));
@@ -391,7 +391,7 @@ impl Host {
     fn run(&mut self, input: &Audio) -> Audio {
         self.play(input, &[], 64)
     }
-    /// `Rig::play()` と同じ。値は、同じ時刻の 2 点（前の値と新しい値）で跳ばす
+    /// The same as `Rig::play()`. A value jumps by 2 points at the same time (the value before and the new one)
     fn play(&mut self, input: &Audio, events: &[Event], cut: isize) -> Audio {
         let (mut dice, mut out) = (Dice(cut.unsigned_abs() as u64), Audio::new(input.len()));
         let (mut at, mut events) = (0, events.iter().peekable());
@@ -419,20 +419,20 @@ impl Drop for Host {
         let left = call!(self.component => base.unknown.release());
         if !std::thread::panicking() {
             assert_eq!(left, 0);
-            assert_eq!(self.failures, 0, "処理に失敗したブロックがある");
+            assert_eq!(self.failures, 0, "some blocks failed to process");
             assert_eq!(self.handler.refs.load(Ordering::Relaxed), 1);
         }
     }
 }
 
-// ---- 製品 -------------------------------------------------------------------
+// ---- Products ------------------------------------------------------------------
 
 thread_local! {
     static ALIVE: Cell<usize> = const { Cell::new(0) };
     static TOUCHED: Cell<Option<Face>> = const { Cell::new(None) };
 }
 
-/// いくつ生きているかを数える
+/// Counts how many are alive
 #[derive(Default)]
 struct Counted(Alive);
 struct Alive;
@@ -452,7 +452,7 @@ impl Effect for Counted {
     fn process(&mut self, _: &Params, _: &mut Block) {}
 }
 
-/// 音を始めている間に、作り直しが要るつまみを動かされる
+/// A knob that needs a restart is moved while the sound is starting
 #[derive(Default)]
 struct Slow(Late);
 impl Effect for Slow {
@@ -471,7 +471,7 @@ impl Effect for Slow {
     }
 }
 
-/// 4 つ目の格子（97〜128 サンプル目）で、level を 0.75 にする
+/// Sets level to 0.75 in the 4th grid cell (samples 97 to 128)
 #[derive(Default)]
 struct Learner(usize);
 impl Effect for Learner {
@@ -493,10 +493,10 @@ impl Effect for Learner {
     }
 }
 
-/// 自動化の線。折れ目のあいだは直線で、同じ時刻の 2 つの折れ目では跳ぶ。初めと終わりは平ら
+/// A line of automation. Straight between the bends, and it jumps where 2 bends have the same time. Flat before the first and after the last
 struct Drawn(Points);
 impl Drawn {
-    /// 同じ時刻に 2 つあれば、あとのほう
+    /// If there are 2 at the same time, the later one
     fn at(&self, x: i32) -> f64 {
         let (mut x1, mut y1) = (-1, self.0[0].1);
         for &(x2, y2) in &self.0 {
@@ -507,14 +507,14 @@ impl Drawn {
         }
         y1
     }
-    /// `from` から `frames` サンプルのブロックに、VST3 の決まりどおりのホストが送る点。全部の折れ目と、動いている間のブロックの最後
+    /// The points a host keeping to the rules of VST3 sends to the block of `frames` samples from `from`. All bends, and the end of the block while it moves
     fn points(&self, from: i32, frames: i32) -> Points {
         let mut out: Points = self.0.iter().filter(|(x, _)| (from..from + frames).contains(x)).map(|(x, y)| (x - from, *y)).collect();
         let (last, before) = (from + frames - 1, (from + frames - 2).max(0));
         if out.last().is_none_or(|x| x.0 < frames - 1) && self.at(before + 1) != self.at(before) {
             out.push((frames - 1, self.at(last)));
         }
-        // 頭の点は、値が前のままなら省いてよい
+        // The point at the start may be left out if the value is still what it was
         if let [(0, first), (1.., _), ..] = out[..]
             && from > 0
             && first == self.at(from - 1)
@@ -528,10 +528,10 @@ impl Drawn {
 
 const ALL_KNOBS: [u32; 8] = [BYPASS, MIX, OUTPUT, AUTO, DELTA, GAIN, LEVEL, MODE];
 
-// ---- つまみの点 -------------------------------------------------------------
+// ---- Points of knobs -----------------------------------------------------------
 
 #[test]
-fn vst3_点と点のあいだは直線で同じ時刻の_2_点は跳ぶ() {
+fn vst3_points_are_joined_by_lines_and_two_at_one_time_jump() {
     let mut dice = Dice(61);
     for song in 0..40 {
         let (mut bends, mut x) = (vec![(0, 0.0)], 0);
@@ -543,7 +543,7 @@ fn vst3_点と点のあいだは直線で同じ時刻の_2_点は跳ぶ() {
             let before = bends[bends.len() - 1].1;
             bends.push((x, if dice.below(4) == 0 { before } else { dice.unit() }));
             if bends.len() > 2 && bends[bends.len() - 3].0 == x {
-                bends.pop(); // 同じ時刻には 2 つまで
+                bends.pop(); // 2 at most at the same time
             }
         }
         let (curve, mut host) = (Drawn(bends), host::<Scope>(&[]));
@@ -561,12 +561,12 @@ fn vst3_点と点のあいだは直線で同じ時刻の_2_点は跳ぶ() {
                 at += 1;
             }
         }
-        assert!(worst < 1e-6, "{song} 曲目で {worst}");
+        assert!(worst < 1e-6, "song {song}: {worst}");
     }
 }
 
 #[test]
-fn vst3_折れ目がどこにあってもブロックの長さで動きが変わらない() {
+fn vst3_knob_moves_the_same_for_any_bends_and_block_length() {
     let mut dice = Dice(63);
     for song in 0..20 {
         let (mut bends, mut x) = (vec![(0, 0.5)], 0);
@@ -587,13 +587,13 @@ fn vst3_折れ目がどこにあってもブロックの長さで動きが変わ
         let whole = play(20000);
         for cut in [32, 37, 100, 480, 1024] {
             let worst = play(cut).worst_db(&whole);
-            assert!(worst < -90.0, "{song} 曲目、{cut} ずつ：{worst} dB");
+            assert!(worst < -90.0, "song {song}, {cut} at a time: {worst} dB");
         }
     }
 }
 
 #[test]
-fn vst3_折れ目の点しか送らないホストでもブロックの長さで音が変わらない() {
+fn vst3_same_sound_for_any_block_length_when_only_bends_are_sent() {
     let bends = [(700, 0.2), (1500, 0.6), (5000, 0.9), (5021, 0.7), (9333, 0.4), (12288, 0.5), (12800, 0.3), (15001, 1.0), (20481, 0.0)];
     let input = Audio::noise_of(24000, 0.5, 5);
     let play = |cut: usize| {
@@ -608,25 +608,25 @@ fn vst3_折れ目の点しか送らないホストでもブロックの長さで
     };
     let once = play(32);
     for cut in [1, 37, 64, 480, 1024, 2048, 4096] {
-        assert_eq!(play(cut).differs_at(&once), None, "{cut} ずつ");
+        assert_eq!(play(cut).differs_at(&once), None, "{cut} at a time");
     }
 }
 
 #[test]
-fn vst3_段階のつまみは点の時刻で切り替わり途中の段階を通らない() {
+fn vst3_knob_with_steps_switches_at_the_point_with_none_between() {
     for time in [0_usize, 1, 31, 32, 33, 100, 199] {
         let (mut host, input, mut out) = (host::<Digits>(&[]), Audio::new(300), Audio::new(300));
         host.block(&input, &mut out, 0, 200, Some(&changes([(MODE, vec![(time as i32, 1.0)])])));
         host.block(&input, &mut out, 200, 100, None);
         let head = time.next_multiple_of(GRID);
-        assert_eq!(out.0[0], Audio::make(300, |_, i| if i >= head { 2.0 } else { 0.0 }).0[0], "{time} サンプル目");
+        assert_eq!(out.0[0], Audio::make(300, |_, i| if i >= head { 2.0 } else { 0.0 }).0[0], "at sample {time}");
     }
 }
 
 #[test]
-fn vst3_値と段階の番号の対応は決まりのとおり() {
+fn vst3_values_match_step_numbers_as_the_rules_say() {
     let mut host = host::<Digits>(&[]);
-    // 最後は、計算の誤差で 1 をわずかに超えた値
+    // The last one is a value slightly above 1 from a rounding error
     for (value, step) in [(0.0, 0.0), (0.33, 0.0), (0.34, 1.0), (0.5, 1.0), (0.66, 1.0), (0.67, 2.0), (1.0, 2.0), (1.000_000_000_000_000_2, 2.0)] {
         assert!(host.set(MODE, value));
         assert_eq!(host.value(MODE), step / 2.0, "{value}");
@@ -637,15 +637,15 @@ fn vst3_値と段階の番号の対応は決まりのとおり() {
 }
 
 #[test]
-fn vst3_変な点でも落ちず範囲の中に収まり並びの最後の値に落ち着く() {
+fn vst3_strange_points_stay_in_range_and_settle_on_the_last_value() {
     for (what, points, last) in [
-        ("順番が逆", vec![(50, 0.9), (10, 0.1)], 0.1),
-        ("ブロックより後ろ", vec![(20, 0.4), (5000, 0.8)], 0.8),
-        ("ブロックより前", vec![(-7, 0.3), (-7, 0.6)], 0.6),
-        ("いちばん端の時刻", vec![(i32::MIN, 0.1), (i32::MAX, 0.7)], 0.7),
-        ("範囲の外の値", vec![(5, -3.0), (60, 7.0)], 1.0),
-        ("有限でない値", vec![(5, f64::INFINITY), (40, f64::NEG_INFINITY), (60, f64::NAN)], 0.0),
-        ("点が 0 個", vec![], 0.5),
+        ("in reverse order", vec![(50, 0.9), (10, 0.1)], 0.1),
+        ("after the block", vec![(20, 0.4), (5000, 0.8)], 0.8),
+        ("before the block", vec![(-7, 0.3), (-7, 0.6)], 0.6),
+        ("the very ends of time", vec![(i32::MIN, 0.1), (i32::MAX, 0.7)], 0.7),
+        ("values out of range", vec![(5, -3.0), (60, 7.0)], 1.0),
+        ("values that are not finite", vec![(5, f64::INFINITY), (40, f64::NEG_INFINITY), (60, f64::NAN)], 0.0),
+        ("0 points", vec![], 0.5),
     ] {
         let (mut host, input, mut out) = (host::<Scope>(&[(LEVEL, 0.5)]), Audio::new(200), Audio::new(200));
         host.block(&input, &mut out, 0, 100, Some(&changes([(LEVEL, points)])));
@@ -657,7 +657,7 @@ fn vst3_変な点でも落ちず範囲の中に収まり並びの最後の値に
 }
 
 #[test]
-fn vst3_知らない番号や読めない点や多すぎる列があってもほかのつまみは効く() {
+fn vst3_bad_or_too_many_queues_do_not_stop_the_other_knobs() {
     let mut list = vec![None, queue(LEVEL, vec![(0, 0.0); 3], false)];
     list.extend([0, 999, u32::MAX].map(|unknown| queue(unknown, vec![(0, 1.0)], true)));
     list.extend((0..40).map(|k| queue(LEVEL, vec![(0, f64::from(k) / 40.0), (10, 0.75)], true)));
@@ -669,19 +669,19 @@ fn vst3_知らない番号や読めない点や多すぎる列があってもほ
     assert_eq!([out.0[0][47999], out.0[1][47999]], [12.0, 0.75]);
 }
 
-// ---- 音 ---------------------------------------------------------------------
+// ---- Sound ---------------------------------------------------------------------
 
 #[test]
-fn vst3_どこで切っても_clap_と_1_ビットも違わない() {
+fn vst3_is_bit_for_bit_the_same_as_clap_wherever_it_is_cut() {
     let (input, events) = (Audio::noise(20000), moves(20000, 200, &ALL_KNOBS, 62));
     let clap = rig::<Echo>(&[]).play(&input, &events, 1024);
     for cut in [1, 7, 32, 37, 64, 1024, -1, -2] {
-        assert_eq!(host::<Echo>(&[]).play(&input, &events, cut).differs_at(&clap), None, "{cut} ずつ");
+        assert_eq!(host::<Echo>(&[]).play(&input, &events, cut).differs_at(&clap), None, "{cut} at a time");
     }
 }
 
 #[test]
-fn vst3_フレームが_0_でもつまみは変わる() {
+fn vst3_knobs_change_even_with_0_frames() {
     let mut host = host::<Scope>(&[]);
     let turns = changes([(LEVEL, vec![(0, 0.25), (0, 0.75)]), (MODE, vec![(0, 1.0)])]);
     for frames in [0, -1] {
@@ -692,7 +692,7 @@ fn vst3_フレームが_0_でもつまみは変わる() {
 }
 
 #[test]
-fn vst3_入力や出力の場所がなくても落ちずある分は正しい() {
+fn vst3_missing_buffers_do_not_crash_and_the_rest_is_right() {
     type Buffers<'a> = Option<&'a mut [*mut f32]>;
     fn run(from: Buffers, inputs: i32, to: Buffers, outputs: i32) {
         let mut host = host::<Gain>(&[(GAIN, 60.0 / 72.0)]); // 0 dB
@@ -724,11 +724,11 @@ fn vst3_入力や出力の場所がなくても落ちずある分は正しい() 
     run(Some(&mut both), 1, Some(&mut [null_mut(), only.as_mut_ptr()]), 1);
     assert_eq!(only, input.0[1]);
     run(Some(&mut both), 1, Some(&mut [null_mut(), null_mut(), only.as_mut_ptr()]), 1);
-    assert_eq!(only, silence.0[0]); // 決めた数より多いチャンネルは無音
+    assert_eq!(only, silence.0[0]); // channels beyond the agreed number are silent
 }
 
 #[test]
-fn vst3_入力と出力が同じ場所でも同じ音() {
+fn vst3_same_sound_with_input_and_output_in_the_same_place() {
     let input = Audio::noise(5000);
     let (apart, mut host, mut same) = (host::<Echo>(&[]).run(&input), host::<Echo>(&[]), input);
     for at in (0..5000).step_by(50) {
@@ -740,7 +740,7 @@ fn vst3_入力と出力が同じ場所でも同じ音() {
 }
 
 #[test]
-fn vst3_音の計算の途中で_panic_が起きたら無音にしてエラーを返し入れ直すとまた鳴る() {
+fn vst3_panic_in_the_dsp_gives_silence_and_an_error_until_restart() {
     let (mut trips, input, none) = (host::<Trips>(&[]), Audio::noise(64), Audio::new(64));
     assert_eq!(trips.run(&input), input);
     assert_eq!(trips.play(&input, &[(0, MODE, 1.0)], 64), none);
@@ -753,7 +753,7 @@ fn vst3_音の計算の途中で_panic_が起きたら無音にしてエラー�
 }
 
 #[test]
-fn vst3_サイドチェーンの音と曲の速さと位置が製品に届く() {
+fn vst3_sidechain_tempo_and_position_reach_the_product() {
     let (mut host, key) = (side_host::<Key>(), Audio::noise(640));
     let position = abi::Position {
         state: 0, rate: 48000.0, project_samples: 0, system_time: 0, continuous_samples: 0, project_beats: 7.25, bar_beats: 6.0, cycle_start: 0.0,
@@ -763,7 +763,7 @@ fn vst3_サイドチェーンの音と曲の速さと位置が製品に届く() 
     host.connect(true);
     host.context = Some(position);
     assert_eq!(host.play(&Audio::new(640), &[], 32), key);
-    assert_eq!(HEARD.get(), Some(Transport::default())); // 「分かる」という印のないものは、使わない
+    assert_eq!(HEARD.get(), Some(Transport::default())); // what is not marked as known is not used
 
     let state = abi::IS_PLAYING | abi::HAS_TEMPO | abi::HAS_BEATS | abi::HAS_BAR | abi::HAS_METER;
     host.context = Some(abi::Position { state, ..position });
@@ -774,16 +774,16 @@ fn vst3_サイドチェーンの音と曲の速さと位置が製品に届く() 
     let (mut ins, mut outs) = ([abi::STEREO, abi::MONO], [abi::STEREO]);
     assert_eq!(call!(host.processor => set_bus_arrangements(ins.as_mut_ptr(), 2, outs.as_mut_ptr(), 1)), Answer::OK);
     host.start(48000.0);
-    host.side_channels = 1; // モノラルなら、左右の両方に入る
+    host.side_channels = 1; // in mono, it goes to both left and right
     assert_eq!(host.play(&Audio::new(640), &[], 32), Audio::make(640, |_, i| key.0[0][i].into()));
 }
 
 #[test]
-fn vst3_つながっていないサイドチェーンは製品には_none_で届く() {
+fn vst3_sidechain_not_connected_reaches_the_product_as_none() {
     let (mut host, input) = (side_host::<Key>(), Audio::noise(64));
     host.side = Some(Audio::new(64));
     host.run(&input);
-    assert!(!CONNECTED.get()); // どの口も、ホストが入れるまでは切れている（VST3 の決まり）
+    assert!(!CONNECTED.get()); // every bus is off until the host switches it on (a rule of VST3)
     for on in [true, false] {
         host.connect(on);
         host.run(&input);
@@ -792,14 +792,14 @@ fn vst3_つながっていないサイドチェーンは製品には_none_で届
 }
 
 #[test]
-fn vst3_無音の印は音の入ったブロックに付かず休んでいる間は付く() {
+fn vst3_silence_flag_is_on_while_resting_and_off_with_sound() {
     let input = Audio::bursts(60000, 300, 3000, 63);
     let check = |mut host: Host| {
         let (mut out, mut before, mut silent) = (Audio::new(input.len()), false, 0);
         for at in (0..input.len()).step_by(40) {
             let flags = host.block(&input, &mut out, at, 40, None);
-            assert!(flags == 0 || (flags == 3 && out.is_quiet(at..at + 40)), "{at}：音があるのに {flags}");
-            assert!(!before || flags == 3 || !input.is_quiet(at..at + 40), "{at}：休んでいたのに、無音でなくなった");
+            assert!(flags == 0 || (flags == 3 && out.is_quiet(at..at + 40)), "{at}: {flags} although there is sound");
+            assert!(!before || flags == 3 || !input.is_quiet(at..at + 40), "{at}: it was resting, but is no longer silent");
             before = flags == 3;
             silent += usize::from(before);
         }
@@ -811,7 +811,7 @@ fn vst3_無音の印は音の入ったブロックに付かず休んでいる間
 }
 
 #[test]
-fn vst3_止めて再開したあとは新しく作ったときと_1_ビットも違わない() {
+fn vst3_stop_and_start_is_bit_for_bit_the_same_as_a_new_instance() {
     let input = Audio::noise(5000);
     let (fresh, mut host) = (host::<Echo>(&[]).run(&input), host::<Echo>(&[]));
     host.run(&Audio::noise(1001));
@@ -827,7 +827,7 @@ fn vst3_止めて再開したあとは新しく作ったときと_1_ビットも
 }
 
 #[test]
-fn vst3_止めている間に呼ばれたら無音を出す() {
+fn vst3_outputs_silence_when_called_while_stopped() {
     let (mut host, mut out) = (host::<Gain>(&[]), Audio::noise(64));
     host.stop();
     assert_eq!(host.block(&Audio::noise(64), &mut out, 0, 64, None), 3);
@@ -835,10 +835,10 @@ fn vst3_止めている間に呼ばれたら無音を出す() {
     host.start(48000.0);
 }
 
-// ---- つまみの一覧、保存、並び -----------------------------------------------
+// ---- The list of knobs, saving, arrangements -----------------------------------
 
 #[test]
-fn vst3_つまみの一覧と表示の文字() {
+fn vst3_knob_list_and_displayed_text() {
     let host = host::<Gain>(&[]);
     assert_eq!(call!(host.controller => param_count()) as usize, INFO.params.len());
     for (i, p) in INFO.params.iter().enumerate() {
@@ -859,13 +859,13 @@ fn vst3_つまみの一覧と表示の文字() {
 }
 
 #[test]
-fn vst3_保存は_clap_と同じ中身で少しずつ渡されても後ろに別のデータがあってもよい() {
+fn vst3_state_is_the_same_as_clap_in_pieces_or_with_data_after_it() {
     let settings = [(GAIN, 0.3), (MIX, 0.5), (MODE, 2.0), (SIZE, 1.0)];
     let (one, saved) = (host::<Gain>(&settings), rig::<Gain>(&settings).save());
     for step in [1, 13, usize::MAX] {
         assert_eq!(one.save_by(step), saved);
         let other = host::<Gain>(&[]);
-        assert_eq!(other.load_by(&[&saved, "別のデータ".as_bytes()].concat(), step), (true, saved.len()));
+        assert_eq!(other.load_by(&[&saved, b"other data".as_slice()].concat(), step), (true, saved.len()));
         assert_eq!(other.save(), saved);
         assert_eq!(other.value(MODE), 1.0);
     }
@@ -875,7 +875,7 @@ fn vst3_保存は_clap_と同じ中身で少しずつ渡されても後ろに別
 }
 
 #[test]
-fn vst3_サイドチェーンを使わないと言われても主の並びの頼みは受ける() {
+fn vst3_main_arrangement_is_accepted_even_without_the_sidechain() {
     let host = side_host::<Key>();
     host.stop();
     let (mut ins, mut outs) = ([abi::MONO, abi::NO_SPEAKERS], [abi::MONO]);
@@ -884,10 +884,10 @@ fn vst3_サイドチェーンを使わないと言われても主の並びの頼
     host.start(48000.0);
 }
 
-// ---- 作り直し ---------------------------------------------------------------
+// ---- Restarts ------------------------------------------------------------------
 
 #[test]
-fn vst3_作り直しの頼みは音声スレッドで起きてもメインスレッドから_1_回だけ伝わる() {
+fn vst3_restart_asked_on_the_audio_thread_is_told_once_from_main() {
     let mut host = host::<Late>(&[]);
     std::thread::scope(|scope| {
         scope.spawn(|| host.play(&Audio::noise(200), &[(100, SIZE, 1.0)], 64));
@@ -905,7 +905,7 @@ fn vst3_作り直しの頼みは音声スレッドで起きてもメインスレ
 }
 
 #[test]
-fn vst3_作り直しは決まりどおりに頼み応じないホストにはもっと強く頼む() {
+fn vst3_restart_is_asked_by_the_rules_and_harder_if_ignored() {
     const STRONG: i32 = abi::RELOAD_COMPONENT | abi::LATENCY_CHANGED;
     let ask = |host: &Host| {
         host.asked().take_flags();
@@ -923,13 +923,13 @@ fn vst3_作り直しは決まりどおりに頼み応じないホストにはも
     }
     let deaf = host::<Late>(&[]);
     for _ in 0..3 {
-        assert_eq!(ask(&deaf), [abi::LATENCY_CHANGED, STRONG]); // 断られても、次に変わったらまた頼む
+        assert_eq!(ask(&deaf), [abi::LATENCY_CHANGED, STRONG]); // even if refused, it asks again at the next change
     }
     assert_eq!(deaf.latency(), 100);
 }
 
 #[test]
-fn vst3_音の処理の途中ではメインスレッドで処理するホストにも作り直しを頼まない() {
+fn vst3_restart_is_not_asked_during_processing_even_on_main() {
     let mut host = host::<Late>(&[]);
     host.play(&Audio::noise(200), &[(100, SIZE, 1.0)], 64);
     assert_eq!(host.asked().take_flags(), []);
@@ -939,7 +939,7 @@ fn vst3_音の処理の途中ではメインスレッドで処理するホスト
 }
 
 #[test]
-fn vst3_音を始めている間に作り直しが要るつまみがまた変わったらもう一度頼む() {
+fn vst3_restart_is_asked_again_if_the_knob_changes_while_starting() {
     let host = host::<Slow>(&[]);
     host.stop();
     TOUCHED.set(Some(host.face));
@@ -952,16 +952,16 @@ fn vst3_音を始めている間に作り直しが要るつまみがまた変わ
     assert_eq!(host.latency(), 1000);
 }
 
-// ---- 製品が決めた値 ---------------------------------------------------------
+// ---- Values the product decides ------------------------------------------------
 
 #[test]
-fn vst3_製品が決めた値は_1_回だけホストに届く() {
+fn vst3_value_the_product_decides_reaches_the_host_once() {
     let mut host = host::<Learner>(&[]);
     host.told = Some(changes([]));
     host.run(&Audio::noise(1000));
     let told: Vec<_> = host.told.as_ref().unwrap().data.borrow().iter().flatten().map(|x| (x.data.param, x.data.points.borrow().clone())).collect();
     assert!(matches!(&told[..], [(LEVEL, points)] if matches!(points[..], [(_, 0.75)])), "{told:?}");
-    // 音の処理の途中では呼ばず、利用者が動かしたのと同じ形でも、1 回だけ伝える
+    // It does not call in the middle of processing. It also tells it in the same form as when the user moves it, once only
     assert_eq!(*host.asked().edits.lock().unwrap(), []);
     for _ in 0..2 {
         assert_eq!(host.value(LEVEL), 0.75);
@@ -970,23 +970,23 @@ fn vst3_製品が決めた値は_1_回だけホストに届く() {
 }
 
 #[test]
-fn vst3_製品が決めた値はその前にホストが送った値では消えずあとから送った値では変わる() {
+fn vst3_value_the_product_decides_gives_way_only_to_later_ones() {
     let all: [(&[Event], f64); 3] = [
         (&[(10, LEVEL, 0.2)], 0.75),
-        (&[(10, LEVEL, 0.2), (900, GAIN, 0.6)], 0.75), // ほかのつまみの点が、まだ続く
+        (&[(10, LEVEL, 0.2), (900, GAIN, 0.6)], 0.75), // points of another knob still follow
         (&[(10, LEVEL, 0.2), (500, LEVEL, 0.3)], 0.3),
     ];
     for (events, last) in all {
         let mut host = host::<Learner>(&[]);
         host.play(&Audio::noise(1000), events, 1000);
-        assert!((host.value(LEVEL) - last).abs() < 1e-9, "{events:?} で {}", host.value(LEVEL));
+        assert!((host.value(LEVEL) - last).abs() < 1e-9, "with {events:?}: {}", host.value(LEVEL));
     }
 }
 
-// ---- 部品とスレッド ---------------------------------------------------------
+// ---- Objects and threads -------------------------------------------------------
 
 #[test]
-fn vst3_最後の_1_つを放したときに消える() {
+fn vst3_goes_away_when_the_last_reference_is_released() {
     let product = Product::of::<Counted>();
     let it = create(product, &abi::COMPONENT).unwrap();
     assert_eq!(ALIVE.get(), 1);
@@ -1008,20 +1008,20 @@ fn vst3_最後の_1_つを放したときに消える() {
     assert_eq!([&first, &second].map(|x| x.refs.load(Ordering::Relaxed)), [2, 1]);
     assert_eq!((call!(controller => base.unknown.release()), ALIVE.get()), (1, 1));
     assert_eq!((release(it), ALIVE.get()), (0, 0));
-    assert_eq!(first.refs.load(Ordering::Relaxed), 1); // terminate() を呼ばれずに捨てられても、返す
+    assert_eq!(first.refs.load(Ordering::Relaxed), 1); // even if it is dropped without a call to terminate(), it gives it back
 
     assert!(create(product, &abi::STREAM).is_none());
     let factory = factory_of(product);
-    assert!(ask::<*mut c_void>(|to| call!(factory => create(&abi::COMPONENT, &abi::COMPONENT, to))).is_none()); // 知らない製品の番号
+    assert!(ask::<*mut c_void>(|to| call!(factory => create(&abi::COMPONENT, &abi::COMPONENT, to))).is_none()); // the number of an unknown product
     assert_eq!(ALIVE.get(), 0);
 }
 
 #[test]
-fn vst3_製品を作る途中で_panic_が起きたら作れないと答える() {
+fn vst3_panic_while_making_the_product_answers_cannot_be_made() {
     struct Refuses;
     impl Default for Refuses {
         fn default() -> Self {
-            panic!("作りたくない")
+            panic!("does not want to be made")
         }
     }
     impl Effect for Refuses {
@@ -1035,14 +1035,14 @@ fn vst3_製品を作る途中で_panic_が起きたら作れないと答える()
 }
 
 #[test]
-fn vst3_音を処理しながらメインスレッドで保存と読み込みとつまみの操作を続ける() {
+fn vst3_state_and_knobs_on_the_main_thread_during_processing() {
     let states = [host::<Late>(&[(GAIN, 0.2)]).save(), host::<Late>(&[(MIX, 0.2), (MODE, 2.0)]).save()];
     let mut host = host::<Late>(&[]);
     let (face, stop, rounds) = (host.face, AtomicBool::new(false), AtomicUsize::new(0));
     std::thread::scope(|scope| {
         scope.spawn(|| {
             let input = Audio::bursts(4800, 900, 900, 64);
-            let events = moves(4800, 100, &[BYPASS, MIX, AUTO, GAIN, MODE, SIZE], 65); // 作り直しは、こちらだけが頼む
+            let events = moves(4800, 100, &[BYPASS, MIX, AUTO, GAIN, MODE, SIZE], 65); // only this side asks for restarts
             while !stop.load(Ordering::Relaxed) {
                 host.play(&input, &events, -1);
                 rounds.fetch_add(1, Ordering::Relaxed);
@@ -1060,20 +1060,20 @@ fn vst3_音を処理しながらメインスレッドで保存と読み込みと
         }
         stop.store(true, Ordering::Relaxed);
     });
-    host.value(SIZE); // 最後に起きた頼みは、次に呼ばれたときに届く
-    assert!(host.asked().restarts() > 0); // 応じないホストなので、変わるたびにまた頼む
+    host.value(SIZE); // the last request made arrives at the next call
+    assert!(host.asked().restarts() > 0); // this host does not respond, so it is asked again at every change
 }
 
 #[test]
-fn vst3_音声スレッドでメモリを確保も解放もしない() {
+fn vst3_audio_thread_neither_allocates_nor_frees_memory() {
     let (mut host, before) = (host::<Echo>(&[]), alloc::calls());
     host.play(&Audio::bursts(48000, 900, 3000, 66), &moves(48000, 50, &ALL_KNOBS, 67), -3);
     assert_eq!(alloc::calls(), before);
 }
 
-// ---- 窓 ----
+// ---- The window ----
 
-/// 窓の外の枠と、時計。どちらも、同じ部品の別の口
+/// The frame outside the window, and the clock. Both are separate interfaces of the same object
 mod frame {
     use super::*;
 
@@ -1082,14 +1082,14 @@ mod frame {
         pub clock: Cell<Option<*const Piece<abi::RunLoop, Outside>>>,
         pub timer: Cell<Option<(*mut Object<abi::Timer>, u64)>>,
         pub resized: Cell<Option<abi::Rect>>,
-        pub sizes: Cell<bool>, // 頼まれた大きさにする
+        pub sizes: Cell<bool>, // takes the size it is asked for
     }
     pub type Frame = Piece<abi::Frame, Outside>;
     pub type Clock = Piece<abi::RunLoop, Outside>;
 
     pub fn frame(clock: Option<&Clock>) -> Box<Frame> {
         unsafe extern "system" fn query(this: *mut c_void, id: *const abi::Id, to: *mut *mut c_void) -> Answer {
-            // SAFETY: queue() に書いたとおり
+            // SAFETY: as written in queue()
             unsafe {
                 let me = Frame::at(this);
                 let found = match *id {
@@ -1108,9 +1108,9 @@ mod frame {
             }
         }
         unsafe extern "system" fn resize(this: *mut c_void, view: *mut Object<abi::View>, to: *mut abi::Rect) -> Answer {
-            // SAFETY: queue() に書いたとおり
+            // SAFETY: as written in queue()
             let me = unsafe { Frame::at(this) };
-            // SAFETY: 同じ
+            // SAFETY: the same
             me.data.resized.set(Some(unsafe { *to }));
             if me.data.sizes.get() { call!(view => on_size(to)) } else { Answer::NO }
         }
@@ -1125,12 +1125,12 @@ mod frame {
             Answer::NOT_IMPLEMENTED
         }
         unsafe extern "system" fn start(this: *mut c_void, timer: *mut Object<abi::Timer>, period: u64) -> Answer {
-            // SAFETY: queue() に書いたとおり
+            // SAFETY: as written in queue()
             unsafe { Clock::at(this) }.data.timer.set(Some((timer, period)));
             Answer::OK
         }
         unsafe extern "system" fn stop(this: *mut c_void, timer: *mut Object<abi::Timer>) -> Answer {
-            // SAFETY: queue() に書いたとおり
+            // SAFETY: as written in queue()
             let before = unsafe { Clock::at(this) }.data.timer.take();
             (before.map(|(timer, _)| timer) == Some(timer)).into()
         }
@@ -1141,7 +1141,7 @@ mod frame {
 }
 
 #[test]
-fn 窓_vst3_開いて引くとホストに伝わり_閉じると全部返す() {
+fn window_vst3_drag_reaches_the_host_and_closing_returns_all() {
     use super::window::{Peer, Server, check, fresh_of, middle};
     use crate::window::KIND;
     let _server = Server::start();
@@ -1153,7 +1153,7 @@ fn 窓_vst3_開いて引くとホストに伝わり_閉じると全部返す() {
     let parent = std::ptr::without_provenance_mut::<c_void>(peer.parent);
     let size = || ask::<abi::Rect>(|to| call!(view => size(to))).unwrap();
 
-    // 時計のないホストには、断る
+    // Refuses a host without a clock
     assert_eq!(call!(view => is_supported(KIND.1.as_ptr())), Answer::OK);
     assert_ne!(call!(view => is_supported(c"other".as_ptr())), Answer::OK);
     let bare = frame::frame(None);
@@ -1166,9 +1166,9 @@ fn 窓_vst3_開いて引くとホストに伝わり_閉じると全部返す() {
     let clock = frame::clock();
     let frame = frame::frame(Some(&clock));
     assert_eq!(call!(view => set_frame(frame.object())), Answer::OK);
-    assert_eq!(bare.refs.load(Ordering::Relaxed), 1, "前の枠を返す");
+    assert_eq!(bare.refs.load(Ordering::Relaxed), 1, "it gives back the previous frame");
     assert_eq!(call!(view => attached(parent, KIND.1.as_ptr())), Answer::OK);
-    // Linux のほかでは、窓が自分の時計を持つ
+    // Outside Linux, the window has its own clock
     #[cfg(not(target_os = "linux"))]
     let beat = super::window::wait_for_clock;
     #[cfg(target_os = "linux")]
@@ -1182,7 +1182,7 @@ fn 窓_vst3_開いて引くとホストに伝わり_閉じると全部返す() {
     let shown = |peer: &mut Peer, zoom: f32| {
         let (w, h) = (size().right as u32, size().bottom as u32);
         let values: Vec<f64> = INFO.params.iter().map(|p| host.value(p.n) * if p.steps.is_empty() { 1.0 } else { p.steps.len() as f64 - 1.0 }).collect();
-        check(&peer.picture(window, w, h), &fresh_of(&values, w, h), w, &format!("拡大 {zoom} の絵"));
+        check(&peer.picture(window, w, h), &fresh_of(&values, w, h), w, &format!("the picture at zoom {zoom}"));
     };
     shown(&mut peer, 1.0);
 
@@ -1197,10 +1197,10 @@ fn 窓_vst3_開いて引くとホストに伝わり_閉じると全部返す() {
     assert!((edits[1].1 - 0.25).abs() < 1e-9 && edits.iter().all(|edit| edit.0 == LEVEL) && (edits[0].1, edits[2].1) == (-1.0, -2.0));
     assert!((host.value(LEVEL) - 0.25).abs() < 1e-9);
 
-    // 画面の細かさを変えると、枠に頼んで大きくする
+    // When the pixel density of the screen changes, it asks the frame to make it larger
     let scaling = query::<_, abi::Scaling>(view, &abi::SCALING).unwrap();
     let before = size();
-    let zoom = if cfg!(target_os = "macos") { 1.0 } else { 2.0 }; // macOS では、OS が受け持つので、断る
+    let zoom = if cfg!(target_os = "macos") { 1.0 } else { 2.0 }; // on macOS the OS takes care of it, so it is refused
     assert_eq!(call!(scaling => set(2.0)) == Answer::OK, zoom == 2.0);
     assert_ne!(call!(scaling => set(f32::NAN)), Answer::OK);
     call!(scaling => unknown.release());
@@ -1213,37 +1213,37 @@ fn 窓_vst3_開いて引くとホストに伝わり_閉じると全部返す() {
     shown(&mut peer, zoom);
     let mut wanted = abi::Rect { left: 10, top: 20, right: 10 + before.right * 3, bottom: 25 };
     assert_eq!(call!(view => check_size(&raw mut wanted)), Answer::OK);
-    // 高さが足りないので、いちばん小さい大きさ（4 分の 3）になる
+    // There is not enough height, so it becomes the smallest size (three quarters)
     assert_eq!((wanted.left, wanted.top, wanted.right - 10), (10, 20, (f64::from(before.right) * 0.75 * f64::from(zoom)).round() as i32));
 
-    // つかんだまま閉じても、動かし終わりを伝える
+    // Even when closed while held, it tells the end of the movement
     peer.press(window, x * zoom, y * zoom);
     beat();
     assert_eq!(call!(view => removed()), Answer::OK);
     assert_eq!(*host.handler.data.edits.lock().unwrap(), [(LEVEL, -1.0), (LEVEL, -2.0)]);
     assert_eq!(clock.data.timer.get(), None);
-    // もう一度開いて、閉じずに最後の 1 つを放す
+    // Opens it once more, and releases the last one without closing it
     assert_eq!(call!(view => attached(parent, KIND.1.as_ptr())), Answer::OK);
     assert_eq!(call!(view => unknown.release()), 0);
     assert_eq!(clock.data.timer.get(), None);
     assert_eq!((clock.refs.load(Ordering::Relaxed), frame.refs.load(Ordering::Relaxed)), (1, 1));
 }
 
-// ---- 音符 -------------------------------------------------------------------
+// ---- Notes ---------------------------------------------------------------------
 
 type Events = Piece<abi::Events, RefCell<Vec<abi::Event>>>;
 fn events(list: Vec<abi::Event>) -> Box<Events> {
     unsafe extern "system" fn count(this: *mut c_void) -> i32 {
-        // SAFETY: queue() に書いたとおり
+        // SAFETY: as written in queue()
         unsafe { Events::at(this) }.data.borrow().len() as i32
     }
     unsafe extern "system" fn get(this: *mut c_void, i: i32, to: *mut abi::Event) -> Answer {
-        // SAFETY: queue() に書いたとおり
+        // SAFETY: as written in queue()
         unsafe { to.write(Events::at(this).data.borrow()[i as usize]) };
         Answer::OK
     }
     unsafe extern "system" fn add(this: *mut c_void, from: *mut abi::Event) -> Answer {
-        // SAFETY: queue() に書いたとおり
+        // SAFETY: as written in queue()
         unsafe { Events::at(this).data.borrow_mut().push(*from) };
         Answer::OK
     }
@@ -1253,7 +1253,7 @@ fn events(list: Vec<abi::Event>) -> Box<Events> {
 fn synth() -> Host {
     Host::new(product_of::<notes::Chimes>(&notes::SYNTH), &[])
 }
-/// コントローラーを受け取る、隠したつまみの番号
+/// The number of the hidden knob that receives a controller
 fn hand(host: &Host, channel: i16, controller: i16) -> Option<u32> {
     let mapping = query::<_, abi::Mapping>(host.controller, &abi::MAPPING)?;
     let id = ask(|to| call!(mapping => assignment(0, channel, controller, to)));
@@ -1262,7 +1262,7 @@ fn hand(host: &Host, channel: i16, controller: i16) -> Option<u32> {
 }
 
 #[test]
-fn vst3_音符が届く() {
+fn vst3_notes_arrive() {
     let whole = notes::plain_song();
     for length in [1, 64, 511, 4096] {
         let mut host = synth();
@@ -1284,7 +1284,7 @@ fn vst3_音符が届く() {
                     _ => unreachable!(),
                 }
             }
-            queues.entry(GAIN).or_default().push((frames as i32 / 2, 0.3)); // 間につまみの動きが挟まっても、音符は遅れない
+            queues.entry(GAIN).or_default().push((frames as i32 / 2, 0.3)); // notes are not late even with a movement of a knob in between
             let (list, queues) = (events(list), changes(queues));
             let mut to = out.0.each_mut().map(|c| c[at..].as_mut_ptr());
             let mut output = bus(2, to.as_mut_ptr());
@@ -1295,13 +1295,13 @@ fn vst3_音符が届く() {
 }
 
 #[test]
-fn vst3_楽器の口() {
+fn vst3_instrument_interface() {
     let host = synth();
     let buses = |media, direction| call!(host.component => bus_count(media, direction));
     assert_eq!([buses(abi::AUDIO, abi::INPUT), buses(abi::AUDIO, abi::OUTPUT), buses(abi::EVENT, abi::INPUT), buses(abi::EVENT, abi::OUTPUT)], [0, 1, 1, 0]);
     let info = ask::<abi::BusInfo>(|to| call!(host.component => bus_info(abi::EVENT, abi::INPUT, 0, to))).unwrap();
     assert_eq!((info.channels, info.flags), (16, abi::IS_DEFAULT_ACTIVE));
-    // 隠したつまみは、どれも一覧にあり、名前と番号が重ならない
+    // The hidden knobs are all in the list, and no names or numbers repeat
     let list: Vec<_> = (0..call!(host.controller => param_count())).map(|i| ask::<abi::ParamInfo>(|to| call!(host.controller => param_info(i, to))).unwrap()).collect();
     let hidden: BTreeMap<_, _> = list.iter().filter(|p| p.flags & abi::IS_HIDDEN != 0).map(|p| (p.title, p.id)).collect();
     assert_eq!(hidden.len(), 66);
@@ -1314,7 +1314,7 @@ fn vst3_楽器の口() {
     assert_eq!([hand(&host, 16, 64), hand(&host, -1, 64)], [None; 2]);
     let bend = hand(&host, 0, 129).unwrap();
     assert_eq!((host.value(bend), host.set(bend, 0.7), host.text(bend, 0.25), host.parse(bend, "0.25")), (0.5, true, Some("0.250".into()), Some(0.25)));
-    // 音符を受け取らない製品には、どれもない
+    // A product that takes no notes has none of them
     let plain = self::host::<Gain>(&[]);
     assert_eq!((hand(&plain, 0, 64), call!(plain.component => bus_count(abi::EVENT, abi::INPUT))), (None, 0));
     assert_eq!(call!(plain.controller => param_count()), INFO.params.len() as i32);

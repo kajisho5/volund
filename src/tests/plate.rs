@@ -1,4 +1,4 @@
-//! 画素の板の試験。置き場所と、塗り直す所
+//! Tests for plates of pixels. Where they are put, and what is painted again
 
 use crate::view::canvas::{Canvas, TILE};
 use crate::view::line::{Area, at};
@@ -8,7 +8,7 @@ use crate::view::sheet::{INK, LIGHT, Sheet};
 const WIDE: usize = 192;
 const HIGH: usize = 160;
 
-/// 左から `x`、上から 8 の所に、128×112 の板を置いた絵
+/// The picture with a plate of 128×112 put `x` from the left and 8 from the top
 fn board(canvas: &mut Canvas, picture: &mut [u32], x: f32, draw: impl FnOnce(&mut Plate)) -> usize {
     let mut sheet = Sheet::new(&LIGHT, 1.0);
     sheet.plate(Area::of(x, 8.0, 128.0, 112.0), INK, |to| to.placed(at(x, 8.0), 1.0, at(0.0, 0.0), draw));
@@ -24,9 +24,9 @@ fn pattern(to: &mut Plate) {
     to.line(at(4.0, 100.0), at(120.0, 6.0), 3.0, 0.7);
 }
 
-/// 窓の左へはみ出しても、中の絵は、はみ出した分だけずれた同じ絵になる
+/// Even when it sticks out on the left of the window, the picture inside is the same, only shifted by as much as it sticks out
 #[test]
-fn 板_窓の左にはみ出す() {
+fn plate_sticks_out_on_the_left_of_the_window() {
     let (mut inside, mut outside) = (vec![0; WIDE * HIGH], vec![0; WIDE * HIGH]);
     board(&mut Canvas::new(WIDE, HIGH, LIGHT.ground), &mut inside, 0.0, pattern);
     board(&mut Canvas::new(WIDE, HIGH, LIGHT.ground), &mut outside, -37.0, pattern);
@@ -37,21 +37,21 @@ fn 板_窓の左にはみ出す() {
     }
 }
 
-/// 同じ場所の板は、変わった行だけを塗り直す。絵は、全部を塗った絵と同じ
+/// A plate at the same place paints only the rows that changed again. The picture is the same as the one painted in full
 #[test]
-fn 板_変わった行だけ塗る() {
+fn plate_paints_only_the_rows_that_changed() {
     let mut canvas = Canvas::new(WIDE, HIGH, LIGHT.ground);
     let (mut picture, mut whole) = (vec![0; WIDE * HIGH], vec![0; WIDE * HIGH]);
     board(&mut canvas, &mut picture, 16.0, pattern);
-    assert_eq!(board(&mut canvas, &mut picture, 16.0, pattern), 0, "変わっていないのに塗った");
+    assert_eq!(board(&mut canvas, &mut picture, 16.0, pattern), 0, "painted although nothing changed");
     let more = |to: &mut Plate| {
         pattern(to);
         to.dot(at(20.0, 20.0), 4.0, 1.0);
     };
     let count = board(&mut canvas, &mut picture, 16.0, more);
     board(&mut Canvas::new(WIDE, HIGH, LIGHT.ground), &mut whole, 16.0, more);
-    assert!(picture == whole, "塗り残し");
-    // 点は 24〜32 行目。板の幅いっぱいの、1 段だけ
+    assert!(picture == whole, "something was left unpainted");
+    // the dot is on rows 24 to 32. At most 2 rows of tiles, over the full width of the plate
     let columns = (16.0 + 128.0_f32).div_euclid(TILE as f32) as usize + 1;
-    assert!(count <= columns * 2, "{count} 枚も塗った");
+    assert!(count <= columns * 2, "as many as {count} tiles were painted");
 }

@@ -1,4 +1,4 @@
-//! 磁性流体。黒い水面から、強い高さの所だけ、とげが立つ。ある強さを越えると、急に立ち上がる
+//! Ferrofluid. Spikes rise from a black surface, only at the pitches that are strong. Past a certain strength, they jump up
 
 use crate::view::gauge::Gauge;
 use crate::view::kit::ear::{BANDS, band_hertz};
@@ -20,16 +20,16 @@ pub const ENTRY: Entry = Entry {
 };
 
 const MANY: usize = 31;
-/// これを越えると立ち、`FALL` を下回ると崩れる（0〜1）
+/// Past this it rises, and below `FALL` it collapses (0 to 1)
 const RISE: f32 = 0.3;
 const FALL: f32 = 0.22;
 
-/// とげ 1 本
+/// One spike
 #[derive(Clone, Copy, Default)]
 struct Spike {
     up: bool,
-    tall: Spring,       // 高さ。1 で、いちばん高い
-    lean: [Spring; 2], // 磁石に引かれて、ずれた分（右と手前。画素）
+    tall: Spring,       // height. 1 is the highest
+    lean: [Spring; 2], // how far the magnet has pulled it aside (right and toward you, in pixels)
 }
 
 struct Fluid {
@@ -38,25 +38,25 @@ struct Fluid {
     spikes: [Spike; MANY],
     magnet: Point,
     held: bool,
-    pull: Spring,   // 磁石の強さ
-    pool: Vec<Dip>, // 何も立っていない水たまり。1 画素ごと。左の端の、手前から奥へ、次に右の列
+    pull: Spring,   // strength of the magnet
+    pool: Vec<Dip>, // the pool with nothing standing in it, pixel by pixel. The left end from front to back, then the next column to the right
 }
 
-// ---- 形
+// ---- The shape
 
-const DEEP: f32 = 84.0; // 水たまりの、奥行きの半分。横と同じ長さの単位
-const ROWS: usize = 64; // 手前から奥までを分ける数
-const SINK: f32 = 0.42; // 見下ろす角度の sin と cos
+const DEEP: f32 = 84.0; // half the depth of the pool, in the same unit as its width
+const ROWS: usize = 64; // parts from front to back
+const SINK: f32 = 0.42; // sin and cos of the angle it is looked down on
 const STAND: f32 = 0.907;
-const BASE: f32 = 184.0; // 水たまりのまんなかの、紙の上の高さ
+const BASE: f32 = 184.0; // height on the paper of the middle of the pool
 
-/// 面の高さと、右・手前へ行くほど高くなる割合
+/// Height of the surface, and how much it rises to the right and toward you
 type Dip = [f32; 3];
 
-/// 紙の上での高さと、照り返し
+/// Height on the paper, and the shine
 #[derive(Clone, Copy, Default)]
 struct Node {
-    top: f32, // 紙の上での高さ（下が大きい）
+    top: f32, // height on the paper (larger is lower)
     shine: f32,
 }
 
@@ -64,7 +64,7 @@ impl Fluid {
     fn new(wide: f32) -> Self {
         let half = wide * 0.5 - 18.0;
         let columns = (half * 2.0) as usize + 1;
-        // ふちで丸く落ちる、薄いしずく
+        // A thin drop that falls off round at the edge
         let tall = |x: f32, z: f32| {
             let edge = 1.0 - (x / half).abs().powf(2.4) - (z / DEEP).abs().powf(2.4);
             12.0 * (1.0 - (1.0 - (edge * 2.6).clamp(0.0, 1.0)).powi(2)).sqrt()
@@ -76,21 +76,21 @@ impl Fluid {
         }).collect();
         Fluid { pool, wide, field: Field::default(), spikes: [Spike::default(); MANY], magnet: at(0.0, 0.0), held: false, pull: Spring::new(0.0) }
     }
-    /// 水たまりの、横の半分
+    /// Half the width of the pool
     fn half(&self) -> f32 {
         self.wide * 0.5 - 18.0
     }
-    /// `i` 本めの足もと。左から右へ高くなり、3 列に分かれて並ぶ。まんなかが (0, 0)
+    /// The foot of spike `i`. Pitch rises from left to right, and they stand in 3 rows. The middle is (0, 0)
     fn foot(&self, i: usize) -> (f32, f32) {
         (self.half() * 0.87 * (i as f32 / (MANY - 1) as f32 * 2.0 - 1.0), [0.0, 0.43, -0.43][i % 3] * DEEP)
     }
-    /// 帯の大きさ（0〜1）
+    /// Level of a band (0 to 1)
     fn band(&self, i: usize) -> f32 {
         let k = i * (BANDS - 1) / (MANY - 1);
         self.field.bands[k.saturating_sub(1)..(k + 2).min(BANDS)].iter().fold(0.0, |a: f32, b| a.max(*b))
     }
 
-    /// 1 画素ごとの高さと照り返しを、手前の列から奥の列へ
+    /// Height and shine of every pixel, from the row in front to the row at the back
     fn surface(&self) -> (usize, Vec<Node>) {
         let half = self.half();
         let columns = self.pool.len() / ROWS;
@@ -98,7 +98,7 @@ impl Fluid {
         let lines: [f32; ROWS] = std::array::from_fn(row);
         let mut dips = self.pool.clone();
         let reach = half * 0.87 * 2.0 / (MANY - 1) as f32 * 3.0 * 0.6;
-        // とげの横顔と、その傾き。すそが広く、先が細い
+        // The profile of a spike, and its slope. Wide at the foot, thin at the tip
         let side: [[f32; 2]; 66] = std::array::from_fn(|n| {
             let left = (1.0 - n as f32 / 64.0).max(0.0);
             [left.powf(2.7), 2.7 * left.powf(1.7) / reach]
@@ -115,7 +115,7 @@ impl Fluid {
             for (i, (dips, rim)) in dips.as_chunks_mut::<ROWS>().0[from..to].iter_mut().zip(&rims[from..to]).enumerate() {
                 let dx = (from + i) as f32 - half - x;
                 let wide = (reach * reach - dx * dx).max(0.0).sqrt();
-                // 列の場所は、手前から奥へ小さくなる。とげの届く所だけを回る
+                // The places of the rows get smaller from front to back. Go only through those that the spike reaches
                 let first = lines.partition_point(|line| line * rim >= z + wide);
                 let last = lines.partition_point(|line| line * rim > z - wide);
                 for (dip, line) in dips[first..last].iter_mut().zip(&lines[first..last]) {
@@ -135,7 +135,7 @@ impl Fluid {
             let mut roof = f32::MAX;
             for ((node, &[tall, right, near]), line) in nodes.iter_mut().zip(dips).zip(&lines) {
                 node.top = BASE + line * rim * SINK - tall * STAND;
-                // 手前に隠れて見えない所は、照り返しを数えない。となりの列にまたがる分だけ、広めに見る
+                // Where something in front hides it, the shine is not computed. Look a little wider, for what reaches into the next column
                 if node.top < roof + 14.0 {
                     node.shine = shine(right, near) * smooth(2.0, 7.0, tall);
                 }
@@ -157,7 +157,7 @@ impl Fluid {
                 return;
             }
             if dense.is_empty() {
-                // いちばん高いとげの先まで来たら、残りの全部を決める。1 列ずつ、手前から奥へ、隠れていない所だけを積む
+                // Once the tip of the highest spike is reached, decide all that is left. Column by column, from front to back, adding only what is not hidden
                 let first = y - 0.5 * px;
                 high = ((BASE + DEEP * SINK + 2.0 - first) / px) as usize;
                 dense = vec![0.0; wide * high];
@@ -187,15 +187,15 @@ impl Fluid {
                             };
                         }
                     };
-                    // 形のふちの、細い光。急な所でも同じ太さに見えるように、傾きの分だけ縦に伸ばす
+                    // The thin light on the edge of the shape. Stretched upward by the slope, so that it looks equally thick on steep places
                     let rim = |j: usize| {
                         let lean = right[j].top - left[j].top;
                         0.9 * (1.0 + lean * lean).sqrt().min(14.0)
                     };
                     let (mut roof, mut last) = (read(0).0, read(0));
-                    let mut hidden = None; // 手前のとげに隠れ始めた、すぐ手前の列
+                    let mut hidden = None; // the row just in front of where a nearer spike starts to hide things
                     let mut ridge = 0;
-                    let mut plain = roof; // 照り返しのない所は、続いている間ためて、まとめて塗る
+                    let mut plain = roof; // places without shine are saved up while they go on, and painted in one go
                     for j in 1..ROWS {
                         let now = read(j);
                         if now.0 < roof {
@@ -234,24 +234,24 @@ impl Fluid {
     }
 }
 
-/// 水たまりの、横の場所 `x`（−1〜1）でのふち。まんなかから手前までの長さ
+/// The edge of the pool at `x` across (−1 to 1). The length from the middle to the front
 fn rim(x: f32) -> f32 {
     DEEP * (1.0 - (x * x).powf(1.2)).max(0.0).powf(1.0 / 2.4)
 }
-/// `j` 列めの場所。手前のふちが 1、奥のふちが −1。ふちの近くほど細かい
+/// The place of row `j`. The front edge is 1, the back edge −1. Finer close to the edges
 fn row(j: usize) -> f32 {
     let t = j as f32 / (ROWS - 1) as f32;
     0.5 * (1.0 - 2.0 * t + (std::f32::consts::PI * t).cos())
 }
 
-/// 黒くてつやのある面の照り返し。`right` と `near` は、右と手前へ行くほど高くなる割合。左右に立てた、縦に長い明かりが映る
+/// The shine of a black, glossy surface. `right` and `near` are how much it rises to the right and toward you. Two tall lights, one on each side, are reflected in it
 fn shine(right: f32, near: f32) -> f32 {
     if right.abs() + near.abs() < 0.03 {
-        return 0.0; // 平らな所には、奥の暗がりしか映らない
+        return 0.0; // a flat place reflects only the dark at the back
     }
     let long = 1.0 / (right * right + near * near + 1.0).sqrt();
-    let n = (-right * long, long, -near * long); // 右、上、手前
-    let face = n.1 * SINK + n.2 * STAND; // 見る人のほうを、どれだけ向いているか
+    let n = (-right * long, long, -near * long); // right, up, toward you
+    let face = n.1 * SINK + n.2 * STAND; // how much it faces the viewer
     let back = (2.0 * face * n.0, 2.0 * face * n.1 - SINK, 2.0 * face * n.2 - STAND);
     let across = (back.0 * back.0 + back.2 * back.2).sqrt();
     let side = back.0 / across.max(1.0e-4);
@@ -261,7 +261,7 @@ fn shine(right: f32, near: f32) -> f32 {
     (left + 0.8 * right).min(1.0) * smooth(0.1, 0.3, across)
 }
 
-// ---- 部品
+// ---- The part
 
 impl Piece for Fluid {
     fn size(&self) -> (f32, f32) {
@@ -282,7 +282,7 @@ impl Piece for Fluid {
             let spike = &mut self.spikes[i];
             let loud = (bands[i] + 0.55 * near).min(1.0);
             spike.up = loud > if spike.up { FALL } else { RISE };
-            // 越えるまでは、水面が少しふくらむだけ
+            // Until it goes past, the surface only swells a little
             let goal = if spike.up { 0.16 + 0.84 * span(loud, FALL, 0.92) } else { 0.05 * loud / RISE };
             moving |= if goal > spike.tall.at { spike.tall.swing(goal, 5.0, 0.07, 0.001, seconds) } else { spike.tall.go(goal, 0.07, 0.001, seconds) };
             for (lean, by) in spike.lean.iter_mut().zip([dx, dz]) {
@@ -330,20 +330,20 @@ mod tests {
         (TAU * (hertz * time).fract()).sin()
     }
 
-    /// 1 kHz だけなら、1 kHz のとげだけが立つ。となりの帯は、20 dB より下
+    /// With 1 kHz alone, only the spike at 1 kHz rises. The bands next to it are more than 20 dB below
     #[test]
     fn one_tone_raises_one_spike() {
         let mut fluid = Fluid::new(LARGE);
         play(&mut fluid, 1.0, |time| [tone(1000.0, time) * 0.5; 2]);
         let up: Vec<usize> = (0..MANY).filter(|&i| fluid.spikes[i].up).collect();
-        assert_eq!(up, [17]); // 20 Hz から 17/30 だけ上がった所が、1 kHz
+        assert_eq!(up, [17]); // 1 kHz is 17/30 of the way up from 20 Hz
         assert!(fluid.spikes[17].tall.at > 0.6);
         let loud = |i: usize| fluid.field.ear.bands[i * 95 / 30 - 1..i * 95 / 30 + 2].iter().fold(-120.0, |a: f32, b| a.max(*b));
         assert!(loud(17) - loud(16).max(loud(18)) > 20.0);
         assert_eq!(fluid.says(), "Strongest at 1.00 kHz");
     }
 
-    /// 弱い音では、とげにならない。無音では、平らな水面に戻って止まる
+    /// A weak sound does not make a spike. In silence, it goes back to a flat surface and stops
     #[test]
     fn a_weak_tone_only_swells() {
         let mut fluid = Fluid::new(LARGE);
@@ -355,7 +355,7 @@ mod tests {
         assert!(!fluid.step(0.02));
     }
 
-    /// 指を置くと、近くのとげだけが寄る
+    /// With a finger on it, only the spikes nearby lean over
     #[test]
     fn a_finger_pulls_the_spikes_near_it() {
         let mut fluid = Fluid::new(LARGE);

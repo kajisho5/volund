@@ -1,4 +1,4 @@
-//! 値 1 つを回す・引く部品の見た目。輪は、まっすぐな線を曲げたもの。`volund.toml` の `look` で選ぶ
+//! The looks of the parts that turn or drag one value. A ring is a straight line, bent. Chosen with `look` in `volund.toml`
 
 use crate::view::line::{Point, at};
 use crate::view::motion::{Pose, Spring, ease, mix, span};
@@ -7,72 +7,72 @@ use crate::view::sheet::{BOLD, FAINT, INK, SOFT, Sheet, THIN};
 use std::f32::consts::PI;
 
 const O: Point = at(0.0, 0.0);
-const LEAST: f32 = 0.012; // 0 の所でも、どこにあるかが見えるだけの長さ
+const LEAST: f32 = 0.012; // just long enough to see where it is, even at 0
 
-/// 見た目 1 つ
+/// One look
 #[derive(Clone, Copy, Debug)]
 pub struct Dial {
     draw: fn(&Turn, &Fit, &mut Sheet),
     step: fn(&mut Turn, f32) -> bool,
     pull: Pull,
     pub form: Form,
-    /// 段階のあるつまみのもの
+    /// For knobs with steps
     pub steps: bool,
-    /// 0 の所で引っかかる幅（全体を 1 として）
+    /// How wide it catches at 0 (with the whole as 1)
     snap: f32,
 }
 
-/// 置き方
+/// How it is placed
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Form {
-    /// 輪。まんなかに数
+    /// A ring. The number is in the middle
     Round,
-    /// 輪。まんなかが狭いので、数は小さく
+    /// A ring. The middle is narrow, so the number is small
     Tight,
-    /// まっすぐ。左に名前、右に数
+    /// Straight. The name on the left, the number on the right
     Flat,
 }
 
-/// 引き方
+/// How it is dragged
 #[derive(Clone, Copy, Debug, PartialEq)]
 enum Pull {
-    /// 上か右で増える
+    /// Up or right makes it larger
     Free,
-    /// 中心から離れるほど細かい
+    /// The farther from the center, the finer
     Far,
-    /// 中心のまわりを、この数だけ回ると端から端まで
+    /// Around the center; this many turns go from end to end
     Around(f32),
-    /// 線に沿って。押した所へ飛ぶなら true
+    /// Along the line. true if it jumps to where it is pressed
     Along(bool),
-    /// 押した所にあるもの
+    /// Whatever is where it is pressed
     Place,
 }
 
-/// 置く場所に合わせた大きさ
+/// The size that fits the place it is put in
 #[derive(Clone, Copy)]
 pub struct Fit {
-    /// 輪の半径か、線の長さ
+    /// The radius of the ring, or the length of the line
     pub size: f32,
-    /// まっすぐにほどいたときの長さ
+    /// The length when it is uncurled into a straight line
     pub long: f32,
-    /// 下に名前が近い
+    /// The name is close below
     pub low: bool,
 }
 
-/// 動いている様子
+/// How it is moving
 pub struct Turn {
-    /// 値。0〜1 か、段階の番号
+    /// The value. 0 to 1, or the number of the step
     pub value: f32,
-    /// 太い線が伸び始める所
+    /// Where the thick line starts to grow
     pub zero: f32,
-    /// 段階の数。連続する値なら 0
+    /// How many steps. 0 for a continuous value
     pub count: usize,
     pub held: bool,
-    away: f32, // 何倍細かく引いているか
-    over: f32, // 指のある段
+    away: f32, // how many times finer it is being dragged
+    over: f32, // the step the finger is on
     end: Spring,
     slow: Spring,
-    more: Spring, // つかんでいる度合い
+    more: Spring, // how far it is held
     line: Pose,
     shake: f32,
     time: f32,
@@ -81,7 +81,7 @@ pub struct Turn {
 macro_rules! dials {
     ($($constant:ident $name:literal $draw:ident $step:ident $pull:expr, $form:ident $steps:literal $snap:literal)*) => {
         $(#[allow(missing_docs)] pub const $constant: Dial = Dial { draw: $draw, step: $step, pull: $pull, form: Form::$form, steps: $steps, snap: $snap };)*
-        /// `look` に書ける名前と、その見た目
+        /// The names that can be written in `look`, and their looks
         pub const ALL: &[(&str, Dial)] = &[$(($name, $constant)),*];
     };
 }
@@ -107,7 +107,7 @@ impl Turn {
         turn.line = Pose::at(turn.ends());
         turn
     }
-    /// つかんだ、離した
+    /// Held, or let go
     pub fn hold(&mut self, on: bool) {
         if self.held && !on {
             (self.shake, self.time, self.away) = (((self.value - self.zero).abs() * 2.0).min(1.0), 0.0, 1.0);
@@ -115,7 +115,7 @@ impl Turn {
         self.held = on;
     }
 
-    /// 太い線の、短すぎない両端
+    /// The two ends of the thick line, never too short
     fn between(&self, end: f32) -> (f32, f32) {
         let (a, b) = (self.zero.min(end), self.zero.max(end));
         let (mid, half) = (((a + b) * 0.5).clamp(LEAST * 0.5, 1.0 - LEAST * 0.5), ((b - a) * 0.5).max(LEAST * 0.5));
@@ -127,23 +127,23 @@ impl Turn {
 }
 
 impl Dial {
-    /// 輪なら中心、線なら左の端を (0, 0) にして描く。数と名前は、呼ぶ側が描く
+    /// Draws with (0, 0) at the center of a ring, or at the left end of a line. The caller draws the number and the name
     pub fn draw(&self, turn: &Turn, fit: &Fit, to: &mut Sheet) {
         (self.draw)(turn, fit, to);
     }
-    /// 新しい値へ向かう
+    /// Heads for a new value
     pub fn go(&self, turn: &mut Turn, value: f32) {
         if self.snap > 0.0 && turn.held && value == turn.zero && turn.value != value {
-            turn.more = Spring { at: 1.0, speed: 0.0 }; // 0 で引っかかった
+            turn.more = Spring { at: 1.0, speed: 0.0 }; // caught at 0
         }
         turn.value = value;
     }
-    /// 絵が変わるなら true
+    /// true if the picture changes
     pub fn step(&self, turn: &mut Turn, seconds: f32) -> bool {
         (self.step)(turn, seconds)
     }
 
-    /// 押したときの値（0〜1）。`p` は (0, 0) からの場所。押しただけでは動かないものは None
+    /// The value when pressed (0 to 1). `p` is the place from (0, 0). None for those that do not move just by being pressed
     pub fn press(&self, turn: &mut Turn, fit: &Fit, p: Point) -> Option<f64> {
         turn.away = 1.0;
         match self.pull {
@@ -152,7 +152,7 @@ impl Dial {
             _ => None,
         }
     }
-    /// `from` から `to` へ引いたあとの値（0〜1）。`now` は、丸める前の今の値
+    /// The value after dragging from `from` to `to` (0 to 1). `now` is the current value before rounding
     pub fn pull(&self, turn: &mut Turn, fit: &Fit, (from, to): (Point, Point), now: f64, long: f32, fine: bool) -> f64 {
         let (x, y) = (to.x - from.x, to.y - from.y);
         let by = match self.pull {
@@ -172,24 +172,24 @@ impl Dial {
         turn.over = (p.x / fit.size * count - 0.5).clamp(0.0, count - 1.0);
         f64::from(turn.over.round() / (count - 1.0).max(1.0))
     }
-    /// 0 の近くなら、0 に引き寄せた値
+    /// The value, drawn to 0 if it is close to 0
     pub fn snapped(&self, turn: &Turn, exact: f64) -> f64 {
         let zero = f64::from(turn.zero);
         if (exact - zero).abs() < f64::from(self.snap) { zero } else { exact }
     }
 }
 
-/// 輪の上の場所。真上を 0 として、左右に 135 度まで
+/// A place on the ring. Up to 135 degrees to the left and right, with straight up as 0
 fn place(value: f32) -> f32 {
     (value - 0.5) * 0.75
 }
 
-// ---- 輪：つかむと、ほどけて物差しになる
+// ---- Ring: held, it uncurls into a ruler
 
 fn uncurl(t: &Turn, fit: &Fit, to: &mut Sheet) {
     let (r, open) = (fit.size, t.more.at.clamp(0.0, 1.0));
     let k = 1.0 - open;
-    // 線の上の場所（0〜1）。曲がり具合だけを変えて、輪からまっすぐまで
+    // A place on the line (0 to 1). From ring to straight by changing nothing but the bend
     let on = |s: f32| {
         let (s, bend) = ((s - 0.5) * mix(fit.long, 1.5 * PI * r, k), k / r);
         let turn = s * bend;
@@ -197,7 +197,7 @@ fn uncurl(t: &Turn, fit: &Fit, to: &mut Sheet) {
         at(x, y - r + 8.0 * open)
     };
     to.path((0..=48).map(|i| on(i as f32 / 48.0)), THIN, FAINT);
-    // 動いている間は、先が細く長く伸びる
+    // While it moves, the tip stretches long and thin
     let (low, high) = t.between(t.end.at);
     let (base, end) = if t.end.at < t.zero { (high, low) } else { (low, high) };
     let long = (end - base).abs();
@@ -216,7 +216,7 @@ fn uncurl_step(t: &mut Turn, seconds: f32) -> bool {
     a || b
 }
 
-// ---- 太る輪：押すと太り、2 つの端が追いかける
+// ---- Swelling ring: swells when pressed, and the two ends chase
 
 fn swell(t: &Turn, fit: &Fit, to: &mut Sheet) {
     let (a, b) = t.between(t.end.at.clamp(0.0, 1.0));
@@ -234,13 +234,13 @@ fn swell_step(t: &mut Turn, seconds: f32) -> bool {
     a || b
 }
 
-// ---- まんなか：0 の所に目盛りがあり、少し引っかかる
+// ---- Center: a mark at 0, where it catches slightly
 
 fn centre(t: &Turn, fit: &Fit, to: &mut Sheet) {
     to.arc(O, fit.size, place(0.0), place(1.0), THIN, FAINT);
     let (a, b) = t.line.ends();
     to.arc(O, fit.size, place(a), place(b), BOLD, INK);
-    // 上の部品や名前に届かない長さ
+    // a length that does not reach the part or the name above
     let (r, long) = if fit.low { (fit.size + 5.0, 4.0 + 6.0 * t.more.at) } else { (fit.size + 6.0, 5.0 + 9.0 * t.more.at) };
     to.line(around(O, r, place(t.zero)), around(O, r + long, place(t.zero)), 1.6, INK);
 }
@@ -250,7 +250,7 @@ fn centre_step(t: &mut Turn, seconds: f32) -> bool {
     a || b
 }
 
-// ---- 時計の針：針の先の目盛りが大きくなる
+// ---- Clock hand: the marks at the tip of the hand grow
 
 fn hand(t: &Turn, fit: &Fit, to: &mut Sheet) {
     let (v, r) = (t.end.at, if fit.low { fit.size - 3.0 } else { fit.size });
@@ -268,12 +268,12 @@ fn hand_step(t: &mut Turn, seconds: f32) -> bool {
     t.end.swing(t.value, 3.6, 0.11, 0.0006, seconds)
 }
 
-// ---- うずまき：3 周で 1 つの範囲
+// ---- Spiral: three turns cover one range
 
 const COILS: f32 = 3.0;
 
 fn coil(t: &Turn, fit: &Fit, to: &mut Sheet) {
-    // 下に名前が近ければ、上で終わるように巻く
+    // If the name is close below, it is wound so that it ends at the top
     let (inner, outer, start) = if fit.low { (23.0, 45.0, 0.0) } else { (27.0, 55.0, 0.5) };
     let on = |s: f32| around(O, mix(inner, outer, s), s * COILS + start);
     to.path((0..=150).map(|i| on(i as f32 / 150.0)), 1.0, FAINT);
@@ -287,14 +287,14 @@ fn coil_step(t: &mut Turn, seconds: f32) -> bool {
     a || b
 }
 
-// ---- 拡大鏡：中心から離すほど、目盛りが開いて細かくなる
+// ---- Magnifier: the farther from the center, the more the marks open up and the finer it gets
 
 fn vernier(t: &Turn, fit: &Fit, to: &mut Sheet) {
     let (v, zoom, r) = (t.end.at, 1.0 + t.more.at.max(0.0), fit.size);
     let (a, b) = t.between(v);
     to.arc(O, r - 6.0, place(0.0), place(1.0), THIN, FAINT);
     to.arc(O, r - 6.0, place(a), place(b), BOLD, INK);
-    // 外側の目盛りは、今の値を中心に拡大される。隣の目盛りとの間が開いたら、細かい目盛りが生える
+    // The marks outside are magnified around the current value. Once the gap to the next mark opens, finer marks grow in it
     let open = ease((zoom - 1.0) / 3.0);
     let mid = place(v);
     let (coarse, fine) = (20, 200);
@@ -316,20 +316,20 @@ fn vernier_step(t: &mut Turn, seconds: f32) -> bool {
     a || b
 }
 
-// ---- 線：動いている間だけ、先が尖る
+// ---- Line: the tip is sharp only while it moves
 
 fn line(t: &Turn, fit: &Fit, to: &mut Sheet) {
     to.line(O, at(fit.size, 0.0), THIN, FAINT);
     let x = |v: f32| at(fit.size * v, 0.0);
     let thick = mix(BOLD, 9.0, t.more.at);
-    // 遅れて付いてくる点との差が、先の尖りになる
+    // The difference to a point that follows behind becomes the sharp tip
     let (end, slow) = (t.end.at, t.slow.at);
     let sharp = (end - t.zero).abs() > LEAST && (end - slow).abs() > 0.004 && (end - t.zero) * (slow - t.zero) >= 0.0;
     if !sharp {
         let (a, b) = t.between(end);
         return to.line(x(a), x(b), thick, INK);
     }
-    // 0 から遠いほうへ向かって細くなる
+    // It gets thinner in the direction away from 0
     let (near, away) = if (end - t.zero).abs() < (slow - t.zero).abs() { (end, slow) } else { (slow, end) };
     to.line(x(t.zero.min(near)), x(t.zero.max(near)), thick, INK);
     to.taper((0..=16).map(|i| i as f32 / 16.0).map(|s| (x(mix(near, away, s)), thick * (1.0 - s * s) + 0.01)), INK);
@@ -341,7 +341,7 @@ fn line_step(t: &mut Turn, seconds: f32) -> bool {
     a || b || c
 }
 
-// ---- 弦：0 から引っぱると、離したあと鳴る
+// ---- String: pulled from 0, it rings after it is let go
 
 fn string(t: &Turn, fit: &Fit, to: &mut Sheet) {
     let wave = |x: f32| t.shake * (7.0 * (PI * x).sin() * (t.time * 58.0).cos() + 2.4 * (PI * 3.0 * x).sin() * (t.time * 141.0).cos());
@@ -365,10 +365,10 @@ fn string_step(t: &mut Turn, seconds: f32) -> bool {
     t.end.go(t.value, 0.02, 0.0004, seconds) || shaking
 }
 
-// ---- 段：選んだ段がふくらみ、隣が寄る
+// ---- Steps: the chosen step swells and its neighbors move closer
 
 fn notch(t: &Turn, fit: &Fit, to: &mut Sheet) {
-    // 段ごとの幅を、選んだ所からの近さで分け合う
+    // The width of each step is shared out by how close it is to the chosen place
     let near = |i: usize| (-(i as f32 - t.end.at).powi(2) / 0.45).exp();
     let total: f32 = (0..t.count).map(|i| 1.0 + 1.6 * near(i)).sum();
     let gap = (0.1 / t.count as f32).min(0.008);
@@ -383,11 +383,11 @@ fn notch_step(t: &mut Turn, seconds: f32) -> bool {
     t.end.go(t.value, 0.04, 0.003, seconds)
 }
 
-// ---- せり上がり：指のまわりの段が上がる
+// ---- Rise: the steps around the finger rise
 
 fn dock(t: &Turn, fit: &Fit, to: &mut Sheet) {
     let wide = fit.size / t.count as f32;
-    // 段が多ければ、細くする
+    // With many steps, they are made thinner
     let thick = (wide * 0.62).min(9.0);
     for i in 0..t.count {
         let away = i as f32 - t.end.at;

@@ -1,10 +1,10 @@
-//! 部品の動き。どの部品も、太い線の 2 つの端が、それぞれ行き先へ向かうだけ。
-//! 先の端が先に伸びて、後ろの端があとから追いつく。間隔がばらばらの画面でも、同じ時刻には同じ形になる
+//! How parts move. In every part, all that happens is that the two ends of a thick line each head for their goal.
+//! The front end reaches out first and the back end catches up. Even on screens with uneven intervals, the shape is the same at the same time
 
-pub(crate) const LEAD: f32 = 0.028; // 先の端の速さ（秒）。この 4 倍ほどで、ほとんど着く
-pub(crate) const TRAIL: f32 = 0.062; // 後ろの端の速さ（秒）
+pub(crate) const LEAD: f32 = 0.028; // how fast the front end is (seconds). It is almost there after about 4 times this
+pub(crate) const TRAIL: f32 = 0.062; // how fast the back end is (seconds)
 
-/// 行き先へ向かう数 1 つ
+/// One number on its way to a goal
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Spring {
     pub at: f32,
@@ -16,7 +16,7 @@ impl Spring {
         Spring { at, speed: 0.0 }
     }
 
-    /// 行き過ぎずに `goal` へ。`pace` は速さ（秒）、`fine` は着いたことにする差。まだ動いていれば true
+    /// Goes to `goal` without overshooting. `pace` is how fast (seconds), `fine` is the difference that counts as arrived. true if it is still moving
     pub fn go(&mut self, goal: f32, pace: f32, fine: f32, seconds: f32) -> bool {
         if *self == Spring::new(goal) {
             return false;
@@ -29,7 +29,7 @@ impl Spring {
         self.settle(goal, fine)
     }
 
-    /// 行き過ぎて、揺れながら `goal` へ。`hertz` は揺れる速さ、`fade` は揺れが 1/e になる秒数
+    /// Goes to `goal`, overshooting and swinging. `hertz` is how fast it swings, `fade` is the seconds until the swing is 1/e
     pub fn swing(&mut self, goal: f32, hertz: f32, fade: f32, fine: f32, seconds: f32) -> bool {
         if *self == Spring::new(goal) {
             return false;
@@ -50,10 +50,10 @@ impl Spring {
     }
 }
 
-/// 着いたことにする差（画素）
+/// The difference that counts as arrived (pixels)
 const FINE: f32 = 0.02;
 
-/// 太い線の、始まりと終わり。等倍での画素
+/// The start and end of a thick line. Pixels at 100 %
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Pose {
     pub from: Spring,
@@ -67,11 +67,11 @@ impl Pose {
     pub fn ends(&self) -> (f32, f32) {
         (self.from.at, self.to.at)
     }
-    /// `goal` へ `seconds` だけ進む。着いていて、何も変わらなければ false
+    /// Moves on by `seconds` towards `goal`. false if it has arrived and nothing changes
     pub fn step(&mut self, goal: (f32, f32), seconds: f32) -> bool {
         self.step_at(goal, (LEAD, TRAIL), FINE, seconds)
     }
-    /// 先の端と後ろの端の速さ、着いたことにする差を決めて進む
+    /// Moves on with the given speeds for the front and back ends, and the given difference that counts as arrived
     pub fn step_at(&mut self, goal: (f32, f32), pace: (f32, f32), fine: f32, seconds: f32) -> bool {
         if *self == Pose::at(goal) {
             return false;
@@ -84,22 +84,22 @@ impl Pose {
     }
 }
 
-/// 部品 1 つの太い線。選ぶ部品では、押した瞬間に太くなり、力をためてから動く
+/// The thick line of one part. In parts for choosing, it swells the moment it is pressed, and gathers itself before it moves
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) struct Leap {
     pose: Pose,
     goal: (f32, f32),
-    base: (f32, f32), // ためている間、いる所
-    swell: Spring, // 1 で、いちばん太い
-    wait: f32,     // 動き出すまでの秒数
+    base: (f32, f32), // where it stays while it gathers
+    swell: Spring, // thickest at 1
+    wait: f32,     // seconds until it starts to move
 }
 
 impl Leap {
-    const HOLD: f32 = 0.085; // ためる時間（秒）
-    const SWELL: f32 = 0.018; // 太くなる速さと、戻る速さ（秒）
+    const HOLD: f32 = 0.085; // how long it gathers (seconds)
+    const SWELL: f32 = 0.018; // how fast it swells, and how fast it goes back (seconds)
     const FALL: f32 = 0.05;
-    const MOST: f32 = 2.375; // いちばん太いとき、何倍か
-    const NEAR: f32 = 6.0; // 着いたも同じとみなす差（画素）。残りは、ためている間に進む
+    const MOST: f32 = 2.375; // how many times as thick it is at its thickest
+    const NEAR: f32 = 6.0; // the difference that counts as good as arrived (pixels). The rest is covered while it gathers
 
     pub(crate) const fn at(goal: (f32, f32)) -> Self {
         Leap { pose: Pose::at(goal), goal, base: goal, swell: Spring::new(0.0), wait: 0.0 }
@@ -107,11 +107,11 @@ impl Leap {
     pub(crate) fn ends(&self) -> (f32, f32) {
         self.pose.ends()
     }
-    /// 太さが何倍か
+    /// How many times as thick it is
     pub(crate) fn thick(&self) -> f32 {
         mix(1.0, Self::MOST, self.swell.at)
     }
-    /// `goal` へ `seconds` だけ進む。`gathers` なら、ためてから出る。まだ動いている途中なら、ためずにそのまま向きを変える
+    /// Moves on by `seconds` towards `goal`. With `gathers`, it gathers before it leaves. If it is still moving, it changes direction without gathering
     pub(crate) fn step(&mut self, goal: (f32, f32), gathers: bool, seconds: f32) -> bool {
         if goal != self.goal {
             let (from, to) = self.pose.ends();
@@ -131,19 +131,19 @@ impl Leap {
         if left <= 0.0 {
             return held;
         }
-        // どちらも必ず進める
+        // Both are always moved on
         let (went, fell) = (self.pose.step(goal, left), self.swell.go(0.0, Self::FALL, 0.001, left));
         held || went || fell
     }
 }
 
-/// 0〜1 の中で、始まりと終わりがゆるやかな進み方
+/// A way of going from 0 to 1 with a gentle start and end
 pub fn ease(x: f32) -> f32 {
     let x = x.clamp(0.0, 1.0);
     x * x * (3.0 - 2.0 * x)
 }
 
-/// `a` から `b` までのうち、`t` がどこにいるか（0〜1）
+/// Where `t` is between `a` and `b` (0 to 1)
 pub fn span(t: f32, a: f32, b: f32) -> f32 {
     if b - a < 1.0e-6 { f32::from(t >= b) } else { ((t - a) / (b - a)).clamp(0.0, 1.0) }
 }

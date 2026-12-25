@@ -2,7 +2,7 @@
 id       = "com.example.plain-gain"
 name     = "Plain Gain"
 version  = "0.1.0"
-summary  = "音量を変えるだけの、いちばん小さい見本"
+summary  = "The smallest example: it only changes the volume"
 features = ["utility"]
 
 [maker]
@@ -12,7 +12,7 @@ code = "Exmp"
 [[param]]
 id      = "gain"
 name    = "Gain"
-help    = "音量。0 dB なら、入った音がそのまま出る"
+help    = "Volume. At 0 dB the sound comes out as it went in"
 unit    = "dB"
 min     = -60.0
 max     = 12.0

@@ -1,4 +1,4 @@
-//! volund forge：つまみのコードを作り、cargo でビルドして、build/ に置く（docs/spec.md 13 章）
+//! volund forge: makes the code of the knobs, builds with cargo, and puts the result in build/ (docs/spec.md, chapter 13)
 
 use crate::check;
 use crate::cli::{Args, Opt};
@@ -22,7 +22,7 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::time::{Duration, UNIX_EPOCH};
 
-const MAX_ERRORS: usize = 20; // コンパイルエラーは、最初のもの以外は巻き添えのことが多い
+const MAX_ERRORS: usize = 20; // compile errors after the first one often only follow from it
 
 pub fn options() -> Vec<Opt> {
     vec![
@@ -35,7 +35,7 @@ pub fn options() -> Vec<Opt> {
 
 pub fn run(args: &Args, report: &mut Report) -> Done<()> {
     let (project, lock) = check::inspect(&args.root, report, false)?;
-    report.skipped.clear(); // 検査のほうの「未実施」。ここで知らせるのは、作れない形式だけ
+    report.skipped.clear(); // the "skipped" of the checks. What is reported here is only the formats that cannot be built
     let goals = aim(&args.texts("--target"), args.has("--debug"), report)?;
     let formats = choose(&project, &args.texts("--format"), &goals, report)?;
     let mut forge = Forge { build: args.root.join("build"), project: &project, debug: args.has("--debug"), report };
@@ -51,9 +51,9 @@ pub fn run(args: &Args, report: &mut Report) -> Done<()> {
     Ok(())
 }
 
-// ---- 相手の OS ----
+// ---- The systems to build for ----
 
-/// 作る相手と、build/ の中の置き場所
+/// A system to build for, and its place inside build/
 type Goal = (&'static Target, PathBuf);
 
 fn aim(asked: &[String], debug: bool, report: &mut Report) -> Done<Vec<Goal>> {
@@ -69,9 +69,9 @@ fn aim(asked: &[String], debug: bool, report: &mut Report) -> Done<Vec<Goal>> {
     Ok(vec![(here, base.to_path_buf())])
 }
 
-// ---- 形式 ----
+// ---- Formats ----
 
-/// できたものの名前の終わり。まだ作れない形式なら None
+/// The end of the name of the result. None for a format that cannot be built yet
 pub fn suffix(format: &str) -> Option<&'static str> {
     match format {
         "clap" => Some(".clap"),
@@ -80,12 +80,12 @@ pub fn suffix(format: &str) -> Option<&'static str> {
         _ => None,
     }
 }
-/// その OS に、その形式があるか
+/// Does that system have that format?
 fn has_format(target: &Target, format: &str) -> bool {
     format != "au" || target.os == "macos"
 }
 
-/// 今回作る形式。作れないものは、理由を report に入れて飛ばす
+/// The formats to build this time. For those that cannot be built, puts the reason into report and skips them
 fn choose(project: &Project, asked: &[String], goals: &[Goal], report: &mut Report) -> Done<Vec<&'static str>> {
     if let Some(format) = asked.iter().find(|format| !project.formats.contains(format)) {
         let title = say!("{format} は、この製品の形式に入っていない", "{format} is not one of the formats of this product");
@@ -109,7 +109,7 @@ fn choose(project: &Project, asked: &[String], goals: &[Goal], report: &mut Repo
     Ok(can)
 }
 
-/// ホストが読む形。置く場所と、その中身。中のライブラリは、どの形式も同じ
+/// The form a host reads: where to put it, and its contents. The library inside is the same in every format
 pub fn bundle(target: &Target, project: &Project, lock: &Lock, format: &str, binary: &[u8]) -> Vec<(PathBuf, Vec<u8>)> {
     let mut files = Vec::new();
     if target.os == "macos" {
@@ -120,7 +120,7 @@ pub fn bundle(target: &Target, project: &Project, lock: &Lock, format: &str, bin
     files.push((program(target, &project.name, format), binary.to_vec()));
     files
 }
-/// できたもののうち、プログラムが入っているファイル
+/// The file in the result that holds the program
 pub fn program(target: &Target, name: &str, format: &str) -> PathBuf {
     let out = PathBuf::from(format!("{name}{}", suffix(format).unwrap_or_default()));
     let (contents, cpu) = (out.join("Contents"), kit::cpu(target.triples[0]));
@@ -132,7 +132,7 @@ pub fn program(target: &Target, name: &str, format: &str) -> PathBuf {
     }
 }
 
-/// macOS の Info.plist
+/// The Info.plist of macOS
 fn info(project: &Project, lock: &Lock, format: &str) -> String {
     let entries = [
         ("CFBundleDevelopmentRegion", "en"),
@@ -149,7 +149,7 @@ fn info(project: &Project, lock: &Lock, format: &str) -> String {
     let rows = |entries: &[(&str, &str)], tabs: &str| -> String {
         entries.iter().map(|(key, value)| format!("{tabs}<key>{key}</key>\n{tabs}<string>{}</string>\n", plain(value))).collect()
     };
-    // macOS は、この表で AU を見つける
+    // macOS finds the AU through this table
     let component = if format == "au" {
         let entries = [
             ("name", &*format!("{}: {}", project.maker_name, project.name)),
@@ -159,7 +159,7 @@ fn info(project: &Project, lock: &Lock, format: &str) -> String {
             ("manufacturer", &project.maker_code),
             ("factoryFunction", "volund_au_factory"),
         ];
-        // 1.2.3 は 0x010203。1 つの数は 255 まで
+        // 1.2.3 is 0x010203. Each number goes up to 255
         let version = project.version.split('.').fold(0, |sum, part| sum << 8 | part.parse().unwrap_or(255).min(255_u32));
         format!(
             "\t<key>AudioComponents</key>\n\t<array>\n\t\t<dict>\n{}\t\t\t<key>version</key>\n\t\t\t<integer>{version}</integer>\n\
@@ -177,7 +177,7 @@ fn info(project: &Project, lock: &Lock, format: &str) -> String {
     )
 }
 
-// ---- ビルド ----
+// ---- Building ----
 
 struct Forge<'a> {
     project: &'a Project,
@@ -186,11 +186,11 @@ struct Forge<'a> {
     report: &'a mut Report,
 }
 
-/// 名前（相手を選んだときは「windows/clap」の形）、場所、大きさ
+/// The name (in the form "windows/clap" when systems were chosen), the place, the size
 type Made = (String, PathBuf, usize);
 
 impl Forge<'_> {
-    /// ファイルを読み書きできなければ、理由を report に入れて止まる
+    /// If a file cannot be read or written, puts the reason into report and stops
     fn io<T>(&mut self, done: Result<T, Trouble>) -> Done<T> {
         done.or_else(|Trouble { file, why }| {
             if is_stopped() {
@@ -223,7 +223,7 @@ impl Forge<'_> {
         Ok(made)
     }
 
-    /// forge が作ったものを消す。検査の結果などは残す
+    /// Deletes what forge made. The results of the checks and so on stay
     fn clean(&self) -> Result<(), Trouble> {
         for path in files::list(&self.build).at(&self.build)? {
             let name = path.file_name().unwrap_or_default().to_string_lossy();
@@ -235,7 +235,7 @@ impl Forge<'_> {
         Ok(())
     }
 
-    /// 前の forge が、書いている途中で止められたときの残りを消す。配るもののフォルダに、混ざらないように
+    /// Deletes what is left when an earlier forge was stopped while writing, so that it does not get mixed into the folder that is handed out
     fn sweep(&self) -> Result<(), Trouble> {
         let mut rest = files::list(&self.build).at(&self.build)?;
         while let Some(path) = rest.pop() {
@@ -248,7 +248,7 @@ impl Forge<'_> {
         Ok(())
     }
 
-    /// 製品の Cargo.toml と src/ が読むもの。VOLUND の中身もここに書くので、製品のフォルダだけで、ビルドも IDE も動く
+    /// What the Cargo.toml and src/ of the product read. The contents of VOLUND are written here too, so the build and an IDE work with the product folder alone
     fn prepare(&self, lock: &Lock) -> Result<(), Trouble> {
         files::put(&self.build.join("volund.rs"), code::code(self.project, lock).as_bytes(), false)?;
         let library = self.build.join("volund");
@@ -256,7 +256,7 @@ impl Forge<'_> {
         let source = library.join("src");
         let old = check::walk(&source, false).into_iter().flat_map(|folder| folder.files);
         for path in old.filter(|path| !source::files().any(|(name, _)| *path == source.join(name))) {
-            files::remove(&path)?; // 前のバージョンの VOLUND にだけあったファイル
+            files::remove(&path)?; // a file that only an earlier version of VOLUND had
         }
         for (name, data) in source::files() {
             files::put(&source.join(name), data, false)?;
@@ -264,7 +264,7 @@ impl Forge<'_> {
         Ok(())
     }
 
-    /// cargo を動かす。戻り値は、相手ごとの、できたライブラリの中身
+    /// Runs cargo. Returns the contents of the library made for each system
     fn cargo(&mut self, goals: &[Goal]) -> Done<Vec<Vec<u8>>> {
         let (root, work) = (self.project.root.clone(), self.build.join("cargo"));
         let triples: Vec<&str> = goals.iter().flat_map(|goal| goal.0.triples).copied().collect();
@@ -284,10 +284,10 @@ impl Forge<'_> {
                 command.env("MACOSX_DEPLOYMENT_TARGET", "11.0");
             }
             if !cfg!(target_os = "macos") {
-                command.env("SDKROOT", work.join("kit")); // rustc が、この PC にない Xcode を探さないように
+                command.env("SDKROOT", work.join("kit")); // so that rustc does not look for Xcode, which this computer does not have
             }
         }
-        command.env_remove("RUSTFLAGS").env_remove("CARGO_ENCODED_RUSTFLAGS").current_dir(&root); // 中身は flags に入れた
+        command.env_remove("RUSTFLAGS").env_remove("CARGO_ENCODED_RUSTFLAGS").current_dir(&root); // their contents are already in flags
 
         let said = loop {
             let (is_done, lines, text) = self.compile(&mut command)?;
@@ -341,14 +341,14 @@ impl Forge<'_> {
         Ok(binaries)
     }
 
-    /// 使う Rust が入っている場所
+    /// The place where the Rust in use is installed
     fn sysroot(&self) -> Option<PathBuf> {
         let said = process::run(tool("RUSTC", "rustc").args(["--print", "sysroot"]).current_dir(&self.project.root), Duration::from_secs(60)).ok()?;
         let place = PathBuf::from(String::from_utf8(said.out).ok()?.trim());
         place.join("lib").join("rustlib").is_dir().then_some(place)
     }
 
-    /// 標準ライブラリのソースを入れてある PC では、その場所が、できるものに入る。入れていない PC と同じ、もとの名前に戻す指定
+    /// On a computer with the source of the standard library installed, its place gets into the result. This setting turns it back into the original name, the same as on a computer without it
     fn standard_sources(&self) -> Option<String> {
         let place = self.sysroot()?.join("lib").join("rustlib").join("src").join("rust");
         if !place.exists() {
@@ -359,31 +359,31 @@ impl Forge<'_> {
         Some(format!("--remap-path-prefix={}=/rustc/{commit}", place.display()))
     }
 
-    /// rustc に渡す設定。利用者の .cargo/config.toml や環境変数にある設定も、そのまま残る
+    /// The settings passed to rustc. Those in the user's .cargo/config.toml and environment variables stay in effect
     fn flags(&self, work: &Path, triple: &str, sources: Option<&str>) -> Result<Vec<String>, Trouble> {
         let mut flags: Vec<String> = match (env::var("CARGO_ENCODED_RUSTFLAGS"), env::var("RUSTFLAGS")) {
             (Ok(text), _) => text.split('\x1f').filter(|word| !word.is_empty()).map(str::to_string).collect(),
             (_, Ok(text)) => text.split_whitespace().map(str::to_string).collect(),
             _ => Vec::new(),
         };
-        // 決まった数の sin などを、コンパイラが先に計算すると、作った PC の答えになる。できるものの中で計算させれば、どこでも同じ答え
+        // If the compiler computed things like the sin of a fixed number beforehand, the answer would be that of the computer it was built on. Computed inside the result, it is the same everywhere
         flags.push("-Cllvm-args=-disable-fp-call-folding".to_string());
         if !self.debug {
-            // この PC の場所や、作った人の名前を、できるものに入れない。どこで作っても同じものになる。両方に当たるときは、あとのほうが勝つ
+            // Places on this computer and the name of whoever built it do not go into the result. It comes out the same wherever it is built. When both match, the later one wins
             flags.extend(env::home_dir().map(|home| format!("--remap-path-prefix={}=~", home.display())));
             flags.extend(sources.map(str::to_string));
             flags.push(format!("--remap-path-prefix={}=.", self.project.root.display()));
             if triple.contains("windows") {
-                flags.extend(["-Clink-arg=/DEBUG:NONE", "-Clink-arg=/BREPRO"].map(str::to_string)); // 作った時刻や、場所から決まる番号も入れない
+                flags.extend(["-Clink-arg=/DEBUG:NONE", "-Clink-arg=/BREPRO"].map(str::to_string)); // the time it was made, and the number derived from places, do not go in either
             }
         }
-        // macOS のライブラリは、自分の名前を持つ。書かないと、この PC のフォルダの場所が入る
+        // A library of macOS holds its own name. If it is not given, the place of the folder on this computer goes in
         let own_name = format!("@rpath/{}", self.project.id);
         if self.project.system_linker {
             if triple.contains("windows") {
-                flags.push("-Ctarget-feature=+crt-static".to_string()); // Visual C++ のランタイムを入れていない PC でも動くように
+                flags.push("-Ctarget-feature=+crt-static".to_string()); // so that it also runs on computers without the Visual C++ runtime
             } else if triple.contains("linux") {
-                flags.push("-Clink-arg=-Wl,-z,defs".to_string()); // 中身のない関数を、DAW が開くときでなく、ここで見つける
+                flags.push("-Clink-arg=-Wl,-z,defs".to_string()); // finds functions without a body here, not when the DAW opens it
             } else {
                 flags.push(format!("-Clink-arg=-Wl,-install_name,{own_name}"));
             }
@@ -394,13 +394,13 @@ impl Forge<'_> {
         }
         let kit = kit::prepare(&work.join("kit").join(triple), triple)?;
         if kit.is_new {
-            files::remove(&work.join(triple))?; // cargo は、つなぐ部品が変わったことに気づかない
+            files::remove(&work.join(triple))?; // cargo does not notice that the parts to link have changed
         }
         flags.extend(kit.flags);
         Ok(flags)
     }
 
-    /// cargo を動かす。うまくいったか、知らせの全部、記録の文
+    /// Runs cargo. Whether it worked, all of its messages, and the text for the log
     fn compile(&mut self, command: &mut Command) -> Done<(bool, Vec<Value>, String)> {
         let log = self.build.join("log").join("forge.log");
         let name = from(&self.project.root, &log);
@@ -425,12 +425,12 @@ fn has(data: &[u8], word: &[u8]) -> bool {
     data.windows(word.len()).any(|part| part == word)
 }
 
-/// つなげなかった理由が、標準ライブラリの使う名前が一覧にないことなら、足す。やり直せるか
+/// If linking failed because a name that the standard library uses is not in the list, adds it. Is it worth another try?
 fn learn(work: &Path, triples: &[&str], told: &[&Value]) -> Result<bool, Trouble> {
     let mut is_new = false;
     for message in told {
         let text = notes(message);
-        // どの相手の分かは、つなぐコマンドの中の、部品の場所で分かる
+        // which system it is for can be told from the place of the parts in the link command
         let place = text.replace('\\', "/").replace("//", "/");
         for triple in triples.iter().filter(|triple| place.contains(&format!("/kit/{triple}"))) {
             let kit = work.join("kit").join(triple);
@@ -443,16 +443,16 @@ fn learn(work: &Path, triples: &[&str], told: &[&Value]) -> Result<bool, Trouble
     Ok(is_new)
 }
 
-/// cargo の知らせのうち、コンパイラの言葉
+/// Of the messages of cargo, the words of the compiler
 fn messages(lines: &[Value]) -> impl Iterator<Item = &Value> {
     lines.iter().filter(|line| line.at("reason").text() == Some("compiler-message")).map(|line| line.at("message"))
 }
-/// コンパイラの言葉に付いた、説明の全部
+/// All the notes attached to the words of the compiler
 fn notes(message: &Value) -> String {
     message.at("children").list().iter().filter_map(|child| child.at("message").text()).collect::<Vec<_>>().join("\n")
 }
 
-/// 同じ製品の forge を 1 つずつ動かす。戻り値を捨てるか、途中で終わると、OS が鍵を外す
+/// Runs forge for the same product one at a time. When the returned value is dropped, or the program ends halfway, the system releases the lock
 fn alone(build: &Path) -> Result<File, Trouble> {
     fs::create_dir_all(build).at(build)?;
     let path = build.join(".forge-lock");
@@ -466,20 +466,20 @@ fn alone(build: &Path) -> Result<File, Trouble> {
     Ok(file)
 }
 
-/// Rust の道具。環境変数で、別のものを指定できる
+/// A tool of Rust. An environment variable can name another one
 fn tool(variable: &str, name: &str) -> Command {
     let mut path = env::var_os("PATH").unwrap_or(if cfg!(windows) { "." } else { "/usr/bin:/bin" }.into());
     let home = env::var_os("CARGO_HOME").map(PathBuf::from).or(env::home_dir().map(|home| home.join(".cargo")));
     if let Some(home) = home {
         path.push(if cfg!(windows) { ";" } else { ":" });
-        path.push(home.join("bin")); // 入れたばかりだと、開いている端末の PATH にはまだない
+        path.push(home.join("bin")); // right after installing, it is not in the PATH of an open terminal yet
     }
     let mut command = Command::new(env::var_os(variable).unwrap_or(name.into()));
     command.env("PATH", path).env("CARGO_TERM_COLOR", "never");
     command
 }
 
-/// 端末にそのまま貼れる形のコマンド
+/// The command in a form that can be pasted into a terminal as it is
 fn shell(command: &Command) -> String {
     let is_plain = |word: &str| !word.is_empty() && word.chars().all(|c| c.is_ascii_alphanumeric() || "_@%+=:,./-".contains(c));
     let quote = |word: &OsStr| {
@@ -489,10 +489,10 @@ fn shell(command: &Command) -> String {
     [command.get_program()].into_iter().chain(command.get_args()).map(quote).collect::<Vec<_>>().join(" ")
 }
 
-// cargo は、ファイルの日付が前のビルドより新しいかだけを見る。日付の古いファイルに差し替えると気づかないので、
-// 使ったファイルの日付を覚えておき、違っていたら最初から作り直す
+// cargo only looks at whether the date of a file is newer than the last build. It does not notice when a file is replaced by one with an older date,
+// so the dates of the files that were used are remembered, and if they differ, everything is built again from the start
 
-/// 1 行目は、できたものの日付。これより新しいファイルなら、cargo も気づく。あとは、使ったファイルの日付と名前
+/// The first line is the date of the result. With a file newer than this, cargo notices too. After that, the dates and names of the files that were used
 fn used(work: &Path, triple: &str) -> PathBuf {
     work.join(format!("used-{triple}.txt"))
 }
@@ -504,7 +504,7 @@ fn date_of(path: impl AsRef<Path>) -> Option<u128> {
 
 fn remember(work: &Path, triple: &str, library: &Path) -> Result<(), Trouble> {
     let mut text = format!("{}\n", date_of(library).unwrap_or(u128::MAX));
-    // 隣に、使ったファイルの一覧がある。名前の中の空白には、\ が付く
+    // next to it is a list of the files that were used. A space inside a name has a \ in front of it
     let listed = fs::read_to_string(library.with_extension("d")).unwrap_or_default();
     let names = listed.trim().split_once(": ").map_or("", |two| two.1).replace("\\ ", "\0");
     for name in names.split(' ').map(|name| name.replace('\0', " ")) {
@@ -526,7 +526,7 @@ fn forget_if_missed(work: &Path, triples: &[&str]) -> Result<(), Trouble> {
     if triples.iter().any(is_stale) { files::remove(work) } else { Ok(()) }
 }
 
-// ---- 足りない道具 ----
+// ---- Missing tools ----
 
 fn rustup() -> &'static str {
     if cfg!(windows) {
@@ -549,19 +549,19 @@ fn linker() -> &'static str {
     }
 }
 
-/// 「cargo 1.88.0 (…)」のような文にあるバージョン
+/// The version in a text like "cargo 1.88.0 (…)"
 fn version(text: &str) -> Option<(u32, u32)> {
     let mut numbers = text.split_whitespace().find(|word| word.starts_with(|c: char| c.is_ascii_digit()))?.split('.');
     Some((numbers.next()?.parse().ok()?, numbers.next()?.parse().ok()?))
 }
 
-// ---- エラーの読み取り ----
+// ---- Reading the errors ----
 
-/// エラーの場所。ファイルと行
+/// The place of an error: file and line
 type Spot = Option<(String, Option<usize>)>;
 
 impl Forge<'_> {
-    /// 製品の中のファイルなら、製品のフォルダからの場所。rustc は、いちばん上のワークスペースからの場所で書く
+    /// For a file inside the product, its place from the product folder. rustc writes places from the topmost workspace
     fn inside(&self, name: &str) -> Option<String> {
         let root = &self.project.root;
         let path = root.ancestors().map(|base| base.join(name)).find(|path| path.is_file())?;
@@ -569,7 +569,7 @@ impl Forge<'_> {
         path.starts_with(&root).then(|| from(&root, &path)).filter(|name| !name.starts_with("build/volund/"))
     }
 
-    /// エラーの場所と、そこに付いた言葉。マクロの中なら、製品のコードでそれを使った所
+    /// The place of an error, and the words attached to it. If it is inside a macro, the place in the product code that used the macro
     fn spot(&self, message: &Value) -> (Spot, Option<String>) {
         let mut spans: Vec<&Value> = message.at("spans").list().iter().collect();
         spans.sort_by_key(|span| span.at("is_primary").flag() != Some(true));
@@ -588,7 +588,7 @@ impl Forge<'_> {
         spans.first().map_or((None, None), |span| (Some((name(span), line(span))), label(span)))
     }
 
-    /// 失敗の理由を report に入れて、止まる
+    /// Puts the reason for the failure into report and stops
     fn explain<T>(&mut self, told: &[&Value], text: &str) -> Done<T> {
         let log = from(&self.project.root, &self.build.join("log").join("forge.log"));
         let mut errors: Vec<(&str, Spot, Option<String>, &Value)> = Vec::new();
@@ -596,7 +596,7 @@ impl Forge<'_> {
             let title = message.at("message").text().unwrap_or_default();
             let (spot, label) = self.spot(message);
             let is_error = message.at("level").text().is_some_and(|level| level.starts_with("error")) && !title.starts_with("aborting due to");
-            // マクロの中の 2 か所で使っていると、同じものが 2 つ出る
+            // if a macro uses it in 2 places, the same one comes twice
             if is_error && !errors.iter().any(|error| error.0 == title && error.1 == spot) {
                 errors.push((title, spot, label, message));
             }
@@ -633,10 +633,10 @@ impl Forge<'_> {
         Err(Stop(BUILD))
     }
 
-    /// 相手の OS 用の標準ライブラリがないのが理由なら、入れ方を出して止まる
+    /// If the reason is that the standard library for the system is missing, says how to install it and stops
     fn check_targets(&mut self, triples: &[&str], told: &[&Value]) -> Done<()> {
         if !told.iter().any(|message| message.at("code").at("code").text() == Some("E0463")) {
-            return Ok(()); // 「can't find crate」でなければ、別の理由
+            return Ok(()); // if it is not "can't find crate", the reason is another one
         }
         let Some(place) = self.sysroot() else { return Ok(()) };
         let lost: Vec<&str> = triples.iter().copied().filter(|triple| !place.join("lib").join("rustlib").join(triple).join("lib").exists()).collect();
@@ -648,7 +648,7 @@ impl Forge<'_> {
         self.report.stop(MISSING, Problem::new("tool", title).found(&lost).fix(format!("rustup target add {lost}")))
     }
 
-    /// 古い Rust なら、直し方を出して止まる
+    /// If Rust is too old, says how to fix it and stops
     fn check_rust(&mut self) -> Done<()> {
         let needed = env!("CARGO_PKG_RUST_VERSION");
         let said = process::run(tool("CARGO", "cargo").arg("--version").current_dir(&self.project.root), Duration::from_secs(60));
@@ -661,7 +661,7 @@ impl Forge<'_> {
         self.report.stop(MISSING, problem)
     }
 
-    /// cargo 自身の失敗。「error: 」から始まる段落に、理由が書いてある
+    /// A failure of cargo itself. The reason is in the paragraph that begins with "error: "
     fn explain_cargo(&mut self, text: &str) {
         let mut paragraphs: Vec<(&str, Vec<&str>)> = Vec::new();
         let mut open = false;
@@ -681,7 +681,7 @@ impl Forge<'_> {
         for (title, rest) in paragraphs {
             let mut problem = Problem::new("cargo", title);
             problem.found = Some(rest.join("\n").trim().to_string()).filter(|text| !text.is_empty());
-            // 「--> Cargo.toml:3:1」の形
+            // the form "--> Cargo.toml:3:1"
             let spot = rest.iter().find_map(|line| line.trim_start().strip_prefix("--> ")?.rsplit_once(':')?.0.rsplit_once(':'));
             if let Some((file, line)) = spot {
                 problem = problem.at(self.inside(file).unwrap_or(file.to_string()), line.parse().ok());
@@ -692,7 +692,7 @@ impl Forge<'_> {
 
     fn explain_linker(&mut self, title: &str, message: &Value) {
         let notes = message.at("children").list().iter().filter_map(|child| child.at("message").text());
-        let lines: Vec<&str> = notes.flat_map(str::lines).filter(|line| !line.contains("\" \"")).map(str::trim).collect(); // 動かしたコマンドは除く
+        let lines: Vec<&str> = notes.flat_map(str::lines).filter(|line| !line.contains("\" \"")).map(str::trim).collect(); // without the command that was run
         let mut lost: Vec<&str> = Vec::new();
         for line in &lines {
             let is_reason = ["undefined", "unresolved", "duplicate", "unable to find", "not found for", "could not open"].iter().any(|word| line.to_lowercase().contains(word));
@@ -711,7 +711,7 @@ impl Forge<'_> {
         }
         for line in lost.into_iter().take(MAX_ERRORS) {
             if self.report.problems.iter().any(|problem| problem.title == line) {
-                continue; // ほかの OS 用でも、同じ理由
+                continue; // the same reason, for another system
             }
             let mut problem = Problem::new("link", line);
             if !self.project.system_linker && !line.contains("duplicate") {
@@ -726,12 +726,12 @@ impl Forge<'_> {
     }
 }
 
-/// rustc が勧める直し方
+/// The fix that rustc suggests
 fn advice(message: &Value) -> Option<String> {
     let mut texts = Vec::new();
     for child in message.at("children").list() {
         let text = child.at("message").text().unwrap_or_default();
-        let is_note = ["the trait ", "the following ", "the full "].iter().any(|start| text.starts_with(start)); // 直し方でなく、説明
+        let is_note = ["the trait ", "the following ", "the full "].iter().any(|start| text.starts_with(start)); // a note, not a fix
         if child.at("level").text() != Some("help") || is_note {
             continue;
         }

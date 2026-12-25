@@ -4,7 +4,7 @@ __pycache__/
 *.pyc
 .DS_Store
 
-# 秘密
+# Secrets
 .env
 .env.*
 !.env.example
@@ -13,8 +13,8 @@ __pycache__/
 *.pem
 *.key
 
-# Avid の SDK は入れない
+# The Avid SDK stays out
 [Aa][Aa][Xx]*[Ss][Dd][Kk]*/
 
-# Rust の部品置き場
+# Where Rust puts what it builds
 target/

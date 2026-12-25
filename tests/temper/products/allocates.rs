@@ -1,4 +1,4 @@
-//! R01：音の処理の中で、`Vec` を作る
+//! R01: makes a `Vec` during the audio processing
 
 use volund::prelude::*;
 

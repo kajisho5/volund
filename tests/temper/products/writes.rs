@@ -1,4 +1,4 @@
-//! 正しい製品：Shape が Hard の間に聴いた、いちばん大きい音から Drive を決めて書く
+//! A correct product: sets Drive from the loudest sound heard while Shape is Hard, and writes it
 
 use volund::prelude::*;
 

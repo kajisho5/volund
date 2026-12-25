@@ -1,21 +1,21 @@
-//! 音の絵の一覧。製品の窓では、`[[readout]]` の `look` で選ぶ。使ったものだけが、製品に入る
+//! The list of pictures of sound. In the window of a product, they are picked by `look` in `[[readout]]`. Only the ones that are used go into the product
 
 use super::{Entry, LARGE, fire, grain, graph, light, own, solid, water};
 use crate::view::gauge::{Gauge, Reads, Scale};
 use crate::view::line::Area;
 use crate::view::piece::Piece;
 
-/// 絵の高さ。上下の空きも入れる
+/// Height of a picture, with the space above and below
 pub const HIGH: f32 = 246.0;
 const SIDE: f32 = 16.0;
 
-/// 大きさを決めて作る
+/// Makes one of the size it is given
 pub type Make = fn(f32, f32) -> Box<dyn Piece>;
 
 pub fn plot(wide: f32, high: f32) -> Area {
     Area { x0: SIDE, y0: 8.0, x1: wide - SIDE, y1: high - 8.0 }
 }
-/// 製品の窓で使う 1 行
+/// One line for product windows
 pub const fn gauge(name: &'static str, make: fn(&Scale) -> Box<dyn Piece>) -> Gauge {
     Gauge { name, reads: Reads::Sound, area: (SIDE, 382.0 - SIDE), make }
 }
@@ -39,11 +39,11 @@ macro_rules! shows {
         pub const $all: &[Entry] = &[
             $(Entry { name: [$en, $ja], say: [$say, $setsumei], make: || { let make: Make = make!($how $draw); make(LARGE, HIGH) } }),*
         ];
-        /// 上と同じ並びの、作り方
+        /// How to make them, in the same order as above
         pub const $makes: &[Make] = &[$(make!($how $draw)),*];
     };
 }
-/// 増やしていく部品（more/）で、`GAUGE` と `ENTRY` をまとめて書く。音の絵 1 つ分
+/// For the parts that keep being added (more/), writes `GAUGE` and `ENTRY` together. For one picture of sound
 macro_rules! show {
     ($word:literal [$en:literal, $ja:literal] [$say:literal, $setsumei:literal] $how:ident $draw:path) => {
         const MAKE: $crate::view::kit::show::Make = $crate::view::kit::show::make!($how $draw);

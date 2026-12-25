@@ -1,4 +1,4 @@
-//! S12：サイドチェーンに無音が来ると、つながっていないときと違う音になる
+//! S12: with silence on the side-chain, it sounds different from when it is not connected
 
 use volund::prelude::*;
 

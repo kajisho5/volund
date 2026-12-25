@@ -1,4 +1,4 @@
-//! S16〜S18：記憶（docs/spec.md 8.3）。同じ流れを、記憶を必ず使う 1 個と、計算だけの 1 個に通して比べる
+//! S16 to S18: the replay memory (docs/spec.md 8.3). Passes the same flow through one instance that always uses the replay memory and one that only computes, and compares them
 
 use super::bench::{Bench, Setting, Sound, Take, play, play_in};
 use super::check::{
@@ -10,9 +10,9 @@ use volund::glue::abi::Inspector;
 
 pub const ITEMS: Items = &[("S16", |b| ours(b, changed_during_replay)), ("S17", |b| ours(b, started_in_the_middle)), ("S18", |b| ours(b, replayed))];
 
-const LEAD: f64 = 0.5; // 途中から始めるとき、頭から何秒の所か
-const PROMISE: f64 = 0.02; // 変わってから、新しい音になるまでの約束（秒）
-const LONGEST: f64 = 30.0; // memory() がこれより長い製品は、記憶を使わない
+const LEAD: f64 = 0.5; // when starting from the middle, how many seconds from the start
+const PROMISE: f64 = 0.02; // the promised time from a change to the new sound (in seconds)
+const LONGEST: f64 = 30.0; // a product whose memory() is longer than this does not use the replay memory
 
 fn ours(b: &Bench, check: Check) -> Done<Verdict> {
     if b.create()?.face().inspector.is_none() {
@@ -25,33 +25,33 @@ fn ours(b: &Bench, check: Check) -> Done<Verdict> {
     check(b)
 }
 
-/// 検査の口。`ours()` で、あることを確かめてある
+/// The interface for the checks. `ours()` has made sure that it is there
 pub fn inspector(p: &dyn Plugin) -> &Inspector {
-    // SAFETY: 口は、プラグインが消えるまである
-    unsafe { p.face().inspector.expect("VOLUND で作った製品").as_ref() }
+    // SAFETY: the interface exists until the plug-in is gone
+    unsafe { p.face().inspector.expect("a product made with VOLUND").as_ref() }
 }
 fn memory_of(p: &dyn Plugin) -> f64 {
     let it = inspector(p);
-    // SAFETY: 口の決まりどおり、this を渡す
+    // SAFETY: this is passed, as the interface asks
     unsafe { (it.memory)(it.this) }
 }
 fn spared_by(p: &dyn Plugin) -> i64 {
     let it = inspector(p);
-    // SAFETY: 同じ
+    // SAFETY: the same
     unsafe { (it.spared)(it.this) }
 }
 fn made<'a>(b: &Bench<'a>, values: &[f64], pace: i32) -> Done<Box<dyn Plugin + 'a>> {
     let mut p = b.create()?;
     let it = inspector(&*p);
-    // SAFETY: 同じ
+    // SAFETY: the same
     unsafe { (it.force)(it.this, pace) };
     p.set(values);
     b.start(&mut *p, b.rate(), 4096, false)?;
     Ok(p)
 }
 
-/// 覚えるのは製品の音だけで、共通の枠は毎回計算する。Output などで音を大きくすると、許した差まで大きくなり、
-/// Bypass を入れると、覚えた音がそこで途切れる。だから、枠は初めの値のままにして、製品の音を比べる
+/// Only the sound of the product is remembered, and the common frame is computed every time. If Output and the like made the sound louder, the difference that is allowed would grow with it,
+/// and with Bypass on, the remembered sound would break off there. So the frame stays at its initial values, and the sound of the product is compared
 fn is_outside(b: &Bench, param: usize) -> bool {
     b.framed[param] || b.params[param].bypass
 }
@@ -67,17 +67,17 @@ fn flow(b: &Bench, seconds: f64, s: &Setting, moves: bool) -> Done<Take> {
     take.curves.retain(|curve| !is_outside(b, curve.param));
     Ok(take)
 }
-/// `moves` なら、製品のつまみを全部動かし、終わりで始めの値に戻す。続けて頭から流しても、同じ動きになる
+/// With `moves`, moves all the knobs of the product and puts them back to their first values at the end. The movement is the same when it is played from the start again
 fn song(b: &Bench, seconds: f64, s: &Setting, moves: bool) -> Done<Take> {
     let mut take = flow(b, seconds, s, moves)?;
     let end = take.input.frames();
     for (param, value) in take.curves.iter().map(|curve| (curve.param, curve.knots[0].value)).collect::<Vec<_>>() {
-        take.hold(param, value, end - 66..end, value); // CLAP では 32 サンプルごとに値を届けるので、それより長く留める
+        take.hold(param, value, end - 66..end, value); // CLAP delivers a value every 32 samples, so it is held for longer than that
     }
     Ok(take)
 }
 
-/// 今の音に影響する音の、いちばん長い秒数。つまみで変わる製品もあるので、動かしながら聞く
+/// The longest time, in seconds, that sound goes on influencing the present sound. In some products the knobs change it, so it is asked while they move
 fn reach(b: &Bench, s: &Setting, moves: bool) -> Done<f64> {
     let mut p = made(b, &s.values, 0)?;
     let take = flow(b, 1.0, s, moves)?;
@@ -88,16 +88,16 @@ fn reach(b: &Bench, s: &Setting, moves: bool) -> Done<f64> {
     }
     Ok(longest + b.seconds(p.latency()))
 }
-/// 追いつくのに、格子 12 個ぶん（48 kHz で 8 ミリ秒）かかる速さ
+/// A pace at which catching up takes 12 cells (8 milliseconds at 48 kHz)
 fn pace_for(b: &Bench, seconds: f64) -> i32 {
     (seconds * b.rate() / 32.0 / 12.0) as i32 + 4
 }
 
-/// 覚えた音に移るのは、残る長さの 2 倍より先まで続いていると分かったとき。それより長い曲にする
+/// It moves to the remembered sound once it knows that this goes on for more than 2 times as long as sound remains. The song is made longer than that
 fn enough(seconds: f64) -> f64 {
     2.0 * seconds + 1.5
 }
-/// 移り終わっている所。続きを探すのは 1 格子に 32 個ずつなので、残る長さが長いと、時間がかかる
+/// Where the move is over. The search for what follows goes 32 cells at a time in each cell, so it takes time when sound remains for long
 fn settled(seconds: f64) -> f64 {
     LEAD + seconds / 10.0
 }
@@ -106,25 +106,25 @@ fn unused() -> Verdict {
     skipped(say!("この製品は、記憶を使わない", "This product does not use the replay memory"))
 }
 
-// ---- S16 記憶から返している途中で変える --------------------------------------
+// ---- S16 changing something during replay -----------------------------------
 
-/// 何かを変えた所
+/// A place where something was changed
 struct Change {
     at: usize,
     name: String,
 }
-/// 全体での、いちばん大きな差と、そのとき変えてあったもの。変えてから約束の時間までは、前の音が鳴っていてよい
+/// The largest difference in the whole, and what had been changed at that time. From a change until the promised time, the earlier sound may still be heard
 fn beyond(b: &Bench, x: &Sound, y: &Sound, changes: &[Change]) -> (Gap, String) {
     let nothing = Change { at: 0, name: say!("何も変えていない所", "with nothing changed") };
     let starts = std::iter::once((0, &nothing)).chain(changes.iter().map(|change| (change.at + b.samples(PROMISE), change)));
     let ends = changes.iter().map(|change| change.at).chain([x.frames()]);
     let gaps = starts.zip(ends).map(|((start, change), end)| (difference_in(x, y, start..end), &change.name));
-    let (gap, name) = gaps.reduce(|worst, next| if next.0.level > worst.0.level { next } else { worst }).expect("1 つはある");
+    let (gap, name) = gaps.reduce(|worst, next| if next.0.level > worst.0.level { next } else { worst }).expect("there is at least 1");
     (gap, name.clone())
 }
 
 fn changed_during_replay(b: &Bench) -> Done<Verdict> {
-    // 動かしてみるつまみ
+    // the knobs to try moving
     let knobs: Vec<usize> = (0..b.params.len()).filter(|i| b.params[*i].automate && !b.params[*i].read_only && !b.framed[*i] && !b.restarts[*i]).collect();
     let (mut top, mut used) = (0.0_f64, false);
     for (n, s) in settings_of(b, 2).iter().enumerate() {
@@ -167,7 +167,7 @@ fn changed_during_replay(b: &Bench) -> Done<Verdict> {
     Ok(if used { passed(dbfs(top)) } else { unused() })
 }
 
-// ---- S17 途中から再生する ---------------------------------------------------
+// ---- S17 playing from the middle --------------------------------------------
 
 fn started_in_the_middle(b: &Bench) -> Done<Verdict> {
     let (mut top, mut longest) = (0.0_f64, None::<f64>);
@@ -178,7 +178,7 @@ fn started_in_the_middle(b: &Bench) -> Done<Verdict> {
         }
         longest = Some(longest.map_or(seconds, |longest| longest.max(seconds)));
         let middle = b.samples(LEAD) / 32 * 32;
-        // 楽器では、途中より前に押した鍵は、途中から再生すると鳴らない。それが離れるまで待つ
+        // in an instrument, a key pressed before the middle does not sound when playing from the middle. This waits until it is released
         let settled = middle + b.samples(seconds + b.longest_note()) + 32;
         let take = b.take(b.noise(b.seconds(settled) + 0.5, 1));
         let whole = play(&mut *made(b, &s.values, 0)?, &take)?;
@@ -198,9 +198,9 @@ fn started_in_the_middle(b: &Bench) -> Done<Verdict> {
     })
 }
 
-// ---- S18 記憶から返した音 ---------------------------------------------------
+// ---- S18 the sound returned from the replay memory --------------------------
 
-/// つまみが動くと、覚えている長さが曲の途中で伸びる製品か
+/// Is it a product whose remembered length grows in the middle of the song when the knobs move?
 fn lengthens(b: &Bench, s: &Setting, take: &Take) -> Done<bool> {
     let mut p = made(b, &s.values, 0)?;
     let (step, all) = (b.samples(0.02).next_multiple_of(32), take.input.frames());
@@ -228,7 +228,7 @@ fn replayed(b: &Bench) -> Done<Verdict> {
 
         let (mut p, mut plain) = (made(b, &s.values, pace_for(b, seconds))?, made(b, &s.values, 0)?);
         let (first, want) = (play_in(&mut *p, &whole, &[480])?, play_in(&mut *plain, &whole, &[480])?);
-        // 覚えた音の終わりの手前では、早めに計算へ移る。2 回目に通る所より、少し先まで覚えさせておく
+        // before the end of the remembered sound, it moves to computing early. So it remembers a little past the place that the second pass goes through
         play_in(&mut *p, &b.take_from(b.noise(0.3, 2), whole.from + whole.input.frames() as i64), &[480])?;
         let before = spared_by(&*p);
         p.reset();
@@ -241,7 +241,7 @@ fn replayed(b: &Bench) -> Done<Verdict> {
         let passes = [(&first, &want, say!("覚えながら", "while recording")), (&second, &want_again, say!("2 回目", "second time"))];
         for (n, (y, want, name)) in passes.into_iter().enumerate() {
             let Some(gap) = first_change(b, y, want) else { continue };
-            // 曲の途中で memory() が伸びると、そこは覚えられない。2 回目は、手前の音から計算し直した所になる
+            // if memory() grows in the middle of the song, that place cannot be remembered. The second time, it is a place computed again from the sound before it
             let again = n > 0 && lengthens(b, s, &whole)?;
             if !again || !is_quiet(b, gap) {
                 let limit = if again { quiet_text(b) } else { identical_text(b) };
@@ -249,7 +249,7 @@ fn replayed(b: &Bench) -> Done<Verdict> {
             }
             top = top.max(gap.level);
         }
-        let (y, want) = (play_in(&mut *p, &rest, &[480])?, play_in(&mut *plain, &rest, &[480])?); // 終わりから、途中へ飛ぶ
+        let (y, want) = (play_in(&mut *p, &rest, &[480])?, play_in(&mut *plain, &rest, &[480])?); // jumps from the end to the middle
         let gap = difference_in(&y, &want, b.samples(PROMISE)..y.frames());
         top = top.max(gap.level);
         if !is_quiet(b, gap) {

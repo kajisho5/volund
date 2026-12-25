@@ -1,4 +1,4 @@
-//! U02・U04：窓に描いたものを、絵を見ずに、場所と文字の数字で確かめる（docs/spec.md 15 章）
+//! U02 and U04: checks what is drawn in the window without looking at the image, by the numbers of places and texts (docs/spec.md, chapter 15)
 
 use super::bench::Bench;
 use super::check::{Items, Verdict, failed, passed, skipped};
@@ -11,34 +11,34 @@ use volund::glue::abi::{KINDS, Look, Place, Word};
 
 pub const ITEMS: Items = &[("U02", reach), ("U04", reading)];
 
-/// 窓の部品の全部。順は、`Word::part` の番号
+/// All the parts of the window. Their order is the number in `Word::part`
 pub fn places(p: &dyn Plugin) -> Vec<Place> {
     let it = inspector(p);
     let mut place = Place::default();
-    // SAFETY: 口の決まりどおり、this を渡す。place には 1 つ書ける
+    // SAFETY: this is passed, as the interface asks. One can be written to place
     (0..).map_while(|i| (unsafe { (it.part)(it.this, i, &raw mut place) } != 0).then_some(place)).collect()
 }
 
-/// 描いた文字 1 つ
+/// One text that was drawn
 pub struct Said {
     pub part: Option<usize>,
     pub text: String,
     pub cut: bool,
     pub lost: usize,
-    pub area: [f32; 4], // 左、上、幅、高さ
+    pub area: [f32; 4], // left, top, width, height
 }
 
-/// 今の値での窓に描いた文字の全部
+/// All the texts drawn in the window with the present values
 pub fn words(p: &dyn Plugin, look: &Look) -> Vec<Said> {
     let it = inspector(p);
-    // SAFETY: 口の決まりどおり、this を渡す。0 個なら、何も書かない
+    // SAFETY: this is passed, as the interface asks. With a count of 0, nothing is written
     let count = unsafe { (it.words)(it.this, look, null_mut(), 0) };
     let empty = Word { part: -1, cut: 0, lost: 0, x: 0.0, y: 0.0, width: 0.0, height: 0.0, text: [0; 160] };
     let mut words = vec![empty; usize::try_from(count).unwrap_or(0)];
-    // SAFETY: 同じ。words には count 個書ける
+    // SAFETY: the same. count of them can be written to words
     unsafe { (it.words)(it.this, look, words.as_mut_ptr(), count) };
     let read = |word: &Word| {
-        // SAFETY: text は 0 で終わる
+        // SAFETY: text ends with a 0
         let text = unsafe { CStr::from_ptr(word.text.as_ptr()) }.to_string_lossy().into_owned();
         Said { part: usize::try_from(word.part).ok(), text, cut: word.cut != 0, lost: word.lost as usize, area: [word.x, word.y, word.width, word.height] }
     };
@@ -52,7 +52,7 @@ fn not_ours() -> Verdict {
     skipped(say!("VOLUND で作っていないプラグイン", "This plug-in was not made with VOLUND"))
 }
 
-/// どのつまみも、窓のどこかにあるか
+/// Is every knob somewhere in the window?
 fn reach(b: &Bench) -> Done<Verdict> {
     if !is_ours(b)? {
         return Ok(not_ours());
@@ -67,7 +67,7 @@ fn reach(b: &Bench) -> Done<Verdict> {
     Ok(passed(say!("つまみ {} 個", "{} parameters", b.params.len())))
 }
 
-/// 値を、端・初め・途中・どの段階にも変えながら、全部のページと一覧の文字を見る
+/// Looks at the text of all the pages and lists while changing the values to the ends, the initial values, values in between, and every step
 fn reading(b: &Bench) -> Done<Verdict> {
     if !is_ours(b)? {
         return Ok(not_ours());
@@ -89,7 +89,7 @@ fn reading(b: &Bench) -> Done<Verdict> {
             let mut looks = vec![plain];
             if i == 0 {
                 looks.extend([0.75, 1.5, 2.0].map(|zoom| Look { zoom, ..plain }));
-                // 選ぶ部品は、開いたところも見る。開かない部品なら、同じ絵になる
+                // parts to choose from are also looked at while open. A part that does not open gives the same image
                 let picks = places.iter().enumerate().filter(|(_, place)| KINDS[place.kind as usize] == "v-select" && [page, -1].contains(&place.page));
                 looks.extend(picks.map(|(part, _)| Look { open: part as c_int + 1, ..plain }));
             }
@@ -105,7 +105,7 @@ fn reading(b: &Bench) -> Done<Verdict> {
     Ok(passed(say!("文字 {count} か所", "{count} pieces of text")))
 }
 
-/// 読めない所があれば、最初の種類を 3 つまで
+/// If there is a place that cannot be read, up to 3 of the first kind found
 fn flaw(p: &dyn Plugin, look: &Look, words: &[Said]) -> Option<Verdict> {
     let first = |bad: &dyn Fn(&Said) -> bool| {
         let texts: Vec<&str> = words.iter().filter(|said| bad(said)).map(|said| said.text.as_str()).take(3).collect();
@@ -120,13 +120,13 @@ fn flaw(p: &dyn Plugin, look: &Look, words: &[Said]) -> Option<Verdict> {
     }
     let mut size = *look;
     let it = inspector(p);
-    // SAFETY: 口の決まりどおり、this を渡す。null なら、大きさだけを書く
+    // SAFETY: this is passed, as the interface asks. If it is null, only the size is written
     unsafe { (it.look)(it.this, &raw mut size, null_mut()) };
     let (wide, high) = (size.width as f32 / size.zoom, size.height as f32 / size.zoom);
     if let Some(found) = first(&|Said { area: [x, y, w, h], .. }| *x < 0.0 || *y < 0.0 || x + w > wide || y + h > high) {
         return Some(failed(say!("文字が、窓の外へはみ出す", "Text runs out of the window"), found, say!("窓の中に収まる", "text inside the window")));
     }
-    // 開いた一覧は、下の部品を隠して描く
+    // an open list is drawn over the parts below it and hides them
     let over = |a: &Said, b: &Said| {
         let ([ax, ay, aw, ah], [bx, by, bw, bh]) = (a.area, b.area);
         a.part != b.part && look.open == 0 && ax < bx + bw && bx < ax + aw && ay < by + bh && by < ay + ah

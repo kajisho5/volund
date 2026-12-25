@@ -1,4 +1,4 @@
-//! 一覧とメニュー。選ぶ印は、いつも同じ 1 本の太い線
+//! Lists and menus. The mark for the choice is always the same bold line
 
 use super::{Entry, LARGE, Push, enters};
 use crate::view::Type;
@@ -23,13 +23,13 @@ pub const ALL: &[Entry] = &[
 
 const BOLD: f32 = 4.0;
 
-/// 押した行が、離すまで同じか
+/// Whether the row that was pressed stays the same until it is let go
 fn row(touch: &Touch, from: f32, high: f32, count: usize) -> Option<usize> {
     let of = |p: Point| ((p.y - from) / high).floor();
     (of(touch.at) == of(touch.from) && (0.0..count as f32).contains(&of(touch.at))).then(|| of(touch.at) as usize)
 }
 
-// ---- 開いて選ぶ
+// ---- Dropdown
 
 struct Dropdown {
     open: bool,
@@ -54,7 +54,7 @@ impl Piece for Dropdown {
     fn draw(&self, to: &mut Sheet) {
         let t = self.way.at;
         to.text(SHAPES[self.index], at(16.0, 32.0), NAME, INK, Side::Left);
-        // 矢印は、開くと上を向く
+        // The arrow points up once it is open
         let (y, d) = (27.0, 3.2 * (1.0 - 2.0 * t));
         to.path([at(130.0, y - d), at(136.0, y + d), at(142.0, y - d)], 1.8, INK);
         let bottom = 42.0 + 140.0 * t;
@@ -68,7 +68,7 @@ impl Piece for Dropdown {
             let y = 62.0 + 26.0 * self.mark.at;
             to.line(at(16.0, y - 8.0), at(16.0, y + 8.0), BOLD, INK.times(span(t, 0.4, 0.8)));
         });
-        // 下の太い線は、閉じているときは名前の幅、開くと一覧の幅
+        // The bold line below is as wide as the name when closed, and as wide as the list when open
         let long = mix(wide(SHAPES[self.index], NAME), 128.0, t.clamp(0.0, 1.0));
         to.line(at(16.0, bottom), at(16.0 + long, bottom), BOLD, INK);
     }
@@ -118,7 +118,7 @@ impl Piece for Dropdown {
     }
 }
 
-// ---- 回して選ぶ
+// ---- Wheel picker
 
 struct Drum {
     at: Spring,
@@ -148,7 +148,7 @@ impl Piece for Drum {
         for (i, name) in ROOMS.into_iter().enumerate() {
             let a = (i as f32 - self.at.at) * 0.5;
             if a.abs() < 1.5 {
-                // 円筒に巻いた名前。奥へ行くほど小さく、薄く
+                // Names wound around a drum. Smaller and lighter toward the back
                 let near = a.cos();
                 let size = 21.0 * (0.45 + 0.55 * near);
                 to.text(name, at(80.0, 75.0 + 60.0 * a.sin() + size * 0.34), Type { size, weight: mix(440.0, 560.0, near), gap: 0.0 }, INK.times(near * near * near), Side::Middle);
@@ -156,7 +156,7 @@ impl Piece for Drum {
         }
         let half = wide(ROOMS[self.index()], Type { size: 21.0, ..NAME }) * 0.5 + 6.0;
         for x in [80.0 - half - 12.0, 80.0 + half + 2.0] {
-            // 流れている間は、選ぶ印を薄くする
+            // While it runs, the mark for the choice is lighter
             let still = 1.0 - ((self.at.at - self.at.at.round()).abs() * 2.0 + self.at.speed.abs() * 0.1).min(1.0);
             to.line(at(x, 75.0), at(x + 10.0, 75.0), BOLD, INK.times(still));
         }
@@ -189,7 +189,7 @@ impl Piece for Drum {
                 }
             }
             Phase::Up if far(touch.at, touch.from) < 3.0 => {
-                // 押しただけなら、押した名前へ
+                // If it was only pressed, go to the name that was pressed
                 self.goal = Some((self.at.at + ((touch.at.y - 75.0) / 60.0).clamp(-1.0, 1.0).asin() / 0.5).round().clamp(0.0, 8.0));
                 self.last = None;
             }
@@ -219,7 +219,7 @@ impl Piece for Drum {
     }
 }
 
-// ---- まわりに出す
+// ---- Around
 
 struct Around {
     chosen: usize,
@@ -298,7 +298,7 @@ impl Piece for Around {
     }
 }
 
-// ---- その場のメニュー
+// ---- Context menu
 
 struct Context {
     from: Point,
@@ -316,7 +316,7 @@ impl Context {
     fn new() -> Self {
         Context { from: at(172.0, 95.0), open: false, way: Spring::new(0.0), over: None, mark: Spring::new(0.0), did: None }
     }
-    /// 窓からはみ出さない場所
+    /// A place where it does not spill out of the window
     fn place(&self) -> Point {
         at(self.from.x.min(LARGE - MENU.0 - 6.0).max(6.0), self.from.y.min(190.0 - MENU.1 - 6.0).max(6.0))
     }
@@ -334,7 +334,7 @@ impl Piece for Context {
             return;
         }
         let p = self.place();
-        // 押した所から、まず横に、それから縦に開く
+        // Opens from where it was pressed, first across, then down
         let (across, down) = (ease(span(t, 0.0, 0.55)), ease(span(t, 0.25, 1.0)));
         let area = Area {
             x0: mix(self.from.x, p.x, across),
@@ -409,12 +409,12 @@ impl Piece for Context {
     }
 }
 
-// ---- 音色送り
+// ---- Presets
 
 struct Presets {
     index: usize,
     shift: Spring,
-    keys: [Push; 3], // 前・次・星
+    keys: [Push; 3], // previous, next, star
     stars: [bool; 8],
     fill: Spring,
 }
@@ -460,7 +460,7 @@ impl Piece for Presets {
         if f < 0.98 {
             to.fill(star(at(mid.x, mid.y), 7.6 * (1.0 - f.max(0.0))), GROUND);
         }
-        // 全部の中の、どこにいるか
+        // Where this one is among all of them
         let one = (LARGE - 32.0) / 8.0;
         to.line(at(16.0, 66.0), at(LARGE - 16.0, 66.0), 1.2, FAINT);
         let x = 16.0 + one * (self.index as f32 - self.shift.at).clamp(0.0, 7.0);
@@ -501,7 +501,7 @@ impl Piece for Presets {
     }
 }
 
-// ---- 音色の一覧
+// ---- Browser
 
 const KINDS: [&str; 4] = ["All", "Drums", "Voice", "Space"];
 const SOUNDS: [(&str, usize); 18] = [
@@ -518,7 +518,7 @@ struct Browser {
     moved: bool,
     line: Pose,
     mark: Spring,
-    show: Spring, // 巻き取りの棒
+    show: Spring, // the scroll bar
 }
 
 const ROW: f32 = 27.0;
@@ -558,7 +558,7 @@ impl Piece for Browser {
         let (a, b) = self.line.ends();
         to.line(at(a, 40.0), at(b, 40.0), BOLD, INK);
         let rows = self.rows();
-        // 端を越えて引いたら、行の間が伸びる
+        // Pulled past the end, the space between the rows stretches
         let over = (-self.scroll.at).max(0.0) - (self.scroll.at - self.most()).max(0.0);
         let stretch = 1.0 + over.abs() * 0.0035;
         to.within(VIEW, |to| {
@@ -661,7 +661,7 @@ impl Piece for Browser {
             _ => return false,
         };
         self.chosen = rows[next];
-        // 選んだ行が見える所まで送る
+        // Scroll until the chosen row can be seen
         let y = next as f32 * ROW;
         self.scroll = Spring::new(self.scroll.at.clamp((y + ROW + 8.0 - (VIEW.y1 - VIEW.y0)).max(0.0), y.max(0.0)).clamp(0.0, self.most()));
         true
@@ -677,7 +677,7 @@ impl Piece for Browser {
     }
 }
 
-// ---- フォルダ
+// ---- Folders
 
 struct Node {
     name: &'static str,
@@ -711,7 +711,7 @@ impl Tree {
         let open = [true, true, false, false, false, false, false, false, false];
         Tree { open, way: open.map(|o| Spring::new(f32::from(o))), chosen: 2, mark: Spring::new(2.0) }
     }
-    /// 行ごとの、見えている度合い。親が開いている度合いの積
+    /// How visible each row is. The product of how far its parents are open
     fn seen(&self) -> [f32; 9] {
         let mut seen = [1.0; 9];
         for i in 0..9 {
@@ -745,7 +745,7 @@ impl Piece for Tree {
             if seen[i] > 0.02 {
                 to.within(Area { x0: 0.0, y0: y, x1: LARGE, y1: y + high }, |to| {
                     if node.folder {
-                        // 閉じていると右、開くと下を向く
+                        // Points right when closed, down when open
                         let turn = 0.25 + 0.25 * self.way[i].at;
                         let p = |a: f32| around(at(x + 4.0, mid), 5.4, turn + a);
                         to.path([p(-0.33), p(0.0), p(0.33)], 2.0, INK);
@@ -756,7 +756,7 @@ impl Piece for Tree {
                     to.text(node.name, at(x + 18.0, mid + 5.0), NAME, INK.times((if node.folder { 1.0 } else { 0.7 + 0.3 * on }) * seen[i]), Side::Left);
                 });
             }
-            // 枝：親から、最後の子まで
+            // The branch: from the parent to its last child
             if node.folder {
                 let inside: f32 = (i + 1..9).take_while(|&j| NODES[j].deep > node.deep).map(|j| 21.0 * seen[j]).sum();
                 if inside > 2.0 {
@@ -808,7 +808,7 @@ impl Piece for Tree {
     }
 }
 
-// ---- 表
+// ---- Table
 
 const TRACKS: [(&str, i32, &str); 6] = [("Night drive", 118, "Am"), ("Paper planes", 96, "F"), ("Low tide", 72, "Dm"), ("Copper wire", 128, "G"), ("Slow glass", 84, "Bb"), ("Red clock", 140, "E")];
 
@@ -862,7 +862,7 @@ impl Piece for Table {
         to.line(at(16.0, 38.0), at(LARGE - 16.0, 38.0), 1.2, FAINT);
         to.line(at(a, 38.0), at(b, 38.0), BOLD, INK);
         for (i, (name, bpm, key)) in TRACKS.into_iter().enumerate() {
-            // 動いている行は、少し横へよけて、薄くなって、すれ違う。選んである行だけは濃いまま
+            // A row on the move steps aside a little, turns lighter, and passes the others. Only the chosen row stays dark
             let speed = (self.places[i].speed * 0.35).clamp(-7.0, 7.0);
             let pass = if i == self.chosen { 1.0 } else { 1.0 - 0.8 * (self.places[i].speed.abs() * 0.09).min(1.0) };
             let y = 61.0 + 25.0 * self.places[i].at;
@@ -882,7 +882,7 @@ impl Piece for Table {
         let mut moving = self.line.step((x, x + long), seconds);
         moving |= self.arrow.go(if self.back { -1.0 } else { 1.0 }, 0.04, 0.004, seconds);
         for (n, i) in self.order().into_iter().enumerate() {
-            // 上の行から順に着く
+            // They arrive in order, the top row first
             moving |= self.places[i].go(n as f32, 0.045 + 0.008 * n as f32, 0.003, seconds);
         }
         moving
@@ -920,7 +920,7 @@ impl Piece for Table {
     }
 }
 
-// ---- タブ
+// ---- Tabs
 
 struct Tabs {
     index: usize,
@@ -1035,13 +1035,13 @@ fn page(to: &mut Sheet, i: usize) {
     }
 }
 
-// ---- 音の道
+// ---- Signal chain
 
 struct Chain {
     order: [usize; 5],
     places: [Spring; 5],
     off: [bool; 5],
-    held: Option<(usize, f32)>, // つかんだものと、つかんだ所のずれ
+    held: Option<(usize, f32)>, // what is held, and how far from its place it was gripped
     x: f32,
     lift: Spring,
     moved: bool,
@@ -1070,7 +1070,7 @@ impl Piece for Chain {
     fn draw(&self, to: &mut Sheet) {
         let y = 52.0;
         let held = self.held.map(|h| h.0);
-        // 音の線は、切ってある所と、持ち上げた所をよけて通る
+        // The line of the sound goes around what is switched off and what is lifted
         let dodge = |x: f32| -> f32 {
             (0..5).map(|i| {
                 let deep = if held == Some(i) { 0.0 } else if self.off[i] { 26.0 } else { 0.0 };
@@ -1154,7 +1154,7 @@ impl Piece for Chain {
     }
 }
 
-// ---- しぼりこみ
+// ---- Filters
 
 struct Filters {
     on: [bool; 7],
@@ -1169,7 +1169,7 @@ impl Filters {
         Filters { on: [false; 7], fill: [Spring::new(0.0); 7], count: Spring::new(128.0) }
     }
     fn count(&self) -> f32 {
-        // 条件が増えるほど減る。1 つもなければ全部
+        // The more conditions, the fewer are left. With none, all of them
         self.on.iter().enumerate().filter(|(_, on)| **on).fold(128.0, |n, (i, _)| (n * [0.42, 0.36, 0.3, 0.5, 0.45, 0.22, 0.34][i]).round())
     }
     fn area(i: usize) -> Area {

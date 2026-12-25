@@ -1,776 +1,776 @@
-# VOLUND 設計書
+# VOLUND design document
 
-状態：**承認済み**（2026-12-22）。標準部品の見た目は 2026-12-24 に決めた（11.2）
-細かい決まりは [仕様書](spec.md) に分けてある。
+Status: **approved** (2026-12-22). The look of the standard parts was decided on 2026-12-24 (11.2)
+The details are kept separately in the [specification](spec.md).
 
-書き方の約束：決めたことはそのまま書く。調べて確かめた事実は「確認済み」、見込みは「推測」、まだ調べていないことは「未確認」と書き分ける。
+How this is written: decisions are simply stated. Facts that were looked up and verified are marked "confirmed", expectations "estimate", and things not looked into yet "not confirmed".
 
-## 1. VOLUND とは
+## 1. What VOLUND is
 
-オーディオプラグインを「作る → 検査する → 署名する → 配る」まで、1 つの道具でつなぐフレームワーク。
-1 つのコードと 1 台の PC から、どの OS の CLAP・VST3・AU・AAX も作れるようにする。できたものは、どの PC で鳴らしても、1 ビットも違わない音になる（7.5）。Rust、Apache License 2.0。
+A framework that takes an audio plugin all the way through "make → test → sign → distribute" with one tool.
+From one code base and one computer, you should be able to make CLAP, VST3, AU and AAX for every OS. The result sounds bit-identical on whatever computer it runs (7.5). Rust, Apache License 2.0.
 
-人が作るときも、AI が作るときも、同じ道具で同じように確かめられることを柱にする。
+A pillar of the design is that whether a person or an AI makes the plugin, it can be checked in the same way with the same tools.
 
-使う人への約束は **「録るときは遅延 0、混ぜるときは計算ほぼ 0」**。プラグインが足す遅延と計算とメモリを、作りの段階から減らす（7 章、11 章）。
+The promise to the people who use the plugins is **"zero latency while recording, almost zero computation while mixing"**. The latency, computation and memory a plugin adds are reduced from the design up (chapters 7 and 11).
 
-もう 1 つの約束は **「作者を信じなくても、自分で確かめられる」**。何をするプラグインかを、使う人が手元で調べられるようにする（14 章）。
+The other promise is **"you don't have to trust the maker; you can check for yourself"**. The people who use a plugin can find out on their own computer what it does (chapter 14).
 
-名前は、名剣を打つ伝説の鍛冶師から取った。コマンドの名前も鍛冶に合わせる。
+The name comes from the legendary smith who made famous swords. The names of the commands follow the forge too.
 
-| コマンド | 別名 | すること |
+| Command | Alias | What it does |
 | --- | --- | --- |
-| `volund new` | | ひな形を作る |
-| `volund check` | | 設定と番号だけを数秒で確かめる（コンパイラも SDK も要らない） |
-| `volund forge` | `build` | 鍛える：全形式をビルドする |
-| `volund live` | `dev` | DAW を開いたまま、直したコードに差し替える |
-| `volund temper` | `test` | 焼きを入れる：音・安全・画面・形式を検査する |
-| `volund listen` | | 音を数字と図にする（AI の耳の代わり） |
-| `volund look` | | 画面を画像にする（AI の目の代わり） |
-| `volund explain` | | 検査の番号から、原因と直し方を出す |
-| `volund docs` | | 道具と同じバージョンの説明書を、章か言葉で引く |
-| `volund assay` | `inspect` | 鑑定する：プラグインが何をできるかを、中身から調べる。よその作者のものにも使える |
-| `volund mcp` | | AI アプリの道具として VOLUND をつなぐ |
-| `volund seal` | `sign` | 刻印：署名と公証 |
-| `volund ship` | `release` | 出荷：インストーラーと更新情報を作る |
-| `volund doctor` | | 足りない道具と、その入れ方を出す |
+| `volund new` | | Creates a project from the template |
+| `volund check` | | Checks only the settings and the numbers, in seconds (needs neither a compiler nor an SDK) |
+| `volund forge` | `build` | Forge: builds every format |
+| `volund live` | `dev` | Swaps in the code you changed while the DAW stays open |
+| `volund temper` | `test` | Temper: checks the sound, safety, window and formats |
+| `volund listen` | | Turns sound into numbers and pictures (ears for an AI) |
+| `volund look` | | Turns the window into an image (eyes for an AI) |
+| `volund explain` | | Takes the code of a check and shows the cause and the fix |
+| `volund docs` | | Looks up the documents for the version of the tool, by chapter or by word |
+| `volund assay` | `inspect` | Assay: finds out from the file itself what a plugin is able to do. Works on plugins by other makers too |
+| `volund mcp` | | Connects VOLUND as a tool for AI apps |
+| `volund seal` | `sign` | Seal: signing and notarization |
+| `volund ship` | `release` | Ship: makes the installers and the update information |
+| `volund doctor` | | Lists missing tools and how to install them |
 
-## 2. 解決したいこと
+## 2. Problems to solve
 
-| 困りごと | VOLUND の答え |
+| Problem | VOLUND's answer |
 | --- | --- |
-| 形式ごとに作法が違う | 音の処理は 1 回だけ書く。形式の違いは VOLUND が受け持つ |
-| OS ごとに、PC と開発の道具をそろえないと作れない | 要るのは Rust だけ。1 台の PC から、どの OS 用も作る（D15） |
-| AAX だけ別の世界になる | 最初から対象に入れる。番号の固定、事前の検査、足りない機能の追加まで行う（9 章） |
-| 音の不具合が、利用者の DAW で初めて見つかる | 48 項目の検査が最初から付く（12 章） |
-| ブロックの長さで音が変わる不具合が、何度も出る | 起きない作りにする（7 章） |
-| 同じ製品なのに、Windows と Mac で音が少し違う | 計算の関数まで自分で持ち、どこでも 1 ビットも違わない音にする（7.5） |
-| 更新で、利用者の自動化や保存した設定が壊れる | 番号を道具が管理し、壊れる変更はビルドを止める（8 章） |
-| 直すたびに DAW を開き直す。落ちると DAW ごと落ちる | 開いたまま差し替え、中身を別のプロセスに分ける（10 章） |
-| 同じ所を再生するたびに、同じ計算を繰り返す | 2 回目からは、覚えておいた結果を返す（7.2） |
-| 窓を開くとメモリを大量に使う | 標準部品の画面は、ブラウザを使わずに描く（11.1） |
-| 録音するときに音が遅れる | スイッチ 1 つで、全部が追加の遅延 0 になる（7.3） |
-| 署名・公証・配布・更新を毎回自作する | コマンド 2 つで済ませる（15 章） |
-| 知らない作者のプラグインが、裏で何をしているか分からない | 使う人が自分で確かめられるようにする（14 章） |
-| AI に作らせると、音を聞けないまま「できました」と言う | 音と画面を数字と画像にして、AI が自分で確かめて直せるようにする（13 章） |
+| Every format has its own manners | You write the DSP once. VOLUND takes care of the differences between formats |
+| You need a computer and development tools for each OS | All you need is Rust. One computer builds for every OS (D15) |
+| AAX is a world of its own | It is included from the start: fixed numbers, checks in advance, and the features that are missing (chapter 9) |
+| Bugs in the sound are first found in the user's DAW | 48 checks come with it from the start (chapter 12) |
+| Bugs in which the block size changes the sound appear again and again | The design does not let them happen (chapter 7) |
+| The same product sounds slightly different on Windows and Mac | VOLUND has its own math functions, so the sound is bit-identical everywhere (7.5) |
+| An update breaks the automation and saved settings of the users | The tool manages the numbers, and a breaking change stops the build (chapter 8) |
+| You reopen the DAW after every change, and a crash takes the DAW down | Code is swapped while the DAW stays open, and the inner plugin runs in a separate process (chapter 10) |
+| The same computation is repeated every time the same passage plays | From the second time on, the remembered result is returned (7.2) |
+| Opening a window takes a lot of memory | A window made of the standard parts is drawn without a browser (11.1) |
+| Sound is late while recording | One switch takes the added latency of everything to 0 (7.3) |
+| Signing, notarization, distribution and updates are built by hand each time | Two commands do it (chapter 15) |
+| You cannot tell what a plugin by an unknown maker does behind your back | The people who use it can check for themselves (chapter 14) |
+| An AI says "done" without being able to hear the sound | Sound and window become numbers and images, so the AI can check and fix its own work (chapter 13) |
 
-## 3. 合格の条件
+## 3. Conditions for passing
 
-| # | 条件 | 確かめ方 |
+| # | Condition | How it is checked |
 | --- | --- | --- |
-| G1 | 見本プラグインが短い：音の処理 40 行、設定 50 行、画面 15 行以内 | 行数を数える（空行は除く） |
-| G2 | 製品のコードに、形式ごとの分岐が 1 行もない | 検索して 0 件 |
-| G3 | 検査が本当に効く：項目ごとに「わざと壊した見本」を作り、すべて見つける。正常な見本では誤検出 0 | 自動テスト |
-| G4 | AAX が実際に使える：開発用 Pro Tools で、挿入・自動化・保存と再開・書き出し・サイドチェーン・遅延補正・バイパスが通る | 人が確認表に記録 |
-| G5 | 待たない：見本の 1 行の変更が、DAW を開いたまま 3 秒以内に音へ出る | 計測 |
-| G6 | 巻き込まない：隔離した中身をわざと落としても、ホストは動き続け、1 秒以内に音が戻る | 自動テスト |
-| G7 | 配れる：署名を確かめたインストーラー、更新情報、第三者ライセンスの一覧が 1 回で出る | 自動テスト |
-| G8 | 本物で使える：既存の製品 3 つを移し、移す前との差が −120 dBFS 未満 | 音の比較 |
-| G9 | AI だけで作れる：AI 用の説明書と VOLUND だけを渡し、課題 10 のうち 8 以上を、人の手直しなしで `temper --quick` 合格まで持っていく | 課題集（`evals/`）で計測 |
-| G10 | AI に任せきりにならない：つないだ AI の提案を 1 回の操作で元に戻せる。スイッチを入れる前は、何も読めない | 自動テスト |
-| G11 | 混ぜるとき軽い：同じ所の 2 回目の再生は、処理時間が 1 回目の 1/10 以下。つまみを触ったら 20 ms 以内（長い残響などは 200 ms 以内）に、計算だけで作った音と同じになる | 自動テスト |
-| G12 | 窓が軽い：標準部品だけの窓 1 つで増えるメモリが 20 MB 以下、開くまで 100 ms 以下 | 3 つの OS で計測 |
-| G13 | 録るとき遅れない：録音スイッチを入れると、報告した遅延も、測った遅延も 0 サンプル | 自動テスト |
-| G14 | 既存のものより速くて軽い：同じ動きのプラグインを主な既存のフレームワークでも作り、同じホストで、処理時間・開く時間・メモリ・大きさ・ブロックの長さによる音の違いを比べて、全部で上回る | 速さに関わる変更のたびに計測。負けた項目は、理由と一緒に報告する |
-| G15 | 確かめられる：同じコードから別の場所で作ったファイルが、3 つの OS で 1 ビットも違わない。わざと仕込んだ見本（外への通信、別のプログラムの起動、ファイルの書き込み、直流、大きな超音波）をすべて見つけ、正常な見本では誤検出 0 | 自動テスト |
-| G16 | 1 台で全部：Rust だけを入れた PC で、Windows・macOS・Linux 用を 1 回のコマンドで作れ、それぞれの OS で検査に通る。Windows・macOS・Linux のどの PC で作っても同じ | 自動テストと、それぞれの OS での検査 |
-| G17 | どこでも同じ音：同じ音と設定なら、Windows・macOS・Linux、x86-64・ARM64 のどれでも、出る音が 1 ビットも違わない。そのために遅くならない | 自動テストを、それぞれの OS で流す。速さは、OS の関数を使ったときと比べる |
+| G1 | The example plugin is short: up to 40 lines of DSP, 50 of settings and 15 for the window | Counting lines (without blank ones) |
+| G2 | Product code contains not a single branch by format | A search finds 0 |
+| G3 | The checks really work: for each one there is an example broken on purpose, and all of them are found. 0 false alarms on the healthy examples | Automatic tests |
+| G4 | AAX is really usable: inserting, automation, saving and reopening, export, side-chain, latency compensation and bypass all work in the developer version of Pro Tools | A person fills in a checklist |
+| G5 | No waiting: changing one line of the example is heard within 3 seconds, with the DAW open | Measurement |
+| G6 | Nothing is dragged down: when an isolated inner plugin is made to crash, the host keeps running and the sound is back within 1 second | Automatic tests |
+| G7 | Ready to distribute: verified signed installers, update information and a list of third-party licenses come out in one go | Automatic tests |
+| G8 | Works for real: 3 existing products are moved over, and the difference from before is below −120 dBFS | Comparing the sound |
+| G9 | An AI can do it alone: given only the guide for AI agents and VOLUND, it brings 8 or more of 10 tasks to a passing `temper --quick` without a person fixing anything | Measured with the task collection (`evals/`) |
+| G10 | It is not all left to the AI: a suggestion from a connected AI can be undone in one step. Before the switch is on, the AI can read nothing | Automatic tests |
+| G11 | Light while mixing: the second pass over the same passage takes 1/10 or less of the time of the first. After touching a parameter, the sound is the same as computing alone within 20 ms (200 ms for long reverbs and the like) | Automatic tests |
+| G12 | Light windows: a window made only of standard parts adds at most 20 MB of memory and opens within 100 ms | Measured on the 3 OSes |
+| G13 | No delay while recording: with the recording switch on, both the reported and the measured latency are 0 samples | Automatic tests |
+| G14 | Faster and lighter than what exists: a plugin with the same behavior is also made with the main existing frameworks, and in the same host VOLUND comes out ahead in processing time, opening time, memory, size, and how much the block size changes the sound | Measured at every change that affects speed. Items where it loses are reported with the reason |
+| G15 | Can be verified: files made from the same code in different places are bit-identical on the 3 OSes. All of the examples with something planted in them (network traffic, starting another program, writing files, DC, loud ultrasound) are found, with 0 false alarms on the healthy ones | Automatic tests |
+| G16 | One computer for everything: on a PC with only Rust installed, one command builds for Windows, macOS and Linux, and each build passes the checks on its OS. It is the same on a Windows, macOS or Linux PC | Automatic tests, and checks on each OS |
+| G17 | The same sound everywhere: with the same input and settings, the output is bit-identical on Windows, macOS and Linux, on x86-64 and ARM64. It does not get slower for that | Automatic tests on each OS. Speed is compared with using the OS's functions |
 
-## 4. やらないこと
+## 4. What it does not do
 
-- GPU での音声処理、Android、VST2、LV2、ブラウザ用の形式。手間が大きいわりに、普通のプラグインを売るには要らない。
-- DAW とプラグインの間の新しい規格。DAW 側の対応を待つことになる。形式の規格は CLAP に乗る。
-- プラグインに AI の API キーを入れること。利用者の音を外へ送ること。
-- 「安全です」と言い切ること。悪意のある人は、VOLUND ごと書き換えられる。見つけたことと、調べられなかったことを並べて出す（14 章）。
-- ARA は最初の対象に入れない。
+- Audio processing on the GPU, Android, VST2, LV2, and formats for browsers. They take a lot of work and are not needed to sell an ordinary plugin.
+- A new standard between DAWs and plugins. It would mean waiting for the DAWs to support it. For the format, VOLUND builds on CLAP.
+- Putting an AI's API key into a plugin, or sending the user's sound to the outside.
+- Declaring "this is safe". Someone with bad intentions can rewrite VOLUND itself. It shows what it found next to what it could not examine (chapter 14).
+- ARA is not part of the first scope.
 
-## 5. 大きな決定
+## 5. Major decisions
 
-| # | 決めたこと | 選ばなかった案 | 理由 |
+| # | Decision | What was not chosen | Reason |
 | --- | --- | --- | --- |
-| D1 | 言語は Rust。ほかの人のライブラリは使わない | C++17 | 配列の外を読む、消したものを使う、スレッドどうしで取り合う、といった間違いを、コンパイラが止める。製品のコードに `unsafe` は要らない。作るのに要る道具も Rust だけで済む。初めは C++17 で作り、2026-12-24 に替えた（前のものは `cpp` ブランチに残す） |
-| D2 | CLAP・VST3・AU は、VOLUND の口で直接つなぐ。AAX は、CLAP から clap-wrapper（MIT）で作る | 全部を clap-wrapper で作る、全部を自前で書く | clap-wrapper の VST3 は、1 個で約 0.54 MB を使い、1 ブロックに届いたつまみの変化の最後の 1 点しか渡さない。AU では、動作中の作り直しができず、書き出し中の知らせも届かない（どちらも v0.16.0 で確認済み）。直接つなげば、Rust だけで済み、Mac のない PC でも AU を作れる（D15）。AU は、初めは clap-wrapper の予定で、2026-12-24 に替えた。AAX は、足りない機能を補い、本家にも提案する |
-| D3 | 画面は HTML で書く。標準部品だけなら VOLUND が直接描き、自由な HTML は OS の WebView で出す | 全部 WebView、全部自前の描画 | WebView は窓 1 つで約 430 MB 使う（11.1）。全部を自前で描くと、自由な画面が作れない |
-| D4 | 製品の情報は `volund.toml` だけに書く | コードの中の表と設定の両方に書く | コンパイルせずに検査でき、画面・操作卓の表・番号を同じ元から作れる |
-| D5 | 番号は道具が `volund.lock` で管理する | 人が気をつける | 一度出した番号が動くと、利用者の作品が壊れる |
-| D6 | 音の処理は、絶対位置の格子に合わせて呼ぶ | ホストのブロックのまま渡す | ブロックの長さで音が変わる不具合を、作りの段階で防ぐ |
-| D7 | 差し替えと隔離を「鞘（さや）」1 つで行う | 別々の仕組みを作る | どちらも「外側は残し、中身だけ入れ替える」という同じ仕事 |
-| D8 | 道具（`volund` コマンド）も Rust で書く。検査のホストと VOLUND の本体も、その 1 つのプログラムに入れる | Python で書く、ホストを別に作る | 1 行で入る。道具・検査・本体のバージョンが、いつもそろう。初めは Python で書き、2026-12-24 に替えた |
-| D9 | AAX の SDK は、本人が Avid から受け取ったものだけを使う | 自動で取りに行く | 使用条件が不明なものを混ぜない（9 章） |
-| D10 | AI を、最初から利用者の 1 人として扱う | 人向けに作り、あとで AI 用の説明だけ足す | 確かめる手段を持たない AI は、間違いに気づけない。手段は土台に組み込まないと用意できない |
-| D11 | 同じ音と設定なら、必ず同じ結果になる。音の記憶は VOLUND の置き場に置く | 製品ごとに任せる | 覚えた結果を返せる。書き出しも検査も比べられる。後からは足しにくい |
-| D12 | 遅延を足す製品は、遅延 0 の動きも持つ | DAW に任せる | 録るときも、その音を聴きながら録れる |
-| D13 | 安全は、使う人が自分で確かめられる形で示す | 「VOLUND 製なら安全」という印を付ける | 印は、悪意のある人にも付けられる |
-| D14 | 聞こえない音は、止めずに知らせる。取り除くのは、直流と、超音波ばかりのときだけ | 20 Hz より下と 20 kHz より上を、全部止める | 体で感じる低い音や超音波を、わざと使う音楽がある。全部止める試作では、土台の低音を作る製品まで「異常」になった（確認済み） |
-| D15 | どの OS 用も、1 台の PC から作る。つなぐのは、Rust に付いてくる道具と、VOLUND が持つ「OS の関数の名前と置き場所」の一覧だけ | OS ごとに PC と開発キットを用意する | Mac を持っていない人も、Mac 用を作れる。人が用意するものが Rust だけになり、AI も途中で止まらない。開発キットの中身を配らずに済む。作る PC で、できるものが変わりにくい |
-| D16 | 計算の関数（`sin`・`exp`・`pow` など）は、VOLUND が自分で持つ | OS のものを使う | OS のものは、OS・バージョン・CPU ごとに、答えの最後の桁が違う。戻して使う処理では、別の音になるまで広がる（7.5）。自分で持てば、作った PC と違う PC でも、同じ音が出て、同じ不具合が起きる |
+| D1 | The language is Rust. No third-party libraries | C++17 | The compiler stops mistakes such as reading past an array, using something already freed, and threads getting in each other's way. Product code needs no `unsafe`. Rust is also the only tool you need. The first version was in C++17 and was replaced on 2026-12-24 (it is kept in the `cpp` branch) |
+| D2 | CLAP, VST3 and AU connect directly through VOLUND's own interfaces. AAX is made from CLAP with clap-wrapper (MIT) | Everything with clap-wrapper; everything by hand | clap-wrapper's VST3 uses about 0.54 MB per instance and passes on only the last of the parameter changes that arrive in a block. In AU it cannot restart while running, and the notice of an offline export does not arrive (both confirmed in v0.16.0). Connecting directly needs only Rust, and AU can be made on a PC without a Mac (D15). AU was first planned with clap-wrapper and was changed on 2026-12-24. For AAX, the missing features are added and also proposed to the original project |
+| D3 | A window is written in HTML. If it uses only standard parts, VOLUND draws it directly; free HTML is shown in the OS's WebView | Everything in a WebView; everything drawn by hand | A WebView uses about 430 MB per window (11.1). If everything is drawn by hand, free-form windows are impossible |
+| D4 | The product is described only in `volund.toml` | Both in tables in the code and in the settings | It can be checked without compiling, and the window, the tables for control surfaces and the numbers all come from the same source |
+| D5 | The tool manages the numbers in `volund.lock` | People take care | If a number that has been released moves, the work of the users breaks |
+| D6 | The DSP is called on a grid of absolute positions | Passing the host's blocks as they are | Bugs in which the block size changes the sound are prevented by design |
+| D7 | Swapping and isolation are both done by one sheath | Two separate mechanisms | Both are the same job: keep the outside and replace only the inside |
+| D8 | The tool (the `volund` command) is written in Rust too. The test host and VOLUND itself are inside that one program | Writing it in Python; making the host separately | It installs with one line. The versions of the tool, the checks and VOLUND itself always match. It was first written in Python and was replaced on 2026-12-24 |
+| D9 | The AAX SDK is only used as received from Avid by the person who uses it | Fetching it automatically | Nothing with unclear terms gets mixed in (chapter 9) |
+| D10 | An AI is treated as one of the users from the start | Making it for people and adding an explanation for AI later | An AI that has no way to check does not notice its mistakes. Ways to check have to be built into the foundation |
+| D11 | The same input and settings always give the same result. Audio state lives in storage provided by VOLUND | Leaving it to each product | Remembered results can be returned, and exports and checks can be compared. It is hard to add later |
+| D12 | A product that adds latency also has a way of working with a latency of 0 | Leaving it to the DAW | You can record while hearing that sound |
+| D13 | Safety is shown in a form that the people who use the plugin can check themselves | A "made with VOLUND, so it is safe" mark | Someone with bad intentions can put that mark on too |
+| D14 | Inaudible sound is not stopped but reported. Only DC and output that is almost all ultrasound are removed | Stopping everything below 20 Hz and above 20 kHz | Some music uses low sound you feel with your body, or ultrasound, on purpose. In a prototype that stopped all of it, even products that make low bass in the original code base were called "abnormal" (confirmed) |
+| D15 | Builds for every OS are made on one computer. They are linked only with the tools that come with Rust and VOLUND's own list of "names of OS functions and where they are" | A computer and a development kit for each OS | People without a Mac can build for the Mac. All a person has to provide is Rust, and an AI does not get stuck halfway either. Nothing from the development kits has to be distributed. The result depends less on the computer it was made on |
+| D16 | VOLUND has its own math functions (`sin`, `exp`, `pow` and so on) | Using those of the OS | The last digit of the OS's answers differs by OS, version and CPU. In processing with feedback this grows until it is a different sound (7.5). With its own functions, a computer other than the one that made it gives the same sound, and shows the same bugs |
 
-## 6. 全体の形
-
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="images/figures/make-ja-dark.svg">
-  <img src="images/figures/make-ja-light.svg" width="760" alt="volund.toml（製品とつまみ）、src（音の計算）、ui（自由な画面、予定）を volund forge が受け取り、CLAP・VST3・AU（予定：AAX）を作る。volund temper がどの形式も確かめ、volund seal と volund ship（予定）が署名して配る">
-</picture>
-
-動いているときの中身：
+## 6. The whole picture
 
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="images/figures/inside-ja-dark.svg">
-  <img src="images/figures/inside-ja-light.svg" width="760" alt="音は DAW、形式の口（CLAP・VST3・AU）、VOLUND（格子・つまみ・保存・Bypass）、製品の音の計算の順に通り、同じ道を戻る。2 回目の再生は、VOLUND の記憶から折り返す。窓は VOLUND とだけ値をやりとりし、音は窓を待たない">
+  <source media="(prefers-color-scheme: dark)" srcset="images/figures/make-en-dark.svg">
+  <img src="images/figures/make-en-light.svg" width="760" alt="volund forge takes volund.toml (product, parameters), src (the sound) and ui (your own window, planned), and makes CLAP, VST3 and AU (AAX is planned). volund temper checks every format, and volund seal and volund ship (planned) sign and deliver it">
 </picture>
 
-フォルダ：
+Inside, while it is running:
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="images/figures/inside-en-dark.svg">
+  <img src="images/figures/inside-en-light.svg" width="760" alt="Sound goes from the DAW through the format interface (CLAP, VST3, AU) and VOLUND (grid, knobs, saving, bypass) to the DSP of the product, and back the same way. The second playback turns back at the memory inside VOLUND. The window only exchanges values with VOLUND, and the sound never waits for it">
+</picture>
+
+Folders:
 
 ```text
-src/              製品が使うもの：Effect、Block、つまみの型。約束する API はここだけ
-src/runtime/      どの形式でも同じ部分：格子、番号、保存、プリセット、共通の枠、画面の橋渡し
-src/formats/      形式ごとの口：CLAP・VST3・AU
-src/dsp/          任意の音の部品：フィルター、歪み、音量、残響、揺れ、測定
-src/platform/     Windows・macOS・Linux の窓
-src/draw/         標準部品を直接描く（軽い窓）
-src/replay/       記憶（2 回目の再生は計算しない）
-src/sheath/       鞘（差し替えと隔離）
-license/          任意の部品：ライセンス認証と更新のお知らせ
-ui/               標準の画面部品と JavaScript の API
-tool/             volund コマンド。検査用のホスト（host/）とひな形（template/）も、この中
-tests/            VOLUND 自身の試験と、わざと壊した見本
-examples/         見本
-evals/            AI に解かせる課題集
-third_party/      口の定義を写した元（CLAP・VST3）のライセンス
+src/              what products use: Effect, Block, the parameter types; the promised API is only here
+src/runtime/      what is the same in every format: grid, numbers, saving, presets, frame, bridge to the window
+src/formats/      interfaces for each format: CLAP, VST3, AU
+src/dsp/          optional DSP parts: filters, distortion, level, reverb, modulation, measurement
+src/platform/     the plugin's window on Windows, macOS and Linux
+src/draw/         draws the standard parts directly (light window)
+src/replay/       replay memory (the second pass is not computed)
+src/sheath/       the sheath (swapping and isolation)
+license/          optional parts: license activation and update notices
+ui/               the standard window parts and the JavaScript API
+tool/             the volund command, with the test host (host/) and the template (template/)
+tests/            tests of VOLUND itself, and examples broken on purpose
+examples/         examples
+evals/            tasks for an AI to solve
+third_party/      licenses of the sources of the interface definitions (CLAP, VST3)
 ```
 
-使わない部品は、できあがったプラグインに 1 バイトも入れない。
+Not a single byte of a part that is not used goes into the finished plugin.
 
-## 7. 音の処理の土台
+## 7. The foundation of the DSP
 
-### 7.1 ブロックの長さで音が変わらない
+### 7.1 The block size does not change the sound
 
-DAW は、音を 64 や 1024 など、まちまちの長さに区切って渡す。係数の計算や判定を「渡された区切りごと」に書くと、同じ曲でも設定によって音が変わる。土台にした製品群でも、この種類の不具合を製品ごとに直してきた（確認済み）。
+DAWs hand over audio in all sorts of lengths, such as 64 or 1024. If coefficients and decisions are computed "per block as it arrives", the same song sounds different depending on a setting. In the products VOLUND grew out of, bugs of this kind had to be fixed product by product as well (confirmed).
 
-VOLUND は、呼び方そのものを変える。
+VOLUND changes the way the code is called.
 
-- 音の流れを、32 サンプルごとの格子に区切る。再生中は曲の頭から数えるので、同じ所はいつも同じ区切りになる。
-- 格子の頭で 1 回だけ `control()` を呼ぶ。係数の計算や判定はここに書く。
-- `process()` は音だけを処理する。DAW の区切りが格子の途中に来たら 2 回に分けて呼ぶが、`control()` は増えない。
-- つまみの変化は、次の格子で効く（最大 31 サンプル、48 kHz で約 0.65 ms の遅れ）。途中の値は VOLUND がなめらかにつなぐ。
-- VST3 の DAW に書いた自動化の線には、どのブロックの長さでも約 0.7 ms の遅れで付いていく。急に変わった分だけを `smooth_ms` かけてつなぐ。線にもなめらかさの処理をかける作り方だと、20 ms の設定で約 20 ms 遅れる（実測）。
+- The flow of audio is divided into a grid of 32 samples. During playback it is counted from the start of the song, so the same place always has the same division.
+- `control()` is called once at the start of each grid cell. Coefficients and decisions go here.
+- `process()` handles only the audio. If the DAW's block ends in the middle of a grid cell, it is called in two parts, but `control()` is not called more often.
+- Parameter changes take effect at the next grid cell (a delay of at most 31 samples, about 0.65 ms at 48 kHz). VOLUND joins the values in between smoothly.
+- Automation lines drawn in a VST3 DAW are followed with a delay of about 0.7 ms at any block size. Only sudden changes are spread over `smooth_ms`. If lines were smoothed as well, they would be about 20 ms late with a setting of 20 ms (measured).
 
-おかげで製品の作業用メモリも 32 サンプル分で足り、DAW が約束より長いブロックを渡してきても壊れない。守られているかは検査 S01 が確かめる。
+Thanks to this, working memory for 32 samples is enough for a product, and nothing breaks even if a DAW passes a block longer than it promised. Check S01 makes sure this holds.
 
-### 7.2 2 回目の再生からは計算しない
+### 7.2 From the second pass on, nothing is computed
 
-曲を仕上げるときは、同じ所を何度も再生する。音も設定も前と同じなら、結果も同じになる。VOLUND は結果を覚えておき、2 回目からはそれを返す。
+While finishing a song, you play the same passage over and over. If the input and the settings are the same as before, so is the result. VOLUND remembers the result and returns it from the second time on.
 
-1. 格子ごとに、入ってきた音と設定から短い番号（指紋）を作る。
-2. 指紋の並びが前と同じなら、製品の処理を呼ばずに、覚えた音を返す。
-3. つまみが動くか、入ってくる音が変わったら、裏で計算して今の位置に追いつき、なめらかに移る。計算するのは、製品を停めた所の続きか、直前の音を空の状態からやり直したもの（長さは、製品が `memory()` で答えた秒数）の、短く済むほう。その間は覚えた音を鳴らし続ける。
+1. For each grid cell, a short number (a fingerprint) is made from the incoming audio and the settings.
+2. If the row of fingerprints is the same as before, the remembered sound is returned without calling the product.
+3. When a parameter moves or the incoming audio changes, it computes in the background, catches up with the current position and moves over smoothly. What it computes is whichever is shorter: onward from where the product was paused, or the most recent audio again from an empty state (for as many seconds as the product answers in `memory()`). Meanwhile the remembered sound keeps playing.
 
-入ってくる音そのものを照合するので、DAW の協力は要らない。3 は、対戦ゲームの通信で使われている「巻き戻して追いつく」方法と同じ考え方。
+The incoming audio itself is compared, so no cooperation from the DAW is needed. Step 3 is the same idea as "rewind and catch up", which is used in the networking of fighting games.
 
-土台の 10 製品で測った結果（初期設定、Linux、64 サンプルごと）：
+Results measured with 10 products of the original code base (default settings, Linux, 64 samples at a time):
 
-| 測ったこと | 結果 |
+| What was measured | Result |
 | --- | --- |
-| 1 回の処理の時間 | 計算 3.5〜63 µs。記憶から返すと約 0.15 µs（指紋 64 ビット、メモリに置いた場合） |
-| 新しく挿したものどうしで、同じ音を通す | 9 製品がビット単位で一致 |
-| 止めて、最初から再生し直す | 7 製品が一致。3 製品は違った |
-| 途中から再生する | 7 製品は 0.15 秒以内に一致。畳み込みの残響は残響の長さだけかかる。2 製品は一致しない |
+| Time for one call | 3.5 to 63 µs when computed, about 0.15 µs when returned from memory (64-bit fingerprints, kept in RAM) |
+| The same audio through two newly inserted instances | 9 products were bit-identical |
+| Stopping and playing again from the start | 7 products were identical, 3 differed |
+| Playing from the middle | 7 products were identical within 0.15 seconds. A convolution reverb takes as long as its reverb. 2 products never matched |
 
-今の作りのままでは、全製品には効かない。そこで、次の 2 つを最初から約束にする。
+As these products were built, it would not work for all of them. So two things are promised from the start.
 
-- `reset()` のあとは、新しく作ったときと同じ音になる（検査 S05）。
-- `memory()` は、何秒前までの音が今の音に影響するかを正しく答える。その長さだけ計算し直せば、続けて計算したときと同じ音になる（検査 S17）。
+- After `reset()`, the sound is the same as that of a new instance (check S05).
+- `memory()` answers correctly how many seconds back the sound still matters. Computing just that much again gives the same sound as computing all along (check S17).
 
-3 は、はじめは「音の記憶を丸ごと写した保存点まで戻す」案だった。計算し直す形に変えたので、製品のメモリを写さずに済み、`std::vector` などを持つ製品でも使える。その代わり、記憶が長くて計算も重い製品は、約束の時間で追いつけないので対象から外れる。
+At first, step 3 was going to "go back to a save point that copies all audio state". It was changed to computing again, so the product's memory does not have to be copied, and products that hold a `std::vector` or the like work too. In exchange, products with a long memory and heavy computation cannot catch up in the promised time and are left out.
 
-決まりと限界：
+Rules and limits:
 
-- 書き出しでは記憶を使わず、いつも計算する。
-- 前の段に、毎回音が変わるプラグインがあると効かない。そのときは普通に計算する。
-- 覚えるのは製品の処理の結果だけ。Mix や Output は毎回計算するので、動かしても覚えた音を使い続けられる。
-- 前に通ったときにつまみや音を変えた場所を、今度は変えずに通ると、見込みが外れる。追いつくまでの間（20 ms 以内）は、前の音が鳴る。
-- 覚える音はステレオ 1 分で約 23 MB。メモリを先に使い、あふれた分を SSD に置く（SSD はまだ作っていない）。
+- An export does not use the replay memory. It always computes.
+- It does not work if a plugin earlier in the chain sounds different every time. Then everything is computed as usual.
+- Only the result of the product is remembered. Mix, Output and so on are computed every time, so moving them does not stop the replay.
+- If you moved a parameter or changed the input at some place the last time, and pass it without that change this time, the expectation is wrong. Until it catches up (within 20 ms), the previous sound plays.
+- One minute of stereo takes about 23 MB. Memory is used first, and what does not fit goes to the SSD (the SSD part does not exist yet).
 
-### 7.3 録音スイッチ
+### 7.3 The recording switch
 
-どの VOLUND 製プラグインの窓にも「録音」がある。1 つで押すと、同じ DAW の中の VOLUND 製プラグインが全部、追加の遅延 0 に変わる。作者が違っても一緒に変わる。
+The window of every plugin made with VOLUND has "Record". Press it in one, and all plugins made with VOLUND in the same DAW change to an added latency of 0. They change together even if the makers differ.
 
-- 遅延を足す製品は、遅延 0 の動きも用意する。どうしても作れない製品は「録音中は素通し」とし、窓にもそう出す。
-- 標準の音の部品（オーバーサンプリング、リミッターなど）は、どれも遅延 0 の動きを持つ。
-- 作業中だけの設定で、保存しない。プロジェクトを開いたときは必ず切れている。
-- 土台では、132 製品のうち 104 製品が、もともと追加の遅延 0（確認済み）。
+- A product that adds latency also provides a way of working with a latency of 0. If that is really impossible, it "passes through while recording", and its window says so.
+- The standard DSP parts (oversampling, the limiter and so on) all have a way of working with a latency of 0.
+- It is a setting for the moment and is not saved. It is always off when a project is opened.
+- In the original code base, 104 of 132 products have an added latency of 0 to begin with (confirmed).
 
-**0 にできるのは、プラグインが足す遅延だけ。** 耳に届くまでには、オーディオ機器と DAW の分が残る。これはプラグインからは減らせない。
+**Only the latency that plugins add can become 0.** The audio interface and the DAW still take their share before the sound reaches your ears. A plugin cannot reduce that.
 
-### 7.4 音がないときは計算しない
+### 7.4 Without sound, nothing is computed
 
-曲の中で、1 本のトラックが鳴っている時間は一部だけのことが多い。入力が無音のまま `memory()` 秒が過ぎたら、製品の処理を呼ばずに無音を出す。音が戻ったら、記憶を消した状態から計算を始める（残っていた音は −120 dB より小さいので、聞こえる差にならない）。Bypass の間も、製品の処理は呼ばない。
+In a song, a single track often plays only part of the time. Once the input has been silent for `memory()` seconds, silence is output without calling the product. When sound returns, computing starts from a cleared state (what was left is below −120 dB, so the difference cannot be heard). The product is not called during Bypass either.
 
-製品を書く人は何もしなくてよい。ずっと鳴り続ける製品は、`tail()` で「終わらない」と返せば休まない。
+People who write products do not have to do anything. A product that never stops sounding only has to answer "never ends" in `tail()`, and it will not rest.
 
-どの場面で何をするかは、全部を 1 つの表にしてある（`src/runtime/rest.rs` の `next()`。7.7 の鍵の表と同じ作り方で、本物のコードも、この図も、同じ表を引く）：
-
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="images/figures/rests-ja-dark.svg">
-  <img src="images/figures/rests-ja-light.svg" width="760" alt="縦に、ふだんと Bypass のそれぞれで、計算する・素通し・休みの 3 つ。横に、始めるか止めるか飛ぶ、格子の頭に来る、音が何も残っていない、音か音符が来る、の 4 つ。24 マスの全部に、次の様子と、することが書いてある。計算に戻るときは、必ず空の状態から始める。休みに入るのは、音が何も残っていないときだけ。Bypass の間に音が来ても、計算へは戻らない">
-</picture>
-
-「音を鳴らす・止める・Bypass を入れる・切る・再生を止める・つまみを動かす」の全部の順番を、休める製品と休めない製品に同時に起こして、音が同じ（差は −120 dB 未満）になることを確かめる。落ち着く前に次が起きる場面も、この中に入っている。
-
-鳴っている間も、つまみも曲の位置も動いていない格子がほとんどなので、そこでは要らない確かめを省く。どの道を通っても、音は 1 ビットも違わない：
+What happens when is all in one table (`next()` in `src/runtime/rest.rs`). It is made like the table of keys in 7.7: the real code and this figure both look it up:
 
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="images/figures/paths-ja-dark.svg">
-  <img src="images/figures/paths-ja-light.svg" width="760" alt="DAW から来た音を 32 サンプルずつに分け、格子ごとに 3 つの道のどれかを通す。枠のつまみ・曲の飛び・記憶・見ている窓があれば、全部を確かめる。何も起きていなければ、製品の計算と、壊れた値の確かめだけ。休んでいて無音なら、計算しない。どの道でも、音は 1 ビットも違わない">
+  <source media="(prefers-color-scheme: dark)" srcset="images/figures/rests-en-dark.svg">
+  <img src="images/figures/rests-en-light.svg" width="760" alt="Down the side, running, passing the sound through and resting, once for normal use and once for Bypass. Across, four things: starting, stopping or jumping; the next grid beginning; no sound being left; sound or a note arriving. All 24 cells hold the next situation and what to do. Running always starts again from empty. Resting begins only when no sound is left. Sound arriving during Bypass does not start the processing">
 </picture>
 
-### 7.5 どの OS・CPU でも同じ音
+Every order of "sound starts, sound stops, Bypass on, Bypass off, playback stops, a knob moves" happens to a product that may rest and to one that may not, at the same time, and the two have to sound the same (less than −120 dB apart). That includes the next thing happening before the last one has settled.
 
-足し算や掛け算の答えは、どの CPU でも決まっている。`sin`・`exp`・`pow` のような計算の関数は、そうではない。ふつうは OS のものが使われ、答えの最後の桁が、OS と CPU ごとに違う。出した音を戻して使う処理（フィルター、歪み、残響）では、その違いが積み重なる。
+Even while there is sound, neither the parameters nor the song position do anything unusual in most grid cells, so checks that are not needed there are skipped. Whichever path is taken, not a single bit of the sound differs:
 
-揺れるフィルターと歪みを、強く戻しながら使う製品を 2 秒鳴らして、違いを測った：
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="images/figures/paths-en-dark.svg">
+  <img src="images/figures/paths-en-light.svg" width="760" alt="Sound from the DAW is cut into steps of 32 samples, and each step takes one of three paths. With a frame knob, a jump in the song, the memory or an open window, every check runs. When nothing happens, only the code of the product and a check for broken values run. When resting and silent, nothing is computed. The sound is bit for bit the same on every path">
+</picture>
 
-| 計算の関数 | x86-64 と ARM64 の音の違い（どちらも Linux） |
+### 7.5 The same sound on every OS and CPU
+
+The answers of additions and multiplications are fixed on every CPU. Those of math functions such as `sin`, `exp` and `pow` are not. Normally those of the OS are used, and the last digit of the answer differs by OS and CPU. In processing that feeds its output back (filters, distortion, reverbs), these differences add up.
+
+A product that uses a swept filter and distortion with strong feedback was run for 2 seconds, and the difference measured:
+
+| Math functions | Difference between x86-64 and ARM64 (both Linux) |
 | --- | --- |
-| OS のもの | 23.8 % のサンプルが違う。いちばん大きな差は −1.1 dBFS で、別の音になっている |
-| VOLUND のもの | 1 ビットも違わない。Windows の x86-64 とも同じ |
+| Those of the OS | 23.8 % of the samples differ. The largest difference is −1.1 dBFS: it has become a different sound |
+| Those of VOLUND | Not a single bit differs. Windows on x86-64 is the same as well |
 
-VOLUND は、この関数を自分で持つ。
+VOLUND has these functions of its own.
 
-- 製品には、ふつうに `x.sin()` と書く。コンパイラが呼ぶ名前を、できたファイルの中に持っているので、OS のものは使われない。持っていない関数があれば、つなぐ所で止まる。DAW やほかのプラグインの計算は変わらない。
-- f32 の答えは、数学の答えにいちばん近い値にする。そういう値は 1 つだけなので、CPU ごとに速い命令を使い分けても、答えは変わらない。1 つの数を受け取る 21 の関数は、入力の全部（43 億通り）で確かめた。
-- f64 の答えは、いちばん近い値か、まれにその隣。どの CPU でも同じ順に計算するので、隣になるときも、同じ隣になる。
+- In a product you simply write `x.sin()`. The finished file contains the names the compiler calls, so those of the OS are not used. If a function is missing, linking stops. The math of the DAW and of other plugins does not change.
+- For f32, the answer is the value closest to the mathematical one. There is only one such value, so using whichever instructions are fast on each CPU does not change the answer. The 21 functions that take one number were tested with every possible input (4.3 billion).
+- For f64, the answer is the closest value or, rarely, the one next to it. Every CPU computes in the same order, so when it is the next one, it is the same next one everywhere.
 
-残る違いは、0 の符号と、10 の −38 乗ほどの小さな数の扱いだけで、音には出ない。Rust のバージョンが変わると、標準ライブラリの式が変わって、最後の桁が変わることはある。
+The only differences left are the sign of 0 and the handling of tiny numbers around 10 to the power of −38, which do not reach the sound. When the version of Rust changes, formulas in the standard library may change, and with them the last digit.
 
-### 7.6 スレッドの間の受け渡し
+### 7.6 Handing over between threads
 
-DAW のスレッド、音のスレッド、窓のスレッドは、お互いを待たない。鍵の代わりに、読み書きの順番の約束（atomic の `Ordering`）で渡す。この約束を 1 つ間違えると、x86 では動くのに、Apple シリコンなどの ARM でだけ、まれに取りこぼす。
+The DAW thread, the audio thread and the window thread never wait for each other. Instead of locks, they use promises about the order of reads and writes (the `Ordering` of atomics). With one wrong promise, the code still works on x86, and loses something now and then only on ARM, such as Apple silicon.
 
-1 つ間違えると何が起きるか。回したつまみが音に届くまで：
+What one mistake does, on the way from a turned knob to the sound:
 
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="images/figures/knob-ja-dark.svg">
-  <img src="images/figures/knob-ja-light.svg" width="760" alt="回したつまみが音に届くまでの、2 本のスレッドの順番。前の書き方では、音のスレッドが知らせを書くだけで消す。ARM では消したことが遅れて届き、その間に DAW が回したつまみの印だけが残って、音に届かない。今の書き方では、読むのと消すのが 1 つの動きになるので割り込まれず、次のブロックで音に届く">
+  <source media="(prefers-color-scheme: dark)" srcset="images/figures/knob-en-dark.svg">
+  <img src="images/figures/knob-en-light.svg" width="760" alt="The order of two threads on the way from a turned knob to the sound. In the old way, the audio thread clears the notice with a plain write. On ARM the clearing lands late, only the mark of a knob turned by the DAW in between is left behind, and the sound never hears it. In the new way, reading and clearing are one move, nothing slips in, and the next block hears it">
 </picture>
 
-図の線は、手順を実際に動かして得た順番から引いている。受け渡しは、どれも次の 3 つで確かめる（`src/tests/order.rs`）：
+The lines in the figure are drawn from an order found by really running the steps. Every handover is checked in three ways (`src/tests/order.rs`):
 
-1. 手順を短い模型に写し、x86 と ARM で起こりうる順番を、全部試す。
-2. 約束を 1 つ外した手順では、必ず崩れる（崩れなければ、模型のほうが見落としている）。
-3. 本物のコードを 1 度動かし、した読み書きと順番の約束が、手順と 1 つずつ同じかを比べる。
+1. The steps are copied into a small model, and every order that can happen on x86 and ARM is tried.
+2. Steps with one promise removed must break. If they do not, the model has missed something.
+3. The real code is run once, and its reads, writes and promises are compared with the steps one by one.
 
-| 受け渡し | どこから、どこへ | 守ること |
+| Handover | From, to | What must hold |
 | --- | --- | --- |
-| 回したつまみ（AU） | DAW → 音 | 印だけが残らない。印を取ったら、新しい値が見える |
-| 窓で動かした値 | 窓 → 音 | 同じ |
-| 読み込んだ設定 | DAW → 音 | 前の設定と混ざらない |
-| 押したボタン | 窓 → 音 | 押した回数が 1 つも減らない。その前に動かしたつまみも、必ず一緒に見える |
-| 頼みごと | 音 → DAW のメインスレッド | 受け取ったら、理由も見える |
-| 呼び鈴（AU） | 音 → DAW のメインスレッド | 鳴らさなかった頼みごとも、必ず片付く |
-| メーターの輪 | 音 → 窓 | 書いている途中のものは、必ず捨てる |
-| 部屋 | どちらからも | 1 人だけ入り、前の人の続きが見える |
-| 覚えた音の置き場 | 裏のスレッド ⇄ 音 | 渡したと分かったら、中身も見える |
+| Turned knob (AU) | DAW → audio | A mark is never left behind. With the mark comes the new value |
+| Value moved in the window | window → audio | The same |
+| Loaded settings | DAW → audio | Never mixed with the old settings |
+| Pressed button | window → audio | Not one press is lost. With it come the knobs moved before it |
+| Requests | audio → main thread of the DAW | With the request comes its reason |
+| Bell (AU) | audio → main thread of the DAW | A request that did not ring is still served |
+| Ring for the meters | audio → window | Data still being written is always dropped |
+| Room | both ways | Only one is inside, and sees what the last one left |
+| Space for remembered sound | background thread ⇄ audio | Once it is known to be there, its content is visible |
 
-### 7.7 音符が届くまで
+### 7.7 How a note arrives
 
-楽器は、音符が来たサンプルちょうどから鳴り始める。VOLUND が `process()` を音符の所で区切り、その間に `note()` を呼ぶので、製品は「何サンプル目か」を数えなくてよい。
-
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="images/figures/notes-ja-dark.svg">
-  <img src="images/figures/notes-ja-light.svg" width="760" alt="上に、DAW から来る鍵とペダル。下に、製品が呼ばれる順番。process() は 32 サンプルの格子の頭と、音符の所で区切られる。鍵が押されたサンプルちょうどで note() が呼ばれ、そこから鳴る。ペダルを踏んでいる間に指を離しても知らせず、ペダルを上げたサンプルで、離れたことを note() で知らせる">
-</picture>
-
-- CLAP・VST3・AU で、音符の渡し方は 3 つとも違う。どれも同じ形（`Note`）に直してから渡すので、形式が違っても、音は 1 ビットも違わない。
-- ペダル、同じ鍵の押し直し、再生を止めたときの後始末は、VOLUND が受け持つ。押した鍵の分だけ、離した知らせが 1 度ずつ届く。
-- ピッチベンドは、段にならないように、サンプルごとになめらかにする。
-- 使わない製品で増えるのは、「音符を受け取るか」の確かめだけ（64 サンプルのブロックで約 10 命令、つまみが動いているときは約 30 命令）。
-
-上の図は、ふつうに弾いたときの 1 つの例でしかない。Bypass の間にペダルを上げたら、鳴らしたまま再生を止めたら、といった場面が抜けると、音が鳴りっぱなしになる。そこで、1 つの鍵に起こりうることの全部を表にした：
+An instrument starts to sound on the exact sample of the note. VOLUND splits `process()` where a note arrives and calls `note()` in between, so the product never counts samples.
 
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="images/figures/keys-ja-dark.svg">
-  <img src="images/figures/keys-ja-light.svg" width="760" alt="横に起こること 8 つ、縦に今の様子 7 つ。56 マスの全部に、次の様子と、製品に知らせることが書いてある。Bypass の間に鍵を押しても鳴らず、ペダルの上げ下げだけは覚えている。ペダルを踏んでいる間に鍵を離すと、ペダルで伸びる様子になり、ペダルを上げたときに離れたと知らせる。再生を止めると、鍵もペダルも忘れる">
+  <source media="(prefers-color-scheme: dark)" srcset="images/figures/notes-en-dark.svg">
+  <img src="images/figures/notes-en-light.svg" width="760" alt="At the top, a key and the pedal from the DAW. Below, the order in which the product is called. process() is split at the head of every grid cell of 32 samples, and where a note arrives. note() is called on the exact sample the key is pressed, and it sounds from there. Letting go of the key while the pedal is down is not passed on. note() says it is released on the sample the pedal comes up">
 </picture>
 
-この表は、説明のための写しではない（`src/runtime/keys.rs` の `next()`）。
+- CLAP, VST3 and AU each hand over notes in their own way. All three are turned into the same shape (`Note`) first, so the sound does not differ by a single bit between formats.
+- VOLUND takes care of the pedal, of a key pressed again, and of the cleaning up when playback stops. For every key pressed, one release arrives, once.
+- Pitch bend is smoothed for every sample, so it never moves in steps.
+- A product that takes no notes only pays for asking whether it does (about 10 instructions in a block of 64 samples, or about 30 with a knob moving).
 
-1. 本物のコードが、鍵のたびにこの表を引く。上の図も、同じ表から描く。だから、図とコードはずれない。
-2. 空いたマスがあると、組み立てが通らない。様子や出来事を足したら、全部のマスを決めるまで先へ進めない。
-3. 表そのものの書き間違いは、約束で見つける。「指もペダルも離れていれば、必ず静か」「Bypass の間は、何も知らせない」など。
-4. 5 つの出来事の全部の順番（32,768 通り）を本物に通して、どの一歩でも表のとおりかを確かめる。
-
-### 7.8 重さの予算
-
-動きだけでなく、重さも設計のうちに入れる。機能を足すたびに少しずつ重くなっても、時間を測るだけでは気づけない。同じ計算でも、機械の込み具合で 2 倍も変わるため。命令の数なら、いつ数えても同じになる。製品と同じ組み立て方で数えるので、関係のない所を足しても動かない。OS の道具（memcpy など）の中は、CPU ごとに違う書き方が選ばれるので数えない。
-
-1 ブロック（ステレオ 64 サンプル）を処理する命令の数に、上限を決めた。つまみ 1 つほどの、いちばん小さい製品で数える：
+The figure above is one example, of ordinary playing. Miss a case, such as letting go of the pedal during Bypass, or stopping playback with a key down, and a note hangs forever. So everything that can happen to a key is in one table:
 
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="images/figures/weight-ja-dark.svg">
-  <img src="images/figures/weight-ja-light.svg" width="760" alt="CLAP・VST3・AU のそれぞれで、つまみが止まっているとき、動いているとき、無音のときの、命令の数の上限を示す棒。どの形式でも、無音がいちばん軽く、つまみが動いているときがいちばん重い">
+  <source media="(prefers-color-scheme: dark)" srcset="images/figures/keys-en-dark.svg">
+  <img src="images/figures/keys-en-light.svg" width="760" alt="Eight events across, seven situations down. Each of the 56 cells holds the next situation and what the product is told. A key pressed during Bypass does not sound, but the pedal is still followed. Letting go of a key with the pedal down leaves the note held by the pedal, and the release is told when the pedal comes up. When playback stops, both keys and pedal are forgotten">
 </picture>
 
-- 自動検査が、処理の間だけ 1 命令ずつ進めて数え、上限を 1 % 超えたら止める（`src/tests/cost.rs`）。3 % より軽くなったときも、上限を下げるために止める。
-- 上限を上げるときは、何のために増えたのかを PR に書く。知らないうちに重くなることはない。
-- 数えるのは Linux の x86-64 だけ。ほかの OS と CPU でも、同じコードなので増え方は似るが、数は違う。
+This table is not a copy made for explaining (`next()` in `src/runtime/keys.rs`).
 
-## 8. 形式と番号
+1. The real code looks it up for every key. The figure above is drawn from the same table, so the figure and the code cannot drift apart.
+2. An empty cell does not compile. Add a situation or an event, and you cannot go on until every cell is decided.
+3. Mistakes in the table itself are caught by rules, such as "with finger and pedal both up, it is always quiet" and "nothing is told during Bypass".
+4. Every order of five events (32,768 of them) runs through the real code, and each step is checked against the table.
 
-| 形式 | 作り方 | OS |
+### 7.8 A budget for weight
+
+Weight is part of the design, not only behavior. Measuring time does not show when each new feature adds a little, because the same work can take twice as long on a busy machine. The number of instructions is the same every time. The counting uses the same build settings as a product, so adding something unrelated does not move it. The inside of system functions such as memcpy is not counted, because each processor gets a different version of them.
+
+One block (64 samples in stereo) has an upper limit of instructions. They are counted with the smallest product, about one knob:
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="images/figures/weight-en-dark.svg">
+  <img src="images/figures/weight-en-light.svg" width="760" alt="Bars for CLAP, VST3 and AU, showing the most instructions allowed with the knobs at rest, with a knob moving, and in silence. In every format silence is the lightest and a moving knob the heaviest">
+</picture>
+
+- The automatic checks step through one instruction at a time while a block is processed, and stop at 1 % over the limit (`src/tests/cost.rs`). They also stop at more than 3 % under it, so that the limit gets lowered.
+- To raise a limit, the pull request has to say what the extra work is for. Nothing gets heavier unnoticed.
+- Counting works on Linux with x86-64 only. Other systems and processors run the same code, so growth is similar, but the numbers differ.
+
+## 8. Formats and numbers
+
+| Format | How it is made | OS |
 | --- | --- | --- |
-| CLAP | 直接 | Windows・macOS・Linux |
-| VST3 | 直接 | Windows・macOS・Linux |
-| AU（v2） | 直接 | macOS |
-| AAX | clap-wrapper ＋ VOLUND の追加分 | Windows・macOS |
+| CLAP | directly | Windows, macOS, Linux |
+| VST3 | directly | Windows, macOS, Linux |
+| AU (v2) | directly | macOS |
+| AAX | clap-wrapper plus VOLUND's additions | Windows, macOS |
 
-AU で macOS から借りる関数（CoreFoundation・AudioToolbox・libdispatch）は、DAW が AU として開いたときに探す。CLAP や VST3 として開かれたときは、触らない。代わりの関数を渡せるので、AU の口の試験は、どの OS でもできる。
+The functions AU borrows from macOS (CoreFoundation, AudioToolbox, libdispatch) are looked up when a DAW opens the plugin as AU. When it is opened as CLAP or VST3, they are not touched. Stand-ins can be passed instead, so the AU interface can be tested on any OS.
 
-依存のライセンスは CLAP・clap-wrapper・VST3 SDK が MIT（確認済み：v0.16.0 が取得する VST3 SDK の LICENSE）。Apache 2.0 と一緒に使える。
+CLAP, clap-wrapper and the VST3 SDK are all under the MIT license (confirmed: the LICENSE of the VST3 SDK that v0.16.0 fetches). They can be used together with Apache 2.0.
 
-**番号の管理**
+**Managing the numbers**
 
-- 形式ごとの製品番号と、パラメータの番号を `volund.lock` に記録し、コミットする。
-- パラメータの番号は「初めて現れた順」に 1 から振る。バイパスや Mix のような共通のものも同じ列に並べる。消した番号は使い回さない。
-- 理由：AU では、番号順の並びが Logic と GarageBand の自動化に影響する（clap-wrapper のヘッダーに記載。実機では未確認）。新しい番号が必ず最後に来れば、並びが動かない。AU の口は、つまみをいつも番号の順に見せる。
-- 範囲・曲線・段階の数を変えると、保存済みの自動化の意味が変わる。`volund check` が止める。
+- The product ids of each format and the parameter numbers are recorded in `volund.lock`, which is committed.
+- Parameters are numbered from 1 "in the order in which they first appear". Shared ones such as Bypass and Mix stand in the same row. A removed number is never used again.
+- The reason: in AU, the order by number affects automation in Logic and GarageBand (stated in clap-wrapper's headers; not confirmed on a real machine). If a new number always comes last, the order does not move. The AU interface always lists the parameters in the order of their numbers.
+- Changing a range, a curve or the number of steps changes the meaning of saved automation. `volund check` stops it.
 
 ## 9. AAX
 
-### 9.1 今の clap-wrapper でできること、できないこと
+### 9.1 What clap-wrapper can and cannot do today
 
-v0.16.0 のコードを読んで確かめた。ビルドと実行は、SDK がないためまだしていない。
+This was found by reading the code of v0.16.0. It has not been built or run yet, because there is no SDK here.
 
-| 項目 | 今の状態 | VOLUND がすること |
+| Item | Today | What VOLUND does |
 | --- | --- | --- |
-| 音の入出力、MIDI、テンポ | ある | そのまま使う |
-| パラメータの自動化、つまみの触り始めと終わり | ある | そのまま使う |
-| 保存と読み込み、遅延の報告、画面 | ある | そのまま使う |
-| 製品番号 | 指定がなければ文字列から計算 | `volund.lock` の固定した番号を渡す |
-| サイドチェーン | ない（つながった知らせを受けて、何もしない） | **足す** |
-| バイパス | CLAP の印を見ていない | **足す** |
-| 動作中の作り直しの依頼 | 空の関数 | **足す**（遅延が変わる設定に必要） |
-| 書き出し中の知らせ | 受けて、何もしない | **足す**（書き出し結果をそろえるため） |
-| トラック名 | 常に「なし」を返す | 最初は対象外（使う機能がまだない） |
-| 操作卓のページ表 | ない | **足す**（`volund.toml` の `[[page]]` から作る） |
-| ゲインリダクションのメーター | ない | **足す**（`[[readout]]` から渡す） |
-| AudioSuite（ファイルに直接かける処理） | ない | 最初は対象外。段階 7 のあとで決める |
+| Audio input and output, MIDI, tempo | present | uses it as it is |
+| Parameter automation, start and end of touching a knob | present | uses it as it is |
+| Saving and loading, reporting latency, window | present | uses it as it is |
+| Product ids | computed from a string unless given | passes the fixed ids in `volund.lock` |
+| Side-chain | missing (receives the notice that something was connected and does nothing) | **adds it** |
+| Bypass | does not look at CLAP's flag | **adds it** |
+| Asking for a restart while running | an empty function | **adds it** (needed for settings that change the latency) |
+| Notice of an offline export | receives it and does nothing | **adds it** (so that exports come out the same) |
+| Track name | always answers "none" | not in the first scope (no feature uses it yet) |
+| Page tables for control surfaces | missing | **adds them** (made from `[[page]]` in `volund.toml`) |
+| Gain reduction meter | missing | **adds it** (passed from `[[readout]]`) |
+| AudioSuite (processing files directly) | missing | not in the first scope. To be decided after stage 7 |
 
-足す分は clap-wrapper の本家にも提案する。取り込まれるまでは、固定したバージョンに当てる差分として持つ。
+What is added is also proposed to the clap-wrapper project. Until it is accepted, it is kept as a patch against a fixed version.
 
-### 9.2 SDK の扱い
+### 9.2 Handling of the SDK
 
-- clap-wrapper は、依存の自動取得を有効にすると、AAX の SDK も公開リポジトリから取りに行く（確認済み）。その SDK をどの条件で使うことになるかは未確認。
-- VOLUND はこの自動取得を必ず止める。`VOLUND_AAX_SDK` に場所が書かれているときだけ AAX をビルドし、なければ理由を出して飛ばす。
-- SDK はリポジトリに入れない。`.gitignore` と検査 C06 の両方で防ぐ。
+- When its automatic download of dependencies is on, clap-wrapper also fetches the AAX SDK from a public repository (confirmed). It is not confirmed under which terms that SDK would then be used.
+- VOLUND always turns this download off. AAX is built only when `VOLUND_AAX_SDK` gives a location. Otherwise it is skipped, and you are told why.
+- The SDK does not go into the repository. Both `.gitignore` and check C06 prevent it.
 
-### 9.3 署名までに要るもの（Avid と PACE のページで確認済み、2026-12-22）
+### 9.3 What is needed before signing (confirmed on the pages of Avid and PACE, 2026-12-22)
 
-| 要るもの | 用途 | 費用 |
+| What | For | Cost |
 | --- | --- | --- |
-| Avid の開発者登録と SDK | ビルド | 無料 |
-| 開発用 Pro Tools と、その iLok の権利 | 署名前のプラグインを試す | 権利は申請して受け取る |
-| PACE の署名の道具と、iLok USB（第 2 世代以降） | 市販の Pro Tools で動かす | 道具は無料。USB は購入 |
-| PACE のクラウド署名 | 自動ビルドの中で署名する | 有料。金額は未確認 |
+| Registration as an Avid developer, and the SDK | building | free |
+| The developer version of Pro Tools and its license on iLok | trying plugins before they are signed | you apply for the license |
+| PACE's signing tools, and an iLok USB (2nd generation or later) | running in the regular Pro Tools | the tools are free; the USB is bought |
+| PACE's cloud signing | signing within automatic builds | paid; the price is not confirmed |
 
-Avid の審査や認定は要らない。
+No review or certification by Avid is needed.
 
-### 9.4 進め方
+### 9.4 Steps
 
-1. SDK なしでできる検査を先に作る（番号、分類、チャンネル構成、ページ表、短い名前）。
-2. SDK を使ってビルドし、開発用 Pro Tools で確認表を埋める。
-3. 署名して、市販の Pro Tools で同じ確認をする。
+1. First make the checks that work without the SDK (numbers, categories, channel layouts, page tables, short names).
+2. Build with the SDK and fill in the checklist in the developer version of Pro Tools.
+3. Sign, and go through the same checklist in the regular Pro Tools.
 
-## 10. 鞘：差し替えと隔離
+## 10. The sheath: swapping and isolation
 
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="images/figures/sheath-ja-dark.svg">
-  <img src="images/figures/sheath-ja-light.svg" width="760" alt="DAW のプロセスには、鞘（CLAP の外側）と画面だけがある。中身は子プロセスで動き、鞘と共有メモリで音をやりとりする。新しい中身ができたら、古い中身と替える。設計だけで、まだ動かない">
+  <source media="(prefers-color-scheme: dark)" srcset="images/figures/sheath-en-dark.svg">
+  <img src="images/figures/sheath-en-light.svg" width="760" alt="Only the sheath (the outer CLAP) and the window live in the process of the DAW. The inner plugin runs in a child process and exchanges sound with the sheath through shared memory. When a new inner plugin is ready, it takes the place of the old one. This is a design and does not run yet">
 </picture>
 
-DAW から見えるのは鞘だけ。鞘も中身も同じ CLAP なので、中身を入れ替えても DAW は気づかない。
+The DAW only sees the sheath. Both the sheath and the inner plugin are CLAP, so the DAW does not notice when the inside is replaced.
 
-**差し替え**：ファイルの変更を見つけると、作り直し、今の設定を写し、20 ms かけて新しい音へ移る。ビルドに失敗したら古い中身で鳴らし続け、エラーを窓に出す。画面だけの変更は、ビルドせずに読み直す。
-同じ仕組みを、遅延が変わるつまみ（`restart = true`）にも使う。ホストが作り直しの頼みに応じなくても、中で新しい 1 個を作って移れば済む。
+**Swapping**: when a file changes, it is rebuilt, the current settings are copied, and the sound moves over to the new one in 20 ms. If the build fails, the old inner plugin keeps playing and the window shows the error. Changes to the window alone are reloaded without a build.
+The same mechanism is used for parameters that change the latency (`restart = true`). Even if the host does not respond when asked to restart, it is enough to make a new instance inside and move over.
 
-**隔離**：中身を子プロセスで動かす。落ちたら、遅延をそろえた原音を流しながら作り直し、直前の設定に戻す。
-画面は DAW 側に置く。危ないのは製品の音の処理であって、VOLUND の窓ではないから。これで、別プロセスの画面を埋め込みにくい macOS でも同じ作りで済む。
+**Isolation**: the inner plugin runs in a child process. If it crashes, it is started again and put back to its last settings, while the dry signal with the latency compensated plays.
+The window stays on the DAW's side, because the risk is in the product's DSP, not in VOLUND's window. This way the same design works on macOS too, where embedding a window from another process is hard.
 
-**往復の時間を測った**（共有メモリと待ち合わせだけの実験。1.33 ms ごとに 1 万回、4 コアの仮想マシン、Linux）：
+**The round trip was measured** (an experiment with only shared memory and waiting; 10,000 times every 1.33 ms, on a virtual machine with 4 cores, Linux):
 
-| 待ち方 | 中央値 | 99 % | 99.9 % | 最大 |
+| How it waits | Median | 99 % | 99.9 % | Maximum |
 | --- | --- | --- | --- | --- |
-| 眠って待つ | 120 µs | 264 µs | 528 µs | 2,440 µs |
-| 60 µs だけ空回りしてから眠る | 77 µs | 252 µs | 702 µs | 1,313 µs |
-| 同上、実時間の優先度を付ける | 66 µs | 220 µs | 383 µs | 1,936 µs |
+| Sleeps | 120 µs | 264 µs | 528 µs | 2,440 µs |
+| Spins for 60 µs, then sleeps | 77 µs | 252 µs | 702 µs | 1,313 µs |
+| The same, with real-time priority | 66 µs | 220 µs | 383 µs | 1,936 µs |
 
-64 サンプル（48 kHz で 1.33 ms）なら中央値で 5〜9 % を使い、まれに間に合わない。実際の PC の値は未確認。そこで方式を 2 つ持つ。
+For 64 samples (1.33 ms at 48 kHz), that takes 5 to 9 % at the median, and once in a while it is too late. The values on a real PC are not confirmed. So there are two ways.
 
-| 方式 | 遅延 | 使いどころ |
+| Way | Latency | Use |
 | --- | --- | --- |
-| その場で待つ | 増えない | 開発中（`volund live` の初期設定） |
-| 1 ブロック遅らせる | 1 ブロック増え、DAW に報告する | 配布物に隔離を入れたいとき |
+| Waiting on the spot | does not grow | during development (the default of `volund live`) |
+| Running one block late | grows by one block, which is reported to the DAW | when you want isolation in what you distribute |
 
-配布物の初期設定は隔離なし。鞘も入らない。`live` で作ったものは `seal` と `ship` が受け付けない。
-DAW が子プロセスの起動を禁じている場合は、同じプロセスで動かし、そのことを窓に出す。
+By default, what you distribute has no isolation, and no sheath either. `seal` and `ship` do not accept anything made with `live`.
+If a DAW forbids starting child processes, it runs in the same process, and the window says so.
 
-## 11. 画面
+## 11. The window
 
-- `ui/index.html` に、`<v-knob param="drive">` のような部品を並べるだけで動く。JavaScript は書かなくてよい。
-- ファイルがなければ、パラメータから標準の画面を自動で作る。
-- 部品は、つまみ・スライダー・切り替え・選択・数値・メーター・曲線。色と形は CSS の変数で変えられる。
-- 外への通信はしない。画面の部品も書体も、プラグインの中に入れる。
-- キーボードだけで全部操作できる。文字の入力中でなければ、キーは DAW に返す（再生の空白キーを奪わない）。どこまで返せるかは DAW ごとに確かめる（未確認）。
+- Placing parts such as `<v-knob param="drive">` in `ui/index.html` is all it takes. No JavaScript is needed.
+- Without the file, a standard window is made automatically from the parameters.
+- The parts are knobs, sliders, switches, selectors, numbers, meters and curves. Colors and shapes can be changed with CSS variables.
+- It does not connect to the outside. Window parts and fonts are inside the plugin.
+- Everything can be used with the keyboard alone. Unless text is being typed, keys are handed back to the DAW (so the space bar for playback is not taken away). How far this works has to be tested in each DAW (not confirmed).
 
-### 11.1 軽い窓
+### 11.1 The light window
 
-重いのは音ではなく窓だった。土台で測った結果（Linux、仮想の画面）：
+What turned out to be heavy was not the sound but the window. Results measured with the original code base (Linux, virtual display):
 
-| 測ったもの | メモリ |
+| What was measured | Memory |
 | --- | --- |
-| 音の処理 1 個（10 製品のうち 9 製品） | 0.13〜0.29 MB |
-| 窓 1 つ（WebView） | 約 430 MB |
+| One instance of the DSP (9 of 10 products) | 0.13 to 0.29 MB |
+| One window (WebView) | about 430 MB |
 
-そこで、描き方を 2 つ持つ。書くファイルは同じで、`volund forge` が自動で選ぶ。
+So there are two ways of drawing. The file you write is the same, and `volund forge` chooses automatically.
 
-| 描き方 | 選ばれる条件 | メモリ |
+| Way of drawing | Chosen when | Memory |
 | --- | --- | --- |
-| 軽い窓：VOLUND が直接描く | 標準部品だけで書いてある | 約 10 MB の見込み（計算だけで、未測定） |
-| 自由な窓：OS の WebView | HTML や JavaScript を自分で書いている | 開いている窓どうしでブラウザを共有して減らす |
+| Light window: drawn directly by VOLUND | it uses only the standard parts | expected to be about 10 MB (calculated only, not measured) |
+| Free window: the OS's WebView | you wrote HTML or JavaScript of your own | reduced by sharing the browser between open windows |
 
-- どちらも、窓を閉じたらメモリを返す。
-- ブラウザの共有は、Windows では [Microsoft が案内している方法](https://learn.microsoft.com/microsoft-edge/webview2/concepts/performance)を使う。macOS でどこまで共有できるかは未確認。
-- 軽い窓では、キーボード操作と読み上げへの対応も VOLUND が受け持つ。日本語を入れる欄だけは、OS の入力欄を使う。
-- 2 つの描き方で見た目がそろうことを、検査 U06 が確かめる。
+- Both return their memory when the window closes.
+- On Windows, the browser is shared with the [method Microsoft describes](https://learn.microsoft.com/microsoft-edge/webview2/concepts/performance). How much can be shared on macOS is not confirmed.
+- In the light window, VOLUND also takes care of the keyboard and of screen readers. Only for fields where Japanese is typed, the OS's input field is used.
+- Check U06 makes sure that both ways of drawing look the same.
 
-メーターとグラフには、音のスレッドが音と値を渡す。計算は窓の側でするので、音のスレッドは書くだけで済む：
-
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="images/figures/meters-ja-dark.svg">
-  <img src="images/figures/meters-ja-light.svg" width="760" alt="音のスレッドは、入った音・出た音・製品の値（b.show()・cx.show()）を、窓が見ているときだけ輪に書く。窓のスレッドは、1 秒に 60 回、新しい分を読み、ピーク・周波数・ラウドネスを計算し、変わった所だけを塗る。読むのが遅れたら、古い分は捨てる">
-</picture>
-
-製品の前と後を比べるメーター（`kind = "change"`）は、入った音と出た音の両方を読む。先読みのある製品は、出る音が遅れる。そのまま比べると、何も変えていなくても変わったように見えるので、窓の側で、入った音を同じ長さだけ待たせる：
+For meters and graphs, the audio thread hands over the sound and the values. The window does the computing, so the audio thread only has to write:
 
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="images/figures/change-ja-dark.svg">
-  <img src="images/figures/change-ja-light.svg" width="760" alt="DAW から来た音は 2 つに分かれる。太い線は製品を通り、先読みなどの分だけ遅れて出る。細い線は製品を通らず、窓の側で、製品の latency() と同じ数のサンプルだけ待つ。同じ瞬間どうしになったところで、前と後を比べる">
+  <source media="(prefers-color-scheme: dark)" srcset="images/figures/meters-en-dark.svg">
+  <img src="images/figures/meters-en-light.svg" width="760" alt="The audio thread writes the sound going in, the sound coming out and the values of the product (b.show(), cx.show()) into a ring, only while a window is watching. The window thread reads what is new 60 times a second, computes peaks, spectrum and loudness, and repaints only what changed. If it reads late, old data is dropped">
 </picture>
 
-窓のボタンは、逆向きに渡す。窓は押した回数を数えるだけで、音のスレッドが、次の格子の頭で受け取る。何が起きたかは、メーターと同じ道で窓へ戻る：
+A meter that compares before and after your plugin (`kind = "change"`) reads both the sound going in and the sound coming out. With look-ahead, the output is late. Compared as they are, the two would look different even when nothing was changed, so the window makes the input wait just as long:
 
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="images/figures/button-ja-dark.svg">
-  <img src="images/figures/button-ja-light.svg" width="760" alt="窓でボタンを押して離すと、押した回数が 1 つ増える。音のスレッドは、次の 32 サンプルの格子の頭でそれを受け取り、control() の cx.pressed() が 1 度だけ true になる。製品が聴いている間の進み具合は cx.show() で窓へ戻り、ボタンの枠の上を回る線になる">
+  <source media="(prefers-color-scheme: dark)" srcset="images/figures/change-en-dark.svg">
+  <img src="images/figures/change-en-light.svg" width="760" alt="The sound from the DAW splits in two. The thick line goes through your plugin and comes out late, by look-ahead and the like. The thin line skips the plugin and waits on the window's side for as many samples as latency() says. Once both are at the same moment, before and after are compared">
 </picture>
 
-窓の上の指とマウスも、7.7 の鍵と同じように、全部を 1 つの表にしてある（`src/view/hand.rs` の `next()`）。いちばん困るのは、つまみをつかんだまま窓が消えることで、離したと伝えないと、DAW は「まだ動かしている」と思い続ける：
+Buttons in the window go the other way. The window only counts the presses, and the audio thread picks them up at the start of the next grid cell. What happens then comes back to the window the same way as the meters:
 
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="images/figures/touch-ja-dark.svg">
-  <img src="images/figures/touch-ja-light.svg" width="760" alt="縦に、つまみを押す・2 回押す・選ぶものを押す・メーターかボタンを押す・空いた所を押す・動かす・離す・窓が隠れるか閉じる・ホイール・キーの 10 個。横に、何も押していない・つまみをつかんでいる・離すと決まるものを押している・メーターかボタンを押している、の 4 つ。40 マスの全部に、次の様子と、することが書いてある。つかんでいる間に窓が消えたら、必ず、離したと DAW に伝える。離した知らせが来ないまま次を押したら、先に離す。押している間は、ホイールもキーも効かない">
+  <source media="(prefers-color-scheme: dark)" srcset="images/figures/button-en-dark.svg">
+  <img src="images/figures/button-en-light.svg" width="760" alt="Pressing a button in the window and letting go adds 1 to a count. The audio thread picks it up at the start of the next grid cell of 32 samples, and cx.pressed() in control() is true once. While the product listens, its progress goes back to the window through cx.show() and becomes a line running around the frame of the button">
 </picture>
 
-15 個の触り方の全部の順番（4 つずつ、50,625 通り）を本物の画面に通して、「つかんだ」と「離した」がいつも 1 組になることを確かめる。
-
-ボタンの押され方も同じ（`src/view/button.rs` の `next()`）。決まるのは、離したとき・Enter・最後まで押したときだけで、決まれば必ず離れた様子に戻るので、1 回の押しで 2 回は決まらない：
+Touching the window with a finger or a mouse is in one table too, like the keys in 7.7 (`next()` in `src/view/hand.rs`). The worst case is a window that disappears while a knob is held: unless the DAW is told that it was let go, it goes on believing that the knob is being moved:
 
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="images/figures/press-ja-dark.svg">
-  <img src="images/figures/press-ja-light.svg" width="760" alt="縦に、指で押す・Enter を押す・押したまま待つ・離す・外へ出るか窓が隠れる・0.9 秒たつ・製品の作業が終わる、の 7 つ。横に、離すと決まるボタンの 2 つの様子と、長押しで決まるボタンの 4 つの様子。42 マスの全部に、次の様子と、決まるかどうかが書いてある。製品の作業が終わる瞬間に押していても、その押しは消えない">
+  <source media="(prefers-color-scheme: dark)" srcset="images/figures/touch-en-dark.svg">
+  <img src="images/figures/touch-en-light.svg" width="760" alt="Down the side, ten things: pressing a knob, pressing it twice, pressing a choice, a meter or a button, an empty place, moving, letting go, the window hiding or closing, the wheel and a key. Across, four situations: nothing is pressed, a knob is held, something that decides on release is pressed, a meter or a button is pressed. All 40 cells hold the next situation and what to do. If the window disappears while a knob is held, the DAW is always told that it was let go. If the next press comes without a release, the first one is let go of first. While something is pressed, the wheel and keys do nothing">
 </picture>
 
-### 11.2 見た目
+Every order of 15 ways of touching (four at a time, 50,625 orders) goes through the real screen, and "grabbed" and "let go" have to come in pairs every time.
 
-3 案の絵から、「線だけで描く」案に決めた。白い地と黒い地の両方がある。
+Pressing a button is the same (`next()` in `src/view/button.rs`). It decides only on release, on Enter or when held to the end, and then it is always at rest again, so one press never decides twice:
 
-**部品は、どれも同じ 1 本の線。** まっすぐならスライダーと目盛り、曲げるとつまみの輪になる。細い線が動ける範囲、太い線が今の値。
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="images/figures/press-en-dark.svg">
+  <img src="images/figures/press-en-light.svg" width="760" alt="Down the side, seven things: pressed with a finger, Enter pressed, kept pressed, released, leaving or the window hiding, 0.9 seconds passing, and the product finishing its work. Across, the two situations of a button that decides on release and the four of a button that decides when held. All 42 cells hold the next situation and whether it decides. A press is not lost if the product finishes at that very moment">
+</picture>
 
-| 決まり | 値（等倍での画素） |
+### 11.2 The look
+
+Out of 3 proposals shown as images, the one drawn with lines only was chosen. It has a white and a black background.
+
+**Every part is the same single line.** Straight, it is a slider or a scale; bent, it is the ring of a knob. The thin line is the range, the thick line is the value.
+
+| Rule | Value (pixels at 100 %) |
 | --- | --- |
-| 太い線と細い線 | 6.5 と 1.2（濃さ半分）。黒い地の太い線は 5 % 細くする。同じ太さでも、明るい線は太く見えるため |
-| つまみ | 半径 46。左下から時計回りに 270 度。マイナスとプラスのあるものは、0 の所から伸びる |
-| 並べ方 | 部品の幅 98、間 28、余白 28。連続した値を上、選ぶものを下、Bypass は製品の名前の行の右 |
-| 選ぶもの | 段階が Off と On だけなら切り替え。名前が並ぶ幅なら全部見せて、選んだものの下を太くする。並ばなければ、今のものだけを見せて開く。押した瞬間に線が太くなり、0.085 秒ためてから、次の名前へ移る。値はすぐに変わる |
-| ページ | つまみが 1 枚に入らないとき（自動なら高さ 660 まで）か、`[[page]]` が 2 つ以上あるとき。名前を上に並べ、今のページの下を太くする。押すと、部品が横に滑って入れ替わる |
-| ボタン | 13 種類から `look` で選ぶ（仕様書 11.1）。どれも、押した場所と、押してからの秒数・離してからの秒数・進み具合だけで決まる式で、途中の形や絵を持たない。押した所を中心に動くので、同じボタンでも、押す場所で違う動きになる。離したあと、1.4 秒までに元の絵に戻って止まる |
-| 選べる見た目 | 上の標準のほかに、つまみ 8、段を回して選ぶもの 2、切り替え 5、並べた名前の下の線 12（仕様書 11.1）。どれも線だけで描く。`waveform` は、製品に音を通して、出てきた波形を線にする。製品に入るのは、使ったものだけ |
-| 色 | 白い地 `#ffffff` と墨 `#111317`、黒い地 `#16181b` と墨 `#eceef1`。ほかの色は、手を出す必要がある所（Bypass が入っているときなど）の `#ed3b17`・`#ff522e` だけ |
-| 書体 | Geist（OFL 1.1）の英数字と記号。値 27、名前 14、単位 12。形のデータは 29 KB |
-| 音の絵 | グラフ 23、立体 26、水・火・光 13（仕様書 11.1）。画素ごとの濃さを毎回計算し、墨の濃淡だけで描く。GPU は要らない。水や粒の動きは、1 コマ前の様子から計算する |
-| 使わないもの | 画像。影、グラデーション、角の丸い札（音の絵の濃淡は、測った音や形から決まるものだけ） |
+| Thick and thin lines | 6.5 and 1.2 (half as dark). On black, thick lines are 5 % thinner, because a bright line of the same width looks thicker |
+| Knob | Radius 46, 270 degrees clockwise from the lower left. With negative and positive values, it grows from 0 |
+| Layout | Parts are 98 wide, 28 apart, with a margin of 28. Continuous values on top, choices below, Bypass at the right of the product name |
+| Choices | A switch if the steps are just Off and On. If the names fit side by side, all of them are shown, with a thick line under the chosen one. If not, only the current one is shown, and it opens. The line swells the moment you press, holds for 0.085 seconds, then moves to the next name. The value changes at once |
+| Pages | When the parameters do not fit on one sheet (automatic: up to a height of 660), or when there are two or more `[[page]]`. The names stand along the top with a thick line under the current one. Press one, and the parts slide sideways to the next page |
+| Buttons | `look` chooses one of 13 (spec 11.1). Each is a formula of where you pressed, the seconds since you pressed, the seconds since you let go, and the progress. No in-between shapes or pictures are stored. They move from where you press, so the same button moves differently depending on where you touch it. Within 1.4 seconds of letting go, each one is back to its first picture and stops |
+| Looks to choose from | Besides the standard ones above: 8 for knobs, 2 for turning through steps, 5 for switches, and 12 for the line under names side by side (spec 11.1). All of them are drawn with lines only. With `waveform`, sound is run through the product, and the wave that comes out becomes the line. Only the ones you use go into the product |
+| Colours | White `#ffffff` with ink `#111317`, black `#16181b` with ink `#eceef1`. The only other colours are `#ed3b17` and `#ff522e`, for what a person may have to act on (such as Bypass being on) |
+| Typeface | Letters, digits and signs of Geist (OFL 1.1). Values 27, names 14, units 12. The shapes take 29 KB |
+| Pictures of sound | 23 graphs, 26 solids, 13 of water, fire and light (spec 11.1). The darkness of every pixel is computed each time, in shades of ink only. No GPU is needed. Water and grains move by computing each frame from the one before |
+| Not used | Images. Shadows, gradients, cards with round corners (shades in pictures of sound come only from the measured sound or the shape) |
 
-**画面を、絵でなく、式と数字で持つ。** 窓 1 枚ぶんの絵をメモリに置かず、値が変わるたびに、変わった所の 16×16 画素だけを式から計算して OS に渡す。少しずつ塗り直した絵が、最初から塗った絵と 1 画素も違わないことを、試験で確かめる。
+**The window is kept as formulas and numbers, not as a picture.** No picture of the whole window is held in memory. When a value changes, only the 16×16 pixel tiles that change are computed from the formulas and handed to the OS. A test makes sure that a picture painted piece by piece is the same, to the pixel, as one painted from scratch.
 
-## 12. 検査
+## 12. Checks
 
-| 分類 | 項目数 | 例 |
+| Group | Number | Examples |
 | --- | --- | --- |
-| C 設定と番号 | 7 | 番号の互換、同じ作者の製品どうしの重なり、AAX の指定もれ、パラメータの説明 |
-| S 音 | 18 | ブロックの長さ、遅延の実測、異常な入力、録音スイッチ、記憶から返した音、前のバージョンとの音の差 |
-| P パラメータと保存 | 6 | 乱数の設定、途中で切れた保存、古い保存の読み込み |
-| R 実時間の安全 | 5 | 音声スレッドでのメモリ確保 0 回、データの競合 0 |
-| U 画面 | 6 | エラーなしで開く、外への通信 0、キーボード操作、2 つの描き方の見た目 |
-| F 形式 | 5 | clap-validator、Steinberg の検査、auval、AAX、Pro Tools の確認表 |
+| C Settings and numbers | 7 | compatibility of the numbers, clashes between products of the same maker, missing AAX items, help texts |
+| S Sound | 18 | block size, measured latency, abnormal input, the recording switch, replayed sound, differences from the sound of previous versions |
+| P Parameters and saving | 6 | random settings, saved data cut short, loading old saved data |
+| R Real-time safety | 5 | 0 memory allocations on the audio thread, 0 data races |
+| U Window | 6 | opens without errors, 0 connections to the outside, keyboard use, the look of the two ways of drawing |
+| F Formats | 5 | clap-validator, Steinberg's validator, auval, AAX, the Pro Tools checklist |
 
-- 合格・不合格のほかに「未実施（理由）」を必ず出す。道具がなくて飛ばした検査を、合格に数えない。
-- 結果は `report.html`（人が読む）と `report.json`（機械が読む）に出す。
-- 基準をゆるめるときは、理由を `volund.toml` に書く。報告にもその理由が載る。
-- **前のバージョンの曲の音を守る。** 公開するたびに、曲と音の指紋を残す。直したあとで前の曲の音が変われば止まり、わざと変えたのなら人が認める。どの OS でも 1 ビットも違わない音になる（7 章）から、1 つの記録がどこでも使える。
-- **検査そのものも検査する。** 項目ごとに「わざと壊した見本」を持ち、見つけられなければ VOLUND 側の不合格にする。
+- Besides passed and failed there is always "skipped (reason)". A check skipped for lack of a tool does not count as passed.
+- The results are written to `report.html` (for people) and `report.json` (for machines).
+- To relax a limit, you write the reason in `volund.toml`. The report shows it too.
+- **The sound of songs from previous versions is protected.** At every release, songs and fingerprints of their sound are kept. If a change alters the sound of earlier songs it stops, and if you meant it, a person approves. Because the sound is bit-identical on every OS (chapter 7), one record works everywhere.
+- **The checks themselves are checked.** Each has an example that is broken on purpose. If it is not found, that is a failure of VOLUND.
 
-14 章の 3 項目（S19・F06・F07）を足すと、50 項目になる。足すのは作るとき。
+With the 3 checks of chapter 14 (S19, F06, F07) there will be 50. They are added when they are made.
 
-中身の多くは、土台の製品群で実際の不具合を見つけてきたもの（確認済み）。例：異常な値で無限に回る、止めても残響が残る、書き出すたびに結果が変わる、ARM の macOS でだけ出る競合。
+Many of these found real bugs in the products VOLUND grew out of (confirmed). Examples: endless loops on abnormal values, reverb that remains after a stop, results that change with every export, races that appear only on macOS on ARM.
 
-## 13. AI に寄り添う作り
+## 13. Built with AI in mind
 
-### 13.1 柱にする理由
+### 13.1 Why this is a pillar
 
-| 得られること | なぜそうなるか |
+| What you gain | Why |
 | --- | --- |
-| 人の手直しが減る | AI が音を数字で、画面を画像で確かめ、直してから渡す |
-| AI に任せても品質が落ちにくい | だれが作っても同じ 48 項目で止まる。基準をゆるめた記録も残る |
-| 作れる人が増える（推測） | 作りたい音を言葉で伝え、測った結果を見て決められる |
-| 特定の AI に縛られない | 入口は普通のコマンドと JSON。つなぎ口も、広く使われている共通の決まり（MCP）に合わせる |
+| People have less to fix | The AI checks the sound as numbers and the window as images, and fixes things before handing over |
+| Quality holds even if an AI does the work | Whoever makes it, the same 48 checks stop it. Relaxed limits leave a record |
+| More people can make plugins (estimate) | They can describe the sound they want in words and decide by looking at what was measured |
+| No dependence on a particular AI | The way in is ordinary commands and JSON. The connection also follows a widely used common standard (MCP) |
 
-`listen`・`look`・`explain`・`--json` は、人にも自動ビルドにも同じように役立つ。AI のためだけに増えるのは、つなぎ口・説明書・課題集の 3 つ。
+`listen`, `look`, `explain` and `--json` help people and automatic builds just as much. Only three things exist just for AI: the connection, the guide and the task collection.
 
-目が要ることを示す例：土台の製品群では、「全画面がエラーなく開く」試験があったのに、一部の画面のロゴがただの色の棒になっていた（確認済み）。画像にして見れば気づける間違いだった。
+An example of why eyes are needed: in the products VOLUND grew out of there was a test that "every window opens without errors", and still the logo in some windows was just a colored bar (confirmed). It was a mistake anyone would have noticed in an image.
 
-AI との関わりは 3 つある。大事な順に並べる。
+There are 3 ways in which AI is involved, listed from the most important.
 
-### 13.2 AI が作る（段階 1 から）
+### 13.2 An AI makes the plugin (from stage 1)
 
-AI にプラグインを作らせると、つまずく所はだいたい決まっている。つまずきごとに、道具の側で手を打つ。
+When you have an AI make a plugin, it tends to stumble in the same places. For each of them, the tool does something about it.
 
-| AI のつまずき | VOLUND の手当て |
+| Where an AI stumbles | What VOLUND does |
 | --- | --- |
-| 音が聞こえない | `volund listen` が、音量・歪み・倍音・折り返し雑音・周波数特性・遅延を数字と図で返す。直す前との差も出す |
-| 画面が見えない | `volund look` が、好きな設定と大きさの画面を画像にする。部品と、描いた文字の一覧も、場所・切れたか・□ になったかと一緒に数字で返す |
-| 存在しない関数を書く | AI 用の説明書を 1 ファイル（300 行以内）で持つ。載せたコードは毎回ビルドして確かめる |
-| 設定の書き方を間違える | `volund.toml` の決まりを JSON Schema で配る。`volund check` が数秒で答える |
-| 原因が分からず、当てずっぽうで直す | どの結果も `--json` で、番号・場所・見つかった値・合格の値・原因・直し方をそろえて返す |
-| 長い出力で大事な行を見落とす | 端末への出力は 60 行まで。続きはファイルに書く |
-| 検査の基準をゆるめて通そうとする | ゆるめた項目と理由を報告の先頭に出す。そのままでは `ship` が止まる |
-| 番号を並べ替えて互換を壊す | `volund.lock` と `volund check` が止める |
-| その製品の決まりを知らない | `volund new` が `AGENTS.md` を一緒に作る |
+| It cannot hear the sound | `volund listen` returns level, distortion, harmonics, aliasing, frequency response and latency as numbers and pictures, and also the difference from before the change |
+| It cannot see the window | `volund look` turns the window into an image with any settings and size. It also returns lists of the parts and of every text it drew, in numbers: where it is, and whether it was cut off or shown as □ |
+| It writes functions that do not exist | The guide for AI agents is one file (up to 300 lines). Its code is built and tested every time |
+| It gets the settings wrong | The rules of `volund.toml` are published as a JSON Schema. `volund check` answers in seconds |
+| It does not know the cause and fixes by guessing | With `--json`, every result has the code, the place, the value found, the passing value, the cause and the fix |
+| It misses the important line in long output | The terminal gets up to 60 lines. The rest goes to a file |
+| It relaxes the limits of checks to get through | Relaxed items and their reasons come first in the report. `ship` stops as long as they are there |
+| It reorders the numbers and breaks compatibility | `volund.lock` and `volund check` stop it |
+| It does not know the rules of the product | `volund new` creates an `AGENTS.md` along with it |
 
-次の 3 つは人だけができる。AI へのお願いではなく、コードで止める。
+Only people can do the next 3 things. This is not a request to the AI; the code stops it.
 
-- 公開（`ship --publish`）
-- 番号の互換を壊す変更
-- 基準をゆるめたままの出荷
+- Publishing (`ship --publish`)
+- Changes that break the compatibility of the numbers
+- Shipping with relaxed limits
 
-`volund mcp` は、同じ機能を AI アプリから使うための入口。渡す道具は `check`・`forge`・`temper`・`listen`・`look` の 5 つだけに絞る。
+`volund mcp` is the way to use the same features from an AI app. It offers only 5 tools: `check`, `forge`, `temper`, `listen` and `look`.
 
-### 13.3 利用者の AI がプラグインを使う（段階 6）
+### 13.3 The user's AI uses the plugin (stage 6)
 
-- パラメータごとに「何が変わるか、どんなときに使うか」を 1 文で書く。その文を、画面の説明・説明書・読み上げ・AI が共通で使う。
-- 利用者が窓のスイッチを入れたときだけ、同じ PC の中の AI アプリとつながる。初期設定はオフ。
-- AI ができるのは提案まで。「もっと温かく」と頼むと AI が値を提案し、利用者が元の音と聴き比べて、採用か取り消しを選ぶ。
-- 渡すのは設定と、測った数字だけ。音そのものは渡さない。プラグインは外へ通信しない。
-- 使う AI は利用者が選ぶ。プラグインに API キーは入れない。
+- For each parameter, one sentence says "what it changes and when to use it". The window, the manual, screen readers and AI all use that sentence.
+- Only when the user turns on a switch in the window does the plugin connect to an AI app on the same computer. It is off by default.
+- An AI can only suggest. Ask it for "warmer", and it suggests values; the user compares them with the original by ear and keeps or discards them.
+- Only settings and measured numbers are passed on, not the sound itself. The plugin does not connect to the outside.
+- The user chooses which AI to use. There is no API key in the plugin.
 
-### 13.4 学習済みモデルで音を作る（段階 7 のあと）
+### 13.4 Making sound with trained models (after stage 7)
 
-任意の部品として足せるように、大きなデータの受け渡しと、裏で計算して遅延を報告する仕組みを先に用意しておく。モデルを動かす部品そのものは、最初の対象に入れない。
+So that it can be added as an optional part, passing large data and computing in the background with the latency reported are prepared first. The part that runs a model is not in the first scope.
 
-## 14. 安全を確かめられる
+## 14. Safety you can check
 
-### 14.1 柱にする理由
+### 14.1 Why this is a pillar
 
-ふつうのプラグインは、DAW と同じ権限で動く。作る人に悪意があれば、ファイルを消すことも、外と通信することもできる。
+An ordinary plugin runs with the same permissions as the DAW. If its maker has bad intentions, it can delete files and connect to the outside.
 
-「VOLUND で作ったから安全」とは言わない。悪意のある人は VOLUND ごと書き換えられるので、作る側が付けた印は証明にならない。使う人が、自分の手元で確かめられるようにする。
+VOLUND does not say "safe because it was made with VOLUND". Someone with bad intentions can rewrite VOLUND itself, so a mark put on by the maker proves nothing. The people who use a plugin must be able to check on their own computer.
 
-| 心配 | 確かめ方 |
+| Worry | How to check |
 | --- | --- |
-| 公開されたコードと、配られたファイルが違う | 同じコードから作り直して比べる（14.2） |
-| 裏で通信する、ファイルを書き換える | 使える OS の機能を、中身から読み出す（14.3） |
-| 知らないうちに、聞こえない大きな音が出る | 測って知らせる。危ない分だけを取り除く（14.4） |
-| 途中で書き換えられた、作者が分からない | 署名と公証（15 章） |
+| The published code and the distributed file differ | Build again from the same code and compare (14.2) |
+| It connects to the outside or changes files behind your back | Read from the file which OS features it can use (14.3) |
+| Loud, inaudible sound comes out without anyone knowing | Measure and report it. Remove only the dangerous part (14.4) |
+| It was changed on the way, or the maker is unknown | Signing and notarization (chapter 15) |
 
-それでも分からないことは残る。決まった日にだけ動く仕掛けは、試験では見つからないことがある。
+Some things still cannot be known. Tests may not find a trap that only springs on a certain day.
 
-### 14.2 同じコードから、同じファイルができる
+### 14.2 The same code gives the same file
 
-- コード、VOLUND、コンパイラが同じなら、いつ、どこで作っても 1 ビットも違わないファイルにする。
-- 検査 F07 が、作り置きを使わずに別の場所で作り直し、毎回比べる。
-- `forge` は「作り方の記録」を残す。コードの指紋（SHA-256）、VOLUND とコンパイラのバージョン、ビルドの指定、できたファイルの SHA-256 を書き、`ship` が配布物に入れる。
-- 署名するとファイルが変わるので、署名する前の SHA-256 も書く。
-- コードを公開しない製品では、使う人は作り直せない。その場合は、14.3 と 14.4 と署名で示す。
-- 公開リポジトリの自動ビルドで作るなら、「どのコードから作ったか」の[証明書](https://docs.github.com/actions/security-for-github-actions/using-artifact-attestations/using-artifact-attestations-to-establish-provenance-for-builds)を GitHub に付けてもらえる。無料のプランで使える（確認済み）。
+- With the same code, VOLUND and compiler, the file is bit-identical whenever and wherever it is made.
+- Check F07 builds again in another place without using anything cached, and compares every time.
+- `forge` leaves a "record of how it was made": the fingerprint of the code (SHA-256), the versions of VOLUND and the compiler, the build options, and the SHA-256 of the resulting files. `ship` puts it into the distribution.
+- Signing changes a file, so the SHA-256 before signing is written down too.
+- If the code of a product is not public, its users cannot build it again. In that case 14.3, 14.4 and the signature have to do.
+- If you build automatically in a public repository, GitHub can issue an [attestation](https://docs.github.com/actions/security-for-github-actions/using-artifact-attestations/using-artifact-attestations-to-establish-provenance-for-builds) of "which code this was made from". It is available on the free plan (confirmed).
 
-1 台の Linux の PC で、Windows・macOS・Linux 用の 5 つを、別々のフォルダで 2 回ずつ作り、どれも 1 バイトも違わなかった（確認済み、2026-12-24）。Windows や macOS の PC で作った場合は未確認。
+On one Linux PC, the 5 builds for Windows, macOS and Linux were each made twice in different folders, and not a single byte differed (confirmed, 2026-12-24). Builds made on a Windows or macOS PC are not confirmed.
 
-### 14.3 中身を調べる：volund assay
+### 14.3 Looking inside: volund assay
 
-よその作者のプラグインにも使える。
+It works on plugins by other makers too.
 
-| 出すもの | 中身 |
+| What it shows | Contents |
 | --- | --- |
-| 素性 | 名前、作者、バージョン、対応する OS |
-| 署名と公証 | あり、なし、壊れている |
-| できること | 外と通信する、別のプログラムを動かす、ファイルを開く・書く・消す、あとから部品を読み込む、画面や入力を読み取る、今の日付を読む |
-| 申告 | 作者が書いた理由。申告にないものは目立たせる |
-| 作り方の記録 | あれば、作り直して比べるコマンド |
-| 調べられなかったこと | 必ず出す |
+| Identity | Name, maker, version, supported OSes |
+| Signature and notarization | Present, missing or broken |
+| What it is able to do | Connect to the outside, run another program, open, write or delete files, load code later, read the screen or input, read today's date |
+| Declaration | The reasons the maker gave. Anything not declared stands out |
+| Record of how it was made | If there is one, the command to build it again and compare |
+| What could not be examined | Always shown |
 
-- **プラグインを動かさずに調べる。** 仕掛けがあれば、読み込んだだけで動いてしまうから。ファイルの中にある「OS から借りる機能の一覧」を読む。
-- 「できる」と「している」を分けて書く。Linux では、窓を出すだけでも通信と同じ機能を使う（確認済み）。一覧だけで「外と通信している」とは書かない。
-- あとから部品を読み込めるプラグインは、一覧に出ない機能も使える。その場合は「ほかにもあるかもしれない」と出す。
-- `--run` を付けたときだけ、別のプロセスで鳴らして、出てくる音を測る（14.4）。仕掛けがあれば動くことを先に知らせ、確かめてから始める。権限を絞った中で鳴らすのは、鞘（10 章）ができてから。
+- **It examines a plugin without running it**, because a trap would spring as soon as it was loaded. It reads the list of "features borrowed from the OS" inside the file.
+- "Is able to" and "does" are kept apart. On Linux, just opening a window uses the same features as a network connection (confirmed). It never says "connects to the outside" from the list alone.
+- A plugin that can load code later can also use features that are not in the list. In that case it says "there may be more".
+- Only with `--run` does it play the plugin in a separate process and measure the sound that comes out (14.4). It first warns that a trap would run, and starts after confirmation. Playing it with restricted permissions comes after the sheath (chapter 10).
 
-作る側は、使う機能と理由を `volund.toml` に書く。VOLUND の土台が使う分は、自動で入る。申告にない機能が見つかれば、検査 F06 が不合格にする。
+The maker writes the features used and the reasons in `volund.toml`. What VOLUND itself uses is added automatically. If a feature that was not declared is found, check F06 fails it.
 
-今の土台で作った、画面のない音量プラグイン（Linux）が外から借りる関数は 87 個。通信・別のプログラム・ファイル・あとからの読み込みは 0 で、動かして記録しても 0 だった（確認済み）。画面やプリセットを足せば増える。
+A volume plugin without a window, made with the current foundation (Linux), borrows 87 functions from the outside. Those for networking, other programs, files and loading later were 0, and they were also 0 when it was run and recorded (confirmed). With a window and presets there will be more.
 
-### 14.4 聞こえない音
+### 14.4 Sound you cannot hear
 
-聞こえない音が悪いのではない。体で感じる低い音も、高いサンプルレートに残る超音波も、音楽の一部になる。**悪いのは、だれも知らないうちに大きく出ていること。** だから分けて扱う。
+Inaudible sound is not bad in itself. Low sound you feel with your body, and ultrasound that remains at high sample rates, can be part of the music. **What is bad is when it comes out loud without anyone knowing.** So the kinds are treated differently.
 
-| 種類 | 扱い |
+| Kind | Treatment |
 | --- | --- |
-| 体で感じる低い音（0.5〜20 Hz） | 触らない。窓を開いている間、出ていることを知らせる |
-| 直流（0.5 Hz より下の、動かない片寄り） | 出ている音のエネルギーの 9 割以上を占め、−20 dBFS より大きければ、その分だけを取り除いて知らせる |
-| 超音波（20 kHz より上） | 同上 |
+| Low sound felt with the body (0.5 to 20 Hz) | Not touched. While the window is open, it shows that it is there |
+| DC (an offset below 0.5 Hz that does not move) | If it makes up 90 % or more of the energy of the output and is louder than −20 dBFS, only that part is removed, and it is reported |
+| Ultrasound (above 20 kHz) | The same |
 
-- 音は止めない。聞こえる音は、そのまま流れ続ける。
-- 入力にも同じものがあれば、何もしない（測定のために入れている音など）。
-- わざと出す製品は、理由を `volund.toml` に書く。書けば取り除かない。使う人も、窓で「取り除かない」を選べる。最後に決めるのは使う人。
-- ふだんの音は 1 ビットも変えない。測る所は格子の番号で決めるので、書き出しを 2 回しても同じ結果になる。
-- 検査 S19 は、入力になかった直流・低い音・超音波を大きく出す製品を不合格にする。申告があれば合格。フィルターの暴走や、直流のもれも見つかる。
-- 大きな音楽に同じくらいの超音波が重なっている間は、音楽の倍音と見分けない。検査では、静かな音と無音でも鳴らして見つける。
-- スピーカーを必ず守れるとは言わない。どこから傷むかは、機器によって違う。
+- The sound is not stopped. What you can hear keeps playing as it is.
+- If the input has the same thing, nothing is done (sound put in for measuring, for example).
+- A product that does it on purpose writes the reason in `volund.toml`, and then nothing is removed. The user can also choose "do not remove" in the window. The user has the last word.
+- Ordinary sound does not change by a single bit. Where to measure is decided by the number of the grid cell, so two exports give the same result.
+- Check S19 fails a product that puts out loud DC, low sound or ultrasound that was not in the input. If it is declared, it passes. This also finds filters that run away and leaking DC.
+- While ultrasound of about the same level lies on top of loud music, it cannot be told apart from the harmonics of the music. The check also plays quiet sound and silence to find it.
+- VOLUND does not claim that speakers are always protected. Where damage starts depends on the equipment.
 
-0.5 Hz は、人が感じる振動を測る国際規格の[下の端](https://webstore.ansi.org/Standards/ISO/ISO26311997)（0.5〜80 Hz）に合わせた。
+The 0.5 Hz follows the [lower end](https://webstore.ansi.org/Standards/ISO/ISO26311997) of the international standard for measuring vibration that people feel (0.5 to 80 Hz).
 
-試作で確かめたこと（2026-12-23、Linux）：
+What a prototype showed (2026-12-23, Linux):
 
-- 作った音：直流と超音波を混ぜた 5 種は、すべて見つけた。まともな音と体で感じる低い音の 12 種には、1 回も反応しなかった（44.1〜192 kHz の 5 つのレート）。
-- 土台の 132 製品：初めの値と乱数の設定、3 つのレート、2 種の音で、合わせて 3,960 回鳴らした。取り除く条件に当たったのは 1 製品の 9 回だけで、本物の不具合だった。音が 0 dBFS をわずかに超えると計算が振り切れ、最大の大きさの直流が出たまま戻らない。それまでの単体テストでは見つかっていなかった。
-- 重さ：ステレオ 64 サンプルで約 16 ns。今の音量プラグイン 1 個の処理（約 84 ns）の 2 割ほど。
-- 低い音の基準は、まだ粗い。鳴っている音を急に止めた瞬間の余韻にも反応した。S19 を作るときに直す。
+- Synthetic sound: all 5 kinds with DC or ultrasound mixed in were found. It did not react once to 12 kinds of proper sound and low sound felt with the body (5 rates from 44.1 to 192 kHz).
+- The 132 products of the original code base: with default and random settings, 3 rates and 2 kinds of sound, they were played 3,960 times in all. Only 1 product met the conditions for removal, 9 times, and that was a real bug: when the sound went slightly over 0 dBFS the computation overflowed, and DC at full level kept coming out. The unit tests so far had not found it.
+- Cost: about 16 ns for 64 stereo samples, which is about 20 % of one call of the current volume plugin (about 84 ns).
+- The limit for low sound is still rough. It also reacted to the tail of a sound that was stopped suddenly. This will be fixed when S19 is made.
 
-## 15. 署名と出荷
+## 15. Signing and shipping
 
-- `seal` は OS ごとの正規の道具を呼ぶ。署名したあと、必ず確かめのコマンドも通す。
-  - macOS：Developer ID で署名し、公証し、結果を貼り付ける。
-  - Windows と AAX：署名のコマンドを `volund.toml` に書く。証明書の種類や会社に縛られない。
-- 鍵とパスワードは環境変数か OS の保管庫から読む。設定・記録・画面には出さない。`--dry-run` で、足りないものだけを先に確かめられる。
-- `ship` が作るもの：インストーラー、SHA-256 付きの更新情報、第三者ライセンスの一覧、変更点、作り方の記録（14.2）、使う機能の申告（14.3）。
-- `ship` は公開しない。公開は `--publish` を付け、バージョンを打ち込んで確かめたときだけ行う。
+- `seal` calls the official tools of each OS. After signing, it always runs the commands that verify as well.
+  - macOS: signs with a Developer ID, notarizes, and staples the result.
+  - Windows and AAX: you write the signing command in `volund.toml`, so you are not tied to a kind of certificate or a company.
+- Keys and passwords are read from environment variables or the OS's keychain. They never appear in settings, records or on screen. With `--dry-run` you can first check only what is missing.
+- What `ship` makes: installers, update information with SHA-256, a list of third-party licenses, the changes, the record of how it was made (14.2), and the declaration of the features used (14.3).
+- `ship` does not publish. That happens only when you add `--publish` and type the version to confirm.
 
-## 16. ライセンス認証と更新（任意の部品）
+## 16. License activation and updates (optional part)
 
-- 買い切りを想定した、署名付きの小さな文字ファイル。インターネットなしで確かめられる（Ed25519）。
-- 体験中の動き、有効化の画面、更新のお知らせを含む。更新の確認は初期設定でオフ、自動ダウンロードはしない。
-- 目印の文字、置き場所、サーバー、公開鍵は設定にする。すでに発行したライセンスを、そのまま使い続けられる。
-- 秘密鍵はプラグインにもリポジトリにも入れない。
+- A small signed text file, meant for one-time purchases. It can be verified without the internet (Ed25519).
+- It includes the behavior during a trial, the activation window and update notices. Checking for updates is off by default, and nothing is downloaded automatically.
+- The marker text, the folder, the server and the public keys are settings. Licenses that have already been issued keep working.
+- The private key goes neither into the plugin nor into the repository.
 
-## 17. 当たり前の扱い
+## 17. How the basics are handled
 
-| 項目 | 扱い |
+| Item | Handling |
 | --- | --- |
-| 失敗の知らせ方 | 入れる。「何が起きたか」と「次にすること」を日本語と英語で出す |
-| `--help`、`--version`、終了コード、Ctrl+C の後片付け | 入れる |
-| 途中で落ちても壊れない保存 | 入れる。一時ファイルに書いてから置き換える |
-| 保存形式のバージョン番号と、古い形式の読み込み | 入れる。検査 P04 |
-| 空白や日本語を含むパス | 入れる。検査で実際に使う |
-| 入口での検証（設定、保存データ、プリセット、画面からの知らせ） | 入れる。上限の大きさも決める |
-| 日本語の変換を確定する Enter | 入れる。プリセット名などの入力欄で送信しない |
-| 秘密の扱い | 入れる。環境変数だけ。見本ファイルには名前だけ書く |
-| 依存の固定 | 入れる。バージョンと SHA-256 を固定する |
-| 画面のキーボード操作と読み上げ用の名前 | 入れる。検査 U03 |
-| 覚えた音の後片付け | 入れる。同じ PC の本人だけが読める場所に置き、DAW を閉じたら消す |
-| 利用状況の収集 | 入れない。外への通信は、公証と、人が頼んだ更新の確認だけ |
-| 道具の自動更新 | 入れない。勝手に変わると、同じものを作り直せなくなる |
+| Reporting failures | Included. "What happened" and "what to do next", in Japanese and English |
+| `--help`, `--version`, exit codes, cleaning up after Ctrl+C | Included |
+| Saving that survives a crash halfway | Included. Written to a temporary file, which then replaces the old one |
+| A version number for the saved format, and reading old formats | Included. Check P04 |
+| Paths with spaces or Japanese | Included. The tests really use them |
+| Validation at every entrance (settings, saved data, presets, messages from the window) | Included, with size limits as well |
+| The Enter key that confirms a Japanese conversion | Included. It does not submit in fields such as preset names |
+| Handling of secrets | Included. Only environment variables. Sample files contain only the names |
+| Pinned dependencies | Included. Version and SHA-256 are fixed |
+| Keyboard use of the window and names for screen readers | Included. Check U03 |
+| Cleaning up remembered sound | Included. It is kept where only the same user of the same computer can read it, and deleted when the DAW closes |
+| Collecting usage data | Not included. The only traffic to the outside is notarization, and update checks a person asked for |
+| Automatic updates of the tool | Not included. If it changed by itself, the same thing could not be made again |
 
-## 18. 土台からの切り出し
+## 18. What comes from the original code base
 
-土台は、SEVENTHWELL の SW AUDIO（開発中のオーディオプラグイン群、132 製品）の共通部分。Linux・Windows・macOS の自動検査には合格しているが、**実際の DAW ではまだ確かめていない**。
+The original code base is the shared part of SW AUDIO by SEVENTHWELL (a set of audio plugins in development, 132 products). It passes automatic checks on Linux, Windows and macOS, but **it has not been tested in real DAWs yet**.
 
-| 移すもの | 行数 | 移す先 | 直すこと |
+| What moves | Lines | To | What changes |
 | --- | --- | --- | --- |
-| CLAP の入口 | 927 | `src/runtime/`、`src/formats/` | 製品群だけの機能を外す。番号を `volund.lock` から読む |
-| 画面の橋渡し、プリセット、拡大縮小 | 528 | `src/runtime/` | 固定の名前とフォルダを設定にする |
-| 3 つの OS の窓 | 571 | `src/platform/` | 同上 |
-| パラメータ、共通の枠、裏方の計算、プリセットの形式 | 906 | `src/`、`src/runtime/` | 格子を組み込む |
-| 検査用ホスト | 2,279 | `tool/host/` | 製品別の検査を外す。結果を報告書にする |
-| 音の部品 | 1,917 | `src/dsp/` | Rust に書き直す |
-| ライセンスと更新 | 1,157 | `license/` | 目印と名前を設定にする |
-| ビルドの補助の道具 | 278 | `tool/` | `volund` コマンドに作り直す |
+| The CLAP entry | 927 | `src/runtime/`, `src/formats/` | Features only that set of products needs are removed. Numbers are read from `volund.lock` |
+| Bridge to the window, presets, scaling | 528 | `src/runtime/` | Fixed names and folders become settings |
+| The plugin's window on the 3 OSes | 571 | `src/platform/` | The same |
+| Parameters, frame, background computation, preset format | 906 | `src/`, `src/runtime/` | The grid is built in |
+| Test host | 2,279 | `tool/host/` | Product-specific checks are removed. Results become a report |
+| DSP parts | 1,917 | `src/dsp/` | Rewritten in Rust |
+| Licenses and updates | 1,157 | `license/` | Markers and names become settings |
+| Helper tools for building | 278 | `tool/` | Remade as the `volund` command |
 
-合計は約 8,600 行。移さないもの：132 製品の音の処理、製品の画面デザイン、製品群の名前とロゴ。
+About 8,600 lines in all. What does not move: the DSP of the 132 products, the design of their windows, and the name and logo of the set.
 
-2026-12-23 までに、入口・パラメータ・共通の枠・検査用ホスト・ビルドの道具を作った。音の部品は 2026-12-25 に作った。どれも、表のものを移さずに新しく書いた。格子と番号の決まりに合わせると、直す所のほうが多かったため。翌日、それを Rust に書き直した（D1）。残りも、Rust で新しく書く。土台からは、曲線の式や Auto gain の値などの決まりだけを受け継いだ。
+By 2026-12-23, the entry, the parameters, the frame, the test host and the build tool had been made. The DSP parts were made on 2026-12-25. All of them were written anew instead of moving what is in the table, because fitting the old code to the grid and the rules for the numbers would have meant changing more of it than could be kept. The next day they were rewritten in Rust (D1). The rest will be written anew in Rust as well. Only rules, such as the formulas of the curves and the values of Auto gain, are taken over.
 
-SW AUDIO 側のコードは、この作業では変えない。
+This work does not change the code of SW AUDIO.
 
-## 19. 作る順番
+## 19. The order of work
 
-前の段階が合格するまで、次へ進まない。
+The next stage does not start until the one before it has passed.
 
-| 段階 | 作るもの | 終わりの条件 | 人がすること |
+| Stage | What is made | Done when | What a person does |
 | --- | --- | --- | --- |
-| 0 設計 | この設計書と仕様書 | 承認 | 読んで決める |
-| 1 骨組み | `new`・`check`・`forge`・`explain`、見本、AI 用の説明書、`--json` | 見本が CLAP と VST3 で動き、両方の検査に合格。G1・G2 | なし |
-| 2 検査 | `temper`・`listen`・`look`・`mcp`、わざと壊した見本、AI の課題集、安全の確かめ（14 章） | G3・G9・G15 | AI の課題を流す費用を認める |
-| 3 AU と AAX | AU の口と、9.1 の「足す」すべて | G4。auval に合格 | SDK を置き、Pro Tools で確認表を埋める |
-| 4 速さ・軽さ・遅延 | 記憶、標準部品の見た目（3 案を画像で見せる）、軽い窓、録音スイッチ | G11・G12・G13 | 見た目を選ぶ。普段の DAW で試す |
-| 5 差し替えと隔離 | `live`、鞘、権限を絞った中での `assay --run` | G5・G6 | 普段の DAW で試す |
-| 6 出荷 | `seal`・`ship`、ライセンスの部品、利用者の AI とのつなぎ口 | G7・G10 | 証明書を用意する |
-| 7 移行と公開 | 既存の製品 3 つ、英語の説明 | G8。最初の公開（0.x） | 公開を決める |
+| 0 Design | This design document and the specification | approved | reads and decides |
+| 1 Skeleton | `new`, `check`, `forge`, `explain`, the examples, the guide for AI agents, `--json` | the examples run as CLAP and VST3 and pass both validators. G1, G2 | nothing |
+| 2 Checks | `temper`, `listen`, `look`, `mcp`, examples broken on purpose, tasks for an AI, checking safety (chapter 14) | G3, G9, G15 | approves the cost of running the tasks |
+| 3 AU and AAX | the AU interface, and everything marked "adds" in 9.1 | G4. auval passes | provides the SDK and fills in the checklist in Pro Tools |
+| 4 Speed, weight, latency | replay memory, the look of the standard parts (3 proposals shown as images), the light window, the recording switch | G11, G12, G13 | chooses the look and tries it in their usual DAW |
+| 5 Swapping and isolation | `live`, the sheath, `assay --run` with restricted permissions | G5, G6 | tries it in their usual DAW |
+| 6 Shipping | `seal`, `ship`, the license part, the connection to the user's AI | G7, G10 | provides the certificates |
+| 7 Moving over and release | 3 existing products, documentation in English | G8. The first release (0.x) | decides to release |
 
-2026-12-25 の時点：
+As of 2026-12-25:
 
-| 段階 | できたこと | まだのこと |
+| Stage | Done | Still to do |
 | --- | --- | --- |
-| 1 骨組み | 全部。GitHub の PC 6 台（Windows・macOS・Linux の、x86-64 と ARM64）で、見本 2 つと説明書の例を作れて、両方の公式検査に合格し、1 ビットも違わない音になる（G17）。Linux の PC から、Windows・macOS・Linux 用を 1 回で作れる | Windows と macOS の DAW で動かす。Windows と macOS の PC から、ほかの OS 用を作る。Linux で作ったものを、本物の Windows と macOS で検査する（G16） |
-| 2 検査 | `temper`（48 項目のうち 36）、わざと壊した見本 39 個。前のバージョンの曲の音が変わったら止まる。`look` | `listen`・`mcp`、課題集、残りの項目、14 章の全部 |
-| 3 AU と AAX | AU の口。Linux の PC から、Mac 用の AU を作れる。口の動きは、macOS の代わりをする部品を相手に試した | 本物の Mac で確かめる（auval と DAW）。AAX の全部 |
-| 4 速さ・軽さ・遅延 | 記憶（メモリの分）。先に作って、API の約束が足りることを確かめた。楽器と、音符を受け取るエフェクト。音の部品 34 個。遅延のあるものは、遅延 0 の動きも持つ。標準の画面を描く軽い窓（CLAP・VST3・AU。Linux の Ardour で開いて動いた）。つまみなどの見た目 27 種類と、メーター 15 種類を選べる | SSD に置く分、全プラグインの合計での管理、Windows と macOS の DAW で窓を開く、残りの部品、録音スイッチ、畳み込みの部品 |
+| 1 Skeleton | Everything. On 6 machines from GitHub (Windows, macOS and Linux, each on x86-64 and ARM64), the 2 examples and the example in the guide are built, pass both official validators, and sound bit-identical (G17). A Linux PC builds for Windows, macOS and Linux in one go | Running in DAWs on Windows and macOS. Building for the other systems on Windows and macOS PCs. Checking what Linux made on real Windows and macOS (G16) |
+| 2 Checks | `temper` (36 of 48 checks) and 39 examples broken on purpose. It stops when the sound of songs from previous versions changes. `look` | `listen`, `mcp`, the task collection, the remaining checks, all of chapter 14 |
+| 3 AU and AAX | The AU interface. A Linux PC can build AU for the Mac. The behavior of the interface was tested against a stand-in for macOS | Testing on a real Mac (auval and DAWs). All of AAX |
+| 4 Speed, weight, latency | Replay memory (the part in RAM). It was made early to make sure that the promises of the API are enough. Instruments, and effects that receive notes. 34 DSP parts; those with latency also have a way of working with a latency of 0. The light window with the standard layout (CLAP, VST3 and AU; it opened and worked in Ardour on Linux), with 27 looks for the controls and 15 for the meters | The part on the SSD, managing the total of all plugins, opening the window in DAWs on Windows and macOS, the remaining parts, the recording switch, a convolution part |
 
-G14 は、どの段階でも、速さに関わる変更のたびに確かめる。
-AAX を段階 3 に置くのは、チャンネル構成と番号の決まりが API の形に影響するから。あとから直すと高くつく。
-記憶と録音スイッチの約束（音の記憶の置き場、`reset()`、遅延 0 の動き）も同じ理由で、段階 1 の API に最初から入れる。
+G14 is checked at every stage, at every change that affects speed.
+AAX is in stage 3 because the rules for channel layouts and numbers affect the shape of the API. Changing it later would be expensive.
+For the same reason, the promises that replay memory and the recording switch need (where audio state lives, `reset()`, working with a latency of 0) are in the API from stage 1.
 
-## 20. 危険と未確認
+## 20. Risks and open questions
 
-| 危険 | 手当て |
+| Risk | What is done about it |
 | --- | --- |
-| AAX の追加分が本家に入らない | 差分を持ち続ける。差分ごとに検査を付け、更新のたびに確かめる |
-| 実際の Pro Tools でしか分からない問題が出る | 段階 3 を早めに置く |
-| 1 人で保守するには重い | 約束する API を `src/` の 4 つ（`lib.rs`・`effect.rs`・`params.rs`・`memory.rs`）だけに絞る。1.0 までは互換を約束しない |
-| OS の関数の一覧を、自前で持ち続けることになる | 新しい Rust が一覧にない名前を使っても、推し量って作れるようにし、警告で知らせる。一覧は、標準ライブラリが使う名前から作り直す |
-| 計算の関数を、自前で持ち続けることになる | OS のものが変わっても影響はない。直したときは、f32 の入力の全部を確かめる試験を流す |
-| 土台が実際の DAW で未確認 | 段階 3 からは、段階ごとに DAW で確かめ、記録する |
-| 記憶が思ったほど効かない。SSD への書き込みが増える | 重い製品だけ覚える。効いた割合と書き込んだ量を測り、段階 4 で決め直す |
-| 軽い窓の描画と読み上げを、自前で持つことになる | 部品を 10 種類に絞る。検査 U06 で WebView と見た目をそろえる |
-| `assay` の結果を「安全の保証」と受け取られる | 「安全」という言葉を出さない。調べられなかったことを必ず並べる |
-| 正しい音から、超音波や直流を取り除いてしまう | 9 割以上を占めるときだけにする。わざと出す製品と使う人が、外せるようにする |
-| AI が、検査をすり抜ける書き方を覚える | わざと壊した見本を増やし続ける。基準をゆるめた記録を必ず表に出す |
-| 同じ名前のソフトがある（ゲームエンジンと、C++ のビルドの道具。どちらも小さい） | 公開を知らせる前に、商標と名前を調べる |
+| The additions for AAX are not accepted by the original project | They are kept as patches. Each has a check and is tested at every update |
+| Problems appear that only show in the real Pro Tools | Stage 3 comes early |
+| It is a lot for one person to maintain | The promised API is limited to 4 files in `src/` (`lib.rs`, `effect.rs`, `params.rs`, `memory.rs`). There is no promise of compatibility before 1.0 |
+| The list of OS functions has to be maintained | Even if a new Rust uses a name that is not in the list, it can be inferred and built, with a warning. The list is made again from the names the standard library uses |
+| The math functions have to be maintained | Changes in those of the OS have no effect. After a change, the test that goes through every f32 input is run |
+| The original code base has not been tested in real DAWs | From stage 3 on, every stage is tested in DAWs and recorded |
+| Replay memory helps less than expected, or writes a lot to the SSD | Only heavy products are remembered. How often it helps and how much it writes are measured, and it is decided again in stage 4 |
+| Drawing and screen reader support for the light window have to be maintained | There are only 10 kinds of parts. Check U06 keeps the look the same as in the WebView |
+| The result of `assay` is taken as a guarantee of safety | The word "safe" is never shown. What could not be examined always stands next to the rest |
+| Ultrasound or DC is removed from proper sound | Only when it makes up 90 % or more. Products that do it on purpose, and users, can turn it off |
+| An AI learns to write code that slips past the checks | More and more examples broken on purpose are added. Records of relaxed limits are always shown |
+| There is other software with the same name (a game engine and a C++ build tool, both small) | The trademark and the name are looked into before the release is announced |
 
-未確認のこと：
+Not confirmed yet:
 
-- Mac を使わずに、macOS 用の AAX に署名できるか。
-- PACE のクラウド署名の金額。
-- Pro Tools の中での WebView の動き。
-- 隔離の往復時間（Windows と macOS、実際の PC）。
-- 子プロセスを禁じる DAW の範囲。
-- 窓のメモリ（Windows と macOS）と、軽い窓のメモリ。
-- DAW がプラグインを別のプロセスに分けるとき、録音スイッチが届くか。
-- G9 の合格率。8 割は目標で、まだ測っていない。
-- Windows と macOS の PC で作っても、同じファイルになるか。署名を外せば元のファイルに戻るか。
-- Linux の PC で作った Windows・macOS 用が、本物の OS で動くか（Windows の x64 用は Wine、Linux の ARM 用は QEMU で検査に通った。macOS 用は、ファイルの形だけを確かめた。その OS の上で作ったものは、本物の Windows と macOS で検査に通った）。
-- Windows と macOS で、権限を絞ってプラグインを動かす方法。
+- Whether AAX for macOS can be signed without a Mac.
+- The price of PACE's cloud signing.
+- How a WebView behaves inside Pro Tools.
+- The round trip time of isolation (Windows and macOS, a real PC).
+- Which DAWs forbid child processes.
+- The memory of a window (Windows and macOS), and the memory of the light window.
+- Whether the recording switch reaches the others when a DAW puts plugins into separate processes.
+- The pass rate of G9. 80 % is the goal and has not been measured.
+- Whether building on a Windows or macOS PC gives the same file, and whether removing the signature gives back the original file.
+- Whether the builds for Windows and macOS made on a Linux PC run on the real OS (the x64 build for Windows passed the checks on Wine, and the ARM build for Linux on QEMU; for macOS only the form of the files was checked; builds made on the OS itself passed the checks on real Windows and macOS).
+- How to run a plugin with restricted permissions on Windows and macOS.
 
-## 21. 承認の記録
+## 21. Record of approvals
 
-- 2026-12-22：この設計で進めることを承認。「2 回目から計算しない」「窓を軽くする」「録音スイッチ」を加えた。
-- 2026-12-22：見た目より先に、音の処理と道具から作ると決めた。既存のフレームワークといつも比べ、上回ることを条件（G14）に加えた。
-- 2026-12-23：「安全を確かめられる」を柱に加えた（14 章）。体で感じる低い音は、止めずに残すと決めた。
-- 2026-12-24：標準部品の見た目を、3 案の絵から「線だけで描く」案に決めた。白い地と黒い地の両方を作る。軽い窓で GPU を使ってもよいとした。
-- 2026-12-25：標準の窓の見た目（11.2）と、それを main に入れることを承認。
+- 2026-12-22: approved to proceed with this design. "Nothing is computed from the second pass on", "light windows" and "the recording switch" were added.
+- 2026-12-22: decided to make the DSP and the tools before the look. Always comparing with existing frameworks and coming out ahead was added as a condition (G14).
+- 2026-12-23: "safety you can check" was added as a pillar (chapter 14). Decided that low sound felt with the body is kept, not stopped.
+- 2026-12-24: out of 3 proposals shown as images, the look "drawn with lines only" was chosen for the standard parts, on both a white and a black background. The light window may use the GPU.
+- 2026-12-25: approved the look of the standard window (11.2) and putting it into main.

@@ -1,4 +1,4 @@
-//! AI 用の説明書（docs/ai.md）が、今の道具と合っているか（docs/spec.md 17.1）。載せた例と examples/ の見本を、説明書の手順のとおりに作って検査する
+//! Does the guide for AI agents (docs/ai.md) match the current tool (docs/spec.md 17.1)? Makes its example and the samples in examples/ by its steps, and checks them
 
 use crate::new::kinds;
 use crate::scene::{SPEC, Scene, between, chapter, ticked};
@@ -12,13 +12,14 @@ use std::thread;
 
 type Codes = BTreeSet<String>;
 
-/// 8 章に書いてある、まだ動かない検査の番号
+/// The codes of the checks that do not run yet, as written in chapter 8
 fn later() -> Codes {
     let all: Codes = between(SPEC, "\n## 15. ", "\n## 16. ").split('|').map(str::trim).filter(|word| is_code(word)).map(str::to_string).collect();
     let mut found = Codes::new();
-    for part in between(chapter(8), "検査の ", "。").split('・') {
-        let (first, last) = part.split_once('〜').unwrap_or((part, part));
-        let kind = part.strip_suffix(" の全部");
+    for part in between(chapter(8), "The checks ", ".").split(", ") {
+        let part = part.trim_start_matches("and ");
+        let (first, last) = part.split_once(" to ").unwrap_or((part, part));
+        let kind = part.strip_prefix("all of ");
         let named = all.iter().filter(|code| kind.map_or((first..=last).contains(&&***code), |kind| code.starts_with(kind)));
         let before = found.len();
         found.extend(named.cloned());
@@ -33,15 +34,15 @@ fn is_code(word: &str) -> bool {
 #[test]
 fn the_length() {
     assert!(include_str!("../docs/ai.md").lines().count() <= 300);
-    assert!((1..=8).all(|n| chapter(n).starts_with(&format!("{n}. ")))); // ほかの試験は、章の番号で探す
+    assert!((1..=8).all(|n| chapter(n).starts_with(&format!("{n}. ")))); // the other tests look chapters up by number
 }
 
-/// 動くコマンドは 1 章に、まだのものは 8 章にある
+/// Commands that work are in chapter 1, those still to come in chapter 8
 #[test]
 fn every_command() {
     let scene = Scene::new();
     let help = scene.run(&["--help"]).out;
-    let names: Vec<_> = between(&help, "コマンド:\n", "\n\n").lines().map(|line| line.split_whitespace().next().unwrap()).collect();
+    let names: Vec<_> = between(&help, "commands:\n", "\n\n").lines().map(|line| line.split_whitespace().next().unwrap()).collect();
     let (made, planned): (Vec<_>, Vec<_>) = names.into_iter().partition(|name| scene.run(&[name, "--help"]).code == Some(0));
     let mut first: Vec<_> = ticked(1).iter().flat_map(|text| text.split(' ')).collect();
     first.extend(between(chapter(1), "```bash\n", "```").split_whitespace());
@@ -49,7 +50,7 @@ fn every_command() {
     assert_eq!(ticked(8).into_iter().filter(|name| planned.contains(name) || made.contains(name)).collect::<Vec<_>>(), planned);
 }
 
-/// 6 章で名前を出した検査は、もう動く
+/// The checks named in chapter 6 already run
 #[test]
 fn named_checks() {
     let later = later();
@@ -59,13 +60,13 @@ fn named_checks() {
 
 #[test]
 fn exit_codes() {
-    let line = between(chapter(1), "- 終了コード：", "\n");
-    let shown = line.split('、').map(|one| one.split(' ').next().unwrap());
-    let table = between(SPEC, "| 終了コード | 意味 |\n| --- | --- |\n", "\n\n").lines().map(|row| row.split('|').nth(1).unwrap().trim());
+    let line = between(chapter(1), "- Exit codes: ", "\n");
+    let shown = line.split(", ").map(|one| one.split(' ').next().unwrap());
+    let table = between(SPEC, "| Exit code | Meaning |\n| --- | --- |\n", "\n\n").lines().map(|row| row.split('|').nth(1).unwrap().trim());
     assert_eq!(shown.collect::<Vec<_>>(), table.collect::<Vec<_>>());
 }
 
-/// 1 章の手順で作って検査する。問題も、ゆるめた基準もないか。words は temper の指定、unread は、製品の作りのせいで読み取れない検査
+/// Builds and checks by the steps of chapter 1. No problems, no relaxed limits? words are for temper, unread are the checks that this kind of product makes unreadable
 fn make(product: &Scene, words: &[&str], unread: &[&str]) {
     let mut skipped = Codes::new();
     for words in [&["check"], &["forge"], &*[&["temper"], words].concat()] {
@@ -74,37 +75,37 @@ fn make(product: &Scene, words: &[&str], unread: &[&str]) {
         skipped = texts(data.at("skipped").list(), "code").into_iter().map(str::to_string).collect();
     }
     let mut expected = later();
-    expected.extend(["C04", "C05"].map(str::to_string)); // 製品が 1 つだけなので、比べる相手がない。AAX の SDK もない
+    expected.extend(["C04", "C05"].map(str::to_string)); // with only one product there is nothing to compare it with. There is no AAX SDK either
     expected.extend([("clap", "F01"), ("vst3", "F02")].into_iter().filter(|one| !has_validator(one.0)).map(|one| one.1.to_string()));
     expected.extend(UNCOUNTED.iter().chain(unread).map(|code| code.to_string()));
     if !product.text("volund.toml").contains("[[action]]") {
-        expected.insert("S19".to_string()); // ボタンがない
+        expected.insert("S19".to_string()); // there are no buttons
     }
     if words.is_empty() {
-        expected.extend(["S14", "P04"].map(str::to_string)); // 作ったばかりで、前のバージョンがない
+        expected.extend(["S14", "P04"].map(str::to_string)); // just made, so there is no previous version
         assert_eq!(skipped, expected);
     } else {
         assert!(skipped.is_subset(&expected), "{skipped:?}");
     }
 }
 
-/// 5 章の例
+/// The example in chapter 5
 #[test]
 fn the_example() {
     a_new_product(between(chapter(1), "volund new ", " "), chapter(5), &[]);
 }
-/// 音の部品の説明書の例
+/// The example in the guide to the DSP parts
 #[test]
 fn every_kind_of_product() {
     let kinds = kinds();
-    let next = AtomicUsize::new(1); // 0 番目の drive は、examples/ の First Blade と同じ
+    let next = AtomicUsize::new(1); // number 0, drive, is the same as First Blade in examples/
     let work = || {
         while let Some(kind) = kinds.get(next.fetch_add(1, Ordering::Relaxed)) {
             let parent = Scene::new();
             parent.json(&["new", "worn-blade", "--template", kind], 0);
-            let mut unread = vec!["S03", "S14", "P04"]; // 広がる音からは、遅延を読み取れない。前のバージョンもない
+            let mut unread = vec!["S03", "S14", "P04"]; // the latency cannot be read from a sound that spreads out. There is no previous version either
             if *kind == "synth" {
-                unread.push("S16"); // 音符を受け取る製品は、記憶を使わない
+                unread.push("S16"); // products that receive notes do not use replay
             }
             make(&Scene { root: parent.path("worn-blade") }, &["--quick"], &unread);
         }
@@ -113,9 +114,9 @@ fn every_kind_of_product() {
 }
 #[test]
 fn the_example_with_parts() {
-    a_new_product(between(PARTS, "volund new ", "`"), PARTS, &["S03"]); // こだまだけを返すので、遅延を読み取れない
+    a_new_product(between(PARTS, "volund new ", "`"), PARTS, &["S03"]); // it returns only the echoes, so the latency cannot be read
 }
-/// `volund new` で作って、説明書に載せた 2 つのファイルを上書きする
+/// Makes it with `volund new`, then overwrites the 2 files shown in the guide
 fn a_new_product(name: &str, from: &str, unread: &[&str]) {
     let parent = Scene::new();
     parent.json(&["new", name], 0);
@@ -123,7 +124,7 @@ fn a_new_product(name: &str, from: &str, unread: &[&str]) {
     assert_eq!(product.files("src"), ["lib.rs"]);
     let [settings, source] = ["toml", "rust"].map(|kind| between(from, &format!("```{kind}\n"), "```"));
     let made = product.text("volund.toml");
-    assert!(settings.contains(made.lines().find(|line| line.starts_with("id ")).unwrap())); // 説明書のとおりに作った名前と合う
+    assert!(settings.contains(made.lines().find(|line| line.starts_with("id ")).unwrap())); // matches the name made by following the guide
     product.put("volund.toml", settings);
     product.put("src/lib.rs", source);
     make(&product, &[], unread);
@@ -131,7 +132,7 @@ fn a_new_product(name: &str, from: &str, unread: &[&str]) {
 
 const PARTS: &str = include_str!("../docs/parts.md");
 
-/// 音の部品と、その公開の関数が、全部説明書にある
+/// Every DSP part and every public function of theirs is in the guide
 #[test]
 fn every_part() {
     let folder = Path::new(env!("CARGO_MANIFEST_DIR")).join("src/dsp");
@@ -156,11 +157,11 @@ fn an_example(name: &str) {
         product.put(file, fs::read(from.join(file)).unwrap());
     }
     make(&product, &["--quick"], &[]);
-    assert_eq!(product.text("volund.lock"), fs::read_to_string(from.join("volund.lock")).unwrap()); // 番号の記録が古くない
-    // VOLUND を直しても、製品の音は 1 ビットも変わらない
+    assert_eq!(product.text("volund.lock"), fs::read_to_string(from.join("volund.lock")).unwrap()); // the record of numbers is not out of date
+    // even when VOLUND is changed, the sound of the product does not change by 1 bit
     let report = json::read(&product.text("build/temper/report.json")).unwrap();
     let sounds: Vec<_> = report.at("results").list().iter().filter(|one| text(one, "code") == "S14").map(|one| text(one, "measured")).collect();
-    assert_eq!(sounds, ["4 曲。1 ビットも違わない"; 2]);
+    assert_eq!(sounds, ["4 songs, bit-identical"; 2]);
 }
 #[test]
 fn first_blade() {

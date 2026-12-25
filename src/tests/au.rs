@@ -1,4 +1,4 @@
-//! AU の口。Mac の代わり（下の `fake`）を相手にするので、どの OS でも試せる
+//! The AU interface. It talks to a stand-in for the Mac (`fake` below), so it can be tested on any OS
 
 use super::host::{Crack, PLAN, Pen, Refuses, Trips};
 use super::*;
@@ -13,14 +13,14 @@ use std::sync::OnceLock;
 use std::sync::atomic::{AtomicBool, AtomicPtr};
 use crate::runtime::keys::Message;
 
-// ---- Mac の代わり -------------------------------------------------------------
+// ---- The stand-in for the Mac --------------------------------------------------
 
-/// macOS の関数の代わり。名前も、macOS のものと同じ
+/// Stand-ins for the functions of macOS. The names are the same as those of macOS
 #[allow(non_snake_case, non_upper_case_globals)]
 mod fake {
     use super::*;
 
-    /// CoreFoundation の物の代わり
+    /// A stand-in for the objects of CoreFoundation
     pub enum Thing {
         Text(String),
         Data(Vec<u8>),
@@ -33,7 +33,7 @@ mod fake {
         thing: Thing,
     }
     thread_local! {
-        pub static ALIVE: Cell<isize> = const { Cell::new(0) }; // まだ放されていない物の数
+        pub static ALIVE: Cell<isize> = const { Cell::new(0) }; // the number of objects not yet released
         pub static LAST_BELL: Cell<*mut Source> = const { Cell::new(null_mut()) };
     }
 
@@ -41,14 +41,14 @@ mod fake {
         ALIVE.set(ALIVE.get() + 1);
         Box::into_raw(Box::new(Counted { count: Cell::new(1), thing })).cast_const().cast()
     }
-    // SAFETY（この mod の中の全部）：渡されるのは、new() が作って、まだ放されていない物か、呼ぶ側が決まりのとおりに用意したもの
+    // SAFETY (everything in this mod): what is passed was made by new() and is not yet released, or was prepared by the caller as the rules say
     pub fn thing<'a>(x: Ref) -> &'a Thing {
         assert!(!x.is_null());
-        // SAFETY: 上に書いたとおり
+        // SAFETY: as written above
         unsafe { &(*x.cast::<Counted>()).thing }
     }
     fn hold(x: Ref) -> Ref {
-        // SAFETY: 上に書いたとおり
+        // SAFETY: as written above
         let count = unsafe { &(*x.cast::<Counted>()).count };
         count.set(count.get() + 1);
         x
@@ -58,19 +58,19 @@ mod fake {
     }
 
     pub unsafe extern "C" fn CFRelease(x: Ref) {
-        // SAFETY: 上に書いたとおり。この mod の unsafe の中は、どれも同じ
+        // SAFETY: as written above. The same holds inside every unsafe of this mod
         let counted = unsafe { &*x.cast::<Counted>() };
         counted.count.set(counted.count.get() - 1);
         if counted.count.get() == 0 {
             ALIVE.set(ALIVE.get() - 1);
-            // SAFETY: 同じ
+            // SAFETY: the same
             let gone = unsafe { Box::from_raw(x.cast::<Counted>().cast_mut()) };
             let inside: Vec<Ref> = match &gone.thing {
                 Thing::List(list) => list.clone(),
                 Thing::Table(rows) => rows.iter().flat_map(|row| [row.0, row.1]).collect(),
                 _ => Vec::new(),
             };
-            // SAFETY: 同じ
+            // SAFETY: the same
             inside.into_iter().for_each(|x| unsafe { CFRelease(x) });
         }
     }
@@ -89,12 +89,12 @@ mod fake {
     pub unsafe extern "C" fn CFDictionaryGetTypeID() -> usize { 18 }
 
     unsafe fn bytes<'a>(at: *const u8, n: isize) -> &'a [u8] {
-        // SAFETY: 同じ
+        // SAFETY: the same
         unsafe { std::slice::from_raw_parts(at, n as usize) }
     }
     pub unsafe extern "C" fn CFStringCreateWithBytes(_: Ref, at: *const u8, n: isize, code: u32, _: u8) -> Ref {
         assert_eq!(code, 0x0800_0100);
-        // SAFETY: 同じ
+        // SAFETY: the same
         new(Thing::Text(std::str::from_utf8(unsafe { bytes(at, n) }).unwrap().into()))
     }
     pub unsafe extern "C" fn CFStringGetLength(x: Ref) -> isize {
@@ -107,7 +107,7 @@ mod fake {
         if text.len() as isize >= room {
             return 0;
         }
-        // SAFETY: 同じ
+        // SAFETY: the same
         unsafe {
             to.cast::<u8>().copy_from_nonoverlapping(text.as_ptr(), text.len());
             to.add(text.len()).write(0);
@@ -115,7 +115,7 @@ mod fake {
         1
     }
     pub unsafe extern "C" fn CFDataCreate(_: Ref, at: *const u8, n: isize) -> Ref {
-        // SAFETY: 同じ
+        // SAFETY: the same
         new(Thing::Data(unsafe { bytes(at, n) }.to_vec()))
     }
     pub unsafe extern "C" fn CFDataGetBytePtr(x: Ref) -> *const u8 {
@@ -128,23 +128,23 @@ mod fake {
     }
     pub unsafe extern "C" fn CFNumberCreate(_: Ref, kind: isize, at: *const c_void) -> Ref {
         assert_eq!(kind, 3);
-        // SAFETY: 同じ
+        // SAFETY: the same
         new(Thing::Number(unsafe { at.cast::<u32>().read() }))
     }
     pub unsafe extern "C" fn CFNumberGetValue(x: Ref, kind: isize, to: *mut c_void) -> u8 {
         let (Thing::Number(number), 3) = (thing(x), kind) else { panic!() };
-        // SAFETY: 同じ
+        // SAFETY: the same
         unsafe { to.cast::<u32>().write(*number) };
         1
     }
     pub unsafe extern "C" fn CFArrayCreate(_: Ref, at: *const Ref, n: isize, calls: *const c_void) -> Ref {
         assert_eq!(calls, (&raw const kCFTypeArrayCallBacks).cast());
-        // SAFETY: 同じ
+        // SAFETY: the same
         new(Thing::List(unsafe { std::slice::from_raw_parts(at, n as usize) }.iter().map(|x| hold(*x)).collect()))
     }
     pub unsafe extern "C" fn CFDictionaryCreate(_: Ref, keys: *const Ref, values: *const Ref, n: isize, a: *const c_void, b: *const c_void) -> Ref {
         assert_eq!([a, b], [(&raw const kCFTypeDictionaryKeyCallBacks).cast(), (&raw const kCFTypeDictionaryValueCallBacks).cast()]);
-        // SAFETY: 同じ
+        // SAFETY: the same
         let (keys, values) = unsafe { (std::slice::from_raw_parts(keys, n as usize), std::slice::from_raw_parts(values, n as usize)) };
         new(Thing::Table(keys.iter().zip(values).map(|(k, v)| (hold(*k), hold(*v))).collect()))
     }
@@ -154,23 +154,23 @@ mod fake {
     }
 
     pub unsafe extern "C" fn AudioUnitRender(unit: *mut c_void, flags: *mut u32, time: *const abi::Time, bus: u32, frames: u32, to: *mut abi::Buffers) -> Answer {
-        // SAFETY: 同じ
+        // SAFETY: the same
         unsafe { (Handle::of(unit).render)(Handle::of(unit).plugin, flags, time, bus, frames, to) }
     }
     pub unsafe extern "C" fn AudioUnitGetProperty(unit: *mut c_void, id: u32, scope: u32, element: u32, to: *mut c_void, size: *mut u32) -> Answer {
-        // SAFETY: 同じ
+        // SAFETY: the same
         unsafe { (Handle::of(unit).get)(Handle::of(unit).plugin, id, scope, element, to, size) }
     }
     pub unsafe extern "C" fn AUEventListenerNotify(from: *mut c_void, object: *mut c_void, e: *const abi::Event) -> Answer {
         assert!(from.is_null() && object.is_null());
-        // SAFETY: 同じ
+        // SAFETY: the same
         let e = unsafe { e.read() };
         assert_eq!((e.scope, e.element), (abi::GLOBAL, 0));
         Handle::of(e.instance).log.lock().unwrap().push(Heard::Param(e.kind, e.param));
         Answer::OK
     }
 
-    /// メインスレッドへの呼び鈴の代わり
+    /// A stand-in for the bell that calls the main thread
     pub struct Source {
         pub waiting: AtomicUsize,
         pub canceled: AtomicBool,
@@ -180,17 +180,17 @@ mod fake {
         ready: Cell<bool>,
     }
     impl Source {
-        /// メインスレッドが手空きになった
+        /// The main thread became free
         pub fn answer(&self) {
             assert!(self.ready.get());
             if self.waiting.swap(0, Ordering::Relaxed) > 0 && !self.canceled.load(Ordering::Relaxed) {
-                // SAFETY: 同じ
+                // SAFETY: the same
                 unsafe { self.answer.get().unwrap()(self.context.load(Ordering::Relaxed)) };
             }
         }
     }
     fn source<'a>(x: *mut c_void) -> &'a Source {
-        // SAFETY: 同じ
+        // SAFETY: the same
         unsafe { &*x.cast::<Source>() }
     }
     pub unsafe extern "C" fn dispatch_source_create(kind: *const c_void, _: usize, _: usize, queue: *const c_void) -> *mut c_void {
@@ -211,7 +211,7 @@ mod fake {
     pub unsafe extern "C" fn dispatch_resume(x: *mut c_void) { source(x).ready.set(true); }
     pub unsafe extern "C" fn dispatch_release(x: *mut c_void) {
         ALIVE.set(ALIVE.get() - 1);
-        // SAFETY: 同じ
+        // SAFETY: the same
         unsafe {
             source(x).forget.get().unwrap()(source(x).context.load(Ordering::Relaxed));
             drop(Box::from_raw(x.cast::<Source>()));
@@ -229,7 +229,7 @@ mod fake {
             match $wanted {
                 $(stringify!($function) => $function as *const () as *mut c_void,)*
                 $(stringify!($place) => (&raw const $place).cast_mut().cast(),)*
-                name => panic!("{name} は、用意していない"),
+                name => panic!("{name} is not prepared"),
             }
         };
     }
@@ -247,34 +247,34 @@ use fake::{ALIVE, Thing};
 
 pub(super) fn mac() -> &'static Mac {
     static MAC: OnceLock<Mac> = OnceLock::new();
-    // SAFETY: find() は、その名前の関数か、値の場所を返す
+    // SAFETY: find() returns the function of that name, or the place of the value
     MAC.get_or_init(|| unsafe { Mac::new(fake::find) }.unwrap())
 }
 fn text(x: &str) -> Ref {
     fake::new(Thing::Text(x.into()))
 }
 fn release(x: Ref) {
-    // SAFETY: 受け取ったものを、1 回だけ放す
+    // SAFETY: releases what was received, once only
     unsafe { fake::CFRelease(x) };
 }
-/// 受け取った文字を読んで、放す
+/// Reads the text received, and releases it
 fn read(x: Ref) -> String {
-    let Thing::Text(text) = fake::thing(x) else { panic!("文字ではない") };
+    let Thing::Text(text) = fake::thing(x) else { panic!("not text") };
     let text = text.clone();
     release(x);
     text
 }
 
-// ---- ホスト -----------------------------------------------------------------
+// ---- The host ------------------------------------------------------------------
 
-/// ホストに届いた知らせ
+/// A notice that reached the host
 #[derive(Clone, Copy, Debug, PartialEq)]
 enum Heard {
-    Param(u32, u32),         // 種類、つまみ
-    Property(u32, u32, u32), // 性質、範囲、口
+    Param(u32, u32),         // kind, knob
+    Property(u32, u32, u32), // property, scope, element
 }
 
-/// ホストの側から見た、AU 1 個
+/// One AU as seen from the side of the host
 struct Handle {
     plugin: *mut c_void,
     get: abi::GetProperty,
@@ -283,38 +283,38 @@ struct Handle {
 }
 impl Handle {
     fn of<'a>(unit: *mut c_void) -> &'a Handle {
-        // SAFETY: Host が作って、Host が消えるまで生きている
+        // SAFETY: Host made it, and it lives until Host is gone
         unsafe { &*unit.cast::<Handle>() }
     }
 }
 
-/// 番号の関数を取り出す
+/// Gets the function of a number
 fn method<F: Copy>(plugin: *mut c_void, selector: i16) -> F {
-    // SAFETY: plugin は、入口が返したもの。番号ごとの関数の形は、決まりのとおり
+    // SAFETY: plugin is what the entry returned. The shape of the function of each number is as the rules say
     unsafe {
         let at = ((*plugin.cast::<abi::Interface>()).lookup)(selector);
-        assert!(!at.is_null(), "{selector} 番の関数がない");
+        assert!(!at.is_null(), "there is no function number {selector}");
         std::mem::transmute_copy(&at)
     }
 }
 macro_rules! call {
     ($host:expr, $kind:ident $selector:ident ($($arg:expr),*)) => {{
         let plugin = $host.handle().plugin;
-        // SAFETY: 渡すものは、どれも、呼び終わるまで生きている
+        // SAFETY: everything passed lives until the call is over
         unsafe { method::<abi::$kind>(plugin, abi::$selector)(plugin $(, $arg)*) }
     }};
 }
 
-/// 入力の音の渡し方
+/// How the sound of the input is handed over
 #[derive(Clone, Copy, PartialEq)]
 enum Way {
     Copy,
-    Lend,         // 自分の場所を指すように、書き換える
-    Short(usize), // これだけ短く書いて、短いと言う
+    Lend,         // rewrites it to point to its own place
+    Short(usize), // writes this much less, and says that it is shorter
     LendShort,
     Fail(i32),
 }
-/// 入力の音を渡す側
+/// The side that hands over the sound of the input
 struct Feed {
     audio: [Cell<*const Audio>; 2],
     at: Cell<usize>,
@@ -322,7 +322,7 @@ struct Feed {
     pulls: Cell<usize>,
 }
 unsafe extern "C" fn feed(user: *mut c_void, _: *mut u32, time: *const abi::Time, bus: u32, frames: u32, to: *mut abi::Buffers) -> Answer {
-    // SAFETY: user は、Host の Feed。ほかは、AU が決まりのとおりに渡したもの
+    // SAFETY: user is the Feed of Host. The rest is what the AU passed as the rules say
     unsafe {
         let me = &*user.cast::<Feed>();
         me.pulls.set(me.pulls.get() + 1);
@@ -353,14 +353,14 @@ unsafe extern "C" fn hear(user: *mut c_void, instance: *mut c_void, id: u32, sco
     Handle::of(instance).log.lock().unwrap().push(Heard::Property(id, scope, element));
 }
 
-/// メインスレッドから使う部分。音を処理している間も使える。Host が消えたあとは使わない
+/// The part used from the main thread. It can be used while sound is being processed too. Not used after Host is gone
 #[derive(Clone, Copy)]
 struct Face(*const Handle);
-// SAFETY: 音の処理のほかは、どのスレッドから呼んでもよい
+// SAFETY: apart from processing sound, it may be called from any thread
 unsafe impl Send for Face {}
 impl Face {
     fn handle(&self) -> &Handle {
-        // SAFETY: Host が消えるまでは生きている
+        // SAFETY: it lives until Host is gone
         unsafe { &*self.0 }
     }
     fn instance(&self) -> *mut c_void {
@@ -371,15 +371,15 @@ impl Face {
         let answer = call!(self, GetPropertyInfo GET_PROPERTY_INFO(id, scope, element, &mut size, &mut writable));
         if answer == Answer::OK { Ok((size, writable != 0)) } else { Err(answer) }
     }
-    /// 性質を、`T` の大きさの場所に読む
+    /// Reads a property into a place the size of `T`
     fn get<T: Copy>(&self, id: u32, scope: u32, element: u32) -> Result<T, Answer> {
         let mut x = std::mem::MaybeUninit::<T>::zeroed();
-        // SAFETY: 試験で使う型は、全部が 0 でもよい
+        // SAFETY: the types used in the tests may be all 0
         self.ask(id, scope, element, unsafe { x.assume_init_mut() })?;
-        // SAFETY: 同じ
+        // SAFETY: the same
         Ok(unsafe { x.assume_init() })
     }
-    /// 問いを入れて、答えを受け取る
+    /// Puts in a question and receives the answer
     fn ask<T: Copy>(&self, id: u32, scope: u32, element: u32, x: &mut T) -> Result<(), Answer> {
         let mut size = size_of::<T>() as u32;
         let answer = call!(self, GetProperty GET_PROPERTY(id, scope, element, std::ptr::from_mut(x).cast(), &mut size));
@@ -387,7 +387,7 @@ impl Face {
             assert_eq!(size, 0);
             return Err(answer);
         }
-        assert_eq!(size as usize, size_of::<T>(), "{id} の大きさ");
+        assert_eq!(size as usize, size_of::<T>(), "the size of {id}");
         Ok(())
     }
     fn global<T: Copy>(&self, id: u32) -> T {
@@ -397,7 +397,7 @@ impl Face {
         let mut size = self.info(id, abi::GLOBAL, 0).unwrap().0;
         let mut list = Vec::<T>::with_capacity(size as usize / size_of::<T>());
         assert_eq!(call!(self, GetProperty GET_PROPERTY(id, abi::GLOBAL, 0, list.as_mut_ptr().cast(), &mut size)), Answer::OK);
-        // SAFETY: size バイトが書かれた
+        // SAFETY: size bytes were written
         unsafe { list.set_len(size as usize / size_of::<T>()) };
         list
     }
@@ -430,11 +430,11 @@ impl Face {
     fn load(&self, table: Ref) -> Answer {
         self.set(abi::CLASS_INFO, abi::GLOBAL, 0, &table)
     }
-    /// 保存の中の、どの形式でも同じ部分
+    /// The part of the saved data that is the same in every format
     fn data(&self) -> Vec<u8> {
         let table = self.save();
         let key = text("data");
-        // SAFETY: どちらも生きている
+        // SAFETY: both are alive
         let Thing::Data(data) = fake::thing(unsafe { fake::CFDictionaryGetValue(table, key) }) else { panic!() };
         let data = data.clone();
         release(key);
@@ -457,7 +457,7 @@ struct Host {
     bell: *mut fake::Source,
     feed: Box<Feed>,
     failures: usize,
-    silent: bool, // 最後のブロックに、無音の印が付いていたか
+    silent: bool, // whether the last block had the silence flag
     alive: isize,
 }
 impl std::ops::Deref for Host {
@@ -466,7 +466,7 @@ impl std::ops::Deref for Host {
         &self.face
     }
 }
-/// 命令を数える試験（cost.rs）に貸す。形式の口を通して鳴らすだけ
+/// Lent to the test that counts instructions (cost.rs). Only plays through the interface of the format
 #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
 pub(super) fn player(product: Product) -> impl FnMut(&Audio, &[Event], isize) {
     let mut host = Host::new(product, &[]);
@@ -484,14 +484,14 @@ fn side_host<E: Effect>() -> Host {
 const PORTS: [(u32, u32); 3] = [(abi::INPUT, 0), (abi::INPUT, 1), (abi::OUTPUT, 0)];
 
 impl Host {
-    /// 作って、48 kHz のステレオにして、入力を渡す関数をつなぐ。まだ始めない
+    /// Makes it, sets it to stereo at 48 kHz and connects the function that hands over the input. Does not start it yet
     fn new(product: Product, settings: &[(u32, f64)]) -> Host {
         let alive = ALIVE.get();
         let plugin = make(product, Some(mac()));
         assert!(!plugin.is_null());
         let handle = Handle { plugin, get: method(plugin, abi::GET_PROPERTY), render: method(plugin, abi::RENDER), log: Mutex::default() };
         let handle = Box::into_raw(Box::new(handle));
-        // SAFETY: plugin は、今作ったもの
+        // SAFETY: plugin was made just now
         unsafe { assert_eq!(((*plugin.cast::<abi::Interface>()).open)(plugin, handle.cast()), Answer::OK) };
         let feed = Feed { audio: [Cell::new(null()), Cell::new(null())], at: Cell::new(0), way: Cell::new(Way::Copy), pulls: Cell::new(0) };
         let mut host = Host { face: Face(handle), handle, bell: fake::LAST_BELL.get(), feed: Box::new(feed), failures: 0, silent: false, alive };
@@ -514,13 +514,13 @@ impl Host {
         let from = abi::Callback { pull: Some(feed), user: (&raw mut *self.feed).cast() };
         assert_eq!(self.set(abi::SET_RENDER_CALLBACK, abi::INPUT, bus, &from), Answer::OK);
     }
-    /// メインスレッドが手空きになった
+    /// The main thread became free
     fn rest(&self) {
-        // SAFETY: AU が消えるまでは生きている
+        // SAFETY: it lives until the AU is gone
         unsafe { &*self.bell }.answer();
     }
 
-    /// 入力の `at` から 1 ブロックを描く。`to` が null の所は、AU に任せる
+    /// Renders one block from `at` of the input. Where `to` is null, it is left to the AU
     fn block(&mut self, at: usize, frames: usize, to: &mut [*mut f32; 2]) -> Answer {
         self.feed.at.set(at);
         let list = to.map(|x| abi::Buffer { channels: 1, bytes: 4 * frames as u32, data: x.cast() });
@@ -531,7 +531,7 @@ impl Host {
     }
     fn raw_block(&mut self, at: usize, frames: usize, to: *mut abi::Buffers) -> Answer {
         let time = abi::Time { sample: at as f64, host: 0, scale: 1.0, word_clock: 0, smpte: [0; 6], flags: abi::HAS_SAMPLE, reserved: 0 };
-        let mut flags = if self.silent { 0 } else { abi::IS_SILENCE }; // 前の答えと逆のものを入れておき、書いたことを確かめる
+        let mut flags = if self.silent { 0 } else { abi::IS_SILENCE }; // the opposite of the last answer is put in, to make sure that it gets written
         let _guard = NoMemory::new();
         let answer = call!(self, Render RENDER(&mut flags, &time, 0, frames as u32, to));
         self.silent = flags & abi::IS_SILENCE != 0;
@@ -541,7 +541,7 @@ impl Host {
     fn run(&mut self, input: &Audio) -> Audio {
         self.play(input, &[], 64)
     }
-    /// `Rig::play()` と同じ
+    /// The same as `Rig::play()`
     fn play(&mut self, input: &Audio, events: &[Event], cut: isize) -> Audio {
         self.feed.audio[0].set(input);
         let (mut dice, mut out) = (Dice(cut.unsigned_abs() as u64), Audio::new(input.len()));
@@ -549,7 +549,7 @@ impl Host {
         while at < input.len() {
             let frames = (input.len() - at).min(if cut > 0 { cut as usize } else { dice.below(200) });
             while let Some(&(when, param, x)) = events.next_if(|e| e.0 < at + frames) {
-                // 時刻のある変化の届け方は 2 つある
+                // There are 2 ways to deliver a change with a time
                 let time = when - at;
                 let answer = if when % 2 == 0 { self.turn(param, x, time) } else { self.schedule(&[jump(param, x, time)]) };
                 assert_eq!(answer, Answer::OK);
@@ -563,14 +563,14 @@ impl Host {
 impl Drop for Host {
     fn drop(&mut self) {
         let plugin = self.handle().plugin;
-        // SAFETY: どちらも、作ったものを 1 回だけ放す
+        // SAFETY: for both, what was made is released once only
         unsafe {
             assert_eq!(((*plugin.cast::<abi::Interface>()).close)(plugin), Answer::OK);
             drop(Box::from_raw(self.handle));
         }
         if !std::thread::panicking() {
-            assert_eq!(self.failures, 0, "処理に失敗したブロックがある");
-            assert_eq!(ALIVE.get(), self.alive, "放されていないものがある");
+            assert_eq!(self.failures, 0, "some blocks failed to process");
+            assert_eq!(ALIVE.get(), self.alive, "something was not released");
         }
     }
 }
@@ -583,26 +583,26 @@ fn line(param: u32, start: i32, frames: u32, from: f32, to: f32) -> abi::ParamEv
     let values = abi::EventValues { ramp: abi::Ramp { start, frames, from, to } };
     abi::ParamEvent { scope: abi::GLOBAL, element: 0, param, kind: abi::RAMPED, values }
 }
-/// AU の値は 32 ビットなので、比べる相手にも、同じ値を送る
+/// The values of AU are 32 bits, so what it is compared with is sent the same values too
 fn narrow(events: Vec<Event>) -> Vec<Event> {
     events.into_iter().map(|(at, param, x)| (at, param, f64::from(x as f32))).collect()
 }
 
 const ALL_KNOBS: [u32; 8] = [BYPASS, MIX, OUTPUT, AUTO, DELTA, GAIN, LEVEL, MODE];
 
-// ---- 音 ---------------------------------------------------------------------
+// ---- Sound ---------------------------------------------------------------------
 
 #[test]
-fn au_どこで切っても_clap_と_1_ビットも違わない() {
+fn au_is_bit_for_bit_the_same_as_clap_wherever_it_is_cut() {
     let (input, events) = (Audio::noise(20000), narrow(moves(20000, 200, &ALL_KNOBS, 62)));
     let clap = rig::<Echo>(&[]).play(&input, &events, 1024);
     for cut in [1, 7, 32, 37, 64, 1024, -1, -2] {
-        assert_eq!(host::<Echo>(&[]).play(&input, &events, cut).differs_at(&clap), None, "{cut} ずつ");
+        assert_eq!(host::<Echo>(&[]).play(&input, &events, cut).differs_at(&clap), None, "{cut} at a time");
     }
 }
 
 #[test]
-fn au_モノラルでも同じ音() {
+fn au_mono_sounds_the_same() {
     let input = Audio::noise(6400);
     let clap = Rig::new(Product::of::<Echo>(), &[], 44100.0, 1).run(&input);
     let mut host = Host::new(Product::of::<Echo>(), &[]);
@@ -619,13 +619,13 @@ fn au_モノラルでも同じ音() {
 }
 
 #[test]
-fn au_入力の音をどう渡されても出力をどこに書いても同じ音() {
+fn au_same_sound_however_input_is_passed_and_output_is_placed() {
     let input = Audio::noise(6400);
     let usual = host::<Echo>(&[]).run(&input);
     let mut lent = host::<Echo>(&[]);
     lent.feed.way.set(Way::Lend);
     assert_eq!(lent.run(&input).differs_at(&usual), None);
-    // 出力の場所を任されたら、自分の場所を貸す
+    // When the place for the output is left to it, it lends its own place
     for way in [Way::Copy, Way::Lend] {
         let mut host = host::<Echo>(&[]);
         host.feed.way.set(way);
@@ -634,13 +634,13 @@ fn au_入力の音をどう渡されても出力をどこに書いても同じ�
             let mut to = [null_mut(); 2];
             assert_eq!(host.block(at, 64, &mut to), Answer::OK);
             for c in 0..2 {
-                // SAFETY: AU が、次の描画までの間貸している
+                // SAFETY: the AU lends it until the next render
                 assert_eq!(unsafe { std::slice::from_raw_parts(to[c], 64) }, &usual.0[c][at..at + 64]);
             }
         }
-        assert_eq!(input, Audio::noise(6400)); // 貸した側の場所には書かない
+        assert_eq!(input, Audio::noise(6400)); // it does not write to the place of the side that lent it
     }
-    // 入力と同じ場所に書く
+    // Writes to the same place as the input
     let (mut host, mut both) = (host::<Echo>(&[]), input.clone());
     host.feed.way.set(Way::Lend);
     host.feed.audio[0].set(&raw const both);
@@ -652,24 +652,24 @@ fn au_入力の音をどう渡されても出力をどこに書いても同じ�
 }
 
 #[test]
-fn au_入力が短ければ足りない分は無音になる() {
+fn au_short_input_is_filled_with_silence() {
     let input = Audio::noise(640);
     let good = Audio::make(640, |c, i| if i % 64 < 54 { input.0[c][i].into() } else { 0.0 });
     let mut host = host::<Gain>(&[]);
-    host.run(&input); // 置き場に、前の音を残しておく
+    host.run(&input); // leaves the previous sound in the buffer
     host.feed.way.set(Way::Short(10));
     assert_eq!(host.run(&input).differs_at(&good), None);
-    host.feed.way.set(Way::LendShort); // 自分の場所でないものは、足りない分を消せない
+    host.feed.way.set(Way::LendShort); // what is missing cannot be cleared in a place that is not its own
     assert_eq!(host.run(&input), Audio::new(640));
 }
 
 #[test]
-fn au_入力が取れなければ無音にして理由を返す() {
+fn au_input_that_cannot_be_had_gives_silence_and_the_reason() {
     let mut host = host::<Gain>(&[]);
     host.feed.way.set(Way::Fail(-1234));
     assert_eq!(host.run(&Audio::noise(64)), Audio::new(64));
     assert!(host.silent);
-    assert_eq!([(); 2].map(|_| host.global::<i32>(abi::LAST_RENDER_ERROR)), [-1234, 0]); // 読むと消える
+    assert_eq!([(); 2].map(|_| host.global::<i32>(abi::LAST_RENDER_ERROR)), [-1234, 0]); // it is cleared when read
     host.erase(abi::SET_RENDER_CALLBACK, abi::INPUT, 0);
     host.run(&Audio::noise(64));
     assert_eq!(host.global::<i32>(abi::LAST_RENDER_ERROR), Answer::NO_CONNECTION.0);
@@ -680,10 +680,10 @@ fn au_入力が取れなければ無音にして理由を返す() {
 }
 
 #[test]
-fn au_始め直している間の描画は無音で通す() {
-    /// 描画の途中で、もう 1 回描く。始め直しの途中に呼ばれたときと同じで、中には入れない
+fn au_render_during_a_restart_passes_as_silence() {
+    /// Renders once more in the middle of a render. Like a call in the middle of a restart, it is not let in
     unsafe extern "C" fn again(user: *mut c_void, flags: *mut u32, time: *const abi::Time, _: u32, _: u32, _: *mut abi::Buffers) -> Answer {
-        // SAFETY: user は、下で渡したもの。ほかは、AU が渡した正しいもの
+        // SAFETY: user is what is passed below. The rest is valid and passed by the AU
         let ((face, seen), flags) = unsafe { (&*user.cast::<(Face, Cell<usize>)>(), *flags) };
         if flags & abi::PRE_RENDER != 0 {
             let mut out = Audio::make(64, |_, _| 1.0);
@@ -692,7 +692,7 @@ fn au_始め直している間の描画は無音で通す() {
             assert_eq!(call!(face, Render RENDER(&mut flags, time, 0, 64, (&raw mut to).cast())), Answer::OK);
             assert_eq!((&out, flags), (&Audio::new(64), abi::IS_SILENCE));
             let mut nowhere = abi::Buffers { count: 2, list: list.map(|b| abi::Buffer { data: null_mut(), ..b }) };
-            assert_eq!(call!(face, Render RENDER(&mut flags, time, 0, 64, (&raw mut nowhere).cast())), Answer::NOT_NOW); // 貸せる場所がない
+            assert_eq!(call!(face, Render RENDER(&mut flags, time, 0, 64, (&raw mut nowhere).cast())), Answer::NOT_NOW); // there is no place it can lend
             seen.set(seen.get() + 1);
         }
         Answer::OK
@@ -709,15 +709,15 @@ fn au_始め直している間の描画は無音で通す() {
     let mut both = abi::Buffers { count: 2, list };
     let time = abi::Time { sample: 0.0, host: 0, scale: 1.0, word_clock: 0, smpte: [0; 6], flags: 0, reserved: 0 };
     assert_eq!(call!(host, Render RENDER(null_mut(), &time, 0, 64, (&raw mut both).cast())), Answer::OK);
-    assert_eq!((out, user.1.get()), (input.clone(), 1)); // 外側の描画には、影響しない
+    assert_eq!((out, user.1.get()), (input.clone(), 1)); // the outer render is not affected
     assert_eq!(call!(host, ChangeNotify REMOVE_NOTIFY(again, to)), Answer::OK);
     assert_eq!(host.run(&input), input);
 }
 
 #[test]
-fn au_失敗したことは描画のあとの知らせで分かる() {
+fn au_failure_is_told_in_the_notice_after_the_render() {
     unsafe extern "C" fn notify(user: *mut c_void, flags: *mut u32, _: *const abi::Time, _: u32, _: u32, _: *mut abi::Buffers) -> Answer {
-        // SAFETY: user は、下で渡した並び。flags は、AU が渡した正しいもの
+        // SAFETY: user is the list passed below. flags is valid and passed by the AU
         let (seen, flags) = unsafe { (&*user.cast::<Cell<Vec<u32>>>(), *flags) };
         seen.set([seen.take(), vec![flags & !abi::IS_SILENCE]].concat());
         Answer::OK
@@ -739,7 +739,7 @@ fn au_失敗したことは描画のあとの知らせで分かる() {
 }
 
 #[test]
-fn au_おかしな描画は断る() {
+fn au_strange_renders_are_refused() {
     let mut host = Host::new(Product::of::<Gain>(), &[]);
     let input = Audio::noise(4096);
     host.feed.audio[0].set(&input);
@@ -756,17 +756,17 @@ fn au_おかしな描画は断る() {
     assert_eq!(host.raw_block(0, 64, (&raw mut small).cast()), Answer::BAD_ARGUMENT);
     assert_eq!(host.raw_block(0, 64, null_mut()), Answer::BAD_ARGUMENT);
     assert_eq!(host.raw_block(0, 64, (&raw mut large).cast()), Answer::OK);
-    assert_eq!(large.list.map(|b| b.bytes), [256; 2]); // 大きすぎる場所を渡されても、書いた長さを教える
+    assert_eq!(large.list.map(|b| b.bytes), [256; 2]); // even when given a place that is too large, it tells the length it wrote
     let time: abi::Time = abi::Time { sample: 0.0, host: 0, scale: 1.0, word_clock: 0, smpte: [0; 6], flags: 0, reserved: 0 };
     let mut large = buffers(2, 256);
     assert_eq!(call!(host, Render RENDER(null_mut(), &time, 1, 64, (&raw mut large).cast())), Answer::INVALID_ELEMENT);
     assert_eq!(call!(host, Render RENDER(null_mut(), null(), 0, 64, (&raw mut large).cast())), Answer::BAD_ARGUMENT);
-    assert_eq!(call!(host, Render RENDER(null_mut(), &time, 0, 64, (&raw mut large).cast())), Answer::OK); // flags はなくてもよい
+    assert_eq!(call!(host, Render RENDER(null_mut(), &time, 0, 64, (&raw mut large).cast())), Answer::OK); // flags may be missing
     host.failures = 0;
 }
 
 #[test]
-fn au_無音の印は音の入ったブロックに付かず休んでいる間は付く() {
+fn au_silence_flag_is_on_while_resting_and_off_with_sound() {
     let mut host = host::<Echo>(&[]);
     host.run(&Audio::noise(64));
     assert!(!host.silent);
@@ -777,7 +777,7 @@ fn au_無音の印は音の入ったブロックに付かず休んでいる間�
 }
 
 #[test]
-fn au_忘れるように言われたら新しく作ったときと_1_ビットも違わない() {
+fn au_reset_is_bit_for_bit_the_same_as_a_new_instance() {
     let (mut host, input) = (host::<Echo>(&[(GAIN, 0.3)]), Audio::noise(3200));
     let first = host.run(&input);
     assert_eq!(call!(host, Reset RESET(abi::GLOBAL, 0)), Answer::OK);
@@ -788,19 +788,19 @@ fn au_忘れるように言われたら新しく作ったときと_1_ビット�
 }
 
 #[test]
-fn au_サイドチェーンの音と曲の速さと位置が製品に届く() {
+fn au_sidechain_tempo_and_position_reach_the_product() {
     unsafe extern "C" fn beat(user: *mut c_void, beat: *mut f64, tempo: *mut f64) -> Answer {
-        // SAFETY: AU が用意した場所。user は、下で渡した数。ほかの 2 つも同じ
+        // SAFETY: places prepared by the AU. user is the number passed below. The other 2 are the same
         unsafe { (*beat, *tempo) = (*user.cast::<f64>(), 90.0) };
         Answer::OK
     }
     unsafe extern "C" fn bar(user: *mut c_void, next: *mut u32, upper: *mut f32, lower: *mut u32, bar: *mut f64) -> Answer {
-        // SAFETY: 同じ
+        // SAFETY: the same
         unsafe { (*next, *upper, *lower, *bar) = (0, 6.0, 8, *user.cast::<f64>() - 1.0) };
         Answer::OK
     }
     unsafe extern "C" fn playing(_: *mut c_void, playing: *mut u8, changed: *mut u8, sample: *mut f64, cycling: *mut u8, start: *mut f64, end: *mut f64) -> Answer {
-        // SAFETY: 同じ
+        // SAFETY: the same
         unsafe { (*playing, *changed, *sample, *cycling, *start, *end) = (1, 0, 320.0, 0, 0.0, 0.0) };
         Answer::OK
     }
@@ -808,7 +808,7 @@ fn au_サイドチェーンの音と曲の速さと位置が製品に届く() {
     let mut host = side_host::<Key>();
     assert_eq!(host.start(), Answer::OK);
     assert_eq!(host.run(&input), input);
-    assert!(!CONNECTED.get()); // つなぐまでは、ない
+    assert!(!CONNECTED.get()); // not there until it is connected
     assert_eq!(HEARD.get(), Some(Transport::default()));
 
     host.feed.audio[1].set(&key);
@@ -824,18 +824,18 @@ fn au_サイドチェーンの音と曲の速さと位置が製品に届く() {
     assert_eq!(host.erase(abi::SET_RENDER_CALLBACK, abi::INPUT, 1), Answer::OK);
     assert_eq!(host.run(&input), input);
     assert_eq!(HEARD.get(), Some(Transport::default()));
-    // 短い決まりで渡す、古いホスト
-    // SAFETY: song の頭の 16 バイト
+    // An old host that passes the shorter form of the rules
+    // SAFETY: the first 16 bytes of song
     assert_eq!(host.set(abi::HOST_CALLBACKS, abi::GLOBAL, 0, unsafe { &*(&raw const song).cast::<[usize; 2]>() }), Answer::OK);
     host.run(&input);
     assert_eq!(HEARD.get(), Some(Transport { tempo: 90.0, beat: 6.0, ..Transport::default() }));
 }
 
 #[test]
-fn au_録音中かどうかも教えるホストからも位置を受け取る() {
-    #[allow(clippy::too_many_arguments)] // macOS の決まり
+fn au_position_also_comes_from_hosts_that_tell_about_recording() {
+    #[allow(clippy::too_many_arguments)] // as macOS defines it
     unsafe extern "C" fn recording(_: *mut c_void, playing: *mut u8, _: *mut u8, _: *mut u8, sample: *mut f64, _: *mut u8, _: *mut f64, _: *mut f64) -> Answer {
-        // SAFETY: AU が用意した場所
+        // SAFETY: places prepared by the AU
         unsafe { (*playing, *sample) = (1, 0.0) };
         Answer::OK
     }
@@ -847,7 +847,7 @@ fn au_録音中かどうかも教えるホストからも位置を受け取る()
 }
 
 #[test]
-fn au_別の_au_の出力をつなげる() {
+fn au_output_of_another_au_can_be_connected() {
     let input = Audio::noise(6400);
     let once = host::<Echo>(&[]).run(&input);
     let twice = host::<Echo>(&[]).run(&once);
@@ -855,7 +855,7 @@ fn au_別の_au_の出力をつなげる() {
     second.format(44100.0, 1);
     let from = abi::Connection { from: first.instance(), from_bus: 0, to_bus: 0 };
     assert_eq!(second.set(abi::MAKE_CONNECTION, abi::INPUT, 0, &from), Answer::OK);
-    assert_eq!(second.get(abi::STREAM_FORMAT, abi::INPUT, 0), Ok(abi::Format::usual(48000.0, 2))); // つないだ先に合わせる
+    assert_eq!(second.get(abi::STREAM_FORMAT, abi::INPUT, 0), Ok(abi::Format::usual(48000.0, 2))); // it follows what it is connected to
     assert_eq!(second.set(abi::STREAM_FORMAT, abi::OUTPUT, 0, &abi::Format::usual(48000.0, 2)), Answer::OK);
     assert_eq!(second.start(), Answer::OK);
     first.feed.audio[0].set(&input);
@@ -865,7 +865,7 @@ fn au_別の_au_の出力をつなげる() {
         assert_eq!(second.block(at, 64, &mut out.0.each_mut().map(|c| c[at..].as_mut_ptr())), Answer::OK);
     }
     assert_eq!(out.differs_at(&twice), None);
-    // 外す
+    // Disconnects it
     assert_eq!(second.set(abi::MAKE_CONNECTION, abi::INPUT, 0, &abi::Connection { from: null_mut(), ..from }), Answer::OK);
     assert_eq!(second.block(0, 64, &mut out.0.each_mut().map(|c| c.as_mut_ptr())), Answer::NO_CONNECTION);
     second.failures = 0;
@@ -873,12 +873,12 @@ fn au_別の_au_の出力をつなげる() {
 }
 
 #[test]
-fn au_音の計算の途中で_panic_が起きたら無音にしてエラーを返し入れ直すとまた鳴る() {
+fn au_panic_in_the_dsp_gives_silence_and_an_error_until_a_restart() {
     let (mut trips, input, none) = (host::<Trips>(&[]), Audio::noise(64), Audio::new(64));
     assert_eq!(trips.run(&input), input);
     assert_eq!(trips.play(&input, &[(0, MODE, 1.0)], 64), none);
     trips.turn(MODE, 0.0, 0);
-    trips.rest(); // 原因がなくなっても、知らせを片付けても、勝手には始めない
+    trips.rest(); // even with the cause gone and the notices dealt with, it does not start by itself
     assert_eq!(trips.run(&input), none);
     assert_eq!(std::mem::take(&mut trips.failures), 2);
     assert_eq!(trips.global::<i32>(abi::LAST_RENDER_ERROR), -1);
@@ -888,15 +888,15 @@ fn au_音の計算の途中で_panic_が起きたら無音にしてエラーを�
 }
 
 #[test]
-fn au_製品が壊れた値を出したらその格子の残りを無音にし次の格子の頭からやり直す() {
+fn au_broken_value_silences_the_rest_of_the_cell_then_restarts() {
     let input = Audio::noise(640);
     let good = Audio::make(640, |c, i| if (128..320).contains(&i) { 0.0 } else { f64::from(input.0[c][i] * 0.5) });
     assert_eq!(host::<Crack>(&[(LEVEL, 0.5)]).play(&input, &[(100, MODE, 1.0), (300, MODE, 0.0)], 64).differs_at(&good), None);
 }
 
-// ---- つまみの動き -------------------------------------------------------------
+// ---- Movement of knobs ---------------------------------------------------------
 
-/// `level` の線を、ブロックごとに届ける
+/// Delivers the lines of `level` block by block
 fn drawn(cut: usize, frames: usize, lines: &[(i32, u32, f32, f32)]) -> Audio {
     let mut host = host::<Scope>(&[]);
     let input = Audio::new(frames);
@@ -904,7 +904,7 @@ fn drawn(cut: usize, frames: usize, lines: &[(i32, u32, f32, f32)]) -> Audio {
     let mut out = Audio::new(frames);
     for at in (0..frames).step_by(cut) {
         let n = cut.min(frames - at);
-        // 決まりのとおり、かかっているブロックの全部で、同じ線を、そのブロックの頭から見た時刻で届ける
+        // As the rules say, every block it touches gets the same line, with times counted from the start of that block
         let now = lines.iter().filter(|x| x.0 < (at + n) as i32 && x.0 + x.1 as i32 > at as i32);
         let now: Vec<_> = now.flat_map(|&(start, frames, from, to)| [LEVEL, GAIN].map(|p| line(p, start - at as i32, frames, from, to))).collect();
         assert_eq!(host.schedule(&now), Answer::OK);
@@ -914,33 +914,33 @@ fn drawn(cut: usize, frames: usize, lines: &[(i32, u32, f32, f32)]) -> Audio {
 }
 
 #[test]
-fn au_線で動くつまみは格子の頭ごとに線の上の値になる() {
+fn au_knob_on_a_line_takes_the_value_of_the_line_at_each_cell() {
     let lines = [(100, 1000, 0.0, 1.0), (1100, 500, 1.0, 0.25)];
     let whole = drawn(3200, 3200, &lines);
     for head in (0..3200).step_by(GRID) {
         let x = head as f64;
         let good = if x < 100.0 { 0.0 } else if x < 1100.0 { (x - 100.0) / 1000.0 } else { 1.0 - 0.75 * ((x - 1100.0) / 500.0).min(1.0) };
-        let end = whole.0[1][head + GRID - 1]; // 格子の終わりで、目標に着く
-        assert!((f64::from(end) - good).abs() < 1e-6, "{head}: {end}（{good} のはず）");
+        let end = whole.0[1][head + GRID - 1]; // reaches the target at the end of the cell
+        assert!((f64::from(end) - good).abs() < 1e-6, "{head}: {end} (should be {good})");
     }
     for cut in [32, 37, 64, 512] {
-        assert!(drawn(cut, 3200, &lines).worst_db(&whole) < -100.0, "{cut} ずつ");
+        assert!(drawn(cut, 3200, &lines).worst_db(&whole) < -100.0, "{cut} at a time");
     }
 }
 
 #[test]
-fn au_なめらかにつなぐつまみも線には格子_1_つの遅れで付いていく() {
+fn au_knob_with_smoothing_follows_a_line_one_grid_cell_late() {
     let line = |x: usize| 0.4 + 0.4 * (x as f64 / 9600.0);
     let out = drawn(480, 9600, &[(0, 9600, 0.4, 0.8)]);
-    // 3200 までは、初めの値からの跳びをつないでいる
+    // Up to 3200 it is joining the jump from the first value
     for next in (3200..9600).step_by(GRID) {
         let (now, good) = (f64::from(out.0[0][next]), 72.0 * line(next - GRID) - 60.0); // dB
-        assert!((now - good).abs() < 1e-4, "{next}: {now} dB（{good} のはず）");
+        assert!((now - good).abs() < 1e-4, "{next}: {now} dB (should be {good})");
     }
 }
 
 #[test]
-fn au_線の折れ目がどこにあってもブロックの長さで動きが変わらない() {
+fn au_knob_on_a_line_moves_the_same_whatever_the_block_length() {
     let mut dice = Dice(64);
     for song in 0..20 {
         let (mut lines, mut x, mut from) = (Vec::new(), 0, 0.5_f32);
@@ -950,17 +950,17 @@ fn au_線の折れ目がどこにあってもブロックの長さで動きが�
             lines.push((x, frames, from, to));
             (x, from) = (x + frames as i32, to);
         }
-        // 1 ブロックは 4096 まで
+        // One block is 4096 at most
         let whole = drawn(4096, 20000, &lines);
         for cut in [32, 37, 100, 480, 1024] {
             let worst = drawn(cut, 20000, &lines).worst_db(&whole);
-            assert!(worst < -90.0, "{song} 曲目、{cut} ずつ：{worst} dB");
+            assert!(worst < -90.0, "song {song}, {cut} at a time: {worst} dB");
         }
     }
 }
 
 #[test]
-fn au_段階のつまみは線で来ても途中の段階を通らない() {
+fn au_knob_with_steps_skips_the_steps_between_on_a_line() {
     let mut host = host::<Digits>(&[]);
     assert_eq!(host.schedule(&[line(MODE, 10, 200, 0.0, 2.0)]), Answer::OK);
     let out = host.play(&Audio::new(640), &[], 640);
@@ -968,18 +968,18 @@ fn au_段階のつまみは線で来ても途中の段階を通らない() {
 }
 
 #[test]
-fn au_時刻の決まっている変化は届いた順でなく時刻の順に効く() {
+fn au_changes_with_times_work_in_order_of_time_not_of_arrival() {
     let mut host = host::<Digits>(&[]);
-    // 同じ格子の頭（128）で効くものが 3 つ。同じ時刻なら、あとから届いたほう
+    // 3 of them take effect at the start of the same cell (128). At the same time, the one that arrived later
     assert_eq!(host.schedule(&[jump(MODE, 1.0, 120), jump(MODE, 2.0, 120), jump(MODE, 0.0, 99), jump(MODE, 1.0, 300)]), Answer::OK);
-    assert_eq!(host.value(MODE), 1.0); // いちばんあとに届いたもの
+    assert_eq!(host.value(MODE), 1.0); // the one that arrived last
     let out = host.play(&Audio::new(640), &[], 640);
     let good = Audio::make(640, |c, i| if c == 1 { out.0[1][i].into() } else if i < 128 { 0.0 } else if i < 320 { 2.0 } else { 1.0 });
     assert_eq!(out.differs_at(&good), None);
 }
 
 #[test]
-fn au_置き場があふれても最後の値に落ち着く() {
+fn au_overflowing_the_buffer_still_ends_at_the_last_value() {
     let mut host = host::<Scope>(&[]);
     for k in 0..1000 {
         assert_eq!(host.schedule(&[jump(LEVEL, f64::from(k) / 1000.0, 1 + k as usize / 10), line(GAIN, k, 50, 0.0, k as f32 / 1000.0)]), Answer::OK);
@@ -987,7 +987,7 @@ fn au_置き場があふれても最後の値に落ち着く() {
     host.play(&Audio::new(4096), &[], 4096);
     assert_eq!([LEVEL, GAIN].map(|p| host.value(p)), [0.999, 0.999]);
     assert_eq!(host.play(&Audio::new(4096), &[], 64).0[1][4095], 0.999);
-    // 置き場に 1 つもないつまみも、失わない
+    // A knob with nothing in the buffer is not lost either
     let mut host = self::host::<Digits>(&[]);
     for k in 0..1000 {
         assert_eq!(host.turn(LEVEL, f64::from(k) / 1000.0, 1), Answer::OK);
@@ -997,7 +997,7 @@ fn au_置き場があふれても最後の値に落ち着く() {
 }
 
 #[test]
-fn au_ブロックより先の時刻の変化も失わない() {
+fn au_change_timed_beyond_the_block_is_not_lost() {
     let mut host = host::<Digits>(&[]);
     assert_eq!(host.turn(MODE, 2.0, 100_000), Answer::OK);
     host.run(&Audio::new(64));
@@ -1005,16 +1005,16 @@ fn au_ブロックより先の時刻の変化も失わない() {
 }
 
 #[test]
-fn au_描画の直前の知らせの中で動かしたつまみも同じブロックで効く() {
+fn au_knob_moved_in_the_notice_before_a_render_works_in_that_block() {
     unsafe extern "C" fn notify(user: *mut c_void, flags: *mut u32, _: *const abi::Time, _: u32, frames: u32, to: *mut abi::Buffers) -> Answer {
-        // SAFETY: user は、下で渡した Face。ほかは、AU が渡した正しいもの
+        // SAFETY: user is the Face passed below. The rest is valid and passed by the AU
         let (face, flags, first) = unsafe { (*user.cast::<Face>(), *flags, (*to).list[0].data.cast::<f32>().read()) };
         if flags & abi::PRE_RENDER != 0 {
             assert_eq!(face.turn(MODE, 1.0, 0), Answer::OK);
             assert_eq!(face.schedule(&[jump(MODE, 2.0, 32)]), Answer::OK);
         } else {
             assert_eq!((flags & (abi::POST_RENDER | abi::RENDER_FAILED), frames, first), (abi::POST_RENDER, 64, 1.0));
-            // 知らせの中で、自分を外す
+            // Removes itself inside the notice
             assert_eq!(call!(face, ChangeNotify REMOVE_NOTIFY(notify, user)), Answer::OK);
         }
         Answer::OK
@@ -1031,11 +1031,11 @@ fn au_描画の直前の知らせの中で動かしたつまみも同じブロ�
     let time = abi::Time { sample: 0.0, host: 0, scale: 1.0, word_clock: 0, smpte: [0; 6], flags: 0, reserved: 0 };
     assert_eq!(call!(host, Render RENDER(null_mut(), &time, 0, 64, (&raw mut to).cast())), Answer::OK);
     assert!(out.0[0][..32].iter().all(|x| *x == 1.0) && out.0[0][32..].iter().all(|x| *x == 2.0));
-    host.run(&input); // もう呼ばれない
+    host.run(&input); // it is not called any more
 }
 
 #[test]
-fn au_読んだ値をそのまま書き戻しても細かい値は変わらない() {
+fn au_writing_back_a_value_as_read_keeps_the_fine_value() {
     let fine = rig::<Gain>(&[(GAIN, 0.123_456_789_012)]);
     let host = host::<Gain>(&[]);
     let table = saved(&fine.save(), &[]);
@@ -1049,7 +1049,7 @@ fn au_読んだ値をそのまま書き戻しても細かい値は変わらな�
 }
 
 #[test]
-fn au_つまみでないものへの書き込みは断る() {
+fn au_writing_to_what_is_not_a_knob_is_refused() {
     let host = host::<Gain>(&[]);
     let set = |param, scope, element, x: f32| call!(host, SetParameter SET_PARAMETER(param, scope, element, x, 0));
     assert_eq!(set(99, abi::GLOBAL, 0, 0.0), Answer::INVALID_PARAMETER);
@@ -1061,22 +1061,22 @@ fn au_つまみでないものへの書き込みは断る() {
     }
     assert_eq!(host.schedule(&[abi::ParamEvent { kind: 7, ..jump(GAIN, 0.0, 0) }]), Answer::BAD_ARGUMENT);
     assert_eq!(set(GAIN, abi::GLOBAL, 0, 5.0), Answer::OK);
-    assert_eq!(host.value(GAIN), 1.0); // 範囲の外は、端
+    assert_eq!(host.value(GAIN), 1.0); // outside the range it is the end
     assert_eq!(call!(host, GetParameter GET_PARAMETER(GAIN, abi::GLOBAL, 0, null_mut())), Answer::BAD_ARGUMENT);
 }
 
-// ---- 性質 ---------------------------------------------------------------------
+// ---- Properties ----------------------------------------------------------------
 
 static PAGED: PluginInfo = PluginInfo { pages: &[PageInfo { name: "Tone", params: &[GAIN, LEVEL] }, PageInfo { name: "Setup", params: &[MODE] }], ..info(true) };
 
 #[test]
-fn au_つまみの一覧と表示の文字() {
+fn au_knob_list_and_displayed_text() {
     let host = Host::new(product_of::<Gain>(&PAGED), &[(GAIN, 0.5)]);
     assert_eq!(host.list::<u32>(abi::PARAMETER_LIST), (1..=9).collect::<Vec<_>>());
     assert_eq!(host.info(abi::PARAMETER_LIST, abi::INPUT, 0), Ok((0, false)));
     let about = |param| {
         let x: abi::ParamInfo = host.get(abi::PARAMETER_INFO, abi::GLOBAL, param).unwrap();
-        // SAFETY: 終わりに 0 が付いている
+        // SAFETY: there is a 0 at the end
         let name = unsafe { CStr::from_ptr(x.name.as_ptr()) }.to_str().unwrap().to_owned();
         assert_eq!(read(x.long_name), name);
         (name, x.unit, x.min, x.max, x.default, x.clump, x.flags & !(abi::READABLE | abi::WRITABLE | abi::HAS_LONG_NAME | abi::NAME_IS_YOURS | abi::HAS_STRINGS))
@@ -1094,7 +1094,7 @@ fn au_つまみの一覧と表示の文字() {
         host.ask(abi::STRING_FROM_VALUE, abi::GLOBAL, 0, &mut ask).map(|()| read(ask.text))
     };
     assert_eq!(show(GAIN, Some(1.0)).unwrap(), "12.0 dB");
-    assert_eq!(show(GAIN, None).unwrap(), "-24.0 dB"); // 今の値
+    assert_eq!(show(GAIN, None).unwrap(), "-24.0 dB"); // the value now
     assert_eq!(show(MODE, Some(1.0)).unwrap(), "B");
     assert_eq!(show(99, None), Err(Answer::INVALID_PARAMETER));
     let parse = |param, x: &str| {
@@ -1123,15 +1123,15 @@ fn au_つまみの一覧と表示の文字() {
 }
 
 #[test]
-fn au_あとから足したつまみはいつも一覧の最後に来る() {
+fn au_knob_added_later_always_comes_last_in_the_list() {
     let mut params = params();
-    params.swap(0, 8); // volund.toml では、足したものを先頭に書くこともある
+    params.swap(0, 8); // in volund.toml, what was added is sometimes written first
     let info = Box::leak(Box::new(PluginInfo { params: Box::leak(Box::new(params)), ..info(false) }));
     let host = Host::new(product_of::<Gain>(info), &[]);
     assert_eq!(host.list::<u32>(abi::PARAMETER_LIST), (1..=9).collect::<Vec<_>>());
 }
 
-/// 受け取った側が放すもの
+/// What the receiving side releases
 const TAKEN: &[u32] = &[
     abi::CLASS_INFO, abi::VALUE_STRINGS, abi::ELEMENT_NAME, abi::PRESENT_PRESET, abi::PARAMETER_INFO,
     #[cfg(target_os = "macos")]
@@ -1139,7 +1139,7 @@ const TAKEN: &[u32] = &[
 ];
 
 #[test]
-fn au_性質の大きさは答えと同じで場所が足りなくても入る分だけになる() {
+fn au_property_size_is_right_and_a_small_place_gets_what_fits() {
     let host = Host::new(product_of::<Gain>(&PAGED), &[]);
     let mut found = BTreeMap::new();
     for id in (0..100).chain([abi::INSPECTOR]) {
@@ -1150,13 +1150,13 @@ fn au_性質の大きさは答えと同じで場所が足りなくても入る�
             assert_eq!(call!(host, GetProperty GET_PROPERTY(id, scope, element, null_mut(), &mut size)), Answer::OK);
             assert_eq!(size, need, "{id}");
             if need == 0 || [abi::STRING_FROM_VALUE, abi::VALUE_FROM_STRING, abi::CLUMP_NAME].contains(&id) {
-                continue; // 問いが要るもの
+                continue; // those that need a question
             }
-            // 多すぎる場所と、足りない場所
+            // A place that is too large, and one that is too small
             let get = |room: u32| {
                 let (mut to, mut size) = ([0xAA_u8; 256], room);
                 let answer = call!(host, GetProperty GET_PROPERTY(id, scope, element, to.as_mut_ptr().cast(), &mut size));
-                assert!(to[room.min(need) as usize..].iter().all(|x| *x == 0xAA), "{id}: 場所の外に書いた");
+                assert!(to[room.min(need) as usize..].iter().all(|x| *x == 0xAA), "{id}: wrote outside the place");
                 (answer, size, to)
             };
             let (answer, size, whole) = get(200);
@@ -1170,11 +1170,11 @@ fn au_性質の大きさは答えと同じで場所が足りなくても入る�
             assert_eq!((answer, size), (Answer::OK, need - 1));
             #[cfg(target_os = "macos")]
             if id == abi::COCOA_UI {
-                // 窓の作り方の答えは、置き場所（NSURL）と、組の名前。名前は、下で放す
+                // The answer on how to make the window is where it is (an NSURL) and the name of the class. The name is released below
                 let mac = crate::window::cocoa::Cocoa::here().unwrap();
                 for x in [&whole, &part] {
                     let place = std::ptr::with_exposed_provenance_mut(usize::from_le_bytes(x[..8].try_into().unwrap()));
-                    // SAFETY: 受け取った側が、1 回だけ放す
+                    // SAFETY: the receiving side releases it once only
                     unsafe { crate::window::cocoa::send!(mac, place, c"release"; ()) };
                 }
             }
@@ -1184,7 +1184,7 @@ fn au_性質の大きさは答えと同じで場所が足りなくても入る�
                 release(pointer(&whole));
                 let mut second = part;
                 second[need as usize - 1] = if id == abi::PARAMETER_INFO { second[need as usize - 1] } else { whole[need as usize - 1] };
-                release(pointer(&second)); // 番地のいちばん上の 1 バイトは、いつも 0
+                release(pointer(&second)); // the top byte of an address is always 0
             }
         }
     }
@@ -1194,7 +1194,7 @@ fn au_性質の大きさは答えと同じで場所が足りなくても入る�
         abi::HOST_CALLBACKS, abi::ELEMENT_NAME, abi::STRING_FROM_VALUE, abi::CLUMP_NAME, abi::PRESENT_PRESET, abi::OFFLINE_RENDER, abi::VALUE_FROM_STRING,
         abi::INSPECTOR,
     ];
-    // 窓は、macOS だけ
+    // The window is on macOS only
     #[cfg(target_os = "macos")]
     let known = [&known[..17], &[abi::COCOA_UI], &known[17..]].concat();
     assert_eq!(found.into_keys().collect::<Vec<_>>(), known);
@@ -1207,7 +1207,7 @@ fn au_性質の大きさは答えと同じで場所が足りなくても入る�
 }
 
 #[test]
-fn au_口の数と名前と受けられるチャンネルの数() {
+fn au_element_counts_names_and_channels() {
     let host = side_host::<Gain>();
     let count = |scope| host.get::<u32>(abi::ELEMENT_COUNT, scope, 0);
     assert_eq!([0, 1, 2, 3, 4, 5].map(count), [Ok(1), Ok(2), Ok(1), Ok(0), Ok(0), Err(Answer::INVALID_SCOPE)]);
@@ -1219,14 +1219,14 @@ fn au_口の数と名前と受けられるチャンネルの数() {
 }
 
 #[test]
-fn au_形式は決まりのものだけを受け音を始めたら変えられない() {
+fn au_format_must_be_the_standard_one_and_is_fixed_once_started() {
     let host = Host::new(Product::of::<Gain>(), &[]);
     host.listen(&[abi::STREAM_FORMAT, abi::SAMPLE_RATE, abi::MAX_FRAMES]);
     let usual = abi::Format::usual(96000.0, 2);
     let set = |f: abi::Format| host.set(abi::STREAM_FORMAT, abi::INPUT, 0, &f);
     let bad = [
         abi::Format { kind: abi::four(b"aac "), ..usual },
-        abi::Format { flags: abi::IS_FLOAT | abi::IS_PACKED, frame_bytes: 8, packet_bytes: 8, ..usual }, // 左右が交互に並ぶ
+        abi::Format { flags: abi::IS_FLOAT | abi::IS_PACKED, frame_bytes: 8, packet_bytes: 8, ..usual }, // left and right take turns
         abi::Format { flags: usual.flags | abi::IS_BIG_ENDIAN, ..usual },
         abi::Format { flags: usual.flags & !abi::IS_FLOAT, ..usual },
         abi::Format { bits: 64, ..usual },
@@ -1240,17 +1240,17 @@ fn au_形式は決まりのものだけを受け音を始めたら変えられ�
     }
     assert_eq!(host.heard(), []);
     assert_eq!(set(usual), Answer::OK);
-    assert_eq!(set(abi::Format { flags: usual.flags & !abi::IS_SEPARATE, ..abi::Format::usual(96000.0, 1) }), Answer::OK); // 1 チャンネルなら、並べ方は同じ
+    assert_eq!(set(abi::Format { flags: usual.flags & !abi::IS_SEPARATE, ..abi::Format::usual(96000.0, 1) }), Answer::OK); // with 1 channel the layout is the same
     let told = |id| Heard::Property(id, abi::INPUT, 0);
     assert_eq!(host.heard(), [told(abi::STREAM_FORMAT), told(abi::SAMPLE_RATE), told(abi::STREAM_FORMAT)]);
-    assert_eq!(host.start(), Answer::FORMAT_NOT_SUPPORTED); // 入力が 1、出力が 2
+    assert_eq!(host.start(), Answer::FORMAT_NOT_SUPPORTED); // 1 for the input, 2 for the output
     assert_eq!(set(usual), Answer::OK);
     assert_eq!(host.set(abi::SAMPLE_RATE, abi::OUTPUT, 0, &96000.0), Answer::OK);
-    assert_eq!(host.get(abi::STREAM_FORMAT, abi::GLOBAL, 0), Ok(usual)); // 全体への問いは、出力のこと
+    assert_eq!(host.get(abi::STREAM_FORMAT, abi::GLOBAL, 0), Ok(usual)); // asked of the whole, it means the output
     assert_eq!(host.start(), Answer::OK);
     host.heard();
 
-    assert_eq!(set(usual), Answer::OK); // 同じものなら、始めたあとでもよい
+    assert_eq!(set(usual), Answer::OK); // the same one is allowed even after the start
     assert_eq!(set(abi::Format::usual(48000.0, 2)), Answer::NOT_WRITABLE);
     assert_eq!(host.set(abi::MAX_FRAMES, abi::GLOBAL, 0, &4096_u32), Answer::OK);
     assert_eq!(host.set(abi::MAX_FRAMES, abi::GLOBAL, 0, &512_u32), Answer::STARTED);
@@ -1261,20 +1261,20 @@ fn au_形式は決まりのものだけを受け音を始めたら変えられ�
     assert_eq!(host.heard(), [Heard::Property(abi::MAX_FRAMES, abi::GLOBAL, 0)]);
     assert_eq!(host.set(abi::LATENCY, abi::GLOBAL, 0, &0.0), Answer::NOT_WRITABLE);
     assert_eq!(host.set(5, abi::GLOBAL, 0, &0.0), Answer::INVALID_PROPERTY);
-    assert_eq!(host.set(abi::STREAM_FORMAT, abi::INPUT, 0, &1_u32), Answer::INVALID_VALUE); // 短い
+    assert_eq!(host.set(abi::STREAM_FORMAT, abi::INPUT, 0, &1_u32), Answer::INVALID_VALUE); // too short
     assert_eq!(call!(host, SetProperty SET_PROPERTY(abi::MAX_FRAMES, abi::GLOBAL, 0, null(), 4)), Answer::BAD_ARGUMENT);
 }
 
 #[test]
-fn au_場所が取れないほど長いブロックを頼まれたら始められないと答える() {
+fn au_block_too_long_for_memory_is_answered_with_cannot_start() {
     let host = Host::new(Product::of::<Gain>(), &[]);
     assert_eq!(host.set(abi::MAX_FRAMES, abi::GLOBAL, 0, &u32::MAX), Answer::OK);
-    let answer = host.start(); // 触るまでは割り当てない OS もあるので、始められてもよい。落ちなければよい
+    let answer = host.start(); // some OSes assign nothing until it is touched, so it may start. It is enough that it does not crash
     assert!([Answer::OK, Answer::NOT_STARTABLE].contains(&answer));
 }
 
 #[test]
-fn au_バイパスの性質はつまみと同じもの() {
+fn au_bypass_property_is_the_same_as_the_knob() {
     let mut host = host::<Gain>(&[(GAIN, 0.5)]);
     host.listen(&[abi::BYPASS]);
     let input = Audio::noise(6400);
@@ -1290,21 +1290,21 @@ fn au_バイパスの性質はつまみと同じもの() {
 }
 
 #[test]
-fn au_残響の長さは遅延を除いた秒で答え変わったら伝える() {
+fn au_tail_is_in_seconds_without_latency_and_changes_are_told() {
     let mut host = host::<Echo>(&[]);
     host.listen(&[abi::TAIL_TIME, abi::LATENCY]);
     assert!((host.global::<f64>(abi::TAIL_TIME) - 0.016).abs() < 1e-9);
     host.run(&Audio::new(64));
     host.rest();
     assert_eq!(host.heard(), []);
-    assert_eq!(super::au::host::<Hum>(&[]).global::<f64>(abi::TAIL_TIME), 3600.0); // ずっと続く
+    assert_eq!(super::au::host::<Hum>(&[]).global::<f64>(abi::TAIL_TIME), 3600.0); // goes on forever
     let late = super::au::host::<Late>(&[]);
     assert_eq!((late.global::<f64>(abi::LATENCY), late.global::<f64>(abi::TAIL_TIME)), (100.0 / 48000.0, 0.0));
 }
 
-// ---- 保存 ---------------------------------------------------------------------
+// ---- Saving --------------------------------------------------------------------
 
-/// ホストが持っている保存を、仕様だけを見て組み立てる。`change` は、決まりのものと違える所
+/// Builds the saved data a host holds, looking only at the specification. `change` is where it differs from the proper one
 fn saved(data: &[u8], change: &[(&str, Option<Thing>)]) -> Ref {
     let number = |x: &[u8]| Thing::Number(abi::four(x));
     let mut rows = BTreeMap::from([
@@ -1323,7 +1323,7 @@ fn saved(data: &[u8], change: &[(&str, Option<Thing>)]) -> Ref {
 }
 
 #[test]
-fn au_保存は_clap_と同じ中身で決まりの表に入っている() {
+fn au_state_is_the_same_as_clap_inside_the_prescribed_table() {
     let clap = rig::<Gain>(&[(GAIN, 0.5), (MODE, 2.0)]);
     let host = host::<Gain>(&[]);
     host.listen(&[abi::PRESENT_PRESET]);
@@ -1350,7 +1350,7 @@ fn au_保存は_clap_と同じ中身で決まりの表に入っている() {
 }
 
 #[test]
-fn au_違う製品や壊れた保存は読まず設定も変えない() {
+fn au_state_broken_or_of_another_product_changes_no_settings() {
     let host = host::<Gain>(&[(GAIN, 0.3)]);
     let (good, before) = (rig::<Gain>(&[(GAIN, 0.5)]).save(), host.data());
     let refuse = |table: Ref| {
@@ -1366,7 +1366,7 @@ fn au_違う製品や壊れた保存は読まず設定も変えない() {
     }
     refuse(saved(&good[..good.len() - 1], &[]));
     refuse(saved(b"", &[]));
-    refuse(text("表ではない"));
+    refuse(text("not a table"));
     assert_eq!(host.load(null()), Answer::INVALID_VALUE);
     let nameless = saved(&good, &[("name", None), ("type", Some(Thing::Number(abi::four(b"aumf"))))]);
     assert_eq!(host.load(nameless), Answer::OK);
@@ -1375,20 +1375,20 @@ fn au_違う製品や壊れた保存は読まず設定も変えない() {
 }
 
 #[test]
-fn au_読み込みの前に動かしたつまみは読み込んだ値を上書きしない() {
+fn au_knob_moved_before_loading_does_not_override_the_load() {
     let mut host = host::<Scope>(&[]);
     let table = saved(&rig::<Scope>(&[(LEVEL, 0.75)]).save(), &[]);
     host.turn(LEVEL, 0.25, 0);
     host.turn(LEVEL, 0.3, 10);
     assert_eq!(host.load(table), Answer::OK);
     release(table);
-    host.turn(GAIN, 0.5, 0); // ほかのつまみが動いても、忘れたものは戻らない
+    host.turn(GAIN, 0.5, 0); // even if another knob moves, what was forgotten does not come back
     assert_eq!(host.run(&Audio::new(6400)).0[1][6399], 0.75);
     assert_eq!(host.value(LEVEL), 0.75);
 }
 
 #[test]
-fn au_プリセットの名前は覚えるが初めから入っているものはない() {
+fn au_preset_name_is_kept_but_there_are_no_factory_presets() {
     let host = host::<Gain>(&[]);
     let mine = abi::Preset { number: -1, name: text("Mine") };
     assert_eq!(host.set(abi::PRESENT_PRESET, abi::GLOBAL, 0, &mine), Answer::OK);
@@ -1399,31 +1399,31 @@ fn au_プリセットの名前は覚えるが初めから入っているもの�
     assert_eq!((now.number, read(now.name)), (-1, "Mine".into()));
 }
 
-// ---- ホストへの頼みごと --------------------------------------------------------
+// ---- Requests to the host ------------------------------------------------------
 
 #[test]
-fn au_作り直しが要るつまみはメインスレッドで始め直して新しい遅延を伝える() {
+fn au_knob_needing_a_restart_restarts_on_main_and_tells_latency() {
     let mut host = host::<Late>(&[]);
     host.listen(&[abi::LATENCY]);
     let input = Audio::noise(3200);
     host.run(&input);
     assert_eq!(host.turn(SIZE, 1.0, 0), Answer::OK);
-    assert_eq!(host.global::<f64>(abi::LATENCY), 100.0 / 48000.0); // まだ前のまま鳴っている
+    assert_eq!(host.global::<f64>(abi::LATENCY), 100.0 / 48000.0); // it still plays as before
     host.run(&input);
     assert_eq!(host.heard(), []);
     host.rest();
     assert_eq!(host.heard(), [Heard::Property(abi::LATENCY, abi::GLOBAL, 0)]);
     assert_eq!(host.global::<f64>(abi::LATENCY), 1000.0 / 48000.0);
     assert_eq!(host.run(&input).differs_at(&input.late(1000)), None);
-    host.rest(); // 2 度は始め直さない
+    host.rest(); // it does not restart twice
     assert_eq!(host.heard(), []);
-    assert_eq!(host.turn(SIZE, 0.0, 0), Answer::OK); // 次の頼みごとも届く
+    assert_eq!(host.turn(SIZE, 0.0, 0), Answer::OK); // the next request arrives too
     host.rest();
     assert_eq!(host.heard(), [Heard::Property(abi::LATENCY, abi::GLOBAL, 0)]);
 }
 
 #[test]
-fn au_書き出しの印や保存で作り直しが要るならその場で済ませる() {
+fn au_restart_from_an_offline_mark_or_a_load_is_done_on_the_spot() {
     let mut host = host::<Late>(&[]);
     host.listen(&[abi::LATENCY, abi::OFFLINE_RENDER]);
     let starts = || host.face.global::<*const Inspector>(abi::INSPECTOR);
@@ -1435,15 +1435,15 @@ fn au_書き出しの印や保存で作り直しが要るならその場で済�
     release(table);
     assert_eq!(host.heard(), [Heard::Property(abi::OFFLINE_RENDER, abi::GLOBAL, 0), Heard::Property(abi::LATENCY, abi::GLOBAL, 0)]);
     let input = Audio::noise(3200);
-    assert_eq!(host.run(&input).differs_at(&input.late(1000)), None); // メインスレッドの手空きを待たない
+    assert_eq!(host.run(&input).differs_at(&input.late(1000)), None); // it does not wait for the main thread to be free
 }
 
 #[test]
-fn au_製品が決めた値はメインスレッドから_1_回だけホストに届く() {
+fn au_value_the_product_decides_reaches_the_host_once_from_main() {
     PLAN.set(vec![(1, 0.25), (9, 0.5), (20, 0.75)]);
     let mut host = host::<Pen>(&[]);
     host.run(&Audio::new(6400));
-    assert_eq!(host.heard(), []); // 音声スレッドからは、伝えない
+    assert_eq!(host.heard(), []); // it is not told from the audio thread
     assert_eq!([host.value(LEVEL), host.value(MODE)], [0.75, 2.0]);
     host.rest();
     let gesture = |param| [abi::BEGIN_GESTURE, abi::VALUE_CHANGE, abi::END_GESTURE].map(|kind| Heard::Param(kind, param));
@@ -1454,9 +1454,9 @@ fn au_製品が決めた値はメインスレッドから_1_回だけホスト�
 }
 
 #[test]
-fn au_知らせの中で自分を外しても落ちず外したあとは届かない() {
+fn au_listener_may_remove_itself_and_hears_nothing_after_that() {
     unsafe extern "C" fn once(user: *mut c_void, _: *mut c_void, id: u32, _: u32, _: u32) {
-        // SAFETY: user は、下で渡した Face
+        // SAFETY: user is the Face passed below
         let face = unsafe { *user.cast::<Face>() };
         face.handle().log.lock().unwrap().push(Heard::Property(id, 9, 9));
         assert_eq!(call!(face, RemoveListener REMOVE_LISTENER(id, once)), Answer::OK);
@@ -1468,7 +1468,7 @@ fn au_知らせの中で自分を外しても落ちず外したあとは届か�
     host.set(abi::BYPASS, abi::GLOBAL, 0, &1_u32);
     let (param, told) = (Heard::Param(abi::VALUE_CHANGE, BYPASS), Heard::Property(abi::BYPASS, abi::GLOBAL, 0));
     assert_eq!(host.heard(), [param, Heard::Property(abi::BYPASS, 9, 9), told]);
-    // 頼んだときと違うものを付けて外そうとしても、外れない
+    // Trying to remove it with something other than what it was added with does not remove it
     assert_eq!(call!(host, AddListener REMOVE_LISTENER_WITH_USER(abi::BYPASS, hear, null_mut())), Answer::OK);
     host.set(abi::BYPASS, abi::GLOBAL, 0, &0_u32);
     assert_eq!(host.heard(), [param, told]);
@@ -1477,47 +1477,47 @@ fn au_知らせの中で自分を外しても落ちず外したあとは届か�
     assert_eq!(host.heard(), [param]);
 }
 
-// ---- 作るときと消すとき --------------------------------------------------------
+// ---- Making and closing --------------------------------------------------------
 
 #[test]
-fn au_作れなければ_null_を返しない関数も_null_と答える() {
+fn au_null_when_it_cannot_be_made_and_for_missing_functions() {
     let alive = ALIVE.get();
     assert!(make(Product::of::<Refuses>(), Some(mac())).is_null());
-    assert!(make(Product::of::<Gain>(), None).is_null()); // 要る関数がない Mac
-    // SAFETY: 見つからなかった、という答え
+    assert!(make(Product::of::<Gain>(), None).is_null()); // a Mac without a function it needs
+    // SAFETY: the answer that it was not found
     assert!(unsafe { Mac::new(|name| if name == c"CFDataCreate" { null_mut() } else { fake::find(name) }) }.is_none());
     assert_eq!(ALIVE.get(), alive);
     let host = host::<Gain>(&[]);
-    // SAFETY: host が消えるまでは生きている
+    // SAFETY: it lives until host is gone
     let lookup = unsafe { (*host.handle().plugin.cast::<abi::Interface>()).lookup };
     for selector in [0, 0x13, 0x14, 0x15, 0x101, -1] {
-        // SAFETY: 同じ
+        // SAFETY: the same
         assert!(unsafe { lookup(selector) }.is_null(), "{selector}");
     }
 }
 
 #[test]
-fn au_呼び鈴が鳴ったまま閉じても落ちない() {
+fn au_closing_while_the_bell_is_ringing_does_not_crash() {
     let mut host = host::<Late>(&[]);
     host.turn(SIZE, 1.0, 0);
     host.run(&Audio::new(64));
-    // SAFETY: AU が消えるまでは生きている
+    // SAFETY: it lives until the AU is gone
     assert!(unsafe { &*host.bell }.waiting.load(Ordering::Relaxed) > 0);
-    drop(host); // 始めたまま、頼みごとも残っている
+    drop(host); // still started, with a request left
 }
 
 #[test]
-fn au_音を処理しながらメインスレッドで保存と読み込みとつまみの操作を続ける() {
+fn au_state_and_knobs_on_the_main_thread_while_sound_is_processed() {
     let states = [rig::<Late>(&[(GAIN, 0.2)]).save(), rig::<Late>(&[(MIX, 0.2), (MODE, 2.0), (SIZE, 1.0)]).save()];
     let tables = states.map(|state| saved(&state, &[]));
     let mut host = host::<Late>(&[]);
     host.listen(&[abi::LATENCY, abi::PRESENT_PRESET]);
     let (face, stop, rounds) = (host.face, AtomicBool::new(false), AtomicUsize::new(0));
-    // SAFETY: AU が消えるまでは生きている
+    // SAFETY: it lives until the AU is gone
     let bell = unsafe { &*host.bell };
     let user = AtomicPtr::new((&raw mut *host.feed).cast::<c_void>());
     struct Sent<'a>(&'a mut Host);
-    // SAFETY: このあと使うのは、このスレッドだけ
+    // SAFETY: from here on only this thread uses it
     unsafe impl Send for Sent<'_> {}
     let sent = Sent(&mut host);
     std::thread::scope(|scope| {
@@ -1552,7 +1552,7 @@ fn au_音を処理しながらメインスレッドで保存と読み込みと�
 }
 
 #[test]
-fn au_音声スレッドでメモリを確保も解放もしない() {
+fn au_audio_thread_neither_allocates_nor_frees_memory() {
     let mut host = host::<Echo>(&[]);
     let (input, events) = (Audio::bursts(48000, 900, 3000, 66), moves(48000, 50, &ALL_KNOBS, 67));
     let before = alloc::calls();
@@ -1560,12 +1560,12 @@ fn au_音声スレッドでメモリを確保も解放もしない() {
     assert_eq!(alloc::calls(), before);
 }
 
-// ---- 音符 -------------------------------------------------------------------
+// ---- Notes ---------------------------------------------------------------------
 
 fn synth() -> Host {
     Host::new(product_of::<notes::Chimes>(&notes::SYNTH), &[])
 }
-/// 届くままのバイトの並び
+/// The bytes just as they arrive
 fn midi(message: Message) -> [u32; 3] {
     let seven = |x: f32| (x * 127.0).round() as u32;
     match message {
@@ -1587,7 +1587,7 @@ fn strike(face: Face, message: Message, time: usize) -> Answer {
 }
 
 #[test]
-fn au_音符が届く() {
+fn au_notes_arrive() {
     let whole = notes::plain_song();
     for length in [1, 64, 511, 4096] {
         let mut host = synth();
@@ -1606,7 +1606,7 @@ fn au_音符が届く() {
 }
 
 #[test]
-fn au_楽器の口() {
+fn au_instrument_interface() {
     let host = synth();
     assert_eq!([abi::INPUT, abi::OUTPUT].map(|scope| host.get::<u32>(abi::ELEMENT_COUNT, scope, 0)), [Ok(0), Ok(1)]);
     assert_eq!(host.global::<u32>(abi::INSTRUMENT_COUNT), 0);
@@ -1614,23 +1614,23 @@ fn au_楽器の口() {
     assert!(!channels.is_empty() && channels.iter().all(|x| x.input == 0 && x.output > 0));
     assert_eq!(strike(host.face, Message::Bend(0.0), 0), Answer::NOT_STARTED);
     assert_eq!(host.start(), Answer::OK);
-    // 使わないもの：プログラムの切り替え、長い知らせ
+    // Not used: program changes, long messages
     assert_eq!(call!(host, Midi MIDI(0xc0, 5, 0, 0)), Answer::OK);
     assert_eq!(call!(host, MidiLong MIDI_LONG([0xf0_u8, 0xf7].as_ptr(), 2)), Answer::OK);
 
-    // 音符を受け取らない製品には、入口がない
+    // A product that takes no notes has no entry for them
     let plain = self::host::<Gain>(&[]);
     let lookup = |selector| {
-        // SAFETY: 入口が返したもの
+        // SAFETY: what the entry returned
         unsafe { ((*plain.handle().plugin.cast::<abi::Interface>()).lookup)(selector) }
     };
     assert!(lookup(abi::MIDI).is_null() && lookup(abi::MIDI_LONG).is_null() && !lookup(abi::RENDER).is_null());
     assert_eq!(plain.get::<u32>(abi::INSTRUMENT_COUNT, abi::GLOBAL, 0), Err(Answer::INVALID_PROPERTY));
 }
 
-/// 画面の鍵盤のように、別のスレッドから弾かれても、鳴りっぱなしにならない
+/// Even when played from another thread, as by an on-screen keyboard, no note is left sounding
 #[test]
-fn au_別のスレッドから弾いても残らない() {
+fn au_notes_played_from_another_thread_are_not_left_sounding() {
     let mut host = synth();
     assert_eq!(host.start(), Answer::OK);
     let (face, ended) = (host.face, &AtomicBool::new(false));
@@ -1638,7 +1638,7 @@ fn au_別のスレッドから弾いても残らない() {
     let mut out = Audio::new(frames);
     std::thread::scope(|scope| {
         scope.spawn(move || {
-            let face = face; // 中のポインターだけでなく、全部を持っていく
+            let face = face; // takes the whole thing along, not only the pointer inside
             for i in 0..20_000 {
                 let key = 40 + (i % 40) as u8;
                 strike(face, Message::On { channel: 0, key, force: 1.0 }, 0);
@@ -1656,9 +1656,9 @@ fn au_別のスレッドから弾いても残らない() {
     assert!(host.silent && out.0[0].iter().all(|x| *x == 0.0));
 }
 
-/// 置き場より多く届いたら、弾けない分があっても、鳴りっぱなしにはしない
+/// When more arrive than the buffer holds, some may not be played, but none is left sounding
 #[test]
-fn au_音符があふれたら全部離す() {
+fn au_note_overflow_releases_every_note() {
     let mut host = synth();
     assert_eq!(host.start(), Answer::OK);
     let mut out = Audio::new(512);
@@ -1677,5 +1677,5 @@ fn au_音符があふれたら全部離す() {
     for _ in 0..100 {
         host.block(0, 512, &mut out.0.each_mut().map(|c| c.as_mut_ptr()));
     }
-    assert!(host.silent, "ペダルが踏まれたままになっている");
+    assert!(host.silent, "the pedal is still down");
 }

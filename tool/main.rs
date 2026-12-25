@@ -1,4 +1,4 @@
-//! volund コマンド
+//! The volund command
 
 mod check;
 mod cli;
@@ -35,7 +35,7 @@ use std::ffi::OsString;
 use std::process::ExitCode;
 
 const VERSION: &str = env!("CARGO_PKG_VERSION");
-/// 検査のホストとして動かすときの、1 つ目の指定。temper が、項目ごとに別のプロセスで呼ぶ
+/// The first argument when it runs as the test host. temper starts it in a separate process for each item
 const AS_HOST: &str = "@host";
 
 fn main() -> ExitCode {

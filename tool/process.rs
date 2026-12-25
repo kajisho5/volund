@@ -1,4 +1,4 @@
-//! 別のプログラムの起動と、途中で止めるように言われたときの扱い
+//! Starting other programs, and what to do when told to stop halfway
 
 use crate::text::pick;
 use std::io::{self, ErrorKind, Read};
@@ -9,12 +9,12 @@ use std::time::{Duration, Instant};
 
 static STOPPED: AtomicBool = AtomicBool::new(false);
 
-/// Ctrl+C か、外からの停止が来たか。長く待つ所は、これを見ながら待つ
+/// Has Ctrl+C or a stop from outside arrived? Places that wait for long watch this while they wait
 pub fn is_stopped() -> bool {
     STOPPED.load(Ordering::Relaxed)
 }
 
-/// Ctrl+C と停止で、すぐには終わらず、印を付けるようにする。片付けと、結果を出すことは、最後までする
+/// Makes Ctrl+C and a stop set a mark instead of ending at once. Cleaning up and showing the result are still done to the end
 pub fn catch_stops() {
     #[cfg(unix)]
     {
@@ -25,7 +25,7 @@ pub fn catch_stops() {
             fn signal(number: i32, handler: extern "C" fn(i32)) -> usize;
         }
         for number in [2, 15] {
-            // SAFETY: SIGINT と SIGTERM。mark は、シグナルの中でしてよいこと（アトミックな書き込み）だけをする
+            // SAFETY: SIGINT and SIGTERM. mark does only what is allowed inside a signal (an atomic write)
             unsafe { signal(number, mark) };
         }
     }
@@ -38,12 +38,12 @@ pub fn catch_stops() {
         unsafe extern "system" {
             fn SetConsoleCtrlHandler(handler: extern "system" fn(u32) -> i32, add: i32) -> i32;
         }
-        // SAFETY: mark は、どのスレッドから呼ばれてもよい
+        // SAFETY: mark may be called from any thread
         unsafe { SetConsoleCtrlHandler(mark, 1) };
     }
 }
 
-/// 止めるように言われるまで、ready が Some を返すのを待つ
+/// Waits until ready returns Some, or until told to stop
 pub fn wait_for<T>(mut ready: impl FnMut() -> io::Result<Option<T>>) -> io::Result<T> {
     let start = Instant::now();
     loop {
@@ -63,11 +63,11 @@ pub struct Said {
     pub err: Vec<u8>,
 }
 
-/// 動かして、終わりと出力を待つ。patience を過ぎるか、止めるように言われたら、そのプログラムも止める
+/// Runs it and waits for the end and the output. After patience, or when told to stop, it stops that program too
 pub fn run(command: &mut Command, patience: Duration) -> io::Result<Said> {
     command.stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped());
     #[cfg(unix)]
-    std::os::unix::process::CommandExt::process_group(command, 0); // 止めるときに、そこから動いたものも一緒に止める
+    std::os::unix::process::CommandExt::process_group(command, 0); // when stopping, everything it started is stopped with it
     if is_stopped() {
         return Err(ErrorKind::Interrupted.into());
     }
@@ -99,7 +99,7 @@ fn stop(child: &mut Child) -> io::Result<()> {
         unsafe extern "C" {
             fn kill(pid: i32, signal: i32) -> i32;
         }
-        // SAFETY: 自分が作った、まだ終わりを受け取っていないプロセスの組にだけ送る（SIGKILL）
+        // SAFETY: sent only to the group of a process that was started here and whose end has not been collected yet (SIGKILL)
         unsafe { kill(-(child.id() as i32), 9) };
     }
     child.kill()?;

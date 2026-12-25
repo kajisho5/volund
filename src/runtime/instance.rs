@@ -1,4 +1,4 @@
-//! プラグイン 1 個。ホストがどの形式でも同じ部分：設定の値、音の始まりと終わり、保存
+//! One plugin. The part that is the same for every format of the host: the values of the settings, the start and the end of the sound, saving
 
 use crate::effect::Effect;
 use crate::glue::{Knobs, ParamInfo, PluginInfo};
@@ -20,7 +20,7 @@ use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::sync::atomic::Ordering;
 use std::sync::{Arc, Mutex, MutexGuard, Once, PoisonError};
 
-/// 製品 1 つ。これがあれば、プラグインを何個でも作れる
+/// One product. With this, any number of plugins can be made
 #[derive(Clone, Copy)]
 pub(crate) struct Product {
     pub info: &'static PluginInfo,
@@ -33,18 +33,18 @@ impl Product {
     }
 }
 
-/// ホストに頼みたいこと
-pub(crate) const ASK_RESTART: u8 = 1; // 止めて、もう一度始めてほしい
-pub(crate) const ASK_REPORT: u8 = 2; // メインスレッドで report() を呼んでほしい
+/// What it wants to ask of the host
+pub(crate) const ASK_RESTART: u8 = 1; // wants to be stopped and started again
+pub(crate) const ASK_REPORT: u8 = 2; // wants report() to be called on the main thread
 
-/// `Instance::hands` の中身
-const HELD: u8 = 1; // つかんでいる
-const TURNED: u8 = 2; // 値を変えた。音声スレッドがまだ見ていない
-/// `Stage::told` の中身
-const GRABBED: u8 = 1; // 動かし始めたことを、ホストに伝えた
-const DUE: u8 = 2; // 値を、まだ伝えていない
+/// What is in `Instance::hands`
+const HELD: u8 = 1; // it is held
+const TURNED: u8 = 2; // the value was changed. The audio thread has not seen it yet
+/// What is in `Stage::told`
+const GRABBED: u8 = 1; // the host has been told that it began to move
+const DUE: u8 = 2; // the value has not been told yet
 
-/// ホストへの知らせ 1 つ。つまみを動かし始めて、値が変わり、動かし終わる
+/// One message to the host. A knob begins to move, its value changes, and the move ends
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Note {
     Begin,
@@ -69,86 +69,86 @@ impl AtomicF64 {
     }
 }
 
-/// どのスレッドから触ってもよい部分
+/// The part that may be touched from any thread
 pub(crate) struct Instance {
     product: Product,
-    index_of: Box<[Option<u16>]>, // 番号 → 何番目か
-    values: Box<[AtomicF64]>,     // ホスト値の最新
-    hands: Box<[AtomicU8]>,       // 窓でつまみを動かしている様子（HELD と TURNED）
-    presses: Box<[AtomicU32]>,    // 窓のボタンごとの、押した回数。増えるだけ
-    handed: AtomicBool,           // hands か presses のどれかが変わった
-    loads: AtomicU32,             // 読み込んだ回数の 2 倍。奇数の間は書いている途中
+    index_of: Box<[Option<u16>]>, // number → which one it is
+    values: Box<[AtomicF64]>,     // the latest host values
+    hands: Box<[AtomicU8]>,       // how the knobs are being moved in the window (HELD and TURNED)
+    presses: Box<[AtomicU32]>,    // for each button in the window, how many times it was pressed. Only goes up
+    handed: AtomicBool,           // something in hands or presses has changed
+    loads: AtomicU32,             // twice the number of loads. While it is odd, writing is under way
     asks: AtomicU8,
     restarting: AtomicBool,
     active: AtomicBool,
     failed: AtomicBool,
     offline: AtomicBool,
-    main: AtomicU8, // チャンネルの数
+    main: AtomicU8, // the number of channels
     side: AtomicU8,
     starts: AtomicU32,
     faults: AtomicU32,
     latency: AtomicU32,
     tail: AtomicU32,
-    plan: Mutex<Plan>,              // 記憶を使うかどうか。ふだんは、計算の重さで決める
-    trouble: Mutex<Option<String>>, // 音を始められなかった理由
-    wire: Option<Arc<Wire>>, // 音から窓への線。窓に出す値のある製品だけ
+    plan: Mutex<Plan>,              // whether to use the replay memory. Normally the cost of computing decides
+    trouble: Mutex<Option<String>>, // why the sound could not start
+    wire: Option<Arc<Wire>>, // the wire from the sound to the window. Only for products with values to show in the window
 }
 
-/// 音声スレッドが使う部分。始めるときと終わるときだけ、メインスレッドが使う
+/// The part the audio thread uses. Only at the start and at the end does the main thread use it
 pub(crate) struct Stage {
     engine: Engine,
-    values: Vec<f64>,   // 音声スレッドに届いている値
-    incoming: Vec<f64>, // 読み込まれた設定を写す場所
-    pressed: Vec<u32>,  // 製品に渡し終えた、ボタンごとの回数
-    told: Vec<u8>,      // 製品が write() した値と、窓で動かした値の、ホストに伝えた様子（GRABBED と DUE）
-    waiting: bool,      // まだ伝え終わっていないものがあるか
+    values: Vec<f64>,   // the values that have reached the audio thread
+    incoming: Vec<f64>, // where a loaded state is copied to
+    pressed: Vec<u32>,  // for each button, how many presses have been handed to the product
+    told: Vec<u8>,      // what the host has been told of the values from write() and those moved in the window (GRABBED and DUE)
+    waiting: bool,      // whether anything is left to tell
     seen_loads: u32,
     rate: f64,
-    tail: f64,     // ホストに見せている tail（秒）
-    spoiled: bool, // 途中で panic した。次に始めるときは、製品を作り直す
+    tail: f64,     // the tail shown to the host (seconds)
+    spoiled: bool, // it panicked on the way. At the next start, the product is made anew
 }
 
 pub(crate) fn lock<T>(x: &Mutex<T>) -> MutexGuard<'_, T> {
     x.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
-/// いちばん新しい panic の、場所と理由
+/// The place and the reason of the latest panic
 static LAST_PANIC: Mutex<Option<String>> = Mutex::new(None);
 
-/// panic の知らせを、この製品の分だけ受け取る。標準の動きは、音声スレッドで画面に文字を出すので
+/// Receives the notices of panics, only those of this product. The standard behavior would print text to the screen on the audio thread
 pub(crate) fn catch_panics() {
     static ONCE: Once = Once::new();
     ONCE.call_once(|| {
         std::panic::set_hook(Box::new(|info| {
             let what = info.payload();
             let text = what.downcast_ref::<&str>().copied().or_else(|| what.downcast_ref::<String>().map(String::as_str));
-            let text = text.unwrap_or("理由の分からない panic");
+            let text = text.unwrap_or("a panic without a reason");
             #[cfg(test)]
-            eprintln!("{info}"); // 試験では、どこで失敗したかを見たい
+            eprintln!("{info}"); // in tests, we want to see where it failed
             *lock(&LAST_PANIC) = Some(info.location().map_or(text.into(), |at| format!("{}:{}: {text}", at.file(), at.line())));
         }));
     });
 }
 
-/// 検査の道具に見せる分。ホストへの知らせと違って、読んでも消えない
+/// What the checking tool is shown. Unlike the message to the host, it does not go away when read
 pub(crate) fn last_panic() -> String {
     lock(&LAST_PANIC).clone().unwrap_or_default()
 }
 
-/// 途中で panic しても、ホストへ漏らさない。漏らすと、DAW ごと落ちる
+/// Even if it panics on the way, does not let it out to the host. If it got out, the whole DAW would go down
 pub(crate) fn shielded<R>(f: impl FnOnce() -> R) -> Result<R, Box<dyn Any + Send>> {
     catch_unwind(AssertUnwindSafe(f))
 }
 
-/// 製品の 1 格子の計算にかかる秒数。動いている 1 個に試しの音を通すと、学習した値などを壊すことがあるので、
-/// 別に作った 1 個で量る。軽いと分かった製品でも、設定しだいで重くなることがあるので、3 回までは量り直す
+/// The seconds one cell of the product takes to compute. Passing test sound through the running instance could spoil learned values and the like,
+/// so it is measured on a separate one. A product found to be light can get heavy with other settings, so it is measured again, up to 3 times
 fn weigh(product: Product, rate: f64, channels: usize, host_values: &[f64]) -> f64 {
     static KNOWN: Mutex<BTreeMap<usize, (f64, u32)>> = Mutex::new(BTreeMap::new());
     let mut known = lock(&KNOWN);
     let (seconds, times) = known.entry(std::ptr::from_ref(product.info).addr()).or_default();
     if *seconds < WORTH && *times < 3 {
         *times += 1;
-        // 量れなければ、軽いものとして扱う。本当の異常なら、このあとの本番でも起きて、そこで知らせる
+        // If it cannot be measured, it is treated as light. A real fault also happens in the real run after this, and is reported there
         *seconds = shielded(|| {
             let mut engine = Engine::new(product.info, (product.create)());
             engine.prepare(rate, channels, false, host_values).map_or(0.0, |()| engine.weigh())
@@ -186,16 +186,16 @@ impl Instance {
         (it, stage)
     }
 
-    /// 今のつまみでの音の形を聞くためのもの。鳴っている 1 個とは別に作る
+    /// For hearing the shape of the sound with the knobs as they are now. Made separately from the instance that is sounding
     pub(crate) fn taste(&self) -> Listen {
         let mut taste = Taste::new(self.product);
         Box::new(move |values| taste.wave(values))
     }
-    /// 見本の音を、別に作った 1 個で鳴らして、窓に届くはずのものを渡す
+    /// Plays the sample sound on a separate instance, and hands over what would reach the window
     pub(crate) fn play(&self, values: &[f64], hear: &mut dyn FnMut(&News, f32)) {
         taste::play(self.product, values, hear);
     }
-    /// 窓が、音と値を見始める。窓に出す値のない製品なら None
+    /// A window begins to watch the sound and the values. None for a product with no values to show in the window
     pub(crate) fn watch(&self) -> Option<Watch> {
         self.wire.as_ref().map(Watch::new)
     }
@@ -205,7 +205,7 @@ impl Instance {
     pub(crate) fn param(&self, i: usize) -> &'static ParamInfo {
         &self.product.info.params[i]
     }
-    /// volund.lock の番号のつまみが、何番目か
+    /// Which knob has this number in volund.lock
     #[inline]
     pub(crate) fn index_of(&self, n: u32) -> Option<usize> {
         self.index_of.get(n as usize).copied().flatten().map(usize::from)
@@ -219,34 +219,34 @@ impl Instance {
     pub(crate) fn latency(&self) -> u32 {
         self.latency.load(Ordering::Relaxed)
     }
-    /// サンプル数。ずっと続くなら最大値
+    /// In samples. The largest value if it goes on forever
     pub(crate) fn tail(&self) -> u32 {
         self.tail.load(Ordering::Relaxed)
     }
-    /// activate() できた回数
+    /// How many times activate() has succeeded
     pub(crate) fn starts(&self) -> u32 {
         self.starts.load(Ordering::Relaxed)
     }
 
-    /// 試験で、読み書きの場所を見分ける。手順（src/tests/order.rs）の番号の順に：頼みごと、読み込み、窓で動かしたこと、窓で押したこと
+    /// In tests, tells the places of the reads and writes apart. In the order of the steps (src/tests/order.rs): requests, loading, moves and presses in the window
     #[cfg(test)]
     pub(crate) fn spots(&self) -> [Vec<usize>; 4] {
         let value = |i: usize| self.values[i].0.place();
         [vec![self.failed.place(), self.asks.place()], vec![self.loads.place(), value(0), value(1)], vec![self.hands[0].place(), self.handed.place(), value(0)], self.presses.iter().map(AtomicU32::place).chain([self.handed.place()]).collect()]
     }
 
-    // ---- ホストへの頼みごと ----
+    // ---- requests to the host ----
 
-    /// 起きたことを書いてから呼ぶ。takes() した人には、それも見える
+    /// Call it after writing down what happened. Whoever gets it with takes() sees that too
     fn ask(&self, what: u8) {
         self.asks.fetch_or(what, Ordering::Release);
     }
-    /// ホストへの頼みごと（ASK_*）が、溜まっているか
+    /// Whether requests to the host (ASK_*) are waiting
     #[inline]
     pub(crate) fn asks(&self, what: u8) -> bool {
         self.asks.load(Ordering::Relaxed) & what != 0
     }
-    /// 同じことを聞いて、溜まっていたら受け取る
+    /// Asks the same, and takes them if they are waiting
     pub(crate) fn takes(&self, what: u8) -> bool {
         self.asks(what) && self.asks.fetch_and(!what, Ordering::Acquire) & what != 0
     }
@@ -255,31 +255,31 @@ impl Instance {
             self.ask(ASK_RESTART);
         }
     }
-    /// 始め直しを、ホストに頼む直前に呼ぶ。応じてもらえなくても、次に変わったときにまた頼める
+    /// Call it just before asking the host to start again. Even if the host does not do it, it can be asked again at the next change
     pub(crate) fn restart_asked(&self) {
         self.restarting.store(false, Ordering::Relaxed);
     }
 
-    /// 起きた不具合の知らせ
+    /// The notice of a fault that happened
     pub(crate) fn report(&self) -> Option<String> {
         let name = self.info().name.to_string_lossy();
         if let Some(why) = lock(&self.trouble).take() {
-            return Some(format!("{name}: 音を始められなかった（{why}）"));
+            return Some(format!("{name}: could not start the audio ({why})"));
         }
         if self.failed.swap(false, Ordering::Relaxed) {
-            let why = lock(&LAST_PANIC).take().map_or(String::new(), |why| format!("（{why}）"));
-            return Some(format!("{name}: 音の計算の途中で異常が起きたので、音を止めた{why}。ホストで入れ直すと、また鳴る"));
+            let why = lock(&LAST_PANIC).take().map_or(String::new(), |why| format!(" ({why})"));
+            return Some(format!("{name}: something went wrong while computing the audio, so it was stopped{why}. Insert the plugin again in the host to bring it back"));
         }
         let faults = self.faults.swap(0, Ordering::Relaxed);
-        (faults > 0).then(|| format!("{name}: 音の計算で壊れた値（NaN か ∞）が {faults} 回出たので、その区切りを無音にした"))
+        (faults > 0).then(|| format!("{name}: the audio had broken values (NaN or infinity) {faults} times, and those stretches were silenced"))
     }
 
-    // ---- 入出力の構成 ----
+    // ---- the layout of inputs and outputs ----
 
     pub(crate) fn main_channels(&self) -> usize {
         self.main.load(Ordering::Relaxed).into()
     }
-    /// サイドチェーン。なければ 0
+    /// The side-chain. 0 if there is none
     pub(crate) fn side_channels(&self) -> usize {
         self.side.load(Ordering::Relaxed).into()
     }
@@ -296,7 +296,7 @@ impl Instance {
         self.side.store(side as u8, Ordering::Relaxed);
         true
     }
-    #[cfg(any(test, target_os = "macos"))] // AU だけが、今どちらかを聞かれる
+    #[cfg(any(test, target_os = "macos"))] // only AU is asked which of the two it is now
     pub(crate) fn is_offline(&self) -> bool {
         self.offline.load(Ordering::Relaxed)
     }
@@ -306,7 +306,7 @@ impl Instance {
         }
     }
 
-    // ---- 始まりと終わり ----
+    // ---- the start and the end ----
 
     pub(crate) fn activate(&self, stage: &mut Stage, rate: f64) -> bool {
         if !(1000.0..=1.0e7).contains(&rate) {
@@ -316,11 +316,11 @@ impl Instance {
         let started = shielded(|| self.start(stage, rate));
         let why = match started {
             Ok(Ok(())) => None,
-            Ok(Err(Trouble::NoMemory)) => Some("メモリが足りない".into()),
-            Ok(Err(Trouble::TooLate)) => Some("latency() が 10 秒を超えている".into()),
+            Ok(Err(Trouble::NoMemory)) => Some("not enough memory".into()),
+            Ok(Err(Trouble::TooLate)) => Some("latency() is longer than 10 seconds".into()),
             Err(panic) => {
                 stage.spoiled = true;
-                if panic.is::<NoMemory>() { Some("メモリが足りない".into()) } else { Some(lock(&LAST_PANIC).take().unwrap_or("理由の分からない panic".into())) }
+                if panic.is::<NoMemory>() { Some("not enough memory".into()) } else { Some(lock(&LAST_PANIC).take().unwrap_or("a panic without a reason".into())) }
             }
         };
         if let Some(why) = why {
@@ -333,7 +333,7 @@ impl Instance {
         self.restarting.store(false, Ordering::Relaxed);
         self.latency.store(stage.engine.latency() as u32, Ordering::Relaxed);
         self.show_tail(stage);
-        // 始めている間に、別のスレッドからまた変わっていたら、もう一度頼む
+        // if another thread made a change again during the start, ask once more
         if (0..stage.values.len()).any(|i| self.param(i).restart && !self.param(i).same_host(self.value(i), stage.values[i])) {
             self.ask_restart();
         }
@@ -363,12 +363,12 @@ impl Instance {
 
     pub(crate) fn deactivate(&self, stage: &mut Stage) {
         if self.is_active() {
-            stage.collect_writes(self); // 最後に製品が決めた値も、残しておく
+            stage.collect_writes(self); // keep the values the product decided last, too
         }
         self.active.store(false, Ordering::Relaxed);
     }
 
-    /// 音の計算の途中で panic した。次に activate() するまで、もう鳴らさない
+    /// It panicked while computing sound. Until the next activate(), it makes no more sound
     pub(crate) fn fail(&self, stage: &mut Stage) {
         stage.spoiled = true;
         self.active.store(false, Ordering::Relaxed);
@@ -376,9 +376,9 @@ impl Instance {
         self.ask(ASK_REPORT);
     }
 
-    // ---- 値と保存 ----
+    // ---- values and saving ----
 
-    /// ホストが教えてくれた値を、表示と保存のために覚える。音には process() で届く
+    /// Remembers a value told by the host, for showing and saving. It reaches the sound through process()
     pub(crate) fn show(&self, i: usize, x: f64) {
         let p = self.param(i);
         let x = p.clean_host(x);
@@ -388,21 +388,21 @@ impl Instance {
         }
     }
 
-    // ---- 窓で動かしたこと ----
-    // 音声スレッドは、溜まった分を 1 度に見る。途中の値を飛ばしても、最後の値と、つかんでいるかどうかは、必ず合う
+    // ---- moves in the window ----
+    // The audio thread looks once at all that has piled up. It may skip values on the way, but the last value and whether it is held are always right
 
-    /// つまみをつかんだ、または離した
+    /// A knob was grabbed or let go
     pub(crate) fn hold(&self, i: usize, on: bool) {
         if on { self.hands[i].fetch_or(HELD, Ordering::Relaxed) } else { self.hands[i].fetch_and(!HELD, Ordering::Relaxed) };
         self.handed.store(true, Ordering::Release);
     }
-    /// 値を変えた。音には、次の begin() で届く
+    /// A value was changed. It reaches the sound at the next begin()
     pub(crate) fn turn(&self, i: usize, x: f64) {
         self.show(i, x);
         self.hands[i].fetch_or(TURNED, Ordering::Release);
         self.handed.store(true, Ordering::Release);
     }
-    /// ボタンを押した。製品には、次の格子で届く
+    /// A button was pressed. It reaches the product in the next cell
     pub(crate) fn press(&self, i: usize) {
         self.presses[i].fetch_add(1, Ordering::Release);
         self.handed.store(true, Ordering::Release);
@@ -415,7 +415,7 @@ impl Instance {
     pub(crate) fn load(&self, data: &[u8]) -> bool {
         let Some(values) = load_state(self.info(), data) else { return false };
         let mut restart = false;
-        self.loads.fetch_add(1, Ordering::Relaxed); // 奇数の間は書いている途中
+        self.loads.fetch_add(1, Ordering::Relaxed); // while it is odd, writing is under way
         for (i, x) in values.into_iter().enumerate() {
             let before = self.values[i].swap(x, Ordering::Release);
             restart |= self.param(i).restart && !self.param(i).same_host(before, x);
@@ -433,9 +433,9 @@ impl Instance {
         self.tail.store(if samples < f64::from(i32::MAX) { samples as u32 } else { u32::MAX }, Ordering::Relaxed);
     }
 
-    // ---- 検査のため ----
+    // ---- for the checks ----
 
-    /// 倉庫番を待たずに動くので、どの PC でも、何度やっても同じ結果になる
+    /// Works without waiting for the keeper, so the result is the same on any PC, however often it is done
     pub(crate) fn force(&self, pace: i64) {
         let usage = if pace > 0 { Use::Always } else { Use::Never };
         *lock(&self.plan) = Plan { usage, pace: pace.max(0), direct: true, ..Plan::default() };
@@ -449,17 +449,17 @@ impl Stage {
     pub(crate) fn rate(&self) -> f64 {
         self.rate
     }
-    /// 途中で panic した。入れ直すまで、もう鳴らない
+    /// It panicked on the way. It makes no more sound until the next activate()
     pub(crate) fn is_spoiled(&self) -> bool {
         self.spoiled
     }
-    /// 音声スレッドに届いている値
+    /// The value that has reached the audio thread
     pub(crate) fn value(&self, i: usize) -> f64 {
         self.values[i]
     }
 
-    /// ブロックの最初に呼ぶ。メインスレッドで読み込んだ設定を受け取る。
-    /// 写している間に次の読み込みが始まったら、2 つの設定が混ざっているので使わず、次のブロックで受け取る
+    /// Call it at the start of a block. Receives a state loaded on the main thread.
+    /// If the next load begins during the copy, two states are mixed, so it is not used and is received in the next block
     #[inline]
     pub(crate) fn begin(&mut self, it: &Instance, frames: usize) {
         self.engine.begin_block(frames);
@@ -472,13 +472,13 @@ impl Stage {
         }
     }
 
-    /// 窓で動かした分と押した分を、音に届ける。動かした分は、ホストに伝えるものとして覚える
+    /// Brings what was moved and pressed in the window to the sound. What was moved is remembered as something to tell the host
     #[cold]
     pub(crate) fn follow(&mut self, it: &Instance) {
         if !it.handed.swap(false, Ordering::Acquire) {
             return;
         }
-        // つまみより先に見る。押した分が見えたら、その前に動かしたつまみも、必ず一緒に届く
+        // Look at these before the knobs. If a press can be seen, the knobs moved before it are sure to arrive with it
         for (i, (now, seen)) in it.presses.iter().zip(&mut self.pressed).enumerate() {
             let now = now.load(Ordering::Acquire);
             (0..now.wrapping_sub(std::mem::replace(seen, now))).for_each(|_| self.engine.press(i));
@@ -500,7 +500,7 @@ impl Stage {
     #[cold]
     fn receive(&mut self, it: &Instance, now: u32) {
         for (i, to) in self.incoming.iter_mut().enumerate() {
-            // 作り直しが要る設定は、作り直すまで前のまま鳴らす
+            // settings that need a rebuild keep sounding as before until it is rebuilt
             *to = if it.param(i).restart { self.values[i] } else { it.values[i].load(Ordering::Acquire) };
         }
         fence(Ordering::Acquire);
@@ -511,7 +511,7 @@ impl Stage {
         }
     }
 
-    /// ブロックの最後に呼ぶ
+    /// Call it at the end of a block
     #[inline]
     pub(crate) fn end(&mut self, it: &Instance) {
         let faults = self.engine.take_faults();
@@ -531,7 +531,7 @@ impl Stage {
         self.end(it);
     }
 
-    /// 次の格子の頭から、つまみをこの値にする
+    /// Sets the knob to this value from the start of the next cell
     pub(crate) fn change(&mut self, it: &Instance, i: usize, x: f64) {
         let p = it.param(i);
         let x = p.clean_host(x);
@@ -543,14 +543,14 @@ impl Stage {
         self.values[i] = x;
         self.engine.set(i, x);
     }
-    /// change() までの動きのうち、ホストが線で送ってきた区間
+    /// The part of the movement up to change() that the host sent as a line
     pub(crate) fn along(&mut self, it: &Instance, i: usize, moved: f64, samples: f64) {
         if !it.param(i).restart {
             self.engine.along(i, moved, samples);
         }
     }
 
-    /// 次に run() する音の、曲の中の位置
+    /// The position in the song of the next sound to run()
     #[inline]
     pub(crate) fn place(&mut self, p: &Place) {
         self.engine.place(p);
@@ -572,15 +572,15 @@ impl Stage {
         self.engine.has_sounded()
     }
 
-    // ---- 製品が write() した値と、窓で動かした値 ----
+    // ---- values the product gave to write(), and values moved in the window ----
 
     #[inline]
     pub(crate) fn has_writes(&self) -> bool {
         self.waiting || self.engine.has_writes()
     }
 
-    /// `send(何番目か, 知らせ)` で、順に伝える。`whole` なら始まりと終わりも、そうでなければ値だけ。
-    /// ホストの置き場が足りず `send` が false を返したら、残りは次に呼ばれたときに続きから送る
+    /// Tells them in order with `send(which one, message)`. With `whole`, the beginnings and the ends too, and otherwise only the values.
+    /// If the host is out of room and `send` returns false, the rest is sent from there at the next call
     pub(crate) fn send_writes(&mut self, it: &Instance, whole: bool, mut send: impl FnMut(usize, Note) -> bool) {
         self.collect_writes(it);
         for (i, told) in self.told.iter_mut().enumerate() {
@@ -611,7 +611,7 @@ impl Stage {
         while let Some((i, x)) = self.engine.next_write() {
             let p = it.param(i);
             if p.same_host(it.value(i), x) {
-                continue; // もう、その値になっている
+                continue; // it already has that value
             }
             if p.restart {
                 it.show(i, x);

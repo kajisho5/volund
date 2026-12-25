@@ -1,4 +1,4 @@
-//! 磁力線。左右の音が、2 つの極。同じ音なら線が全部つながり、逆の音なら押し合って離れる
+//! Magnetic field lines. The sound on the left and on the right are the two poles. If they are the same, all lines join. If they are opposite, they push each other apart
 
 use crate::view::gauge::Gauge;
 use crate::view::kit::form::smooth;
@@ -18,15 +18,15 @@ pub const ENTRY: Entry = Entry {
     make: || Box::new(Magnets::new(LARGE)),
 };
 
-const LINES: usize = 22; // 1 つの極の、上半分から出る線
-const PAST: usize = 90; // 大きさを覚えておく数。1.5 秒
-const FLY: f32 = 300.0; // 音の大きさが、線を伝わる速さ（1 秒に何画素）
+const LINES: usize = 22; // lines that leave the upper half of one pole
+const PAST: usize = 90; // how many levels to remember. 1.5 seconds
+const FLY: f32 = 300.0; // how fast the level runs along a line (pixels per second)
 
 struct Magnets {
     wide: f32,
-    sums: [f32; 3], // 左×右、左、右の強さ
+    sums: [f32; 3], // power of left × right, of left, and of right
     peak: [f32; 2],
-    alike: Spring, // 左右のそろい具合（−1〜1）
+    alike: Spring, // how alike left and right are (−1 to 1)
     level: [f32; 2],
     past: [[f32; PAST]; 2],
     place: usize,
@@ -48,13 +48,13 @@ impl Magnets {
     fn home(wide: f32, i: usize) -> Point {
         at(wide * [0.29, 0.71][i], HIGH * 0.5)
     }
-    /// 出る向きが `part`（もう片方の極へ向かう向きが 0、反対が 1）の線の、つながり方。1 でつながり、−1 で離れる。
-    /// つながる線の割合が、左右で同じ音の割合と等しくなる
+    /// How a line that leaves in the direction `part` joins (0 is toward the other pole, 1 is away from it). At 1 it joins, at −1 it parts.
+    /// The share of lines that join equals the share of sound that is the same left and right
     fn bond(&self, part: f32) -> f32 {
         let share = mix(-0.08, 1.08, 0.5 + 0.5 * self.alike.at);
         1.0 - 2.0 * smooth(share - 0.08, share + 0.08, part)
     }
-    /// 左の極から出る線 1 本。左の極が (−1, 0)、右の極が (1, 0)。まんなかの線まで来たら、そこで終わる
+    /// One line from the left pole. The left pole is (−1, 0), the right pole (1, 0). It ends once it reaches the line in the middle
     fn trace(part: f32, bond: f32, reach: f32) -> Vec<(f32, f32)> {
         let start = part * PI;
         let mut p = (-1.0 + 0.03 * start.cos(), 0.03 * start.sin());
@@ -111,7 +111,7 @@ impl Magnets {
                 }
             }
         }
-        // 引き合うときは、片方が輪になる。同じ極どうしなら、どちらも丸
+        // When they attract, one of them becomes a ring. If the poles are the same, both are discs
         to.dot(a, 9.5, 1.0);
         to.dot(b, 9.5, 1.0);
         let hole = 6.4 * smooth(-0.1, 0.4, self.alike.at);
@@ -142,7 +142,7 @@ impl Piece for Magnets {
         self.sums = self.sums.map(|sum| sum * (-seconds / 0.3).exp());
         let [both, l, r] = self.sums;
         let sounds = l.max(r) > 0.01;
-        // 片方だけの音は、どちらにもそろっていない
+        // A sound on one side only is neither alike nor opposite
         let alike = if sounds { (both / (l * r).sqrt().max(1.0e-9)).clamp(-1.0, 1.0) } else { 1.0 };
         let mut moving = self.alike.go(alike, 0.12, 0.002, seconds);
         self.rest = (self.rest + seconds).min(1.5);
@@ -180,7 +180,7 @@ impl Piece for Magnets {
                 if let Some((i, off)) = self.held {
                     let to = at((touch.at.x + off.x).clamp(30.0, self.wide - 30.0), (touch.at.y + off.y).clamp(24.0, HIGH - 24.0));
                     let other = self.goals[1 - i];
-                    // 2 つの極は、重ならない
+                    // The two poles do not overlap
                     if (to.x - other.x).hypot(to.y - other.y) > 44.0 {
                         self.goals[i] = to;
                     }
@@ -208,14 +208,14 @@ mod tests {
     use crate::tests::play;
     use crate::view::kit::nature::Dice;
 
-    /// 音を聞かせて、そろい具合と、つながった線の数を返す
+    /// Lets it hear a sound, and returns how alike the sides are and how many lines joined
     fn hear(mut wave: impl FnMut(f32) -> [f32; 2]) -> (f32, usize) {
         let mut magnets = Magnets::new(LARGE);
         play(&mut magnets, 3.0, &mut wave);
         let joined = (0..LINES).filter(|&i| {
             let part = (i as f32 + 0.5) / LINES as f32;
             let line = Magnets::trace(part, magnets.bond(part), 400.0);
-            // まんなかの線に、まっすぐ着いたものだけが、もう片方とつながる
+            // Only those that arrive straight at the line in the middle join the other pole
             line[line.len() - 1].0 == 0.0 && magnets.bond(part) > 0.0
         }).count();
         (magnets.alike.at, joined)

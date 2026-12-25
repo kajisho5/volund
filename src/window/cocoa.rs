@@ -1,4 +1,4 @@
-//! macOS の窓。NSView を親の中に置く。AppKit の関数は、窓を開くときに、その場で探す
+//! The window on macOS. Puts an NSView inside the parent. The functions of AppKit are looked up on the spot when the window opens
 
 use super::{BEAT, Beat, Event, pixels};
 use crate::formats::au::mac::borrowed;
@@ -11,7 +11,7 @@ use std::io::{Error, Result};
 use std::ptr::{null, null_mut};
 use std::sync::OnceLock;
 
-/// Objective-C の物、組、呼び名
+/// An object, a class or a selector of Objective-C
 pub(crate) type Id = *mut c_void;
 type Name = *const c_void;
 
@@ -54,12 +54,12 @@ borrowed! {
     static objc_msgSendSuper;
     static NSRunLoopCommonModes;
 }
-// SAFETY: 中にあるのは、いつまでもある関数と値の場所だけ
+// SAFETY: it holds only the places of functions and values that never go away
 unsafe impl Send for Cocoa {}
-// SAFETY: 同じ
+// SAFETY: the same
 unsafe impl Sync for Cocoa {}
 
-/// 物に頼む。`send!(mac, 物, c"呼び名", (値: 型)… => 答えの型)`。形は、呼ぶ人が macOS の決まりに合わせる
+/// Asks an object. `send!(mac, object, c"selector", value => type, … ; type of the answer)`. The caller matches the types to the rules of macOS
 macro_rules! send {
     ($mac:expr, $to:expr, $name:expr $(, $arg:expr => $t:ty)* ; $r:ty) => {{
         let mac = $mac;
@@ -69,7 +69,7 @@ macro_rules! send {
 }
 pub(crate) use send;
 
-/// もとの組（NSView）の、同じ名前の関数を呼ぶ
+/// Calls the function of the same name in the superclass (NSView)
 macro_rules! send_up {
     ($mac:expr, $to:expr, $name:expr $(, $arg:expr => $t:ty)*) => {{
         let mac = $mac;
@@ -88,33 +88,33 @@ impl Cocoa {
         }
         static HERE: OnceLock<Option<Cocoa>> = OnceLock::new();
         HERE.get_or_init(|| {
-            // SAFETY: 終わりに 0 のある文字を渡す。窓のあるホストなら、もう読み込んでいる。CoreGraphics なども、ここから見つかる
+            // SAFETY: text that ends in 0 is passed. A host with a window has already loaded it. CoreGraphics and others are found from here too
             unsafe {
                 let library = dlopen(c"/System/Library/Frameworks/AppKit.framework/AppKit".as_ptr(), 1);
                 (!library.is_null()).then(|| Cocoa::new(|name| dlsym(library, name.as_ptr()))).flatten()
             }
         })
         .as_ref()
-        .ok_or_else(|| Error::other("AppKit の関数が見つからない"))
+        .ok_or_else(|| Error::other("the functions of AppKit were not found"))
     }
     pub(crate) fn name(&self, name: &CStr) -> Name {
-        // SAFETY: 終わりに 0 のある文字を渡す。この下も同じ
+        // SAFETY: text that ends in 0 is passed. The same below
         unsafe { (self.sel_registerName)(name.as_ptr()) }
     }
     pub(crate) fn class(&self, name: &CStr) -> Id {
-        // SAFETY: 同じ
+        // SAFETY: the same
         unsafe { (self.objc_getClass)(name.as_ptr()) }
     }
 
-    /// 自分の組（クラス）を作る。1 度作ったら、アプリが終わるまで残る。作れなければ null。
-    /// `mark` は、このファイルの中の関数か値の場所。同じ名前の組は、アプリの中で 1 つしか作れないので、ほかのファイルと重ならないように、名前に入れる
+    /// Makes a class of our own. Once made, it stays until the app ends. null if it cannot be made.
+    /// `mark` is the place of a function or value in this file. An app can have only one class of a name, so it goes into the name to keep files apart
     ///
     /// # Safety
-    /// `methods` の関数と形は、呼び名ごとの、macOS の決まりのとおりであること
+    /// The functions and forms in `methods` follow the rules of macOS for each selector
     pub(crate) unsafe fn make_class(&self, parent: &CStr, title: &str, mark: *const c_void, methods: &[Method]) -> Id {
         keep_this_file();
         let name = CString::new(format!("{title}_{:x}", mark.addr())).unwrap_or_default();
-        // SAFETY: 呼ぶ側の約束どおり。関数は、keep_this_file() のおかげで、いつまでもある
+        // SAFETY: as the caller promised. Thanks to keep_this_file(), the functions never go away
         unsafe {
             let class = (self.objc_allocateClassPair)(self.class(parent), name.as_ptr(), 0);
             if !class.is_null() {
@@ -126,23 +126,23 @@ impl Cocoa {
             class
         }
     }
-    /// 自分の組の物に、値を 1 つ持たせる
+    /// Gives one value to an object of our own class
     ///
     /// # Safety
-    /// `to` は、make_class() の組の物。この下も同じ
+    /// `to` is an object of a class from make_class(). The same below
     pub(crate) unsafe fn put_inside(&self, to: Id, inside: *mut c_void) {
-        // SAFETY: 呼ぶ側の約束どおり
+        // SAFETY: as the caller promised
         unsafe { (self.object_setInstanceVariable)(to, INSIDE.as_ptr(), inside) };
     }
     pub(crate) unsafe fn inside(&self, of: Id) -> *mut c_void {
         let mut inside = null_mut();
-        // SAFETY: 呼ぶ側の約束どおり
+        // SAFETY: as the caller promised
         unsafe { (self.object_getInstanceVariable)(of, INSIDE.as_ptr(), &raw mut inside) };
         inside
     }
 }
 
-/// 呼び名、関数、引数と答えの形
+/// The selector, the function, and the types of the arguments and the answer
 pub(crate) type Method<'a> = (&'a CStr, *const c_void, &'a CStr);
 
 const INSIDE: &CStr = c"volund";
@@ -151,23 +151,23 @@ pub(crate) struct Surface {
     mac: &'static Cocoa,
     view: Id,
     timer: Id,
-    before: Id, // キーの、前の行き先
+    before: Id, // the previous first responder
     size: (u32, u32),
     dots: f32,
-    changed: Option<[usize; 4]>, // 描いた範囲（左、上、右、下）。画素
+    changed: Option<[usize; 4]>, // the area that was drawn (left, top, right, bottom). Pixels
     inside: Box<Inside>,
 }
-// SAFETY: 窓を開いたスレッド（メインスレッド）だけが使う。どの形式も、窓の口はメインスレッドから呼ぶと決めている
+// SAFETY: only the thread that opened the window (the main thread) uses it. Every format prescribes that the window interface is called on the main thread
 unsafe impl Send for Surface {}
 
-/// 窓の関数が使うもの。窓が消えるまで、場所は変わらない
+/// What the functions of the window use. Its place does not change until the window goes away
 struct Inside {
     mac: &'static Cocoa,
     events: RefCell<Vec<Event>>,
     picture: RefCell<Picture>,
-    dots: Cell<f32>,   // 1 点（ポイント）の中の画素の数
-    height: Cell<u32>, // ポイント。macOS の縦の軸は、下が 0
-    keys: Cell<bool>,  // キーを預かりたい
+    dots: Cell<f32>,   // the number of pixels in one point
+    height: Cell<u32>, // points. On macOS, the vertical axis has 0 at the bottom
+    keys: Cell<bool>,  // wants the keyboard focus
     beat: Beat,
 }
 #[derive(Default)]
@@ -177,36 +177,36 @@ struct Picture {
 }
 
 impl Surface {
-    /// 親の NSView の中に作る。まだ見えない
+    /// Makes it inside the parent NSView. Not visible yet
     pub(crate) fn open(parent: usize, width: u32, height: u32, beat: Beat) -> Result<Self> {
         let mac = Cocoa::here()?;
         let parent: Id = std::ptr::with_exposed_provenance_mut(parent);
         if parent.is_null() {
-            return Err(Error::other("親の窓がない"));
+            return Err(Error::other("there is no parent window"));
         }
         let inside = Box::new(Inside {
             mac, events: RefCell::default(), picture: RefCell::default(), dots: Cell::new(1.0), height: Cell::new(height), keys: Cell::new(false), beat,
         });
         let area = Area { at: Spot::default(), width: width.into(), height: height.into() };
-        // SAFETY: 呼び名と形は、AppKit の決まりのとおり。inside は、窓より長く生きる
+        // SAFETY: the selectors and forms follow the rules of AppKit. inside lives longer than the window
         unsafe {
             let view = send!(mac, view_class(mac)?, c"alloc"; Id);
             let view = send!(mac, view, c"initWithFrame:", area => Area; Id);
             if view.is_null() {
-                return Err(Error::other("NSView を作れない"));
+                return Err(Error::other("the NSView cannot be made"));
             }
             mac.put_inside(view, (&raw const *inside).cast_mut().cast());
             let mut surface = Surface { mac, view, timer: null_mut(), before: null_mut(), size: (width, height), dots: 1.0, changed: None, inside };
             surface.show(false);
 
-            // ボタンを押していないときの動きも、受け取る：入る・出る、動く、今のアプリで、見えている所の全部
+            // Receives movement without a pressed button too: entering and leaving, moving, in the active app, over all of the visible part
             const WATCH: usize = 1 | 2 | 0x40 | 0x200;
             let watch = send!(mac, mac.class(c"NSTrackingArea"), c"alloc"; Id);
             let watch = send!(mac, watch, c"initWithRect:options:owner:userInfo:", area => Area, WATCH => usize, view => Id, null_mut() => Id; Id);
             send!(mac, view, c"addTrackingArea:", watch => Id; ());
             send!(mac, watch, c"release"; ());
 
-            // つまみを引いている間や、メニューを開いている間も動く時計。時計は view を覚えているので、閉じるときに止める
+            // A clock that also runs while a knob is dragged or a menu is open. The clock retains view, so it is stopped when closing
             let every = f64::from(BEAT) / 1000.0;
             surface.timer = send!(
                 mac, mac.class(c"NSTimer"), c"timerWithTimeInterval:target:selector:userInfo:repeats:",
@@ -219,13 +219,13 @@ impl Surface {
             Ok(surface)
         }
     }
-    /// 細かさは、窓が載っている画面から、いつも見る
+    /// The scale is always read from the screen the window is on
     pub(crate) fn scale() -> Option<f32> {
         None
     }
-    /// 1 点の中の画素の数。窓を別の画面へ動かすと、変わる
+    /// The number of pixels in one point. Changes when the window is moved to another screen
     pub(crate) fn dots(&mut self) -> f32 {
-        // SAFETY: view は生きている。窓に載っていなければ、答えは 0
+        // SAFETY: view is alive. If it is not in a window, the answer is 0
         let dots = unsafe {
             let window = send!(self.mac, self.view, c"window"; Id);
             if window.is_null() { 0.0 } else { send!(self.mac, window, c"backingScaleFactor"; f64) }
@@ -237,21 +237,21 @@ impl Surface {
     }
 
     pub(crate) fn show(&mut self, on: bool) {
-        // SAFETY: view は、drop() まで生きている。この下も同じ
+        // SAFETY: view lives until drop(). The same below
         unsafe { send!(self.mac, self.view, c"setHidden:", !on => bool; ()) };
     }
-    /// 大きさは、ポイント
+    /// The size is in points
     pub(crate) fn resize(&mut self, width: u32, height: u32) {
         self.size = (width, height);
         self.inside.height.set(height);
-        // SAFETY: 同じ
+        // SAFETY: the same
         unsafe { send!(self.mac, self.view, c"setFrameSize:", Spot { x: width.into(), y: height.into() } => Spot; ()) };
     }
-    /// キーを、この窓へ。終わったら、前の行き先（DAW の部品）へ返す
+    /// Brings the keys to this window. When done, gives them back to the previous first responder (a part of the DAW)
     pub(crate) fn take_keys(&mut self, on: bool) {
         let mac = self.mac;
         self.inside.keys.set(on);
-        // SAFETY: 同じ。before は、覚えている間、数を増やしてある
+        // SAFETY: the same. before is retained for as long as it is remembered
         unsafe {
             let window = send!(mac, self.view, c"window"; Id);
             if window.is_null() {
@@ -265,7 +265,7 @@ impl Surface {
             }
             let before = std::mem::replace(&mut self.before, null_mut());
             if now == self.view {
-                // 覚えている間に、窓から外されていたら、窓そのものへ
+                // If it was removed from the window while it was remembered, they go to the window itself
                 let is_there = !before.is_null()
                     && send!(mac, before, c"respondsToSelector:", mac.name(c"window") => Name; i8) != 0
                     && send!(mac, before, c"window"; Id) == window;
@@ -292,13 +292,13 @@ impl Surface {
         if let Some([left, top, right, bottom]) = self.changed.take() {
             let [left, top, right, bottom] = [left, top, right, bottom].map(|x| x as f64 / f64::from(self.dots));
             let area = Area { at: Spot { x: left, y: f64::from(self.size.1) - bottom }, width: right - left, height: bottom - top };
-            // SAFETY: 同じ
+            // SAFETY: the same
             unsafe { send!(self.mac, self.view, c"setNeedsDisplayInRect:", area => Area; ()) };
         }
         Ok(())
     }
 
-    #[expect(clippy::unnecessary_wraps, reason = "ほかの OS と、形をそろえる")]
+    #[expect(clippy::unnecessary_wraps, reason = "keeps the same form as on other systems")]
     pub(crate) fn poll(&mut self, give: impl FnMut(Event)) -> Result<()> {
         self.inside.events.take().into_iter().for_each(give);
         Ok(())
@@ -309,7 +309,7 @@ impl Drop for Surface {
     fn drop(&mut self) {
         let mac = self.mac;
         self.take_keys(false);
-        // SAFETY: 窓の関数が inside を見ないようにしてから、放す。ほかの人がまだ view を覚えていてもよい
+        // SAFETY: the functions of the window are first kept from looking at inside, then it is released. Others may still retain view
         unsafe {
             mac.put_inside(self.view, null_mut());
             send!(mac, self.timer, c"invalidate"; ());
@@ -319,9 +319,9 @@ impl Drop for Surface {
     }
 }
 
-// ---- 窓の関数。メインスレッドで、AppKit が呼ぶ --------------------------------
+// ---- The functions of the window. AppKit calls them on the main thread ---------
 
-/// 窓の組（クラス）。1 度だけ作り、あとは残す
+/// The class of the window. Made only once and then kept
 fn view_class(mac: &'static Cocoa) -> Result<Id> {
     static MADE: OnceLock<usize> = OnceLock::new();
     let class = *MADE.get_or_init(|| {
@@ -345,7 +345,7 @@ fn view_class(mac: &'static Cocoa) -> Result<Id> {
             (c"acceptsFirstResponder", wants_keys as *const c_void, YES),
             (c"resignFirstResponder", keys_gone as *const c_void, YES),
         ];
-        // SAFETY: 名前と形は、AppKit の決まりのとおり
+        // SAFETY: the names and forms follow the rules of AppKit
         unsafe {
             let class = mac.make_class(c"NSView", "VolundView", draw as *const c_void, &methods);
             if !class.is_null() {
@@ -354,22 +354,22 @@ fn view_class(mac: &'static Cocoa) -> Result<Id> {
             class.expose_provenance()
         }
     });
-    if class == 0 { Err(Error::other("窓の種類を登録できない")) } else { Ok(std::ptr::with_exposed_provenance_mut(class)) }
+    if class == 0 { Err(Error::other("the window class cannot be registered")) } else { Ok(std::ptr::with_exposed_provenance_mut(class)) }
 }
 
-/// このファイルを、アプリが終わるまで外させない。AppKit は、閉じた窓をしばらく覚えていることがあり、その間にファイルが外れると落ちる
+/// Keeps this file from being unloaded until the app ends. AppKit may retain a closed window for a while, and unloading the file in that time crashes
 fn keep_this_file() {
     unsafe extern "C" {
         fn dlopen(path: *const c_char, mode: i32) -> *mut c_void;
     }
-    const LOADED: i32 = 1 | 0x10 | 0x80; // もう読み込んであるものを、外せなくする
+    const LOADED: i32 = 1 | 0x10 | 0x80; // makes what is already loaded impossible to unload
     if let Some(path) = this_file() {
-        // SAFETY: path は、終わりに 0 のある文字
+        // SAFETY: path is text that ends in 0
         unsafe { dlopen(path.as_ptr(), LOADED) };
     }
 }
 
-/// このコードが入っているファイル
+/// The file this code is in
 pub(crate) fn this_file() -> Option<CString> {
     #[repr(C)]
     struct Found {
@@ -382,14 +382,14 @@ pub(crate) fn this_file() -> Option<CString> {
         fn dladdr(address: *const c_void, to: *mut Found) -> i32;
     }
     let mut found = Found { path: null(), base: null(), name: null(), address: null() };
-    // SAFETY: found には書ける。見つかれば、path は、終わりに 0 のある文字
+    // SAFETY: found can be written. If it is found, path is text that ends in 0
     unsafe { (dladdr(draw as *const c_void, &raw mut found) != 0 && !found.path.is_null()).then(|| CStr::from_ptr(found.path).to_owned()) }
 }
 
-/// 窓の関数の中身を呼ぶ。閉じたあとなら、何もしない。途中で panic しても、AppKit へ漏らさない
+/// Calls the contents of a function of the window. Does nothing after closing. Even if it panics halfway, nothing leaks to AppKit
 fn with<R: Default>(view: Id, f: impl FnOnce(&Inside) -> R) -> R {
     let Ok(mac) = Cocoa::here() else { return R::default() };
-    // SAFETY: view は、view_class() の組の物。値は、生きている Inside か、0
+    // SAFETY: view is an object of the class from view_class(). The value is an Inside that is alive, or 0
     let inside = unsafe { mac.inside(view).cast::<Inside>().as_ref() };
     inside.map_or_else(R::default, |inside| shielded(|| f(inside)).unwrap_or_default())
 }
@@ -398,13 +398,13 @@ impl Inside {
     fn give(&self, e: Event) {
         self.events.borrow_mut().push(e);
     }
-    /// 起きた場所（画素。左上が 0）と、Shift が押されているか
+    /// The place where it happened (pixels, with 0 at the top left), and whether Shift is pressed
     ///
     /// # Safety
-    /// `view` と `e` は、AppKit がくれたもの
+    /// `view` and `e` came from AppKit
     unsafe fn place(&self, view: Id, e: Id) -> (f32, f32, bool) {
         let mac = self.mac;
-        // SAFETY: 呼ぶ側の約束どおり
+        // SAFETY: as the caller promised
         let (at, fine) = unsafe {
             let at = send!(mac, e, c"locationInWindow"; Spot);
             (send!(mac, view, c"convertPoint:fromView:", at => Spot, null_mut() => Id; Spot), send!(mac, e, c"modifierFlags"; usize) & SHIFT != 0)
@@ -417,14 +417,14 @@ const SHIFT: usize = 1 << 17;
 const COMMAND: usize = 1 << 20;
 const CONTROL: usize = 1 << 18;
 
-// SAFETY（ここから下）：引数は、AppKit がくれたもの。呼び名と形は、AppKit の決まりのとおり
+// SAFETY (from here down): the arguments came from AppKit. The selectors and forms follow the rules of AppKit
 
 unsafe extern "C" fn draw(view: Id, _: Name, area: Area) {
     with(view, |inside| {
         let (mac, picture) = (inside.mac, inside.picture.borrow());
         let Picture { width, pixels } = &*picture;
         let (dots, height) = (f64::from(inside.dots.get()), pixels.len() / (*width).max(1));
-        // 頼まれた範囲を含む行だけを渡す。macOS の縦の軸は、下が 0
+        // Hands over only the rows that contain the requested area. On macOS, the vertical axis has 0 at the bottom
         let row = |y: f64| ((f64::from(inside.height.get()) - y) * dots).clamp(0.0, height as f64);
         let (top, bottom) = (row(area.at.y + area.height).floor() as usize, row(area.at.y).ceil() as usize);
         if top >= bottom {
@@ -434,8 +434,8 @@ unsafe extern "C" fn draw(view: Id, _: Name, area: Area) {
         let place = Area {
             at: Spot { x: 0.0, y: f64::from(inside.height.get()) - bottom as f64 / dots }, width: *width as f64 / dots, height: (bottom - top) as f64 / dots,
         };
-        const BYTES: u32 = 6 | 2 << 12; // 青・緑・赤・使わない、の順
-        // SAFETY: 上に書いたとおり。作ったものは、どれも放す。CFDataCreate() は、中身を写す
+        const BYTES: u32 = 6 | 2 << 12; // in the order blue, green, red, unused
+        // SAFETY: as written above. Everything that is made is released. CFDataCreate() copies the contents
         unsafe {
             let context = send!(mac, mac.class(c"NSGraphicsContext"), c"currentContext"; Id);
             let context = send!(mac, context, c"CGContext"; Id);
@@ -451,27 +451,27 @@ unsafe extern "C" fn draw(view: Id, _: Name, area: Area) {
     });
 }
 unsafe extern "C" fn beat(view: Id, _: Name, _timer: Id) {
-    // このあと inside を使わない。呼んだ先で、窓が閉じるかもしれない
-    // SAFETY: 窓を開いた人が、窓より長く生きるものを渡している
+    // inside is not used after this. The window may close in what is called
+    // SAFETY: whoever opened the window passed something that lives longer than the window
     with(view, |inside| unsafe { (inside.beat.call)(inside.beat.to) });
 }
 unsafe extern "C" fn down(view: Id, _: Name, e: Id) {
     with(view, |inside| {
-        // SAFETY: 上に書いたとおり。この下も同じ
+        // SAFETY: as written above. The same below
         let ((x, y, fine), seconds) = unsafe { (inside.place(view, e), send!(inside.mac, e, c"timestamp"; f64)) };
         inside.give(Event::Down { x, y, fine, time: (seconds * 1000.0) as u64 as u32 });
     });
 }
 unsafe extern "C" fn up(view: Id, _: Name, e: Id) {
     with(view, |inside| {
-        // SAFETY: 同じ
+        // SAFETY: the same
         let (x, y, fine) = unsafe { inside.place(view, e) };
         inside.give(Event::Up { x, y, fine });
     });
 }
 unsafe extern "C" fn moved(view: Id, _: Name, e: Id) {
     with(view, |inside| {
-        // SAFETY: 同じ
+        // SAFETY: the same
         let (x, y, fine) = unsafe { inside.place(view, e) };
         inside.give(Event::Move { x, y, fine });
     });
@@ -479,16 +479,16 @@ unsafe extern "C" fn moved(view: Id, _: Name, e: Id) {
 unsafe extern "C" fn wheel(view: Id, _: Name, e: Id) {
     with(view, |inside| {
         let mac = inside.mac;
-        // SAFETY: 同じ
+        // SAFETY: the same
         let ((x, y, fine), right, up, is_smooth, is_turned) = unsafe {
             (
                 inside.place(view, e), send!(mac, e, c"scrollingDeltaX"; f64), send!(mac, e, c"scrollingDeltaY"; f64),
                 send!(mac, e, c"hasPreciseScrollingDeltas"; i8) != 0, send!(mac, e, c"isDirectionInvertedFromDevice"; i8) != 0,
             )
         };
-        // Shift を押していると、macOS が、縦の回転を横に変えて届ける
+        // While Shift is pressed, macOS delivers vertical scrolling as horizontal
         let (right, up) = if fine && up == 0.0 { (0.0, right) } else { (right, up) };
-        // なめらかに動くものは、1 刻みを 10 画素とみなす。指の向きのとおりに、値が動くようにする
+        // For smooth scrolling, 10 pixels count as one notch. Makes the value move the way the finger goes
         let by = if is_smooth { 0.1 } else { 1.0 } * if is_turned { -1.0 } else { 1.0 };
         inside.give(Event::Wheel { x, y, right: (-right * by) as f32, down: (-up * by) as f32, fine });
     });
@@ -496,7 +496,7 @@ unsafe extern "C" fn wheel(view: Id, _: Name, e: Id) {
 unsafe extern "C" fn key(view: Id, _: Name, e: Id) {
     let used = with(view, |inside| {
         let mac = inside.mac;
-        // SAFETY: 同じ。文字は、この関数が終わるまで生きている
+        // SAFETY: the same. The text lives until this function ends
         let (code, held, text) = unsafe {
             let text = send!(mac, e, c"characters"; Id);
             let text = if text.is_null() { null() } else { send!(mac, text, c"UTF8String"; *const c_char) };
@@ -510,14 +510,14 @@ unsafe extern "C" fn key(view: Id, _: Name, e: Id) {
         if let Some(key) = known {
             inside.give(Event::Key { key, fine });
         }
-        // 矢印などの「文字」は、Unicode の、使われていない所にある
+        // The "characters" of the arrows and the like are in an unused part of Unicode
         for c in text.chars().filter(|c| known.is_none() && !c.is_control() && !('\u{f700}'..='\u{f8ff}').contains(c)) {
             inside.give(Event::Key { key: Key::Char(c), fine });
         }
         true
     });
     if let (false, Ok(mac)) = (used, Cocoa::here()) {
-        // SAFETY: 同じ。使わなかったキーは、次の人へ
+        // SAFETY: the same. A key that was not used goes to the next responder
         unsafe { send!(mac, send!(mac, view, c"nextResponder"; Id), c"keyDown:", e => Id; ()) };
     }
 }
@@ -525,7 +525,7 @@ unsafe extern "C" fn keys_gone(view: Id, _: Name) -> i8 {
     with(view, |inside| inside.give(Event::KeysGone));
     1
 }
-/// ふだんは預からない。押されるたびに預かると、DAW の再生のキーなどが効かなくなる
+/// Usually it does not take the focus. Taking it at every press would stop the play key of the DAW and others from working
 unsafe extern "C" fn wants_keys(view: Id, _: Name) -> i8 {
     with(view, |inside| inside.keys.get()).into()
 }
@@ -540,7 +540,7 @@ unsafe extern "C" fn no(_view: Id, _: Name) -> i8 {
     0
 }
 
-/// 文字でないキー
+/// The keys that are not characters
 fn key_of(code: u16) -> Option<Key> {
     Some(match code {
         51 => Key::Backspace,

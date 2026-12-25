@@ -1,4 +1,4 @@
-//! P01：Drive を上げると、+24 dBFS を大きく超える
+//! P01: far exceeds +24 dBFS when Drive is raised
 
 use volund::prelude::*;
 

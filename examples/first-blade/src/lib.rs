@@ -1,11 +1,11 @@
-//! 入力を持ち上げて歪ませ、高い音を丸める。Mix・Output・Bypass は共通の枠が受け持つ
+//! Pushes the input into distortion and rounds off the highs. The frame takes care of Mix, Output and Bypass
 
 #![forbid(unsafe_code)]
 
 use std::f32::consts::TAU;
 use volund::prelude::*;
 
-volund::params!(); // volund.toml から作られる。Params と、段階の型（Shape）が入っている
+volund::params!(); // generated from volund.toml: Params, and the type of the steps (Shape)
 
 #[derive(Default)]
 struct FirstBlade {
@@ -20,7 +20,7 @@ impl Effect for FirstBlade {
         self.z = [0.0; 2];
     }
 
-    /// 32 サンプルごとに 1 回。係数の計算はここ
+    /// Once every 32 samples. Coefficients are computed here
     fn control(&mut self, p: &Params, cx: &Context) {
         self.a = 1.0 - (-TAU * p.tone.now() / cx.rate()).exp();
     }

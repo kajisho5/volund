@@ -1,4 +1,4 @@
-//! 製品の前と後を比べるメーター。入る音を、製品の遅れの分だけ待たせてから比べるので、先読みのある製品でもずれない
+//! Meters that compare before and after the product. The sound going in waits as long as the product is late, so a product with lookahead lines up too
 
 use super::ear::{BANDS, Ear, band_hertz};
 use super::{Entry, LARGE as BROAD, hertz_text};
@@ -10,17 +10,17 @@ use crate::view::sheet::{FAINT, HINT, INK, MARKS, SOFT, Sheet, Side};
 use std::collections::VecDeque;
 
 const SIDE: f32 = 16.0;
-/// 横に広いものの、グラフの上と下
+/// Top and bottom of the graph, for the wide ones
 const TOP: f32 = 22.0;
 const FOOT: f32 = 150.0;
 const HIGH: f32 = 180.0;
-/// 流れる波形の、点の数と秒数
+/// Points and seconds of the flowing waveform
 const COLUMNS: usize = 156;
 const LONG: f32 = 3.0;
-/// 下げ方の線を作る、入る音の大きさの刻み（dB）と下の端
+/// The step in input level (dB) used to build the line of how it is turned down, and the bottom end
 const NOTCH: f32 = 3.0;
 const FLOOR: f32 = -60.0;
-/// 周波数のグラフの、いちばん低い所（dB）
+/// The lowest place in the frequency graphs (dB)
 const QUIET: f32 = -90.0;
 
 macro_rules! changes {
@@ -44,9 +44,9 @@ changes! {
         (SIDE, BROAD - SIDE) |wide| Residue::new(wide);
 }
 
-// ---- 共通 ----
+// ---- Shared ----
 
-/// 入る音を待たせて、出る音とそろえる
+/// Makes the sound going in wait, so that it lines up with the sound coming out
 #[derive(Default)]
 struct Queue {
     late: usize,
@@ -79,12 +79,12 @@ fn signed(db: f32) -> String {
     let db = (db * 10.0).round() / 10.0;
     if db == 0.0 { "0.0 dB".into() } else { format!("{db:+.1} dB").replace('-', "−") }
 }
-/// 時定数 `pace` 秒で近づく割合
+/// The share of the way to go, with a time constant of `pace` seconds
 fn toward(seconds: f32, pace: f32) -> f32 {
     1.0 - (-seconds / pace).exp()
 }
 
-/// 帯ごとの高さを、今の音へ近づける。動いたら真。1 オクターブ 3 dB ずつ持ち上げて、ふつうの音楽が平らに見えるようにする
+/// Moves the height of each band toward the sound now. True if it moved. Lifts by 3 dB per octave, so that ordinary music looks flat
 fn settle(level: &mut [f32; BANDS], ear: &Ear, seconds: f32) -> bool {
     let mut moving = false;
     for (i, level) in level.iter_mut().enumerate() {
@@ -97,11 +97,11 @@ fn settle(level: &mut [f32; BANDS], ear: &Ear, seconds: f32) -> bool {
     moving
 }
 
-/// 前と後の、大きさの平均。音がない間は、前のまま
+/// The average level before and after. Stays as it was while there is no sound
 #[derive(Default)]
 struct Gain {
     power: [f32; 2],
-    /// 絵に出した言葉
+    /// The words that were drawn
     text: String,
 }
 impl Gain {
@@ -111,20 +111,20 @@ impl Gain {
             *to += (power(sound) - *to) * part;
         }
     }
-    /// 絵に出す言葉。前と違えば真
+    /// The words to draw. True if they differ from the last ones
     fn write(&mut self, text: Option<String>) -> bool {
         let text = text.unwrap_or_default();
         let new = text != self.text;
         self.text = text;
         new
     }
-    /// 何 dB 変わったか。音がなければ None
+    /// By how many dB it changed. None if there is no sound
     fn change(&self) -> Option<f32> {
         (self.power[0] > 1.0e-8).then(|| decibels(self.power[1]) - decibels(self.power[0]))
     }
 }
 
-/// 周波数の横の場所
+/// Where a frequency sits across
 fn along(wide: f32, i: f32) -> f32 {
     SIDE + (wide - 2.0 * SIDE) * i / (BANDS - 1) as f32
 }
@@ -138,7 +138,7 @@ fn frequencies(to: &mut Sheet, wide: f32) {
         to.text(text, at(x, FOOT + 20.0), MARKS, SOFT, Side::Middle);
     }
 }
-/// なぞっている所の、周波数と変化
+/// The frequency and the change at the place under the mouse
 fn readout(to: &mut Sheet, wide: f32, i: usize, change: f32) {
     let x = along(wide, i as f32);
     let (n, unit) = hertz_text(band_hertz(i as f32));
@@ -146,7 +146,7 @@ fn readout(to: &mut Sheet, wide: f32, i: usize, change: f32) {
     to.text(&format!("{n} {unit}, {}", signed(change)), at(x.clamp(76.0, wide - 76.0), 12.0), MARKS, INK, Side::Middle);
 }
 
-// ---- 前と後の周波数 ----
+// ---- Frequencies before and after ----
 
 struct Overlay {
     wide: f32,
@@ -170,7 +170,7 @@ impl Piece for Overlay {
         let y = |db: f32| mix(FOOT, TOP, span(db, -78.0, 0.0));
         let [before, after] = &self.level;
         frequencies(to, self.wide);
-        // 前と後の間。増えた所は濃く、減った所は薄い
+        // Between before and after. Dark where it went up, light where it went down
         for i in (0..BANDS).step_by(2) {
             let (a, b) = (y(before[i]), y(after[i]));
             if (a - b).abs() > 1.0 {
@@ -216,16 +216,16 @@ fn follow(touch: &Touch) -> Option<f32> {
     (!matches!(touch.phase, Phase::Up | Phase::Leave)).then_some(touch.at.x)
 }
 
-// ---- 効き方の曲線 ----
+// ---- The curve of what it does ----
 
 struct Difference {
     wide: f32,
     queue: Queue,
     ears: [Ear; 2],
     power: [[f32; BANDS]; 2],
-    /// 帯ごとに、何 dB 変わったか
+    /// By how many dB each band changed
     curve: [f32; BANDS],
-    /// 目盛りの端（dB）
+    /// The end of the scale (dB)
     reach: Spring,
     over: Option<f32>,
 }
@@ -233,7 +233,7 @@ impl Difference {
     fn new(wide: f32) -> Self {
         Difference { wide, queue: Queue::default(), ears: Default::default(), power: [[0.0; BANDS]; 2], curve: [0.0; BANDS], reach: Spring::new(6.0), over: None }
     }
-    /// 今の曲線が収まる、いちばん小さい目盛り
+    /// The smallest scale that the curve fits in now
     fn goal(&self) -> f32 {
         let most = self.curve.iter().fold(0.0_f32, |most, x| most.max(x.abs()));
         [6.0, 12.0, 24.0].into_iter().find(|reach| most <= *reach).unwrap_or(48.0)
@@ -268,7 +268,7 @@ impl Piece for Difference {
         }
         let mut moving = false;
         for i in 0..BANDS {
-            // 何も鳴っていない帯は、割り算の答えがあてにならない。前の値を残す
+            // In a band where nothing plays, the result of the division cannot be trusted. Keep the last value
             if self.power[0][i] > 1.0e-9 {
                 let now = (decibels(self.power[1][i]) - decibels(self.power[0][i])).clamp(-48.0, 48.0);
                 moving |= (now - self.curve[i]).abs() > 0.01;
@@ -292,18 +292,18 @@ impl Piece for Difference {
     }
 }
 
-// ---- 入りと出 ----
+// ---- In and out ----
 
-/// 1 点ぶんの秒数と、残す点の数
+/// Seconds for one point, and how many points to keep
 const EACH: f32 = 0.02;
 const POINTS: usize = 180;
 const BINS: usize = (-FLOOR / NOTCH) as usize;
 
 struct Transfer {
     queue: Queue,
-    now: ([f32; 2], usize), // 大きさの 2 乗の合計と、数
+    now: ([f32; 2], usize), // sum of the squares of the samples, and how many
     points: VecDeque<(f32, f32)>,
-    /// 入る音の大きさごとの、出る音の大きさの平均と、重み
+    /// For each input level, the average output level and its weight
     curve: [(f32, f32); BINS],
     fresh: bool,
 }
@@ -347,9 +347,9 @@ impl Piece for Transfer {
             self.now.1 += 1;
             if self.now.1 >= long.max(1) {
                 let (sums, count) = std::mem::take(&mut self.now);
-                let [before, after] = sums.map(|sum| decibels(sum / count as f32 * 2.0)); // いっぱいの正弦波が 0 dB
+                let [before, after] = sums.map(|sum| decibels(sum / count as f32 * 2.0)); // a full sine is 0 dB
                 if before <= FLOOR {
-                    continue; // 鳴っていない間は、前の様子を残す
+                    continue; // while nothing plays, keep what was there
                 }
                 if self.points.len() == POINTS {
                     self.points.pop_front();
@@ -367,12 +367,12 @@ impl Piece for Transfer {
     }
 }
 
-// ---- 元の波形 ----
+// ---- The waveform that came in ----
 
 struct Ghost {
     wide: f32,
     queue: Queue,
-    past: Vec<[(f32, f32); 2]>, // 前と後の、いちばん下と上
+    past: Vec<[(f32, f32); 2]>, // the lowest and the highest, before and after
     now: [(f32, f32); 2],
     count: usize,
     held: bool,
@@ -436,12 +436,12 @@ impl Piece for Ghost {
     }
 }
 
-// ---- 変わった分だけ ----
+// ---- Only the change ----
 
 struct Residue {
     wide: f32,
     queue: Queue,
-    ears: [Ear; 2], // 元の音と、変わった分
+    ears: [Ear; 2], // the original sound, and the change
     level: [[f32; BANDS]; 2],
     gain: Gain,
 }
@@ -449,7 +449,7 @@ impl Residue {
     fn new(wide: f32) -> Self {
         Residue { wide, queue: Queue::default(), ears: Default::default(), level: [[QUIET; BANDS]; 2], gain: Gain::default() }
     }
-    /// 変わった分の、元の音との比。−100 dBFS より小さければ、変わっていない
+    /// The change next to the original sound. Below −100 dBFS, nothing changed
     fn amount(&self) -> String {
         self.gain.change().filter(|_| self.gain.power[1] > 1.0e-10).map_or("No change".into(), signed)
     }
@@ -493,9 +493,9 @@ impl Piece for Residue {
     }
 }
 
-// ---- 見本 ----
+// ---- Sample ----
 
-/// 部品だけを見せるとき用。届いた音に、低い所を下げて、大きい所を抑える仮の処理をかけて「後の音」にする
+/// For showing a part on its own. The "after" sound is made by a stand-in that lowers the bass and holds down the loud parts of the sound that arrives
 struct Trial {
     piece: Box<dyn Piece>,
     low: [f32; 2],
@@ -558,7 +558,7 @@ mod tests {
 
     const RATE: f32 = 48000.0;
 
-    /// 3 分の 1 オクターブごとに同じ強さの音を重ねる。`gain` は、その音を何倍にするか
+    /// Stacks tones of equal strength, a third of an octave apart. `gain` is how many times to multiply each one
     fn tones(gain: impl Fn(f32) -> f32) -> Vec<f32> {
         let hertz: Vec<f32> = (0..24).map(|i| 60.0 * 2.0_f32.powf(i as f32 / 3.0)).filter(|hz| *hz < 16000.0).collect();
         let long = 96_000;
@@ -571,7 +571,7 @@ mod tests {
         }
         out
     }
-    /// `after` は `before` より `late` サンプル遅れて出る。窓の 1 コマ（800 サンプル）ごとに渡す
+    /// `after` comes out `late` samples later than `before`. Handed over one window frame (800 samples) at a time
     fn feed(piece: &mut dyn Piece, before: &[f32], after: &[f32], late: usize) {
         let mut out = vec![0.0; late];
         out.extend(after);
@@ -583,7 +583,7 @@ mod tests {
     }
 
     #[test]
-    fn 前と後_効き方の曲線が_本当の答えと合う() {
+    fn before_and_after_the_curve_matches_the_true_answer() {
         let gain = |hz: f32| if hz < 500.0 { -9.0 } else if hz < 4000.0 { 0.0 } else { 4.5 };
         let (before, after) = (tones(|_| 1.0), tones(|hz| 10.0_f32.powf(gain(hz) / 20.0)));
         for late in [0, 37, 2048, 20_000] {
@@ -591,20 +591,20 @@ mod tests {
             feed(&mut piece, &before, &after, late);
             for hz in [120.0, 240.0, 960.0, 1920.0, 7680.0] {
                 let i = ((hz / 20.0_f32).ln() / 1000.0_f32.ln() * (BANDS - 1) as f32).round() as usize;
-                assert!((piece.curve[i] - gain(hz)).abs() < 0.3, "遅れ {late}、{hz} Hz：{} dB、答えは {} dB", piece.curve[i], gain(hz));
+                assert!((piece.curve[i] - gain(hz)).abs() < 0.3, "late by {late}, {hz} Hz: {} dB, the answer is {} dB", piece.curve[i], gain(hz));
             }
             assert_eq!(piece.goal(), 12.0);
         }
     }
 
-    /// 遅れるだけの製品なら、変わった分は 0。遅れを知らされなければ、そうはならない
+    /// For a product that only delays, the change is 0. If the delay is not reported, it is not
     #[test]
-    fn 前と後_遅れるだけなら_変わった分は_0() {
+    fn before_and_after_a_delay_alone_leaves_a_change_of_0() {
         let sound = tones(|_| 1.0);
         for late in [0, 1, 4096] {
             let mut piece = Residue::new(BROAD);
             feed(&mut piece, &sound, &sound, late);
-            assert!(piece.level[1].iter().all(|db| *db <= QUIET + 0.1), "遅れ {late}");
+            assert!(piece.level[1].iter().all(|db| *db <= QUIET + 0.1), "late by {late}");
             assert_eq!(piece.says(), "Changed part: No change");
         }
         let mut piece = Residue::new(BROAD);
@@ -613,18 +613,18 @@ mod tests {
             piece.weigh(&Change { before: one(before), after: one(&after[..before.len()]), late: 0 });
             piece.step(1.0 / 60.0);
         }
-        assert!(piece.gain.change().unwrap() > -60.0, "ずれているのに、変わっていないことになった");
+        assert!(piece.gain.change().unwrap() > -60.0, "it is out of line, but counts as unchanged");
     }
 
     #[test]
-    fn 前と後_大きさの変化と_下げ方の線() {
+    fn before_and_after_the_change_in_level_and_the_in_out_line() {
         let sound = tones(|_| 1.0);
         let half: Vec<f32> = sound.iter().map(|x| x * 0.5).collect();
         let mut piece = Overlay::new(BROAD);
         feed(&mut piece, &sound, &half, 512);
         assert!((piece.gain.change().unwrap() + 6.02).abs() < 0.05, "{:?}", piece.gain.change());
         assert_eq!(piece.says(), "Change −6.0 dB");
-        // −20 dB より上を、半分に縮める製品。大きさを、ゆっくり −50 dB から 0 dB まで上げる
+        // A product that halves everything above −20 dB. The level rises slowly from −50 dB to 0 dB
         let line = |db: f32| if db < -20.0 { db } else { -20.0 + (db + 20.0) * 0.5 };
         let [before, after]: [Vec<f32>; 2] = [|db| db, line].map(|out: fn(f32) -> f32| {
             (0..192_000).map(|i| (i as f32 * 0.13).sin() * 10.0_f32.powf(out(-50.0 + 50.0 * i as f32 / 192_000.0) / 20.0)).collect()
@@ -633,13 +633,13 @@ mod tests {
         feed(&mut piece, &before, &after, 256);
         for (i, (db, count)) in piece.curve.iter().enumerate().filter(|(_, one)| one.1 > 2.0) {
             let middle = FLOOR + (i as f32 + 0.5) * NOTCH;
-            assert!((db - line(middle)).abs() < 0.8, "入る音 {middle} dB：{db} dB（{count} 点）、答えは {} dB", line(middle));
+            assert!((db - line(middle)).abs() < 0.8, "input {middle} dB: {db} dB ({count} points), the answer is {} dB", line(middle));
         }
         assert!(piece.curve.iter().filter(|one| one.1 > 2.0).count() >= 15);
     }
 
     #[test]
-    fn 前と後_音がなければ_計算も描き直しもしない() {
+    fn before_and_after_no_sound_means_no_math_and_no_redraw() {
         for entry in CHANGE {
             let mut piece = (entry.make)();
             let quiet = [0.0; 800];

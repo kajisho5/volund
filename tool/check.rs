@@ -1,4 +1,4 @@
-//! volund check：コンパイラも SDK も使わずに、設定と番号を確かめる（検査 C、docs/spec.md 15 章）
+//! volund check: checks the settings and the numbers without a compiler or an SDK (the C checks, docs/spec.md, chapter 15)
 
 use crate::cli::{Args, Opt};
 use crate::files::{self, from};
@@ -23,12 +23,12 @@ pub fn options() -> Vec<Opt> {
     vec![Opt::value("--all", "DIR", all).not_with("--break"), Opt::flag("--break", force)]
 }
 
-/// 道具と cargo が作るフォルダか、隠しフォルダ。調べない
+/// A folder made by the tool or by cargo, or a hidden folder. Not looked into
 pub fn is_made(name: &str) -> bool {
     matches!(name, "build" | "dist" | "target") || name.starts_with('.')
 }
 
-/// 製品 1 つの検査。forge と temper も、始める前にこれを呼ぶ。force は lock::update と同じ
+/// Checks one product. forge and temper call this too before they start. force is the same as in lock::update
 pub fn inspect(root: &Path, report: &mut Report, force: bool) -> Done<(Project, Lock)> {
     let before = report.errors();
     let product = project::load(root, report)?;
@@ -38,7 +38,7 @@ pub fn inspect(root: &Path, report: &mut Report, force: bool) -> Done<(Project, 
         look_for_uncommitted(root, report);
         check_aax(&product, report);
     } else {
-        report.skip("C05", pick("先に C03 を直す", "fix C03 first")); // volund.lock を読めなかった
+        report.skip("C05", pick("先に C03 を直す", "fix C03 first")); // volund.lock could not be read
     }
     let failed = report.errors() - before;
     if failed > 0 {
@@ -48,7 +48,7 @@ pub fn inspect(root: &Path, report: &mut Report, force: bool) -> Done<(Project, 
     Ok((product, numbers?))
 }
 
-/// C03：volund.toml だけをコミットして、番号の記録を忘れていないか
+/// C03: was only volund.toml committed, and the record of numbers forgotten?
 fn look_for_uncommitted(root: &Path, report: &mut Report) {
     if !git::is_inside(root) {
         if let Some(trouble) = git::trouble(root) {
@@ -76,7 +76,7 @@ fn look_for_uncommitted(root: &Path, report: &mut Report) {
     }
 }
 
-/// C05：AAX を作るときに要る指定がそろっているか。チャンネル構成ごとの番号は、lock::update がいつもそろえる
+/// C05: is everything AAX needs written down? The numbers for each channel layout are always filled in by lock::update
 fn check_aax(product: &Project, report: &mut Report) {
     if !product.formats.iter().any(|name| name == "aax") {
         return report.skip("C05", pick("formats.build に aax がない", "formats.build does not include aax"));
@@ -117,7 +117,7 @@ fn check_aax(product: &Project, report: &mut Report) {
     }
 }
 
-/// 入れてはいけないファイルなら、その種類（日本語、英語）。name は「/」でつないだ場所
+/// If the file must not be included, what kind it is (Japanese, English). name is a path joined with "/"
 fn forbidden(name: &str) -> Option<(&'static str, &'static str)> {
     let name = name.to_ascii_lowercase();
     let mut folders: Vec<&str> = name.split('/').collect();
@@ -132,7 +132,7 @@ fn forbidden(name: &str) -> Option<(&'static str, &'static str)> {
     (is_env || matches!(kind, "p8" | "p12" | "pfx" | "pem" | "key")).then_some(("鍵や秘密の設定", "a key or secret settings"))
 }
 
-/// 「-----BEGIN PRIVATE KEY-----」の形の行があるか
+/// Is there a line in the form of "-----BEGIN PRIVATE KEY-----"?
 fn holds_private_key(data: &[u8]) -> bool {
     let is_head = |part: &str| part.starts_with("BEGIN ") && part.ends_with("PRIVATE KEY") && part.bytes().all(|b| b == b' ' || b.is_ascii_uppercase());
     let text = String::from_utf8_lossy(data);
@@ -140,7 +140,7 @@ fn holds_private_key(data: &[u8]) -> bool {
     parts.windows(3).any(|three| is_head(three[1]))
 }
 
-/// C06：リポジトリに入れてはいけないもの。git の中では、コミットされうるファイルだけを見る
+/// C06: things that must not go into the repository. Inside git, only files that could be committed are looked at
 fn look_for_forbidden(root: &Path, report: &mut Report) {
     let mut names: Vec<PathBuf> = match git(root, &["ls-files", "-z", "--cached", "--others", "--exclude-standard"]) {
         Some(listed) => listed.split(|&b| b == 0).filter(|name| !name.is_empty()).map(|name| root.join(native(name))).collect(),
@@ -160,7 +160,7 @@ fn look_for_forbidden(root: &Path, report: &mut Report) {
                 }
             }
         }
-        // SDK は何百もファイルがあるので、種類ごとに 1 つだけ出す
+        // an SDK has hundreds of files, so only one of each kind is reported
         let Some((ja, en)) = kind.filter(|kind| !told.contains(kind)) else { continue };
         told.push((ja, en));
         let title = say!("{}が、製品のフォルダに入っている", "the product folder contains {}", pick(ja, en));
@@ -169,7 +169,7 @@ fn look_for_forbidden(root: &Path, report: &mut Report) {
     }
 }
 
-/// git が出したファイルの名前
+/// The name of a file as given by git
 fn native(name: &[u8]) -> OsString {
     #[cfg(unix)]
     return std::os::unix::ffi::OsStringExt::from_vec(name.to_vec());
@@ -177,13 +177,13 @@ fn native(name: &[u8]) -> OsString {
     String::from_utf8_lossy(name).into_owned().into()
 }
 
-/// 調べるフォルダ 1 つ
+/// One folder to look into
 pub struct Folder {
     pub path: PathBuf,
     pub files: Vec<PathBuf>,
 }
 
-/// top と、その中の調べるフォルダの全部。links なら、リンクの先も見る。リンクの輪に入らないよう、同じ所は 1 回だけ
+/// top, and all the folders to look into inside it. With links, links are followed too. Each place is visited only once, so as not to go around in circles
 pub fn walk(top: &Path, links: bool) -> Vec<Folder> {
     let (mut found, mut seen, mut rest) = (Vec::new(), Vec::new(), vec![top.to_path_buf()]);
     while let Some(path) = rest.pop() {
@@ -201,14 +201,14 @@ pub fn walk(top: &Path, links: bool) -> Vec<Folder> {
     found
 }
 
-/// C04：製品どうしで、番号や名前が重なっていないか。直すほうのフォルダを返す
+/// C04: do numbers or names clash between products? Returns the folders of the ones to change
 fn look_for_clashes(products: &[(String, Project, Lock)], report: &mut Report) -> Vec<String> {
-    let mut owners: Vec<(&str, String, &str)> = Vec::new(); // 何の番号か、その値、持ち主のフォルダ
+    let mut owners: Vec<(&str, String, &str)> = Vec::new(); // which number it is, its value, the folder of its owner
     let mut clashed = Vec::new();
     for (folder, p, n) in products {
         let ids = [
             ("plugin.id", p.id.clone()),
-            ("plugin.name", p.name.to_uppercase().to_lowercase()), // ファイルの名前になる。大文字と小文字を区別しない OS がある
+            ("plugin.name", p.name.to_uppercase().to_lowercase()), // it becomes a file name, and some systems do not tell upper from lower case
             ("vst3", n.id("vst3").to_string()),
             ("AU", format!("{} {} {}", n.id("au_type"), n.id("au_subtype"), p.maker_code)),
             ("AAX", format!("{} {}", p.maker_code, n.id("aax_product"))),
@@ -221,7 +221,7 @@ fn look_for_clashes(products: &[(String, Project, Lock)], report: &mut Report) -
             }
         }
         if same.iter().any(|one| one.0 == "plugin.id") {
-            same.retain(|one| one.0.starts_with("plugin.")); // ほかの番号は plugin.id から決まるので、どれも同じになる
+            same.retain(|one| one.0.starts_with("plugin.")); // the other numbers follow from plugin.id, so they would all be the same
         }
         for (key, value, first) in same {
             let item = if key == "plugin.name" { key } else { "plugin.id" };
@@ -247,7 +247,7 @@ fn check_all(top: &Path, report: &mut Report) -> Done<()> {
         let mut own = Report::new(&report.command);
         match inspect(folder, &mut own, false) {
             Ok((product, numbers)) => products.push((name.clone(), product, numbers)),
-            Err(_) => bad.push(name.clone()), // 理由は own に入っている。ほかの製品は続けて調べる
+            Err(_) => bad.push(name.clone()), // the reason is in own. The other products are still checked
         }
         for problem in &mut own.problems {
             problem.file = problem.file.take().map(|file| format!("{name}/{file}"));
@@ -267,23 +267,23 @@ fn check_all(top: &Path, report: &mut Report) -> Done<()> {
     Ok(())
 }
 
-/// 製品名と、互換を壊す変更の知らせ。なければ None
+/// The name of the product, and the messages about the changes that break compatibility. None if there are none
 fn breaking(root: &Path) -> Option<(String, String)> {
     let mut trial = Report::new("check");
-    let product = project::load(root, &mut trial).ok()?; // だめなら、同じ理由を、このあとの inspect が知らせる
+    let product = project::load(root, &mut trial).ok()?; // if it fails, the inspect that follows reports the same reason
     let _ = lock::update(&product, &mut trial, false).ok()?;
     trial.problems.retain(|problem| !problem.warning);
     (!trial.problems.is_empty()).then(|| (product.name, trial.lines().join("\n")))
 }
 
-/// 端末の前に、人がいるか。打ち込む側と、聞く文が出る側の、両方が端末
+/// Is there a person at the terminal? Both the side you type on and the side where the question appears are terminals
 pub fn has_person() -> bool {
     io::stdin().is_terminal() && io::stderr().is_terminal()
 }
-/// changes を見せて、製品名を打ち込んでもらう。違えば、終了コード 5 で止まる
+/// Shows changes and has the person type the name of the product. If it differs, stops with exit code 5
 pub fn ask_person(changes: &str, name: &str, report: &mut Report) -> Done<()> {
     let question = say!("続けるなら、製品名（{name}）を打ち込む：", "type the product name ({name}) to go on: ");
-    let _ = write!(io::stderr(), "{changes}\n{question}"); // 書けない端末なら、答えも来ない
+    let _ = write!(io::stderr(), "{changes}\n{question}"); // if the terminal cannot be written to, no answer comes either
     if ask()?.trim() == name {
         return Ok(());
     }
@@ -291,7 +291,7 @@ pub fn ask_person(changes: &str, name: &str, report: &mut Report) -> Done<()> {
     report.stop(PERSON, Problem::new("person", title))
 }
 
-/// --break：互換を壊してよいかを、端末の前の人に確かめる。壊すものがなければ聞かずに false
+/// --break: asks the person at the terminal whether breaking compatibility is all right. If nothing breaks, false without asking
 fn confirm(root: &Path, report: &mut Report) -> Done<bool> {
     let mut refuse = |title| report.stop(PERSON, Problem::new("person", title));
     if !has_person() {
@@ -301,7 +301,7 @@ fn confirm(root: &Path, report: &mut Report) -> Done<bool> {
     let Some((name, changes)) = &shown else { return Ok(false) };
     ask_person(changes, name, report)?;
     if breaking(root) != shown {
-        // 見せていない変更まで、認めたことにしない
+        // changes that were not shown do not count as accepted
         let title = pick(
             "聞いている間に設定が変わったので、何も変えていない。もう一度実行する",
             "the settings changed while asking; nothing was changed. Run this again",
@@ -311,13 +311,13 @@ fn confirm(root: &Path, report: &mut Report) -> Done<bool> {
     Ok(true)
 }
 
-/// 端末で 1 行を待つ
+/// Waits for one line from the terminal
 fn ask() -> Done<String> {
     let (tell, told) = mpsc::channel();
     thread::spawn(move || {
         let mut line = String::new();
-        let _ = io::stdin().read_line(&mut line); // 読めなければ、空のまま
-        let _ = tell.send(line); // 先に止まっていれば、聞く人はもういない
+        let _ = io::stdin().read_line(&mut line); // if it cannot be read, it stays empty
+        let _ = tell.send(line); // if this was stopped first, nobody is listening any more
     });
     let answer = wait_for(|| match told.try_recv() {
         Ok(line) => Ok(Some(line)),

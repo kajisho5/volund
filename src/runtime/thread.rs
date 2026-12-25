@@ -1,12 +1,12 @@
-//! 今のスレッドの番号。標準の `std::thread::current()` は、初めて呼ばれたスレッドでメモリを確保し、
-//! そのスレッドが終わるまでプラグインのファイルが閉じなくなるので、使わない
+//! The number of the present thread. The standard `std::thread::current()` allocates memory on a thread where it is called for the first time,
+//! and the file of the plugin then cannot be closed until that thread ends, so it is not used
 
 #[cfg(unix)]
 pub(crate) fn id() -> usize {
     unsafe extern "C" {
-        fn pthread_self() -> usize; // Linux では整数、macOS ではポインター。どちらもこの大きさ
+        fn pthread_self() -> usize; // an integer on Linux, a pointer on macOS. Both have this size
     }
-    // SAFETY: いつ、どのスレッドから呼んでもよい
+    // SAFETY: it may be called at any time, from any thread
     unsafe { pthread_self() }
 }
 
@@ -16,6 +16,6 @@ pub(crate) fn id() -> usize {
     unsafe extern "system" {
         fn GetCurrentThreadId() -> u32;
     }
-    // SAFETY: いつ、どのスレッドから呼んでもよい
+    // SAFETY: it may be called at any time, from any thread
     unsafe { GetCurrentThreadId() as usize }
 }

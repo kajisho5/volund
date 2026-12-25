@@ -1,4 +1,4 @@
-//! 入口。共通の指定を読み、コマンドを動かし、結果と終了コードを出す（docs/spec.md 13・14 章）
+//! The entry. Reads the common options, runs the command, and gives the result and the exit code (docs/spec.md, chapters 13 and 14)
 
 use crate::report::{Done, FAILED, OK, Problem, Report, STOPPED, Stop, USAGE};
 use crate::text::{nearest, pick, say, speak_english};
@@ -11,11 +11,11 @@ use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
 struct Command {
-    names: &'static [&'static str], // 2 つ目からは別名
+    names: &'static [&'static str], // the second and later ones are aliases
     about: (&'static str, &'static str),
-    does: Option<Does>, // まだ作っていなければ None
+    does: Option<Does>, // None if it is not made yet
 }
-/// そのコマンドだけの指定と、仕事
+/// The options of this command only, and its work
 type Does = (fn() -> Vec<Opt>, fn(&Args, &mut Report) -> Done<()>);
 
 const COMMANDS: [Command; 13] = {
@@ -39,15 +39,15 @@ const COMMANDS: [Command; 13] = {
     ]
 };
 
-// ---- 指定 ----
+// ---- Options ----
 
-/// 指定 1 つの決まり
+/// The rules for one option
 pub struct Opt {
-    name: &'static str,    // 「-」で始まらないものは、名前なしで書く。必ず要る
-    value: &'static str,   // 値の呼び名。空なら、値のない指定
-    choices: &'static [&'static str], // 選べる値。空なら何でも
-    many: bool,            // 値を 1 つ以上、並べて書く。名前なしで書くものなら、いくつでも、なくてもよい
-    rival: &'static str,   // 一緒に使えない指定
+    name: &'static str,    // one that does not begin with "-" is written without a name and is required
+    value: &'static str,   // what the value is called. If empty, an option without a value
+    choices: &'static [&'static str], // the values you can choose. If empty, anything
+    many: bool,            // takes one or more values in a row. If written without a name, any number, or none
+    rival: &'static str,   // an option that cannot be used together with this one
     about: &'static str,
 }
 
@@ -71,7 +71,7 @@ impl Opt {
     fn is_plain(&self) -> bool {
         !self.name.starts_with('-')
     }
-    /// 使い方の一覧に出す形
+    /// The form shown in the usage list
     fn form(&self) -> String {
         let more = if self.many { " ..." } else { "" };
         let short = if self.name == "--help" { "-h, " } else { "" };
@@ -84,15 +84,15 @@ fn common() -> Vec<Opt> {
         Opt::flag("--help", pick("使い方を出す", "show this help")),
         Opt::flag("--json", pick("結果を JSON で出す", "print the result as JSON")),
         Opt::flag("--quiet", pick("うまくいったときは何も出さない", "print nothing on success")),
-        Opt::choice("--lang", "ja|en", &["ja", "en"], pick("表示の言語", "language of the messages")),
+        Opt::choice("--lang", "en|ja", &["en", "ja"], pick("表示の言語。書かなければ英語", "language of the messages; English by default")),
         Opt::value("-C", "DIR", pick("先にこのフォルダへ移る", "change to this folder first")),
     ]
 }
 
-/// 読み終えた指定
+/// The options that were read
 #[derive(Default)]
 pub struct Args {
-    pub root: PathBuf, // 製品のフォルダ
+    pub root: PathBuf, // the folder of the product
     found: Vec<(&'static str, OsString)>,
 }
 
@@ -100,7 +100,7 @@ impl Args {
     pub fn has(&self, name: &str) -> bool {
         self.value(name).is_some()
     }
-    /// 2 回書いてあれば、あとのほう
+    /// If it is written twice, the later one
     pub fn value(&self, name: &str) -> Option<&OsStr> {
         self.found.iter().rfind(|found| found.0 == name).map(|found| found.1.as_os_str())
     }
@@ -111,7 +111,7 @@ impl Args {
         self.found.iter().filter(|found| found.0 == name).map(|found| found.1.to_string_lossy().into_owned()).collect()
     }
 
-    /// words を読む。残りを返す。残るのは、名前なしで書いたもの（コマンドの名前）が、決まりより多いとき
+    /// Reads words and returns the rest. Something is left when there are more words without a name than the rules allow (such as the name of the command)
     fn read<'w>(&mut self, words: &'w [OsString], opts: &[Opt]) -> Result<&'w [OsString], String> {
         let mut rest = words;
         let mut plain = opts.iter().filter(|opt| opt.is_plain()).peekable();
@@ -172,16 +172,16 @@ impl Args {
     }
 }
 
-// ---- 使い方 ----
+// ---- Usage ----
 
-/// 左の列と、その説明
+/// The left column, and its description
 type Rows = Vec<(String, &'static str)>;
 
 fn rows(opts: &[Opt]) -> Rows {
     opts.iter().map(|opt| (opt.form(), opt.about)).collect()
 }
 
-/// 長い説明を、空白の所で折り返す。続きの行は `left` 文字下げる
+/// Wraps a long description at the spaces. The lines that follow are indented by `left` characters
 fn folded(text: &str, left: usize) -> String {
     let (mut lines, mut long) = (String::new(), left);
     for word in text.split(' ') {
@@ -198,7 +198,7 @@ fn folded(text: &str, left: usize) -> String {
     lines
 }
 
-/// 見出しの付いた一覧をいくつか。説明の始まる所をそろえる
+/// Several lists, each with a heading. The descriptions all start in the same column
 fn listed(parts: &[(&str, Rows)]) -> String {
     let width = parts.iter().flat_map(|part| &part.1).map(|row| row.0.len()).max().unwrap_or_default();
     let one = |(title, rows): &(&str, Rows)| {
@@ -211,7 +211,7 @@ fn listed(parts: &[(&str, Rows)]) -> String {
 fn top_help(opts: &[Opt]) -> String {
     let usage = pick("使い方: volund [共通の指定] <コマンド> [指定]", "usage: volund [common options] <command> [options]");
     let about = pick("オーディオプラグインを作り、検査する。", "Build and test audio plug-ins.");
-    let more = pick("コマンドごとの使い方: volund <コマンド> --help\n\nAI は、まずこれを読む:\n  volund docs guide", "for each command: volund <command> --help\n\nAI agents, read this first:\n  volund docs guide --lang en");
+    let more = pick("コマンドごとの使い方: volund <コマンド> --help\n\nAI は、まずこれを読む:\n  volund docs guide --lang ja", "for each command: volund <command> --help\n\nAI agents, read this first:\n  volund docs guide");
     let commands = COMMANDS.iter().map(|command| (command.names[0].to_string(), pick(command.about.0, command.about.1))).collect();
     let lists = listed(&[(pick("コマンド:", "commands:"), commands), (pick("指定:", "options:"), rows(opts))]);
     format!("{usage}\n\n{about}\n\n{lists}\n\n{more}")
@@ -225,7 +225,7 @@ fn help(command: &Command, opts: &[Opt]) -> String {
     format!("{usage}\n\n{about}\n\n{lists}")
 }
 
-// ---- 動かす ----
+// ---- Running ----
 
 fn attempt(words: &[OsString], args: &mut Args, report: &mut Report) -> Done<()> {
     let refuse = |report: &mut Report, title: String, prog: &str| {
@@ -264,7 +264,7 @@ fn attempt(words: &[OsString], args: &mut Args, report: &mut Report) -> Done<()>
     };
     let mut opts = options();
     if args.has("--help") || rest.iter().any(|word| word == "-h" || word == "--help") {
-        tell(report, help(command, &opts)); // 足りない指定があっても、使い方は出す
+        tell(report, help(command, &opts)); // the usage is shown even if a required option is missing
         return Ok(());
     }
     opts.extend(common());
@@ -284,11 +284,11 @@ fn attempt(words: &[OsString], args: &mut Args, report: &mut Report) -> Done<()>
     run(args, report)
 }
 
-/// 指定を読む前の誤りも、頼まれた言語で出すため、先に --lang だけを見る
+/// Looks at --lang alone first, so that mistakes found before the options are read also come in the language asked for
 fn is_english(words: &[OsString]) -> bool {
     let after = words.windows(2).filter(|two| two[0] == "--lang").map(|two| (&two[1], "en", "ja"));
     let joined = words.iter().map(|word| (word, "--lang=en", "--lang=ja"));
-    after.chain(joined).rfind(|(word, en, ja)| *word == en || *word == ja).is_some_and(|(word, en, _)| word == en)
+    after.chain(joined).rfind(|(word, en, ja)| *word == en || *word == ja).is_none_or(|(word, en, _)| word == en)
 }
 
 pub fn main(words: &[OsString]) -> ExitCode {
@@ -313,7 +313,7 @@ pub fn main(words: &[OsString]) -> ExitCode {
     let json = args.has("--json") || words.iter().any(|word| word == "--json");
     let log = Path::new("build").join("log").join(format!("{}.txt", report.command));
     if let Err(e) = report.show(json, args.has("--quiet"), &log)
-        && e.kind() != ErrorKind::BrokenPipe // 「| head」などで、読む側が先に閉じただけなら、何も言わない
+        && e.kind() != ErrorKind::BrokenPipe // if the reader merely closed first, as with "| head", nothing is said
     {
         let _ = writeln!(std::io::stderr(), "{}", say!("volund: 結果を書き出せない：{e}", "volund: cannot write the result: {e}"));
         report.code = report.code.max(FAILED);

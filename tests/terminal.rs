@@ -1,18 +1,18 @@
-//! 端末の前に人がいるときの動きを試す部品。端末は script（util-linux）が作る
+//! Parts for testing what happens when a person is at the terminal. script (util-linux) makes the terminal
 
 use crate::scene::Scene;
 use std::fs;
 use std::io::{Read, Write};
 use std::process::{Command, Stdio};
 
-/// line を、端末につないだシェルで動かす
+/// Runs line in a shell connected to a terminal
 pub fn shell(scene: &Scene, line: &str) -> Command {
     let mut command = scene.command("script");
     command.env("VOLUND", env!("CARGO_BIN_EXE_volund")).env("SHELL", "/bin/sh").args(["-qefc", line, "/dev/null"]);
     command
 }
 
-/// volund を words で動かす。聞かれたら act をして、answer を打つ。戻り値は、終了コード、端末に出た文、標準出力
+/// Runs volund with words. When asked, does act and types answer. Returns the exit code, what appeared in the terminal, and standard output
 pub fn answer(scene: &Scene, words: &str, answer: &str, act: impl FnOnce()) -> (Option<i32>, String, String) {
     let line = format!("echo $$ > pid.txt; exec \"$VOLUND\" {words} > out.txt");
     let mut child = shell(scene, &line).stdin(Stdio::piped()).stdout(Stdio::piped()).spawn().unwrap();
@@ -20,7 +20,7 @@ pub fn answer(scene: &Scene, words: &str, answer: &str, act: impl FnOnce()) -> (
     let mut more = [0; 4096];
     while let Ok(count @ 1..) = shown.read(&mut more) {
         screen.extend(&more[..count]);
-        if String::from_utf8_lossy(&screen).contains("打ち込む：")
+        if String::from_utf8_lossy(&screen).contains("to go on: ")
             && let Some(act) = act.take()
         {
             act();

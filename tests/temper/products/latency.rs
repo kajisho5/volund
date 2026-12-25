@@ -1,4 +1,4 @@
-//! S03：64 サンプル遅らせて、32 と報告する
+//! S03: delays by 64 samples and reports 32
 
 mod delay;
 

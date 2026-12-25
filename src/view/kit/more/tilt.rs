@@ -1,4 +1,4 @@
-//! 低い音と高い音のつり合い。作り方の説明（docs/window.md 3 章）は、このファイルをそのまま載せている
+//! Low notes against high notes. The guide (docs/window.md, chapter 3) prints this file as it is
 
 use crate::view::gauge::{Gauge, Reads};
 use crate::view::kit::Entry;
@@ -8,36 +8,36 @@ use crate::view::piece::{Phase, Piece, Sound, Touch};
 use crate::view::sheet::{FAINT, INK, MARKS, SOFT, Sheet, Side};
 use std::f32::consts::TAU;
 
-/// 製品の窓で使うための 1 行：名前、何を見せるか、描いてある所の左と右の端、作り方
+/// One line for product windows: name, what it reads, left and right edge of the drawing, how to make it
 pub const GAUGE: Gauge = Gauge { name: "tilt", reads: Reads::Sound, area: (16.0, 144.0), make: |_| Box::new(Tilt::default()) };
-/// 部品の一覧に載せる 1 行：英語と日本語の、名前と説明
+/// One line for the list of parts: name and description, in English and Japanese
 pub const ENTRY: Entry = Entry {
     name: ["Tilt", "つり合い"],
     say: ["The louder half sinks. Hold to freeze", "大きいほうが沈む。押している間は止まる"],
     make: || Box::new(Tilt::default()),
 };
 
-/// 覚えておくもの
+/// What it remembers
 #[derive(Default)]
 struct Tilt {
-    low: [f32; 2],   // 左右の音から取り出した、低い音
-    power: [f32; 2], // 低い音と高い音の強さ
-    lean: Spring,    // 傾き。-1 で左（低い音）、1 で右（高い音）がいちばん沈む
-    held: bool,      // 押している間は true
+    low: [f32; 2],   // low notes taken from left and right
+    power: [f32; 2], // strength of the low and the high notes
+    lean: Spring,    // at -1 the left (low) is all the way down, at 1 the right (high)
+    held: bool,      // true while pressed
 }
 
 impl Piece for Tilt {
-    /// 大きさ
+    /// Size
     fn size(&self) -> (f32, f32) {
         (160.0, 96.0)
     }
 
-    /// 音が届いた。音のスレッドではないので、ゆっくりでもよい
+    /// Sound arrived. This is not the audio thread, so there is no rush
     fn hear(&mut self, sound: &Sound) {
         if self.held {
             return;
         }
-        let part = 1.0 - (-TAU * 640.0 / sound.rate).exp(); // 640 Hz で分ける。20 Hz と 20 kHz の、ちょうどまんなか
+        let part = 1.0 - (-TAU * 640.0 / sound.rate).exp(); // splits at 640 Hz, halfway between 20 Hz and 20 kHz
         for (&l, &r) in sound.left.iter().zip(sound.right) {
             for (low, x) in self.low.iter_mut().zip([l, r]) {
                 *low += part * (x - *low);
@@ -47,28 +47,28 @@ impl Piece for Tilt {
         }
     }
 
-    /// 時間が進んだ。まだ動いているなら true。false を返すと、次に触れるか音が来るまで描かない
+    /// Time passed. Return true while it still moves. After false, nothing is drawn until a touch or sound
     fn step(&mut self, seconds: f32) -> bool {
         if self.held {
             return false;
         }
-        let [low, high] = self.power.map(|power| power * (-seconds / 0.3).exp()); // 0.3 秒ほどの平均
+        let [low, high] = self.power.map(|power| power * (-seconds / 0.3).exp()); // average over about 0.3 seconds
         let sounds = low + high > 1.0e-4;
         self.power = if sounds { [low, high] } else { [0.0; 2] };
-        let goal = if sounds { ((high / low).log10() * 10.0 / 12.0).clamp(-1.0, 1.0) } else { 0.0 }; // 12 dB の差で、いっぱい
+        let goal = if sounds { ((high / low).log10() * 10.0 / 12.0).clamp(-1.0, 1.0) } else { 0.0 }; // 12 dB apart is all the way
         self.lean.go(goal, 0.09, 0.002, seconds) || sounds
     }
 
-    /// 今の様子を描く。覚えているものだけで決まる
+    /// Draws how it stands. Only what it remembers decides the picture
     fn draw(&self, to: &mut Sheet) {
         let end = |side: f32| at(80.0 + 61.0 * side, 40.0 + 22.0 * self.lean.at * side);
-        to.line(at(16.0, 40.0), at(144.0, 40.0), 1.2, FAINT); // つり合った所
+        to.line(at(16.0, 40.0), at(144.0, 40.0), 1.2, FAINT); // where it balances
         to.line(end(-1.0), end(1.0), 6.5, INK);
         to.text("Low", at(16.0, 84.0), MARKS, SOFT, Side::Left);
         to.text("High", at(144.0, 84.0), MARKS, SOFT, Side::Right);
     }
 
-    /// ここを押したら、離すまで自分のものにする
+    /// Once pressed here, the finger belongs to this part until it lets go
     fn grabs(&self, _: Point) -> bool {
         true
     }
@@ -81,12 +81,12 @@ impl Piece for Tilt {
         }
     }
 
-    /// 初めに戻す。どの部品にも要る
+    /// Back to the start. Every part needs this
     fn reset(&mut self) {
         *self = Tilt { lean: self.lean, ..Tilt::default() };
     }
 
-    /// 今の値を言葉にする
+    /// The value now, in words
     fn says(&self) -> String {
         format!("Tilt {:+.1} dB", self.lean.at * 12.0)
     }
@@ -97,7 +97,7 @@ mod tests {
     use super::*;
     use crate::tests::play;
 
-    /// 答えの分かっている音で確かめる
+    /// Checked with sounds whose answer is known
     #[test]
     fn the_louder_half_sinks() {
         let hear = |notes: &[f32]| {

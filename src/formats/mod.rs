@@ -1,4 +1,4 @@
-//! ホストの形式ごとの口。どれも、同じ `Instance` を動かす
+//! The interface for each host format. All of them run the same `Instance`
 
 #[cfg(any(test, target_os = "macos"))]
 pub(crate) mod au;
@@ -15,13 +15,13 @@ use crate::view::screen::Screen;
 use std::ffi::{c_char, c_int, c_void};
 use std::ptr::null_mut;
 
-/// プラグイン 1 個の中身。`T` は、その形式の口が音声スレッドで使うもの
+/// The contents of one plugin. `T` is what the interface of that format uses on the audio thread
 pub(crate) struct Unit<T> {
     pub it: Instance,
     pub room: Room<Sound<T>>,
 }
 
-/// 音声スレッドが使う部分
+/// The part the audio thread uses
 pub(crate) struct Sound<T> {
     pub stage: Stage,
     pub own: T,
@@ -41,41 +41,41 @@ impl<T> Unit<T> {
         Unit { it, room: Room::new(Sound { stage, own }) }
     }
 
-    /// メインスレッドから、音を止める。音声スレッドの 1 ブロックが終わるのを待つ
+    /// Stops the sound, from the main thread. Waits for the audio thread to finish its current block
     pub(crate) fn stop(&self) {
         if let Some(mut sound) = self.room.enter() {
             self.it.deactivate(&mut sound.stage);
         }
     }
 
-    /// 検査の道具に渡す口
+    /// What is handed to the tool for the checks
     ///
     /// # Safety
-    /// 返したものを使っている間、`this` の場所が動かず、消えないこと
+    /// While what is returned is in use, `this` must not move or go away
     pub(crate) unsafe fn inspector(this: *const Self) -> Inspector {
         unsafe extern "C" fn force<T>(this: *mut c_void, pace: c_int) {
-            // SAFETY: inspector() の約束どおり。ほかの 2 つも同じ
+            // SAFETY: as promised to inspector(). The same for the ones below
             let unit = unsafe { &*this.cast::<Unit<T>>() };
             unit.it.force(pace.into());
         }
         unsafe extern "C" fn memory<T>(this: *mut c_void) -> f64 {
-            // SAFETY: 同じ
+            // SAFETY: the same
             let unit = unsafe { &*this.cast::<Unit<T>>() };
             shielded(|| unit.room.enter().map_or(0.0, |sound| sound.stage.engine().memory())).unwrap_or(0.0)
         }
         unsafe extern "C" fn spared<T>(this: *mut c_void) -> i64 {
-            // SAFETY: 同じ
+            // SAFETY: the same
             let unit = unsafe { &*this.cast::<Unit<T>>() };
             let count = || unit.room.enter()?.stage.engine().replay().map(|r| r.spared() as i64);
             shielded(count).ok().flatten().unwrap_or(-1)
         }
         unsafe extern "C" fn trouble(_: *mut c_void, to: *mut c_char, size: usize) {
             let text = shielded(last_panic).unwrap_or_default();
-            // SAFETY: to には、size バイトの場所がある
+            // SAFETY: to has a place of size bytes
             copy_text(unsafe { std::slice::from_raw_parts_mut(to, size) }, &text);
         }
         unsafe extern "C" fn look<T>(this: *mut c_void, look: *mut Look, to: *mut u32) {
-            // SAFETY: 同じ。look は、呼んでいる間、読み書きできる
+            // SAFETY: the same. look can be read and written during the call
             let (it, look) = unsafe { (&(*this.cast::<Unit<T>>()).it, &mut *look) };
             let _ = shielded(|| {
                 let values: Vec<f64> = (0..it.info().params.len()).map(|i| it.value(i)).collect();
@@ -83,13 +83,13 @@ impl<T> Unit<T> {
                 (look.width, look.height) = (screen.width as c_int, screen.height as c_int);
                 if !to.is_null() {
                     screen.settle(look, &values, || it.taste(), |hear| it.play(&values, hear));
-                    // SAFETY: to には、大きさのとおりの場所がある
+                    // SAFETY: to has a place as large as the size says
                     screen.paint_into(unsafe { std::slice::from_raw_parts_mut(to, screen.width * screen.height) });
                 }
             });
         }
         unsafe extern "C" fn words<T>(this: *mut c_void, look: *const Look, to: *mut Word, room: c_int) -> c_int {
-            // SAFETY: 同じ。look は読めて、to には room 個書ける
+            // SAFETY: the same. look can be read, and room items can be written to to
             let (it, look) = unsafe { (&(*this.cast::<Unit<T>>()).it, &*look) };
             let words = shielded(|| {
                 let values: Vec<f64> = (0..it.info().params.len()).map(|i| it.value(i)).collect();
@@ -103,26 +103,26 @@ impl<T> Unit<T> {
                 let part = part.map_or(-1, |part| part as c_int);
                 let mut word = Word { part, cut: said.cut.into(), lost: said.lost as c_int, x: x0, y: y0, width: x1 - x0, height: y1 - y0, text: [0; 160] };
                 copy_text(&mut word.text, &said.text);
-                // SAFETY: 同じ
+                // SAFETY: the same
                 unsafe { to.add(i).write(word) };
             }
             words.len() as c_int
         }
         unsafe extern "C" fn part<T>(this: *mut c_void, index: c_int, to: *mut Place) -> c_int {
-            // SAFETY: 同じ。to には 1 つ書ける
+            // SAFETY: the same. One can be written to to
             let (it, to) = unsafe { (&(*this.cast::<Unit<T>>()).it, &mut *to) };
             let place = shielded(|| Face::standard(it.info()).place(usize::try_from(index).ok()?));
             place.ok().flatten().map(|place| *to = place).is_some().into()
         }
         unsafe extern "C" fn press<T>(this: *mut c_void, index: c_int) {
-            // SAFETY: 同じ
+            // SAFETY: the same
             let it = unsafe { &(*this.cast::<Unit<T>>()).it };
             if let Some(i) = usize::try_from(index).ok().filter(|i| *i < it.info().actions.len()) {
                 it.press(i);
             }
         }
         unsafe extern "C" fn heeded<T>(this: *mut c_void) -> u32 {
-            // SAFETY: 同じ
+            // SAFETY: the same
             let unit = unsafe { &*this.cast::<Unit<T>>() };
             shielded(|| unit.room.enter().map_or(0, |sound| sound.stage.engine().heeded())).unwrap_or(0)
         }
@@ -133,7 +133,7 @@ impl<T> Unit<T> {
     }
 }
 
-/// ホストが渡した、出力の場所。左右が重なっていたら、右はないものとして扱う（同じ場所に、2 つの音は書けない）
+/// The output buffers the host passed. If left and right overlap, right counts as not there (two sounds cannot be written to the same place)
 fn apart<'a>(list: &'a [*mut f32], frames: usize, left: &'a mut [*mut f32; 2]) -> &'a [*mut f32] {
     match *list {
         [l, r, ..] if !l.is_null() && l.addr().abs_diff(r.addr()) < frames * size_of::<f32>() => {
@@ -144,35 +144,35 @@ fn apart<'a>(list: &'a [*mut f32], frames: usize, left: &'a mut [*mut f32; 2]) -
     }
 }
 
-/// 音を出せないときに、出力の場所を無音にする
+/// Makes the output buffers silent when no sound can be output
 ///
 /// # Safety
-/// null でないポインターからは、`frames` 個書けること
+/// `frames` samples can be written to every pointer that is not null
 unsafe fn hush(outputs: &[*mut f32], frames: usize) {
     for &to in outputs.iter().filter(|to| !to.is_null()) {
-        // SAFETY: 呼ぶ側の約束どおり
+        // SAFETY: as the caller promised
         unsafe { to.write_bytes(0, frames) };
     }
 }
 
-/// ホストが渡した並び。null なら空
+/// A list the host passed. Empty if null
 ///
 /// # Safety
-/// null でなければ、`count` 個読めて、返したものを使っている間は変わらないこと
+/// If not null, `count` items can be read, and they do not change while what is returned is in use
 unsafe fn list<'a, T>(at: *const T, count: usize) -> &'a [T] {
     if at.is_null() || count == 0 {
         return &[];
     }
-    // SAFETY: 呼ぶ側の約束どおり
+    // SAFETY: as the caller promised
     unsafe { std::slice::from_raw_parts(at, count) }
 }
 
-/// 起きた不具合を、標準エラーに出す。出せなくても、かまわない
+/// Writes a fault that happened to standard error. It does not matter if that fails
 fn complain(text: &str) {
     let _ = std::io::Write::write_all(&mut std::io::stderr(), format!("{text}\n").as_bytes());
 }
 
-/// 構造体の大きさと、項目の位置を確かめる
+/// Checks the size of a struct and the positions of its fields
 #[cfg(test)]
 macro_rules! layout {
     ($($kind:ident { $size:literal $(, $field:ident $at:literal)* })*) => { $(

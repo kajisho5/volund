@@ -1,4 +1,4 @@
-//! 振り子の波。長いものほどゆっくり揺れるので、少しずつずれて、形が次々に変わる
+//! A wave of pendulums. The longer ones swing more slowly, so they drift apart and the shape keeps changing
 
 use crate::view::kit::form::Scene;
 use crate::view::kit::show::show;
@@ -11,11 +11,11 @@ show! { "pendulums" ["Pendulum wave", "振り子の波"]
 
 const MANY: usize = 25;
 
-/// `i` 本めの長さと、傾き。40 秒に 20 + i 回揺れる。長さは、本物の振り子と同じで、回数の 2 乗に反比例する
+/// The length and the angle of pendulum `i`. It swings 20 + i times in 40 seconds. As with real pendulums, the length goes with one over the square of that number
 fn hang(i: usize, s: &Scene) -> (f32, f32) {
     let swings = 20.0 + i as f32;
     let long = 262.0 * (20.0 / swings) * (20.0 / swings);
-    let far = 0.34 * (262.0 / long).sqrt(); // 短いものほど、大きく傾ける
+    let far = 0.34 * (262.0 / long).sqrt(); // the shorter it is, the further it leans
     (long, far * s.field.at(i as f32, 0.0).sqrt() * s.round(40.0 / swings).cos())
 }
 
@@ -42,7 +42,7 @@ mod tests {
     use crate::view::kit::LARGE;
     use std::f32::consts::TAU;
 
-    /// 音が鳴っている間だけ動く
+    /// It moves only while there is sound
     #[test]
     fn it_hangs_still_without_sound() {
         let mut piece = MAKE(LARGE, 246.0);

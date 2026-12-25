@@ -1,4 +1,4 @@
-//! VST3 の口。変換の部品を通さず、VST3 の決まりに直接つなぐ
+//! The interface for VST3. It follows the rules of VST3 directly, without a conversion part in between
 
 pub mod abi;
 mod view;
@@ -33,11 +33,11 @@ fn channels_of(speakers: u64) -> usize {
     }
 }
 
-/// ホスト値を、VST3 の値（いつも 0〜1）にする
+/// Turns a host value into the normalized value of VST3 (always 0 to 1)
 fn to_normal(p: &ParamInfo, x: f64) -> f64 {
     if p.curve == Curve::Step { x / p.host_max().max(1.0) } else { x }
 }
-/// 段階のあるものは、VST3 の決まりの式で番号にする
+/// For one with steps, turns it into the number of the step with the formula of the VST3 rules
 fn from_normal(p: &ParamInfo, v: f64) -> f64 {
     if p.curve != Curve::Step || !v.is_finite() {
         return p.clean_host(v);
@@ -45,15 +45,15 @@ fn from_normal(p: &ParamInfo, v: f64) -> f64 {
     (v.clamp(0.0, 1.0) * (p.host_max() + 1.0)).floor().min(p.host_max())
 }
 
-// ---- 音符と、MIDI のコントローラー --------------------------------------------
+// ---- Notes, and MIDI controllers ---------------------------------------------
 
-/// VST3 では、コントローラーは「つまみの動き」として届く。そのための隠したつまみの、番号の始まり。
-/// ベンド、ホイール、そのあとはチャンネルごとに 4 つ（[`EACH`]）
+/// In VST3 a controller arrives as "a movement of a knob". This is where the numbers of the hidden knobs for that begin.
+/// Bend, wheel, and after them 4 per channel ([`EACH`])
 const HANDS: u32 = 0x4D49_0000;
 const EACH: [(i16, &str); 4] = [(64, "Pedal"), (120, "Sound off"), (121, "Reset controllers"), (123, "Notes off")];
 const HAND_COUNT: u32 = 2 + 16 * EACH.len() as u32;
 
-/// 音符を受け取る製品だけにある
+/// Only in products that receive notes
 fn hands(it: &Instance) -> u32 {
     if it.info().notes { HAND_COUNT } else { 0 }
 }
@@ -77,10 +77,10 @@ fn hand_for(channel: i16, controller: i16) -> Option<u32> {
         _ => EACH.iter().position(|x| x.0 == controller).map(|k| 2 + channel * EACH.len() as u32 + k as u32),
     }
 }
-/// 隠したつまみが `x`（0〜1）になった
+/// A hidden knob became `x` (0 to 1)
 fn hand_message(hand: u32, x: f64) -> Message {
     let Some(k) = hand.checked_sub(2) else {
-        // まん中は 8192/16383 で届くので、ちょうど 0 に直す
+        // The middle arrives as 8192/16383, so it is corrected to exactly 0
         return if hand == 1 { Message::Wheel(x as f32) } else { Message::Bend(if (x - 0.5).abs() < 1.0 / 16383.0 { 0.0 } else { (x * 2.0 - 1.0) as f32 }) };
     };
     let channel = (k / EACH.len() as u32) as u8;
@@ -92,13 +92,13 @@ fn hand_message(hand: u32, x: f64) -> Message {
     }
 }
 
-/// このブロックに届いた音符とコントローラー。時刻の順に取り出す
+/// The notes and controllers that arrived in this block. Taken out in order of time
 struct Notes {
-    events: *mut Object<abi::Events>, // このブロックの間だけ使える
+    events: *mut Object<abi::Events>, // usable only during this block
     next: i32,
     count: i32,
-    note: Option<(usize, Message)>, // events から読んだ、次の音符
-    hands: Vec<(u32, u32, Message)>, // 時刻、届いた順、中身。場所は、初めに取ってある
+    note: Option<(usize, Message)>, // the next note, read from events
+    hands: Vec<(u32, u32, Message)>, // time, order of arrival, contents. The place is taken at the start
     used: usize,
 }
 const MOST_HANDS: usize = 4096;
@@ -108,23 +108,23 @@ impl Notes {
         Notes { events: null_mut(), next: 0, count: 0, note: None, hands: Vec::with_capacity(MOST_HANDS), used: 0 }
     }
     /// # Safety
-    /// `events` は、null か、ホストが用意した正しいもの
+    /// `events` is null or a correct one that the host prepared
     unsafe fn take(&mut self, events: *mut Object<abi::Events>) {
         self.hands.clear();
         (self.used, self.next, self.count, self.note) = (0, 0, 0, None);
         self.events = events;
         if !events.is_null() {
-            // SAFETY: 呼ぶ側の約束どおり
+            // SAFETY: as the caller promised
             self.count = unsafe { ((*(*events).table).count)(events.cast()) };
             self.read();
         }
     }
     /// # Safety
-    /// `queue` は、ホストが用意した正しいもの
+    /// `queue` is a correct one that the host prepared
     unsafe fn take_hand(&mut self, hand: u32, queue: *mut Object<abi::Queue>, count: i32) {
         for i in 0..count {
             let (mut time, mut value) = (0, 0.0);
-            // SAFETY: 呼ぶ側の約束どおり
+            // SAFETY: as the caller promised
             if unsafe { ((*(*queue).table).get)(queue.cast(), i, &mut time, &mut value) } != Answer::OK {
                 continue;
             }
@@ -132,7 +132,7 @@ impl Notes {
             if self.hands.len() < self.hands.capacity() {
                 self.hands.push(one);
             } else if let Some(last) = self.hands.last_mut() {
-                *last = one; // 多すぎる。動きは粗くなっても、行き着く先は合わせる
+                *last = one; // too many. The movement gets coarser, but where it ends up comes out right
             }
         }
     }
@@ -143,7 +143,7 @@ impl Notes {
         self.note = None;
         while self.note.is_none() && self.next < self.count {
             let mut e = abi::Event::default();
-            // SAFETY: events は、このブロックの間は生きている
+            // SAFETY: events lives during this block
             let answer = unsafe { ((*(*self.events).table).get)(self.events.cast(), self.next, &mut e) };
             self.next += 1;
             let (Ok(channel @ 0..=15), Ok(key @ 0..=127)) = (u8::try_from(e.channel), u8::try_from(e.key)) else { continue };
@@ -156,7 +156,7 @@ impl Notes {
             .map(|message| (e.time.max(0) as usize, message));
         }
     }
-    /// `to` より前の、次の 1 つ。同じ時刻なら、コントローラーが先
+    /// The next one before `to`. At the same time, the controller comes first
     fn before(&mut self, to: usize) -> Option<(usize, Message)> {
         let hand = self.hands.get(self.used).map(|x| (x.0 as usize, x.2));
         let first = if hand.is_some_and(|hand| self.note.is_none_or(|note| hand.0 <= note.0)) { hand } else { self.note };
@@ -170,27 +170,27 @@ impl Notes {
     }
 }
 
-// ---- つまみに届いた点 --------------------------------------------------------
+// ---- The points that reached the knobs ----------------------------------------
 
-/// 1 つのつまみに、この 1 ブロックで届いた変化。VST3 では点と点のあいだを直線でつなぐ。
-/// 最初の点の前は、「前のブロックの最後のサンプルに、今の値がある」と決まっている
+/// The changes that arrived for one knob in this one block. In VST3, the points are joined with straight lines.
+/// Before the first point, the rule is that "the current value is at the last sample of the previous block"
 struct Feed {
-    queue: *mut Object<abi::Queue>, // このブロックの間だけ使える
+    queue: *mut Object<abi::Queue>, // usable only during this block
     param: usize,
     next: i32,
     count: i32,
     step: bool,
-    from: (f64, f64), // 今の線の、初めの時刻と値
-    to: (f64, f64),   // 終わりの時刻と値
-    now: f64,         // どこまで読んだか
+    from: (f64, f64), // the first time and value of the current line
+    to: (f64, f64),   // the last time and value
+    now: f64,         // how far it has been read
 }
 
 impl Feed {
-    /// 次の点を読む。もうなければ false
+    /// Reads the next point. false if there are no more
     fn read(&mut self) -> bool {
         while self.next < self.count {
             let (mut time, mut value) = (0, 0.0);
-            // SAFETY: queue は、このブロックの間は生きている
+            // SAFETY: queue lives during this block
             let answer = unsafe { ((*(*self.queue).table).get)(self.queue.cast(), self.next, &mut time, &mut value) };
             self.next += 1;
             if answer == Answer::OK {
@@ -204,7 +204,7 @@ impl Feed {
     fn slope(&self) -> f64 {
         (self.to.1 - self.from.1) / (self.to.0 - self.from.0)
     }
-    /// `x` まで進む。通った線は engine に伝える
+    /// Moves on to `x`. The line passed on the way is told to engine
     fn walk(&mut self, x: f64, stage: &mut Stage, it: &Instance) {
         if !self.step && x > self.now && self.to.0 > self.from.0 {
             stage.along(it, self.param, (self.to.1 - self.from.1) * (x - self.now) / (self.to.0 - self.from.0), x - self.now);
@@ -221,7 +221,7 @@ impl Feed {
         self.walk(x, stage, it);
         if self.step { self.from.1 } else { self.from.1 + self.slope() * (x - self.from.0) }
     }
-    /// 届いた点を、もう全部入れたか
+    /// Whether all the points that arrived have been applied
     fn is_done(&self) -> bool {
         self.next >= self.count && self.to.0 <= self.now
     }
@@ -238,12 +238,12 @@ impl Feed {
     }
 }
 
-/// このブロックに届いた変化の全部。場所は、初めに全部取ってある
+/// All the changes that arrived in this block. All the place is taken at the start
 struct Feeds {
     list: Vec<Feed>,
-    tied: Box<[u32]>, // つまみごとに、最後のサンプルに点が来た、いちばん新しいブロックの番号
-    block: u32,       // 今のブロックの番号。tied の初めの 0 とは、隣り合わない
-    notes: Option<Notes>, // 音符を受け取る製品だけ。使わない製品では、ないので何もしない
+    tied: Box<[u32]>, // per knob, the number of the latest block in which a point came at the last sample
+    block: u32,       // the number of the current block. Never next to the initial 0 in tied
+    notes: Option<Notes>, // only in products that receive notes. In the others it is not there, so nothing is done
 }
 
 impl Feeds {
@@ -252,7 +252,7 @@ impl Feeds {
     }
 
     /// # Safety
-    /// `changes` は、null か、ホストが用意した正しいもの
+    /// `changes` is null or a correct one that the host prepared
     unsafe fn take(&mut self, changes: *mut Object<abi::Changes>, frames: i32, stage: &mut Stage, it: &Instance) {
         self.list.clear();
         if frames > 0 {
@@ -261,20 +261,20 @@ impl Feeds {
         if changes.is_null() {
             return;
         }
-        // SAFETY: 呼ぶ側の約束どおり。この関数の中は、どれも同じ
+        // SAFETY: as the caller promised. It is the same all through this function
         let table = unsafe { &*(*changes).table };
-        // SAFETY: 同じ
+        // SAFETY: the same
         for i in 0..unsafe { (table.count)(changes.cast()) } {
-            // SAFETY: 同じ
+            // SAFETY: the same
             let queue = unsafe { (table.get)(changes.cast(), i) };
             if queue.is_null() {
                 continue;
             }
-            // SAFETY: 同じ
+            // SAFETY: the same
             let (param, count) = unsafe { (((*(*queue).table).param)(queue.cast()), ((*(*queue).table).count)(queue.cast())) };
             let Some(param) = it.index_of(param) else {
                 if let (Some(hand), Some(notes)) = (hand_of(it, param), &mut self.notes) {
-                    // SAFETY: 同じ
+                    // SAFETY: the same
                     unsafe { notes.take_hand(hand, queue, count) };
                 }
                 continue;
@@ -295,11 +295,11 @@ impl Feeds {
         }
     }
 
-    /// 折れ目しか送らないホストの点か。決まりを守るホストは、動きが続いている間、ブロックの最後のサンプルにも点を置く。
-    /// 前のブロックにもこのブロックにもそれがなく、最初の点でもう値が違うなら、どう動いてきたのかは分からない。点の時刻で急に変わったとみなす
+    /// Whether the points come from a host that sends only the bends. By the rules, a host also puts a point at the last sample while the movement lasts.
+    /// If neither the previous block nor this one has it, and the first point already differs, how it moved is unknown. It counts as a jump at that point
     fn only_bends(&mut self, feed: &Feed, frames: i32) -> bool {
         let (mut time, mut value) = (0, 0.0);
-        // SAFETY: queue は、このブロックの間は生きている
+        // SAFETY: queue lives during this block
         let answer = unsafe { ((*(*feed.queue).table).get)(feed.queue.cast(), feed.count - 1, &mut time, &mut value) };
         let ends = answer == Answer::OK && time >= frames - 1;
         let tied = &mut self.tied[feed.param];
@@ -310,10 +310,10 @@ impl Feeds {
         !ends && !started && (feed.to.1 - feed.from.1).abs() > 1e-6
     }
 
-    /// 残りの点の、最後の値を入れる
+    /// Applies the last value of the points that are left
     fn finish(&mut self, stage: &mut Stage, it: &Instance) {
         for mut feed in self.list.drain(..) {
-            // 入れ終わった値をもう一度入れると、そのあとで製品が write() した値を消す
+            // Applying a value again that is already in would erase a value the product set with write() after that
             if !feed.is_done() {
                 let value = feed.last(stage, it);
                 feed.change(value, stage, it);
@@ -322,30 +322,30 @@ impl Feeds {
     }
 }
 
-// ---- ホストの IComponentHandler ----------------------------------------------
+// ---- The host's IComponentHandler ---------------------------------------------
 
-/// 参照の数は、作るときに増やし、消えるときに減らす
+/// The reference count goes up when this is made and down when it goes away
 struct Handler(NonNull<Object<abi::Handler>>);
 
 impl Handler {
     /// # Safety
-    /// `raw` は、null か、ホストが用意した正しいもの
+    /// `raw` is null or a correct one that the host prepared
     unsafe fn new(raw: *mut Object<abi::Handler>) -> Option<Self> {
         let raw = NonNull::new(raw)?;
-        // SAFETY: 呼ぶ側の約束どおり
+        // SAFETY: as the caller promised
         unsafe { ((*raw.as_ref().table).unknown.add_ref)(raw.as_ptr().cast()) };
         Some(Handler(raw))
     }
     fn table(&self) -> &abi::Handler {
-        // SAFETY: 参照の数を増やしてあるので、生きている
+        // SAFETY: the reference count was raised, so it is alive
         unsafe { &*self.0.as_ref().table }
     }
     fn this(&self) -> *mut c_void {
         self.0.as_ptr().cast()
     }
-    /// 利用者がつまみを動かしたのと同じ形で、値を伝える
+    /// Tells the value in the same form as when the user moves a knob
     fn edit(&self, param: u32, normal: f64) {
-        // SAFETY: table() と同じ
+        // SAFETY: the same as table()
         unsafe {
             (self.table().begin_edit)(self.this(), param);
             (self.table().perform_edit)(self.this(), param, normal);
@@ -353,27 +353,27 @@ impl Handler {
         }
     }
     fn restart(&self, flags: i32) {
-        // SAFETY: table() と同じ
+        // SAFETY: the same as table()
         unsafe { (self.table().restart)(self.this(), flags) };
     }
 }
 impl Clone for Handler {
     fn clone(&self) -> Self {
-        // SAFETY: 自分が生きているので、正しいもの。null ではない
+        // SAFETY: this is alive, so it is a correct one. It is not null
         unsafe { (self.table().unknown.add_ref)(self.this()) };
         Handler(self.0)
     }
 }
 impl Drop for Handler {
     fn drop(&mut self) {
-        // SAFETY: 作ったときに増やした分を返す
+        // SAFETY: gives back what was added when it was made
         unsafe { (self.table().unknown.release)(self.this()) };
     }
 }
 
-// ---- プラグイン 1 個 ----------------------------------------------------------
+// ---- One plugin ---------------------------------------------------------------
 
-/// 頭に、部品ごとの関数の表が並ぶ。ホストは、使う部品の表がある所を指すポインターを持つ
+/// The tables of functions, one per interface, are lined up at the head. The host holds a pointer to the table of the interface it uses
 #[repr(C)]
 struct Component {
     component: *const abi::Component,
@@ -386,12 +386,12 @@ struct Component {
     inspector: Inspector,
     unit: Unit<Feeds>,
     handler: Mutex<Option<Handler>>,
-    main: AtomicUsize,        // メインスレッドの番号
-    edited: Box<[AtomicBool]>, // 製品が決めた値のうち、performEdit() でまだ伝えていないもの
-    edits: AtomicBool,        // そのどれかがあるか
-    side_on: AtomicBool,      // サイドチェーンがつながっているか。VST3 の口は、はじめは全部つながっていない
-    used: AtomicBool,         // 音を始めてから、処理したことがあるか
-    rate: AtomicU64,          // f64 のビット
+    main: AtomicUsize,        // the id of the main thread
+    edited: Box<[AtomicBool]>, // of the values the product decided, the ones not yet told with performEdit()
+    edits: AtomicBool,        // whether there are any of them
+    side_on: AtomicBool,      // whether the side-chain is connected. In VST3, all buses are inactive at first
+    used: AtomicBool,         // whether anything has been processed since the sound was started
+    rate: AtomicU64,          // the bits of an f64
 }
 
 const COMPONENT: usize = offset_of!(Component, component);
@@ -402,11 +402,11 @@ const INSPECT: usize = offset_of!(Component, inspect);
 const MAPPING: usize = offset_of!(Component, mapping);
 
 impl Component {
-    /// 参照の数は 1
+    /// The reference count is 1
     fn make(product: Product) -> *mut Component {
         let params = product.info.params.len();
         let unit = Unit::new(product, |_| Feeds::new(params, product.info.notes));
-        // SAFETY: このあと、本当の場所で作り直す。それまで、だれも使わない
+        // SAFETY: it is made again below in its real place. Nobody uses it until then
         let inspector = unsafe { Unit::inspector(&raw const unit) };
         let this = Box::into_raw(Box::new(Component {
             component: &raw const COMPONENT_TABLE,
@@ -426,18 +426,18 @@ impl Component {
             used: AtomicBool::new(false),
             rate: AtomicU64::new(48000.0_f64.to_bits()),
         }));
-        // SAFETY: 今作ったばかりで、ほかからは見えていない。最後の release() まで、場所は変わらない
+        // SAFETY: it has only just been made and cannot be seen from elsewhere. Its place does not change until the last release()
         unsafe { (*this).inspector = Unit::inspector(&raw const (*this).unit) };
         this
     }
 
     fn set_handler(&self, handler: Option<Handler>) {
         let before = std::mem::replace(&mut *lock(&self.handler), handler);
-        drop(before); // 鍵を放してから。ホストが、この中でまた呼ぶことがある
+        drop(before); // only after letting go of the lock. The host may call again inside this
     }
 
-    /// 溜まっている頼みごとを、ホストに伝える。
-    /// VST3 では、頼めるのはメインスレッドだけ。音声スレッドで起きたことは、次に呼ばれたときに伝える
+    /// Tells the host about the requests that have piled up.
+    /// In VST3 only the main thread can ask. What happened on the audio thread is told the next time this is called
     fn serve(&self) {
         let it = &self.unit.it;
         if it.takes(ASK_REPORT) {
@@ -460,7 +460,7 @@ impl Component {
             let before = it.starts();
             it.restart_asked();
             handler.restart(abi::LATENCY_CHANGED);
-            // VST3 の決まりでは、これで音を止めて始め直してもらえる。遅延を聞き直すだけのホストには、もっと強い頼み方をする
+            // By the VST3 rules, this gets the sound stopped and started again. Hosts that only read the latency again are asked in a stronger way
             if it.is_active() && it.starts() == before {
                 handler.restart(abi::RELOAD_COMPONENT | abi::LATENCY_CHANGED);
             }
@@ -485,7 +485,7 @@ impl Component {
         }
     }
 
-    // ---- 音 ----
+    // ---- Sound ----
 
     fn place(stage: &mut Stage, c: &abi::Position) {
         let has = |flag| c.state & flag != 0;
@@ -509,14 +509,14 @@ impl Component {
     }
 
     /// # Safety
-    /// `d` は、ホストが用意した正しいもの
+    /// `d` is a correct one that the host prepared
     unsafe fn process(&self, d: &abi::ProcessData) -> Answer {
         let _guard = NoDenormals::new();
         self.used.store(true, Ordering::Relaxed);
         let frames = d.frames.max(0) as usize;
         let it = &self.unit.it;
         let Some(mut sound) = self.unit.room.try_enter() else {
-            // SAFETY: 呼ぶ側の約束どおり
+            // SAFETY: as the caller promised
             unsafe { silence(d, frames) };
             return Answer::BROKEN;
         };
@@ -524,13 +524,13 @@ impl Component {
         stage.begin(it, frames);
         if frames > 0 {
             if d.context.is_null() {
-                stage.place(&Place::default()); // 位置を教えないホスト
+                stage.place(&Place::default()); // a host that does not give the position
             } else {
-                // SAFETY: 同じく
+                // SAFETY: the same
                 Self::place(stage, &unsafe { d.context.read_unaligned() });
             }
         }
-        // SAFETY: 同じく
+        // SAFETY: the same
         unsafe {
             if let Some(notes) = &mut feeds.notes {
                 notes.take(d.in_events);
@@ -544,14 +544,14 @@ impl Component {
         if frames > 0 && d.sample_size == abi::SAMPLE_32 {
             let mut heard = false;
             if it.is_active() {
-                // SAFETY: 同じく
+                // SAFETY: the same
                 heard = shielded(|| unsafe { self.run(d, frames, stage, feeds) }).is_ok();
                 if !heard {
                     it.fail(stage);
                 }
             }
             if !heard {
-                // SAFETY: 同じく
+                // SAFETY: the same
                 unsafe { silence(d, frames) };
                 if stage.is_spoiled() {
                     answer = Answer::BROKEN;
@@ -567,11 +567,11 @@ impl Component {
     }
 
     /// # Safety
-    /// [`Component::process`] と同じ
+    /// The same as [`Component::process`]
     #[inline]
     unsafe fn run(&self, d: &abi::ProcessData, frames: usize, stage: &mut Stage, feeds: &mut Feeds) {
         let it = &self.unit.it;
-        // SAFETY: 呼ぶ側の約束どおり。この関数の中は、どれも同じ
+        // SAFETY: as the caller promised. It is the same all through this function
         unsafe {
             let sound = |b: &abi::BusBuffers| list(b.buffers.cast::<*const f32>().cast_const(), b.channels.max(0) as usize);
             let inputs = list(d.inputs.cast_const(), d.input_count.max(0) as usize);
@@ -595,7 +595,7 @@ impl Component {
                 }
                 run(stage, from, to);
             };
-            // つまみの線を、格子の頭ごとに読む
+            // Reads the lines of the knobs at the start of each cell
             let (mut at, mut next, mut more) = (0, 0, !feeds.list.is_empty());
             while more {
                 let head = stage.next_head(at, next);
@@ -620,11 +620,11 @@ impl Component {
         }
     }
 
-    /// 製品が自分で決めた値を、ホストに伝える。
-    /// ホストが自動化として記録するのは、メインスレッドからの performEdit() だけなので、そちらでも伝える
+    /// Tells the host the values the product decided by itself.
+    /// Only a performEdit() from the main thread is recorded by the host as automation, so they are told that way too
     ///
     /// # Safety
-    /// `out` は、null か、ホストが用意した正しいもの
+    /// `out` is null or a correct one that the host prepared
     #[inline]
     unsafe fn send_writes(&self, stage: &mut Stage, out: *mut Object<abi::Changes>, time: usize) {
         if !stage.has_writes() {
@@ -635,7 +635,7 @@ impl Component {
             let p = it.param(i);
             if !out.is_null() {
                 let mut index = 0;
-                // SAFETY: 呼ぶ側の約束どおり
+                // SAFETY: as the caller promised
                 unsafe {
                     let queue = ((*(*out).table).add)(out.cast(), &p.n, &mut index);
                     if queue.is_null() {
@@ -651,7 +651,7 @@ impl Component {
     }
 }
 
-/// ブロックの終わりより後の時刻が付いていた音符。なくさずに、次の頭で届ける
+/// Notes whose time was after the end of the block. They are not lost but delivered at the next start of a cell
 fn rest(stage: &mut Stage, notes: &mut Option<Notes>) {
     while let Some((_, message)) = notes.as_mut().and_then(|notes| notes.before(usize::MAX)) {
         stage.note(message);
@@ -662,17 +662,17 @@ fn all_silent(channels: i32) -> u64 {
     (1_u64 << channels.clamp(0, 63)) - 1
 }
 
-/// 音を始められなかったのに呼ばれた、など。無音を出す
+/// For example, called although the sound could not be started. Outputs silence
 ///
 /// # Safety
-/// `d` は、ホストが用意した正しいもの
+/// `d` is a correct one that the host prepared
 #[cold]
 unsafe fn silence(d: &abi::ProcessData, frames: usize) {
     if d.outputs.is_null() {
         return;
     }
     for i in 0..d.output_count.max(0) as usize {
-        // SAFETY: 呼ぶ側の約束どおり
+        // SAFETY: as the caller promised
         unsafe {
             let b = d.outputs.add(i);
             hush(list((*b).buffers.cast_const(), (*b).channels.max(0) as usize), frames);
@@ -681,16 +681,16 @@ unsafe fn silence(d: &abi::ProcessData, frames: usize) {
     }
 }
 
-/// 答えがあれば `to` に書く
+/// If there is an answer, writes it to `to`
 ///
 /// # Safety
-/// `to` には書けること
+/// `to` can be written
 unsafe fn give<T>(to: *mut T, answer: Option<T>) -> Answer {
     let Some(answer) = answer else { return Answer::INVALID };
     if to.is_null() {
         return Answer::INVALID;
     }
-    // SAFETY: 呼ぶ側の約束どおり
+    // SAFETY: as the caller promised
     unsafe { to.write(answer) };
     Answer::OK
 }
@@ -706,13 +706,13 @@ fn narrow<const N: usize>(from: &str) -> [std::ffi::c_char; N] {
     to
 }
 
-// ---- ホストから呼ばれる関数 ---------------------------------------------------
+// ---- Functions called by the host ---------------------------------------------
 
-/// `this` は、Component の頭から FACE バイトの所を指している。途中で panic しても、ホストへ漏らさない
+/// `this` points FACE bytes from the head of Component. Even if it panics halfway, nothing leaks to the host
 macro_rules! methods {
     ($(fn $name:ident($me:ident $(, $arg:ident: $t:ty)*) -> $r:ty $body:block)*) => { $(
         unsafe extern "system" fn $name<const FACE: usize>(this: *mut c_void $(, $arg: $t)*) -> $r {
-            // SAFETY: ホストは、create() か query() が返したものを、最後の release() までの間だけ渡す
+            // SAFETY: the host passes what create() or query() returned, and only until the last release()
             let $me = unsafe { &*this.byte_sub(FACE).cast::<Component>() };
             shielded(|| $body).unwrap_or_default()
         }
@@ -720,7 +720,7 @@ macro_rules! methods {
 }
 
 unsafe extern "system" fn query<const FACE: usize>(this: *mut c_void, id: *const abi::Id, to: *mut *mut c_void) -> Answer {
-    // SAFETY: methods! と同じ。id と to は、ホストが用意した正しいもの
+    // SAFETY: the same as in methods!. id and to are correct ones that the host prepared
     unsafe {
         let face = match id.read_unaligned() {
             abi::UNKNOWN | abi::PLUGIN_BASE | abi::COMPONENT => COMPONENT,
@@ -741,19 +741,19 @@ unsafe extern "system" fn query<const FACE: usize>(this: *mut c_void, id: *const
     Answer::OK
 }
 unsafe extern "system" fn release<const FACE: usize>(this: *mut c_void) -> u32 {
-    // SAFETY: methods! と同じ
+    // SAFETY: the same as in methods!
     unsafe {
         let me = this.byte_sub(FACE).cast::<Component>();
         let left = (*me).references.fetch_sub(1, Ordering::AcqRel) - 1;
         if left == 0 {
-            // make() の Box を元に戻す。もう、だれも使っていない
+            // Turns it back into the Box from make(). Nobody uses it any more
             let _ = shielded(|| drop(Box::from_raw(me)));
         }
         left
     }
 }
 
-// SAFETY（ここから下の methods! の中）：渡されるポインターは、VST3 の決まりのとおり、ホストが用意した正しいもの
+// SAFETY (inside every methods! from here down): the pointers passed in are correct ones that the host prepared as VST3 prescribes
 methods! {
     fn add_ref(me) -> u32 { me.references.fetch_add(1, Ordering::Relaxed) + 1 }
 
@@ -768,9 +768,9 @@ methods! {
     }
     fn inspector(me) -> *const Inspector { &raw const me.inspector }
 
-    // ---- 入出力の口 ----
+    // ---- Buses ----
 
-    fn controller_class(_me, _to: *mut abi::Id) -> Answer { Answer::NOT_IMPLEMENTED } // 音と設定は同じ 1 個が受け持つ
+    fn controller_class(_me, _to: *mut abi::Id) -> Answer { Answer::NOT_IMPLEMENTED } // one and the same object takes care of sound and settings
     fn set_io_mode(_me, _mode: i32) -> Answer { Answer::NOT_IMPLEMENTED }
     fn routing_info(_me, _from: *mut c_void, _to: *mut c_void) -> Answer { Answer::NOT_IMPLEMENTED }
 
@@ -785,7 +785,7 @@ methods! {
             kind: side.into(),
             flags: if side { 0 } else { abi::IS_DEFAULT_ACTIVE },
         });
-        // SAFETY: 上に書いたとおり
+        // SAFETY: as written above
         unsafe { give(to, info) }
     }
     fn activate_bus(me, media: i32, direction: i32, index: i32, on: u8) -> Answer {
@@ -801,7 +801,7 @@ methods! {
         if input_count < 0 || output_count < 0 || (input_count > 0 && inputs.is_null()) || (output_count > 0 && outputs.is_null()) {
             return Answer::INVALID;
         }
-        // SAFETY: 上に書いたとおり
+        // SAFETY: as written above
         let (inputs, outputs) = unsafe { (list(inputs.cast_const(), input_count as usize), list(outputs.cast_const(), output_count as usize)) };
         if let (true, &[], &[output]) = (me.unit.it.info().instrument, inputs, outputs) {
             return me.unit.it.layout(channels_of(output), 0).into();
@@ -812,22 +812,22 @@ methods! {
         }
         let side = match rest {
             [] => 0,
-            [abi::NO_SPEAKERS, ..] => me.unit.it.side_channels(), // サイドチェーンは使わない、という頼み。主の並びだけ変える
+            [abi::NO_SPEAKERS, ..] => me.unit.it.side_channels(), // a request not to use the side-chain. Only the main arrangement is changed
             [side, ..] => channels_of(*side),
         };
         me.unit.it.layout(channels_of(main), side).into()
     }
     fn bus_arrangement(me, direction: i32, index: i32, to: *mut u64) -> Answer {
         let known = (0..me.buses(abi::AUDIO, direction)).contains(&index);
-        // SAFETY: 上に書いたとおり
+        // SAFETY: as written above
         unsafe { give(to, known.then(|| speakers(me.channels(index)))) }
     }
 
-    // ---- 始まりと終わり ----
+    // ---- Start and end ----
 
     fn can_process_sample_size(_me, size: i32) -> Answer { (size == abi::SAMPLE_32).into() }
     fn setup_processing(me, setup: *mut abi::ProcessSetup) -> Answer {
-        // SAFETY: 上に書いたとおり
+        // SAFETY: as written above
         let Some(setup) = (unsafe { setup.as_ref() }) else { return Answer::INVALID };
         if me.unit.it.is_active() || setup.sample_size != abi::SAMPLE_32 {
             return Answer::NO;
@@ -849,7 +849,7 @@ methods! {
         started.into()
     }
     fn set_processing(me, on: u8) -> Answer {
-        // 止まったあとの再開。前の音を残さない
+        // Going on after a stop. No earlier sound is left
         if on != 0
             && me.used.swap(false, Ordering::Relaxed)
             && let Some(mut sound) = me.unit.room.enter()
@@ -867,11 +867,11 @@ methods! {
         abi::NEEDS_PLAYING | abi::NEEDS_TEMPO | abi::NEEDS_METER | abi::NEEDS_BEATS | abi::NEEDS_BAR
     }
     fn process(me, data: *mut abi::ProcessData) -> Answer {
-        // SAFETY: 上に書いたとおり
+        // SAFETY: as written above
         unsafe { data.as_ref().map_or(Answer::INVALID, |data| me.process(data)) }
     }
 
-    // ---- 保存 ----
+    // ---- State ----
 
     fn get_state(me, to: *mut Object<abi::Stream>) -> Answer {
         if to.is_null() {
@@ -881,7 +881,7 @@ methods! {
         let mut rest = &mut data[..];
         while !rest.is_empty() {
             let mut n = 0;
-            // SAFETY: 上に書いたとおり
+            // SAFETY: as written above
             let answer = unsafe { ((*(*to).table).write)(to.cast(), rest.as_mut_ptr().cast(), rest.len() as i32, &mut n) };
             match usize::try_from(n) {
                 Ok(n) if answer == Answer::OK && (1..=rest.len()).contains(&n) => rest = &mut rest[n..],
@@ -896,7 +896,7 @@ methods! {
         }
         let data = read_state(|to| {
             let mut n = 0;
-            // SAFETY: 上に書いたとおり
+            // SAFETY: as written above
             let answer = unsafe { ((*(*from).table).read)(from.cast(), to.as_mut_ptr().cast(), to.len().min(1 << 20) as i32, &mut n) };
             usize::try_from(n).ok().filter(|n| answer == Answer::OK || *n > 0)
         });
@@ -904,13 +904,13 @@ methods! {
         me.serve_if_main();
         loaded.into()
     }
-    fn set_component_state(_me, _from: *mut Object<abi::Stream>) -> Answer { Answer::OK } // 同じ 1 個なので、set_state() で済んでいる
+    fn set_component_state(_me, _from: *mut Object<abi::Stream>) -> Answer { Answer::OK } // it is one and the same object, so set_state() has already done it
 
-    // ---- つまみ ----
+    // ---- Knobs ----
 
     fn assignment(me, bus: i32, channel: i16, controller: i16, to: *mut u32) -> Answer {
         let hand = hand_for(channel, controller).filter(|_| bus == 0 && me.unit.it.info().notes);
-        // SAFETY: 上に書いたとおり
+        // SAFETY: as written above
         hand.map_or(Answer::NO, |hand| unsafe { give(to, Some(HANDS + hand)) })
     }
     fn param_count(me) -> i32 { (me.unit.it.info().params.len() as u32 + hands(&me.unit.it)) as i32 }
@@ -939,30 +939,30 @@ methods! {
             unit: 0,
             flags: abi::IS_HIDDEN,
         }));
-        // SAFETY: 上に書いたとおり
+        // SAFETY: as written above
         unsafe { give(to, info) }
     }
     fn to_text(me, param: u32, value: f64, to: *mut [u16; 128]) -> Answer {
         let Some(i) = me.unit.it.index_of(param) else {
-            // SAFETY: 上に書いたとおり
+            // SAFETY: as written above
             return hand_of(&me.unit.it, param).map_or(Answer::NO, |_| unsafe { give(to, Some(wide(&format!("{value:.3}")))) });
         };
         let p = me.unit.it.param(i);
-        // SAFETY: 上に書いたとおり
+        // SAFETY: as written above
         unsafe { give(to, Some(wide(&p.format(from_normal(p, value))))) }
     }
     fn from_text(me, param: u32, text: *const u16, to: *mut f64) -> Answer {
         if text.is_null() {
             return Answer::NO;
         }
-        // SAFETY: 上に書いたとおり。終わりの 0 より先は読まない
+        // SAFETY: as written above. Nothing past the final 0 is read
         let units: Vec<u16> = (0..128).map(|k| unsafe { text.add(k).read_unaligned() }).take_while(|unit| *unit != 0).collect();
         let text = String::from_utf16_lossy(&units);
         let x = match me.unit.it.index_of(param) {
             Some(i) => me.unit.it.param(i).parse(&text).map(|x| to_normal(me.unit.it.param(i), x)),
             None => hand_of(&me.unit.it, param).and_then(|_| text.trim().parse().ok()).filter(|x| (0.0..=1.0).contains(x)),
         };
-        // SAFETY: 上に書いたとおり
+        // SAFETY: as written above
         x.map_or(Answer::NO, |x| unsafe { give(to, Some(x)) })
     }
     fn to_plain(me, param: u32, value: f64) -> f64 {
@@ -989,12 +989,12 @@ methods! {
         Answer::OK
     }
     fn set_component_handler(me, handler: *mut Object<abi::Handler>) -> Answer {
-        // SAFETY: 上に書いたとおり
+        // SAFETY: as written above
         me.set_handler(unsafe { Handler::new(handler) });
         Answer::OK
     }
     fn create_view(me, name: *const std::ffi::c_char) -> *mut c_void {
-        // SAFETY: 上に書いたとおり。me は、Component の頭を指していて、窓が消えるまで参照の数で生かしておく
+        // SAFETY: as written above. me points to the head of Component, and the reference count keeps it alive until the window goes away
         if !name.is_null() && unsafe { std::ffi::CStr::from_ptr(name) } == abi::EDITOR {
             return view::View::make(me).cast();
         }
@@ -1052,9 +1052,9 @@ static NEEDS_TABLE: abi::Needs = abi::Needs { unknown: unknown::<NEEDS>(), needs
 static MAPPING_TABLE: abi::Mapping = abi::Mapping { unknown: unknown::<MAPPING>(), assignment: assignment::<MAPPING> };
 static INSPECT_TABLE: abi::Inspect = abi::Inspect { unknown: unknown::<INSPECT>(), inspector: inspector::<INSPECT> };
 
-// ---- 入口 --------------------------------------------------------------------
+// ---- Entry --------------------------------------------------------------------
 
-/// 製品 1 つの、入口の中身。ファイルが読み込まれている間、ずっとある
+/// The contents of the entry for one product. There for as long as the file is loaded
 #[repr(C)]
 struct Factory {
     table: *const abi::Factory,
@@ -1074,14 +1074,14 @@ static FACTORY_TABLE: abi::Factory = abi::Factory {
 
 impl Factory {
     /// # Safety
-    /// `this` は、`Mouth::factory()` が返したもの
+    /// `this` is what `Mouth::factory()` returned
     unsafe fn product(this: *mut c_void) -> Product {
-        // SAFETY: 呼ぶ側の約束どおり
+        // SAFETY: as the caller promised
         unsafe { (*this.cast::<Factory>()).product }
     }
 
     unsafe extern "system" fn query(this: *mut c_void, id: *const abi::Id, to: *mut *mut c_void) -> Answer {
-        // SAFETY: id と to は、ホストが用意した正しいもの
+        // SAFETY: id and to are correct ones that the host prepared
         unsafe {
             let known = matches!(id.read_unaligned(), abi::UNKNOWN | abi::FACTORY | abi::FACTORY_2 | abi::FACTORY_3);
             to.write(if known { this } else { null_mut() });
@@ -1095,14 +1095,14 @@ impl Factory {
         1
     }
     unsafe extern "system" fn info(this: *mut c_void, to: *mut abi::FactoryInfo) -> Answer {
-        // SAFETY: this と to は、ホストが渡す正しいもの。下の 3 つも同じ
+        // SAFETY: this and to are correct ones that the host passes. The same for the 3 below
         unsafe {
             let i = Self::product(this).info;
             give(to, Some(abi::FactoryInfo { vendor: narrow(&i.vendor.to_string_lossy()), url: narrow(&i.url.to_string_lossy()), email: [0; 128], flags: abi::IS_UNICODE }))
         }
     }
     unsafe extern "system" fn class_info(this: *mut c_void, index: i32, to: *mut abi::ClassInfo) -> Answer {
-        // SAFETY: info() と同じ
+        // SAFETY: the same as info()
         unsafe {
             let i = Self::product(this).info;
             let info = || abi::ClassInfo { id: abi::class_id(i), cardinality: abi::MANY, category: narrow(abi::AUDIO_EFFECT), name: narrow(&i.name.to_string_lossy()) };
@@ -1110,7 +1110,7 @@ impl Factory {
         }
     }
     unsafe extern "system" fn class_info_2(this: *mut c_void, index: i32, to: *mut abi::ClassInfo2) -> Answer {
-        // SAFETY: info() と同じ
+        // SAFETY: the same as info()
         unsafe {
             let i = Self::product(this).info;
             let info = || abi::ClassInfo2 {
@@ -1128,7 +1128,7 @@ impl Factory {
         }
     }
     unsafe extern "system" fn class_info_unicode(this: *mut c_void, index: i32, to: *mut abi::ClassInfoW) -> Answer {
-        // SAFETY: info() と同じ
+        // SAFETY: the same as info()
         unsafe {
             let i = Self::product(this).info;
             let info = || abi::ClassInfoW {
@@ -1149,7 +1149,7 @@ impl Factory {
         Answer::OK
     }
     unsafe extern "system" fn create(this: *mut c_void, class: *const abi::Id, id: *const abi::Id, to: *mut *mut c_void) -> Answer {
-        // SAFETY: どれも、ホストが渡す正しいもの
+        // SAFETY: all of them are correct ones that the host passes
         unsafe {
             let product = Self::product(this);
             to.write(null_mut());
@@ -1158,7 +1158,7 @@ impl Factory {
             }
             catch_panics();
             let Ok(component) = shielded(|| Component::make(product)) else {
-                complain(&format!("{}: 作れなかった", product.info.name.to_string_lossy()));
+                complain(&format!("{}: could not be created", product.info.name.to_string_lossy()));
                 return Answer::NO;
             };
             let answer = query::<COMPONENT>(component.cast(), id, to);
@@ -1168,21 +1168,21 @@ impl Factory {
     }
 }
 
-/// 試験用。製品の説明を差し替えて、入口を作る
+/// For tests. Makes the entry with another description of the product
 #[cfg(test)]
 pub(crate) fn factory_of(product: Product) -> *mut Object<abi::Factory> {
     Box::into_raw(Box::new(Factory { table: &raw const FACTORY_TABLE, product })).cast()
 }
 
-/// 製品の型から、入口を作る
+/// Makes the entry from the type of the product
 pub struct Mouth<E: Effect>(PhantomData<E>);
 
 impl<E: Effect> Mouth<E> {
     const FACTORY: &'static Factory = &Factory { table: &raw const FACTORY_TABLE, product: Product::of::<E>() };
 
-    /// `GetPluginFactory` という名前の関数が返すもの
+    /// What the function named `GetPluginFactory` returns
     pub fn factory() -> *mut c_void {
-        const { assert!(E::Params::INFO.params.len() <= 4096, "つまみが多すぎる") };
+        const { assert!(E::Params::INFO.params.len() <= 4096, "too many knobs") };
         std::ptr::from_ref(Self::FACTORY).cast_mut().cast()
     }
 }

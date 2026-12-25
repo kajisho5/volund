@@ -1,4 +1,4 @@
-//! Rust の名前、できたものの置き方、道具に入っている VOLUND、読み書きの部品
+//! Names in Rust, the layout of what was made, the VOLUND inside the tool, and the parts for reading and writing
 
 use super::good;
 use super::scene::{Scene, changed, replaced};
@@ -12,7 +12,7 @@ use std::path::Path;
 use std::process::Stdio;
 use std::sync::Mutex;
 
-// ---- 名前 ----
+// ---- Names ----
 
 #[test]
 fn names_of_steps() {
@@ -41,7 +41,7 @@ fn names_of_steps() {
     assert_eq!((&*type_name("filter.type"), &*type_name("a_1.2")), ("FilterType", "A1_2"));
 }
 
-/// source を、警告もなしにコンパイルできるか
+/// Can source be compiled without even a warning?
 fn compiles(source: &str) -> Result<(), String> {
     let scene = Scene::new();
     let mut command = scene.command("rustc");
@@ -51,7 +51,7 @@ fn compiles(source: &str) -> Result<(), String> {
     let done = child.wait_with_output().unwrap();
     if done.status.success() { Ok(()) } else { Err(String::from_utf8_lossy(&done.stderr).into_owned()) }
 }
-/// いくつかを並べて試す
+/// Tries several side by side
 fn all_compile(sources: Vec<String>) -> Vec<(String, Result<(), String>)> {
     let (rest, done) = (Mutex::new(sources), Mutex::new(Vec::new()));
     std::thread::scope(|scope| {
@@ -68,7 +68,7 @@ fn all_compile(sources: Vec<String>) -> Vec<(String, Result<(), String>)> {
     done.into_inner().unwrap()
 }
 
-/// 段階の名前に使うと決めた文字は、どれも rustc が受け付ける
+/// rustc accepts every character we decided to use in the names of steps
 #[test]
 fn every_letter_of_the_names() {
     let texts = ('\0'..=char::MAX).flat_map(|c| [c.to_string(), format!("a{c}")]);
@@ -83,7 +83,7 @@ fn every_letter_of_the_names() {
     }
 }
 
-/// 使えないと決めた名前は、本当に使えない。使えると決めた名前は使える
+/// The names we decided cannot be used really cannot be used. The names we decided can be used can be
 #[test]
 fn words_the_compiler_keeps() {
     let words = "Self abstract as async await become box break const continue crate do dyn else enum extern false final fn for gen if impl in let \
@@ -96,7 +96,7 @@ fn words_the_compiler_keeps() {
     }
 }
 
-/// 段階の型に付けると困る名前が、断る一覧に全部ある。`Note` は、こだまの長さ（`note`）によくある名前なので許す。ほかの 4 つは、製品のコードにはまず出てこないので許す
+/// All the names that would be trouble for the type of a step are in the list of refused ones. `Note` is allowed, because it is a common name for the length of an echo (`note`). The other 4 are allowed because they hardly ever appear in the code of a product
 #[test]
 fn names_of_the_prelude() {
     let library = source::files().find(|(name, _)| *name == "lib.rs").unwrap().1;
@@ -107,16 +107,16 @@ fn names_of_the_prelude() {
     assert_eq!(names, ["Choice", "Level", "Note", "Range", "Transport"].into());
 }
 
-// ---- できたもの ----
+// ---- What was made ----
 
-/// 形式と分類を、生成コードに出たとおりに見る
+/// Looks at the formats and categories just as they appear in the generated code
 #[test]
 fn features() {
     let one = |features: &str, layouts: &str| {
         let project = good(&replaced(&changed("[\"distortion\"]", features), "layouts   = [\"mono\", \"stereo\"]", &format!("layouts = {layouts}")));
         let lock = lock::update(&project, &mut report::Report::new("check"), false).unwrap_or_else(|_| panic!("{features}"));
         let code = code::code(&project, &lock);
-        let line = |start: &str| code.lines().find_map(|line| line.trim().strip_prefix(start)).unwrap_or_else(|| panic!("{start}がない\n{code}")).to_string();
+        let line = |start: &str| code.lines().find_map(|line| line.trim().strip_prefix(start)).unwrap_or_else(|| panic!("no {start}\n{code}")).to_string();
         (line("vst3_features: "), line("features: "))
     };
     let clap = |names: &str| format!("&[{}],", names.split(' ').map(|name| format!("c\"{name}\"")).collect::<Vec<_>>().join(", "));
@@ -131,7 +131,7 @@ fn features() {
     }
 }
 
-/// どの OS のものも、中身の置き方だけは、ここで確かめられる
+/// For every OS, at least the layout of the contents can be checked here
 #[test]
 fn bundles() {
     let project = good(&replaced(&changed("First Blade", "A & B"), "0.1.0", "1.20.300"));
@@ -150,7 +150,7 @@ fn bundles() {
         let value = |key: &str| info.split_once(&format!("<key>{key}</key>\n\t<string>")).unwrap().1.split_once("</string>").unwrap().0;
         assert_eq!(value("CFBundleIdentifier"), format!("com.example.first-blade.{format}"));
         assert_eq!((value("CFBundleExecutable"), value("CFBundleVersion")), ("A &amp; B", "1.20.300"));
-        // macOS は、この表で AU を見つける。番号は、volund.lock とコードのものと同じ
+        // macOS finds the AU with this table. The numbers are the same as those in volund.lock and in the code
         let list = info.split_once("<key>AudioComponents</key>").map(|(_, rest)| rest.split_once("</array>").unwrap().0.split_whitespace().collect::<Vec<_>>().join(" "));
         let row = |key: &str, value: &str| format!("<key>{key}</key> {value} ");
         let words = [("name", "Example Audio: A &amp; B"), ("description", &*project.summary), ("type", "aufx"), ("subtype", "McAJ"), ("manufacturer", "Exmp"), ("factoryFunction", "volund_au_factory")];
@@ -159,12 +159,12 @@ fn bundles() {
     }
 }
 
-/// 道具に入れた VOLUND のファイルに、抜けも余りもない
+/// In the VOLUND files put into the tool, nothing is missing and nothing is left over
 #[test]
 fn the_library_inside() {
     let here = Path::new(env!("CARGO_MANIFEST_DIR"));
     if !here.join("tests").exists() {
-        return; // 配った 1 つのファイルの中には、src/ がない
+        return; // there is no src/ inside the single file that is shipped
     }
     fn look(at: &Path, found: &mut Vec<std::path::PathBuf>) {
         for path in fs::read_dir(at).unwrap().map(|one| one.unwrap().path()) {
@@ -178,7 +178,7 @@ fn the_library_inside() {
     assert!(source::manifest().contains(&format!("version = \"{}\"", env!("CARGO_PKG_VERSION"))));
 }
 
-// ---- 読み書きと、別のプログラム ----
+// ---- Reading and writing, and other programs ----
 
 #[test]
 fn json() {
@@ -190,7 +190,7 @@ fn json() {
     for text in ["", "[", "[1,]", "{\"a\"}", "{a:1}", "\"a", "nul", "1 2", "\"\\ud83d\"", "\"\\x\""] {
         assert_eq!(read(text), None, "{text}");
     }
-    assert_eq!(json::read(&"[".repeat(1_000_000)), None); // 深すぎても落ちない
+    assert_eq!(json::read(&"[".repeat(1_000_000)), None); // does not crash even if it is nested too deep
 }
 
 #[cfg(unix)]
@@ -203,10 +203,10 @@ fn other_programs() {
 
     let shell = |line: &str, patience| run(Command::new("sh").args(["-c", line]), patience);
     let long = Duration::from_secs(60);
-    let said = shell("yes 1234567 | head -c 3000000; yes | head -c 3000000 >&2; exit 3", long).unwrap(); // 両方にたくさん出しても、詰まらない
+    let said = shell("yes 1234567 | head -c 3000000; yes | head -c 3000000 >&2; exit 3", long).unwrap(); // does not get stuck even if a lot is written to both
     assert_eq!((said.out.len(), said.err.len(), said.status.code()), (3_000_000, 3_000_000, Some(3)));
     let start = std::time::Instant::now();
-    let late = shell("sleep 50 & sleep 50; echo x", Duration::from_millis(100)).err().unwrap(); // 動かしたものの、その先も止める
+    let late = shell("sleep 50 & sleep 50; echo x", Duration::from_millis(100)).err().unwrap(); // stops what it started, and what that started too
     assert_eq!((late.kind(), start.elapsed() < Duration::from_secs(20)), (ErrorKind::TimedOut, true));
     assert_eq!(run(&mut Command::new("no-such-program"), long).err().unwrap().kind(), ErrorKind::NotFound);
 }
@@ -221,7 +221,7 @@ fn files_change_only_when_needed() {
     files::put(&path, b"1", false).unwrap();
     assert_eq!(date(), before);
     files::put(&path, b"2", false).unwrap();
-    assert_eq!((fs::read(&path).unwrap(), scene.files("")), (b"2".to_vec(), vec!["深い 所/a.txt".to_string()])); // 一時ファイルが残らない
+    assert_eq!((fs::read(&path).unwrap(), scene.files("")), (b"2".to_vec(), vec!["深い 所/a.txt".to_string()])); // no temporary file is left
     fs::create_dir(scene.path("b")).unwrap();
     assert!(files::put(&scene.path("b"), b"1", false).is_err());
     assert_eq!(scene.files(""), ["深い 所/a.txt"]);

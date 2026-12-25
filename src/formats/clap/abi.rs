@@ -1,16 +1,16 @@
-//! CLAP の決まりのうち、使う部分だけ。公式のヘッダーと、同じ並びにしてある（`third_party/README.md`）。
-//! ホストの側の関数は、ないこともあるとみなして `Option` にする
+//! Only the parts of the CLAP rules that are used. Laid out the same as the official headers (`third_party/README.md`).
+//! Functions on the host's side are treated as possibly missing, so they are `Option`
 
 #![allow(missing_docs)]
 
 use std::ffi::{CStr, c_char, c_void};
 
-pub const NAME: usize = 256; // 名前の置き場の長さ
+pub const NAME: usize = 256; // length of the place for a name
 pub const PATH: usize = 1024;
-pub const NOTHING: u32 = u32::MAX; // 「ない」を表す番号
-pub const FRACTION: f64 = (1_u64 << 31) as f64; // 拍と秒は、これを掛けた整数で届く
+pub const NOTHING: u32 = u32::MAX; // the number that means "none"
+pub const FRACTION: f64 = (1_u64 << 31) as f64; // beats and seconds arrive as integers multiplied by this
 
-/// CLAP の決まりのバージョン
+/// The version of the CLAP rules
 #[repr(C)]
 #[derive(Clone, Copy)]
 pub struct Version {
@@ -20,9 +20,9 @@ pub struct Version {
 }
 pub const VERSION: Version = Version { major: 1, minor: 2, revision: 10 };
 
-// ---- 入口 ----
+// ---- Entry ----
 
-/// `clap_entry` という名前で外に見せるもの
+/// What is seen from outside under the name `clap_entry`
 #[repr(C)]
 pub struct Entry {
     pub version: Version,
@@ -50,7 +50,7 @@ pub struct Descriptor {
     pub support_url: *const c_char,
     pub plugin_version: *const c_char,
     pub description: *const c_char,
-    pub features: *const *const c_char, // 終わりは null
+    pub features: *const *const c_char, // ends with null
 }
 
 #[repr(C)]
@@ -83,7 +83,7 @@ pub struct Plugin {
     pub on_main_thread: unsafe extern "C" fn(*const Plugin),
 }
 
-// ---- 音 ----
+// ---- Sound ----
 
 pub const PROCESS_ERROR: i32 = 0;
 pub const PROCESS_CONTINUE: i32 = 1;
@@ -112,7 +112,7 @@ pub struct AudioBuffer {
     pub constant_mask: u64,
 }
 
-// ---- 知らせ ----
+// ---- Events ----
 
 #[repr(C)]
 #[derive(Clone, Copy)]
@@ -133,7 +133,7 @@ pub const GESTURE_END: u16 = 8;
 pub const TRANSPORT: u16 = 9;
 pub const MIDI: u16 = 10;
 
-/// `channel` と `key` は、−1 なら全部
+/// For `channel` and `key`, −1 means all
 #[repr(C)]
 #[derive(Clone, Copy)]
 pub struct NoteEvent {
@@ -210,7 +210,7 @@ pub struct OutputEvents {
     pub try_push: Option<unsafe extern "C" fn(*const OutputEvents, *const Header) -> bool>,
 }
 
-// ---- 拡張 ----
+// ---- Extensions ----
 
 pub const AUDIO_PORTS: &CStr = c"clap.audio-ports";
 pub const MONO: &CStr = c"mono";
@@ -324,15 +324,15 @@ pub struct OutStream {
 
 pub const LATENCY: &CStr = c"clap.latency";
 pub const TAIL: &CStr = c"clap.tail";
-/// 音量をどれだけ変えているか。下書きの拡張
+/// By how much the volume is being changed. A draft extension
 pub const GAIN_METERING: &CStr = c"clap.gain-adjustment-metering/0";
 #[repr(C)]
 pub struct GainMetering {
-    /// dB。下げていればマイナス
+    /// dB. Negative when it is lowered
     pub get: unsafe extern "C" fn(*const Plugin) -> f64,
 }
 
-/// `clap.latency` と `clap.tail` は、同じ形
+/// `clap.latency` and `clap.tail` have the same form
 #[repr(C)]
 pub struct Samples {
     pub get: unsafe extern "C" fn(*const Plugin) -> u32,
@@ -397,7 +397,7 @@ pub struct Gui {
 #[repr(C)]
 pub struct Window {
     pub kind: *const c_char,
-    pub handle: *mut c_void, // X11 では窓の番号
+    pub handle: *mut c_void, // on X11, the number of the window
 }
 #[repr(C)]
 pub struct ResizeHints {
@@ -423,7 +423,7 @@ pub struct HostTimer {
 mod tests {
     use super::*;
 
-    /// 数は、公式のヘッダーを C のコンパイラに通して出したもの（64 ビット）
+    /// The numbers come from running the official headers through a C compiler (64-bit)
     #[test]
     fn the_layout_matches_the_header() {
         crate::formats::layout! {

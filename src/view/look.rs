@@ -1,24 +1,24 @@
-//! `volund.toml` の `look` に書ける見た目の一覧。製品に入るのは、使ったものだけ
+//! The list of the looks that can be written in `look` in `volund.toml`. Only the ones used go into the product
 
 pub use crate::view::dial::{CENTRE, COIL, DOCK, Dial, HAND, LINE, NOTCH, STRING, SWELL, UNCURL, VERNIER};
 pub use crate::view::gait::{BOUNCE, CHASE, DENT, DROP, GATHER, GRAINS, Gait, INCHWORM, PLUCK, ROLL, SURGE, SWIM, WAVEFORM};
 pub use crate::view::latch::{CHECK, LEVER, Latch, POLARITY, POWER, SLIDE};
 use crate::view::{dial, gait, latch};
 
-/// 部品の見た目
+/// The look of a part
 #[derive(Clone, Copy, Debug)]
 pub enum Look {
-    /// 並べた名前の下の線の動き
+    /// The movement of the line under names side by side
     Gait(Gait),
-    /// 回す・引く部品
+    /// Parts that are turned or dragged
     Dial(Dial),
-    /// 入り切り
+    /// On and off
     Latch(Latch),
 }
 
 const COUNT: usize = gait::ALL.len() + dial::ALL.len() + latch::ALL.len();
 
-/// `look` に書ける名前の全部
+/// All the names that can be written in `look`
 pub const NAMES: &[&str] = &{
     let mut names = [""; COUNT];
     let mut i = 0;
@@ -40,13 +40,13 @@ const fn nth(i: usize) -> (&'static str, Look) {
     }
 }
 
-/// その名前の見た目
+/// The look with that name
 pub fn find(name: &str) -> Option<Look> {
     (0..COUNT).map(nth).find(|one| one.0 == name).map(|one| one.1)
 }
 
 impl Look {
-    /// この段階のつまみで使えるか。連続する値なら、`steps` は空。名前が横に並びきらないものは、並べる見た目では見せられない
+    /// Does it work for a knob with these steps? `steps` is empty for a continuous value. Names that do not fit side by side cannot use a look that does so
     pub fn suits(&self, steps: &[&str]) -> bool {
         match self {
             Look::Gait(_) => !steps.is_empty() && gait::fits(steps),
@@ -57,7 +57,7 @@ impl Look {
     }
 }
 
-/// 段階が Off と On だけなら、切り替えになる
+/// If the steps are just Off and On, it becomes a switch
 pub fn is_switch(steps: &[&str]) -> bool {
     *steps == ["Off", "On"]
 }

@@ -1,4 +1,4 @@
-//! 音で動く立体。どれも、引くと回り、2 回押すと元に戻る
+//! Solids that move with the sound. They all turn when dragged, and go back when pressed twice
 
 use super::form::{Eye, Scene, Spot, dots, lines, smooth};
 use crate::view::line::at;
@@ -9,15 +9,15 @@ use std::f32::consts::{PI, TAU};
 fn wave(x: f32) -> f32 {
     x.sin()
 }
-/// 0〜1〜0 と往復する
+/// Goes back and forth, 1 to 0 to 1
 fn bounce(x: f32) -> f32 {
     (x.rem_euclid(1.0) * 2.0 - 1.0).abs()
 }
-/// 奥を向いた面の線を消す
+/// Takes away the lines of a face that points to the back
 fn facing(n: Spot) -> f32 {
     smooth(0.06, -0.14, n.2)
 }
-/// 横の輪の上の場所
+/// A place on a level ring
 fn ring(turn: f32, r: f32, y: f32) -> Spot {
     let (s, c) = turn.sin_cos();
     Spot(c * r, y, s * r)
@@ -27,7 +27,7 @@ fn knot(eye: &Eye, p: Spot, thick: impl Fn(f32) -> f32, shade: f32) -> Knot {
     (p, thick(near), shade)
 }
 
-/// 山の列。手前がいま、奥が前の音
+/// Rows of hills. The front is now, the back is earlier sound
 pub fn waterfall(to: &mut Plate, s: &Scene) {
     let (eye, broad) = (s.eye(0.0, 0.57, 120.0), 1.0 + (s.broad - 1.0) * 0.72);
     for i in 0..40 {
@@ -43,7 +43,7 @@ pub fn waterfall(to: &mut Plate, s: &Scene) {
     }
 }
 
-/// 音で盛り上がる土地
+/// Land that rises with the sound
 pub fn terrain(to: &mut Plate, s: &Scene) {
     let (eye, broad) = (s.eye(0.0, 0.53, 124.0), 1.0 + (s.broad - 1.0) * 0.72);
     let (low, middle, w) = (s.low(0.0), s.middle(0.0), s.round(12.0));
@@ -53,7 +53,7 @@ pub fn terrain(to: &mut Plate, s: &Scene) {
             + 0.34 * bump(0.25 * broad, 0.1, 5.0) * (0.05 + 1.7 * middle) + 0.22 * bump(-0.5 * broad, -0.35, 9.0) * (0.1 + 1.6 * low)
             + 0.18 * bump(0.72 * broad, -0.4, 8.0) * (0.1 + 1.6 * s.high(0.0))
     };
-    // 高さは、点ごとに 1 度だけ計算する。面の向きは、右と手前の点との差から決まる
+    // The height is computed only once for each point. The direction of a face follows from the difference to the points to the right and in front
     let place = |i: usize, j: usize| ((j as f32 / 36.0 - 1.0) * broad, 1.0 - 2.0 * i as f32 / 45.0);
     let highs: Vec<[f32; 74]> = (0..47).map(|i| std::array::from_fn(|j| { let (x, z) = place(i, j); hill(x, z) })).collect();
     for i in 0..46 {
@@ -67,7 +67,7 @@ pub fn terrain(to: &mut Plate, s: &Scene) {
     }
 }
 
-/// ふくらむ玉
+/// A ball that swells
 pub fn sphere(to: &mut Plate, s: &Scene) {
     let w = s.round(12.0);
     let eye = s.eye(w, 0.55, 126.0);
@@ -81,7 +81,7 @@ pub fn sphere(to: &mut Plate, s: &Scene) {
     });
 }
 
-/// 帯ごとに太くなる輪
+/// A ring that is thicker for each band
 pub fn torus(to: &mut Plate, s: &Scene) {
     let eye = s.eye(0.0, 0.85, 121.0);
     lines(to, 84, 44, |l, t| {
@@ -94,7 +94,7 @@ pub fn torus(to: &mut Plate, s: &Scene) {
     });
 }
 
-/// 部屋の中を、音が跳ね返りながら広がる
+/// Sound spreads in a room, bouncing off the walls
 pub fn room(to: &mut Plate, s: &Scene) {
     let eye = s.eye(0.5, 0.37, 110.0);
     let walls = Spot(1.0, 0.62, 0.8);
@@ -110,7 +110,7 @@ pub fn room(to: &mut Plate, s: &Scene) {
     });
     to.dot(eye.see(from).0, 5.0 + 5.0 * s.middle(0.0), 1.0);
 }
-/// 箱の 12 本の辺
+/// The 12 edges of a box
 fn edges(to: &mut Plate, eye: &Eye, size: Spot, thick: f32) {
     for i in 0..12_u8 {
         let sign = |bit: u8| f32::from(i >> bit & 1) * 2.0 - 1.0;
@@ -126,7 +126,7 @@ fn edges(to: &mut Plate, eye: &Eye, size: Spot, thick: f32) {
     }
 }
 
-/// 音の高さのらせん。12 半音で 1 周するので、同じ名前の音が縦に並ぶ
+/// A helix of pitch. It goes around once in 12 semitones, so notes with the same name line up
 pub fn helix(to: &mut Plate, s: &Scene) {
     let (eye, w) = (s.eye(s.round(24.0), 0.3, 136.0), 47.0);
     let place = |n: f32| ring(n / 12.0 * TAU, 0.62, n / w * 1.7 - 0.86);
@@ -142,10 +142,10 @@ pub fn helix(to: &mut Plate, s: &Scene) {
     dots(to, 48, |n| knot(&eye, place(n), |near| (2.2 + 9.0 * s.field.note(n as usize, 0.0).powf(1.2)) * near * near, 1.0));
 }
 
-/// 音の輪が、奥から手前へ飛んでくる
+/// Rings of sound fly from the back to the front
 pub fn tunnel(to: &mut Plate, s: &Scene) {
     let eye = s.eye(0.0, 0.0, 1.0);
-    // 引いた向きへ、奥が曲がる
+    // The far end bends in the direction it is dragged
     let bend = eye.turn(Spot(0.0, 0.0, 1.0));
     lines(to, 30, 84, |l, t| {
         let deep = (l / 30.0 + s.clock).fract();
@@ -156,7 +156,7 @@ pub fn tunnel(to: &mut Plate, s: &Scene) {
     });
 }
 
-/// 格子の玉。まんなかから外へ、低い音から高い音
+/// Balls in a lattice. From the middle outward, low to high
 pub fn lattice(to: &mut Plate, s: &Scene) {
     let eye = s.eye(s.round(12.0), 0.55, 122.0);
     dots(to, 216, |i| {
@@ -166,7 +166,7 @@ pub fn lattice(to: &mut Plate, s: &Scene) {
     });
 }
 
-/// 直前の 4 秒が、1 周の帯になって回る
+/// The last 4 seconds become a band that closes into a ring, and turn
 pub fn carousel(to: &mut Plate, s: &Scene) {
     let eye = s.eye(0.0, 0.37, 122.0);
     lines(to, 130, 1, |l, t| {
@@ -177,7 +177,7 @@ pub fn carousel(to: &mut Plate, s: &Scene) {
     });
 }
 
-/// 3 本のばね。低い音・中・高い音が、まんなかから外へ伝わる
+/// 3 springs. Low, middle and high travel from the middle outward
 pub fn spring(to: &mut Plate, s: &Scene) {
     let (eye, broad) = (s.eye(0.0, 0.0, 118.0), 1.0 + (s.broad - 1.0) * 0.85);
     let w = s.round(1.0);
@@ -190,11 +190,11 @@ pub fn spring(to: &mut Plate, s: &Scene) {
     });
 }
 
-/// 柱の街。奥行きが音の高さ、横が時間
+/// A city of pillars. Depth is pitch, across is time
 pub fn blocks(to: &mut Plate, s: &Scene) {
     let eye = s.eye(0.76, 0.6, 108.0);
     let shades = if to.dark { [1.0, 0.16, 0.5] } else { [0.12, 1.0, 0.55] };
-    // 奥の柱から順に描く
+    // Draw in order, starting with the pillars at the back
     let mut all: Vec<(f32, f32, f32)> = (0..81).map(|i| ((i % 9) as f32, (i / 9) as f32)).map(|(x, z)| {
         (x, z, eye.turn(Spot(x - 4.0, 0.0, z - 4.0)).2)
     }).collect();
@@ -205,7 +205,7 @@ pub fn blocks(to: &mut Plate, s: &Scene) {
         solid(to, &eye, mid, Spot(0.09, high, 0.09), shades);
     }
 }
-/// 箱。見えている面だけを塗る。`shades` は、上・左右・前後の濃さ
+/// A box. Paints only the faces that can be seen. `shades` are the shades of the top, of the left and right, and of the front and back
 fn solid(to: &mut Plate, eye: &Eye, foot: Spot, size: Spot, shades: [f32; 3]) {
     let corner = |x: f32, y: f32, z: f32| foot.plus(Spot(x * size.0, y * size.1, z * size.2));
     let mut face = |n: Spot, points: [Spot; 4], shade: f32| {
@@ -222,7 +222,7 @@ fn solid(to: &mut Plate, eye: &Eye, foot: Spot, size: Spot, shades: [f32; 3]) {
     face(Spot(0.0, -1.0, 0.0), [corner(-1.0, 0.0, -1.0), corner(1.0, 0.0, -1.0), corner(1.0, 0.0, 1.0), corner(-1.0, 0.0, 1.0)], shades[0]);
 }
 
-/// ねじれた帯。大きいほど広くなる
+/// A twisted band. The louder, the wider
 pub fn ribbon(to: &mut Plate, s: &Scene) {
     let w = s.round(12.0);
     let eye = s.eye(w, 0.75, 130.0);
@@ -237,7 +237,7 @@ pub fn ribbon(to: &mut Plate, s: &Scene) {
     });
 }
 
-/// 鳴っているスピーカー。低い音で、まんなかが前後に動く
+/// A speaker at work. On low notes, its middle moves back and forth
 pub fn speaker(to: &mut Plate, s: &Scene) {
     let low = s.low(0.0);
     let eye = s.eye(0.0, 0.92, 122.0 * (1.0 + 0.13 * low));
@@ -262,20 +262,20 @@ pub fn speaker(to: &mut Plate, s: &Scene) {
     });
 }
 
-/// レコードの溝。外側がいま、内側が前の音
+/// The groove of a record. The outside is now, the inside is earlier sound
 pub fn groove(to: &mut Plate, s: &Scene) {
     let eye = s.eye(-s.round(2.0), 1.12, 138.0);
     lines(to, 1, 1700, |_, t| {
         let turn = t * TAU * 18.0;
         let p = eye.turn(ring(turn, mix(1.0, 0.15, t), 0.0));
-        // 光の当たる向きだけ、溝が光る
+        // The groove shines only in the direction where the light hits it
         let shine = 0.4 + 0.6 * (p.1.atan2(p.0) + 0.5).cos().abs();
         (eye.flat(p).0, (0.3 + 2.9 * s.peak(t * 4.8).powf(1.5)) * shine, 1.0)
     });
     to.dot(eye.see(Spot(0.0, 0.0, 0.0)).0, 5.0, 1.0);
 }
 
-/// 音で伸びるとげ。上下のまんなかが低い音、先が高い音
+/// Spikes that grow with the sound. Low notes halfway between top and bottom, high notes at the tips
 pub fn spikes(to: &mut Plate, s: &Scene) {
     let eye = s.eye(s.round(12.0), 0.45, 140.0);
     lines(to, 420, 1, |l, t| {
@@ -288,7 +288,7 @@ pub fn spikes(to: &mut Plate, s: &Scene) {
     });
 }
 
-/// 箱の中を飛ぶ点。大きさが音で、線が通った跡
+/// A dot that flies inside a box. Its size is the sound, and the line is where it passed
 pub fn orbit(to: &mut Plate, s: &Scene) {
     let eye = s.eye(s.round(12.0), 0.5, 136.0);
     edges(to, &eye, Spot(0.62, 0.62, 0.62), 0.7);
@@ -302,7 +302,7 @@ pub fn orbit(to: &mut Plate, s: &Scene) {
     to.dot(p, (7.0 + 5.0 * s.low(0.0)) * near * near, 1.0);
 }
 
-/// 水面の波。低い音が落ちるたびに広がる
+/// Waves on water. They spread each time a low note falls
 pub fn ripple(to: &mut Plate, s: &Scene) {
     let (eye, w) = (s.eye(0.0, 0.75, 138.0), s.round(1.0));
     let pond = |r: f32| 0.3 * (s.low(r * 0.42) - 0.1) * (r * 13.0 - w).cos() * (1.0 - r * r * 0.85);
@@ -314,14 +314,14 @@ pub fn ripple(to: &mut Plate, s: &Scene) {
     });
 }
 
-/// 結び目。太さが、音の高さごとの大きさ
+/// A knot. The thickness is the level at each pitch
 pub fn tie(to: &mut Plate, s: &Scene) {
     let eye = s.eye(0.3 * wave(s.round(12.0)), 0.0, 132.0);
     let place = |t: f32| {
         let f = TAU * t;
         eye.turn(Spot(f.sin() + 2.0 * (2.0 * f).sin(), f.cos() - 2.0 * (2.0 * f).cos(), -1.15 * (3.0 * f).sin()).times(1.0 / 2.95))
     };
-    // 奥から順に。手前の線は、まわりを消してから描く。地の色は、濃さ 0 の面で塗る
+    // In order, from the back. A line in front is drawn after clearing what is around it. The ground color is painted by a face of shade 0
     let thick = |t: f32, near: f32| (3.2 + 8.5 * s.band(bounce(t * 2.0 + s.clock / 12.0) * 24.0, 0.0)) * near * near;
     let mut parts: Vec<(f32, f32)> = (0..320).map(|i| i as f32 / 320.0).map(|t| (t, place(t).2)).collect();
     parts.sort_by(|a, b| b.1.total_cmp(&a.1));
@@ -340,7 +340,7 @@ pub fn tie(to: &mut Plate, s: &Scene) {
     }
 }
 
-/// ろくろ。上が高い音、下が低い音の、太さの形
+/// A lathe. The shape is how thick it is, with high notes at the top and low notes at the bottom
 pub fn lathe(to: &mut Plate, s: &Scene) {
     let eye = s.eye(0.0, 0.43, 132.0);
     let shape = |y: f32| {
@@ -357,7 +357,7 @@ pub fn lathe(to: &mut Plate, s: &Scene) {
     });
 }
 
-/// 丸い天井と、そのまわりを回る 6 つの音
+/// A round ceiling, and 6 sounds that go around it
 pub fn dome(to: &mut Plate, s: &Scene) {
     let (eye, w) = (s.eye(s.round(12.0), 0.53, 128.0), s.round(12.0));
     let sky = |turn: f32, high: f32| ring(turn, high.cos(), high.sin() - 0.42);
@@ -374,7 +374,7 @@ pub fn dome(to: &mut Plate, s: &Scene) {
     }
 }
 
-/// 渦。上がいま、下へ吸い込まれていく
+/// A vortex. The top is now, and it is drawn down
 pub fn vortex(to: &mut Plate, s: &Scene) {
     let (eye, w) = (s.eye(0.0, 0.67, 134.0), s.round(12.0));
     lines(to, 44, 90, |l, t| {
@@ -387,7 +387,7 @@ pub fn vortex(to: &mut Plate, s: &Scene) {
     });
 }
 
-/// 二重らせん。段の太さが、音の高さごとの大きさ
+/// A double helix. The thickness of the rungs is the level at each pitch
 pub fn strands(to: &mut Plate, s: &Scene) {
     let (eye, w) = (s.eye(s.round(6.0), 0.0, 132.0), 4.4);
     lines(to, 44, 1, |l, t| {
@@ -402,7 +402,7 @@ pub fn strands(to: &mut Plate, s: &Scene) {
     });
 }
 
-/// 回る 3 つの輪。外から、低い音・中・高い音
+/// 3 turning hoops. From the outside: low, middle, high
 pub fn gyro(to: &mut Plate, s: &Scene) {
     let (eye, w) = (s.eye(s.round(12.0), 0.3, 136.0), s.round(12.0));
     let spin = |p: Spot, side: f32, lift: f32| {
@@ -426,7 +426,7 @@ pub fn gyro(to: &mut Plate, s: &Scene) {
     to.dot(super::form::MID, 11.0 + 15.0 * s.low(0.0), 1.0);
 }
 
-/// 6 つの面が、それぞれ直前の 1 秒を見せる箱
+/// A box whose 6 faces each show the last second
 pub fn cube(to: &mut Plate, s: &Scene) {
     let eye = s.eye(s.round(12.0), 0.55, 142.0);
     for side in 0..6_u8 {
@@ -438,7 +438,7 @@ pub fn cube(to: &mut Plate, s: &Scene) {
         }.times(0.6);
         let mid = eye.turn(place(0.0, 0.0));
         if mid.dot(mid.plus(Spot(0.0, 0.0, 4.2))) >= 0.0 {
-            continue; // 裏を向いている
+            continue; // it faces away
         }
         let light = 3.5 * (0.1 + 0.9 * eye.lit(mid).powf(1.1));
         lines(to, 24, 26, |j, t| {
@@ -449,7 +449,7 @@ pub fn cube(to: &mut Plate, s: &Scene) {
     }
 }
 
-/// 巻き貝。内側が低い音、口が高い音
+/// A spiral shell. Low notes inside, high notes at the mouth
 pub fn shell(to: &mut Plate, s: &Scene) {
     let eye = s.eye(0.0, 0.25, 162.0);
     let spin = s.round(12.0);
@@ -466,7 +466,7 @@ pub fn shell(to: &mut Plate, s: &Scene) {
     });
 }
 
-/// 6 本のフェーダーが、音の高さごとの大きさで動く卓
+/// A desk with 6 faders, more when it is wide, that move with the level at each pitch
 pub fn faders(to: &mut Plate, s: &Scene) {
     let eye = s.eye(0.0, 0.62, 112.0);
     let n = (6.0 * s.broad).round().max(6.0);
@@ -477,7 +477,7 @@ pub fn faders(to: &mut Plate, s: &Scene) {
         lines(to, 11, 1, |l, t| knot(&eye, Spot(x(i as f32) + mix(0.07, 0.13, t), 0.0, 1.0 - 0.2 * l), |near| 0.45 * near, 0.6));
     }
     let shades = if to.dark { [0.16, 0.55, 1.0] } else { [1.0, 0.55, 0.3] };
-    // 横に離れているものから描くと、となりの前に出ない
+    // Drawn in order from the one farthest off to the side, none of them comes in front of its neighbour
     let mut order: Vec<usize> = (0..n as usize).collect();
     order.sort_by(|&a, &b| eye.turn(Spot(x(b as f32), 0.0, 0.0)).2.total_cmp(&eye.turn(Spot(x(a as f32), 0.0, 0.0)).2));
     for i in order {

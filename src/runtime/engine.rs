@@ -1,4 +1,4 @@
-//! 音声スレッドで動く部分：格子、休み、共通の枠（docs/spec.md 7 章）
+//! The part that runs on the audio thread: the grid, the rests, the common frame (docs/spec.md, chapter 7)
 
 use crate::effect::{GRID, MAX_CHANNELS, Note, Transport};
 use crate::glue::{PluginInfo, Reading};
@@ -15,15 +15,15 @@ use crate::runtime::wire::Wire;
 use std::cell::Cell;
 use std::sync::Arc;
 
-const FOREVER: f64 = 3600.0; // これより長い残響は「ずっと続く」
-const FARTHEST: u64 = 1 << 60; // 曲の位置として、ありえない大きさ
-const FAR_BEAT: f64 = 1.0e9; // 同じく、拍で
-const LONGEST_LATENCY: f64 = 10.0; // 秒
-const NOTES: usize = 512; // 1 サンプルの間に溜められる音符の数
-const MOST: usize = 2048; // 知らせ 1 つから出る音符の、いちばん多い数（全部の鍵を離したとき）
-const NEAR_BAR: f64 = 1.0e-6; // 計算の誤差で、小節の頭のわずかに手前になることがある（拍）
+const FOREVER: f64 = 3600.0; // a tail longer than this "goes on forever"
+const FARTHEST: u64 = 1 << 60; // larger than any possible position in the song
+const FAR_BEAT: f64 = 1.0e9; // the same, in beats
+const LONGEST_LATENCY: f64 = 10.0; // seconds
+const NOTES: usize = 512; // how many notes can pile up within one sample
+const MOST: usize = 2048; // the most notes that can come out of one message (when every key is released)
+const NEAR_BAR: f64 = 1.0e-6; // errors in the computing can put it slightly before the start of a bar (beats)
 
-/// ホストから渡された、1 ブロックの音の場所。チャンネルごとのポインターで、ないものは null
+/// The places of the sound of one block, handed over by the host. One pointer per channel, null where there is none
 pub(crate) struct Io<'a> {
     input: &'a [*const f32],
     side: &'a [*const f32],
@@ -32,40 +32,40 @@ pub(crate) struct Io<'a> {
 
 impl<'a> Io<'a> {
     /// # Safety
-    /// null でないポインターからは、この `Io` で `Engine::run()` する範囲まで読める（`output` は書ける）こと。
-    /// `output` どうしは重ならないこと。`input` と `output` は、同じ場所でもよい
+    /// The pointers that are not null can be read (those in `output` can be written) over the whole range given to `Engine::run()` with this `Io`.
+    /// The places in `output` do not overlap each other. `input` and `output` may be the same place
     pub(crate) unsafe fn new(input: &'a [*const f32], side: &'a [*const f32], output: &'a [*mut f32]) -> Self {
         Io { input, side, output }
     }
 
-    /// 出力の `at` から `frames` 個
+    /// `frames` samples of the output, from `at`
     ///
     /// # Safety
-    /// `new()` で約束した範囲の中で、同じ場所を 2 つ同時に借りないこと
+    /// Within the range promised in `new()`, and never borrowing the same place twice at once
     #[inline]
     unsafe fn out<'b>(&self, channel: usize, at: usize, frames: usize) -> Option<&'b mut [f32]>
     where
         'a: 'b,
     {
         let x = *self.output.get(channel)?;
-        // SAFETY: 呼ぶ側の約束どおり
+        // SAFETY: as the caller promised
         (!x.is_null()).then(|| unsafe { std::slice::from_raw_parts_mut(x.add(at), frames) })
     }
 }
 
-/// ホストが教えた、曲の中の位置
+/// The position in the song, as told by the host
 #[derive(Clone, Copy, Debug, Default)]
 pub(crate) struct Place {
     pub transport: Transport,
-    pub sample: Option<i64>, // 曲の頭から数えたサンプル
-    pub has_bar: bool,       // transport.bar が分かっているか
+    pub sample: Option<i64>, // samples counted from the start of the song
+    pub has_bar: bool,       // whether transport.bar is known
 }
 
-/// 音を始められない理由
+/// Why the sound cannot start
 #[derive(Debug)]
 pub(crate) enum Trouble {
     NoMemory,
-    TooLate, // latency() が長すぎる
+    TooLate, // latency() is too long
 }
 
 impl From<NoMemory> for Trouble {
@@ -74,7 +74,7 @@ impl From<NoMemory> for Trouble {
     }
 }
 
-/// つまみの置き場所
+/// Where a knob belongs
 #[derive(Clone, Copy)]
 enum Home {
     Effect(usize),
@@ -88,7 +88,7 @@ pub(crate) struct Engine {
     core: Core,
     frame: Frame,
     homes: Vec<Home>,
-    params: Vec<usize>, // 製品のつまみが、全体の何番目のパラメータか
+    params: Vec<usize>, // which parameter of the whole each knob of the product is
     sidechain: bool,
     can_replay: bool,
     plan: Plan,
@@ -102,44 +102,44 @@ pub(crate) struct Engine {
     grid_quiet: bool,
     side_on: bool,
     sounded: bool,
-    broken: bool,  // 製品が壊れた値を出した。次の格子の頭まで無音にする
-    cut: bool,     // 曲の位置が飛んだ。格子の途中でも、次の音から新しい格子にする
-    placed: bool,  // 曲の位置が分かっているか
-    trusted: bool, // それを信用できるか
-    bar: f64,      // 1 小節の長さ（拍）。小節の頭が分からなければ、とても大きい数
-    song: i64,     // 次の音の、曲の中の位置
-    count: i64,    // 曲の位置が分からないときに製品へ見せる、格子の番号
-    transport: Transport, // 次の音での値
-    stale: bool,          // 製品に見せている位置が、上と大きく違う。次の格子の頭で、全部を写す
+    broken: bool,  // the product gave a broken value. Silent until the start of the next cell
+    cut: bool,     // the song position jumped. Even in the middle of a cell, a new cell starts with the next sample
+    placed: bool,  // whether the song position is known
+    trusted: bool, // whether it can be trusted
+    bar: f64,      // the length of one bar (beats). A very large number if the start of the bar is not known
+    song: i64,     // the position of the next sample in the song
+    count: i64,    // the number of the cell shown to the product when the song position is not known
+    transport: Transport, // the values at the next sample
+    stale: bool,          // the position shown to the product is far from the one above. All of it is copied at the start of the next cell
     tail: f64,
-    tail_tempo: f64, // tail を読んだときのテンポ
+    tail_tempo: f64, // the tempo when tail was read
     faults: u32,
 
-    rows: Rows, // 今の格子に届いた音。replay があるときは、そちらのものを使う
+    rows: Rows, // the sound that came in this cell. When there is a replay, the one in it is used
     spare: Spare,
-    replay: Option<Box<Replay>>, // 2 回目から計算しない。軽い製品では使わない
-    wire: Option<Arc<Wire>>,     // 窓に音と値を届ける線
-    watched: bool,               // このブロックを、窓が見ているか
-    drop: Option<usize>,         // 音量を下げた分の、初めのもの
-    presses: Box<[u8]>,          // ボタンごとの、まだ製品に届けていない回数
-    pressing: bool,              // それがあるか
-    handed: bool,                // この格子で届けた
-    keys: Option<Keys>,          // 音符を受け取る製品だけ
-    notes: Vec<Note>,            // まだ製品に届けていない音符。次の音のすぐ前に届ける。場所は、初めに取ってある
-    noted: bool,                 // それがあるか
-    sounding: u32,               // 離したと製品にまだ伝えていない鍵の数。0 でなければ休まない
+    replay: Option<Box<Replay>>, // the replay memory. Light products do not use it
+    wire: Option<Arc<Wire>>,     // the wire that carries sound and values to the window
+    watched: bool,               // whether the window watches this block
+    drop: Option<usize>,         // the first of the readouts of gain reduction
+    presses: Box<[u8]>,          // for each button, how many presses have not reached the product yet
+    pressing: bool,              // whether there are any
+    handed: bool,                // handed over in this cell
+    keys: Option<Keys>,          // only for products that take notes
+    notes: Vec<Note>,            // notes that have not reached the product yet. They are handed over just before the next sample. The room is taken at the beginning
+    noted: bool,                 // whether there are any
+    sounding: u32,               // the number of keys whose release the product has not been told yet. While it is not 0, there is no rest
     #[cfg(test)]
-    pub(crate) short: [u32; 2], // 短い手順で進めた格子と、計算しないで進めた格子の数
+    pub(crate) short: [u32; 2], // the cells done by the short path, and the cells passed without computing
 }
 
-const _: () = assert!(GRID.is_power_of_two()); // 下の 2 つは、ビットの操作で求める
+const _: () = assert!(GRID.is_power_of_two()); // the two below are worked out with bit operations
 
-/// 曲の頭から数えた格子の、何番目か
+/// Where the sample is in its cell, with the cells counted from the start of the song
 #[inline]
 fn in_grid(sample: i64) -> usize {
     sample as usize % GRID
 }
-/// 曲の頭から数えて、何番目の格子か。頭より前なら負
+/// The number of the cell, counted from the start of the song. Negative before the start
 #[inline]
 fn grid_of(sample: i64) -> i64 {
     sample >> GRID.ilog2()
@@ -171,7 +171,7 @@ impl Engine {
             short: [0; 2],
         }
     }
-    /// 窓に音と値を届ける
+    /// Carries sound and values to the window
     pub(crate) fn connect(&mut self, wire: Option<Arc<Wire>>) {
         self.wire = wire;
     }
@@ -179,49 +179,49 @@ impl Engine {
     pub(crate) fn latency(&self) -> usize {
         self.core.latency()
     }
-    /// 次の prepare() から効く
+    /// Takes effect from the next prepare()
     pub(crate) fn plan(&mut self, plan: Plan) {
         self.plan = plan;
     }
-    /// 1 格子の計算にかかる秒数を、試しの音を通して量る。
-    /// 学習した値などが変わってしまうことがあるので、このために作った 1 個でだけ呼ぶ
+    /// Measures the seconds one cell takes to compute, by passing test sound through.
+    /// This can change what the product has learned and the like, so it is called only on an instance made for this
     pub(crate) fn weigh(&mut self) -> f64 {
         self.core.weigh(WORTH, self.sidechain)
     }
-    /// 使っていなければ None
+    /// None if it is not in use
     pub(crate) fn replay(&self) -> Option<&Replay> {
         self.replay.as_deref()
     }
-    /// 秒
+    /// Seconds
     pub(crate) fn tail(&self) -> f64 {
         self.tail
     }
-    /// 秒
+    /// Seconds
     pub(crate) fn memory(&self) -> f64 {
         self.core.memory()
     }
-    /// 壊れた値が出た回数。聞いたら 0 に戻る
+    /// How many times a broken value came out. Goes back to 0 once asked
     pub(crate) fn take_faults(&mut self) -> u32 {
         std::mem::take(&mut self.faults)
     }
 
-    // ---- つまみ ----
+    // ---- knobs ----
 
-    /// 次の格子の頭から効く
+    /// Takes effect from the start of the next cell
     pub(crate) fn set(&mut self, param: usize, x: f64) {
         match self.homes[param] {
             Home::Effect(i) => self.core.inbox.set(i, x),
             Home::Frame(i) => self.frame.inbox.set(i, x),
         }
     }
-    /// set() までの動きのうち、ホストが線で送ってきた区間
+    /// The part of the movement up to set() that the host sent as a line
     pub(crate) fn along(&mut self, param: usize, moved: f64, samples: f64) {
         match self.homes[param] {
             Home::Effect(i) => self.core.inbox.along(i, moved, samples),
             Home::Frame(i) => self.frame.inbox.along(i, moved, samples),
         }
     }
-    /// 読み込んだとき。次の格子の頭で、つながずにその値にする
+    /// For when a state is loaded. At the start of the next cell, takes these values without smoothing
     pub(crate) fn jump(&mut self, host_values: &[f64]) {
         for (home, x) in self.homes.iter().zip(host_values) {
             match *home {
@@ -230,20 +230,20 @@ impl Engine {
             }
         }
     }
-    /// 製品が write() した値で、もう効くものがあるか
+    /// Whether any of the values the product gave to write() is due now
     #[inline]
     pub(crate) fn has_writes(&self) -> bool {
         self.phase == 0 && self.core.has_writes()
     }
-    /// 製品が write() した値。（何番目のパラメータか、ホスト値）。なくなったら None
+    /// A value the product gave to write(): (which parameter, host value). None when there are no more
     pub(crate) fn next_write(&mut self) -> Option<(usize, f64)> {
         let (knob, x) = self.core.next_write()?;
         Some((self.params[knob], x))
     }
 
-    // ---- ボタン ----
+    // ---- buttons ----
 
-    /// 押された。次の格子の頭で、製品に届く。計算していない間の分は、次に計算するときに届く
+    /// It was pressed. It reaches the product at the start of the next cell. Presses during a time without computing arrive at the next computing
     pub(crate) fn press(&mut self, button: usize) {
         self.presses[button] = self.presses[button].saturating_add(1);
         self.pressing = true;
@@ -251,11 +251,11 @@ impl Engine {
     pub(crate) fn heeded(&self) -> u32 {
         self.core.heeded()
     }
-    /// まだ届いていないボタン。1 つに 1 ビット
+    /// The buttons that have not arrived yet. One bit each
     pub(crate) fn waiting(&self) -> u32 {
         self.presses.iter().enumerate().map(|(i, &n)| u32::from(n > 0) << i).sum()
     }
-    /// 押された分を、すぐあとの control() で 1 回ずつ届ける。覚えた音を返している間は、先に計算へ戻る
+    /// Hands over the presses at the control() that comes right after, one of each. While remembered sound is returned, goes back to computing first
     #[cold]
     fn hand_over(&mut self) {
         if let Some(replay) = &mut self.replay
@@ -269,16 +269,16 @@ impl Engine {
         self.handed = true;
     }
 
-    // ---- 音符 ----
+    // ---- notes ----
 
-    /// 次の音のすぐ前に、製品に届く
+    /// Reaches the product just before the next sample
     pub(crate) fn note(&mut self, message: Message) {
         if self.keys.is_none() {
             return;
         }
         self.core.wheels().take(message, self.rate);
         if self.notes.len() > NOTES {
-            self.tell_notes(); // 1 サンプルの間に、これほどは来ない。それでもなくさないように、先に届ける
+            self.tell_notes(); // this many never come within one sample. Even so, hand them over early so that none is lost
         }
         let bypass = self.state == State::Bypassed;
         let Some(keys) = &mut self.keys else { return };
@@ -295,7 +295,7 @@ impl Engine {
         self.notes.drain(..).for_each(|note| self.core.note(&note));
         self.noted = false;
     }
-    /// 製品の音も消したとき。押していた鍵を忘れる
+    /// For when the sound of the product was cleared too. Forgets the keys that were held
     fn forget_notes(&mut self, event: Event) {
         self.notes.clear();
         if let Some(keys) = &mut self.keys {
@@ -304,9 +304,9 @@ impl Engine {
         }
     }
 
-    // ---- 始まり ----
+    // ---- the start ----
 
-    /// メインスレッド
+    /// Main thread
     pub(crate) fn prepare(&mut self, rate: f64, channels: usize, offline: bool, host_values: &[f64]) -> Result<(), Trouble> {
         crate::math::choose();
         self.replay = None;
@@ -333,7 +333,7 @@ impl Engine {
             Use::Always => true,
         };
         self.core.reset();
-        self.core.start_over(); // Replay::new() が、残る長さを聞く
+        self.core.start_over(); // Replay::new() asks how long the sound remains
         if self.can_replay && !offline && worth {
             self.replay = Some(Box::new(Replay::new(&self.core, rate, channels, self.sidechain, self.plan)?));
         }
@@ -341,7 +341,7 @@ impl Engine {
         Ok(())
     }
 
-    /// 届いた変化も、つなぐ途中の動きも、今すぐ目標の値にする
+    /// Sets the changes that came in, and the movements still being smoothed, to their target values right now
     fn settle(&mut self) {
         for (inbox, knobs) in [(&mut self.core.inbox, &mut self.core.knobs), (&mut self.frame.inbox, &mut self.frame.knobs)] {
             knobs.settle(|i| inbox.wanted(i));
@@ -359,7 +359,7 @@ impl Engine {
         (self.phase, self.quiet, self.count) = (0, 0, -1);
         (self.grid_quiet, self.trusted) = (true, true);
         (self.cut, self.placed, self.broken) = (false, false, false);
-        self.state = rest::next(self.state, self.frame.is_resting(), Turn::Start).0; // 空にするのは、上で済んでいる
+        self.state = rest::next(self.state, self.frame.is_resting(), Turn::Start).0; // the emptying was already done above
         if self.keys.is_some() {
             self.forget_notes(Event::Stop);
             *self.core.wheels() = Wheels::default();
@@ -370,17 +370,17 @@ impl Engine {
     fn read_tail(&mut self) {
         self.tail_tempo = self.transport.tempo;
         let tail = self.replay.as_ref().map_or_else(|| self.core.tail(), |r| r.tail(&self.core));
-        self.tail = tail.max(0.0); // NaN も 0 になる
+        self.tail = tail.max(0.0); // NaN becomes 0 too
     }
 
-    // ---- 曲の位置 ----
+    // ---- the song position ----
 
-    /// 次に run() する音の、曲の中の位置。
-    /// 再生している間、格子は曲の頭から数える。同じ所を何度再生しても、同じ区切りで計算するため。
-    /// 位置が飛んだら、そこで新しい格子を始める
+    /// The position in the song of the next sound to run().
+    /// During playback, cells are counted from the start of the song, so that the same place is computed with the same division however often it is played.
+    /// If the position jumps, a new cell starts there
     #[inline]
     pub(crate) fn place(&mut self, p: &Place) {
-        // ホストが変な値を渡しても、製品には届けない
+        // Even if the host passes strange values, they do not reach the product
         let finite = |v: f64| if v.abs() < FAR_BEAT { v } else { 0.0 };
         let t = &p.transport;
         let meter = (1..=64).contains(&t.numerator) && (1..=64).contains(&t.denominator);
@@ -398,7 +398,7 @@ impl Engine {
 
         self.locate(p.sample.filter(|s| t.playing && s.unsigned_abs() <= FARTHEST));
 
-        // 次の音から新しい格子なら、製品に見せる分もここで書く。書いたばかりの値を head() で読んで写すと、CPU が待たされる
+        // If a new cell starts with the next sample, also write here what the product sees. Reading fresh values in head() to copy them makes the CPU wait
         self.stale = self.replay.is_some() || (self.phase != 0 && !self.cut);
         if !self.stale {
             self.core.place(&t);
@@ -412,8 +412,8 @@ impl Engine {
             self.trusted = true;
             return;
         };
-        // 1 格子より小さいずれは、ホストの丸めとみなして数え続ける。
-        // 続けて 2 回飛んだときは、位置を信用せず、また普通に進むようになるまで待つ
+        // A shift smaller than one cell is taken as rounding by the host, and the count goes on.
+        // After two jumps in a row, the position is not trusted, until it moves on normally again
         let first = !self.placed;
         let steady = !first && (sample - self.song).abs() < GRID as i64;
         if !steady {
@@ -427,7 +427,7 @@ impl Engine {
         self.trusted = first || steady;
     }
 
-    /// `time` 以降の、最初の格子の頭
+    /// The first start of a cell at or after `time`
     pub(crate) fn next_head(&self, at: usize, time: usize) -> usize {
         if self.cut && time <= at {
             return at;
@@ -436,7 +436,7 @@ impl Engine {
         if time <= first { first } else { first + (time - first).div_ceil(GRID) * GRID }
     }
 
-    /// 次の音の格子が、曲の頭から数えて何番目か。曲の位置と格子がそろっていなければ NOWHERE
+    /// The number of the cell of the next sample, counted from the start of the song. NOWHERE if the song position and the grid do not line up
     fn grid(&self) -> i64 {
         if !self.placed || self.phase != in_grid(self.song) {
             return NOWHERE;
@@ -444,19 +444,19 @@ impl Engine {
         grid_of(self.song)
     }
 
-    // ---- 格子の頭 ----
+    // ---- the start of a cell ----
 
-    /// `quiet` 個の格子のあいだ入力が無音なら、残っている音はもうない。
-    /// 音が鳴り終わるまで格子ごとに確かめるので、切り上げ（ceil）を使わない。整数が x 以上なら、x を切り上げた数以上でもある
+    /// Whether no sound is left any more after silent input for `quiet` cells.
+    /// This is checked in every cell until the sound has died away, so ceil is not used. A whole number that is x or more is also at least x rounded up
     #[inline]
     fn is_over(&self, quiet: u32, seconds: f64) -> bool {
-        let s = seconds.max(0.0); // NaN も 0 になる
+        let s = seconds.max(0.0); // NaN becomes 0 too
         s < FOREVER && f64::from(quiet) - (self.core.latency().div_ceil(GRID) + 1) as f64 >= s * self.rate / GRID as f64
     }
     fn quiet_for(&self, seconds: f64) -> bool {
         self.is_over(self.quiet, seconds)
     }
-    /// [`Engine::is_calm`] で動いているとき、次の格子の頭で休みに入るか
+    /// While running with [`Engine::is_calm`], whether it goes to rest at the start of the next cell
     #[inline]
     fn rests_next(&self) -> bool {
         let quiet = self.quiet.saturating_add(1);
@@ -484,7 +484,7 @@ impl Engine {
         self.cross_bar();
         if self.stale {
             self.core.place(&self.transport);
-            self.stale = self.replay.is_some(); // 計算し直すときに、前の位置を見せることがある
+            self.stale = self.replay.is_some(); // when it computes again, it may show an earlier position
         } else {
             self.core.advance(self.transport.beat, self.transport.bar);
         }
@@ -515,7 +515,7 @@ impl Engine {
                 {
                     replay.leave(&mut self.core, self.state == State::Silent);
                 }
-                let moved = self.core.knobs.take(&mut self.core.inbox); // 計算を休んでいても、つまみは進めておく
+                let moved = self.core.knobs.take(&mut self.core.inbox); // the knobs move on even while the computing rests
                 if !running {
                     return;
                 }
@@ -531,7 +531,7 @@ impl Engine {
         }
     }
 
-    /// 起きたことに合わせて、休み方を変える。どの場面で何をするかは、[`rest::next`] の表にある
+    /// Changes how it rests according to what happened. What to do in which case is in the table of [`rest::next`]
     #[inline]
     fn turn(&mut self, turn: Turn) {
         let act;
@@ -556,8 +556,8 @@ impl Engine {
             replay.restart(&self.core);
         }
     }
-    /// 音が戻った。休みに入った時点で音の記憶は −120 dB 以下なので、空の状態から始める。
-    /// 格子の途中なら、頭までさかのぼって無音を入れ、区切り方が違っても同じ音にする
+    /// Sound is back. When the rest began, the audio state was at −120 dB or less, so it starts from the empty state.
+    /// In the middle of a cell, it goes back to the start and puts in silence, so that the sound is the same however the blocks are divided
     #[inline(never)]
     fn catch_up(&mut self) {
         self.core.knobs.tell_all(false);
@@ -587,10 +587,10 @@ impl Engine {
         self.core.process(silent, self.side_on.then_some(silent), out, 0);
     }
 
-    // ---- 音 ----
+    // ---- sound ----
 
-    /// 格子の `phase` 番目から `frames` 個を計算する。
-    /// `CALM` は、[`Engine::is_calm`] で、動いていて、この格子の頭で休みに入らないとき。答えは変わらず、確かめることが減る
+    /// Computes `frames` samples from sample `phase` of the cell.
+    /// `CALM` is for when [`Engine::is_calm`] holds, it is running, and no rest begins at the start of this cell. Same answer, fewer things to check
     #[inline]
     fn step<const CALM: bool>(&mut self, io: &Io, at: usize, phase: usize, frames: usize) {
         let starts = phase == 0 || self.cut;
@@ -600,7 +600,7 @@ impl Engine {
         {
             replay.turn(&mut self.core);
         }
-        // 鍵が押されている間は、入力がなくても休まない
+        // While a key is held, there is no rest even without input
         let sound = self.receive(io, at, phase, frames) | self.sounding | u32::from(self.noted);
         if CALM {
             self.calm_head();
@@ -622,47 +622,47 @@ impl Engine {
         }
         self.pass(phase, frames);
     }
-    /// 時間を進める
+    /// Moves the time on
     #[inline(always)]
     fn pass(&mut self, phase: usize, frames: usize) {
         self.phase = if phase + frames < GRID { phase + frames } else { 0 };
         self.song += frames as i64;
         self.transport.beat += self.beats_per_sample * frames as f64;
     }
-    /// 届いた音を写す。無音なら 0 を返す
+    /// Copies the sound that came in. Returns 0 if it is silent
     #[inline(always)]
     fn receive(&mut self, io: &Io, at: usize, phase: usize, frames: usize) -> u32 {
         let rows = match &mut self.replay {
-            Some(replay) => replay.rows_mut(), // 過ぎた音を取っておく場所に、じかに受け取る
+            Some(replay) => replay.rows_mut(), // receives it directly into the place that keeps past sound
             None => &mut self.rows,
         };
-        // 入力を写しながら、壊れた値と無音を調べる。写すので、ホストが入力と出力に同じ場所を渡してもよい
+        // Looks for broken values and silence while copying the input. Because of the copy, the host may pass the same place for input and output
         let range = phase..phase + frames;
         let (input, side) = rows.0.split_at_mut(self.channels);
-        // SAFETY: Io::new() の約束どおり、at から frames 個を読める
+        // SAFETY: as promised in Io::new(), `frames` samples from `at` can be read
         let mut sound = unsafe { take(io.input, at, input, range.clone()) };
         self.side_on = !io.side.is_empty();
         if self.side_on {
-            // SAFETY: 同じく
+            // SAFETY: the same
             sound |= unsafe { take(io.side, at, &mut side[..self.channels], range.clone()) };
             if self.channels == 1
                 && let Some(&right) = io.side.get(1)
                 && !right.is_null()
             {
-                // SAFETY: 同じく
+                // SAFETY: the same
                 sound |= unsafe { average(right.add(at), &mut side[0][range]) };
             }
         }
         sound
     }
 
-    /// `from` から `to` まで計算する。着いた所を返す。
-    /// 製品が write() した値が効く時刻に着いたら、そこでホストに伝えられるように、`to` の前でも止まる
+    /// Computes from `from` to `to`. Returns how far it got.
+    /// When it reaches the time at which a value from write() takes effect, it stops there, even before `to`, so that the host can be told
     pub(crate) fn run(&mut self, io: &Io, from: usize, to: usize) -> usize {
         let mut at = from;
         while at < to {
             let frames = (GRID - self.phase).min(to - at);
-            // ほとんどの格子では、何も起きない。そのときは、起きたことに備える処理を全部省く
+            // In most cells nothing happens. Then everything that prepares for events is left out
             let mut done = 0;
             if frames == GRID && self.is_calm() {
                 done = match self.state {
@@ -683,18 +683,18 @@ impl Engine {
         }
         at
     }
-    /// 何が起きてもよい形で進める。run() に混ぜると、何も起きないときの分まで遅くなる
+    /// Moves on in a way that is ready for anything. Mixed into run(), it would slow down even the times when nothing happens
     #[inline(never)]
     fn careful_step(&mut self, io: &Io, at: usize, frames: usize) {
         self.step::<false>(io, at, self.phase, frames);
     }
-    /// 次の格子の頭で、枠のつまみも、曲の位置の飛びも、記憶も、窓も、気にしなくてよい
+    /// At the start of the next cell, the knobs of the frame, jumps in the song position, the replay memory and the window need no attention
     #[inline]
     fn is_calm(&self) -> bool {
         self.phase == 0 && !self.cut && !self.stale && !self.watched && self.replay.is_none() && self.frame.is_calm()
     }
-    /// 動いているとき、[`Engine::is_calm`] のまま行ける格子を続けて進める。進めた長さを返す。
-    /// 音が止んでから休みに入るまでの、響きが残っている間もここを通る
+    /// While running, goes through the cells in a row that can be done with [`Engine::is_calm`]. Returns the length it moved.
+    /// The time after the sound stops and before the rest, while the tail still sounds, comes through here too
     #[inline]
     fn stride(&mut self, io: &Io, from: usize, to: usize) -> usize {
         let mut at = from;
@@ -709,21 +709,21 @@ impl Engine {
         }
         at - from
     }
-    /// 休んでいるとき、無音の格子を続けて進める。進めた長さを返す
+    /// While resting, goes through silent cells in a row. Returns the length it moved
     #[inline(never)]
     fn doze(&mut self, io: &Io, from: usize, to: usize) -> usize {
-        // SAFETY: Io::new() の約束どおり、`to` までを読める
+        // SAFETY: as promised in Io::new(), it can be read up to `to`
         let silent = |at| io.input.iter().chain(io.side).all(|x| x.is_null() || unsafe { read_bits(x.add(at)) } == 0);
         let mut at = from;
         while to - at >= GRID && self.core.is_calm() && silent(at) {
             #[cfg(test)]
             (self.short[1] += 1);
             self.count += 1;
-            self.pass(0, GRID); // 小節をまたいだ分は、次に音が来たときの head() が、まとめて数える
+            self.pass(0, GRID); // the bars crossed are counted all at once by head() when sound comes next
             at += GRID;
         }
         for c in 0..io.output.len() {
-            // SAFETY: Io::new() の約束の範囲の中。1 つずつ借りる
+            // SAFETY: within what Io::new() promised. Borrowed one at a time
             if let Some(out) = unsafe { io.out(c, from, at - from) } {
                 out.fill(0.0);
             }
@@ -734,7 +734,7 @@ impl Engine {
     #[inline(always)]
     fn piece<const CALM: bool>(&mut self, io: &Io, at: usize, phase: usize, frames: usize) {
         for c in self.channels..io.output.len() {
-            // SAFETY: Io::new() の約束の範囲の中。チャンネルごとに別の場所。すぐ下の 2 つも同じ
+            // SAFETY: within what Io::new() promised. Each channel is a separate place. The same goes for the two just below
             if let Some(extra) = unsafe { io.out(c, at, frames) } {
                 extra.fill(0.0);
             }
@@ -742,7 +742,7 @@ impl Engine {
         let Engine { core, frame, replay, rows, spare, channels, side_on, .. } = self;
         let (channels, side_on) = (*channels, *side_on);
         let [l, r] = &mut spare.0;
-        // SAFETY: すぐ上と同じ
+        // SAFETY: the same as just above
         let mut out = unsafe {
             [
                 io.out(0, at, frames).unwrap_or(&mut l[..frames]),
@@ -794,14 +794,14 @@ impl Engine {
         }
     }
 
-    /// 窓に、今の音と、製品が見せた値を届ける
+    /// Carries the present sound and the values the product showed to the window
     #[inline(never)]
     fn tell(&self, io: &Io, at: usize, phase: usize, frames: usize) {
         let Some(wire) = &self.wire else { return };
-        let right = self.channels - 1; // モノなら、左と同じ
+        let right = self.channels - 1; // in mono, the same as the left
         let input = lanes(self.replay.as_ref().map_or(&self.rows, |r| r.rows()), 0, self.channels, phase, frames);
         wire.hear(0, input[0], input[right]);
-        // SAFETY: Io::new() の約束の範囲の中。piece() が借りた分は、もう終わっている。左右は別の場所で、モノなら 1 つだけを読む
+        // SAFETY: within what Io::new() promised. What piece() borrowed has already ended. Left and right are separate places, and in mono only one is read
         let out = |c: usize| unsafe { io.out(c, at, frames) }.map_or(&self.spare.0[c][..frames], |x| &*x);
         let left = out(0);
         wire.hear(1, left, if right == 0 { left } else { out(right) });
@@ -809,7 +809,7 @@ impl Engine {
             wire.show(|i| self.shown(i));
         }
     }
-    /// 製品が窓に見せた値。製品の音を出していなければ None
+    /// A value the product showed in the window. None if the sound of the product is not coming out
     fn shown(&self, i: usize) -> Option<f32> {
         if self.state != State::Running || self.broken {
             return None;
@@ -819,12 +819,12 @@ impl Engine {
             None => self.core.shown().get(i).map(Cell::get),
         }
     }
-    /// 今、音量をどれだけ下げているか（dB、プラス）。見せない製品なら None
+    /// How much gain reduction there is now (dB, positive). None for a product that does not show it
     pub(crate) fn dropping(&self) -> Option<f32> {
         self.drop.map(|i| self.shown(i).unwrap_or(0.0))
     }
 
-    /// 製品が壊れた値を出した。この格子の残りを無音にし、次の格子の頭から、空の状態でやり直す
+    /// The product gave a broken value. Silences the rest of this cell, and starts over from the empty state at the start of the next one
     #[cold]
     fn broke(&mut self) {
         self.core.reset();
@@ -836,7 +836,7 @@ impl Engine {
         self.faults = self.faults.saturating_add(1);
     }
 
-    /// ブロックの途中で、次の小節に入ったか
+    /// Whether the next bar began in the middle of a block
     #[inline(always)]
     fn cross_bar(&mut self) {
         let Transport { beat, bar, .. } = self.transport;
@@ -845,7 +845,7 @@ impl Engine {
             (self.transport.beat, self.transport.bar) = (beat.max(bar), bar);
         }
     }
-    /// 格子の番号を、製品に教える
+    /// Tells the product the number of the cell
     #[inline(always)]
     fn number(&mut self) -> i64 {
         self.count += 1;
@@ -853,7 +853,7 @@ impl Engine {
         self.core.count(if grid == NOWHERE { self.count } else { grid });
         grid
     }
-    /// head() のうち、[`Engine::is_calm`] で動いているときに要る分
+    /// The part of head() that is needed while running with [`Engine::is_calm`]
     #[inline(always)]
     fn calm_head(&mut self) {
         self.broken = false;
@@ -879,20 +879,20 @@ impl Engine {
     pub(crate) fn state(&self) -> State {
         self.state
     }
-    /// 今は計算を休んでいる
+    /// The computing rests now
     pub(crate) fn is_resting(&self) -> bool {
         self.state == State::Silent
     }
-    /// begin_block() のあと、無音でない音を出したかもしれない
+    /// Sound that is not silent may have been put out since begin_block()
     pub(crate) fn has_sounded(&self) -> bool {
         self.sounded
     }
 }
 
-/// 足りないチャンネルには、最後のチャンネルを使う（モノのサイドチェーンなど）。無音なら 0 を返す
+/// Channels that are missing use the last channel (for example with a mono side-chain). Returns 0 if it is silent
 ///
 /// # Safety
-/// `from` の null でないポインターからは、`at` から `range` の長さだけ読める
+/// From the pointers in `from` that are not null, the length of `range` can be read, starting at `at`
 #[inline(always)]
 unsafe fn take(from: &[*const f32], at: usize, rows: &mut [[f32; GRID]], range: std::ops::Range<usize>) -> u32 {
     let mut all = 0;
@@ -903,7 +903,7 @@ unsafe fn take(from: &[*const f32], at: usize, rows: &mut [[f32; GRID]], range: 
             to.fill(0.0);
             continue;
         }
-        // SAFETY: 呼ぶ側の約束どおり
+        // SAFETY: as the caller promised
         let bits = unsafe { copy_bits(x.add(at), to) };
         if bits >= LOUD {
             remove_broken(to);
@@ -913,7 +913,7 @@ unsafe fn take(from: &[*const f32], at: usize, rows: &mut [[f32; GRID]], range: 
     all
 }
 
-/// `rows` の `first` 番目からの、チャンネルごとの音。使わないチャンネルは空
+/// The sound of each channel, from row `first` of `rows`. Unused channels are empty
 #[inline(always)]
 fn lanes(rows: &Rows, first: usize, channels: usize, phase: usize, frames: usize) -> Lanes<'_> {
     let lane = |c: usize| &rows.0[c][phase..phase + frames];

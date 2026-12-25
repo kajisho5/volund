@@ -1,4 +1,4 @@
-//! 画面（docs/spec.md 11 章）。絵を持たず、式と数字だけで描く
+//! The screen (docs/spec.md, chapter 11). Holds no pictures and draws with formulas and numbers alone
 
 pub mod beat;
 pub(crate) mod canvas;

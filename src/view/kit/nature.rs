@@ -1,5 +1,5 @@
-//! 水・火・雷・煙・砂・草。絵ではなく、動きの決まりを計算して、線で描く。触ると動き、音が来ても動く。
-//! 何も起きていなければ、計算も描くのもやめる
+//! Water, fire, lightning, smoke, sand and grass. Not pictures: the rules of their motion are computed and drawn with lines. They move when touched, and when sound arrives.
+//! When nothing is going on, both computing and drawing stop
 
 use super::ear::BANDS;
 use super::field::Field;
@@ -8,38 +8,38 @@ use crate::view::piece::{Key, Phase, Piece, Sound, Touch};
 use crate::view::plate::Plate;
 use crate::view::sheet::{INK, Sheet};
 
-/// 指
+/// The finger
 #[derive(Clone, Copy, Debug)]
 pub struct Finger {
     pub at: Point,
-    /// 1 秒に動く画素
+    /// Pixels moved in one second
     pub speed: (f32, f32),
     pub down: bool,
-    /// いま押したところ
+    /// Pressed just now
     pub fresh: bool,
 }
 
-/// 1 回の計算に渡すもの
+/// What one round of computing is given
 pub struct Cue<'a> {
     pub field: &'a Field,
-    /// 低い音・中・高い音が、いま鳴り始めた強さ。鳴り始めでなければ 0
+    /// How strongly low, middle and high notes started just now. 0 if none started
     pub hits: [f32; 3],
     pub finger: Finger,
     pub seconds: f32,
 }
 
 pub trait Life: Send {
-    /// 時間を進める。まだ動いていれば true
+    /// Moves time on. true if it still moves
     fn step(&mut self, cue: &Cue) -> bool;
     fn draw(&self, to: &mut Plate);
 }
 
-/// でたらめな数。同じ始まりなら、いつも同じ並びになる
+/// Random numbers. The same start always gives the same order
 #[derive(Clone, Copy, Debug)]
 pub struct Dice(pub u32);
 
 impl Dice {
-    /// 0〜1
+    /// 0 to 1
     pub fn roll(&mut self) -> f32 {
         self.0 ^= self.0 << 13;
         self.0 ^= self.0 >> 17;
@@ -51,7 +51,7 @@ impl Dice {
     }
 }
 
-/// 音の鳴り始めを見つける。大きさではなく、帯ごとの急な増え方を見るので、鳴り続ける音の上でも分かる
+/// Finds where sounds start. It looks not at the level but at sudden rises, band by band, so it works even on top of a sound that goes on
 struct Onsets {
     slow: [f32; BANDS],
     usual: [f32; 3],
@@ -89,7 +89,7 @@ pub struct Nature {
     field: Field,
     onsets: Onsets,
     finger: Finger,
-    goal: Point, // 指の、いちばん新しい場所
+    goal: Point, // the newest place of the finger
     touched: bool,
     awake: bool,
 }
@@ -119,7 +119,7 @@ impl Piece for Nature {
         if !(heard || self.awake || self.finger.down) {
             return false;
         }
-        // 長く止まっていたあとは、その間を飛ばす。1 回の計算は 60 分の 1 秒まで
+        // After a long stop, skip that time. One round covers up to 1/60 of a second
         let whole = seconds.min(0.07);
         let turns = (whole * 60.0 - 0.1).ceil().max(1.0);
         let each = whole / turns;
@@ -135,7 +135,7 @@ impl Piece for Nature {
             self.finger.fresh = false;
         }
         self.awake = awake;
-        // 止まる最後の 1 回にも、形は少し変わる。計算した回は、必ず描き直す
+        // Even in the last round before it stops, the shape changes a little. A round that was computed is always drawn again
         true
     }
     fn grabs(&self, _: Point) -> bool {

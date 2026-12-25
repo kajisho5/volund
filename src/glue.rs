@@ -1,6 +1,6 @@
-//! `volund.toml` から作られるコードとマクロが使う入口。製品からは使わない
+//! The way in for the code and macros made from `volund.toml`. Products do not use it
 
-/// 検査のホスト（temper）も使う、CLAP と VST3 の決まり
+/// The definitions of CLAP and VST3, which the host for the checks (temper) uses too
 pub mod abi {
     pub use crate::formats::clap::abi as clap;
     pub use crate::formats::vst3::abi as vst3;
@@ -19,23 +19,23 @@ use crate::formats::au;
 use crate::formats::{clap, vst3};
 use std::ffi::{CStr, c_void};
 
-/// CLAP の `clap_entry` の中身
+/// What is in `clap_entry` for CLAP
 pub const fn clap_entry<E: Effect>() -> ClapEntry {
     clap::Mouth::<E>::ENTRY
 }
 
-/// VST3 の `GetPluginFactory` が返すもの
+/// What `GetPluginFactory` returns for VST3
 pub fn vst3_factory<E: Effect>() -> *mut c_void {
     vst3::Mouth::<E>::factory()
 }
 
-/// AU の `volund_au_factory` が返すもの。名前は、Info.plist に書いてある
+/// What `volund_au_factory` returns for AU. The name is written in Info.plist
 #[cfg(target_os = "macos")]
 pub fn au_factory<E: Effect>() -> *mut c_void {
     au::factory::<E>()
 }
 
-/// つまみの曲線
+/// The curve of a knob
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[allow(missing_docs)]
 pub enum Curve {
@@ -47,11 +47,11 @@ pub enum Curve {
     Step,
 }
 
-/// つまみ 1 つの説明
+/// The description of one knob
 #[derive(Clone, Debug)]
 #[allow(missing_docs)]
 pub struct ParamInfo {
-    pub n: u32, // volund.lock の番号
+    pub n: u32, // the number in volund.lock
     pub id: &'static str,
     pub name: &'static str,
     pub help: &'static str,
@@ -67,11 +67,11 @@ pub struct ParamInfo {
     pub min_label: Option<&'static str>,
     pub max_label: Option<&'static str>,
     pub steps: &'static [&'static str],
-    pub slot: Option<usize>, // 製品のつまみなら、何番目か。共通の枠のものは None
-    pub look: Option<&'static Look>, // 窓での見た目。None なら標準
+    pub slot: Option<usize>, // for a knob of the product, which one it is; None for those of the common frame
+    pub look: Option<&'static Look>, // how it looks in the window; None for the standard one
 }
 
-/// つまみのまとまり（8 個まで）
+/// A group of knobs (up to 8)
 #[derive(Debug)]
 #[allow(missing_docs)]
 pub struct PageInfo {
@@ -79,24 +79,24 @@ pub struct PageInfo {
     pub params: &'static [u32],
 }
 
-/// 何を測るか。音は土台が測り、値は製品が `show()` で渡す
+/// What to measure. The core measures the audio; the product gives values with `show()`
 #[derive(Clone, Copy, Debug, PartialEq)]
 #[allow(missing_docs)]
 pub enum Reading {
-    /// 製品に入る音
+    /// The sound that goes into the product
     Input,
-    /// 最後に出る音
+    /// The sound that comes out at the end
     Output,
-    /// 入る音と、最後に出る音の両方。前と後を比べる
+    /// Both the sound that goes in and the one that comes out at the end. Compares before and after
     Change,
-    /// 音量を下げた分（dB）。目盛りは 0 から `max` まで
+    /// By how much the volume was lowered (dB). The scale runs from 0 to `max`
     Drop { slot: usize, max: f32 },
-    /// 製品が決めた値
+    /// A value the product decides
     Value { slot: usize, min: f32, max: f32 },
 }
 
 impl Reading {
-    /// 製品が渡す値の、何番目か
+    /// Which of the values the product gives it is
     pub const fn slot(self) -> Option<usize> {
         match self {
             Reading::Drop { slot, .. } | Reading::Value { slot, .. } => Some(slot),
@@ -105,7 +105,7 @@ impl Reading {
     }
 }
 
-/// 窓に出す、測った値 1 つ
+/// One measured value shown in the window
 #[derive(Clone, Copy, Debug)]
 #[allow(missing_docs)]
 pub struct ReadoutInfo {
@@ -116,19 +116,19 @@ pub struct ReadoutInfo {
     pub look: &'static Gauge,
 }
 
-/// 窓のボタン 1 つ
+/// One button in the window
 #[derive(Clone, Copy, Debug)]
 #[allow(missing_docs)]
 pub struct ActionInfo {
     pub id: &'static str,
     pub name: &'static str,
     pub help: &'static str,
-    pub slot: usize, // 進み具合を渡す場所。製品が渡す値の、何番目か
+    pub slot: usize, // where its progress goes: which of the values the product gives
     pub look: &'static beat::Look,
     pub feel: Feel,
 }
 
-/// 製品の説明。ホストへポインターで渡すものは、終わりに 0 の付いた文字にしておく
+/// The description of a product. What goes to the host as a pointer is text that ends in 0
 #[derive(Debug)]
 #[allow(missing_docs)]
 pub struct PluginInfo {
@@ -146,19 +146,19 @@ pub struct PluginInfo {
     pub vst3_id: [u8; 16],
     pub params: &'static [ParamInfo],
     pub readouts: &'static [ReadoutInfo],
-    pub actions: &'static [ActionInfo], // 32 個まで
+    pub actions: &'static [ActionInfo], // up to 32
     pub pages: &'static [PageInfo],
-    pub auto_pages: bool, // [[page]] を書かずに、自動で 8 個ずつ分けた
+    pub auto_pages: bool, // split into groups of 8 by itself, because no [[page]] was written
     pub mono: bool,
     pub stereo: bool,
     pub sidechain: bool,
-    pub notes: bool,       // 音符を受け取る（楽器か audio.midi_in）
-    pub instrument: bool,  // 音の入力がない
-    pub live_bypass: bool, // 録音スイッチが入っている間、Bypass にする（設計書の段階 4。まだ使っていない）
-    pub replay: bool,      // 2 回目の再生は計算しない（audio.replay）
+    pub notes: bool,       // takes notes (an instrument, or audio.midi_in)
+    pub instrument: bool,  // has no audio input
+    pub live_bypass: bool, // bypasses while the recording switch is on (stage 4 in the design document; not used yet)
+    pub replay: bool,      // does not compute the second time through (audio.replay)
 }
 
-/// 生成コードが、古い `volund.toml` から作られたままでないかを確かめるための値（FNV-1a、64 ビット）
+/// A value to see whether the generated code still comes from an old `volund.toml` (FNV-1a, 64 bits)
 pub const fn fingerprint(data: &[u8]) -> u64 {
     let (mut x, mut i) = (0xCBF2_9CE4_8422_2325_u64, 0);
     while i < data.len() {
@@ -168,13 +168,13 @@ pub const fn fingerprint(data: &[u8]) -> u64 {
     x
 }
 
-/// `volund::params!()` が作る `Params` に付く
-#[diagnostic::on_unimplemented(message = "`{Self}` は、つまみの入れ物ではない", label = "`type Params = Params;` と書く")]
+/// Goes on the `Params` that `volund::params!()` makes
+#[diagnostic::on_unimplemented(message = "`{Self}` is not the set of parameters", label = "write `type Params = Params;`")]
 pub trait Knobs: Send + Sized + 'static {
-    /// 製品の説明
+    /// The description of the product
     const INFO: &'static PluginInfo;
-    /// 作る
+    /// Makes one
     fn new() -> Self;
-    /// つまみを、`slot` の順に 1 つずつ見せる
+    /// Shows the knobs one by one, in the order of `slot`
     fn each(&mut self, visit: &mut dyn FnMut(Seat<'_>));
 }

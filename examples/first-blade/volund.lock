@@ -1,4 +1,4 @@
-# volund が書く。人は直さず、volund.toml と一緒にコミットする
+# Written by volund. Do not edit it; commit it together with volund.toml
 format = 1
 
 [ids]

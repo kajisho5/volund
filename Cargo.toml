@@ -4,12 +4,12 @@ version = "0.1.0"
 edition = "2024"
 rust-version = "1.91"
 license = "Apache-2.0"
-description = "オーディオプラグインを作って検査する Rust のフレームワーク"
+description = "A Rust framework for building and testing audio plugins"
 repository = "https://github.com/kajisho5/volund"
 publish = false
 autotests = false
 autoexamples = false
-include = ["/src", "/tool", "/docs/*.md", "/docs/en/*.md", "/LICENSE", "/NOTICE", "/README.md"]
+include = ["/src", "/tool", "/docs/*.md", "/docs/ja/*.md", "/LICENSE", "/NOTICE", "/README.md"]
 
 [[bin]]
 name = "volund"
@@ -19,22 +19,22 @@ path = "tool/main.rs"
 name = "all"
 path = "tests/main.rs"
 
-# 依存ライブラリは使わない。増やすときは docs/design.md 5 章の D1 を先に変える
+# No dependencies. To add one, change D1 in chapter 5 of docs/design.md first
 [dependencies]
 
 [lints.rust]
 unsafe_op_in_unsafe_fn = "deny"
 missing_docs = "warn"
-unexpected_cfgs = { level = "warn", check-cfg = ["cfg(volund_kit)"] } # volund forge が、自分の道具でつなぐとき（tool/kit.rs）
+unexpected_cfgs = { level = "warn", check-cfg = ["cfg(volund_kit)"] } # when volund forge links with its own tools (tool/kit.rs)
 
 [lints.clippy]
 undocumented_unsafe_blocks = "deny"
 
-# 音の計算が多いので、最適化なしだと 8 倍かかる
+# There is a lot of DSP; without optimisation the tests take 8 times as long
 [profile.test]
 opt-level = 1
 
-# 命令の数を数える試験（src/tests/cost.rs）。製品と同じ組み立て方にする。分けて組み立てると、関係のない所を足しただけで数が動く
+# The test that counts instructions (src/tests/cost.rs). Built the way products are. Built in several units, the count would move with code that has nothing to do with it
 [profile.weight]
 inherits = "release"
 codegen-units = 1

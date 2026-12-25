@@ -1,0 +1,16 @@
+[package]
+name = "@SLUG@"
+edition = "2024"
+publish = false
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+volund = { path = "build/volund" } # volund forge が作る
+
+[profile.release]
+codegen-units = 1
+strip = "symbols"
+
+[workspace] # ほかの Cargo.toml があるフォルダの中に置いても、ここだけでビルドできるように

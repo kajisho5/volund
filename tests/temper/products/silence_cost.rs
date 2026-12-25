@@ -1,4 +1,4 @@
-//! S07：音が小さいと、答えが決まるまで長く計算する
+//! S07: when the sound is quiet, it computes for a long time until the answer settles
 
 use volund::prelude::*;
 

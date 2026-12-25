@@ -1,35 +1,35 @@
-# 音の部品
+# DSP parts
 
-フィルター、歪み、音量、残響、揺れ、測定の部品。`volund::dsp` にあり、使わないものはプラグインに 1 バイトも入らない。全部 Rust で、外のものを使っていない。どの OS・CPU でも、1 ビットも違わない音になる。
+Filters, distortion, level, reverb, modulation and measurement. They live in `volund::dsp`; what you do not use adds not a single byte to the plugin. They are all written in Rust and use nothing from outside. The sound is bit-identical on every OS and CPU.
 
-## 1. 使い方
+## 1. How to use them
 
-部品は、製品の構造体の中に置く。呼び方は、どれも同じ。
+Put the parts in your product's struct. They are all called the same way.
 
-| 書く関数 | すること |
+| Function you write | What to do |
 | --- | --- |
-| `prepare()` | `部品.prepare(s)`。置き場を受け取り、サンプルレートを覚える |
-| `reset()` | `部品.reset()`。音の記憶を消す |
-| `control()` | 設定を渡す。格子（32 サンプル）ごとに毎回呼んでよい。前と同じ設定なら、計算し直さない |
-| `process()` | `部品.next(…)`。1 サンプルずつ通す。`c` はチャンネルの番号で、1 つの部品が左右の 2 つ分を持つ |
-| `latency()`・`tail()`・`memory()` | 部品が、今の設定から自分で答える。何個か順に通すなら、`latency(&[&self.a, &self.b])` のように足す |
+| `prepare()` | `part.prepare(s)`. It takes its storage and remembers the sample rate |
+| `reset()` | `part.reset()`. Clears the audio state |
+| `control()` | Pass the settings. You may do so every time, once per grid cell (32 samples). The same settings as before are not computed again |
+| `process()` | `part.next(…)`, one sample at a time. `c` is the channel number; one part holds both left and right |
+| `latency()`, `tail()`, `memory()` | The parts work these out from their current settings. For several in a row, add them up with `latency(&[&self.a, &self.b])` |
 
-- `reset()`・`latency()`・`tail()`・`memory()` は、`use volund::dsp::Part;` と書くと呼べる。
-- 左右を一緒に渡す部品（`next([l, r])`）には、モノなら同じ音を両方に入れて、片方だけを使う。
-- 揺れる部品と乱数は、`control()` で `cx` を渡す。曲の位置で決まるので、同じ所は、どこから再生しても、何度書き出しても同じ音になる。
-- 揺れの速さや、こだまの間隔を動かし続けている間は、動き始めからの全部が今の音を決める。その間だけ `memory()` が伸びる。
-- 録音スイッチが入っているときは、遅延のある部品も遅延 0 の作り方に替わる。
+- To call `reset()`, `latency()`, `tail()` and `memory()`, write `use volund::dsp::Part;`.
+- For parts that take left and right together (`next([l, r])`) in mono, pass the same sound twice and use one side.
+- Parts that move, and random numbers, take `cx` in `control()`. They depend on the position in the song, so the same place sounds the same wherever playback starts and however often you export.
+- While the speed of a movement or the interval of an echo keeps moving, everything since it began decides the sound. `memory()` grows for that time only.
+- While the recording switch is on, parts with latency change to a design with latency 0.
 
-どの種類のひな形（`--template reverb` など。15 種類）も、ここの部品でできている。近いものから始めるのが早い。
+Every template (`--template reverb` and so on, 15 kinds) is made of these parts. Starting from the closest one is the quickest way.
 
-繰り返すたびに暗くなる、少し歪んだこだまの例。`volund new worn-echo` が作った 2 つのファイルに上書きすれば、ビルドできる。
+An example: a slightly worn echo that gets darker each time. Overwrite the two files made by `volund new worn-echo` and it builds.
 
 ```toml
 [plugin]
 id       = "com.example.worn-echo"
 name     = "Worn Echo"
 version  = "0.1.0"
-summary  = "繰り返すたびに暗くなる、少し歪んだこだま"
+summary  = "A slightly worn echo that gets darker each time"
 features = ["delay"]
 
 [maker]
@@ -43,7 +43,7 @@ output = true
 [[param]]
 id      = "drive"
 name    = "Drive"
-help    = "こだまに入る前の歪み。上げるほど、太く詰まった音になる"
+help    = "Drive into the echo. Turn it up for a thicker, denser sound"
 unit    = "dB"
 min     = 0.0
 max     = 24.0
@@ -52,7 +52,7 @@ default = 6.0
 [[param]]
 id      = "time"
 name    = "Time"
-help    = "こだまの間隔。長くするほど、ゆっくり返ってくる"
+help    = "Time between echoes. Longer means they come back more slowly"
 unit    = "ms"
 min     = 20.0
 max     = 600.0
@@ -62,7 +62,7 @@ curve   = "log"
 [[param]]
 id      = "repeat"
 name    = "Repeat"
-help    = "戻す量。上げるほど、何度も繰り返す"
+help    = "How much is fed back. Turn it up for more repeats"
 unit    = "%"
 min     = 0.0
 max     = 70.0
@@ -71,7 +71,7 @@ default = 45.0
 [[param]]
 id      = "tone"
 name    = "Tone"
-help    = "繰り返すたびに削る高さ。下げるほど、早く暗くなる"
+help    = "Where each repeat is cut. Turn it down to get dark sooner"
 unit    = "Hz"
 min     = 800.0
 max     = 20000.0
@@ -97,14 +97,14 @@ impl Effect for WornEcho {
     type Params = Params;
     fn prepare(&mut self, _: &Params, s: &Setup) {
         self.bend.prepare(s);
-        self.echo.prepare(s, 0.6); // いちばん長い間隔（秒）
+        self.echo.prepare(s, 0.6); // the longest time in seconds
     }
     fn reset(&mut self) {
         self.bend.reset();
         self.echo.reset();
     }
     fn control(&mut self, p: &Params, _: &Context) {
-        self.echo.set(p.time.now() * 0.001, p.repeat.now() * 0.01, 1.0); // 左右に跳ね返る
+        self.echo.set(p.time.now() * 0.001, p.repeat.now() * 0.01, 1.0); // bounce between left and right
         self.echo.tone(120.0, p.tone.now());
     }
     fn process(&mut self, p: &Params, b: &mut Block) {
@@ -113,7 +113,7 @@ impl Effect for WornEcho {
             if b.channels() == 2 {
                 x[1] = b.input(1)[i];
             }
-            let bent = [0, 1].map(|c| self.bend.next(c, x[c] * p.drive.gain(i), curve::clip) * gain(-0.5 * p.drive.at(i))); // 上げた分の半分を戻す
+            let bent = [0, 1].map(|c| self.bend.next(c, x[c] * p.drive.gain(i), curve::clip) * gain(-0.5 * p.drive.at(i))); // take back half of the boost
             let y = self.echo.next(bent);
             (0..b.channels()).for_each(|c| b.output(c)[i] = y[c]);
         }
@@ -132,111 +132,111 @@ impl Effect for WornEcho {
 volund::plugin!(WornEcho);
 ```
 
-## 2. 高さで分ける
+## 2. Splitting by frequency
 
-`q` は鋭さ。0.7 で平ら、上げると `hz` のところが盛り上がる。
+`q` is the sharpness. 0.7 is flat; higher values raise the area around `hz`.
 
-| 部品 | 設定 | `next` | すること |
+| Part | Settings | `next` | What it does |
 | --- | --- | --- | --- |
-| `Filter` | `low_pass(hz, q)`・`high_pass(hz, q)`・`band_pass(hz, q)`・`notch(hz, q)`・`all_pass(hz, q)`・`bell(hz, q, db)`・`low_shelf(hz, q, db)`・`high_shelf(hz, q, db)`・`tilt(hz, db)` | `(c, x)` | 2 次のフィルター。設定を速く動かしても跳ねない。`response(hz)` は、その高さが何倍になるか（画面の曲線に使う） |
-| `Pole` | `low_pass(hz)`・`high_pass(hz)`・`all_pass(hz)` | `(c, x)` | いちばん軽い、1 次のフィルター（6 dB/oct） |
-| `Slope` | `low_pass(hz, 24)`・`high_pass(hz, 24)` | `(c, x)` | 急に切る。6〜96 dB/oct |
-| `Ladder` | `set(hz, resonance)` | `(c, x)` | 24 dB/oct の、つまみを回して歌わせるフィルター。`resonance` は 0〜1 で、0.91 から上は鳴り続ける |
-| `Split<N>` | `set(&[hz, …])` | `(c, x)` → `[f32; N]` | 音を N 個の帯（2〜6）に分ける。全部を足すと、どの高さも元の大きさに戻る |
-| `Dc` | なし | `(c, x)` | 波の上下への片寄りを取る |
-| `Quadrature` | なし | `(c, x)` → `(f32, f32)` | どの高さも、ちょうど 90 度ずれた 2 本の波にする |
-| `Shift` | `set(cx, hz)` | `(c, x)` | 全部の高さを同じ Hz だけずらす |
+| `Filter` | `low_pass(hz, q)`, `high_pass(hz, q)`, `band_pass(hz, q)`, `notch(hz, q)`, `all_pass(hz, q)`, `bell(hz, q, db)`, `low_shelf(hz, q, db)`, `high_shelf(hz, q, db)`, `tilt(hz, db)` | `(c, x)` | A second-order filter. It does not jump, even when the settings move fast. `response(hz)` gives the gain at that frequency, for drawing the curve |
+| `Pole` | `low_pass(hz)`, `high_pass(hz)`, `all_pass(hz)` | `(c, x)` | The lightest one, a first-order filter (6 dB/oct) |
+| `Slope` | `low_pass(hz, 24)`, `high_pass(hz, 24)` | `(c, x)` | Cuts steeply, 6 to 96 dB/oct |
+| `Ladder` | `set(hz, resonance)` | `(c, x)` | A 24 dB/oct filter made to sing as you turn it. `resonance` is 0 to 1; above 0.91 it keeps sounding by itself |
+| `Split<N>` | `set(&[hz, …])` | `(c, x)` → `[f32; N]` | Splits the sound into N bands (2 to 6). Added together, every frequency is back at its original level |
+| `Dc` | none | `(c, x)` | Removes the offset of the waveform |
+| `Quadrature` | none | `(c, x)` → `(f32, f32)` | Two waves exactly 90 degrees apart at every frequency |
+| `Shift` | `set(cx, hz)` | `(c, x)` | Moves every frequency by the same number of Hz |
 
-## 3. 音量
+## 3. Level
 
-`key` は、鍵にする音の大きさ（`l.abs().max(r.abs())` や、サイドチェーンの音）。返ってくる倍率を、左右の両方に掛ける。`reduction()` は今下げている量（dB）で、`b.show(…)` に渡すと窓のメーターになる（仕様書 5.4）。
+`key` is the level of the sound to react to (`l.abs().max(r.abs())`, or the side-chain). Multiply both left and right by the gain that comes back. `reduction()` is the reduction now (dB); hand it to `b.show(…)` and it becomes a meter in the window (5.4 of the specification).
 
-| 部品 | 設定 | `next` | すること |
+| Part | Settings | `next` | What it does |
 | --- | --- | --- | --- |
-| `Compressor` | `set(threshold, ratio, knee)`・`speed(attack, release)` | `(key)` → 倍率 | 大きい音を下げる。`curve(level)` は、落ち着いたときに下げる量（dB）。`reduction()` もある |
-| `Gate` | `set(threshold, margin, floor)`・`speed(attack, hold, release)` | `(key)` → 倍率 | 小さい音を消す。`margin` の分だけ低くなるまで閉じないので、境目でばたつかない。`is_open()` は、開いているか。`reduction()` もある |
-| `Transient` | `set(attack, sustain)`（dB） | `(key)` → 倍率 | 音の頭と、伸びている所を、別々に上げ下げする |
-| `Limiter` | `prepare(s, look_ahead)`、`set(ceiling, release)` | `([l, r])` | 決めた大きさを、1 サンプルも超えさせない。`look_ahead`（ミリ秒）が遅延になる |
-| `Follower` | `set(attack, release)` | `(c, x)` → 大きさ | 音の大きさを追いかける |
-| `Smooth` | `set(milliseconds)`、`to(goal)` | `()` | 計算で出した値を、なめらかに近づける。つまみはもうなめらかなので、要らない |
+| `Compressor` | `set(threshold, ratio, knee)`, `speed(attack, release)` | `(key)` → gain | Turns down loud sound. `curve(level)` is the reduction once settled (dB). Has `reduction()` |
+| `Gate` | `set(threshold, margin, floor)`, `speed(attack, hold, release)` | `(key)` → gain | Removes quiet sound. It does not close until the level is lower by `margin`, so it does not flutter at the threshold. `is_open()` tells whether it is open. Has `reduction()` |
+| `Transient` | `set(attack, sustain)` (dB) | `(key)` → gain | Raises or lowers the start of a sound and what follows it separately |
+| `Limiter` | `prepare(s, look_ahead)`, `set(ceiling, release)` | `([l, r])` | Never lets a single sample past the ceiling. `look_ahead` (milliseconds) becomes latency |
+| `Follower` | `set(attack, release)` | `(c, x)` → level | Follows the level of a sound |
+| `Smooth` | `set(milliseconds)`, `to(goal)` | `()` | Moves smoothly towards a value you computed. Parameters are smooth already and do not need it |
 
-## 4. 歪み
+## 4. Distortion
 
-| 部品 | 設定 | `next` | すること |
+| Part | Settings | `next` | What it does |
 | --- | --- | --- | --- |
-| `Bend` | なし | `(c, x, 曲げ方)` | 波を曲げる。遅延 1 サンプルで、にごり（折り返し）を減らす。まずこれを使う |
-| `Oversample` | `prepare(s, times)`（1・2・4・8） | `(c, x, 曲げ方)` | 2〜8 倍の細かさで計算する。強く曲げるとき、フィルターなどを間に入れるときに |
-| `Crush` | `set(cx, bits, hz)` | `(c, x)` | 音の細かさを落とす |
+| `Bend` | none | `(c, x, curve)` | Bends the wave. Less aliasing for 1 sample of latency. Try this one first |
+| `Oversample` | `prepare(s, times)` (1, 2, 4, 8) | `(c, x, curve)` | Computes at 2 to 8 times the rate. For strong bending, or to put a filter in between |
+| `Crush` | `set(cx, bits, hz)` | `(c, x)` | Lowers the resolution of the sound |
 
-曲げ方は、`f32` を受けて `f32` を返す式なら何でもよい：`f32::tanh`、`|x| x.clamp(-1.0, 1.0)`、`curve::tube`（偶数の倍音が増える）、`curve::clip`（角を丸めた頭打ち）、`curve::tape`（なだらかに詰まる）、`curve::fold`（折り返す）、`curve::mirror`（1 オクターブ上が出る）。`Bend` に渡す式は、前の値を覚えないものにする（1 サンプルで 4 回呼ばれるため）。
+The curve can be any formula that takes an `f32` and returns an `f32`: `f32::tanh`, `|x| x.clamp(-1.0, 1.0)`, `curve::tube` (adds even harmonics), `curve::clip` (clipping with rounded corners), `curve::tape` (saturates gently), `curve::fold` (folds back), `curve::mirror` (brings out one octave up). A curve given to `Bend` must not remember earlier values, because it is called 4 times per sample.
 
-## 5. 時間と響き
+## 5. Time and space
 
-返ってくるのは、どれも効果の音だけ。元の音との混ぜ方は、`[frame]` の `mix` に任せる。
+All of these return only the effect. Leave mixing with the original sound to `mix` in `[frame]`.
 
-| 部品 | 設定 | `next` | すること |
+| Part | Settings | `next` | What it does |
 | --- | --- | --- | --- |
-| `Reverb` | `wait(ms)`・`tone(low, low_hz, high, high_hz)`・`set(cx, seconds, size, motion)` | `([l, r])` | 部屋の響き。長さ（60 dB 下がるまで）は 0.1〜60 秒。長さを変えても、響きの大きさはほとんど変わらない |
-| `Echo` | `prepare(s, longest)`、`set(seconds, feedback, cross)`・`tone(low, high)` | `([l, r])` | こだま。間隔を変えても、音の高さが揺れない。`cross` が 1 で、左右に跳ね返る |
-| `Delay` | `prepare(s, longest)` | `(c, x, samples)` | 音を遅らせる。小数の長さも読める。`write(c, x)` と `read(c, samples)` に分けると、何か所でも読める |
-| `Chorus` | `set(cx, hz, delay, depth, feedback, voices)` | `(c, x)` | 何人かで鳴らしているように広げる。遅れを短く、戻りを大きくするとフランジャーになる |
-| `Phaser` | `set(cx, hz, low, high, stages, feedback)` | `(c, x)` | 打ち消す場所をゆっくり動かす |
-| `Pitch` | `set(cx, semitones)` | `(c, x)` | 音の高さを変える。声や 1 本の楽器に向く |
+| `Reverb` | `wait(ms)`, `tone(low, low_hz, high, high_hz)`, `set(cx, seconds, size, motion)` | `([l, r])` | The sound of a room. Its length (until it falls by 60 dB) is 0.1 to 60 seconds. Changing the length hardly changes the level |
+| `Echo` | `prepare(s, longest)`, `set(seconds, feedback, cross)`, `tone(low, high)` | `([l, r])` | Echoes. Changing the time does not bend the pitch. With `cross` at 1 they bounce between left and right |
+| `Delay` | `prepare(s, longest)` | `(c, x, samples)` | Delays the sound, also by a fraction of a sample. Split it into `write(c, x)` and `read(c, samples)` to read in as many places as you like |
+| `Chorus` | `set(cx, hz, delay, depth, feedback, voices)` | `(c, x)` | Widens the sound as if several people were playing. A short delay with strong feedback makes a flanger |
+| `Phaser` | `set(cx, hz, low, high, stages, feedback)` | `(c, x)` | Slowly moves the places that cancel out |
+| `Pitch` | `set(cx, semitones)` | `(c, x)` | Changes the pitch. Best for a voice or a single instrument |
 
-## 6. 左右
+## 6. Left and right
 
-| 部品 | すること |
+| Part | What it does |
 | --- | --- |
-| `Widen` | `set(amount)`（0〜1）、`next([l, r])`。左右の差が小さい音を広げる。左右を足した音は変わらない |
-| `to_mid_side([l, r])`・`from_mid_side([m, s])` | まん中と横に分ける、戻す |
-| `width([l, r], amount)` | 広がりを変える。0 で左右が同じ、1 でそのまま |
-| `pan(position)` | −1（左）〜1（右）から、左右の倍率を出す |
+| `Widen` | `set(amount)` (0 to 1), `next([l, r])`. Widens sound with little difference between left and right. The sum of left and right does not change |
+| `to_mid_side([l, r])`, `from_mid_side([m, s])` | Splits into middle and sides, and back |
+| `width([l, r], amount)` | Changes the width. 0 makes left and right the same, 1 leaves them as they are |
+| `pan(position)` | From −1 (left) to 1 (right), the gains for left and right |
 
-## 7. 揺れと乱数
+## 7. Motion and random numbers
 
-| 部品 | 設定 | `next` | すること |
+| Part | Settings | `next` | What it does |
 | --- | --- | --- | --- |
-| `Lfo` | `Lfo::new(Wave::Sine)`、`run(cx, hz)` か `run_beats(cx, beats)` | `(c)` → −1〜1 | ゆっくりした揺れ。`spread` は、右を左よりどれだけ先に進めるか。形は `Wave::Sine`・`Triangle`・`Rise`・`Fall`・`Square`・`Steps`・`Drift` |
-| `Random` | `Random::new(seed)`、`follow(cx)` | `(c)` → −1〜1 | 乱数 |
-| `Noise` | `Noise::new(seed)`、`follow(cx)` | `white(c)`・`pink(c)` | 雑音 |
+| `Lfo` | `Lfo::new(Wave::Sine)`, then `run(cx, hz)` or `run_beats(cx, beats)` | `(c)` → −1 to 1 | A slow movement. `spread` is how far right runs ahead of left. The shapes are `Wave::Sine`, `Triangle`, `Rise`, `Fall`, `Square`, `Steps` and `Drift` |
+| `Random` | `Random::new(seed)`, `follow(cx)` | `(c)` → −1 to 1 | Random numbers |
+| `Noise` | `Noise::new(seed)`, `follow(cx)` | `white(c)`, `pink(c)` | Noise |
 
-`Lfo` などを持つ構造体には `Default` を付けられないので、`impl Default` を自分で書く。自分で揺れを作るときは、`cx.grid()`（曲の頭から数えた、格子の番号）から位置を決める。
+A struct that holds an `Lfo` or the like cannot derive `Default`, so write `impl Default` yourself. To make your own movement, work out its position from `cx.grid()`, the number of the grid cell counted from the start of the song.
 
-## 8. 測る
+## 8. Measuring
 
-| 部品 | `next` | 答え |
+| Part | `next` | Answer |
 | --- | --- | --- |
-| `Loudness` | `([l, r])` | 耳の感じ方に合わせた大きさ（LUFS）。`control()` で `follow(cx)` を呼ぶと、どこから再生しても同じ値になる。`momentary()` は 0.4 秒、`short_term()` は 3 秒、`integrated()` は全体。モノなら、もう片方は 0 |
-| `TruePeak` | `(c, x)` → 大きさ | サンプルの間にある、本当の頂点 |
-| `Together` | `([l, r])` | 左右のそろい方。`now()` は 1 なら同じ音、−1 なら逆向き |
-| `Fft` | `prepare(s, size)`、`forward(re, im)`・`back(re, im)` | 高さごとの強さ。`size` は 2 の累乗 |
+| `Loudness` | `([l, r])` | Loudness as the ear hears it (LUFS). Call `follow(cx)` in `control()`, and the value is the same wherever playback starts. `momentary()` is 0.4 seconds, `short_term()` 3 seconds, `integrated()` everything. In mono, pass 0 for the other side |
+| `TruePeak` | `(c, x)` → level | The real peak, between the samples |
+| `Together` | `([l, r])` | How alike left and right are. `now()` is 1 for the same sound and −1 for opposite sound |
+| `Fft` | `prepare(s, size)`, `forward(re, im)`, `back(re, im)` | The strength of each frequency. `size` is a power of 2 |
 
-## 9. 鍵盤で鳴らす
+## 9. Playing from a keyboard
 
-鍵 1 つ分の音を `Voice` として書くと、和音は `Voices` が受け持つ。`volund new my-synth --template synth` が、いちばん短い例。
+Write the sound of one key as a `Voice`, and `Voices` takes care of the chords. `volund new my-synth --template synth` is the shortest example.
 
-| 部品 | 使い方 | すること |
+| Part | How to use it | What it does |
 | --- | --- | --- |
-| `Voices<V, 16>` | `play(note)`、`each(…)`、`next()` → 左右 | 音符を、16 個までの声に振り分けて足す。足りなければ、離された古い声から譲る。`play()` は、鳴り始めた声を返す |
-| `Envelope` | `set(attack, decay, hold, release)`、`start()`・`release()`、`next()` → 0〜1、`now()` | 音の出入り。長さはミリ秒、`hold` は押している間に落ち着く高さ（0〜1） |
-| `Osc` | `Osc::new(turn)`、`sine(step, bend)`・`saw(step)`・`square(step)` → −1〜1 | 回り続ける波。`step` は、高さ ÷ サンプルレート。のこぎりと四角は、角を丸めてにごりを抑える |
+| `Voices<V, 16>` | `play(note)`, `each(…)`, `next()` → left and right | Spreads the notes over up to 16 voices and adds them up. When there are not enough, the oldest released voice gives way. `play()` returns the voice that just started |
+| `Envelope` | `set(attack, decay, hold, release)`, `start()`, `release()`, `next()` → 0 to 1, `now()` | How a note comes and goes. Times are in milliseconds; `hold` is the level it settles at while the key is down (0 to 1) |
+| `Osc` | `Osc::new(turn)`, `sine(step, bend)`, `saw(step)`, `square(step)` → −1 to 1 | A wave that keeps turning. `step` is the pitch divided by the sample rate. The corners of the saw and the square are rounded to keep the sound clean |
 
-`Voice` に書くのは、`prepare(s)`、`start(note)`、`release()`、`next()`（左右）、`done()`（もう聞こえないか）の 5 つ。声は使い回すので、`start()` で全部を初めに戻す。
+A `Voice` has five functions: `prepare(s)`, `start(note)`, `release()`, `next()` (left and right) and `done()` (nothing left to hear). Voices are used again and again, so put everything back to the beginning in `start()`.
 
-つまみの値は、`control()` で `each()` から全部の声に、`note()` で `play()` が返した声に渡す。片方だけだと、格子の途中で鳴り始めた声が、前の設定のまま始まる。
+Hand the settings to every voice with `each()` in `control()`, and to the voice that `play()` returns in `note()`. With only one of the two, a voice that starts in the middle of a grid cell begins with old settings.
 
-## 10. 確かめた数字
+## 10. What has been verified
 
-VOLUND の試験（`src/tests/dsp/`）が毎回確かめている、正しさの範囲。断りがなければ 48 kHz。
+How accurate the parts are, checked every time by VOLUND's own tests (`src/tests/dsp/`). At 48 kHz unless noted.
 
-| 部品 | 確かめたこと |
+| Part | What was checked |
 | --- | --- |
-| 全部 | `reset()` のあとは、新しく作ったときと 1 ビットも違わない。答えた `tail()`・`memory()` より長く残らない（つまみを動かし続けている間も）。`next()` でメモリを確保しない。NaN や極端な設定でも壊れない |
-| `Split` | 2〜6 個のどれでも、足すと ±0.001 dB で元の大きさ |
-| `Quadrature` | 20 Hz より上で、90 度からのずれは 0.3 度まで（44.1〜192 kHz） |
-| `Oversample` | 20 kHz までの大きさのずれは 0.002 dB まで。遅延は 2 倍で 39、4 倍で 45、8 倍で 47 サンプル。録音中は 0 |
-| `Bend` | 小さい音は 20 kHz まで変わらない。10 kHz までのにごりは、そのまま曲げたときより 18〜29 dB 少ない（1.2 kHz と 5 kHz の音を 4 倍に持ち上げて、5 通りに曲げたとき。はじめから −100 dB より小さいものは除く） |
-| `Limiter` | 決めた大きさを 1 サンプルも超えない。200 Hz を 12 dB 押し込んだときのひずみは、2 ミリ秒の先読みで −150 dB、先読みなしで −60 dB |
-| `Loudness` | 放送の規格の試験（EBU Tech 3341 の 1〜5）に、±0.1 LUFS で合う |
-| `TruePeak` | 誤差は 0.01 dB まで |
-| `Reverb` | 響きの長さは、まん中の高さで、決めた秒数の 0.94〜0.98 倍。0.3〜12 秒で、響きの大きさの差は 1.5 dB まで |
+| All | After `reset()`, bit-identical to a new one. Nothing lasts longer than the `tail()` and `memory()` they answer, even while a knob keeps moving. `next()` allocates no memory. NaN and extreme settings do not break them |
+| `Split` | With 2 to 6 bands, the sum is at the original level to ±0.001 dB |
+| `Quadrature` | Above 20 Hz, within 0.3 degrees of 90 (44.1 to 192 kHz) |
+| `Oversample` | Within 0.002 dB up to 20 kHz. Latency is 39 samples at 2 times, 45 at 4 times and 47 at 8 times; 0 while recording |
+| `Bend` | Quiet sound is unchanged up to 20 kHz. Aliasing up to 10 kHz is 18 to 29 dB lower than bending directly (tones of 1.2 and 5 kHz raised 4 times, 5 curves, leaving out what was below −100 dB to begin with) |
+| `Limiter` | Not one sample passes the ceiling. Distortion of 200 Hz pushed by 12 dB is −150 dB with 2 milliseconds of look-ahead and −60 dB without |
+| `Loudness` | Meets the test cases of the broadcast standard (EBU Tech 3341, 1 to 5) within ±0.1 LUFS |
+| `TruePeak` | Within 0.01 dB |
+| `Reverb` | At middle frequencies the length is 0.94 to 0.98 times the seconds you set. From 0.3 to 12 seconds the level differs by up to 1.5 dB |

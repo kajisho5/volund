@@ -1,4 +1,4 @@
-//! 一万の粒：水に落ちたインク、集まって散る粒
+//! Ten thousand grains: ink dropped in water, and grains that gather and scatter
 
 use super::field::Part;
 use super::fire::{Air, curl};
@@ -9,26 +9,26 @@ use crate::view::motion::mix;
 use crate::view::plate::Plate;
 use std::f32::consts::{PI, TAU};
 
-// ---- 水に落ちたインク
+// ---- Ink dropped in water
 
-/// インクの粒の数。古いものから使い回す
+/// How many grains of ink. The oldest are used again
 const DROPS: usize = 20_000;
-/// 1 粒が見えている秒数
+/// Seconds that one grain can be seen
 const STAY: f32 = 6.5;
 
 #[derive(Clone, Copy)]
 struct Speck {
     at: Point,
-    left: f32, // 残りの秒数
+    left: f32, // seconds left
 }
 
-/// 水に落ちたインク。インクは水より重く、集まっている所ほど速く沈む。沈む流れが渦を作り、渦がインクを広げる
+/// Ink dropped in water. Ink is heavier than water, and sinks faster where it is dense. The sinking flow makes eddies, and the eddies spread the ink
 pub struct Plume {
     size: (f32, f32),
     water: Air,
     specks: Vec<Speck>,
     next: usize,
-    /// 落ちている途中の滴。場所、残りの秒数、強さ
+    /// Drops on their way in. Place, seconds left, strength
     pours: Vec<(Point, f32, f32)>,
     clock: f32,
     dice: Dice,
@@ -39,7 +39,7 @@ impl Plume {
         let none = Speck { at: at(0.0, 0.0), left: 0.0 };
         Plume { size: (wide, high), water: Air::new((wide, high), 100, 66), specks: vec![none; DROPS], next: 0, pours: vec![], clock: 0.0, dice: Dice(5) }
     }
-    /// `count` 粒を、半径 `r` の丸の中に落とす
+    /// Drops `count` grains inside a circle of radius `r`
     fn drop(&mut self, p: Point, r: f32, count: usize) {
         for _ in 0..count {
             let (s, c) = (self.dice.roll() * TAU).sin_cos();
@@ -61,7 +61,7 @@ impl Life for Plume {
                 self.pours.push((at(x, h * 0.03), 0.3, more * (0.5 + 0.5 * hit)));
             }
         }
-        // 1 滴は、少しの間つづけて流れこむ。先がふくらんで、うしろが細い茎になる
+        // One drop keeps flowing in for a moment. Its head swells, and what follows becomes a thin stem
         for (p, left, power) in std::mem::take(&mut self.pours) {
             let r = 3.0 + 5.0 * power * (left / 0.3);
             self.drop(p, r, (9000.0 * dt * power) as usize);
@@ -73,12 +73,12 @@ impl Life for Plume {
         if finger.fresh {
             self.pours.push((finger.at, 0.3, 1.0));
         } else if finger.down {
-            // 押している間は、細く流れ出る
+            // While pressed, it runs out in a thin stream
             self.drop(finger.at, 2.6, 80);
             self.water.push(finger.at, finger.speed, 17.0, 0.0);
         }
         let water = &mut self.water;
-        // どこにどれだけインクがあるか。重さになる
+        // How much ink is where. This becomes the weight
         water.heat.fill(0.0);
         let most = (water.wide - 2, water.high - 2);
         for speck in self.specks.iter().filter(|speck| speck.left > 0.0) {
@@ -104,11 +104,11 @@ impl Life for Plume {
             let p = speck.at;
             let a = self.water.at(p);
             let b = self.water.at(at(p.x + a.0 * dt * 0.5, p.y + a.1 * dt * 0.5));
-            // 升目より細かい渦。広がるほど効いて、糸のようにほどける
+            // Eddies finer than the cells. They work more the further it spreads, and it comes apart like threads
             let c = curl(p.x * 1.5, p.y * 1.5, t);
             let by = 13.0 * (1.0 - speck.left / STAY) + 0.16 * (b.0.abs() + b.1.abs());
             let jog = 1.5 * dt.sqrt();
-            // 粒ごとに、流れへの乗りやすさが違う。遅れる粒が、あとに薄い幕を引く
+            // Each grain rides the flow differently. Those that lag draw a thin veil behind them
             let slip = 1.0 - 0.75 * (i as f32 * 0.618_034).fract().powi(2);
             let b = (b.0 * slip, b.1 * slip);
             speck.at = at(p.x + (b.0 + c.0 * by) * dt + self.dice.within(-jog, jog), p.y + (b.1 + c.1 * by) * dt + self.dice.within(-jog, jog));
@@ -121,23 +121,23 @@ impl Life for Plume {
     }
     fn draw(&self, to: &mut Plate) {
         for speck in self.specks.iter().filter(|speck| speck.left > 0.0) {
-            // 若いうちは濃く締まり、古くなると、広くにじんで消える
+            // Dark and tight while young. When old, it blurs wide and is gone
             let fresh = speck.left / STAY;
             to.add(speck.at, 2.3 - 1.1 * fresh, 0.13 * smooth(0.0, 0.7, fresh) * (0.4 + 0.6 * fresh));
         }
     }
 }
 
-// ---- 集まって散る粒
+// ---- Grains that gather and scatter
 
 const MANY: usize = 10_000;
-/// 1 つの形でいる秒数
+/// Seconds it stays in one shape
 const HOLD: f32 = 3.6;
 
-/// 一万の粒。集まって形になり、低い音で散り、また次の形に集まる
+/// Ten thousand grains. They gather into a shape, scatter on the bass, and gather again into the next shape
 pub struct Swarm {
     size: (f32, f32),
-    grains: Vec<([f32; 3], [f32; 3])>, // 場所と速さ
+    grains: Vec<([f32; 3], [f32; 3])>, // place and speed
     clock: f32,
     turn: f32,
     dice: Dice,
@@ -148,7 +148,7 @@ impl Swarm {
         let grains = (0..MANY).map(|i| (home(0, i, 0.0, |_| 0.0), [0.0; 3])).collect();
         Swarm { size: (wide, high), grains, clock: 0.0, turn: 0.0, dice: Dice(17) }
     }
-    /// 奥行きのある場所を、画面へ。3 つ目は、近いほど大きい倍率
+    /// Puts a place with depth onto the screen. The third number is a scale, larger the nearer it is
     fn show(&self, [x, y, z]: [f32; 3], (s, c): (f32, f32)) -> (Point, f32) {
         let (w, h) = self.size;
         let (x, z) = (x * c + z * s, z * c - x * s);
@@ -159,36 +159,36 @@ impl Swarm {
     }
 }
 
-/// `n` 番目の形の、`i` 番目の粒の場所。大きさはおよそ 1
+/// Where grain `i` of shape `n` goes. The size is about 1
 fn home(n: usize, i: usize, t: f32, loud: impl Fn(f32) -> f32) -> [f32; 3] {
     let u = (i as f32 + 0.5) / MANY as f32;
-    let turn = i as f32 * 2.399_963; // 黄金の角。どこも同じ混み具合になる
+    let turn = i as f32 * 2.399_963; // the golden angle. Equally dense everywhere
     let v = (i as f32 * 0.618_034).fract();
     match n % 6 {
-        // 玉
+        // A ball
         0 => {
             let y = 1.0 - 2.0 * u;
             let r = (1.0 - y * y).sqrt() * (1.0 + 0.32 * loud(u * 25.0));
             [r * turn.cos(), y * (1.0 + 0.32 * loud(u * 25.0)), r * turn.sin()]
         }
-        // 渦の銀河
+        // A spiral galaxy
         1 => {
             let r = 1.5 * u.sqrt();
             let arm = (i % 3) as f32 * TAU / 3.0 + r * 3.6 + (v - 0.5) * 0.9 / (0.4 + r);
             [r * arm.cos(), 0.42 * loud(u * 25.0) * (v * 37.0).sin() * (1.2 - r * 0.6), r * arm.sin()]
         }
-        // 波の布
+        // A waving cloth
         2 => {
             let (x, z) = ((i % 125) as f32 / 124.0 * 2.0 - 1.0, (i / 125) as f32 / 79.0 * 2.0 - 1.0);
             [x * 1.75, 0.5 * loud((x + 1.0) * 12.5) * (z * 5.0 - t * 2.4).sin() + 0.12 * (x * 4.0 + t * 1.7).sin() - 0.1, z * 1.1]
         }
-        // 太い輪
+        // A thick ring
         3 => {
             let (a, b) = (TAU * v, turn);
             let r = 0.36 + 0.24 * loud(v * 25.0);
             [(1.05 + r * b.cos()) * a.cos(), r * b.sin(), (1.05 + r * b.cos()) * a.sin()]
         }
-        // 二重のらせん
+        // A double helix
         4 => {
             let x = u * 2.0 - 1.0;
             let a = x * 7.0 + (i % 2) as f32 * PI;
@@ -196,7 +196,7 @@ fn home(n: usize, i: usize, t: f32, loud: impl Fn(f32) -> f32) -> [f32; 3] {
             let off = |k: f32| 0.07 * (i as f32 * k).sin();
             [x * 1.9 + off(12.9), r * a.cos() + off(78.2), r * a.sin() + off(37.7)]
         }
-        // 箱
+        // A box
         _ => {
             let (a, b) = (v * 2.0 - 1.0, (i as f32 * 0.754_877_7).fract() * 2.0 - 1.0);
             let side = 0.82 + 0.16 * loud(v * 25.0);
@@ -217,7 +217,7 @@ impl Life for Swarm {
         }
         let n = (self.clock / HOLD) as usize;
         let t = self.clock;
-        // 低い音で、まんなかから散る。強さは粒ごとに違う
+        // On the bass, they scatter from the middle. How hard differs for each grain
         let blow = 1.15 * cue.hits[0];
         let (s, c) = self.turn.sin_cos();
         let push = if finger.down { Some(finger.at) } else { None };
@@ -226,7 +226,7 @@ impl Life for Swarm {
         let mut grains = std::mem::take(&mut self.grains);
         for (i, (p, v)) in grains.iter_mut().enumerate() {
             let goal = home(n, i, t, |row| cue.field.at(row, 0.0));
-            // 粒ごとに、集まる速さを変える。先に着くものと、あとから来るもの
+            // Each grain gathers at its own speed. Some arrive first, others come later
             let pace = 13.0 + 26.0 * (i as f32 * 0.37).fract();
             for k in 0..3 {
                 v[k] = (v[k] + (goal[k] - p[k]) * pace * dt) * slow;
@@ -239,7 +239,7 @@ impl Life for Swarm {
                 }
             }
             if let Some(q) = push {
-                // 指のまわりは、よける
+                // Around the finger, they make way
                 let (seen, _) = self.show(*p, (s, c));
                 let (dx, dy) = (seen.x - q.x, seen.y - q.y);
                 let near = (-(dx * dx + dy * dy) / 900.0).exp();
@@ -255,7 +255,7 @@ impl Life for Swarm {
             moving |= v[0].abs() + v[1].abs() + v[2].abs() > 0.004;
         }
         if !moving {
-            // 着いたら、ぴったり合わせて止まる
+            // Once they arrive, set them exactly in place and stop
             for (i, (p, v)) in grains.iter_mut().enumerate() {
                 (*p, *v) = (home(n, i, t, |row| cue.field.at(row, 0.0)), [0.0; 3]);
             }
@@ -267,7 +267,7 @@ impl Life for Swarm {
         let way = self.turn.sin_cos();
         for (p, _) in &self.grains {
             let (seen, near) = self.show(*p, way);
-            // 手前ほど大きく濃い
+            // The nearer, the larger and darker
             to.add(seen, 0.62 * near, mix(0.22, 1.0, smooth(0.78, 1.25, near)));
         }
     }

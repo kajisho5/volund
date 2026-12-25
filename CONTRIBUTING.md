@@ -27,12 +27,12 @@ cargo test
 ```
 
 - Write a test that fails without your change.
-- If behaviour changes, change `docs/spec.md` and `docs/en/spec.md` in the same commit. If you write only one of the two languages, say so in the pull request and we will add the other.
+- If behaviour changes, change `docs/spec.md` and its Japanese translation, `docs/ja/spec.md`, in the same commit. If you write only one of the two languages, say so in the pull request and we will add the other.
 - Do not allocate memory, take a lock or touch files on the audio thread.
 - Do not run `cargo fmt`. The code does not use its default style.
 - Do not add libraries.
 
-[AGENTS.md](AGENTS.md) has the full rules and a map of the folders, in Japanese. It is written for AI agents and people alike. To add a knob, a button or a meter, follow [docs/en/window.md](docs/en/window.md), which builds one from start to finish.
+[AGENTS.md](AGENTS.md) has the full rules and a map of the folders. It is written for AI agents and people alike. To add a knob, a button or a meter, follow [docs/window.md](docs/window.md), which builds one from start to finish.
 
 Every pull request is tested on six machines: Windows, macOS and Linux, each on x86 and ARM. All of them have to pass.
 

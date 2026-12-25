@@ -1,4 +1,4 @@
-//! 描いて決める。点をつかむと、線がついてくる
+//! Decided by drawing. Grab a point and the line follows
 
 use super::{Entry, Grip, LARGE, digits, hertz, hertz_text};
 use crate::view::Type;
@@ -27,31 +27,31 @@ const LEFT: f32 = 16.0;
 const RIGHT: f32 = LARGE - 16.0;
 const LONG: f32 = RIGHT - LEFT;
 
-/// 点の印。つかむと大きくなる
+/// The mark of a point. Grows when it is held
 fn knot(to: &mut Sheet, p: Point, grow: f32) {
     to.dot(p, 6.0 + 4.0 * grow, INK);
     to.dot(p, 2.6 - 0.6 * grow, GROUND);
 }
-/// 近くの点を探す
+/// Looks for a point nearby
 fn nearest(points: impl Iterator<Item = Point>, p: Point, most: f32) -> Option<usize> {
     points.map(|q| far(p, q)).enumerate().filter(|&(_, d)| d < most).min_by(|a, b| a.1.total_cmp(&b.1)).map(|(i, _)| i)
 }
-/// つかんだものだけ大きくする
+/// Makes only the one that is held larger
 fn swell(grow: &mut [Spring], held: Option<usize>, seconds: f32) -> bool {
     grow.iter_mut().enumerate().fold(false, |moving, (i, g)| g.swing(f32::from(held == Some(i)), 4.0, 0.08, 0.004, seconds) | moving)
 }
 
-// ---- 音質
+// ---- Equaliser
 
 const USUAL: [(f32, f32, f32); 4] = [(0.18, 0.62, 1.0), (0.4, 0.4, 1.4), (0.64, 0.6, 1.0), (0.86, 0.56, 0.8)];
 
 struct Bands {
-    want: [(f32, f32, f32); 4], // 場所、大きさ（0〜1）、鋭さ
+    want: [(f32, f32, f32); 4], // place, level (0 to 1), sharpness
     now: [[Spring; 2]; 4],
     grow: [Spring; 4],
     held: Option<(usize, Point)>,
     here: usize,
-    wide: Option<f32>, // Q をつかんでいる間の、前の場所
+    wide: Option<f32>, // the last place, while Q is held
     q: Spring,
 }
 
@@ -62,7 +62,7 @@ impl Bands {
     fn gain(v: f32) -> f32 {
         (v - 0.5) * 36.0
     }
-    /// 山 1 つの、ある周波数での効き（dB）。アナログの山型と同じ式
+    /// What one hill does at a certain frequency (dB). The same formula as an analog bell
     fn bell(hz: f32, mid: f32, gain: f32, q: f32) -> f32 {
         let a = 10.0_f32.powf(gain / 40.0);
         let w = hz / mid;
@@ -88,7 +88,7 @@ impl Piece for Bands {
         for db in [-12.0, 0.0, 12.0] {
             to.line(at(LEFT, Self::y(db)), at(RIGHT, Self::y(db)), if db == 0.0 { 1.2 } else { 1.0 }, if db == 0.0 { FAINT } else { HINT });
         }
-        // 大きく動かしている所ほど太い
+        // The larger the change, the thicker
         to.taper((0..=110).map(|i| i as f32 / 110.0).map(|x| {
             let db = self.curve(x);
             (at(LEFT + LONG * x, Self::y(db)), 3.0 + db.abs() * 0.26)
@@ -102,7 +102,7 @@ impl Piece for Bands {
         to.text(&format!("{n} {unit}"), at(LEFT, 154.0), UNIT, INK, Side::Left);
         to.text(&format!("{:+.1} dB", Self::gain(y)).replace('-', "−"), at(LARGE * 0.5, 154.0), UNIT, INK, Side::Middle);
         to.text(&format!("Q {q:.1}"), at(RIGHT, 154.0), UNIT, INK, Side::Right);
-        // 山の幅。引けることが分かるように、下線を引く
+        // The width of the hill. Underlined, to show that it can be dragged
         let long = mix(8.0, 30.0, 1.0 - (q / 0.3).ln() / (8.0_f32 / 0.3).ln());
         to.line(at(RIGHT - 15.0 - long * 0.5, 160.0), at(RIGHT - 15.0 + long * 0.5, 160.0), 2.4 + 2.0 * self.q.at, INK);
     }
@@ -177,7 +177,7 @@ impl Piece for Bands {
     }
 }
 
-// ---- 圧縮
+// ---- Compressor
 
 struct Squash {
     thresh: Grip,
@@ -193,7 +193,7 @@ impl Squash {
     fn new() -> Self {
         Squash { thresh: Grip::new(0.6), slope: Grip::new(0.75), now: [Spring::new(0.6), Spring::new(0.75)], grow: [Spring::new(0.0); 2], part: None, env: 0.0, trail: vec![0.0; 24] }
     }
-    /// 入りの大きさ（0〜1 が −60〜0 dB）から、出の大きさ。折れ目は丸い
+    /// From the level going in (0 to 1 is −60 to 0 dB), the level coming out. The knee is round
     fn curve(&self, x: f32) -> f32 {
         let (t, slope) = (self.now[0].at, 1.0 - self.now[1].at.clamp(0.0, 1.0));
         let (over, knee) = (x - t, 0.1);
@@ -217,7 +217,7 @@ impl Piece for Squash {
     fn draw(&self, to: &mut Sheet) {
         to.line(Self::on(0.0, 0.0), Self::on(1.0, 1.0), 1.2, FAINT);
         to.path((0..=60).map(|i| i as f32 / 60.0).map(|x| Self::on(x, self.curve(x))), 4.5, INK);
-        // いまの音が、線の上を走る
+        // The sound now runs along the line
         for (i, &x) in self.trail.iter().enumerate() {
             let near = i as f32 / self.trail.len() as f32;
             to.dot(Self::on(x, self.curve(x)), 9.0 * near * near, INK.times(near * near * 0.5));
@@ -282,9 +282,9 @@ impl Piece for Squash {
     }
 }
 
-// ---- 音の形
+// ---- Envelope
 
-const FORM: [f32; 4] = [0.22, 0.36, 0.55, 0.5]; // 立ち上がり、下がり、保つ高さ、余韻
+const FORM: [f32; 4] = [0.22, 0.36, 0.55, 0.5]; // attack, decay, sustain level, release
 
 struct Shape {
     want: [f32; 4],
@@ -299,7 +299,7 @@ impl Shape {
     fn new() -> Self {
         Shape { want: FORM, now: FORM.map(Spring::new), grow: [Spring::new(0.0); 3], held: None, time: 0.0, here: 0 }
     }
-    /// 点 4 つの場所
+    /// The start, and where attack, decay, sustain and release end
     fn knots(&self) -> [Point; 5] {
         let [a, d, s, r] = self.now.map(|n| n.at);
         let (x1, x2) = (LEFT + 10.0 + 76.0 * a, 0.0);
@@ -330,7 +330,7 @@ impl Piece for Shape {
         let points = self.curve();
         to.line(at(LEFT, 116.0), at(RIGHT, 116.0), 1.2, FAINT);
         to.path(points.iter().copied(), 1.8, INK);
-        // 通った所が太くなり、先から細くなっていく
+        // Where it has passed turns thick, and gets thinner behind the tip
         let x = LEFT + (self.time / 2.4) * LONG;
         let mut bold: Vec<(Point, f32)> = points.iter().filter(|p| p.x < x && p.x > x - 110.0).map(|&p| (p, 6.5 * span(p.x, x - 110.0, x).powf(1.5))).collect();
         if let Some(i) = points.iter().position(|p| p.x >= x).filter(|&i| i > 0) {
@@ -409,7 +409,7 @@ impl Piece for Shape {
     }
 }
 
-// ---- 描く波
+// ---- Drawn wave
 
 const WAVE: usize = 64;
 
@@ -446,7 +446,7 @@ impl Piece for Drawn {
     fn draw(&self, to: &mut Sheet) {
         to.line(at(LEFT, 66.0), at(RIGHT, 66.0), 1.2, FAINT);
         let place = self.time * WAVE as f32;
-        // 回っている点に近いほど太い。端と端はつながっている
+        // The closer to the point that goes around, the thicker. The two ends are joined
         to.taper((0..=WAVE).map(|i| {
             let apart = (i as f32 - place).abs();
             let apart = apart.min(WAVE as f32 - apart);
@@ -478,7 +478,7 @@ impl Piece for Drawn {
             }
             Phase::Up => {
                 self.last = None;
-                // 手の震えを 1 度だけならす
+                // Smooth the tremble of the hand, only once
                 let old = self.want;
                 self.want = std::array::from_fn(|i| 0.25 * old[(i + WAVE - 1) % WAVE] + 0.5 * old[i] + 0.25 * old[(i + 1) % WAVE]);
             }
@@ -497,7 +497,7 @@ impl Piece for Drawn {
     }
 }
 
-// ---- 刻み
+// ---- Steps
 
 const LANES: usize = 4;
 const BEATS: [[u8; 16]; LANES] = [
@@ -603,12 +603,12 @@ impl Piece for Steps {
     }
 }
 
-// ---- 音符
+// ---- Piano roll
 
 #[derive(Clone, Copy, PartialEq)]
 struct Note {
     row: i32,
-    from: f32, // 16 分音符の数
+    from: f32, // in sixteenth notes
     long: f32,
 }
 
@@ -616,7 +616,7 @@ struct Roll {
     notes: Vec<Note>,
     shown: Vec<[Spring; 3]>,
     pops: Vec<Spring>,
-    held: Option<(usize, bool, Point, Note)>, // どれを、端か、押した所、もとの形
+    held: Option<(usize, bool, Point, Note)>, // which one, whether by its end, where it was pressed, its shape before
     time: f32,
 }
 
@@ -641,7 +641,7 @@ impl Roll {
         self.notes.remove(i);
         self.shown.remove(i);
         self.pops.remove(i);
-        self.held = None; // つかんでいる番号が、ずれている
+        self.held = None; // the number that is held no longer matches
     }
     fn place(p: Point) -> (f32, i32) {
         ((p.x - LEFT) / LONG * 16.0, ((p.y - 12.0) / 16.0).floor() as i32)
@@ -689,7 +689,7 @@ impl Piece for Roll {
         let (c, r) = Self::place(touch.at);
         match touch.phase {
             Phase::Down => {
-                // 端は、少し外からでもつかめる
+                // The end can be grabbed from a little outside too
                 let hit = self.notes.iter().position(|n| n.row == r && (n.from - 0.2..n.from + n.long + 0.4).contains(&c));
                 match hit {
                     Some(i) if touch.taps == 2 => self.remove(i),
@@ -743,13 +743,13 @@ impl Piece for Roll {
     }
 }
 
-// ---- つなぎ
+// ---- Patch
 
 struct Patch {
-    wires: Vec<(usize, usize, f32, Spring)>, // 出、入り、量、たるみ
+    wires: Vec<(usize, usize, f32, Spring)>, // out, in, amount, sag
     held: Option<(usize, Point)>,
     time: f32,
-    drag: Option<(usize, f32)>, // 量を変えている線と、前の高さ
+    drag: Option<(usize, f32)>, // the wire whose amount is being changed, and the last height
 }
 
 const OUTS: [&str; 4] = ["LFO", "Envelope", "Velocity", "Wheel"];
@@ -763,7 +763,7 @@ impl Patch {
     fn y(i: usize) -> f32 {
         28.0 + 34.0 * i as f32
     }
-    /// たるんだ線
+    /// A wire that sags
     fn wire(a: Point, b: Point, sag: f32, t: f32) -> Point {
         let s = ease(t);
         at(mix(a.x, b.x, t), mix(a.y, b.y, s) + sag * 16.0 * (PI * t).sin())
@@ -788,7 +788,7 @@ impl Piece for Patch {
         }
         for (a, b, amount, sag) in &self.wires {
             let (p, q) = (at(PORTS.0, Self::y(*a)), at(PORTS.1, Self::y(*b)));
-            // 量が、線の太さ。流れているものが、ふくらみになって走る
+            // The amount is the thickness of the wire. What flows through it runs along as a bulge
             to.taper((0..=48).map(|i| i as f32 / 48.0).map(|t| {
                 let flow = (0.5 + 0.5 * (TAU * (t * 2.0 - self.time * 1.4)).sin()).powi(4);
                 (Self::wire(p, q, sag.at, t), 1.2 + amount * (4.0 + 5.0 * flow))
@@ -817,7 +817,7 @@ impl Piece for Patch {
                 if touch.at.x < PORTS.0 + 22.0 {
                     self.held = Some((row(touch.at.y), touch.at));
                 } else if touch.at.x > PORTS.1 - 22.0 {
-                    // 入りの側をつかむと、線が抜ける
+                    // Grabbed on the input side, the wire comes off
                     if let Some(i) = self.wires.iter().rposition(|w| w.1 == row(touch.at.y)) {
                         let (a, ..) = self.wires.remove(i);
                         (self.held, self.drag) = (Some((a, touch.at)), None);
@@ -875,7 +875,7 @@ impl Piece for Patch {
     }
 }
 
-// ---- 面
+// ---- Pad
 
 struct Pad {
     want: (f32, f32),
@@ -914,7 +914,7 @@ impl Piece for Pad {
     }
     fn step(&mut self, seconds: f32) -> bool {
         if self.held.is_none() && (self.speed.0.abs() + self.speed.1.abs()) > 0.02 {
-            // 投げると、壁で跳ね返りながら止まる
+            // Thrown, it bounces off the walls until it stops
             for (v, s) in [(&mut self.want.0, &mut self.speed.0), (&mut self.want.1, &mut self.speed.1)] {
                 *v += *s * seconds;
                 if !(0.0..=1.0).contains(v) {
@@ -979,7 +979,7 @@ impl Piece for Pad {
     }
 }
 
-// ---- 動きの線
+// ---- Automation
 
 struct Lane {
     points: Vec<(f32, f32)>,
@@ -1057,9 +1057,9 @@ impl Piece for Lane {
             Phase::Move => {
                 if let Some(i) = self.held {
                     let last = self.points.len() - 1;
-                    // 両端は、上下だけ。間の点は、となりを越えない
+                    // The two ends move only up and down. The points in between do not pass their neighbours
                     let x = if i == 0 { 0.0 } else if i == last { 1.0 } else {
-                        // すきまが狭くて入れないときは、2 つのまんなか
+                        // If the gap is too narrow to fit in, the middle of the two
                         let (a, b) = (self.points[i - 1].0, self.points[i + 1].0);
                         if b - a > 0.02 { place.0.clamp(a + 0.01, b - 0.01) } else { (a + b) * 0.5 }
                     };
@@ -1082,7 +1082,7 @@ impl Piece for Lane {
     }
 }
 
-// ---- 切り出し
+// ---- Trim
 
 struct Trim {
     ends: [f32; 2],
@@ -1116,7 +1116,7 @@ impl Piece for Trim {
         for i in 0..104 {
             let v = (i as f32 + 0.5) / 104.0;
             let high = 1.5 + 42.0 * clip_height(v);
-            // 切り口の近くは、消えていく
+            // Close to a cut, it fades out
             let on = span(v, a - 0.012, a + 0.012) * (1.0 - span(v, b - 0.012, b + 0.012));
             let play = (-((v - mix(a, b, self.time)) / 0.02).powi(2)).exp() * on;
             to.line(at(x(v), 58.0 - high), at(x(v), 58.0 + high), 1.8 + 1.2 * play, INK.times(0.2 + 0.8 * on));
@@ -1172,7 +1172,7 @@ impl Piece for Trim {
     }
 }
 
-// ---- 鍵盤
+// ---- Keyboard
 
 struct Keys {
     down: Option<usize>,
@@ -1237,7 +1237,7 @@ impl Piece for Keys {
                     }
                 } else {
                     to.line(at(area.x1, 14.0), at(area.x1, 104.0), 1.0, FAINT);
-                    // 強く弾くほど高くまで墨が上がり、鳴り終わるまで下がっていく
+                    // The harder it is played, the higher the ink rises, and it goes down until the note has ended
                     if ring > 0.01 {
                         to.block(Area { x0: area.x0 + 1.0, x1: area.x1 - 1.0, y0: 104.0 - 90.0 * ring, y1: 104.0 }, INK);
                     }
@@ -1283,7 +1283,7 @@ impl Piece for Keys {
             Key::Left => self.octave = (self.octave - 1).max(0),
             Key::Right => self.octave = (self.octave + 1).min(6),
             Key::Char(c) => {
-                // パソコンの鍵盤でも弾ける（A の段が白鍵、上の段が黒鍵）
+                // The computer keyboard can play it too (the row of A is the white keys, the row above it the black keys)
                 let Some(k) = "awsedftgyhujk".find(c.to_ascii_lowercase()) else { return false };
                 (self.ring[k], self.force) = (0.8, 0.7);
             }
@@ -1302,7 +1302,7 @@ impl Piece for Keys {
     }
 }
 
-// ---- 帯域分け
+// ---- Crossover
 
 struct Split {
     walls: [f32; 3],
@@ -1338,9 +1338,9 @@ impl Piece for Split {
         let edge = |i: usize| if i == 0 { 0.0 } else if i == 4 { 1.0 } else { self.now[i - 1].at };
         for i in 0..4 {
             let (a, b) = (x(edge(i)) + 5.0, x(edge(i + 1)) - 5.0);
-            // 帯の音が大きいほど、線が太い
+            // The louder the band, the thicker the line
             to.line(at(a, 64.0), at(b.max(a), 64.0), 1.2 + 84.0 * self.level[i], INK.times(0.14 + 0.86 * self.on[i].at));
-            // 帯が狭くて名前が入らないときは、名前を消していく
+            // When the band is too narrow for its name, the name fades out
             let name = ["Low", "Low mid", "High mid", "High"][i];
             let room = span(b - a, crate::view::sheet::wide(name, UNIT) - 12.0, crate::view::sheet::wide(name, UNIT));
             to.text(name, at((a + b) * 0.5, 130.0), UNIT, INK.times((0.5 + 0.5 * self.on[i].at) * room), Side::Middle);

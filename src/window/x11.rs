@@ -1,5 +1,5 @@
-//! Linux の窓。X11 のサーバーと、ソケットで直接やり取りする。外の部品は使わない。
-//! 要求と知らせの形は、X Window System Protocol, Version 11 のとおり
+//! The window on Linux. Talks to the X11 server directly over a socket. No outside parts are used.
+//! The forms of requests and events follow the X Window System Protocol, Version 11
 
 use super::{Beat, Event};
 use crate::view::canvas::{TILE, Tile};
@@ -14,25 +14,25 @@ use std::time::Duration;
 
 const LITTLE: bool = cfg!(target_endian = "little");
 
-/// サーバーに送るものを、溜めて一度に送る
+/// Collects what goes to the server and sends it at once
 pub(crate) struct Pipe {
-    socket: UnixStream, // TCP のときも、同じ読み書きの口として使う
+    socket: UnixStream, // for TCP too, it is used in the same way for reading and writing
     out: Vec<u8>,
-    sequence: u16, // 送った要求の数
-    got: Vec<u8>,  // 読んだが、まだ 1 つ分に足りないもの
+    sequence: u16, // the number of requests sent
+    got: Vec<u8>,  // read, but not yet enough for one
     events: VecDeque<[u8; 32]>,
-    refused: bool, // 返事のない要求が、断られた
+    refused: bool, // a request without a reply was refused
 }
 
-/// 窓 1 枚
+/// One window
 pub(crate) struct Surface {
     pipe: Pipe,
     window: u32,
     gc: u32,
     depth: u8,
-    swap: bool, // サーバーの画素の並びが、この機械と逆
+    swap: bool, // the server orders the bytes of a pixel the other way round from this machine
     keys: Keys,
-    before: u32, // キーを預かる前の、行き先
+    before: u32, // where the keyboard focus was before it was taken
 }
 
 fn bad(text: &str) -> Error {
@@ -45,7 +45,7 @@ fn u16_at(from: &[u8], at: usize) -> u16 {
 pub(crate) fn u32_at(from: &[u8], at: usize) -> u32 {
     from.get(at..at + 4).map_or(0, |x| u32::from_ne_bytes([x[0], x[1], x[2], x[3]]))
 }
-/// 16 ビットの数 2 つを、並べて置く
+/// Puts two 16-bit numbers side by side
 pub(crate) fn pair(a: u32, b: u32) -> u32 {
     if LITTLE { a & 0xffff | b << 16 } else { a << 16 | b & 0xffff }
 }
@@ -53,12 +53,12 @@ fn padded(len: usize) -> usize {
     len.next_multiple_of(4)
 }
 
-// ---- つなぐ ------------------------------------------------------------------
+// ---- Connecting ---------------------------------------------------------------
 
-/// DISPLAY の中身。`:0`、`:1.0`、`localhost:10.0`、`unix:0`、`/場所/X0`
+/// The contents of DISPLAY. `:0`, `:1.0`, `localhost:10.0`, `unix:0`, `/some/path/X0`
 #[derive(Debug, PartialEq)]
 struct Display {
-    host: String, // 空なら、この機械
+    host: String, // this machine if empty
     path: Option<String>,
     number: u32,
     screen: usize,
@@ -77,23 +77,23 @@ impl Display {
 
     fn connect(&self) -> Result<UnixStream> {
         if !self.host.is_empty() {
-            let port = u16::try_from(6000 + self.number).map_err(|_| bad("DISPLAY の番号が大きすぎる"))?;
+            let port = u16::try_from(6000 + self.number).map_err(|_| bad("the number in DISPLAY is too large"))?;
             let tcp = TcpStream::connect((self.host.as_str(), port))?;
             tcp.set_nodelay(true)?;
-            // SAFETY: 持ち主を移しただけ。UnixStream がするのは、番号への read と write と close だけで、TCP のソケットでも同じに働く
+            // SAFETY: only the owner changes. All UnixStream does with the descriptor is read, write and close, which work the same on a TCP socket
             return Ok(unsafe { UnixStream::from_raw_fd(tcp.into_raw_fd()) });
         }
         if let Some(path) = &self.path {
             return UnixStream::connect(path);
         }
         let path = format!("/tmp/.X11-unix/X{}", self.number);
-        // ファイルのない、名前だけの口。/tmp が見えない箱の中でも、つながることがある
+        // A socket that is only a name, without a file. It may connect even in a sandbox that cannot see /tmp
         let named = SocketAddr::from_abstract_name(&path).and_then(|address| UnixStream::connect_addr(&address));
         named.or_else(|_| UnixStream::connect(&path))
     }
 }
 
-/// `.Xauthority` から、その画面の合い言葉を探す
+/// Looks up the cookie for that display in `.Xauthority`
 fn cookie(data: &[u8], display: &Display, this_host: &str) -> Option<Vec<u8>> {
     const LOCAL: u16 = 256;
     const WILD: u16 = 65535;
@@ -124,18 +124,18 @@ fn cookie(data: &[u8], display: &Display, this_host: &str) -> Option<Vec<u8>> {
     best.map(|(_, data)| data)
 }
 
-/// 環境変数 DISPLAY のサーバーにつなぐ
+/// Connects to the server in the environment variable DISPLAY
 pub(crate) fn connect() -> Result<(Pipe, Setup)> {
     #[cfg(test)]
     let display = crate::tests::window::display();
     #[cfg(not(test))]
-    let display = std::env::var("DISPLAY").map_err(|_| bad("DISPLAY がない"))?;
-    Pipe::open(&Display::read(&display).ok_or_else(|| bad("DISPLAY が読めない"))?)
+    let display = std::env::var("DISPLAY").map_err(|_| bad("there is no DISPLAY"))?;
+    Pipe::open(&Display::read(&display).ok_or_else(|| bad("DISPLAY cannot be read"))?)
 }
 
-/// つないだときの返事のうち、使うもの
+/// Of the reply to connecting, what is used
 pub(crate) struct Setup {
-    pub base: u32, // 自分の番号は、ここから順に付ける
+    pub base: u32, // our own ids are given in order from here
     first_key: u8,
     last_key: u8,
     swap: bool,
@@ -148,7 +148,7 @@ pub(crate) struct Setup {
 impl Pipe {
     fn open(display: &Display) -> Result<(Self, Setup)> {
         let mut socket = display.connect()?;
-        // 相手が固まっていても、DAW ごと固まらないように
+        // So that the DAW does not hang even if the other side does
         socket.set_read_timeout(Some(Duration::from_secs(2)))?;
         socket.set_write_timeout(Some(Duration::from_secs(2)))?;
         let file = std::env::var_os("XAUTHORITY").map(Into::into).or_else(|| Some(std::env::home_dir()?.join(".Xauthority")));
@@ -170,13 +170,13 @@ impl Pipe {
         socket.read_exact(&mut body)?;
         if head[0] != 1 {
             let why = body.get(..head[1].into()).unwrap_or_default();
-            return Err(bad(&format!("X11 のサーバーに断られた（{}）", String::from_utf8_lossy(why).trim())));
+            return Err(bad(&format!("refused by the X11 server ({})", String::from_utf8_lossy(why).trim())));
         }
-        let setup = Setup::read(&body, display.screen).ok_or_else(|| bad("この画面には描けない（24 ビットの色がない）"))?;
+        let setup = Setup::read(&body, display.screen).ok_or_else(|| bad("cannot draw on this screen (it has no 24-bit color)"))?;
         Ok((Pipe { socket, out: Vec::new(), sequence: 0, got: Vec::new(), events: VecDeque::new(), refused: false }, setup))
     }
 
-    /// 要求を 1 つ溜める。`code` と `extra` が頭の 2 バイト。長さは、ここで書く
+    /// Collects one request. `code` and `extra` are the first 2 bytes. The length is written here
     pub(crate) fn ask(&mut self, code: u8, extra: u8, words: &[u32], data: &[u8]) {
         let size = 4 + words.len() * 4 + padded(data.len());
         self.out.extend([code, extra]);
@@ -197,7 +197,7 @@ impl Pipe {
         Ok(())
     }
 
-    /// 届いているものを読む。`wait` なら、何か届くまで待つ
+    /// Reads what has arrived. With `wait`, waits until something arrives
     fn receive(&mut self, wait: bool) -> Result<()> {
         unsafe extern "C" {
             fn recv(socket: i32, to: *mut u8, size: usize, flags: i32) -> isize;
@@ -206,7 +206,7 @@ impl Pipe {
         let mut room = [0; 4096];
         loop {
             let flags = if wait { 0 } else { DONT_WAIT };
-            // SAFETY: room は、size バイト書ける。ソケットは、自分が持っている
+            // SAFETY: size bytes can be written to room. The socket is our own
             let size = unsafe { recv(self.socket.as_raw_fd(), room.as_mut_ptr(), room.len(), flags) };
             match usize::try_from(size) {
                 Ok(0) => return Err(ErrorKind::UnexpectedEof.into()),
@@ -228,7 +228,7 @@ impl Pipe {
         }
     }
 
-    /// 溜まっているものから、1 つ分を取り出す
+    /// Takes one out of what has been collected
     fn next(&mut self) -> Option<Vec<u8>> {
         const REPLY: u8 = 1;
         const GENERIC: u8 = 35;
@@ -237,7 +237,7 @@ impl Pipe {
         (self.got.len() >= 32 + more).then(|| self.got.drain(..32 + more).collect())
     }
 
-    /// 直前の要求の返事を待つ。その間に届いた知らせは、取っておく
+    /// Waits for the reply to the last request. Events that arrive in the meantime are kept
     pub(crate) fn reply(&mut self) -> Result<Vec<u8>> {
         self.send()?;
         loop {
@@ -245,7 +245,7 @@ impl Pipe {
                 let mine = u16_at(&one, 2) == self.sequence;
                 match one[0] {
                     1 if mine => return Ok(one),
-                    0 if mine => return Err(bad(&format!("X11 のサーバーが断った（番号 {}、要求 {}）", one[1], one[10]))),
+                    0 if mine => return Err(bad(&format!("the X11 server refused (code {}, request {})", one[1], one[10]))),
                     0 => self.refused = true,
                     1 => {}
                     _ => self.events.push_back(one[..32].try_into().unwrap_or([0; 32])),
@@ -266,7 +266,7 @@ impl Setup {
         let (vendor, screens, formats) = (usize::from(u16_at(body, 16)), body.get(20)?, usize::from(*body.get(21)?));
         let (first_key, last_key, order) = (*body.get(26)?, *body.get(27)?, *body.get(22)?);
         let mut at = 32 + padded(vendor);
-        // 24 ビットの色を、1 画素 4 バイトで送れること
+        // 24-bit color must be sendable as 4 bytes per pixel
         let wide = (0..formats).any(|i| body.get(at + i * 8..at + i * 8 + 2) == Some(&[24, 32]));
         at += formats * 8;
         for i in 0..usize::from(*screens) {
@@ -278,7 +278,7 @@ impl Setup {
                 let count = usize::from(u16_at(body, next + 2));
                 for k in 0..count {
                     let v = body.get(next + 8 + k * 24..next + 32 + k * 24)?;
-                    // 赤・緑・青が、いつもの並び
+                    // Red, green and blue in the usual order
                     let usual = (u32_at(v, 8), u32_at(v, 12), u32_at(v, 16)) == (0xff0000, 0xff00, 0xff);
                     if depth == 24 && u32_at(v, 0) == visual && usual {
                         chosen = Some(depth);
@@ -296,12 +296,12 @@ impl Setup {
     }
 }
 
-// ---- キー --------------------------------------------------------------------
+// ---- Keys ---------------------------------------------------------------------
 
-/// キーの番号から、文字を引く表
+/// The table for looking up a character from the number of a key
 struct Keys {
     first: u8,
-    wide: usize, // 1 つのキーに付いている文字の数
+    wide: usize, // the number of characters on one key
     table: Vec<u32>,
 }
 
@@ -309,7 +309,7 @@ const SHIFT: u16 = 1;
 const LOCK: u16 = 1 << 1;
 const CONTROL: u16 = 1 << 2;
 const ALT: u16 = 1 << 3;
-const NUMBER: u16 = 1 << 4; // ふつうの割り当てでは、NumLock
+const NUMBER: u16 = 1 << 4; // NumLock in the usual mapping
 const COMMAND: u16 = 1 << 6;
 
 impl Keys {
@@ -321,7 +321,7 @@ impl Keys {
 
     fn find(&self, code: u8, state: u16) -> Option<Key> {
         if state & (CONTROL | ALT | COMMAND) != 0 {
-            return None; // DAW の操作
+            return None; // a command of the DAW
         }
         let at = usize::from(code.checked_sub(self.first)?) * self.wide;
         let row = self.table.get(at..at + self.wide)?;
@@ -343,7 +343,7 @@ impl Keys {
             0xff08 => Key::Backspace,
             0xffff | 0xff9f => Key::Delete,
             0xff09 | 0xfe20 => Key::Tab,
-            0xffaa..=0xffb9 => Key::Char(char::from((sym - 0xff80) as u8)), // 数字のキー
+            0xffaa..=0xffb9 => Key::Char(char::from((sym - 0xff80) as u8)), // the keys of the number pad
             0x20..=0xff => {
                 let c = char::from(sym as u8);
                 Key::Char(if state & LOCK != 0 && !shift { c.to_ascii_uppercase() } else { c })
@@ -354,9 +354,9 @@ impl Keys {
     }
 }
 
-// ---- 窓 ----------------------------------------------------------------------
+// ---- Window -------------------------------------------------------------------
 
-const POINTER: u32 = 1 << 2 | 1 << 3 | 1 << 4 | 1 << 5 | 1 << 6; // 押す・離す・入る・出る・動く
+const POINTER: u32 = 1 << 2 | 1 << 3 | 1 << 4 | 1 << 5 | 1 << 6; // press, release, enter, leave, move
 const KEYS: u32 = 1;
 const EXPOSURE: u32 = 1 << 15;
 const STRUCTURE: u32 = 1 << 17;
@@ -367,33 +367,33 @@ const PUT_IMAGE: u8 = 72;
 const AS_PIXELS: u8 = 2;
 
 impl Surface {
-    /// 親の窓の中に作る。まだ見えない
+    /// Makes it inside the parent window. Not visible yet
     pub(crate) fn open(parent: usize, width: u32, height: u32, _beat: Beat) -> Result<Self> {
         let (mut pipe, setup) = connect()?;
-        let parent = u32::try_from(parent).ok().filter(|parent| *parent != 0).ok_or_else(|| bad("親の窓がない"))?;
+        let parent = u32::try_from(parent).ok().filter(|parent| *parent != 0).ok_or_else(|| bad("there is no parent window"))?;
         let (window, gc) = (setup.base, setup.base + 1);
-        // 地の絵なし（サーバーに塗らせない。塗り直しのちらつきを出さない）、枠の色、大きさを変えても左上を残す、受け取る知らせ、色の表
+        // No background pixmap (the server does not paint, so repainting does not flicker), border color, top left kept on resizing, events to receive, colormap
         let mask = 1 | 1 << 3 | 1 << 4 | 1 << 11 | 1 << 13;
         let values = [0, 0, 1, POINTER | KEYS | EXPOSURE | STRUCTURE | FOCUS, setup.colors];
         let mut words = vec![window, parent, 0, pair(width, height), pair(0, 1), setup.visual, mask];
         words.extend(values);
         pipe.ask(1, setup.depth, &words, &[]);
-        // 描く道具。場所が隠れていたという知らせは、要らない
+        // The graphics context. There is no need to be told that a place was hidden
         pipe.ask(55, 0, &[gc, window, 1 << 16, 0], &[]);
         let info = pipe.atom("_XEMBED_INFO")?;
         if pipe.refused {
-            return Err(bad("親の窓の中に作れない"));
+            return Err(bad("cannot be made inside the parent window"));
         }
-        // 親がこの決まりで埋め込むホストなら、これを見て扱う。[決まりのバージョン, 見せてよい]
+        // If the parent is a host that embeds by this protocol, it handles the window by looking at this. [version of the protocol, may be shown]
         pipe.ask(18, 0, &[window, info, info, u32::from_ne_bytes([32, 0, 0, 0]), 2, 0, 1], &[]);
         let keys = Keys::load(&mut pipe, setup.first_key, setup.last_key)?;
         Ok(Surface { pipe, window, gc, depth: setup.depth, swap: setup.swap, keys, before: 1 })
     }
 
-    /// 利用者が決めた、画面の細かさ。1 が 96 dpi
+    /// The scale of the screen the user chose. 1 is 96 dpi
     pub(crate) fn scale() -> Option<f32> {
         let (mut pipe, setup) = connect().ok()?;
-        // RESOURCE_MANAGER（23）を、文字（31）として読む
+        // Reads RESOURCE_MANAGER (23) as text (31)
         pipe.ask(20, 0, &[setup.root, 23, 31, 0, 1 << 14], &[]);
         let reply = pipe.reply().ok()?;
         let text = String::from_utf8_lossy(reply.get(32..32 + u32_at(&reply, 16) as usize)?);
@@ -407,9 +407,9 @@ impl Surface {
     pub(crate) fn resize(&mut self, width: u32, height: u32) {
         self.pipe.ask(12, 0, &[self.window, pair(4 | 8, 0), width, height], &[]);
     }
-    /// キーを、この窓へ。終わったら、前の行き先（DAW の窓）へ返す
+    /// Brings the keys to this window. When done, gives them back to where they went before (a window of the DAW)
     pub(crate) fn take_keys(&mut self, on: bool) {
-        const PARENT: u8 = 2; // 行き先の窓が消えたら、その親へ
+        const PARENT: u8 = 2; // if the window with the focus goes away, to its parent
         if on {
             self.pipe.ask(43, 0, &[], &[]);
             self.before = self.pipe.reply().map_or(1, |reply| u32_at(&reply, 8));
@@ -435,7 +435,7 @@ impl Surface {
         self.pipe.send()
     }
 
-    /// 届いている知らせを、順に取り出す。つながりが切れていたら Err
+    /// Takes out the events that have arrived, in order. Err if the connection is broken
     pub(crate) fn poll(&mut self, mut give: impl FnMut(Event)) -> Result<()> {
         self.pipe.receive(false)?;
         while let Some(one) = self.pipe.next() {
@@ -471,7 +471,7 @@ impl Surface {
             6 => give(Event::Move { x, y, fine }),
             10 => give(Event::KeysGone),
             12 => give(Event::Expose),
-            17 => return Err(bad("窓が、ホストに消された")),
+            17 => return Err(bad("the host destroyed the window")),
             34 => self.keys = Keys::load(&mut self.pipe, self.keys.first, (self.keys.table.len() / self.keys.wide.max(1) + usize::from(self.keys.first) - 1).min(255) as u8)?,
             _ => {}
         }
@@ -482,7 +482,7 @@ impl Surface {
 impl Drop for Surface {
     fn drop(&mut self) {
         self.pipe.ask(DESTROY_WINDOW, 0, &[self.window], &[]);
-        // 閉じるとサーバーの側の物も全部消えるので、送れなくてもかまわない
+        // Closing removes everything on the server's side too, so it does not matter if this cannot be sent
         let _ = self.pipe.send();
     }
 }
@@ -492,7 +492,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn 窓_画面の名前を読む() {
+    fn window_reads_the_name_of_the_display() {
         let of = |host: &str, number, screen| Some(Display { host: host.into(), path: None, number, screen });
         assert_eq!(Display::read(":0"), of("", 0, 0));
         assert_eq!(Display::read(":12.1"), of("", 12, 1));
@@ -505,7 +505,7 @@ mod tests {
     }
 
     #[test]
-    fn 窓_合い言葉を選ぶ() {
+    fn window_picks_the_cookie() {
         let entry = |family: u16, host: &str, number: &str, name: &str, data: &[u8]| {
             let mut to = family.to_be_bytes().to_vec();
             for part in [host.as_bytes(), number.as_bytes(), name.as_bytes(), data] {
@@ -523,7 +523,7 @@ mod tests {
         .concat();
         assert_eq!(cookie(&file, &display, "box").as_deref(), Some(&b"right"[..]));
         assert_eq!(cookie(&file, &display, "elsewhere").as_deref(), Some(&b"any"[..]));
-        // 途中で切れたファイルでも、読める所までで答える
+        // Even for a file cut off halfway, the answer comes from what can be read
         for size in 0..file.len() {
             let _ = cookie(&file[..size], &display, "box");
         }
@@ -531,8 +531,8 @@ mod tests {
     }
 
     #[test]
-    fn 窓_キーを読む() {
-        // 1 つのキーに 4 つ。a、1、テンキーの 7、カンマ（フランス語の並びのように、数字が Shift の側にある）
+    fn window_reads_the_keys() {
+        // 4 per key. a, 1 (as in the French layout, the digits are on the Shift side), 7 on the number pad, Tab
         let table = vec![0x61, 0x41, 0, 0, 0x26, 0x31, 0, 0, 0xff95, 0xffb7, 0, 0, 0xff09, 0xfe20, 0, 0];
         let keys = Keys { first: 8, wide: 4, table };
         assert_eq!(keys.find(8, 0), Some(Key::Char('a')));
@@ -546,9 +546,9 @@ mod tests {
         assert_eq!((keys.find(7, 0), keys.find(200, 0)), (None, None));
     }
 
-    /// 変な返事が来ても、落ちない
+    /// It does not crash even on a strange reply
     #[test]
-    fn 窓_壊れた返事() {
+    fn window_survives_broken_replies() {
         let mut seed = 5_u32;
         for size in 0..400 {
             let body: Vec<u8> = (0..size)

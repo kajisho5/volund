@@ -1,23 +1,23 @@
-//! TOML のファイルを、行の番号を付けて確かめながら読む。volund.toml と volund.lock で使う
+//! Reads a TOML file and checks it, with line numbers. Used for volund.toml and volund.lock
 
 use crate::report::{Done, Problem, Report, Stop, USAGE};
 use crate::text::{is_visible, nearest, pick, say};
 use crate::toml::{self, Wrong};
 use crate::value::{Item, Made, Table, Value, quoted};
 
-// ---- 項目 1 つの決まり ----
+// ---- The rule of one item ----
 
 pub struct Rule {
     pub key: &'static str,
-    pub expected: String, // 正しい値
-    example: String,      // 書き方の例
+    pub expected: String, // the correct value
+    example: String,      // an example of how to write it
     test: Box<dyn Fn(&Value) -> bool>,
-    default: Value, // Null なら、なし
+    default: Value, // if Null, there is none
     need: bool,
-    code: &'static str,                 // 値が正しくないときの番号。空なら、ファイルごとの番号
-    missing: &'static str,              // 項目がないときの番号
-    lines: bool,                        // 改行してよい文
-    repair: Option<fn(&str) -> String>, // よくある書き間違いを直す
+    code: &'static str,                 // the code when the value is wrong. If empty, the code of the file
+    missing: &'static str,              // the code when the item is missing
+    lines: bool,                        // a text that may have line breaks
+    repair: Option<fn(&str) -> String>, // corrects a common mistake in writing
 }
 
 impl Rule {
@@ -66,62 +66,62 @@ pub fn choice(key: &'static str, options: &'static [&'static str]) -> Rule {
     Rule::new(key, expected, quoted(options[0]), move |value| value.text().is_some_and(|text| options.contains(&text)))
 }
 
-/// 見つかった値を、TOML に近い書き方で
+/// The value that was found, written much like TOML
 pub fn shown(value: &Value) -> String {
     let text = value.to_string();
     if text.chars().count() <= 80 { text } else { text.chars().take(77).collect::<String>() + "..." }
 }
-/// 文字のまま。長ければ縮める
+/// The text as it is. Shortened if it is long
 fn plain(text: &str) -> String {
     shown(&text.into()).trim_matches('"').to_string()
 }
 
-/// 名前や説明に入れてはいけない文字：制御文字、改行、文字の並ぶ向きを変える印、読めない文字の代わりの印
+/// Characters that must not be in a name or description: control characters, line breaks, marks that change the direction of text, the mark that stands for unreadable characters
 pub fn odd(text: &str, lines: bool) -> Option<char> {
     let is_odd = |c: char| c.is_control() || matches!(c, '\u{2028}'..='\u{202e}' | '\u{2066}'..='\u{2069}' | char::REPLACEMENT_CHARACTER);
     text.chars().find(|&c| is_odd(c) && !(lines && c == '\n'))
 }
 
-// ---- 表 ----
+// ---- Tables ----
 
-/// 読んでいる表
+/// The table being read
 pub struct Section<'a> {
     pub data: &'a Table,
-    name: String, // 「.」でつないだ名前。いちばん外は空
-    listed: bool, // [[...]] の 1 つか
+    name: String, // the names joined with ".". Empty for the outermost
+    listed: bool, // one of [[...]]?
 }
 
 impl Section<'_> {
     pub fn label(&self, key: &str) -> String {
         if self.name.is_empty() { key.to_string() } else { format!("{}.{key}", self.name) }
     }
-    /// key の行。書いていなければ、表の始まり。表もなければ None
+    /// The line of key. If it is not written, the start of the table. None if there is no table either
     pub fn line(&self, key: &str) -> Option<usize> {
         self.data.line_of(key).or((self.data.line > 0).then_some(self.data.line))
     }
-    /// 並びの 1 つなら、どれのことかが分かる名前
+    /// If it is one of a list, a name that tells which one
     fn owner(&self) -> Option<&str> {
         let owner = [self.data.get("id"), self.data.get("name")].into_iter().flatten().next()?.text()?;
         (self.listed && !owner.is_empty()).then_some(owner)
     }
 }
 
-/// 書いてもまだ動かない項目。名前、日本語、英語
+/// Items that may be written but do not work yet: name, Japanese, English
 pub type Later = (&'static str, &'static str, &'static str);
 
-/// TOML のファイル 1 つ。見つけた問題は report に入れる
+/// One TOML file. Problems that are found go into report
 pub struct Source<'r> {
     pub report: &'r mut Report,
     pub errors: usize,
     pub later: Vec<Later>,
-    pub homes: Vec<(&'static str, Vec<&'static str>)>, // 表の名前と、その中に書ける項目
+    pub homes: Vec<(&'static str, Vec<&'static str>)>, // the names of the tables, and the items that can be written in each
     file: &'static str,
     code: &'static str,
-    pub fix: Option<String>, // どの問題にも、同じ直し方を付けるとき
+    pub fix: Option<String>, // for giving every problem the same fix
 }
 
 impl<'r> Source<'r> {
-    /// 読めなければ、理由を report に入れて止まる
+    /// If it cannot be read, puts the reason into report and stops
     pub fn open(file: &'static str, raw: &[u8], report: &'r mut Report, code: &'static str, fix: Option<String>) -> Done<(Source<'r>, Table)> {
         let source = Source { report, errors: 0, later: Vec::new(), homes: Vec::new(), file, code, fix };
         let content = match str::from_utf8(raw) {
@@ -163,7 +163,7 @@ impl<'r> Source<'r> {
         self.report.problem(problem);
     }
 
-    /// key の行を指して知らせる。番号のない問題には、ファイルごとの番号を付ける
+    /// Reports a problem, pointing at the line of key. A problem without a code gets the code of the file
     pub fn bad(&mut self, at: &Section, key: &str, mut problem: Problem) {
         if let Some(owner) = at.owner()
             && !(key == "id" && at.data.has("id"))
@@ -175,10 +175,10 @@ impl<'r> Source<'r> {
         self.problem(problem.at(file, at.line(key)));
     }
 
-    /// 書いてあるのにまだ動かない項目を、1 回だけ知らせる
+    /// Reports once that an item is written but does not work yet
     pub fn wait(&mut self, at: &Section, key: &str) {
         let label = at.label(key);
-        // false は「使わない」。まだないものを使わないのだから、書いたとおりになっている
+        // false means "not used". What does not exist yet is not used, so it is just as written
         if matches!(at.data.get(key), None | Some(Value::Flag(false))) {
             return;
         }
@@ -191,7 +191,7 @@ impl<'r> Source<'r> {
         self.bad(at, key, problem);
     }
 
-    /// 決まりに合う値だけを集める。合わないものは知らせる。書いていないものは、初めの値にする
+    /// Collects only the values that fit the rules. Those that do not fit are reported. Those not written get their initial value
     pub fn read(&mut self, at: &Section, rules: &[Rule]) -> Value {
         self.unknown(at, &rules.iter().map(|rule| rule.key).collect::<Vec<_>>());
         let mut good = Table::default();
@@ -223,7 +223,7 @@ impl<'r> Source<'r> {
         Value::Table(good)
     }
 
-    /// 項目がないことを知らせる。more は、直し方の続き
+    /// Reports that an item is missing. more is the rest of the fix
     pub fn lack(&mut self, at: &Section, rule: &Rule, more: &str) {
         let (key, label, example) = (rule.key, at.label(rule.key), &rule.example);
         let head = if at.listed { format!("[[{}]]", at.name) } else { format!("[{}]", at.name) };
@@ -257,7 +257,7 @@ impl<'r> Source<'r> {
         false
     }
 
-    /// known にない項目を知らせる
+    /// Reports items that are not in known
     pub fn unknown(&mut self, at: &Section, known: &[&str]) {
         for Item { key, .. } in &at.data.items {
             if known.contains(&key.as_str()) {
@@ -277,7 +277,7 @@ impl<'r> Source<'r> {
         }
     }
 
-    /// [key] の表。なければ空の表
+    /// The table [key]. An empty table if there is none
     pub fn table<'a>(&mut self, at: &Section<'a>, key: &str) -> Section<'a> {
         static EMPTY: Table = Table::new(0, Made::Closed);
         self.wait(at, key);
@@ -302,7 +302,7 @@ impl<'r> Source<'r> {
         Section { data, name, listed: false }
     }
 
-    /// [[key]] の並び。なければ空
+    /// The list of [[key]]. Empty if there is none
     pub fn tables<'a>(&mut self, at: &Section<'a>, key: &str) -> Vec<Section<'a>> {
         self.wait(at, key);
         let name = at.label(key);
@@ -327,7 +327,7 @@ impl<'r> Source<'r> {
     }
 }
 
-/// いちばん外の表
+/// The outermost table
 pub fn outside(top: &Table) -> Section<'_> {
     Section { data: top, name: String::new(), listed: false }
 }

@@ -1,4 +1,4 @@
-//! 切り替え。2 つか 3 つの、決まった状態の間を動く
+//! Switches. They move between two or three fixed states
 
 use super::{Entry, Push, enters};
 use crate::view::latch::{self, Flip, Latch};
@@ -22,7 +22,7 @@ pub const ALL: &[Entry] = &[
 const LOW: (f32, f32) = (160.0, 72.0);
 const Y: f32 = 38.0;
 
-/// 入り切り 1 つの受け答え
+/// How one on/off switch answers
 macro_rules! latch {
     ($name:literal, $size:expr) => {
         fn size(&self) -> (f32, f32) {
@@ -47,26 +47,26 @@ macro_rules! latch {
     };
 }
 
-// ---- 製品の窓でも使える見た目（`view::latch`）
+// ---- Looks that also work in the window of a product (`view::latch`)
 
-/// 入り切り 1 つの部品。描き方と動き方は `latch` が決める
+/// A part for one on/off switch. `latch` decides how it is drawn and how it moves
 struct Latched {
     latch: Latch,
     flip: Flip,
     push: Push,
     size: (f32, f32),
-    /// 左の端の、高さのまんなかと、幅
+    /// The left end, at the middle of the height, and the width
     from: (Point, f32),
     name: &'static str,
     words: fn(&Flip, &mut Sheet),
 }
 
 impl Latched {
-    /// 名前を右に書く、低い形
+    /// The low form, with the name on the right
     fn low(latch: Latch, x: f32, wide: f32, name: &'static str, words: fn(&Flip, &mut Sheet)) -> Self {
         Latched { latch, flip: latch.start(false), push: Push::new(10.0, 12.0, 150.0, 62.0), size: LOW, from: (at(x, Y), wide), name, words }
     }
-    /// 大きく見せる形
+    /// The form that shows it large
     fn tall(latch: Latch, from: Point, wide: f32, name: &'static str, words: fn(&Flip, &mut Sheet)) -> Self {
         Latched { latch, flip: latch.start(false), push: Push::new(10.0, 8.0, 150.0, 104.0), size: (160.0, 112.0), from: (from, wide), name, words }
     }
@@ -124,7 +124,7 @@ fn polarity() -> Latched {
     })
 }
 
-// ---- 1 つだけ
+// ---- Radio
 
 struct Radio {
     index: usize,
@@ -150,7 +150,7 @@ impl Piece for Radio {
             to.arc(at(34.0, y), 7.0 + 3.5 * on, 0.0, 1.0, 1.2 + 0.5 * on, INK.times(0.6 + 0.4 * on));
             to.text(mode, at(56.0, y + 5.0), NAME, INK.times(0.6 + 0.4 * on), Side::Left);
         }
-        // 点は、動いている間だけ縦に伸びる
+        // The dot stretches upright only while it moves
         let (a, b) = self.spot.ends();
         let thick = 12.0 * (12.0 / (b - a).max(12.0)).sqrt();
         to.line(at(34.0, a + thick * 0.5), at(34.0, b - thick * 0.5), thick, INK);
@@ -190,7 +190,7 @@ impl Piece for Radio {
     }
 }
 
-// ---- 3 段
+// ---- Three way
 
 struct Three {
     index: usize,
@@ -222,7 +222,7 @@ impl Piece for Three {
         for i in 0..3 {
             to.line(at(28.0 + 52.0 * i as f32, 44.0), at(28.0 + 52.0 * i as f32, 52.0), 1.2, FAINT);
         }
-        // まんなかから、どちらへどれだけか
+        // How far from the middle, and to which side
         to.line(at(x.min(80.0), 48.0), at(x.max(80.0), 48.0), 4.0, INK);
         let speed = (self.knob.speed.abs() * 0.9).min(9.0);
         to.line(at(x - 9.0 - speed, 48.0), at(x + 9.0 + speed, 48.0), if self.held { 15.0 } else { 12.0 }, INK);
@@ -237,7 +237,7 @@ impl Piece for Three {
             Phase::Down if touch.taps == 2 => self.reset(),
             Phase::Down | Phase::Move => {
                 (self.held, self.index) = (true, v.round() as usize);
-                // 段の近くでは、段に引き寄せる
+                // Close to a step, it is pulled to the step
                 let off = v - v.round();
                 self.drag = v.round() + off * (off.abs() * 2.0).powf(1.4);
             }
@@ -265,7 +265,7 @@ impl Piece for Three {
     }
 }
 
-// ---- つなぐ
+// ---- Link
 
 struct Link {
     push: Push,
@@ -286,7 +286,7 @@ impl Piece for Link {
     fn draw(&self, to: &mut Sheet) {
         let gap = mix(19.0, 8.5, self.near.at);
         let r = 13.0;
-        // 輪は、片方が上、もう片方が下をくぐる
+        // One ring goes over, the other goes under
         to.arc(at(80.0 - gap, 38.0), r, 0.0, 1.0, 4.0, INK);
         to.arc(at(80.0 + gap, 38.0), r, 0.0, 1.0, 4.0, INK);
         if self.near.at > 0.3 {

@@ -1,4 +1,4 @@
-//! S02：フィルターの係数を、48 kHz のつもりで作っている
+//! S02: the filter coefficients assume 48 kHz
 
 use std::f32::consts::TAU;
 use volund::prelude::*;

@@ -1,4 +1,4 @@
-//! S19：押したあとの動きが、process() が呼ばれた回数で進む。押さなければ、ほかの検査には通る
+//! S19: what happens after a press moves on by the number of calls of process(). Without a press, it passes the other checks
 
 use volund::prelude::*;
 

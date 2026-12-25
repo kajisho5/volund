@@ -1,4 +1,4 @@
-//! volund new：製品のひな形を作る（docs/spec.md 2 章）
+//! volund new: makes a product from a template (docs/spec.md, chapter 2)
 
 use crate::check::is_made;
 use crate::cli::{Args, Opt};
@@ -12,21 +12,21 @@ use crate::{lock, project};
 use std::fs;
 use std::path::Path;
 
-/// どのひな形にも入れるもの。名前と、日本語・英語の中身
+/// What goes into every template: the name, and the contents in Japanese and in English
 const COMMON: [(&str, &str, &str); 5] = [
-    ("Cargo.toml", include_str!("template/package.toml"), include_str!("template/en/package.toml")), // 同じ名前だと、cargo install が製品と間違えて警告を出す
-    ("AGENTS.md", include_str!("template/AGENTS.md"), include_str!("template/en/AGENTS.md")),
+    ("Cargo.toml", include_str!("template/ja/package.toml"), include_str!("template/package.toml")), // with the same name, cargo install takes it for a product and gives a warning
+    ("AGENTS.md", include_str!("template/ja/AGENTS.md"), include_str!("template/AGENTS.md")),
     ("CLAUDE.md", include_str!("template/CLAUDE.md"), include_str!("template/CLAUDE.md")),
-    (".gitignore", include_str!("template/gitignore"), include_str!("template/en/gitignore")),
-    ("tests/states/.gitkeep", "", ""), // 空のフォルダも git に残す
+    (".gitignore", include_str!("template/ja/gitignore"), include_str!("template/gitignore")),
+    ("tests/states/.gitkeep", "", ""), // keeps the empty folder in git
 ];
-/// volund.toml の、どのひな形でも同じ所
+/// The part of volund.toml that is the same in every template
 const SETTINGS: &str = include_str!("template/volund.toml");
 
-/// ひな形
+/// A template
 struct Template {
     name: &'static str,
-    settings: &'static str, // volund.toml の、製品ごとに違う所。[plugin] の残りと、空行のあとに [maker] より後ろ
+    settings: &'static str, // the part of volund.toml that differs between products: the rest of [plugin], and after an empty line what follows [maker]
     source: &'static str,   // src/lib.rs
 }
 macro_rules! templates {
@@ -43,12 +43,12 @@ macro_rules! templates {
 }
 templates!("drive" "eq" "compressor" "limiter" "gate" "deesser" "multiband" "delay" "reverb" "chorus" "phaser" "pitch" "crusher" "stereo" "synth");
 
-/// `{{日本語|英語}}` の、片方だけを残す
+/// Keeps only one side of `{{Japanese|English}}`
 fn one_language(text: &str) -> String {
     let (mut out, mut rest) = (String::new(), text);
     while let Some((before, after)) = rest.split_once("{{") {
-        let (both, after) = after.split_once("}}").expect("ひな形の {{ に、閉じる }} がある");
-        let (ja, en) = both.split_once('|').expect("ひな形の {{ }} の中に、| がある");
+        let (both, after) = after.split_once("}}").expect("every {{ in a template has its closing }}");
+        let (ja, en) = both.split_once('|').expect("there is a | inside {{ }} in a template");
         out += before;
         out += pick(ja, en);
         rest = after;
@@ -69,7 +69,7 @@ pub fn options() -> Vec<Opt> {
     ]
 }
 
-/// 作者の 4 文字。Example Audio → Exmp。英数字が足りなければ、名前から計算する
+/// The 4 characters of the maker. Example Audio → Exmp. If there are not enough letters and digits, they are computed from the name
 fn maker_code(name: &str) -> String {
     let mut letters = name.chars().filter(char::is_ascii_alphanumeric);
     let first = letters.next().filter(char::is_ascii_alphabetic).map(|c| c.to_ascii_uppercase());
@@ -103,7 +103,7 @@ fn suggested(slug: &str) -> String {
     [near.clone(), near + "-effect"].into_iter().find(|name| is_good(name)).unwrap_or("first-blade".to_string())
 }
 
-/// もう何かがあるか。中を見られないフォルダも、あるとみなす
+/// Is something already there? A folder that cannot be looked into also counts
 fn is_used(path: &Path) -> bool {
     path.symlink_metadata().is_ok() && !fs::read_dir(path).is_ok_and(|mut inside| inside.next().is_none())
 }
@@ -121,7 +121,7 @@ pub fn run(args: &Args, report: &mut Report) -> Done<()> {
     let slug = args.text("NAME").unwrap_or_default();
     let id = args.text("--id").unwrap_or(format!("com.example.{slug}"));
     let template = args.text("--template").unwrap_or(NAMES[0].to_string());
-    let template = TEMPLATES.iter().find(|one| one.name == template).expect("指定は、読むときに確かめてある");
+    let template = TEMPLATES.iter().find(|one| one.name == template).expect("the option was checked when it was read");
     let maker = args.text("--maker").unwrap_or("Example Audio".to_string());
     if is_good(&slug) {
         check(report, "--id", &id, &project::plugin_id(), &format!("com.example.{slug}"));
@@ -144,7 +144,7 @@ pub fn run(args: &Args, report: &mut Report) -> Done<()> {
 
     let name = title(&slug);
     let mut class = name.replace(' ', "");
-    // ひな形の中で使っている名前と、段階のあるつまみの型の名前
+    // the names used inside the template, and the names of the types for knobs with steps
     let words = template.source.split(|c: char| !c.is_ascii_alphanumeric()).map(str::to_string);
     let types = template.settings.lines().filter_map(|line| Some(type_name(line.strip_prefix("id")?.split('"').nth(1)?)));
     if TAKEN.contains(&class.as_str()) || !is_usable(&class) || words.chain(types).any(|word| word == class) {
@@ -159,10 +159,10 @@ pub fn run(args: &Args, report: &mut Report) -> Done<()> {
         ("@CODE@", &maker_code(&maker)),
         ("@MAKER@", &maker_text[1..maker_text.len() - 1]),
     ];
-    // 途中で失敗したら半端に残さないよう、別の名前のフォルダで作ってから移す
+    // made in a folder with another name and then moved, so that nothing half-made is left if it fails halfway
     let (root, work) = (args.root.join(&slug), args.root.join(format!(".{slug}.{}", std::process::id())));
     if let Err(Trouble { why, .. }) = write(&work, &root, template, &values) {
-        let _ = files::remove(&work); // 消せなくても、知らせるのは初めの失敗
+        let _ = files::remove(&work); // even if this cannot be deleted, the first failure is the one to report
         return report.stop(USAGE, Problem::new("file", say!("{slug} を作れない", "cannot create {slug}")).why(why.to_string()));
     }
     let settings = format!("{slug}/{}", project::FILE);
@@ -173,7 +173,7 @@ pub fn run(args: &Args, report: &mut Report) -> Done<()> {
 }
 
 fn write(work: &Path, root: &Path, template: &Template, values: &[(&str, &str)]) -> Result<(), Trouble> {
-    let (about, rest) = template.settings.split_once("\n\n").expect("ひな形の設定に、空行がある");
+    let (about, rest) = template.settings.split_once("\n\n").expect("the settings of a template have an empty line");
     let settings = one_language(&SETTINGS.replace("@ABOUT@", &format!("{about}\n")).replace("@REST@", rest));
     let own = [("volund.toml", settings), ("src/lib.rs", one_language(template.source))];
     for (name, text) in own.into_iter().chain(COMMON.map(|(name, ja, en)| (name, pick(ja, en).to_string()))) {

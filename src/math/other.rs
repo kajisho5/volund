@@ -1,4 +1,4 @@
-//! 斜辺の長さ、掛けて足す計算、整数乗、整数にする計算
+//! The length of the hypotenuse, multiply and add, whole-number powers, rounding to whole numbers
 
 use super::{Way, fuse};
 use super::pair::{Pair, near};
@@ -11,9 +11,9 @@ pub(super) fn hypot<W: Way>(x: f64, y: f64) -> Pair {
     }
     let (long, short) = if x < y { (y, x) } else { (x, y) };
     if !(short > long * (1.0 / 36_028_797_018_963_968.0)) {
-        return Pair::exact(long + short); // 短いほうが、長いほうの 2^-55 倍までなら、答えに出ない。NaN もここ
+        return Pair::exact(long + short); // when the short one is at most 2^-55 times the long one, it does not show in the answer. NaN comes here too
     }
-    // 2 乗しても、表せる範囲を出ないようにする
+    // Keeps it within the range even when squared
     const UP: f64 = f64::from_bits((1023 + 600) << 52);
     const DOWN: f64 = f64::from_bits((1023 - 600) << 52);
     let (lift, back) = if long > 1e150 { (DOWN, UP) } else if long < 1e-120 { (UP, DOWN) } else { (1.0, 1.0) };
@@ -22,23 +22,23 @@ pub(super) fn hypot<W: Way>(x: f64, y: f64) -> Pair {
     near(total.hi, total.lo + a.lo + b.lo).sqrt::<W>().times(back)
 }
 
-/// x * y + z を、丸め 1 度で
+/// x * y + z, rounded once
 #[inline(always)]
 pub(super) fn mul_add<W: Way>(x: f64, y: f64, z: f64) -> f64 {
     if W::HAS_INSTRUCTION { fuse(x, y, z) } else { mul_add_by_whole(x, y, z) }
 }
 
-/// 命令のない CPU のため。整数で計算して、最後に 1 度だけ丸める
+/// For a CPU without the instruction. Computes with whole numbers and rounds only once at the end
 fn mul_add_by_whole(x: f64, y: f64, z: f64) -> f64 {
     let (x, y, z) = (flushed(x), flushed(y), flushed(z));
-    // 丸めが 1 度で済むもの
+    // What needs only one rounding
     if !x.is_finite() || !y.is_finite() || x == 0.0 || y == 0.0 {
         return x * y + z;
     }
     if !z.is_finite() || z == 0.0 {
         return if z == 0.0 { x * y } else { z };
     }
-    // どの数も whole * 2^power
+    // Every number is whole * 2^power
     let parts = |x: f64| {
         let bits = x.to_bits();
         let (power, low) = ((bits >> 52 & 0x7FF) as i32, bits & 0xF_FFFF_FFFF_FFFF);
@@ -47,8 +47,8 @@ fn mul_add_by_whole(x: f64, y: f64, z: f64) -> f64 {
         (i128::from(whole << up) * if x < 0.0 { -1 } else { 1 }, power - up as i32)
     };
     let ((a, a_power), (b, b_power), (c, c_power)) = (parts(x), parts(y), parts(z));
-    let (product, product_power) = (a * b, a_power + b_power); // 2^106 未満
-    // 足せるように、そろえる。下へはみ出した分は、「ちょうどではない」ことだけを、いちばん下の桁に残す
+    let (product, product_power) = (a * b, a_power + b_power); // below 2^106
+    // Line them up so that they can be added. What falls off below leaves only the fact that it is "not exact", in the lowest digit
     let power = product_power.max(c_power - 68) - 4;
     let align = |whole: i128, from: i32| {
         let shift = from - power;
@@ -67,15 +67,15 @@ fn mul_add_by_whole(x: f64, y: f64, z: f64) -> f64 {
     flushed(round(total < 0, total.unsigned_abs(), power))
 }
 
-/// 音声スレッドでは、小さすぎる数を 0 にする設定になっている（runtime/denormals.rs）。そのときは、命令と同じように 0 にする
+/// The audio thread is set to turn numbers that are too small into 0 (runtime/denormals.rs). Then they become 0 here too, as with the instruction
 fn flushed(x: f64) -> f64 {
     if x.is_subnormal() { std::hint::black_box(x) * std::hint::black_box(1.0) } else { x }
 }
 
-/// whole * 2^power に、いちばん近い f64
+/// The f64 closest to whole * 2^power
 fn round(is_negative: bool, whole: u128, power: i32) -> f64 {
-    let top = 127 - whole.leading_zeros() as i32 + power; // いちばん上の桁の重み
-    let last = (top - 52).max(-1074); // 答えの、いちばん下の桁の重み
+    let top = 127 - whole.leading_zeros() as i32 + power; // the weight of the highest digit
+    let last = (top - 52).max(-1074); // the weight of the lowest digit of the answer
     let shift = last - power;
     let (mut kept, rest, half) = match shift {
         ..=0 => (whole << -shift, 0, 1),
@@ -96,12 +96,12 @@ fn round(is_negative: bool, whole: u128, power: i32) -> f64 {
     f64::from_bits(bits | u64::from(is_negative) << 63)
 }
 
-/// 整数乗を、かけ算の繰り返しで。x.powi(3) のように決まった数なら、コンパイラがこの順のかけ算に置き換える。変わる数なら、
-/// Windows では pow を、ほかでは __powisf2 を呼ぶ。どれになっても同じ答えになるように、pow も、整数乗のときはこれを使う
+/// Whole-number powers by repeated multiplication. For a fixed number, as in x.powi(3), the compiler puts in the multiplications in this order.
+/// For one that varies, it calls pow on Windows and __powisf2 elsewhere. pow uses this too for whole-number powers, so the answer is always the same
 macro_rules! power {
     ($($float:ident, $mod:ident;)*) => {$(
         pub(super) mod $mod {
-            /// コンパイラが、変わる数を決まった数に直せる（繰り返しをほどく）ことがある範囲
+            /// The range in which the compiler may turn a varying number into a fixed one (by unrolling a loop)
             const LIMIT: i32 = 64;
 
             #[inline(always)]
@@ -109,7 +109,7 @@ macro_rules! power {
                 if !(y.abs() <= LIMIT as $float) {
                     return None;
                 }
-                // SAFETY: LIMIT までなので、i32 に入る
+                // SAFETY: it is at most LIMIT, so it fits in an i32
                 let n = unsafe { y.to_int_unchecked::<i32>() };
                 (n as $float == y).then_some(n)
             }
@@ -126,7 +126,7 @@ macro_rules! power {
                     square *= square;
                 }
             }
-            /// x.powi(n) の n が、どんな数でも
+            /// n of x.powi(n) can be any number
             pub(crate) fn any_power(x: $float, n: i32, pow: impl Fn($float, $float) -> $float) -> $float {
                 if n.unsigned_abs() <= LIMIT as u32 { power(x, n) } else { pow(x, n as $float) }
             }
@@ -138,20 +138,20 @@ power! {
     f64, whole_double;
 }
 
-/// 整数にする計算。ARM では 1 つの命令になり、この関数は呼ばれない。どちらでも、0 と、小さすぎる数の扱いまで同じ
+/// Rounding to whole numbers. On ARM it is one instruction and this function is not called. Either way it is the same, down to 0 and numbers that are too small
 #[cfg(target_arch = "x86_64")]
 macro_rules! whole {
     ($($float:ident, $int:ident, $limit:literal, $mod:ident;)*) => {$(
         pub(super) mod $mod {
-            /// これより大きい数は、どれも整数
+            /// Above this, every number is whole
             const LIMIT: $float = $limit;
-            /// 整数に近づけた数を、`more` で直す。整数と NaN は、そのまま
+            /// Corrects the number brought to a whole one with `more`. Whole numbers and NaN stay as they are
             #[inline(always)]
             fn fix(x: $float, more: impl Fn($float) -> $float) -> $float {
                 if !(x.abs() < LIMIT) {
                     return x;
                 }
-                // SAFETY: 整数の型に入る大きさ
+                // SAFETY: its size fits in the integer type
                 let cut = unsafe { x.to_int_unchecked::<$int>() } as $float;
                 more(cut).copysign(x)
             }
@@ -164,11 +164,11 @@ macro_rules! whole {
             pub(crate) extern "C" fn ceil(x: $float) -> $float {
                 fix(x, |cut| if cut < x { cut + 1.0 } else { cut })
             }
-            /// ちょうど真ん中は、0 から遠いほうへ
+            /// Exactly in the middle, it goes away from 0
             pub(crate) extern "C" fn round(x: $float) -> $float {
                 fix(x, |cut| if (x - cut).abs() >= 0.5 { cut.abs() + 1.0 } else { cut })
             }
-            /// ちょうど真ん中は、偶数へ
+            /// Exactly in the middle, it goes to the even one
             pub(crate) extern "C" fn even(x: $float) -> $float {
                 fix(x, |_| (x.abs() + LIMIT) - LIMIT)
             }

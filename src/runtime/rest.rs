@@ -1,43 +1,43 @@
-//! 計算の休み方（docs/spec.md 7.4）。どの場面で何をするかは、全部 [`next`] に書いてある
+//! How the computing rests (docs/spec.md 7.4). What happens in each case is all in [`next`]
 
-/// 今していること
+/// What it is doing now
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(crate) enum State {
-    /// 製品の処理を呼んでいる
+    /// Calls the processing of the product
     Running,
-    /// Bypass が効ききって、原音をそのまま通している
+    /// Bypass has fully taken effect, and the dry sound passes through as it is
     Bypassed,
-    /// 音が何も残っていないので、休んでいる
+    /// Rests, because no sound is left
     Silent,
 }
-/// 起こること
+/// What can happen
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(crate) enum Turn {
-    /// 使い始める、再生を止める、曲の位置が飛ぶ
+    /// Starting to use it, stopping playback, a jump in the song position
     Start,
-    /// 格子の頭に来た
+    /// The start of a cell has come
     Grid,
-    /// 格子の頭で、届く音も、残っている音も、もうない
+    /// At the start of a cell, no sound is arriving and none is left
     Over,
-    /// 音か音符が来た
+    /// Sound or a note has come
     Sound,
 }
-/// 移るときにすること
+/// What to do on the way
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(crate) enum Do {
     Nothing,
-    /// 製品の音の記憶を空にして、この格子の頭から計算する
+    /// Empties the product's audio state and computes from the start of this cell
     Empty,
-    /// 空にしてから、格子の頭までさかのぼって計算する
+    /// Empties it, then catches up from the start of the cell
     CatchUp,
-    /// 鳴っていた音符を忘れる
+    /// Forgets the notes that were sounding
     Forget,
-    /// 共通の枠も空にする
+    /// Empties the common frame as well
     Sleep,
 }
 
-/// 全部のマス。`bypass` は、Bypass が効ききっているか。
-/// 様子や出来事を足すと、そのマスを全部決めるまで、組み立てが通らない
+/// Every case. `bypass` is whether Bypass has fully taken effect.
+/// Add a state or an event, and it does not compile until all of its cases are decided
 #[inline(always)]
 pub(crate) const fn next(state: State, bypass: bool, turn: Turn) -> (State, Do) {
     use State::{Bypassed, Running, Silent};
@@ -54,7 +54,7 @@ pub(crate) const fn next(state: State, bypass: bool, turn: Turn) -> (State, Do) 
         (Turn::Over, Running | Bypassed, false | true) => (Silent, Do::Sleep),
         (Turn::Over, Silent, false | true) => (Silent, Do::Nothing),
 
-        (Turn::Sound, Running, false | true) => (Running, Do::Nothing), // Bypass には、次の格子の頭で移る
+        (Turn::Sound, Running, false | true) => (Running, Do::Nothing), // it moves to Bypass at the start of the next cell
         (Turn::Sound, Bypassed, false | true) => (Bypassed, Do::Nothing),
         (Turn::Sound, Silent, false) => (Running, Do::CatchUp),
         (Turn::Sound, Silent, true) => (Bypassed, Do::Nothing),

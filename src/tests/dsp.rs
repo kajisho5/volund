@@ -1,4 +1,4 @@
-//! 音の部品。どの部品にも共通の約束と、部品ごとの性能
+//! DSP parts. The promises every part keeps, and how well each part does
 
 mod level;
 mod measure;
@@ -24,7 +24,7 @@ pub(super) fn setup(rate: f64) -> Setup {
 pub(super) fn db(x: f64) -> f64 {
     20.0 * x.abs().max(1e-30).log10()
 }
-/// 止まった曲の、格子 `grid` の所
+/// At cell `grid`, with the song stopped
 pub(super) fn at(cx: &mut Context, grid: i64) {
     cx.grid = grid;
 }
@@ -33,7 +33,7 @@ pub(super) fn context(rate: f64) -> Context {
     cx.rate = rate as f32;
     cx
 }
-/// でたらめな音。−1〜1
+/// Random sound. −1 to 1
 pub(super) fn noise(seed: u32, count: usize) -> Vec<[f32; 2]> {
     let mut random = Random::new(seed);
     let mut cx = context(FS);
@@ -50,7 +50,7 @@ pub(super) fn noise(seed: u32, count: usize) -> Vec<[f32; 2]> {
 pub(super) fn sine(hz: f64, rate: f64, count: usize) -> Vec<f32> {
     (0..count).map(|i| (2.0 * PI * (hz / rate * i as f64).fract()).sin() as f32).collect()
 }
-/// 音の中の `hz` の大きさと、向き（度。sin で始まるなら 0）。窓をかけるので、7 目盛りより離れた高さの漏れは −150 dB より小さい
+/// The size of `hz` in the sound, and its phase (degrees; 0 if it begins as a sin). Windowed, so what leaks from more than 7 bins away is below −150 dB
 pub(super) fn tone(x: &[f32], hz: f64, rate: f64) -> (f64, f64) {
     const TERMS: [f64; 7] = [0.271_051_400_693_42, -0.433_297_939_234_48, 0.218_122_999_543_11, -0.065_925_446_388_03, 0.010_811_742_098_37, -0.000_776_584_825_22, 0.000_013_887_217_35];
     let long = x.len() as f64;
@@ -63,7 +63,7 @@ pub(super) fn tone(x: &[f32], hz: f64, rate: f64) -> (f64, f64) {
     }
     (2.0 * re.hypot(im) / all, im.atan2(re).to_degrees())
 }
-/// 高さごとの強さ。長さは 2 の累乗で、目盛りは `サンプルレート / 長さ` ごと
+/// The strength at each pitch. The length is a power of 2, and there is a bin every `sample rate / length`
 pub(super) fn spectrum(x: &[f32]) -> Vec<f64> {
     let mut fft = Fft::default();
     fft.prepare(&setup(FS), x.len());
@@ -72,17 +72,17 @@ pub(super) fn spectrum(x: &[f32]) -> Vec<f64> {
     fft.forward(&mut re, &mut im);
     re.iter().zip(&im).take(x.len() / 2).map(|(r, i)| f64::from(r * r + i * i)).collect()
 }
-/// 音の強さ（2 乗の平均の平方根）
+/// The strength of the sound (the square root of the mean square)
 pub(super) fn rms(x: impl IntoIterator<Item = f32>) -> f64 {
     let (sum, count) = x.into_iter().fold((0.0, 0.0), |(sum, count), x| (sum + f64::from(x) * f64::from(x), count + 1.0));
     (sum / f64::max(count, 1.0)).sqrt()
 }
 
-/// どの部品も同じ形で動かすための入れ物
+/// A holder that lets every part run in the same form
 struct Rig<P> {
     part: P,
     prepare: fn(&mut P, &Setup),
-    control: fn(&mut P, &Context, f32), // 最後の数は、つまみの位置（0〜1）
+    control: fn(&mut P, &Context, f32), // the last number is the position of the knob (0 to 1)
     next: fn(&mut P, [f32; 2]) -> [f32; 2],
 }
 trait Run {
@@ -108,13 +108,13 @@ impl<P: Part> Run for Rig<P> {
 fn rig<P: Part + Default + 'static>(prepare: fn(&mut P, &Setup), control: fn(&mut P, &Context, f32), next: fn(&mut P, [f32; 2]) -> [f32; 2]) -> Box<dyn Run> {
     Box::new(Rig { part: P::default(), prepare, control, next })
 }
-/// 左右を別々に通す部品
+/// Parts that sound goes through separately on the left and right
 macro_rules! each {
     ($part:ty, $name:ident) => {
         |p: &mut $part, x| [p.$name(0, x[0]), p.$name(1, x[1])]
     };
 }
-/// 音に掛ける倍率を返す部品
+/// Parts that return the gain for the sound
 macro_rules! gains {
     ($part:ty) => {
         |p: &mut $part, x| {
@@ -127,7 +127,7 @@ fn mix(knob: f32, low: f32, high: f32) -> f32 {
     low * (high / low).powf(knob)
 }
 
-/// 音を通す部品の全部。`knob` を 0〜1 で動かすと、設定の端から端まで動く
+/// All the parts that sound goes through. Moving `knob` from 0 to 1 moves the settings from end to end
 fn all() -> Vec<(&'static str, Box<dyn Run>)> {
     vec![
         ("Filter", rig::<Filter>(Filter::prepare, |p, _, k| p.low_pass(mix(k, 30.0, 18000.0), 4.0), each!(Filter, next))),
@@ -241,7 +241,7 @@ fn all() -> Vec<(&'static str, Box<dyn Run>)> {
     ]
 }
 
-/// `from` の格子から、音を通す
+/// Sends sound through, from cell `from`
 fn play(rig: &mut dyn Run, cx: &mut Context, from: i64, knob: impl Fn(i64) -> f32, x: impl IntoIterator<Item = [f32; 2]>) -> Vec<[f32; 2]> {
     let mut out = Vec::new();
     for (i, x) in x.into_iter().enumerate() {
@@ -262,13 +262,13 @@ fn grids(seconds: f64, rate: f64) -> usize {
 }
 
 #[test]
-fn 消したあとは_新しく作ったときと_1_ビットも違わない() {
+fn after_a_reset_it_is_bit_for_bit_the_same_as_a_new_one() {
     for ((name, mut used), (_, mut new)) in all().into_iter().zip(all()) {
         let (mut cx, x) = (context(FS), noise(1, 24000));
         used.prepare(&setup(FS));
         new.prepare(&setup(FS));
         play(&mut *used, &mut cx, 0, |n| (n % 200) as f32 / 200.0, noise(2, 40000));
-        // 消したあと、初めの control() で、つまみは前と違う所にある
+        // at the first control() after the reset, the knob is at another place than before
         used.part().reset();
         new.part().reset();
         let [a, b] = [&mut used, &mut new].map(|rig| play(&mut **rig, &mut cx, 78, |_| 0.4, x.iter().copied()));
@@ -276,13 +276,10 @@ fn 消したあとは_新しく作ったときと_1_ビットも違わない() {
     }
 }
 
-/// 音のあとを無音にして、答えた秒数で、答えた分だけ下がっているか
-/// `control()` で毎回渡さなくても、`reset()` のあとまで設定が残る。`cx` を渡す部品は、毎回呼ぶ決まりなので除く。
-/// `Smooth` の行き先は、設定でなく、音から計算した値なので、消える
-/// つまみを動かし続けると、動き始めからの全部が、今の音を決める部品がある（速さの変わる揺れ、間隔の変わるこだま）。
-/// その間は `memory()` を伸ばして答え、落ち着いたら元に戻す。短くなっても、しばらくは長いほうを使うのは、エンジンと同じ
+/// While a knob keeps moving, everything since it began decides the sound of some parts (a movement that changes speed, an echo that changes interval).
+/// For that time `memory()` answers longer, and goes back once settled. Using the longer one for a while after it gets shorter is the same as the engine
 #[test]
-fn 覚えている長さは_つまみを動かしている間も_答えたとおり() {
+fn memory_is_as_stated_even_while_a_knob_moves() {
     let at = |seconds: f64| grids(seconds, FS) as i64;
     let (from, to, end) = (at(3.0), at(5.0), at(6.8));
     let knob = |grid: i64| 0.15 - 0.15 * (0.013 * (grid.clamp(from, to) - from) as f32).cos();
@@ -301,12 +298,12 @@ fn 覚えている長さは_つまみを動かしている間も_答えたとお
         still.prepare(&setup(FS));
         play(&mut *still, &mut cx, 0, |_| knob(end), noise(9, GRID));
         if long.part().memory() > still.part().memory() + 1e-9 {
-            wrong.push(format!("{name}：落ち着いたのに、{:.3} 秒のまま（{:.3} 秒のはず）", long.part().memory(), still.part().memory()));
+            wrong.push(format!("{name}: settled, but still {:.3} seconds (should be {:.3} seconds)", long.part().memory(), still.part().memory()));
         }
         for moment in [from + at(0.9), to + at(0.1)] {
             let start = moment - at(needs[moment as usize]) - 1;
             if start < 0 {
-                assert!(["Together", "Loudness"].contains(&name), "{name}"); // 覚えている長さが、この試験より長い
+                assert!(["Together", "Loudness"].contains(&name), "{name}"); // it remembers for longer than this test lasts
                 continue;
             }
             let mut late = all().swap_remove(i).1;
@@ -315,15 +312,17 @@ fn 覚えている長さは_つまみを動かしている間も_答えたとお
             let pairs = y.iter().flatten().zip(want[start as usize * GRID..].iter().flatten()).skip((moment - start) as usize * GRID * 2);
             let left = db(pairs.fold(0.0, |far, (a, b)| f64::max(far, f64::from((a - b).abs()))) / peak(&want).max(1.0));
             if left >= -110.0 {
-                wrong.push(format!("{name}：{:.3} 秒前から始めると {left:.1} dB", needs[moment as usize]));
+                wrong.push(format!("{name}: started {:.3} seconds before, {left:.1} dB", needs[moment as usize]));
             }
         }
     }
     assert!(wrong.is_empty(), "{}", wrong.join("\n"));
 }
 
+/// The settings stay after `reset()` without being passed in `control()` every time. Parts that take `cx` are left out, as by rule they are called every time.
+/// The target of `Smooth` is cleared, because it is not a setting but a value computed from the sound
 #[test]
-fn 設定は_消しても残る() {
+fn settings_stay_after_a_reset() {
     const EVERY_TIME: [&str; 9] = ["Smooth", "Shift", "Crush", "Chorus", "Phaser", "Pitch", "Reverb", "Lfo", "Noise"];
     for ((name, mut before), (_, mut after)) in all().into_iter().zip(all()).filter(|(one, _)| !EVERY_TIME.contains(&one.0)) {
         let (cx, x) = (context(FS), noise(1, 24000));
@@ -342,8 +341,9 @@ fn 設定は_消しても残る() {
     }
 }
 
+/// With silence after the sound, whether it falls by the stated amount in the stated number of seconds
 #[test]
-fn 音の残る長さは_答えたとおり() {
+fn tail_is_as_stated() {
     let mut wrong = Vec::new();
     for rate in [44100.0, 96000.0] {
         for knob in [0.0, 0.5, 1.0] {
@@ -359,7 +359,7 @@ fn 音の残る長さは_答えたとおり() {
                 let rest = play(&mut *rig, &mut cx, from, |_| knob, std::iter::repeat_n([0.0; 2], wait + 4800));
                 let left = db(peak(&rest[wait..]) / peak(&loud).max(1.0));
                 if left >= -80.0 {
-                    wrong.push(format!("{name} {rate} Hz つまみ {knob}：{tail:.3} 秒で {left:.1} dB"));
+                    wrong.push(format!("{name} {rate} Hz knob {knob}: after {tail:.3} seconds, {left:.1} dB"));
                 }
             }
         }
@@ -367,9 +367,9 @@ fn 音の残る長さは_答えたとおり() {
     assert!(wrong.is_empty(), "{}", wrong.join("\n"));
 }
 
-/// 前の音が違っても、答えた秒数だけ同じ音を通せば、同じ音になる
+/// Even if the sound before was different, once the same sound has gone through for the stated number of seconds, the result is the same
 #[test]
-fn 覚えている長さは_答えたとおり() {
+fn memory_is_as_stated() {
     let mut wrong = Vec::new();
     for rate in [44100.0, 96000.0] {
         for knob in [0.0, 0.5, 1.0] {
@@ -377,7 +377,7 @@ fn 覚えている長さは_答えたとおり() {
                 let mut cx = context(rate);
                 a.prepare(&setup(rate));
                 b.prepare(&setup(rate));
-                // 片方は大きな音とつまみの動き、片方は小さな音のあと
+                // one comes after a loud sound with moving knobs, the other after a quiet sound
                 let before = grids(0.6, rate);
                 play(&mut *a, &mut cx, 0, |n| (n % 90) as f32 / 90.0, noise(4, before * GRID));
                 play(&mut *b, &mut cx, 500, |_| 0.2, noise(5, before * GRID).into_iter().map(|x| x.map(|x| x * 0.01)));
@@ -394,7 +394,7 @@ fn 覚えている長さは_答えたとおり() {
                 let far = a[wait..].iter().flatten().zip(b[wait..].iter().flatten()).fold(0.0, |far, (a, b)| f64::max(far, f64::from((a - b).abs())));
                 let left = db(far / peak(&a).max(1.0));
                 if left >= -119.0 {
-                    wrong.push(format!("{name} {rate} Hz つまみ {knob}：{memory:.3} 秒で {left:.1} dB"));
+                    wrong.push(format!("{name} {rate} Hz knob {knob}: after {memory:.3} seconds, {left:.1} dB"));
                 }
             }
         }
@@ -403,7 +403,7 @@ fn 覚えている長さは_答えたとおり() {
 }
 
 #[test]
-fn 音を通している間は_メモリを確保しない() {
+fn no_memory_is_allocated_while_sound_goes_through() {
     for (name, mut rig) in all() {
         let (mut cx, x) = (context(FS), noise(7, 20 * GRID));
         rig.prepare(&setup(FS));
@@ -424,9 +424,9 @@ fn 音を通している間は_メモリを確保しない() {
     }
 }
 
-/// どのサンプルレートでも、設定をどれだけ速く動かしても、とても大きい音でも、値が壊れない
+/// At any sample rate, however fast the settings move, and even with a very loud sound, the values do not break
 #[test]
-fn どんな音と設定でも_値が壊れない() {
+fn values_do_not_break_with_any_sound_or_setting() {
     for rate in [8000.0, 44100.0, 192000.0, 768000.0] {
         for (name, mut rig) in all() {
             let mut cx = context(rate);
@@ -434,7 +434,7 @@ fn どんな音と設定でも_値が壊れない() {
             let knob = |n: i64| if n % 3 == 0 { 0.0 } else { ((n * 37) % 101) as f32 / 100.0 };
             let y = play(&mut *rig, &mut cx, -100, knob, noise(8, 20000).into_iter().map(|x| x.map(|x| x * 30.0)));
             let most = peak(&y);
-            assert!(y.iter().flatten().all(|y| y.is_finite()) && most < 30000.0, "{name} {rate} Hz：{most}");
+            assert!(y.iter().flatten().all(|y| y.is_finite()) && most < 30000.0, "{name} {rate} Hz: {most}");
         }
     }
 }

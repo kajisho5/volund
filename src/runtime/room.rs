@@ -1,5 +1,5 @@
-//! 1 度に 1 本のスレッドだけが入れる部屋。
-//! ホストがスレッドの使い分けを守っていれば、待つことはない。守らないホストでも、2 本が同時に触ってメモリを壊すことはない
+//! A room that only one thread can enter at a time.
+//! If the host keeps to the rules about threads, nobody ever waits. Even with a host that does not, two threads never touch it at once and damage memory
 
 use crate::runtime::atom::AtomicBool;
 use std::cell::UnsafeCell;
@@ -12,7 +12,7 @@ pub(crate) struct Room<T> {
     inside: UnsafeCell<T>,
 }
 
-/// 部屋に入っている間。なくなると、部屋が空く
+/// While in the room. When it goes away, the room is free
 pub(crate) struct Guest<'a, T>(&'a Room<T>);
 
 impl<T> Room<T> {
@@ -20,20 +20,20 @@ impl<T> Room<T> {
         Room { busy: AtomicBool::new(false), inside: UnsafeCell::new(inside) }
     }
 
-    /// 試験で、読み書きの場所を見分ける。手順（src/tests/order.rs）の番号の順
+    /// In tests, tells the places of the reads and writes apart. In the order of the numbers in the steps (src/tests/order.rs)
     #[cfg(test)]
     pub(crate) fn spots(&self) -> Vec<usize> {
         vec![self.busy.place()]
     }
 
-    /// 音声スレッドから。だれかがいれば、待たずに None
+    /// From the audio thread. If somebody is inside, returns None without waiting
     #[inline]
     pub(crate) fn try_enter(&self) -> Option<Guest<'_, T>> {
-        // then_some だと、入れなかったときも Guest ができて、捨てるときに、中にいる人の分まで空けてしまう
+        // with then_some, a Guest would be made even when it could not enter, and dropping it would free the room for the one inside too
         (!self.busy.swap(true, Ordering::Acquire)).then(|| Guest(self))
     }
 
-    /// メインスレッドから。音声スレッドの 1 ブロックが終わるのを待つ。2 秒待っても空かなければ None
+    /// From the main thread. Waits until the audio thread finishes one block. None if the room is not free after 2 seconds
     pub(crate) fn enter(&self) -> Option<Guest<'_, T>> {
         let start = Instant::now();
         loop {
@@ -52,7 +52,7 @@ impl<T> Deref for Guest<'_, T> {
     type Target = T;
     #[inline]
     fn deref(&self) -> &T {
-        // SAFETY: Guest は、部屋に 1 人しか作れない
+        // SAFETY: only one Guest at a time can be made for the room
         unsafe { &*self.0.inside.get() }
     }
 }
@@ -60,7 +60,7 @@ impl<T> Deref for Guest<'_, T> {
 impl<T> DerefMut for Guest<'_, T> {
     #[inline]
     fn deref_mut(&mut self) -> &mut T {
-        // SAFETY: Guest は、部屋に 1 人しか作れない
+        // SAFETY: only one Guest at a time can be made for the room
         unsafe { &mut *self.0.inside.get() }
     }
 }
@@ -72,5 +72,5 @@ impl<T> Drop for Guest<'_, T> {
     }
 }
 
-// SAFETY: 中身に触れるのは、いつも 1 本のスレッドだけ。中身は、別のスレッドへ渡してよいもの
+// SAFETY: only one thread at a time touches what is inside. What is inside may be handed to another thread
 unsafe impl<T: Send> Sync for Room<T> {}

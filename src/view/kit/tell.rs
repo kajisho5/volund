@@ -1,4 +1,4 @@
-//! 知らせる・組み立てる。声を張らずに、線の動きで気づかせる
+//! Telling and arranging. They do not raise their voice: the motion of a line makes people notice
 
 use super::{Entry, Grip, LARGE, Push, enters, poured, rim};
 use crate::view::Type;
@@ -32,7 +32,7 @@ const LEFT: f32 = 16.0;
 const RIGHT: f32 = LARGE - 16.0;
 const LONG: f32 = RIGHT - LEFT;
 
-/// 枠と言葉だけのボタン。押すと墨で満ちる
+/// A button of only a frame and words. When pressed, it fills with ink
 struct Button {
     push: Push,
     ink: Spring,
@@ -56,7 +56,7 @@ impl Button {
     }
 }
 
-// ---- 吹き出し
+// ---- Tooltip
 
 struct Tip {
     values: [f32; 6],
@@ -116,7 +116,7 @@ impl Piece for Tip {
         match touch.phase {
             Phase::Over | Phase::Down | Phase::Move => {
                 if !self.open {
-                    // 初めは、その場に出す。続けて動くときは滑る
+                    // At first, it appears in place. When it moves on to the next, it slides
                     self.place = Spring::new(i as f32);
                 }
                 (self.here, self.open) = (i, true);
@@ -143,7 +143,7 @@ impl Piece for Tip {
     }
 }
 
-// ---- お知らせ
+// ---- Toast
 
 struct Toast {
     save: Button,
@@ -187,7 +187,7 @@ impl Piece for Toast {
         });
     }
     fn step(&mut self, seconds: f32) -> bool {
-        // 押している間は、時間を止める
+        // While it is pressed, time stops
         if !self.undo.push.down {
             self.left = (self.left - seconds).max(0.0);
         }
@@ -218,7 +218,7 @@ impl Piece for Toast {
     }
 }
 
-// ---- 確かめる
+// ---- Dialog
 
 struct Dialog {
     open: bool,
@@ -304,7 +304,7 @@ impl Piece for Dialog {
     }
 }
 
-// ---- 帯の知らせ
+// ---- Banner
 
 struct Banner {
     open: bool,
@@ -363,7 +363,7 @@ impl Piece for Banner {
     }
 }
 
-// ---- 進み具合
+// ---- Progress
 
 struct Progress {
     way: f32,
@@ -385,7 +385,7 @@ impl Piece for Progress {
         let v = self.shown.at.clamp(0.0, 1.0);
         to.text(&format!("{:.0}%", v * 100.0), at(16.0, 48.0), VALUE, INK, Side::Left);
         to.text(if v >= 0.999 { "Done" } else { "Rendering" }, at(144.0, 46.0), UNIT, SOFT, Side::Right);
-        // 進んだ所が太い。先の所に、いま書いている細かい線が見える
+        // Thick as far as it has come. At the tip, the fine line being written can be seen
         let x = 16.0 + 128.0 * v;
         to.line(at(16.0, 68.0), at(144.0, 68.0), 1.2, FAINT);
         to.line(at(16.0, 68.0), at(x, 68.0), 6.5, INK);
@@ -398,7 +398,7 @@ impl Piece for Progress {
     }
     fn step(&mut self, seconds: f32) -> bool {
         if self.on {
-            // 本物の書き出しのように、速さにむらがある
+            // The speed is uneven, as in a real bounce
             self.way += seconds * (0.16 + 0.2 * (self.way * 23.0).sin().max(-0.6));
             if self.way >= 1.0 {
                 (self.way, self.on) = (1.0, false);
@@ -433,7 +433,7 @@ impl Piece for Progress {
     }
 }
 
-// ---- 待ち
+// ---- Working
 
 struct Working {
     time: f32,
@@ -454,7 +454,7 @@ impl Piece for Working {
     fn draw(&self, to: &mut Sheet) {
         let mid = at(80.0, 38.0);
         let t = self.time * 0.8;
-        // 先と後ろが、かわるがわる速くなる
+        // The front and the back take turns speeding up
         let (lead, trail) = (t.floor() + ease(span(t.fract(), 0.0, 0.62)), t.floor() + ease(span(t.fract(), 0.34, 1.0)));
         let d = self.turn.at.clamp(0.0, 1.0);
         let base = self.time * 0.45;
@@ -498,7 +498,7 @@ impl Piece for Working {
     }
 }
 
-// ---- つながらない
+// ---- Offline
 
 struct Offline {
     trying: f32,
@@ -520,7 +520,7 @@ impl Piece for Offline {
     }
     fn draw(&self, to: &mut Sheet) {
         let gap = 17.0 * (1.0 - self.join.at.clamp(0.0, 1.1));
-        // 切れた端は、触れ合いそうで触れない
+        // The broken ends seem about to touch, but do not
         let near = if self.trying > 0.0 { 11.0 * (self.time * 9.0).sin().abs() } else { 0.0 };
         let gap = (gap - near).max(0.0);
         let droop = |x: f32| 5.0 * (1.0 - self.join.at) * x * x;
@@ -542,7 +542,7 @@ impl Piece for Offline {
             self.trying -= seconds;
             if self.trying <= 0.0 {
                 self.tries += 1;
-                // 見本では、2 回目につながる
+                // In the sample, it connects on the 2nd try
                 self.on = self.tries >= 2;
             }
         }
@@ -570,7 +570,7 @@ impl Piece for Offline {
     }
 }
 
-// ---- 機材とつなぐ
+// ---- MIDI learn
 
 struct Midi {
     wait: Option<f32>,
@@ -594,7 +594,7 @@ impl Piece for Midi {
         to.arc(mid, 28.0, -0.375, 0.375, 1.2, FAINT);
         to.arc(mid, 28.0, -0.375, -0.375 + 0.75 * self.value.at.clamp(0.02, 1.0), 6.5, INK);
         if self.wait.is_some() {
-            // 耳をすますように、輪が内へ集まる
+            // Rings gather inward, as if listening closely
             for i in 0..3 {
                 let t = (self.time * 0.9 + i as f32 / 3.0) % 1.0;
                 to.arc(mid, mix(44.0, 32.0, t), -0.36, 0.36, 1.6, INK.times((PI * t).sin() * 0.8));
@@ -615,7 +615,7 @@ impl Piece for Midi {
             }
             return true;
         }
-        // つながると、見本の機材が 3 秒だけつまみを回す
+        // Once linked, a sample controller turns the knob for just 3 seconds
         let goal = if self.linked && self.time < 3.0 { 0.5 + 0.42 * (self.time * 3.2).sin() } else { 0.4 };
         self.value.go(goal, 0.03, 0.001, seconds) || (self.linked && self.time < 3.0)
     }
@@ -643,7 +643,7 @@ impl Piece for Midi {
     }
 }
 
-// ---- 入れる
+// ---- Installer
 
 struct Install {
     way: f32,
@@ -666,7 +666,7 @@ impl Piece for Install {
     fn draw(&self, to: &mut Sheet) {
         let x = |i: f32| LEFT + 34.0 + (LONG - 68.0) * i * 0.5;
         to.line(at(x(0.0), 34.0), at(x(2.0), 34.0), 1.2, FAINT);
-        // 駅のあいだを、線が伸びていく。way は 0〜3 で、1 つ進むごとに 1 駅
+        // The line grows from stop to stop. `way` is 0 to 3, one stop for each step of 1
         to.line(at(x(0.0), 34.0), at(x((self.way - 0.4).clamp(0.0, 2.0)), 34.0), 4.0, INK);
         for i in 0..3 {
             let p = at(x(i as f32), 34.0);
@@ -722,7 +722,7 @@ impl Piece for Install {
     }
 }
 
-// ---- お試し
+// ---- Trial
 
 struct Trial {
     day: u32,
@@ -747,7 +747,7 @@ impl Piece for Trial {
         let one = LONG / 14.0;
         for (i, f) in self.fall.iter().enumerate() {
             let x = LEFT + one * (i as f32 + 0.5);
-            // 過ぎた日は、倒れて低くなる
+            // Days that are over fall down and get low
             let shade = if left <= 3 && i as u32 >= self.day { ALARM } else { INK.times(1.0 - 0.65 * f.at.clamp(0.0, 1.0)) };
             to.line(at(x, 78.0), at(x, 78.0 - mix(28.0, 6.0, f.at)), 8.0, shade);
         }
@@ -780,7 +780,7 @@ impl Piece for Trial {
     }
 }
 
-// ---- 開閉
+// ---- Accordion
 
 struct Accordion {
     open: Option<usize>,
@@ -810,7 +810,7 @@ impl Piece for Accordion {
         for (i, (name, lines)) in PARTS.into_iter().enumerate() {
             let (y, w) = (self.y(i), self.way[i].at.clamp(0.0, 1.1));
             to.text(name, at(LEFT, y + 22.0), NAME, INK, Side::Left);
-            // ＋の縦の線が倒れて、−になる
+            // The upright line of the + falls over, and it becomes a −
             let mid = at(RIGHT - 9.0, y + 17.0);
             to.line(at(mid.x - 7.0, mid.y), at(mid.x + 7.0, mid.y), 2.4, INK);
             let (sin, cos) = (PI * 0.5 * (1.0 - w.min(1.0))).sin_cos();
@@ -857,7 +857,7 @@ impl Piece for Accordion {
     }
 }
 
-// ---- 仕切り
+// ---- Divider
 
 struct Divider {
     grip: Grip,
@@ -882,7 +882,7 @@ impl Piece for Divider {
     fn draw(&self, to: &mut Sheet) {
         let x = LEFT + LONG * self.wall.at;
         let high = 116.0;
-        // 左は波形、右は線の束。どちらも、幅に合わせて描き直す
+        // The waveform is on the left, a bundle of lines on the right. Both are drawn anew to fit the width
         to.within(Area { x0: LEFT, x1: x - 6.0, y0: 0.0, y1: 140.0 }, |to| {
             let w = (x - 6.0 - LEFT).max(1.0);
             to.path((0..=64).map(|i| i as f32 / 64.0).map(|s| at(LEFT + w * s, 68.0 + 40.0 * (s * TAU * 3.0).sin() * (PI * s).sin())), 4.0, INK);
@@ -927,7 +927,7 @@ impl Piece for Divider {
     }
 }
 
-// ---- 全体の地図
+// ---- Overview
 
 struct Overview {
     place: Grip,
@@ -958,7 +958,7 @@ impl Piece for Overview {
     }
     fn draw(&self, to: &mut Sheet) {
         let from = self.now.at;
-        // 上は、窓の中を拡大したもの
+        // Above is what is inside the window, enlarged
         for i in 0..78 {
             let s = (i as f32 + 0.5) / 78.0;
             let high = 1.5 + 38.0 * song(from + WINDOW * s);
@@ -1009,11 +1009,11 @@ impl Piece for Overview {
     }
 }
 
-// ---- 落とす所
+// ---- Drop zone
 
 struct Drop {
     file: [Spring; 2],
-    held: Option<Point>, // つかんだ所のずれ
+    held: Option<Point>, // how far from its place it was gripped
     want: Point,
     open: Spring,
     took: Option<f32>,
@@ -1037,7 +1037,7 @@ impl Piece for Drop {
     }
     fn draw(&self, to: &mut Sheet) {
         let g = self.open.at;
-        // 近づくと、点線がつながって太くなる
+        // As it comes near, the dotted line joins up and gets thick
         let area = HOLE.grown(3.0 * g - 3.0);
         for i in 0..28 {
             let s = i as f32 / 28.0;
@@ -1047,7 +1047,7 @@ impl Piece for Drop {
         match self.took {
             None => to.text("Drop a sound here", at(mid.x, mid.y + 5.0), NAME, INK.times(0.6 * (1.0 - g.clamp(0.0, 1.0))), Side::Middle),
             Some(t) => {
-                // 受け取った音が、波形になって広がる
+                // The sound that was received spreads out as a waveform
                 let wide = ease(span(t, 0.0, 0.5));
                 for i in 0..40 {
                     let s = (i as f32 + 0.5) / 40.0;
@@ -1120,7 +1120,7 @@ impl Piece for Drop {
     }
 }
 
-// ---- まだない
+// ---- Empty
 
 struct Empty {
     make: Button,
@@ -1142,7 +1142,7 @@ impl Piece for Empty {
     fn draw(&self, to: &mut Sheet) {
         to.text("Snapshots", at(LEFT, 38.0), NAME, INK, Side::Left);
         self.make.draw(to, "Take one", self.count == 0);
-        // 何もない間は、線が寝息を立てている
+        // While there is nothing, the line breathes as if asleep
         let none = 1.0 - self.rows[0].at.clamp(0.0, 1.0);
         if none > 0.01 {
             let breath = 5.0 * none * (self.time * 1.7).sin();
@@ -1188,7 +1188,7 @@ impl Piece for Empty {
     }
 }
 
-// ---- 案内
+// ---- Tour
 
 struct Tour {
     step: usize,
@@ -1244,7 +1244,7 @@ impl Piece for Tour {
     }
     fn step(&mut self, seconds: f32) -> bool {
         let a = SPOTS[self.step].0;
-        // 進む側の辺が先に着く
+        // The edge on the side it moves to arrives first
         let ahead = a.x0 > self.area[0].at;
         let mut moving = false;
         for (i, goal) in [a.x0, a.y0, a.x1, a.y1].into_iter().enumerate() {
@@ -1284,7 +1284,7 @@ impl Piece for Tour {
     }
 }
 
-// ---- 大きさ
+// ---- Resize
 
 struct Resize {
     grip: Grip,
@@ -1314,7 +1314,7 @@ impl Piece for Resize {
         let o = at(14.0, 12.0);
         let p = |x: f32, y: f32| at(o.x + x * z, o.y + y * z);
         to.frame(Area { x0: o.x, y0: o.y, x1: o.x + w, y1: o.y + h }, 1.2, INK);
-        // 中の部品は、式のまま大きくなる。どの大きさでも線はぼけない
+        // The parts inside grow as formulas. At any size, the lines do not blur
         for (i, v) in [0.62, 0.35, 0.8].into_iter().enumerate() {
             let mid = p(40.0 + 64.0 * i as f32, 48.0);
             to.arc(mid, 22.0 * z, -0.375, 0.375, 1.0, FAINT);

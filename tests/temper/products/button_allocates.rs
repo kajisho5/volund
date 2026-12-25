@@ -1,4 +1,4 @@
-//! R01：押したときに、音声スレッドでメモリを確保する
+//! R01: allocates memory on the audio thread when pressed
 
 use volund::prelude::*;
 

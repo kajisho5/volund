@@ -1,7 +1,7 @@
-//! OS の計算の関数と同じ名前で、ここの関数を見せる。
+//! Shows the functions from here under the same names as the math functions of the OS.
 //!
-//! `x.sin()` と書くと、コンパイラは `sinf` という名前の関数を呼ぶ。その名前をこのライブラリの中に持っておくと、
-//! OS のものより先に見つかる。どれも、このライブラリの中だけの名前なので、DAW やほかのプラグインの計算は変わらない
+//! For `x.sin()`, the compiler calls a function named `sinf`. With that name inside this library,
+//! it is found before the OS's own. The names exist only inside this library, so the math of the DAW and of other plugins does not change
 
 use super::other::{whole_double, whole_single};
 use super::{Fused, Way, atan, exp, log, other, single, trig};
@@ -9,7 +9,7 @@ use std::arch::global_asm;
 #[cfg(any(test, target_arch = "x86_64"))]
 use std::sync::atomic::{AtomicBool, Ordering};
 
-/// 名前の付け方。使わない名前は、つなぐときに消えるように、1 つずつ別の場所に置く
+/// How the names are given. Each one goes in a place of its own, so that unused names disappear when linking
 #[cfg(target_vendor = "apple")]
 macro_rules! named {
     ($name:literal, $code:expr, $($sym:tt)*) => {
@@ -32,11 +32,11 @@ macro_rules! named {
     };
 }
 
-/// 「掛けて足す」を 1 度にする命令が、この CPU にあるか。0 のままでも、遅いだけで、答えは同じ
+/// Whether this CPU has the instruction that multiplies and adds at once. If it stays 0, it is only slower; the answers are the same
 #[cfg(target_arch = "x86_64")]
 static HAS_FMA: AtomicBool = AtomicBool::new(false);
 
-/// この CPU に合った計算の仕方を選ぶ。音を出す前に 1 度呼ぶ
+/// Chooses the way to compute that suits this CPU. Called once before any sound
 pub(crate) fn choose() {
     #[cfg(target_arch = "x86_64")]
     {
@@ -48,7 +48,7 @@ pub(crate) fn choose() {
     }
 }
 
-/// 試験で、仕方を決めておく。ほかの試験も同時に走っているので、持っている間は、choose を呼んでも変わらない
+/// For the tests: fixes the way. Other tests run at the same time, so while this is held, calling choose changes nothing
 #[cfg(test)]
 pub(crate) mod hold {
     use super::*;
@@ -61,7 +61,7 @@ pub(crate) mod hold {
         _one: MutexGuard<'static, ()>,
     }
     impl Hold {
-        /// この CPU に合った仕方か、命令のない CPU と同じ仕方か
+        /// Either the way that suits this CPU, or the same way as on a CPU without the instruction
         pub(crate) fn new(is_best: bool) -> Hold {
             let hold = Hold { _one: ONE.lock().unwrap_or_else(PoisonError::into_inner) };
             choose();
@@ -69,10 +69,10 @@ pub(crate) mod hold {
             #[cfg(target_arch = "x86_64")]
             HAS_FMA.fetch_and(is_best, Ordering::Relaxed);
             #[cfg(not(target_arch = "x86_64"))]
-            let _ = is_best; // どの CPU にも命令がある
+            let _ = is_best; // every CPU has the instruction
             hold
         }
-        /// 決めておくのをやめる。仕方は、次に choose を呼ぶまで変わらない
+        /// Stops fixing it. The way does not change until choose is called next
         pub(crate) fn let_go(&self) {
             IS_HELD.store(false, Ordering::Relaxed);
         }
@@ -84,7 +84,7 @@ pub(crate) mod hold {
         }
     }
 
-    /// 今の仕方が、この CPU に合ったものか
+    /// Whether the current way is the one that suits this CPU
     pub(crate) fn is_best() -> bool {
         #[cfg(target_arch = "x86_64")]
         return HAS_FMA.load(Ordering::Relaxed) == is_x86_feature_detected!("fma");
@@ -93,14 +93,14 @@ pub(crate) mod hold {
     }
 }
 
-/// `$name` を呼ばれたら、`$own` の中の、この CPU に合うほうへ飛ぶ
+/// When `$name` is called, jumps to the one in `$own` that suits this CPU
 #[cfg(target_arch = "x86_64")]
 macro_rules! show {
     ($name:literal, $own:ident) => {
         named!($name, "cmp byte ptr [rip + {}], 0\njne {}\njmp {}", sym HAS_FMA, sym $own::fused, sym $own::apart);
     };
 }
-#[cfg(target_arch = "aarch64")] // どの CPU にも命令がある
+#[cfg(target_arch = "aarch64")] // every CPU has the instruction
 macro_rules! show {
     ($name:literal, $own:ident) => {
         named!($name, "b {}", sym $own::fused);
@@ -194,12 +194,12 @@ names! {
     "hypot" hypot(x: f64, y: f64) -> f64, |W| other::hypot::<W>(x, y).wide();
     "fma" fma(x: f64, y: f64, z: f64) -> f64, |W| other::mul_add::<W>(x, y, z);
 }
-#[cfg(windows)] // Windows での名前
+#[cfg(windows)] // the name on Windows
 show!("_hypot", hypot);
 #[cfg(windows)]
 show!("_hypotf", hypotf);
 
-// 10^x は、OS に専用の関数があると、コンパイラがそちらを呼ぶ。答えは、ない OS の pow(10, x) と同じにする
+// If the OS has a function of its own for 10^x, the compiler calls that. The answer is made the same as pow(10, x) on an OS without one
 #[cfg(not(target_env = "msvc"))]
 names! {
     "exp10f" exp10f(x: f32) -> f32, |W| pow_single::<W>(10.0, x);
@@ -210,7 +210,7 @@ show!("__exp10f", exp10f);
 #[cfg(target_vendor = "apple")]
 show!("__exp10", exp10);
 
-// 同じ x の sin と cos を続けて使うと、コンパイラが 1 つの呼び出しにまとめる
+// When sin and cos of the same x are used one after the other, the compiler makes them into one call
 #[cfg(target_vendor = "apple")]
 #[repr(C)]
 struct Two<T>(T, T);
@@ -225,7 +225,7 @@ names! {
     "sincos" sincos(x: f64, sin: &mut f64, cos: &mut f64) -> (), |_W| [*sin, *cos] = trig::sin_cos(x).map(|y| y.wide());
 }
 
-// 整数にする計算。x86 では、OS の関数を呼ぶ
+// Rounding to whole numbers. On x86, this calls a function of the OS
 #[cfg(target_arch = "x86_64")]
 macro_rules! whole {
     ($($name:literal $own:path;)*) => { $(named!($name, "jmp {}", sym $own);)* };

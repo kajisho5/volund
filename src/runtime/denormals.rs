@@ -1,9 +1,9 @@
-//! 音声スレッドの間だけ、極端に小さい数を 0 として扱う（計算が急に重くなるのを防ぐ）。
-//! 小数の計算の丸め方には触らない
+//! Treats extremely small numbers as 0, only while the audio thread is at work (this keeps the computing from suddenly getting heavy).
+//! Does not touch how floating-point results are rounded
 
 use std::arch::asm;
 
-/// 作ってから消えるまでの間
+/// From when it is made until it goes away
 pub(crate) struct NoDenormals {
     #[cfg(target_arch = "x86_64")]
     old: u32,
@@ -16,14 +16,14 @@ impl NoDenormals {
     #[inline]
     pub(crate) fn new() -> Self {
         let mut old = 0_u32;
-        // SAFETY: MXCSR を自分の場所へ写すだけ
+        // SAFETY: only copies MXCSR to our own place
         unsafe { asm!("stmxcsr [{}]", in(reg) &mut old, options(nostack, preserves_flags)) };
-        Self::set(old | 0x8040); // 小さい答えを 0 に（FTZ）、小さい入力を 0 に（DAZ）
+        Self::set(old | 0x8040); // small results to 0 (FTZ), small inputs to 0 (DAZ)
         NoDenormals { old }
     }
     #[inline]
     fn set(value: u32) {
-        // SAFETY: 変えるのは FTZ と DAZ のビットだけか、元の値に戻すだけ。どちらの間も、計算の結果が正しい小数であることは変わらない
+        // SAFETY: only the FTZ and DAZ bits are changed, or the old value is put back. In both cases, the results are still correct floating-point numbers
         unsafe { asm!("ldmxcsr [{}]", in(reg) &value, options(nostack, preserves_flags)) };
     }
 }
@@ -33,20 +33,20 @@ impl NoDenormals {
     #[inline]
     pub(crate) fn new() -> Self {
         let old: u64;
-        // SAFETY: FPCR を読むだけ
+        // SAFETY: only reads FPCR
         unsafe { asm!("mrs {}, fpcr", out(reg) old, options(nomem, nostack, preserves_flags)) };
         Self::set(old | 1 << 24); // FZ
         NoDenormals { old }
     }
     #[inline]
     fn set(value: u64) {
-        // SAFETY: 変えるのは FZ のビットだけか、元の値に戻すだけ。どちらの間も、計算の結果が正しい小数であることは変わらない
+        // SAFETY: only the FZ bit is changed, or the old value is put back. In both cases, the results are still correct floating-point numbers
         unsafe { asm!("msr fpcr, {}", in(reg) value, options(nostack, preserves_flags)) };
     }
 }
 
 #[cfg(not(any(target_arch = "x86_64", target_arch = "aarch64")))]
-compile_error!("この CPU での、極端に小さい数の扱いが決まっていない");
+compile_error!("VOLUND does not know how this CPU treats extremely small numbers");
 
 impl Drop for NoDenormals {
     #[inline]

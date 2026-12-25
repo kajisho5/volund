@@ -1,4 +1,4 @@
-// このフォルダの部品。1 行に 1 つ、ファイルの名前から .rs を取ったもの
+// The parts in this folder. One on each line: the name of the file without .rs
 more! {
     black_hole
     cracked_ice

@@ -1,13 +1,13 @@
-//! VOLUND — オーディオプラグインの土台。
+//! VOLUND: the foundation for audio plugins.
 //!
-//! 約束するのは、ここに出ているものだけ（docs/spec.md 6 章）。`glue` は、`volund.toml` から作られるコードと
-//! マクロのための入口で、製品からは使わない。
+//! Only what appears here is promised (chapter 6 of docs/spec.md). `glue` is the way in for the code made from
+//! `volund.toml` and for the macros. Products do not use it.
 //!
 //! ```ignore
 //! #![forbid(unsafe_code)]
 //! use volund::prelude::*;
 //!
-//! volund::params!(); // volund.toml から、つまみの入った Params と、段階の型ができる
+//! volund::params!(); // makes Params, with the knobs in it, and the types of the steps from volund.toml
 //!
 //! #[derive(Default)]
 //! struct PlainGain;
@@ -28,9 +28,9 @@
 //! volund::plugin!(PlainGain);
 //! ```
 
-// 製品の panic を受け止められず、DAW ごと落ちる
+// A panic in the product could not be caught and would take the DAW down with it
 #[cfg(panic = "abort")]
-compile_error!("Cargo.toml に panic = \"abort\" と書くと使えない。消す");
+compile_error!("VOLUND does not work with panic = \"abort\" in Cargo.toml: remove it");
 
 pub mod dsp;
 mod effect;
@@ -47,7 +47,7 @@ mod platform;
 mod runtime;
 #[cfg(test)]
 mod tests;
-/// 製品から使う形は、まだ決まっていない
+/// The form for use from products is not settled yet
 #[doc(hidden)]
 pub mod view;
 mod window;
@@ -59,8 +59,8 @@ pub use effect::{Block, Context, Effect, GRID, MAX_CHANNELS, Note, Setup, Transp
 pub use memory::{Buffer, Number};
 pub use params::{Button, Choice, Level, Range, Readout, Shown, Steps, Writable, gain};
 
-/// `volund.toml` から作られた、つまみの入れ物（`Params`）と、段階の型を取り込む。
-/// もとは `volund forge` が `build/volund.rs` に書く
+/// Brings in what is made from `volund.toml`: the set of parameters (`Params`) and the types of the steps.
+/// `volund forge` writes the source of it to `build/volund.rs`
 #[macro_export]
 macro_rules! params {
     () => {
@@ -68,12 +68,12 @@ macro_rules! params {
     };
 }
 
-/// 製品を、CLAP・VST3・AU のプラグインとしてホストに見せる。1 つの製品に 1 度だけ書く
+/// Shows the product to the host as a CLAP, VST3 and AU plugin. Write it once in a product
 #[macro_export]
 macro_rules! plugin {
     ($effect:ty) => {
         const _: () = {
-            // 名前は、AU のもののほかは、CLAP と VST3 の決まり
+            // apart from the one for AU, the names are set by CLAP and VST3
             #[unsafe(no_mangle)]
             #[allow(non_upper_case_globals)]
             pub static clap_entry: $crate::glue::ClapEntry = $crate::glue::clap_entry::<$effect>();
@@ -121,7 +121,7 @@ macro_rules! plugin {
     };
 }
 
-/// 製品のコードが、まとめて取り込むもの
+/// What the code of a product brings in all at once
 pub mod prelude {
     pub use crate::{Block, Buffer, Choice, Context, Effect, GRID, Level, Note, Range, Setup, Transport, gain};
 }

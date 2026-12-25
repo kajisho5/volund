@@ -1,4 +1,4 @@
-//! S12：サイドチェーンがつながっていないことを考えていない
+//! S12: does not consider that the side-chain may not be connected
 
 use volund::prelude::*;
 

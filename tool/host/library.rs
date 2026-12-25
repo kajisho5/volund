@@ -1,11 +1,11 @@
-//! プラグインのファイルを読み込む。OS ごとの違いはここだけ
+//! Loads the file of a plug-in. The differences between systems are only here
 
 use super::plugin::{Done, Stop};
 use std::ffi::{CStr, c_void};
 use std::path::Path;
 
 pub struct Library {
-    /// macOS の VST3 の入口には、これを渡す
+    /// On macOS, this is passed to the entry of VST3
     pub native: *mut c_void,
 }
 
@@ -13,14 +13,14 @@ impl Library {
     pub fn open(path: &Path) -> Done<Self> {
         os::open(path).map(|native| Library { native }).map_err(Stop::Refused)
     }
-    /// 外に見せている、`name` の場所。なければ None
+    /// The place of `name` among what is visible from outside. None if there is none
     ///
     /// # Safety
-    /// `T` は、その名前のものの型で、ポインター 1 つの大きさであること。使えるのは、`self` がある間だけ
+    /// `T` must be the type of what has that name, and the size of one pointer. It can be used only while `self` exists
     pub unsafe fn find<T: Copy>(&self, name: &CStr) -> Option<T> {
         const { assert!(size_of::<T>() == size_of::<*mut c_void>()) };
         let at = os::find(self.native, name);
-        // SAFETY: 呼ぶ側の約束どおり
+        // SAFETY: as the caller promised
         (!at.is_null()).then(|| unsafe { std::mem::transmute_copy(&at) })
     }
 }
@@ -30,7 +30,7 @@ impl Drop for Library {
     }
 }
 
-/// .vst3 はフォルダのことがある。中の、この OS と CPU 用のファイルを返す
+/// A .vst3 can be a folder. Returns the file inside it for this system and CPU
 #[cfg(not(target_os = "macos"))]
 fn binary(path: &Path) -> std::path::PathBuf {
     let cpu = std::env::consts::ARCH;
@@ -62,18 +62,18 @@ mod os {
 
     pub fn open(path: &Path) -> Result<*mut c_void, String> {
         let path = CString::new(super::binary(path).as_os_str().as_bytes()).map_err(|e| e.to_string())?;
-        // SAFETY: 文字の終わりには 0 がある。dlerror() の文は、次に dl の関数を呼ぶまである
+        // SAFETY: the text ends with a 0. The text of dlerror() exists until the next call of a dl function
         unsafe {
             let library = dlopen(path.as_ptr(), NOW);
             if library.is_null() { Err(CStr::from_ptr(dlerror()).to_string_lossy().into_owned()) } else { Ok(library) }
         }
     }
     pub fn find(library: *mut c_void, name: &CStr) -> *mut c_void {
-        // SAFETY: library は、閉じる前のもの
+        // SAFETY: library has not been closed yet
         unsafe { dlsym(library, name.as_ptr()) }
     }
     pub fn close(library: *mut c_void) {
-        // SAFETY: 持ち主が、1 度だけ呼ぶ
+        // SAFETY: the owner calls this only once
         unsafe { dlclose(library) };
     }
 }
@@ -92,16 +92,16 @@ mod os {
 
     pub fn open(path: &Path) -> Result<*mut c_void, String> {
         let path: Vec<u16> = super::binary(path).as_os_str().encode_wide().chain([0]).collect();
-        // SAFETY: 文字の終わりには 0 がある
+        // SAFETY: the text ends with a 0
         let library = unsafe { LoadLibraryW(path.as_ptr()) };
         if library.is_null() { Err(format!("LoadLibrary: {}", std::io::Error::last_os_error())) } else { Ok(library) }
     }
     pub fn find(library: *mut c_void, name: &CStr) -> *mut c_void {
-        // SAFETY: library は、閉じる前のもの
+        // SAFETY: library has not been closed yet
         unsafe { GetProcAddress(library, name.as_ptr()) }
     }
     pub fn close(library: *mut c_void) {
-        // SAFETY: 持ち主が、1 度だけ呼ぶ
+        // SAFETY: the owner calls this only once
         unsafe { FreeLibrary(library) };
     }
 }
@@ -128,7 +128,7 @@ mod os {
 
     pub fn open(path: &Path) -> Result<*mut c_void, String> {
         let path = path.as_os_str().as_bytes();
-        // SAFETY: 作ったものは、null でないことを確かめてから使い、1 度ずつ返す
+        // SAFETY: what is made is used only after checking that it is not null, and is released once each
         unsafe {
             let url = CFURLCreateFromFileSystemRepresentation(null(), path.as_ptr(), path.len() as isize, 1);
             if !url.is_null() {
@@ -145,7 +145,7 @@ mod os {
         Err("CFBundleLoadExecutable".into())
     }
     pub fn find(bundle: *mut c_void, name: &CStr) -> *mut c_void {
-        // SAFETY: bundle は、閉じる前のもの。文字の終わりには 0 がある
+        // SAFETY: bundle has not been closed yet. The text ends with a 0
         unsafe {
             let name = CFStringCreateWithCString(null(), name.as_ptr(), UTF8);
             let mut at = CFBundleGetFunctionPointerForName(bundle, name);
@@ -157,7 +157,7 @@ mod os {
         }
     }
     pub fn close(bundle: *mut c_void) {
-        // SAFETY: 持ち主が、1 度だけ呼ぶ
+        // SAFETY: the owner calls this only once
         unsafe {
             CFBundleUnloadExecutable(bundle);
             CFRelease(bundle);

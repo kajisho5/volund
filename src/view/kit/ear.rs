@@ -1,4 +1,4 @@
-//! メーターのための耳。音を、帯ごとの大きさに変える
+//! The ear for the meters. Turns sound into the level of each band
 
 use crate::dsp::Fft;
 use crate::effect::Setup;
@@ -6,23 +6,23 @@ use crate::view::piece::Sound;
 use std::f32::consts::TAU;
 
 pub const SIZE: usize = 2048;
-/// 20 Hz〜20 kHz を分ける数
+/// Into how many bands 20 Hz to 20 kHz is split
 pub const BANDS: usize = 96;
 
-/// 直前の音と、帯ごとの大きさ
+/// The latest sound, and the level of each band
 pub struct Ear {
     ring: [Vec<f32>; 2],
     place: usize,
     rate: f32,
     fresh: bool,
     fft: Fft,
-    fade: Vec<f32>,         // 始まりと終わりを 0 へならす形
-    spans: Vec<(f32, f32)>, // 帯ごとの、変換した値の何番目から何番目までか
-    /// 帯ごとの大きさ（dB）
+    fade: Vec<f32>,         // the shape that fades the start and the end to 0
+    spans: Vec<(f32, f32)>, // for each band, from which to which of the transformed values
+    /// Level of each band (dB)
     pub bands: [f32; BANDS],
-    /// 帯ごとの左右。−1 が左、1 が右
+    /// Which side each band is on. −1 is left, 1 is right
     pub sides: [f32; BANDS],
-    /// 帯ごとの、左右のそろい具合。1 なら同じ、−1 なら逆
+    /// How alike left and right are, for each band. 1 is the same, −1 is opposite
     pub alike: [f32; BANDS],
 }
 
@@ -35,7 +35,7 @@ impl Default for Ear {
     }
 }
 
-/// 帯の、まんなかの周波数
+/// The frequency in the middle of a band
 pub fn band_hertz(i: f32) -> f32 {
     20.0 * 1000.0_f32.powf(i / (BANDS - 1) as f32)
 }
@@ -59,12 +59,12 @@ impl Ear {
         self.fresh |= !sound.left.is_empty();
     }
 
-    /// 新しい順でなく、古い順に、直前の `n` 個
+    /// The last `n`, not from the newest but from the oldest
     pub fn last(&self, n: usize) -> impl Iterator<Item = (f32, f32)> + '_ {
         (0..n).map(move |i| (self.place + SIZE - n + i) % SIZE).map(|i| (self.ring[0][i], self.ring[1][i]))
     }
 
-    /// 帯ごとの大きさを測る。2 つの音を、実部と虚部に入れて 1 回で済ませる
+    /// Measures the level of each band. The two sounds go into the real and the imaginary part, so one transform does both
     pub fn listen(&mut self) {
         if !std::mem::take(&mut self.fresh) {
             return;
@@ -82,9 +82,9 @@ impl Ear {
         };
         for (i, &(a, b)) in self.spans.iter().enumerate() {
             let (mut l, mut r) = (0.0_f32, 0.0_f32);
-            let mut both = (0.0_f32, 1.0e-12_f32); // 左右を掛けたものと、大きさ
+            let mut both = (0.0_f32, 1.0e-12_f32); // left times right, and the level
             if b - a < 1.0 {
-                // 低い所は、となりの 2 点の間を取る
+                // At the low end, read between two neighbouring points
                 let k = (a + b) * 0.5;
                 let (p, q, t) = (power(k as usize), power(k as usize + 1), k.fract());
                 (l, r) = (p.0 + (q.0 - p.0) * t, p.1 + (q.1 - p.1) * t);
@@ -96,7 +96,7 @@ impl Ear {
                     both = (both.0 + p.2, both.1 + (p.0 * p.1).sqrt());
                 }
             }
-            // 窓の分（4 倍）を戻して、いっぱいの正弦波を 0 dB にする
+            // Make up for the window function (4 times), so that a full sine is 0 dB
             let scale = (4.0 / SIZE as f32).powi(2);
             self.bands[i] = 10.0 * ((l.max(r) * scale).max(1.0e-12)).log10();
             self.sides[i] = if l + r > 1.0e-9 { (r.sqrt() - l.sqrt()) / (r.sqrt() + l.sqrt()) } else { 0.0 };

@@ -1,11 +1,11 @@
-//! つまみのつなぎ方（docs/spec.md 7.2）
+//! How a knob is smoothed (docs/spec.md 7.2)
 
 use super::*;
 use crate::effect::GRID;
 use crate::runtime::board::Board;
 use crate::runtime::knobs::{Inbox, Knobs};
 
-/// 0〜1 のつまみ 1 つ。48 kHz で 20 ms（格子 30 個）
+/// One knob from 0 to 1. 20 ms at 48 kHz (30 cells of the grid)
 static ONE: ParamInfo = ParamInfo { smooth_ms: 20.0, slot: Some(0), ..knob(1, "x", "X", 0.0, 1.0, 0.0) };
 const SPAN: usize = 30;
 
@@ -22,7 +22,7 @@ impl Turner {
         let (x, sockets) = Board::new(Range::new(0), |x, visit| visit(x.seat()));
         let mut t = Turner { x, inbox: Inbox::default(), knobs: Knobs::default() };
         t.inbox.add(&ONE);
-        // SAFETY: x は t といっしょに生きている。貸し出すのは、knobs を動かしていないときだけ
+        // SAFETY: x lives together with t. It is lent out only while knobs is not being moved
         unsafe { t.knobs.add(&ONE, sockets[0]) };
         t.start(start, rate);
         t
@@ -35,7 +35,7 @@ impl Turner {
         self.knobs.settle(|_| goal);
         self.next();
     }
-    /// 格子 1 つぶん進めて、格子の頭と終わりの値を返す
+    /// Moves on by one cell of the grid, and returns the values at its start and at its end
     fn next(&mut self) -> (f64, f64) {
         self.knobs.take(&mut self.inbox);
         (self.x.get().at(0).into(), self.end())
@@ -46,7 +46,7 @@ impl Turner {
     fn set(&mut self, x: f64) {
         self.inbox.set(0, x);
     }
-    /// ホストが線で送ってきた
+    /// The host sent a line
     fn line(&mut self, from: f64, to: f64, samples: usize) {
         self.inbox.along(0, to - from, samples as f64);
         self.set(to);
@@ -54,22 +54,22 @@ impl Turner {
 }
 
 #[test]
-fn つなぎ方_線には格子_1_つの遅れでそのまま付いていく() {
+fn smoothing_follows_a_line_as_it_is_one_cell_late() {
     for slope in [0.001, -0.001, 0.01, 1.0 / SPAN as f64] {
         let mut x: f64 = if slope > 0.0 { 0.0 } else { 1.0 };
         let mut t = Turner::new(x);
         for _ in 0..(1.0 / slope.abs()) as usize - 1 {
             t.line(x, x + slope, GRID);
-            let (from, to) = t.next(); // 線が x まで来たときの格子。終わりに、いま指されている値に着く
-            assert!((from - x).abs() < 1e-6 && (to - (x + slope)).abs() < 1e-6, "傾き {slope} の {x} で {from}→{to}");
+            let (from, to) = t.next(); // the cell at the time when the line has come to x. At its end it reaches the value pointed at now
+            assert!((from - x).abs() < 1e-6 && (to - (x + slope)).abs() < 1e-6, "slope {slope} at {x}: {from}→{to}");
             x += slope;
         }
     }
 }
 
-/// 折れ目のある格子の途中に、ブロックの切れ目も来ると、線は細切れで届く
+/// When a block also ends in the middle of the cell with the bend, the line arrives in pieces
 #[test]
-fn つなぎ方_線が細切れで届いてもつながって届いたときと同じに動く() {
+fn smoothing_a_line_in_pieces_moves_the_same_as_in_one() {
     let play = |cut: usize| {
         let (mut t, mut x) = (Turner::new(0.5), 0.502);
         let mut fall = |t: &mut Turner, samples: usize| {
@@ -77,7 +77,7 @@ fn つなぎ方_線が細切れで届いてもつながって届いたときと�
             x -= 0.0005 * samples as f64;
             t.line(from, x, samples);
         };
-        // 初めの格子は、上りが 12 サンプル、下りが 20 サンプル。下りは、cut の所で切れて届く
+        // The first cell has 12 samples up and 20 samples down. The way down arrives cut in two at `cut`
         t.line(0.5, 0.502, 12);
         fall(&mut t, cut);
         fall(&mut t, 20 - cut);
@@ -92,7 +92,7 @@ fn つなぎ方_線が細切れで届いてもつながって届いたときと�
 }
 
 #[test]
-fn つなぎ方_線でも全範囲を_20ms_で動くより速い分はなめらかにする() {
+fn smoothing_also_evens_out_lines_faster_than_the_range_in_20ms() {
     let mut t = Turner::new(0.0);
     t.line(0.0, 0.5, GRID);
     let (mut before, mut fastest) = (0.0, 0.0_f64);
@@ -106,10 +106,10 @@ fn つなぎ方_線でも全範囲を_20ms_で動くより速い分はなめら�
 }
 
 #[test]
-fn つなぎ方_急な変化が続いても遅れは平均で_20ms_の半分() {
+fn smoothing_of_jump_after_jump_is_half_of_20ms_late_on_average() {
     let mut t = Turner::new(0.0);
     for k in 1..=400 {
-        t.set(f64::from(k) * 0.002); // 1 格子ごとに、点だけが届く
+        t.set(f64::from(k) * 0.002); // only a point arrives, once per cell
         t.next();
     }
     let late = (400.0 * 0.002 - t.end()) / 0.002 / SPAN as f64;
@@ -117,7 +117,7 @@ fn つなぎ方_急な変化が続いても遅れは平均で_20ms_の半分() {
 }
 
 #[test]
-fn つなぎ方_指された値の範囲から出ず止まれば目標にぴったり着く() {
+fn smoothing_stays_within_the_values_given_and_lands_on_the_target() {
     let mut dice = Dice(7);
     for round in 0..400 {
         let mut x = dice.unit();
@@ -132,23 +132,23 @@ fn つなぎ方_指された値の範囲から出ず止まれば目標にぴっ�
                 (low, high) = (low.min(x), high.max(x));
             }
             let (from, to) = t.next();
-            assert!((from - before).abs() < 1e-6, "{round} 回目の {k}：格子の境目で {before} から {from} へ飛んだ");
-            assert!((low - 1e-9..=high + 1e-9).contains(&to), "{round} 回目の {k}：{to} は {low}〜{high} の外");
+            assert!((from - before).abs() < 1e-6, "round {round}, {k}: jumped from {before} to {from} where two cells meet");
+            assert!((low - 1e-9..=high + 1e-9).contains(&to), "round {round}, {k}: {to} is outside {low} to {high}");
             before = to;
         }
         for _ in 0..SPAN + 2 {
             t.next();
         }
-        assert_eq!(t.x.get().now(), t.inbox.wanted(0) as f32, "{round} 回目");
+        assert_eq!(t.x.get().now(), t.inbox.wanted(0) as f32, "round {round}");
     }
 }
 
 #[test]
-fn つなぎ方_20ms_の_3_倍より前の動きは今の値に少しも影響しない() {
+fn smoothing_is_untouched_by_movement_older_than_3_times_20ms() {
     let mut dice = Dice(11);
     for round in 0..600 {
         let (start, rate) = (dice.unit(), [22050.0, 44100.0, 48000.0, 96000.0][dice.below(4)]);
-        let [mut busy, mut calm] = [Turner::at_rate(0.0, rate), Turner::at_rate(0.0, rate)]; // busy だけ、直前まで大きく動いていた
+        let [mut busy, mut calm] = [Turner::at_rate(0.0, rate), Turner::at_rate(0.0, rate)]; // only busy was moving a lot until just before
         let span = (rate * 0.02 / GRID as f64).ceil() as usize;
         assert_eq!(busy.knobs.reach(), 3 * span);
         for _ in 0..80 {
@@ -176,13 +176,13 @@ fn つなぎ方_20ms_の_3_倍より前の動きは今の値に少しも影響�
                 }
             }
             let (a, b) = (busy.next(), calm.next());
-            assert!(a == b || k <= 3 * span, "{round} 回目の {k}：{a:?} と {b:?}");
+            assert!(a == b || k <= 3 * span, "round {round}, {k}: {a:?} and {b:?}");
         }
     }
 }
 
 #[test]
-fn つなぎ方_動いている途中で始め直しても新しく作ったときと同じに動く() {
+fn smoothing_started_again_in_mid_movement_acts_like_a_new_one() {
     for (before, after) in [(96000.0, 48000.0), (192000.0, 22050.0), (48000.0, 96000.0), (48000.0, 48000.0)] {
         for played in 1..=70 {
             let [mut old, mut fresh] = [Turner::at_rate(0.0, before), Turner::at_rate(0.25, after)];
@@ -197,19 +197,19 @@ fn つなぎ方_動いている途中で始め直しても新しく作ったと�
                     old.set(to);
                     fresh.set(to);
                 }
-                assert_eq!(old.next(), fresh.next(), "{before} Hz で {played} 格子動かしてから {after} Hz、{k}");
+                assert_eq!(old.next(), fresh.next(), "{before} Hz for {played} cells and then {after} Hz, {k}");
             }
         }
     }
 }
 
 #[test]
-fn つなぎ方_jump_はつながずに次の格子の頭でその値にする() {
+fn smoothing_is_skipped_by_jump_at_the_start_of_the_next_cell() {
     let mut t = Turner::new(0.0);
     t.set(1.0);
     t.next();
     t.inbox.jump(0, 0.25);
-    assert_eq!(t.x.get().target(), 1.0); // 格子の頭までは変わらない
+    assert_eq!(t.x.get().target(), 1.0); // it does not change until the start of the cell
     assert_eq!(t.next(), (0.25, 0.25));
     assert!(t.x.get().changed());
     t.next();

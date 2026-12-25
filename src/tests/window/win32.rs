@@ -1,4 +1,4 @@
-//! 窓を触る人とホストの、Windows での動き
+//! What the person touching the window and the host do on Windows
 
 use super::super::Rig;
 use super::HIDDEN;
@@ -46,8 +46,8 @@ unsafe extern "system" {
     fn BitBlt(to: Handle, x: i32, y: i32, width: i32, height: i32, from: Handle, from_x: i32, from_y: i32, how: u32) -> i32;
 }
 
-/// マウスとキーの行き先は、画面に 1 つしかない。窓を触る試験は、1 つずつ
-pub struct Server(#[expect(dead_code, reason = "持っていることに意味がある")] MutexGuard<'static, ()>);
+/// There is only one place on the screen where the mouse and the keys go. Tests that touch a window run one at a time
+pub struct Server(#[expect(dead_code, reason = "what matters is that it is held")] MutexGuard<'static, ()>);
 impl Server {
     pub fn start() -> Self {
         static ONE: Mutex<()> = Mutex::new(());
@@ -55,7 +55,7 @@ impl Server {
     }
 }
 
-/// ホストと利用者の側
+/// The side of the host and the user
 pub struct Peer {
     pub parent: usize,
 }
@@ -69,31 +69,31 @@ fn wide(text: &str) -> Vec<u16> {
     text.encode_utf16().chain([0]).collect()
 }
 
-// SAFETY（ここから下）：窓は、このスレッドで作ったもの。渡すものは、どれも呼び終わるまで生きている
+// SAFETY (from here down): the windows were made on this thread. Everything passed lives until the call is over
 impl Peer {
-    /// 親の窓を作って、見せる
+    /// Makes the parent window and shows it
     pub fn new() -> Self {
         const SHOWN: u32 = 0x8000_0000 | 0x1000_0000;
-        // SAFETY: 上に書いたとおり
+        // SAFETY: as written above
         let parent = unsafe {
             CreateWindowExW(0, wide("STATIC").as_ptr(), null(), SHOWN, 0, 0, 1300, 900, null_mut(), null_mut(), null_mut(), null_mut())
         };
         assert!(!parent.is_null());
         Peer { parent: parent.addr() }
     }
-    /// 親の中の窓
+    /// The windows inside the parent
     pub fn children(&mut self) -> Vec<usize> {
         const NEXT: u32 = 2;
         const CHILD: u32 = 5;
-        // SAFETY: 上に書いたとおり
+        // SAFETY: as written above
         let first = unsafe { GetWindow(handle(self.parent), CHILD) };
-        // SAFETY: 同じ
+        // SAFETY: the same
         std::iter::successors(Some(first), |window| Some(unsafe { GetWindow(*window, NEXT) })).take_while(|x| !x.is_null()).map(<*mut c_void>::addr).collect()
     }
     pub fn picture(&mut self, window: usize, width: u32, height: u32) -> Vec<u32> {
         const COPY: u32 = 0x00cc_0020;
         let (width, height) = (width as i32, height as i32);
-        // SAFETY: 上に書いたとおり。pixels は、絵を捨てるまで、width × height 個ある
+        // SAFETY: as written above. There are width × height pixels until the picture is thrown away
         unsafe {
             let from = GetDC(handle(window));
             let to = CreateCompatibleDC(from);
@@ -102,7 +102,7 @@ impl Peer {
             let bitmap = CreateDIBSection(to, &raw const shape, 0, &raw mut pixels, null_mut(), 0);
             let before = SelectObject(to, bitmap);
             assert_ne!(BitBlt(to, 0, 0, width, height, from, 0, 0, COPY), 0);
-            // 画面の外にある所は、読めない
+            // Places off the screen cannot be read
             let mut seen = [0; 4];
             GetClipBox(from, &raw mut seen);
             let [left, top, right, bottom] = seen;
@@ -117,7 +117,7 @@ impl Peer {
         }
     }
     fn tell(window: usize, message: u32, a: usize, b: isize) {
-        // SAFETY: 上に書いたとおり
+        // SAFETY: as written above
         unsafe { SendMessageW(handle(window), message, a, b) };
     }
     pub fn press(&mut self, window: usize, x: f32, y: f32) {
@@ -131,12 +131,12 @@ impl Peer {
     }
     pub fn wheel(&mut self, window: usize, x: f32, y: f32, up: bool, fine: bool) {
         let mut at = [x as i32, y as i32];
-        // SAFETY: 上に書いたとおり
+        // SAFETY: as written above
         unsafe { ClientToScreen(handle(window), &raw mut at) };
         let turn = if up { 120_i16 } else { -120 };
         Self::tell(window, 0x20a, usize::from(turn as u16) << 16 | usize::from(fine) << 2, pair(at[0] as f32, at[1] as f32));
     }
-    /// 改行は Enter
+    /// A line break is Enter
     pub fn type_in(&mut self, window: usize, text: &str) {
         for c in text.chars() {
             if c == '\n' {
@@ -145,25 +145,25 @@ impl Peer {
             Self::tell(window, 0x102, if c == '\n' { 0x0d } else { c as usize }, 0);
         }
     }
-    /// キーの行き先があるか
+    /// Whether the keys have somewhere to go
     pub fn has_focus(&self) -> bool {
         true
     }
-    /// キーの行き先
+    /// Where the keys go
     pub fn focus(&mut self) -> usize {
-        // SAFETY: 上に書いたとおり
+        // SAFETY: as written above
         unsafe { GetFocus() }.addr()
     }
-    /// 描き直しを頼む
+    /// Asks for it to be drawn again
     pub fn cover(&mut self, window: usize) {
-        // SAFETY: 上に書いたとおり
+        // SAFETY: as written above
         unsafe { InvalidateRect(handle(window), null(), 1) };
     }
     pub fn close_parent(&mut self) {
-        // SAFETY: 上に書いたとおり
+        // SAFETY: as written above
         unsafe { DestroyWindow(handle(self.parent)) };
     }
-    /// 窓の時計が、1 回動くまで
+    /// Until the clock of the window has moved once
     pub(in crate::tests) fn turn_clock(_rig: &Rig) {
         wait_for_clock();
     }
@@ -174,30 +174,30 @@ impl Drop for Peer {
     }
 }
 
-/// OS の知らせを配る。窓の時計が 1 回動いたら、戻る
+/// Hands out the messages of the OS. Returns once the clock of the window has moved
 pub fn wait_for_clock() {
-    // 文字の入力の窓など、OS が同じスレッドに作った窓の時計も届く。VOLUND の時計が動いたかで見る
+    // The clocks of windows that the OS made on the same thread, such as the one for entering text, arrive too. So this looks at whether VOLUND's clock moved
     let (start, before) = (Instant::now(), TICKS.get());
-    // SAFETY: Message は、どのビットの並びでも正しい
+    // SAFETY: Message is valid with any pattern of bits
     let mut message: Message = unsafe { std::mem::zeroed() };
     while start.elapsed() < Duration::from_secs(5) {
-        // SAFETY: 上に書いたとおり
+        // SAFETY: as written above
         if unsafe { PeekMessageW(&raw mut message, null_mut(), 0, 0, 1) } == 0 {
             std::thread::sleep(Duration::from_millis(1));
             continue;
         }
-        // 本物のマウスが今どこにあるかの知らせは、配らない。試験のマウスと混ざる
+        // Messages about where the real mouse is now are not handed out. They would get mixed up with the mouse of the test
         if (0x200..=0x20e).contains(&message.code) || message.code == 0x2a3 {
             continue;
         }
-        // SAFETY: 同じ
+        // SAFETY: the same
         unsafe { DispatchMessageW(&raw const message) };
         if TICKS.get() != before {
             return;
         }
     }
-    panic!("時計が動かない");
+    panic!("the clock does not move");
 }
 
-/// Windows では、断られるようにする手立てがない
+/// On Windows there is no way to make it refuse
 pub fn break_system() {}

@@ -1,4 +1,4 @@
-//! S19：窓のボタン（docs/spec.md 5.5）。どれを、いつ、何度押しても壊れず、同じ音になり、製品がそれを読んでいるか
+//! S19: the buttons in the window (docs/spec.md 5.5). Whichever is pressed, whenever and however often: does nothing break, is the sound the same, and does the product read them?
 
 use super::bench::{Bench, Sound, play_in};
 use super::check::{Items, Verdict, dbfs, difference, failed, gap_text, is_quiet, not_finite, passed, quiet_text, skipped};
@@ -8,16 +8,16 @@ use crate::text::say;
 
 pub const ITEMS: Items = &[("S19", buttons)];
 
-/// 窓で押したのと同じように押す。次の格子の頭で、製品に届く
+/// Presses it the same way as pressing it in the window. It reaches the product at the start of the next cell
 pub fn press(p: &dyn Plugin, button: usize) {
     let it = inspector(p);
-    // SAFETY: 口の決まりどおり、this を渡す
+    // SAFETY: this is passed, as the interface asks
     unsafe { (it.press)(it.this, button as i32) };
 }
-/// 製品が、これまでに 1 度でも、このボタンのことを聞いたか
+/// Has the product asked about this button even once so far?
 fn is_heeded(p: &dyn Plugin, button: usize) -> bool {
     let it = inspector(p);
-    // SAFETY: 同じ
+    // SAFETY: the same
     unsafe { (it.heeded)(it.this) >> button & 1 != 0 }
 }
 
@@ -26,7 +26,7 @@ fn buttons(b: &Bench) -> Done<Verdict> {
     if names.is_empty() || b.create()?.face().inspector.is_none() {
         return Ok(skipped(say!("この製品には、ボタンがない", "This product has no buttons")));
     }
-    // 1 つずつ、全部を 1 度に、同じものを続けて 3 回、休んでいる間にもう 1 度全部
+    // one at a time, all at once, the same one 3 times in a row, and all of them once more during a rest
     let all: Vec<usize> = (0..names.len()).collect();
     let mut order: Vec<Vec<usize>> = all.iter().map(|i| vec![*i]).collect();
     order.extend([all.clone(), vec![0; 3], vec![names.len() - 1; 3]]);

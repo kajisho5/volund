@@ -1,4 +1,4 @@
-//! 覚えた音の置き場と、そのメモリを裏で用意する倉庫番（docs/spec.md 8.3）
+//! Where the remembered sound is kept, and the keeper who gets that memory ready in the background (docs/spec.md 8.3)
 
 use crate::effect::{GRID, Transport};
 use crate::memory::{Buffer, CACHE_LINE, NoMemory, Number};
@@ -12,26 +12,26 @@ use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError, Weak};
 use std::thread::JoinHandle;
 use std::time::Duration;
 
-/// 1 巻きに入る格子の数（48 kHz で 85 ms）
+/// The number of cells in one reel (85 ms at 48 kHz)
 pub(crate) const REEL: usize = 128;
-/// 曲の位置が分からない
+/// The song position is not known
 pub(crate) const NOWHERE: i64 = i64::MIN;
-/// この格子のあと、計算を休んだ
+/// After this cell, the computing rested
 pub(crate) const REST: i64 = i64::MIN + 1;
 
-// ---- 覚えた音 ---------------------------------------------------------------
+// ---- remembered sound -------------------------------------------------------
 
-/// 覚えた 1 格子の、音のほかのもの。1 度の取り寄せで全部読めるように、1 つの単位に収める
+/// Everything about one remembered cell except the sound. Kept within one unit, so that a single fetch reads all of it
 #[derive(Clone, Copy)]
 #[repr(C, align(64))]
 pub(crate) struct Note {
-    pub before: Stamp, // その格子の前までの指紋。空なら、まだ覚えていない
-    pub after: Stamp,  // そのあとの指紋
-    pub print: u64,    // その格子に届いたものの指紋
-    pub next: i64,     // 前に通ったとき、次に行った格子
-    pub next_id: u32,  // それを覚えた巻きの番号
-    pub tail: f32,     // そのときの tail()
-    pub from: u8,      // 格子の中で、音が入っている範囲
+    pub before: Stamp, // the fingerprint up to just before the cell. If it is empty, the cell is not remembered yet
+    pub after: Stamp,  // the fingerprint after it
+    pub print: u64,    // the fingerprint of what came in the cell
+    pub next: i64,     // the cell it went to next, the last time it passed
+    pub next_id: u32,  // the number of the reel that remembers it
+    pub tail: f32,     // tail() at that time
+    pub from: u8,      // the part of the cell that has sound
     pub to: u8,
 }
 const _: () = assert!(size_of::<Note>() == CACHE_LINE);
@@ -39,28 +39,28 @@ const _: () = assert!(size_of::<Note>() == CACHE_LINE);
 const EMPTY: Stamp = Stamp::EMPTY;
 const BLANK: Note = Note { before: EMPTY, after: EMPTY, print: 0, next: NOWHERE, next_id: 0, tail: 0.0, from: 0, to: 0 };
 
-/// 1 格子の、1 つのチャンネルの音
+/// The sound of one channel for one cell
 #[derive(Clone, Copy)]
 #[repr(C, align(64))]
 pub(crate) struct Sheet(pub [f32; GRID]);
 
-/// 覚えた音の 1 巻き。曲の決まった場所の、続いた 128 格子ぶん
+/// One reel of remembered sound: 128 cells in a row at a fixed place in the song
 #[repr(C)]
 pub(crate) struct Reel {
-    pub place: i64, // 曲の頭から数えて何巻き目か
-    pub used: i64,  // 最後に使った時（格子の通し番号）
-    pub id: u32,    // 棚に置くたびに変わる番号
+    pub place: i64, // which reel it is, counted from the start of the song
+    pub used: i64,  // when it was last used (the running number of the cell)
+    pub id: u32,    // a number that changes each time it is put on the shelf
     newer: Option<Seat>,
     older: Option<Seat>,
     channels: usize,
     sound: Box<[Sheet]>,
-    shown: Box<[f32]>, // 製品が窓に見せた値。格子ごとに、並べて
+    shown: Box<[f32]>, // the values the product showed in the window, one cell after another
     pub notes: [Note; REEL],
 }
 
 impl Reel {
     fn new(channels: usize, shown: usize) -> Self {
-        // 0 で作ると、OS は触るまでメモリを割り当てない。音声スレッドで初めて触ることにならないように、0 でない数で埋める
+        // If it is made with 0, the OS gives no memory until it is touched. To keep the audio thread from being the first to touch it, it is filled with a number other than 0
         let sound = vec![Sheet([1.0; GRID]); channels * REEL].into_boxed_slice();
         let shown = vec![1.0; shown * REEL].into_boxed_slice();
         Reel { place: NOWHERE, used: 0, id: 0, newer: None, older: None, channels, sound, shown, notes: [BLANK; REEL] }
@@ -70,7 +70,7 @@ impl Reel {
         size_of::<Reel>() + channels * REEL * size_of::<Sheet>() + shown * REEL * size_of::<f32>()
     }
 
-    /// その格子で、製品が窓に見せた値
+    /// The values the product showed in the window in that cell
     pub(crate) fn shown(&self, grid: usize) -> &[f32] {
         let count = self.shown.len() / REEL;
         &self.shown[grid * count..][..count]
@@ -80,7 +80,7 @@ impl Reel {
         &mut self.shown[grid * count..][..count]
     }
 
-    /// `grid` は、この巻きの何番目か
+    /// `grid` is which cell of this reel it is
     #[inline]
     pub(crate) fn sound(&self, channel: usize, grid: usize) -> &[f32; GRID] {
         &self.sound[grid * self.channels + channel].0
@@ -89,7 +89,7 @@ impl Reel {
     pub(crate) fn sound_mut(&mut self, channel: usize, grid: usize) -> &mut [f32; GRID] {
         &mut self.sound[grid * self.channels + channel].0
     }
-    /// 1 格子の、全部のチャンネル
+    /// All the channels of one cell
     #[inline]
     pub(crate) fn sheets(&self, grid: usize) -> &[Sheet] {
         &self.sound[grid * self.channels..][..self.channels]
@@ -104,12 +104,12 @@ impl Reel {
     }
 }
 
-// ---- 表 ---------------------------------------------------------------------
+// ---- the table --------------------------------------------------------------
 
 const SEATS: usize = 8;
 const DRAWERS: usize = 512;
 
-/// 表の中の、1 巻きの居場所
+/// Where one reel is in the table
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct Seat {
     drawer: u16,
@@ -122,7 +122,7 @@ struct Drawer {
     reel: [Option<Box<Reel>>; SEATS],
 }
 
-/// 曲の場所から、覚えた音を引く表。同じ場所を、設定違いなどで何通りか覚えておける
+/// The table that finds remembered sound by the place in the song. The same place can be remembered in several ways, with different settings for example
 pub(crate) struct Cabinet {
     drawers: Box<[Drawer]>,
     newest: Option<Seat>,
@@ -132,7 +132,7 @@ pub(crate) struct Cabinet {
 }
 
 impl Cabinet {
-    /// 同じ場所を、何通りまで覚えるか
+    /// In how many ways the same place is remembered at most
     pub(crate) const WAYS: usize = 4;
 
     pub(crate) fn new() -> Self {
@@ -146,14 +146,14 @@ impl Cabinet {
 
     #[inline]
     pub(crate) fn reel(&self, at: Seat) -> &Reel {
-        self.drawers[at.drawer as usize].reel[at.seat as usize].as_deref().expect("空の席を指している")
+        self.drawers[at.drawer as usize].reel[at.seat as usize].as_deref().expect("it points to an empty seat")
     }
     #[inline]
     pub(crate) fn reel_mut(&mut self, at: Seat) -> &mut Reel {
-        self.drawers[at.drawer as usize].reel[at.seat as usize].as_deref_mut().expect("空の席を指している")
+        self.drawers[at.drawer as usize].reel[at.seat as usize].as_deref_mut().expect("it points to an empty seat")
     }
 
-    /// この場所を覚えた、全部の巻き
+    /// All the reels that remember this place
     #[inline]
     pub(crate) fn at(&self, place: i64) -> impl Iterator<Item = (Seat, &Reel)> {
         let drawer = Self::drawer(place);
@@ -164,19 +164,19 @@ impl Cabinet {
         })
     }
 
-    /// この引き出しに、もう席がない
+    /// There is no seat left in this drawer
     pub(crate) fn is_full(&self, place: i64) -> bool {
         !self.drawers[Self::drawer(place)].place.contains(&NOWHERE)
     }
 
-    /// この引き出しで、いちばん長く使っていないもの
+    /// The one in this drawer that has not been used for the longest time
     pub(crate) fn oldest_at(&self, place: i64) -> Option<Seat> {
         let drawer = Self::drawer(place);
         let reels = self.drawers[drawer].reel.iter().enumerate().filter_map(|(seat, reel)| Some((seat, reel.as_deref()?)));
         reels.min_by_key(|(_, reel)| reel.used).map(|(seat, _)| Seat { drawer: drawer as u16, seat: seat as u16 })
     }
 
-    /// 置く。席がなければ、そのまま返す
+    /// Puts it in. If there is no seat, gives it back as it is
     pub(crate) fn put(&mut self, mut reel: Box<Reel>, place: i64, now: i64) -> Result<Seat, Box<Reel>> {
         let drawer = Self::drawer(place);
         let d = &mut self.drawers[drawer];
@@ -192,18 +192,18 @@ impl Cabinet {
         Ok(at)
     }
 
-    /// 表から外す
+    /// Takes it out of the table
     pub(crate) fn take(&mut self, at: Seat) -> Box<Reel> {
         self.unlink(at);
         let d = &mut self.drawers[at.drawer as usize];
         d.place[at.seat as usize] = NOWHERE;
-        let mut reel = d.reel[at.seat as usize].take().expect("空の席を指している");
+        let mut reel = d.reel[at.seat as usize].take().expect("it points to an empty seat");
         reel.clear();
         self.len -= 1;
         reel
     }
 
-    /// 使った
+    /// It was used
     #[inline]
     pub(crate) fn touch(&mut self, at: Seat, now: i64) {
         self.reel_mut(at).used = now;
@@ -248,40 +248,40 @@ impl Cabinet {
     }
 }
 
-// ---- 過ぎた格子 -------------------------------------------------------------
+// ---- past cells -------------------------------------------------------------
 
-/// 過ぎた 1 格子に届いたものの、指紋と、つまみの変化。いつも取っておく
+/// The fingerprint of what came in one past cell, and the changes of the knobs. Always kept
 #[derive(Clone, Copy, Default)]
 pub(crate) struct Past {
     pub print: u64,
-    pub changes: u32, // つまみの変化が始まる番号
-    pub count: u32,   // その数
+    pub changes: u32, // the number at which the changes of the knobs begin
+    pub count: u32,   // how many there are
 }
-// SAFETY: 全部のビットが 0 なら、default() と同じ値
+// SAFETY: if all bits are 0, it is the same value as default()
 unsafe impl Number for Past {}
 
-/// 1 格子に届いたもの。追いつくときに、もう一度なぞる
+/// What came in one cell. It is gone through once more when catching up
 #[derive(Clone, Copy)]
 pub(crate) struct Moment {
     pub before: Stamp,
-    pub grid: i64,  // 曲の頭から数えた格子
-    pub count: i64, // 製品に見せた、格子の番号
+    pub grid: i64,  // the cell, counted from the start of the song
+    pub count: i64, // the number of the cell shown to the product
     pub transport: Transport,
     pub past: Past,
-    pub from: u8, // 格子の中で、音が届いた範囲
+    pub from: u8, // the part of the cell in which sound came in
     pub to: u8,
     pub side_on: bool,
-    pub whole: bool, // before が、音の記憶の全部を表しているか
+    pub whole: bool, // whether before stands for the whole audio state
 }
-// SAFETY: 数と bool だけなので、全部のビットが 0 でも正しい値
+// SAFETY: there are only numbers and bool, so it is a correct value even if all bits are 0
 unsafe impl Number for Moment {}
 
-/// 過ぎた格子の輪。`moments` と音は、製品を停めている間だけ書く
+/// The ring of past cells. `moments` and the sound are written only while the product is paused
 pub(crate) struct History {
     pub pasts: Buffer<Past>,
     pub moments: Buffer<Moment>,
-    pub changes: Buffer<Change>, // 長さは 2 の累乗。番号が一周しても、続きの場所になる
-    lanes: usize,                // 入力とサイドチェーンのチャンネル
+    pub changes: Buffer<Change>, // the length is a power of 2. Even when the numbers wrap around, the place goes on from the last one
+    lanes: usize,                // the channels of the input and the side-chain
     sound: Buffer<[f32; GRID]>,
 }
 
@@ -295,7 +295,7 @@ impl History {
             sound: Buffer::new(grids * lanes)?,
         })
     }
-    /// 何格子ぶん入るか
+    /// How many cells it holds
     #[inline]
     pub(crate) fn len(&self) -> usize {
         self.pasts.len()
@@ -314,9 +314,9 @@ impl History {
     }
 }
 
-// ---- 倉庫番との受け渡し -----------------------------------------------------
+// ---- exchange with the keeper -----------------------------------------------
 
-/// 1 本のスレッドから、もう 1 本のスレッドへ渡す
+/// Hands things from one thread to another
 pub(crate) struct Pipe<T, const N: usize> {
     from: AtomicUsize,
     to: AtomicUsize,
@@ -324,7 +324,7 @@ pub(crate) struct Pipe<T, const N: usize> {
 }
 
 impl<T, const N: usize> Pipe<T, N> {
-    /// 試験で、読み書きの場所を見分ける。手順（src/tests/order.rs）の番号の順
+    /// In tests, tells the places of the reads and writes apart. In the order of the numbers in the steps (src/tests/order.rs)
     #[cfg(test)]
     pub(crate) fn spots(&self) -> Vec<usize> {
         vec![self.to.place(), self.slots[0].place(), self.from.place()]
@@ -338,7 +338,7 @@ impl<T, const N: usize> Pipe<T, N> {
     fn len(&self) -> usize {
         self.to.load(Ordering::Acquire).wrapping_sub(self.from.load(Ordering::Acquire))
     }
-    /// 渡す側。いっぱいなら、そのまま返す
+    /// The side that hands over. If it is full, gives it back as it is
     pub(crate) fn push(&self, x: Box<T>) -> Result<(), Box<T>> {
         if self.is_full() {
             return Err(x);
@@ -348,7 +348,7 @@ impl<T, const N: usize> Pipe<T, N> {
         self.to.store(to.wrapping_add(1), Ordering::Release);
         Ok(())
     }
-    /// 受け取る側
+    /// The side that receives
     pub(crate) fn pop(&self) -> Option<Box<T>> {
         let from = self.from.load(Ordering::Relaxed);
         if from == self.to.load(Ordering::Acquire) {
@@ -356,7 +356,7 @@ impl<T, const N: usize> Pipe<T, N> {
         }
         let x = self.slots[from % N].swap(null_mut(), Ordering::Acquire);
         self.from.store(from.wrapping_add(1), Ordering::Release);
-        // SAFETY: 空でなければ、push() で into_raw() したもの。取り出すときに空にするので、受け取れるのは 1 度だけ
+        // SAFETY: if it is not empty, it came from into_raw() in push(). It is emptied when taken out, so it can be received only once
         (!x.is_null()).then(|| unsafe { Box::from_raw(x) })
     }
 }
@@ -367,7 +367,7 @@ impl<T, const N: usize> Drop for Pipe<T, N> {
     }
 }
 
-/// 1 個のプラグインが、倉庫番から受け取る口。音声スレッドは、待つこともメモリを確保することもない
+/// The interface through which one plugin receives from the keeper. The audio thread neither waits nor allocates memory
 pub(crate) struct Supply {
     channels: usize,
     lanes: usize,
@@ -383,7 +383,7 @@ pub(crate) struct Supply {
     old_histories: Pipe<History, 4>,
 }
 
-/// 倉庫番が、1 個のプラグインに渡した分
+/// What the keeper has given to one plugin
 #[derive(Default)]
 pub(crate) struct Given {
     reels: usize,
@@ -399,12 +399,12 @@ impl Supply {
         }
     }
 
-    // ---- 音声スレッド ----
+    // ---- the audio thread ----
 
     pub(crate) fn ask_reels(&self, on: bool) {
         self.wants.store(on, Ordering::Relaxed);
     }
-    /// この長さの輪がほしい
+    /// Wants a ring of this length
     pub(crate) fn ask_history(&self, grids: usize) {
         self.grids.store(grids, Ordering::Relaxed);
     }
@@ -417,21 +417,21 @@ impl Supply {
     pub(crate) fn can_return(&self) -> bool {
         !self.old_reels.is_full()
     }
-    /// [`Supply::can_return`] のときだけ呼ぶ
+    /// Call it only when [`Supply::can_return`]
     pub(crate) fn return_reel(&self, reel: Box<Reel>) {
         let given = self.old_reels.push(reel);
         debug_assert!(given.is_ok());
     }
     pub(crate) fn return_history(&self, history: Box<History>) {
-        let given = self.old_histories.push(history); // 受け取った数より多くは返さないので、あふれない
+        let given = self.old_histories.push(history); // it never returns more than it received, so this does not overflow
         debug_assert!(given.is_ok());
     }
-    /// 何巻きまで持ってよいか
+    /// How many reels it may hold
     pub(crate) fn quota(&self) -> usize {
         self.quota.load(Ordering::Relaxed)
     }
 
-    // ---- 倉庫番 ----
+    // ---- the keeper ----
 
     fn wants(&self) -> bool {
         self.wants.load(Ordering::Relaxed)
@@ -460,9 +460,9 @@ impl Supply {
     }
 }
 
-// ---- 倉庫番 -----------------------------------------------------------------
+// ---- the keeper -------------------------------------------------------------
 
-/// 倉庫番。重い製品が 1 つでも動いている間だけ、0.1 秒ごとに見回って、足りないものを用意する
+/// The keeper. Only while at least one heavy product is running, looks around every 0.1 seconds and gets ready what is missing
 pub(crate) struct Warehouse {
     works: Arc<Works>,
     keeper: Option<JoinHandle<()>>,
@@ -480,7 +480,7 @@ struct Book {
     closing: bool,
 }
 
-/// 全部で使ってよいメモリ
+/// The memory that may be used in total
 const LIMIT: usize = 256 << 20;
 
 fn lock<T>(x: &Mutex<T>) -> MutexGuard<'_, T> {
@@ -488,7 +488,7 @@ fn lock<T>(x: &Mutex<T>) -> MutexGuard<'_, T> {
 }
 
 impl Warehouse {
-    /// 同じプラグインの全部で、1 人の倉庫番を使う。スレッドを作れなければエラー
+    /// All instances of the same plugin share one keeper. An error if the thread cannot be made
     pub(crate) fn open() -> io::Result<Arc<Self>> {
         static SHARED: Mutex<Weak<Warehouse>> = Mutex::new(Weak::new());
         let mut shared = lock(&SHARED);
@@ -531,7 +531,7 @@ impl Drop for Warehouse {
         lock(&self.works.book).closing = true;
         self.works.bell.notify_all();
         if let Some(keeper) = self.keeper.take() {
-            let _ = keeper.join(); // 倉庫番が途中で倒れていても、することは同じ
+            let _ = keeper.join(); // even if the keeper has fallen on the way, what to do is the same
         }
     }
 }

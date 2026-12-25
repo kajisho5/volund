@@ -1,4 +1,4 @@
-//! 製品が使う VOLUND の中身。道具の中に入れておき、forge が製品の build/volund/ に書き出す
+//! The VOLUND that a product uses. It is kept inside the tool, and forge writes it to build/volund/ of the product
 
 macro_rules! files {
     ($($name:literal)*) => { &[$(($name, include_bytes!(concat!("../src/", $name)))),*] };
@@ -7,10 +7,10 @@ macro_rules! files {
 macro_rules! more {
     ($($file:ident)*) => { &[$((concat!("view/kit/more/", stringify!($file), ".rs"), include_bytes!(concat!(env!("CARGO_MANIFEST_DIR"), "/src/view/kit/more/", stringify!($file), ".rs")))),*] };
 }
-/// 増やしていく部品。一覧は、部品の側と同じファイルから読む
+/// The parts of which there will be more. The list is read from the same file that the parts use
 const MORE: &[(&str, &[u8])] = include!("../src/view/kit/more/list.rs");
 
-/// src/ のファイル。src/tests/ は、製品では使わない
+/// The files of src/. src/tests/ is not used in a product
 pub fn files() -> impl Iterator<Item = (&'static str, &'static [u8])> {
     FILES.iter().chain(MORE).copied()
 }
@@ -128,10 +128,10 @@ const FILES: &[(&str, &[u8])] = files![
     "window/x11.rs"
 ];
 
-/// 製品から見た VOLUND の Cargo.toml
+/// The Cargo.toml of VOLUND as the product sees it
 pub fn manifest() -> String {
     format!(
-        "# volund forge が作った。中身は volund コマンドに入っている\n[package]\nname = \"volund\"\nversion = \"{}\"\nedition = \"2024\"\nrust-version = \"{}\"\n\n[lints.rust]\nunexpected_cfgs = {{ level = \"warn\", check-cfg = [\"cfg(volund_kit)\"] }}\n",
+        "# Made by volund forge. The contents are inside the volund command\n[package]\nname = \"volund\"\nversion = \"{}\"\nedition = \"2024\"\nrust-version = \"{}\"\n\n[lints.rust]\nunexpected_cfgs = {{ level = \"warn\", check-cfg = [\"cfg(volund_kit)\"] }}\n",
         env!("CARGO_PKG_VERSION"),
         env!("CARGO_PKG_RUST_VERSION")
     )

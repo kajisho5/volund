@@ -1,4 +1,4 @@
-//! S01：process() が呼ばれるたびに 1 回だけ進むので、ブロックの長さで音が変わる
+//! S01: moves on once per call of process(), so the sound changes with the block length
 
 use volund::prelude::*;
 
@@ -25,7 +25,7 @@ impl Effect for Sample {
         }
     }
     fn memory(&self, _: &Params) -> f64 {
-        1.5 // level が 1 に落ち着くまで
+        1.5 // until level settles at 1
     }
 }
 

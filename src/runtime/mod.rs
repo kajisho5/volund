@@ -1,4 +1,4 @@
-//! 製品とホストの間の仕組み（docs/spec.md 5〜9 章）。ホストの形式によらない
+//! What works between products and hosts (docs/spec.md, chapters 5–9). It does not depend on the format of the host
 
 pub(crate) mod atom;
 pub(crate) mod board;

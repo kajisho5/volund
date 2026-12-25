@@ -1,4 +1,4 @@
-//! 砂時計。音が止まると砂が落ち始め、余韻が 60 dB 下がった所で落ち切る。落ち切るまでが、残響の長さ
+//! An hourglass. The sand starts to fall when the sound stops, and the last of it falls when the tail is 60 dB down. The time that takes is the length of the reverb
 
 use crate::view::gauge::Gauge;
 use crate::view::kit::nature::Dice;
@@ -18,34 +18,34 @@ pub const ENTRY: Entry = Entry {
     make: || Box::new(Glass::new(LARGE)),
 };
 
-const TALL: f32 = 104.0; // くびれから、上と下の端まで
-const BULGE: f32 = 66.0; // いちばん太い所の半分
+const TALL: f32 = 104.0; // from the neck to the top and the bottom
+const BULGE: f32 = 66.0; // half of the widest place
 const NECK: f32 = 3.2;
-const GRAIN: f32 = 2.9; // 砂粒の間隔
-const SLOPE: f32 = 0.65; // 砂の山の傾き。33 度
-const HOP: f32 = 0.005; // 大きさを測る間隔（秒）
+const GRAIN: f32 = 2.9; // space between the grains of sand
+const SLOPE: f32 = 0.65; // slope of the pile of sand. 33 degrees
+const HOP: f32 = 0.005; // how often the level is measured (seconds)
 
 struct Glass {
     wide: f32,
-    /// 砂粒。上は、くびれへ落ちる順と逆（最後に落ちるものが前）。下は、積もる順
+    /// The grains of sand. Above, in the opposite order of falling to the neck (the last to fall comes first). Below, in the order they pile up
     above: Vec<Point>,
     below: Vec<Point>,
-    left: Spring, // 上に残っている割合
-    turn: Spring, // ひっくり返っている途中。1 で逆さ
+    left: Spring, // share that is still above
+    turn: Spring, // on the way to being turned over. 1 is upside down
     clock: f32,
-    // 余韻
+    // The tail
     sum: (f32, usize),
-    now: f32,          // 強さ。10 ミリ秒ほどの平均
-    top: f32,          // 頂点（dB）
-    low: f32,          // 頂点のあと、いちばん下がった所
-    time: f32,         // 頂点からの秒数
-    five: Option<f32>, // 5 dB 下がった時刻
-    long: Option<f32>, // 残響の長さ。下がっている途中は、いまの速さから求めたもの
+    now: f32,          // power. The average of about 10 milliseconds
+    top: f32,          // the peak (dB)
+    low: f32,          // the lowest place since the peak
+    time: f32,         // seconds since the peak
+    five: Option<f32>, // when it was 5 dB down
+    long: Option<f32>, // length of the reverb. While it is still going down, worked out from the speed so far
     done: bool,
     since: f32,
 }
 
-/// くびれから `up` 画素離れた所の、ガラスの内側の半分の幅
+/// Half the width inside the glass, `up` pixels away from the neck
 fn inside(up: f32) -> f32 {
     let t = (up / TALL).clamp(0.0, 1.0);
     let round = (1.0 - (1.0 - (t * 1.28).min(1.0)).powf(2.0)).powf(1.25);
@@ -66,7 +66,7 @@ impl Glass {
                 }
             }
         }
-        // 上は、まんなかがくぼみながら下がる。下は、山になって積もる
+        // Above, it sinks with a hollow in the middle. Below, it piles up into a hill
         let order = |mut of: Vec<Point>, key: &dyn Fn(&Point) -> f32| {
             of.sort_by(|a, b| key(a).total_cmp(&key(b)));
             of.truncate(of.len() * 62 / 100);
@@ -80,12 +80,12 @@ impl Glass {
             top: -120.0, low: -120.0, time: 0.0, five: None, long: None, done: true, since: 9.0,
         }
     }
-    /// 5 ミリ秒ごとの大きさから、頂点と、そこからの下がり方を追う
+    /// Follows the peak, and how it goes down from there, from the level every 5 milliseconds
     fn hop(&mut self, power: f32) {
         self.now += (power - self.now) * (1.0 - (-HOP / 0.008_f32).exp());
         let db = 10.0 * self.now.max(1.0e-12).log10();
         if db > -55.0 && (db >= self.top || db > self.low + 7.0) {
-            // 新しい音。上に戻って、測り直す
+            // A new sound. Back up, and measure again
             (self.top, self.low, self.time, self.five, self.done) = (db, db, 0.0, None, false);
             return;
         }
@@ -104,7 +104,7 @@ impl Glass {
         }
         let end = cross(60.0);
         if let Some(five) = self.five {
-            // 頂点のあたりは揺れるので、5 dB 下がった所から測って、60 dB 分に伸ばす
+            // It wavers around the peak, so measure from 5 dB down and stretch that to 60 dB
             let drop = self.top - self.low;
             if let Some(end) = end {
                 (self.long, self.done) = (Some((end - five) * 60.0 / 55.0), true);
@@ -119,7 +119,7 @@ impl Glass {
     fn paint(&self, to: &mut Plate) {
         let mid = at(self.wide * 0.5, HIGH * 0.5);
         let (sin, cos) = (PI * self.turn.at).sin_cos();
-        // 上が正の高さ。ひっくり返る間は、全体を回す
+        // Above is positive height. While it is being turned over, all of it is rotated
         let put = |x: f32, up: f32| at(mid.x + x * cos + up * sin, mid.y + x * sin - up * cos);
         for side in [-1.0, 1.0] {
             to.run((-44..=44).map(|k| {
@@ -138,7 +138,7 @@ impl Glass {
         for (p, r) in above.chain(below).filter(|(_, r)| *r > 0.0) {
             to.dot(p, r, 1.0);
         }
-        // 落ちている途中の砂。くびれから山の頂まで
+        // Sand on its way down. From the neck to the top of the hill
         if left > 0.0 && left < 1.0 {
             let peak = self.below.get(((1.0 - left) * many) as usize).map_or(TALL, |p| p.y + SLOPE * p.x.abs());
             let far = TALL - peak;
@@ -172,7 +172,7 @@ impl Piece for Glass {
     fn step(&mut self, seconds: f32) -> bool {
         self.since += seconds;
         let goal = self.rest();
-        // 落ちるときは音のとおりに、戻るときは吸い上げられるように
+        // Falls just as the sound does, and goes back as if sucked up
         let mut moving = self.left.go(goal, if goal < self.left.at { 0.012 } else { 0.07 }, 0.0005, seconds);
         moving |= self.turn.go(0.0, 0.09, 0.001, seconds);
         let runs = self.left.at > 0.0 && self.left.at < 1.0 && self.since < 0.25 && !self.done;
@@ -213,29 +213,29 @@ mod tests {
     use crate::tests::play;
     use std::f32::consts::TAU;
 
-    /// 0.5 秒鳴ってから、`long` 秒で 60 dB 下がる音
+    /// A sound that plays for 0.5 seconds, then goes down 60 dB in `long` seconds
     fn dying(long: f32) -> impl Fn(f32) -> [f32; 2] {
         move |time| [(TAU * (1000.0 * time).fract()).sin() * 0.5 * 10.0_f32.powf(-3.0 * (time - 0.5).max(0.0) / long); 2]
     }
 
-    /// 60 dB 下がるまでの長さを当てる
+    /// Tells how long it takes to go down 60 dB
     #[test]
     fn it_measures_the_length_of_the_reverb() {
         for long in [0.4, 1.0, 2.0] {
             let mut glass = Glass::new(LARGE);
             play(&mut glass, 0.5 + 0.5 * long, dying(long));
-            assert!((glass.left.at - 0.5).abs() < 0.08, "{long}：{}", glass.left.at);
+            assert!((glass.left.at - 0.5).abs() < 0.08, "{long}: {}", glass.left.at);
             let guess = glass.long.unwrap();
-            assert!((guess - long).abs() < 0.05, "途中で {long}：{guess}");
+            assert!((guess - long).abs() < 0.05, "partway, {long}: {guess}");
             let mut glass = Glass::new(LARGE);
             play(&mut glass, 0.7 + 1.2 * long, dying(long));
-            assert!((glass.long.unwrap() - long).abs() < 0.05, "{long}：{:?}", glass.long);
+            assert!((glass.long.unwrap() - long).abs() < 0.05, "{long}: {:?}", glass.long);
             assert_eq!(glass.left.at, 0.0);
             assert!(!glass.step(0.02));
         }
     }
 
-    /// 途中で次の音が来たら、砂は上に戻る
+    /// If the next sound comes partway, the sand goes back up
     #[test]
     fn a_new_sound_fills_it_again() {
         let mut glass = Glass::new(LARGE);
@@ -245,7 +245,7 @@ mod tests {
         assert!(glass.left.at > 0.97, "{}", glass.left.at);
     }
 
-    /// 粒の数は変わらない。上と下に、同じ数だけある
+    /// The number of grains does not change. There are as many above as below
     #[test]
     fn no_grain_is_lost() {
         let glass = Glass::new(LARGE);

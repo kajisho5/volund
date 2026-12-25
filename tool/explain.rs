@@ -1,4 +1,4 @@
-//! volund explain：検査の番号の、原因・直し方・直した例を出す。文は explain.toml にある
+//! volund explain: shows the cause, the fix and a corrected example for a check code. The text is in explain.toml
 
 use crate::cli::{Args, Opt};
 use crate::report::{Done, Problem, Report, USAGE};
@@ -11,9 +11,9 @@ pub fn options() -> Vec<Opt> {
     vec![Opt::flag("CODE", pick("S01 のような検査の番号", "a check code such as S01"))]
 }
 
-/// 番号ごとの説明
+/// The explanation of each code
 pub fn entries() -> Table {
-    toml::read(include_str!("explain.toml")).expect("explain.toml は、試験で確かめてある")
+    toml::read(include_str!("explain.toml")).expect("explain.toml is checked by a test")
 }
 
 pub fn run(args: &Args, report: &mut Report) -> Done<()> {

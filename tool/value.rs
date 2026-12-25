@@ -1,22 +1,22 @@
-//! TOML と JSON から読んだ値。JSON の形で書き出せる
+//! Values read from TOML and JSON. They can be written out as JSON
 
-/// TOML と JSON の値
+/// A value of TOML or JSON
 #[derive(Clone, Debug, PartialEq)]
 pub enum Value {
-    Null, // JSON だけ
+    Null, // only JSON
     Flag(bool),
     Whole(i64),
     Number(f64),
     Text(String),
-    Date(String), // TOML だけ
+    Date(String), // only TOML
     List(Vec<Value>),
     Table(Table),
 }
 
-/// TOML の表、JSON のオブジェクト。書いてある順に並ぶ
+/// A table of TOML, an object of JSON. In the order in which it is written
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Table {
-    pub line: usize, // 始まりの行の番号。JSON では 0
+    pub line: usize, // the number of the line where it starts. 0 in JSON
     pub made: Made,
     pub items: Vec<Item>,
 }
@@ -28,14 +28,14 @@ pub struct Item {
     pub value: Value,
 }
 
-/// 表の作られ方。TOML では、これで、あとから足せるかが決まる
+/// How a table was made. In TOML this decides whether more can be added later
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub enum Made {
     #[default]
-    Closed, // { } で書いたもの。JSON も
-    Header,  // [a] か [[a]]
-    Implied, // [a.b] の a
-    Dotted,  // a.b = 1 の a
+    Closed, // written with { }. JSON too
+    Header,  // [a] or [[a]]
+    Implied, // the a of [a.b]
+    Dotted,  // the a of a.b = 1
 }
 
 impl Table {
@@ -48,7 +48,7 @@ impl Table {
     pub fn has(&self, key: &str) -> bool {
         self.get(key).is_some()
     }
-    /// key が書いてある行。表なら、その見出しの行
+    /// The line on which key is written. For a table, the line of its heading
     pub fn line_of(&self, key: &str) -> Option<usize> {
         let item = self.items.iter().find(|item| item.key == key)?;
         Some(if let Value::Table(table) = &item.value { table.line } else { item.line })
@@ -56,7 +56,7 @@ impl Table {
 }
 
 impl Value {
-    /// 表の中の値。なければ Null
+    /// The value inside a table. Null if there is none
     pub fn at(&self, key: &str) -> &Value {
         let Value::Table(table) = self else { return &Value::Null };
         table.get(key).unwrap_or(&Value::Null)
@@ -64,7 +64,7 @@ impl Value {
     pub fn text(&self) -> Option<&str> {
         if let Value::Text(text) = self { Some(text) } else { None }
     }
-    /// 整数も小数も
+    /// Integers as well as decimals
     pub fn number(&self) -> Option<f64> {
         match self {
             Value::Whole(n) => Some(*n as f64),
@@ -78,26 +78,26 @@ impl Value {
     pub fn flag(&self) -> Option<bool> {
         if let Value::Flag(on) = self { Some(*on) } else { None }
     }
-    /// 並びでなければ空
+    /// Empty if it is not a list
     pub fn list(&self) -> &[Value] {
         if let Value::List(list) = self { list } else { &[] }
     }
 
-    /// 表の終わりに足す
+    /// Adds it to the end of the table
     pub fn set(&mut self, key: &str, value: Value) {
         if let Value::Table(table) = self {
             table.items.push(Item { key: key.to_string(), line: 0, value });
         }
     }
 
-    /// 1 つごとに行を変えて、2 文字ずつ字下げした JSON
+    /// JSON with a line for each item, indented by 2 characters
     pub fn pretty(&self) -> String {
         let mut out = String::new();
         self.write(&mut out, Some(0));
         out
     }
 
-    /// depth は、字下げの深さ。None なら 1 行にする
+    /// depth is the depth of the indent. With None, all on one line
     fn write(&self, out: &mut String, depth: Option<usize>) {
         match self {
             Value::Null => *out += "null",
@@ -125,7 +125,7 @@ impl std::fmt::Display for Value {
     }
 }
 
-/// 括弧の中に、「,」で区切って並べる
+/// Lists the items inside the brackets, separated by ","
 fn series<T>(out: &mut String, depth: Option<usize>, [open, close]: [char; 2], all: &[T], each: impl Fn(&T, &mut String, Option<usize>)) {
     let inside = depth.map(|depth| depth + 1);
     let turn = |out: &mut String, depth: Option<usize>| {
@@ -148,7 +148,7 @@ fn series<T>(out: &mut String, depth: Option<usize>, [open, close]: [char; 2], a
     out.push(close);
 }
 
-/// JSON の文字列。TOML の文字列としても読める
+/// A string of JSON. It can also be read as a string of TOML
 pub fn quoted(text: &str) -> String {
     let mut out = String::from("\"");
     for c in text.chars() {
@@ -163,7 +163,7 @@ pub fn quoted(text: &str) -> String {
     out + "\""
 }
 
-/// 表を作る
+/// Makes a table
 pub fn table<const N: usize>(items: [(&str, Value); N]) -> Value {
     let items = items.into_iter().map(|(key, value)| Item { key: key.to_string(), line: 0, value });
     Value::Table(Table { items: items.collect(), ..Table::default() })

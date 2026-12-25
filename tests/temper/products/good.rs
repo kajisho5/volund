@@ -1,10 +1,10 @@
-//! 正しい見本：先読みの遅延、こだま、サイドチェーン、段階のあるつまみ、雑音をひととおり使う
+//! A correct sample: uses lookahead latency, an echo, the side-chain, a knob with steps, and noise
 
 use volund::prelude::*;
 
 volund::params!();
 
-const ECHO: f64 = 0.05; // 秒
+const ECHO: f64 = 0.05; // seconds
 
 #[derive(Default)]
 struct Sample {
@@ -42,7 +42,7 @@ impl Effect for Sample {
             let key = b.side(0).map_or(0.0, |side| side[i].abs());
             self.level += (key - self.level) * self.follow;
             self.seed = self.seed.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
-            let hiss = self.seed as i32 as f32 * 1e-16; // −130 dBFS あたり
+            let hiss = self.seed as i32 as f32 * 1e-16; // around −130 dBFS
             let duck = gain(p.drive.at(i)) / (1.0 + 4.0 * self.level);
             for c in 0..b.channels() {
                 let (x, y) = b.io(c);
@@ -60,7 +60,7 @@ impl Effect for Sample {
         self.ahead[0].len()
     }
     fn tail(&self, _: &Params) -> f64 {
-        15.0 * ECHO // 半分ずつ 14 回で 80 dB 下がる
+        15.0 * ECHO // halving 14 times brings it down by 80 dB
     }
 }
 

@@ -1,5 +1,5 @@
-//! 音の絵。線・丸・面の「どこに、どれだけの太さで」の式だけでできていて、音の大きさがその式に入る。
-//! 立体（`solid.rs`）は、引くと回る。グラフ（`graph.rs`）は、押している間止まる。どちらも、音が止まれば描くのをやめる
+//! Pictures of sound. Made only of formulas for where lines, dots and faces go and how thick they are, with the level of the sound going into them.
+//! Solids (`solid.rs`) turn when dragged. Graphs (`graph.rs`) hold still while pressed. Both stop drawing when the sound stops
 
 use super::field::Field;
 use crate::view::line::{Area, Point, at};
@@ -9,10 +9,10 @@ use crate::view::plate::{Knot, Plate};
 use crate::view::sheet::{INK, Sheet};
 use std::f32::consts::{PI, TAU};
 
-/// 式を書くときの大きさ。どの絵も、まんなかが (180, 165) の 360×330 として書く
+/// The size the formulas are written for. Every picture is written as 360×330 with its middle at (180, 165)
 pub const MID: Point = Point { x: 180.0, y: 165.0 };
 
-/// 立体の中の場所。右、上、奥
+/// A place in a solid. Right, up, into the depth
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Spot(pub f32, pub f32, pub f32);
 
@@ -37,11 +37,11 @@ impl Spot {
     }
 }
 
-/// 立体を見る向き
+/// The direction a solid is seen from
 #[derive(Clone, Copy)]
 pub struct Eye {
-    side: (f32, f32), // 横に回す角度の、sin と cos
-    lift: (f32, f32), // 上から見下ろす角度の、sin と cos
+    side: (f32, f32), // sin and cos of the angle turned sideways
+    lift: (f32, f32), // sin and cos of the angle looked down from above
     size: f32,
     dark: bool,
 }
@@ -52,7 +52,7 @@ impl Eye {
         let q = Spot(c * p.0 + s * p.2, p.1, c * p.2 - s * p.0);
         Spot(q.0, d * q.1 + t * q.2, d * q.2 - t * q.1)
     }
-    /// もう回してある場所を、紙の上へ。2 つめは近さ（まんなかが 1）
+    /// Puts a place that is already turned onto the paper. The second value is how near it is (1 in the middle)
     pub fn flat(&self, p: Spot) -> (Point, f32) {
         let near = 4.2 / (4.2 + p.2).max(0.5);
         (at(MID.x + p.0 * self.size * near, MID.y - p.1 * self.size * near), near)
@@ -60,27 +60,27 @@ impl Eye {
     pub fn see(&self, p: Spot) -> (Point, f32) {
         self.flat(self.turn(p))
     }
-    /// もう回してある向き `n` の面の、線の太さ。白い地では影が、黒い地では光が太くなる
+    /// Thickness of the lines on a face that points to `n`, already turned. On white ground the shadow is thick, on black ground the light
     pub fn lit(&self, n: Spot) -> f32 {
         let light = n.unit().dot(Spot(-0.53, 0.66, -0.53)).clamp(0.0, 1.0);
         if self.dark { light } else { 1.0 - light }
     }
 }
 
-/// 絵 1 枚を描くのに要るもの
+/// What it takes to draw one picture
 pub struct Scene<'a> {
     pub field: &'a Field,
-    /// 音が鳴っている間だけ進む時計（秒）
+    /// A clock that moves only while sound plays (seconds)
     pub clock: f32,
     pub dark: bool,
-    /// 縦に対する横の長さ。360×330 なら 1
+    /// Width against height. 1 for 360×330
     pub broad: f32,
     turn: (f32, f32),
 }
 
-/// 音の部分ごとの大きさ。0.1〜1
+/// Level of each part of the sound. 0.1 to 1
 impl Scene<'_> {
-    /// 高さ `k`（0〜25）の、`ago` 秒前
+    /// At pitch `k` (0 to 25), `ago` seconds ago
     pub fn band(&self, k: f32, ago: f32) -> f32 {
         0.1 + 0.9 * self.field.at(k, ago)
     }
@@ -96,40 +96,40 @@ impl Scene<'_> {
     pub fn all(&self, ago: f32) -> f32 {
         self.field.part(super::field::Part::All, ago)
     }
-    /// 波形の、いちばん大きい所（0〜1）
+    /// The highest place of the waveform (0 to 1)
     pub fn peak(&self, ago: f32) -> f32 {
         let (low, high) = self.field.peaks(ago);
         high.max(-low).min(1.0)
     }
-    /// ゆっくり 1 周する角度。`seconds` 秒で 1 周
+    /// An angle that slowly goes around once, in `seconds` seconds
     pub fn round(&self, seconds: f32) -> f32 {
         (self.clock / seconds).fract() * TAU
     }
-    /// 見る向き。`side` と `lift` に、引いて回した分を足す
+    /// The direction it is seen from. Adds what dragging has turned to `side` and `lift`
     pub fn eye(&self, side: f32, lift: f32, size: f32) -> Eye {
         let lift = (lift + self.turn.1).clamp(-0.5 * PI, 0.5 * PI);
         Eye { side: (side + self.turn.0).sin_cos(), lift: lift.sin_cos(), size, dark: self.dark }
     }
-    /// 横に広げた場所。左の端が 0、右の端が 1
+    /// A place spread across the width. The left end is 0, the right end 1
     pub fn along(&self, t: f32) -> f32 {
         MID.x + (t - 0.5) * 328.0 * self.broad
     }
 }
 
-/// 線を `n` 本。`draw` は、何本めかと、線の上の場所（0〜1）から、太さと濃さを返す
+/// `n` lines. `draw` is given which line and where on it (0 to 1), and returns the thickness and the shade
 pub fn lines(to: &mut Plate, n: usize, cuts: usize, draw: impl Fn(f32, f32) -> Knot) {
     for i in 0..n {
         to.run((0..=cuts).map(|j| draw(i as f32, j as f32 / cuts as f32)));
     }
 }
-/// 丸を `n` 個
+/// `n` dots
 pub fn dots(to: &mut Plate, n: usize, draw: impl Fn(f32) -> Knot) {
     for i in 0..n {
         let (p, r, shade) = draw(i as f32);
         to.dot(p, r, shade);
     }
 }
-/// 0 と 1 で、なめらかに止まる
+/// Comes to a smooth stop at 0 and at 1
 pub fn smooth(from: f32, to: f32, x: f32) -> f32 {
     let t = ((x - from) / (to - from)).clamp(0.0, 1.0);
     t * t * (3.0 - 2.0 * t)
@@ -137,12 +137,12 @@ pub fn smooth(from: f32, to: f32, x: f32) -> f32 {
 
 type Draw = fn(&mut Plate, &Scene);
 
-/// 動き
+/// How it moves
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Hand {
-    /// 引くと回る
+    /// Turns when dragged
     Turn,
-    /// 押している間、止まる
+    /// Holds still while pressed
     Hold,
 }
 
@@ -150,10 +150,10 @@ pub struct Form {
     draw: Draw,
     hand: Hand,
     size: (f32, f32),
-    plot: Area, // 板を置く所
+    plot: Area, // where the plate goes
     field: Field,
     clock: f32,
-    /// 時計の進む速さ。音が鳴り始めると、ゆっくり 1 になる
+    /// How fast the clock moves. Slowly becomes 1 when sound starts
     pace: f32,
     turn: [Spring; 2],
     goal: [f32; 2],
@@ -189,7 +189,7 @@ impl Piece for Form {
             self.pace = 0.0;
         }
         if !still {
-            // 何日も鳴らしても、細かい動きが粗くならないように、12 分で初めに戻す。どの動きの 1 周もちょうど割り切れる
+            // Goes back to the start every 12 minutes, so that fine motion does not get coarse after days of playing. Every motion fits a whole number of times
             self.clock = (self.clock + seconds * self.pace).rem_euclid(720.0);
         }
         let mut moving = false;
@@ -241,7 +241,7 @@ impl Piece for Form {
     fn changed(&self) -> bool {
         self.goal != [0.0; 2]
     }
-    /// 近いほうへ回って戻る
+    /// Turns back the shorter way around
     fn reset(&mut self) {
         let whole = (self.goal[0] / TAU).round() * TAU;
         self.turn[0].at -= whole;
@@ -254,7 +254,7 @@ impl Piece for Form {
     }
 }
 
-/// 段に合わせて、間をなめらかに
+/// Follows the steps, smooth in between
 pub fn ramp(x: f32, points: &[(f32, f32)]) -> f32 {
     let after = points.iter().position(|p| p.0 >= x).unwrap_or(points.len() - 1).max(1);
     let (a, b) = (points[after - 1], points[after]);

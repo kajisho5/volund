@@ -1,4 +1,4 @@
-//! どの OS 用も Rust だけでつなぐための部品（tool/kit.rs）。本物のリンカーが読めるかは、tests/forge/systems.rs が見る
+//! The parts for linking for every OS with Rust alone (tool/kit.rs). Whether a real linker can read them is checked by tests/forge/systems.rs
 
 use super::scene::Scene;
 use crate::kit::{Kit, NAMES, TARGETS, Target, cpu, is_math, learn, prepare, universal};
@@ -8,7 +8,7 @@ use std::fs;
 const LISTS: [(&str, &str); 3] =
     [("windows", include_str!("../kit/windows.txt")), ("macos", include_str!("../kit/macos.txt")), ("linux", include_str!("../kit/linux.txt"))];
 
-/// 1 つの名前が 2 か所にあると、どちらにつながるか分からない
+/// If one name is in 2 places, nobody knows which one it is linked to
 #[test]
 fn each_name_is_in_one_place() {
     for (os, list) in LISTS {
@@ -26,7 +26,7 @@ fn each_name_is_in_one_place() {
                 }
             }
             assert!(seen.len() > 150, "{os} {arch}: {}", seen.len());
-            // 計算の関数は、OS のものを使わない。どの名前にも、f32 用（終わりに f）と、Mac の下線がある
+            // the math functions of the OS are not used. Every name also has one for f32 (with f at the end) and one with the underscore of the Mac
             let math = ["sin", "cosf", "__sincos_stret", "_powf", "fmaf", "floor", "roundf", "exp10", "tgammaf", "lgamma_r"];
             assert_eq!(seen.iter().find(|name| math.contains(name) || is_math(name)), None, "{os} {arch}");
         }
@@ -40,7 +40,7 @@ fn targets() {
     assert!(here.os == std::env::consts::OS && here.suffix() == std::env::consts::DLL_SUFFIX);
 }
 
-/// ほかの OS か CPU 用のファイルを、開く前に見分ける
+/// Tells files for another OS or CPU apart before opening them
 #[test]
 fn files_for_other_systems() {
     let elf = |machine: u16| [&b"\x7fELF\x02\x01\x01\0\0\0\0\0\0\0\0\0\x03\0"[..], &machine.to_le_bytes()].concat();
@@ -53,14 +53,14 @@ fn files_for_other_systems() {
     let files = [("windows", pe(0x8664)), ("windows-arm", pe(0xaa64)), ("macos", universal(std::slice::from_ref(&mach))), ("macos", mach), ("linux", elf(62)), ("linux-arm", elf(183))];
     for target in &TARGETS {
         for (name, head) in &files {
-            assert_eq!(target.is_foreign(head), *name != target.name, "{} で {name} 用を見る", target.name);
+            assert_eq!(target.is_foreign(head), *name != target.name, "{} looks at one for {name}", target.name);
         }
-        assert!(target.is_foreign(&elf(40)) && target.is_foreign(&pe(0x14c))); // 32 ビット用
-        assert!([&b""[..], b"#!/bin/sh", b"\x7fEL"].into_iter().all(|head| !target.is_foreign(head))); // 開いてみないと分からない
+        assert!(target.is_foreign(&elf(40)) && target.is_foreign(&pe(0x14c))); // for 32 bits
+        assert!([&b""[..], b"#!/bin/sh", b"\x7fEL"].into_iter().all(|head| !target.is_foreign(head))); // not known until it is opened
     }
 }
 
-/// 部品を書くのは、変わったときだけ。書いたら、cargo に作り直させる
+/// The parts are written only when they have changed. Once written, they make cargo build again
 #[test]
 fn parts_for_the_linker() {
     let scene = Scene::new();
@@ -74,12 +74,12 @@ fn parts_for_the_linker() {
         let listed = if triple.contains("windows") { "CloseHandle" } else if triple.contains("apple") { "_free" } else { "free" };
         fs::write(folder.join("more.txt"), format!("NtBrandNew\n{listed}\nbrand_new\n")).unwrap();
         let more = prepare(&folder, triple).unwrap();
-        assert_eq!((more.is_new, more.guessed), (true, vec!["NtBrandNew".to_string(), "brand_new".to_string()])); // 一覧に入ったものは、もう推し量らない
+        assert_eq!((more.is_new, more.guessed), (true, vec!["NtBrandNew".to_string(), "brand_new".to_string()])); // what is in the list now is no longer guessed
         assert!(has("NtBrandNew\0ntdll.dll") == triple.contains("windows") && has("brand_new"));
     }
 }
 
-/// 足すのは、標準ライブラリが使う名前だけ。製品の書き間違いは、エラーのまま
+/// Only names that the standard library uses are added. A typing mistake in a product stays an error
 #[test]
 fn names_from_the_messages() {
     let scene = Scene::new();
@@ -107,7 +107,7 @@ rust-lld: error: undefined symbol: missing
     assert_eq!(learned("d", linux.split_once("\n\n").unwrap().1), (false, false, String::new()));
 }
 
-/// macOS の、2 種類の CPU 用をまとめたファイル
+/// A macOS file that holds the ones for 2 kinds of CPU
 #[test]
 fn two_kinds_of_mac() {
     let part = |cpu: u32, size: usize| [&0xfeed_facf_u32.to_le_bytes()[..], &cpu.to_le_bytes(), &3_u32.to_le_bytes(), &vec![7; size]].concat();

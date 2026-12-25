@@ -1,4 +1,4 @@
-//! S04：0.7 秒のこだまがあるのに、残響の長さを報告しない（既定の 0.1 秒のまま）。曲の位置が戻ると、こだまを消す
+//! S04: has an echo of 0.7 seconds but does not report its tail (it stays at the default of 0.1 seconds). When the song position goes back, it clears the echo
 
 mod delay;
 

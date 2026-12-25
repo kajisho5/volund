@@ -1,47 +1,47 @@
 # @NAME@
 
-VOLUND で作るオーディオプラグイン。音の処理は Rust。
-書く前に、次を実行して読む。設定の項目、Rust の API、守ること、例が 1 つにまとまっている。
+An audio plugin made with VOLUND. The DSP is written in Rust.
+Before you write anything, run this and read it. The settings, the Rust API, the rules and an example are all in one place.
 
 ```bash
 volund docs guide
 ```
 
-フィルター・歪み・コンプ・残響などの部品は `volund docs parts` にあるので、自分で書く前に探す。ほかは、`volund docs latency` のように言葉で引く。
+Filters, distortion, compressors, reverb and other parts are in `volund docs parts`: look there before you write your own. Look anything else up by word, as in `volund docs latency`.
 
-## 直す場所
+## Where to make changes
 
-| ファイル | 中身 |
+| File | Contents |
 | --- | --- |
-| `volund.toml` | 製品の情報とパラメータ。つまみを足す・変えるのは、ここだけ |
-| `src/lib.rs` | 音の処理 |
-| `volund.lock` | つまみの番号の記録。最初の `volund check` が作る。人も AI も直さず、`volund.toml` と一緒にコミットする |
-| `Cargo.toml` | Rust のプロジェクトの設定。ふだんは直さない。`Cargo.lock` は cargo が作るので、一緒にコミットする |
-| `tests/states/` | 公開したバージョンの曲と、その音の記録。`volund temper --record` が書く。人も AI も直さず、コミットする |
-| `build/` | できたもの。コミットしない |
+| `volund.toml` | The product and its parameters. This is the only place to add or change a parameter |
+| `src/lib.rs` | The DSP |
+| `volund.lock` | The record of the parameter numbers. The first `volund check` makes it. Neither people nor AI edit it. Commit it together with `volund.toml` |
+| `Cargo.toml` | The settings of the Rust project. You normally leave it alone. cargo makes `Cargo.lock`; commit that as well |
+| `tests/states/` | Songs of released versions and records of their sound. `volund temper --record` writes them. Neither people nor AI edit them. Commit them |
+| `build/` | What was built. Do not commit it |
 
-## 進め方
+## How to work
 
-1. 直したら、`volund check`（設定と番号）、`volund forge`（ビルド）、`volund temper --quick`（検査）の順に通す。
-2. 出た問題には、場所・原因・直し方が付く。番号の意味は `volund explain C03`。どのコマンドも、`--json` で機械が読む形になる。
-3. 通らない検査は、ごまかさずに人へ伝える。
-4. 公開するときは、全部の検査（`volund temper`）のあとで `volund temper --record` を実行し、今のバージョンの曲と音を残す。次からは、直したときに前の曲の音が変わると、検査 S14 で止まる。
+1. After a change, run `volund check` (settings and numbers), `volund forge` (build) and `volund temper --quick` (tests), in this order.
+2. Every problem comes with the place, the cause and the fix. `volund explain C03` tells you what a code means. Every command takes `--json`, for output that machines can read.
+3. When a check does not pass, do not work around it. Tell a person.
+4. When you release, run all the checks (`volund temper`) and then `volund temper --record`, which keeps songs of the current version and their sound. From then on, check S14 stops you if a change alters the sound of those songs.
 
-## 音の処理の決まり
+## Rules for the DSP
 
-- 係数の計算は `control()`（32 サンプルごと）、音の計算は `process()`、音の記憶を消すのは `reset()`。
-- この 3 つは音声スレッドで動く。メモリの確保、ロック、ファイル、文字の出力をしない。
-- 長さがレートで変わる置き場は、`prepare()` の中で `setup.buffer::<f32>(n)` から受け取る。`Vec` や `Box` は使わない。
-- つまみは `p.<id>` で読む（id の `.` は `_`）。`.at(i)` は i 番目の値、`.gain(i)` は dB をゲインに直した値、`.now()` は格子の頭の値、段階は `p.shape == Shape::Hard`。
-- 遅延を足すなら `latency()`、音が残るなら `tail()` で、本当の長さを返す。
-- Mix・Output・Bypass は共通の枠が受け持つ。自分では書かない。
-- `unsafe` は使わない（`#![forbid(unsafe_code)]` を外さない）。
+- Compute coefficients in `control()` (every 32 samples) and audio in `process()`. `reset()` clears the audio state.
+- These three run on the audio thread. Do not allocate memory, take locks, touch files or print in them.
+- Buffers whose length depends on the sample rate come from `setup.buffer::<f32>(n)` in `prepare()`. Do not use `Vec` or `Box`.
+- Read a parameter as `p.<id>` (dots in the id become `_`). `.at(i)` is the value at sample i, `.gain(i)` is that value turned from dB into a gain, and `.now()` is the value at the start of the grid cell. For steps, write `p.shape == Shape::Hard`.
+- If you add latency, return its true length from `latency()`. If sound remains after the input stops, return its true length from `tail()`.
+- The frame takes care of Mix, Output and Bypass. Do not write them yourself.
+- Do not use `unsafe`, and do not remove `#![forbid(unsafe_code)]`.
 
-## 人がすること
+## What only people do
 
-- `volund.lock` をコミットしたあとで、パラメータの範囲・曲線・段階の順番を変える（`volund check --break`）。新しい id で足すだけなら、人はいらない。
-- 前のバージョンの曲の音を、わざと変える（`volund.toml` の `version` を上げて、`volund temper --record`）。
-- 検査の基準をゆるめる（`volund.toml` の `[[temper.allow]]`）。
-- 署名と公開。
+- Changing the range, curve or order of steps of a parameter after `volund.lock` has been committed (`volund check --break`). Adding a parameter under a new id needs no person.
+- Changing the sound of songs from previous versions on purpose (raise `version` in `volund.toml`, then `volund temper --record`).
+- Relaxing the limit of a check (`[[temper.allow]]` in `volund.toml`).
+- Signing and releasing.
 
-鍵、証明書、AAX の SDK は、このフォルダに入れない。
+Keep keys, certificates and the AAX SDK out of this folder.

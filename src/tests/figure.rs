@@ -1,5 +1,5 @@
-//! 設計書の図を、窓の部品と同じ線と書体で描く（SVG）。太い線は 1 つの図に 1 本の道だけで、あとは細い。
-//! 順番の図は、order.rs の手順を動かした結果から作るので、手順が変われば図も変わる
+//! Draws the figures of the design document with the same lines and typeface as the window parts (SVG). Only one path per figure is bold, the rest is thin.
+//! The figure of the order is made from the result of running the steps in order.rs, so when the steps change, the figure changes too
 
 use super::button::{PUSHES, TURNS as PRESSES};
 use super::cost::{BUDGET, Case};
@@ -24,7 +24,7 @@ const BODY: Type = Type { size: 13.0, weight: 480.0, gap: 0.0 };
 const WIDE: f32 = 760.0;
 const EDGE: f32 = 20.0;
 
-/// 日本語と英語
+/// Japanese and English
 #[derive(Clone, Copy)]
 struct Say(&'static str, &'static str);
 
@@ -35,7 +35,7 @@ struct Paper {
     timed: String,
     mark: usize,
     style: String,
-    shapes: BTreeMap<String, String>, // 使った文字の形。同じ文字は、1 度だけ置いて使い回す
+    shapes: BTreeMap<String, String>, // the shapes of the letters that were used. The same letter is placed only once and used again
 }
 
 impl Paper {
@@ -60,7 +60,7 @@ impl Paper {
         writeln!(self.body, "<circle cx=\"{}\" cy=\"{}\" r=\"{r}\" fill=\"currentColor\"/>", p.x, p.y).unwrap();
     }
 
-    /// 改行ごとに 1 行。`p` は 1 行目の下の線
+    /// One line for each line break. `p` is the baseline of the first line
     fn text(&mut self, text: Say, p: Point, how: Type, shade: f32, from: Side) {
         let step = (how.size * 1.42).round();
         for (i, line) in self.pick(text).split('\n').enumerate() {
@@ -72,7 +72,7 @@ impl Paper {
                 Right => wide,
             };
             let tone = if shade < 1.0 { format!(" fill-opacity=\"{shade}\"") } else { String::new() };
-            // 英数字は輪郭で入れる。どの PC で見ても、同じ書体になる
+            // Latin letters and digits go in as outlines. The typeface is then the same on whatever PC it is seen
             if let Some(letters) = letters(line, how) {
                 let round = |x: f32| (x * 100.0).round() / 100.0;
                 write!(self.body, "<g transform=\"translate({} {})scale({})\" fill=\"currentColor\"{tone}>", round(left), round(p.y), how.size / 1000.0).unwrap();
@@ -102,7 +102,7 @@ impl Paper {
         self.text(text, p, BODY, 0.6, from);
     }
 
-    /// ここから close() までは、左から右へ、時間が進むにつれて現れる
+    /// From here to close(), everything appears from left to right as time goes on
     fn open(&mut self) {
         self.mark = self.body.len();
     }
@@ -111,7 +111,7 @@ impl Paper {
         self.timed += &part;
     }
 
-    /// 道の上を流れる点
+    /// A dot that flows along a path
     fn flow(&mut self, path: &str, r: f32, seconds: f32, delay: f32) {
         writeln!(self.body, "<circle class=\"go\" r=\"{r}\" fill=\"currentColor\" style=\"offset-path:path('{path}');animation-duration:{seconds}s;animation-delay:-{delay}s\"/>").unwrap();
         if self.style.is_empty() {
@@ -121,7 +121,7 @@ impl Paper {
 
     fn end(mut self, dark: bool, title: Say) -> String {
         if !self.timed.is_empty() {
-            // 透明な四角で、切り取る割合の基準を、図の全体にそろえる
+            // A transparent rectangle makes the whole figure the basis of the percentage that is clipped
             let all = format!("<path d=\"M0 0H{WIDE}V{}H0Z\"/>", self.tall);
             write!(self.body, "<use href=\"#all\" opacity=\".16\"/>\n<g class=\"now\">{all}<g id=\"all\">\n{}</g></g>\n", self.timed).unwrap();
             self.style += "@keyframes now{0%,4%{clip-path:inset(0 81% 0 0)}62%,100%{clip-path:inset(0)}}.now{animation:now 8s linear infinite}@media(prefers-reduced-motion:reduce){.now{animation:none}}";
@@ -139,12 +139,12 @@ impl Paper {
     }
 }
 
-// ---- 1 格子ごとの道（docs/design.md 7.4） ----
+// ---- The path of each grid cell (docs/design.md 7.4) ----
 
 fn paths(english: bool) -> (Paper, Say) {
     let (mut to, mid) = (Paper::new(english, 348.0), 176.0);
     let (fork, join, end) = (232.0, 628.0, WIDE - EDGE);
-    // 32 サンプルずつに切れた線
+    // A line cut into pieces of 32 samples
     let step = 26.0;
     let mut x = fork - 8.0 * step;
     while x < fork {
@@ -181,19 +181,19 @@ fn paths(english: bool) -> (Paper, Say) {
     (to, Say("1 格子（32 サンプル）ごとに、3 つの道のどれかを通る", "Each step of 32 samples takes one of three paths"))
 }
 
-// ---- 音から窓へ（docs/design.md 11.1） ----
+// ---- From the sound to the window (docs/design.md 11.1) ----
 
 fn meters(english: bool) -> (Paper, Say) {
     let (mut to, mid, r) = (Paper::new(english, 372.0), at(380.0, 176.0), 104.0);
     let (top, low) = (mid.y - r, mid.y + r + 24.0);
-    // 1 本の線が、左から来て、輪に乗り、右へ出ていく
+    // One line comes in from the left, gets onto the ring and leaves to the right
     let turn = 44.0;
     let way = format!(
         "M{EDGE} {top}H{}A{r} {r} 0 0 1 {} {}V{}C{} {} {} {low} {} {low}H{}",
         mid.x, mid.x + r, mid.y, low - turn, mid.x + r, low - turn * 0.4, mid.x + r + turn * 0.4, mid.x + r + turn, WIDE - EDGE
     );
     to.line(&format!("M{} {}A{r} {r} 0 1 1 {} {top}", mid.x + r, mid.y, mid.x), THIN, 0.5);
-    // 1 目盛りずつ回す。sin() は OS によって最後の桁が違い、図が変わってしまう
+    // Turn by one mark at a time. The last digit of sin() differs by OS, and that would change the figure
     let (mut sin, mut cos) = (0.0_f64, 1.0_f64);
     for i in 0..48 {
         if i > 12 {
@@ -201,7 +201,7 @@ fn meters(english: bool) -> (Paper, Say) {
             let (a, b) = (r - 10.0, r - 5.0);
             to.line(&format!("M{:.1} {:.1}L{:.1} {:.1}", mid.x + sin * a, mid.y - cos * a, mid.x + sin * b, mid.y - cos * b), THIN, 0.5);
         }
-        let (s, c) = (0.13052619222005157, 0.9914448613738104); // 360 度の 48 分の 1
+        let (s, c) = (0.13052619222005157, 0.9914448613738104); // 1/48 of 360 degrees
         (sin, cos) = (sin * c + cos * s, cos * c - sin * s);
     }
     to.line(&way, BOLD, 1.0);
@@ -221,16 +221,16 @@ fn meters(english: bool) -> (Paper, Say) {
     (to, Say("音のスレッドから窓へ、待たずに音を渡す輪", "The ring that hands sound to the window without waiting"))
 }
 
-// ---- 製品の前と後を比べる（docs/design.md 11.1） ----
+// ---- Comparing before and after the product (docs/design.md 11.1) ----
 
 fn change(english: bool) -> (Paper, Say) {
     let mut to = Paper::new(english, 284.0);
     let (up, down, fork, meet) = (76.0, 212.0, 166.0, 606.0);
-    let (a, b) = (304.0, 456.0); // 遅れの始まりと終わり
+    let (a, b) = (304.0, 456.0); // the start and the end of the latency
     let middle = 0.5 * (a + b);
     let main = format!("M{EDGE} {down}H{}", WIDE - EDGE);
     let side = format!("M{EDGE} {down}H{fork}C{} {down} {} {up} {} {up}H{}", fork + 40.0, fork + 28.0, fork + 68.0, WIDE - EDGE);
-    to.line(&side, THIN, 0.5); // 分かれるまでは、太い線の下に隠れる
+    to.line(&side, THIN, 0.5); // hidden under the bold line until they part
     for x in [a, b] {
         for y in [up, down] {
             to.line(&format!("M{x} {}V{}", y - 7.0, y + 7.0), THIN, 0.5);
@@ -256,31 +256,31 @@ fn change(english: bool) -> (Paper, Say) {
     (to, Say("入った音を製品の遅れの分だけ待たせて、出た音と比べる", "The sound going in waits as long as the plugin is late, then meets the sound coming out"))
 }
 
-// ---- 窓のボタンから音へ（docs/design.md 11.1） ----
+// ---- From a button in the window to the sound (docs/design.md 11.1) ----
 
 fn button(english: bool) -> (Paper, Say) {
     let mut to = Paper::new(english, 330.0);
     let (wide, tall, high, low, turn) = (126.0, 34.0, 88.0, 226.0, 44.0);
-    let (a, b) = (EDGE + wide, WIDE - EDGE - wide); // 左のボタンの右の端と、右のボタンの左の端
+    let (a, b) = (EDGE + wide, WIDE - EDGE - wide); // the right edge of the left button and the left edge of the right button
     let frame = |x: f32| format!("M{x} {}h{wide}v{tall}h-{wide}Z", high - tall * 0.5);
-    let grid = f32::from(u8::try_from(crate::GRID).unwrap()); // 1 サンプルを 1 画素で描く
+    let grid = f32::from(u8::try_from(crate::GRID).unwrap()); // one sample is drawn as one pixel
     let (from, till) = (a + 2.0 * turn + 20.0, b - 2.0 * turn - 20.0);
     to.line(&format!("M{EDGE} {low}H{}", WIDE - EDGE), THIN, 0.5);
     let ticks = ((WIDE - 2.0 * EDGE) / grid) as usize;
-    let land = (0..=ticks).map(|i| EDGE + grid * i as f32).find(|x| *x >= from).unwrap(); // 格子の頭
+    let land = (0..=ticks).map(|i| EDGE + grid * i as f32).find(|x| *x >= from).unwrap(); // the start of a cell
     for i in 0..=ticks {
         to.line(&format!("M{} {}v10", EDGE + grid * i as f32, low - 5.0), THIN, 0.5);
     }
     to.line(&frame(EDGE), THIN, 0.5);
     to.line(&frame(b), THIN, 0.5);
-    // 押された所。枠に乗った太い線が、指の下に集まっている
+    // The place that was pressed. The bold line on the frame has gathered under the finger
     to.block(EDGE + wide * 0.5 - 14.0, high + tall * 0.5 - 9.0, 28.0, 9.0);
     let way = format!(
         "M{a} {high}H{}C{} {high} {} {low} {land} {low}H{till}C{} {low} {} {high} {b} {high}",
         land - 2.0 * turn, land - turn, land - turn, till + turn, till + turn
     );
     to.line(&way, BOLD, 1.0);
-    // 進み具合。枠の上を、下のまんなかから時計回りに進む
+    // The progress. It runs along the frame, clockwise from the middle of the bottom
     to.line(&format!("M{} {}H{b}v-{tall}h{}", b + wide * 0.62, high + tall * 0.5, wide * 0.6), BOLD, 1.0);
     to.head(Say("Learn", "Learn"), at(EDGE + wide * 0.5, high - 28.0), Middle);
     to.head(Say("Learn", "Learn"), at(b + wide * 0.5, high - 28.0), Middle);
@@ -299,16 +299,16 @@ fn button(english: bool) -> (Paper, Say) {
     (to, Say("窓のボタンを押してから、製品が動き、進み具合が窓へ戻るまで", "From a press in the window to the product, and the progress back to the window"))
 }
 
-// ---- 音符が製品に届くまで（docs/design.md 7.7） ----
+// ---- How a note reaches the product (docs/design.md 7.7) ----
 
 fn notes(english: bool) -> (Paper, Say) {
     let mut to = Paper::new(english, 292.0);
     let (key, pedal, sound) = (66.0, 108.0, 196.0);
-    let one = 4.0; // 1 サンプルの幅
+    let one = 4.0; // the width of one sample
     let cell = one * f32::from(u8::try_from(crate::GRID).unwrap());
-    let right = WIDE - EDGE - 2.0 * cell; // 右の 2 つの格子の頭。左の 2 つとの間は省く
+    let right = WIDE - EDGE - 2.0 * cell; // the start of the two cells on the right. What lies between them and the two on the left is left out
     let (press, lift) = (EDGE + cell + 20.0 * one, right + 12.0 * one);
-    let (step, away) = (press + 88.0, press + 164.0); // ペダルを踏む所と、鍵から指を離す所
+    let (step, away) = (press + 88.0, press + 164.0); // where the pedal goes down, and where the finger leaves the key
     for start in [EDGE, right] {
         for i in 0..3 {
             to.line(&format!("M{} {}v12", start + cell * i as f32, sound - 6.0), THIN, 0.5);
@@ -344,9 +344,9 @@ fn notes(english: bool) -> (Paper, Say) {
     (to, Say("鍵とペダルが、サンプルちょうどの所で製品に届く", "Keys and the pedal reach the product on the exact sample"))
 }
 
-// ---- 鍵に起こりうることの全部（docs/design.md 7.7） ----
+// ---- Everything that can happen to a key (docs/design.md 7.7) ----
 
-/// 中身はどれも、本物のコードが引く表（src/runtime/keys.rs の next()）から
+/// All of it comes from the table that the real code looks up (next() in src/runtime/keys.rs)
 fn keys(english: bool) -> (Paper, Say) {
     let events = [
         (Event::Press, Say("鍵を\n押す", "Key\ndown")),
@@ -362,7 +362,7 @@ fn keys(english: bool) -> (Paper, Say) {
     let all = situations();
     let (side, step, row, top) = (186.0, 68.5, 40.0, 92.0);
     let mut to = Paper::new(english, top + row * all.len() as f32 + 44.0);
-    // 上の線が鍵、下の線がペダル。太ければ押している。鍵の細い線は、ペダルで伸びている音
+    // The upper line is the key, the lower line the pedal. Bold means pressed. A thin line for the key is a sound held by the pedal
     let icon = |to: &mut Paper, now: Now, x: f32, y: f32, shade: f32| {
         const LONG: f32 = 26.0;
         let line = |to: &mut Paper, y: f32, on: bool, faint: f32| to.line(&format!("M{x} {y}h{LONG}"), if on { 5.0 } else { THIN }, if on { shade } else { faint });
@@ -416,9 +416,9 @@ fn keys(english: bool) -> (Paper, Say) {
     (to, Say("鍵 1 つに起こりうることの全部。空いたマスはない", "Everything that can happen to a key. No cell is empty"))
 }
 
-// ---- 計算の休み方の全部（docs/design.md 7.4） ----
+// ---- Every way the computation rests (docs/design.md 7.4) ----
 
-/// 中身はどれも、本物のコードが引く表（src/runtime/rest.rs の next()）から
+/// All of it comes from the table that the real code looks up (next() in src/runtime/rest.rs)
 fn rests(english: bool) -> (Paper, Say) {
     let turns = [
         (Turn::Start, Say("始める、\n止める、飛ぶ", "Start,\nstop, jump")),
@@ -429,7 +429,7 @@ fn rests(english: bool) -> (Paper, Say) {
     assert_eq!(turns.map(|t| t.0), TURNS);
     let (side, step, row, top) = (212.0, 130.0, 38.0, 92.0);
     let mut to = Paper::new(english, top + row * 6.0 + 12.0);
-    // 波は計算、斜めの線は素通し、まっすぐな線は休み
+    // A wave is computing, a slanted line is passing through, a straight line is resting
     let icon = |to: &mut Paper, state: State, x: f32, y: f32, shade: f32| match state {
         State::Running => to.line(&format!("M{x} {y}q4.5 -14 9 0t9 0t9 0"), 2.6, shade),
         State::Bypassed => to.line(&format!("M{x} {}l27 -9", y + 4.5), THIN, shade),
@@ -468,18 +468,18 @@ fn rests(english: bool) -> (Paper, Say) {
     (to, Say("計算の休み方の全部。空いたマスはない", "Every way of resting. No cell is empty"))
 }
 
-// ---- 窓の上の指の全部（docs/design.md 11.1） ----
+// ---- Everything a finger can do on the window (docs/design.md 11.1) ----
 
-/// 中身はどれも、本物のコードが引く表（src/view/hand.rs の next()）から
+/// All of it comes from the table that the real code looks up (next() in src/view/hand.rs)
 fn touch(english: bool) -> (Paper, Say) {
     let (side, step, row, top) = (214.0, 128.0, 32.0, 78.0);
     let mut to = Paper::new(english, top + row * 10.0 + 14.0);
-    // 押していれば点、いなければ輪
+    // A dot while pressed, a ring while not
     let mark = |to: &mut Paper, hand: Hand, x: f32, y: f32, shade: f32| {
         if hand == Hand::Idle {
             to.line(&format!("M{} {y}a4.5 4.5 0 1 0 9 0a4.5 4.5 0 1 0 -9 0", x - 4.5), THIN, shade);
         } else {
-            to.line(&format!("M{} {y}a2.5 2.5 0 1 0 5 0a2.5 2.5 0 1 0 -5 0", x - 2.5), 5.0, shade); // 塗りつぶした丸
+            to.line(&format!("M{} {y}a2.5 2.5 0 1 0 5 0a2.5 2.5 0 1 0 -5 0", x - 2.5), 5.0, shade); // a filled disc
         }
     };
     for (i, hand) in HANDS.iter().enumerate() {
@@ -534,19 +534,19 @@ fn touch(english: bool) -> (Paper, Say) {
     (to, Say("窓の上の指とマウスの全部。空いたマスはない", "Every way of touching the window. No cell is empty"))
 }
 
-// ---- ボタンの押され方の全部（docs/design.md 11.1） ----
+// ---- Every way of pressing a button (docs/design.md 11.1) ----
 
-/// 中身はどれも、本物のコードが引く表（src/view/button.rs の next()）から
+/// All of it comes from the table that the real code looks up (next() in src/view/button.rs)
 fn press(english: bool) -> (Paper, Say) {
     let (side, step, row, top) = (170.0, 92.0, 34.0, 100.0);
     let mut to = Paper::new(english, top + row * 7.0 + 14.0);
-    // 押し方ごとの、ありうる様子
+    // The states that are possible for each way of pressing
     let columns: Vec<(Feel, Push)> = [Feel::Press, Feel::Hold]
         .into_iter()
         .flat_map(|feel| PUSHES.into_iter().filter(move |push| feel == Feel::Hold || matches!(push, Push::Rest | Push::Down)).map(move |push| (feel, push)))
         .collect();
     let left = |i: usize| EDGE + side + step * i as f32 + if i >= 2 { 16.0 } else { 0.0 };
-    // 離れていれば細い線、押していれば太い線。長押しは、進んでいる分だけ太い
+    // A thin line when let go, a bold line when pressed. For a hold, bold only as far as it has got
     let mark = |to: &mut Paper, push: Push, x: f32, y: f32, shade: f32| {
         to.line(&format!("M{x} {y}h18"), THIN, shade);
         match push {
@@ -594,7 +594,7 @@ fn press(english: bool) -> (Paper, Say) {
     (to, Say("ボタンの押され方の全部。空いたマスはない", "Every way of pressing a button. No cell is empty"))
 }
 
-// ---- 重さの予算（docs/design.md 7.8） ----
+// ---- The budget for weight (docs/design.md 7.8) ----
 
 fn weight(english: bool) -> (Paper, Say) {
     let (row, gap, from, till) = (26.0, 18.0, 250.0, WIDE - EDGE - 56.0);
@@ -621,7 +621,7 @@ fn weight(english: bool) -> (Paper, Say) {
     (to, Say("64 サンプルを 1 回処理する、命令の数の上限", "The most instructions one call of 64 samples may take"))
 }
 
-// ---- 名前を 1 つ足すと入る所（docs/window.md 3.2） ----
+// ---- Where a name goes when you add one (docs/window.md 3.2) ----
 
 fn list(english: bool) -> (Paper, Say) {
     let mut to = Paper::new(english, 268.0);
@@ -647,7 +647,7 @@ fn list(english: bool) -> (Paper, Say) {
     (to, Say("list.rs に名前を 1 つ足すと、4 つの所の全部に入る", "One name in list.rs reaches all four places"))
 }
 
-// ---- 窓の部品の約束（docs/window.md 2 章） ----
+// ---- What a window part promises (docs/window.md, chapter 2) ----
 
 fn piece(english: bool) -> (Paper, Say) {
     let (mut to, mid) = (Paper::new(english, 320.0), 150.0);
@@ -665,7 +665,7 @@ fn piece(english: bool) -> (Paper, Say) {
     to.head(Say("覚えているもの", "What it remembers"), at(join, mid - 18.0), Left);
     to.note(Say("値、傾き、\n押しているか", "The value, the lean,\nwhether it is held"), at(join, mid + 26.0), Left);
     to.head(Say("draw()", "draw()"), at(out + 28.0, mid - 18.0), Left);
-    // 右は、てんびんのメーターが傾く前と後。違う所のある升だけを囲む
+    // On the right, the balance meter before and after it leans. Only the tiles in which something differs are framed
     let tile = crate::view::canvas::TILE as f32;
     let (cx, half, thick, old, new) = (wall + 88.0, 72.0, BOLD * 0.5, 9.0, 40.0);
     let ink = |lean: f32, x: f32, y: f32| x.abs() <= half && (y - lean * x / half).abs() <= thick;
@@ -695,7 +695,7 @@ fn piece(english: bool) -> (Paper, Say) {
     (to, Say("音・指・時間が部品の覚えているものを変え、違う升だけが塗り直されるまで", "Sound, finger and time change what a part remembers, and only the tiles that differ are painted again"))
 }
 
-// ---- 作る流れ（docs/design.md 6 章） ----
+// ---- How a plugin is made (docs/design.md, chapter 6) ----
 
 fn make(english: bool) -> (Paper, Say) {
     let (mut to, mid) = (Paper::new(english, 330.0), 160.0);
@@ -737,7 +737,7 @@ fn make(english: bool) -> (Paper, Say) {
     (to, Say("1 つのコードから、全部の形式を作って確かめるまで", "From one code base to every format, checked"))
 }
 
-// ---- 動いているときの中身（docs/design.md 6 章） ----
+// ---- What is inside while it runs (docs/design.md, chapter 6) ----
 
 fn inside(english: bool) -> (Paper, Say) {
     let (mut to, top, low) = (Paper::new(english, 352.0), 112.0, 252.0);
@@ -771,7 +771,7 @@ fn inside(english: bool) -> (Paper, Say) {
     (to, Say("DAW から来た音が、製品の計算で折り返して戻るまで", "Sound comes in from the DAW, turns around in your code, and goes back"))
 }
 
-// ---- 差し替えと隔離（docs/design.md 10 章） ----
+// ---- Swapping and isolation (docs/design.md, chapter 10) ----
 
 fn sheath(english: bool) -> (Paper, Say) {
     let (mut to, top, low) = (Paper::new(english, 336.0), 100.0, 252.0);
@@ -802,7 +802,7 @@ fn sheath(english: bool) -> (Paper, Say) {
     (to, Say("DAW を開いたまま、中身だけを替える", "Swapping the code while the DAW stays open"))
 }
 
-// ---- 届く順番（order.rs の手順から作る） ----
+// ---- The order of arrival (made from the steps in order.rs) ----
 
 struct Talk<'a> {
     chip: Chip,
@@ -813,14 +813,14 @@ struct Talk<'a> {
     is_bad: bool,
 }
 
-/// 横は、届いた順。遅れて届くものは、斜めの線になる
+/// Across is the order of arrival. What arrives late becomes a slanted line
 fn talk(to: &mut Paper, top: f32, talk: &Talk, way: &Way) {
     let steps = talk.threads.each_ref().map(|t| order::moves(t.1));
-    // 描くのは、図に名前を書いた場所を変えたものだけ。Swap は、読みと書きのうちの書き
+    // Only what changes a place that is named in the figure is drawn. For a Swap, that is the write of its read and write
     let shown = |m: &order::Move| m.writes.is_some_and(|(place, _)| place < talk.places.len());
     let seen: Vec<_> = way.iter().filter(|(t, i, _)| shown(&steps[*t][*i])).collect();
     let (left, right) = (150.0, WIDE - EDGE);
-    // 遅れて届くものは、頼んだ時にも 1 列とる。あとに書いてあるもののうち、いちばん早く届いたものの前
+    // What arrives late takes a column at the time it was asked for, too. It goes before the earliest to arrive of those written after it
     let overtaken = |k: usize| (0..k).find(|&j| seen[j].0 == seen[k].0 && seen[j].1 > seen[k].1);
     let columns: Vec<(usize, bool)> = (0..seen.len()).flat_map(|j| (j + 1..seen.len()).filter(|&k| overtaken(k) == Some(j)).map(|k| (k, true)).chain([(j, false)]).collect::<Vec<_>>()).collect();
     let gap = (right - left) / (columns.len() as f32 + 0.4);
@@ -893,7 +893,7 @@ const MARKS_HEAD: Type = Type { size: 13.0, weight: 560.0, gap: 0.0 };
 type Figure = fn(bool) -> (Paper, Say);
 const FIGURES: [(&str, Figure); 16] = [("make", make), ("inside", inside), ("paths", paths), ("notes", notes), ("keys", keys), ("weight", weight), ("rests", rests), ("touch", touch), ("press", press), ("meters", meters), ("change", change), ("button", button), ("piece", piece), ("list", list), ("sheath", sheath), ("knob", knob)];
 
-/// 図の全部：（ファイルの名前、中身）
+/// All the figures: (file name, contents)
 fn figures() -> Vec<(String, String)> {
     let mut all = Vec::new();
     for (name, draw) in FIGURES {
@@ -907,9 +907,9 @@ fn figures() -> Vec<(String, String)> {
     all
 }
 
-/// 設計書に載せてある図が、今のコードから描いたものと同じか。違ったら、`VOLUND_FIGURES=write cargo test --lib 図_` で書き直す
+/// Are the figures in the design document the same as those the code draws now? If not, write them again with `VOLUND_FIGURES=write cargo test --lib figures_`
 #[test]
-fn 図_設計書のものが_今のコードと同じ() {
+fn figures_match_the_code() {
     let folder = Path::new(env!("CARGO_MANIFEST_DIR")).join("docs/images/figures");
     let figures = figures();
     if std::env::var_os("VOLUND_FIGURES").is_some() {
@@ -918,11 +918,11 @@ fn 図_設計書のものが_今のコードと同じ() {
         }
     }
     let read = |path: &str| std::fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join(path)).unwrap();
-    let texts = ["docs", "docs/en"].map(|folder| ["design.md", "window.md"].map(|name| read(&format!("{folder}/{name}"))).concat());
+    let texts = ["docs/ja", "docs"].map(|folder| ["design.md", "window.md"].map(|name| read(&format!("{folder}/{name}"))).concat());
     let old: Vec<&str> = figures.iter().filter(|(name, svg)| std::fs::read_to_string(folder.join(name)).ok().as_ref() != Some(svg)).map(|(name, _)| name.as_str()).collect();
-    assert!(old.is_empty(), "図が古い：{old:?}。VOLUND_FIGURES=write cargo test --lib 図_ で書き直し、設計書の文も確かめる");
+    assert!(old.is_empty(), "the figures are out of date: {old:?}. Write them again with VOLUND_FIGURES=write cargo test --lib figures_, and check the text of the design document too");
     for (name, _) in &figures {
-        assert!(texts[usize::from(name.contains("-en-"))].contains(&format!("images/figures/{name}")), "{name} が、設計書にも窓の部品の説明書にもない");
+        assert!(texts[usize::from(name.contains("-en-"))].contains(&format!("images/figures/{name}")), "{name} is neither in the design document nor in the guide to the window parts");
     }
     let known: BTreeSet<_> = figures.iter().map(|(name, _)| name.clone()).collect();
     let there: BTreeSet<_> = std::fs::read_dir(&folder).unwrap().map(|file| file.unwrap().file_name().into_string().unwrap()).collect();

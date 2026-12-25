@@ -1,5 +1,5 @@
-//! 2 回目から計算しない（docs/spec.md 8.3）。
-//! いつも計算するものと、覚えた音を返すものに同じことをさせて、音を比べる
+//! From the second time on, nothing is computed (docs/spec.md 8.3).
+//! Has one that always computes and one that returns the remembered sound do the same things, and compares the sound
 
 use super::*;
 use crate::dsp::{Echo, Part};
@@ -14,7 +14,7 @@ const RATE: f64 = 48000.0;
 static KEEP: PluginInfo = PluginInfo { replay: true, ..info(false) };
 static KEEP_SIDE: PluginInfo = PluginInfo { replay: true, ..info(true) };
 
-/// 製品の音が、そのまま出る設定
+/// Settings with which the sound of the product comes out as it is
 fn defaults() -> Vec<f64> {
     let zero_db = |p: &ParamInfo| if p.unit == "dB" { p.to_host(0.0) } else { 0.5 };
     let mut values: Vec<_> = INFO.params.iter().map(|p| if p.steps.is_empty() { zero_db(p) } else { 0.0 }).collect();
@@ -22,11 +22,11 @@ fn defaults() -> Vec<f64> {
     values
 }
 
-// ---- 製品 -------------------------------------------------------------------
+// ---- Products ----------------------------------------------------------------
 
-thread_local! { static CALLS: Cell<usize> = const { Cell::new(0) }; } // 製品が呼ばれた格子の数（途中で切れたものも 1 と数える）
+thread_local! { static CALLS: Cell<usize> = const { Cell::new(0) }; } // how many grid cells the product was called for (one that was cut short counts as 1 too)
 
-/// つまみで明るさが変わる残響。EVERY サンプルごとに繰り返す。83 なら、音の記憶は約 30 ms
+/// A reverb whose brightness a knob changes. It repeats every EVERY samples. With 83, the audio state lasts about 30 ms
 #[derive(Default)]
 struct Room<const EVERY: usize = 83> {
     line: [Buffer<f32>; 2],
@@ -68,19 +68,19 @@ impl<const EVERY: usize> Effect for Room<EVERY> {
         self.memory(p)
     }
     fn memory(&self, _: &Params) -> f64 {
-        18.0 * EVERY as f64 / self.rate // 1 回で 8 dB。18 回で 143 dB
+        18.0 * EVERY as f64 / self.rate // 8 dB each time round. 143 dB in 18
     }
 }
 
-/// 残響に付け足すもの
+/// What is added to the reverb
 trait Twist: Default + Send + 'static {
-    const TIMES: usize = 1; // 同じ計算を何回するか
+    const TIMES: usize = 1; // how many times the same computation is done
     const LATENCY: usize = 0;
     const MEMORY: Option<f64> = None;
     fn prepare(&mut self, _: &Setup) {}
     fn reset(&mut self) {}
     fn control(&mut self, _: &Params, _: &Context) {}
-    /// 残響の音は、もう b.output() に入っている
+    /// The sound of the reverb is already in b.output()
     fn process(&mut self, _: &Params, _: &mut Block) {}
 }
 #[derive(Default)]
@@ -114,7 +114,7 @@ impl<T: Twist, const EVERY: usize> Effect for With<T, EVERY> {
     }
 }
 
-/// 長さをつまみで変えるディレイ。短くしている間も、古い音を取っておく
+/// A delay whose length a knob changes. Old sound is kept even while the delay is short
 #[derive(Default)]
 struct Tape {
     line: [Buffer<f32>; 2],
@@ -160,7 +160,7 @@ impl Effect for Tape {
     }
 }
 
-/// 700 サンプル遅れて出てくる
+/// Comes out 700 samples late
 #[derive(Default)]
 struct Later {
     wait: [Buffer<f32>; 2],
@@ -185,7 +185,7 @@ impl Twist for Later {
     }
 }
 
-/// サイドチェーンが鳴ると、小さくなる
+/// Gets quieter when the side-chain sounds
 #[derive(Default)]
 struct Ducked {
     key: f32,
@@ -205,14 +205,14 @@ impl Twist for Ducked {
     }
 }
 
-/// 音の大きさを、格子ごとに変える
+/// Changes the volume, cell by cell
 fn turn(volume: f32, b: &mut Block) {
     for c in 0..b.channels() {
         b.output(c).iter_mut().for_each(|y| *y *= volume);
     }
 }
 
-/// 曲の拍に合わせて揺れる
+/// Sways with the beat of the song
 #[derive(Default)]
 struct Swung(f32);
 impl Twist for Swung {
@@ -225,7 +225,7 @@ impl Twist for Swung {
     }
 }
 
-/// 曲の速さで音が変わる
+/// The sound changes with the tempo of the song
 #[derive(Default)]
 struct Synced(f32);
 impl Twist for Synced {
@@ -237,7 +237,7 @@ impl Twist for Synced {
     }
 }
 
-/// 入力と関係なく揺れる
+/// Sways no matter what the input is
 #[derive(Default)]
 struct Wobble(f64);
 impl Twist for Wobble {
@@ -251,14 +251,14 @@ impl Twist for Wobble {
     }
 }
 
-/// 本当の記憶より短い memory() を答える
+/// Answers a memory() shorter than the audio state really lasts
 #[derive(Default)]
 struct Liar;
 impl Twist for Liar {
     const MEMORY: Option<f64> = Some(0.0005);
 }
 
-/// つまみを自分で動かす
+/// Moves a knob by itself
 #[derive(Default)]
 struct Writer(usize);
 impl Twist for Writer {
@@ -270,7 +270,7 @@ impl Twist for Writer {
     }
 }
 
-/// たまに壊れた値を出す
+/// Puts out a broken value now and then
 #[derive(Default)]
 struct Broken;
 impl Twist for Broken {
@@ -281,14 +281,14 @@ impl Twist for Broken {
     }
 }
 
-/// 1 回の計算を 40 回繰り返す、重い製品
+/// A heavy product that repeats each computation 40 times
 #[derive(Default)]
 struct Heavy;
 impl Twist for Heavy {
     const TIMES: usize = 40;
 }
 
-// ---- エンジン ---------------------------------------------------------------
+// ---- The engine --------------------------------------------------------------
 
 fn always() -> Plan {
     Plan { usage: Use::Always, cost: 0.0, pace: 24, reels: 0, direct: true }
@@ -318,7 +318,7 @@ impl Deck {
         let frames = input[0].len();
         let (input, side) = (input.map(<[f32]>::as_ptr), side.map(|x| x.map(<[f32]>::as_ptr)));
         let out = out.each_mut().map(|x| x.as_mut_ptr());
-        // SAFETY: どれも frames 個あり、この関数が終わるまで動かない
+        // SAFETY: each of them has `frames` values and does not move until this function ends
         let io = unsafe { Io::new(&input, side.as_ref().map_or(&[], |x| &x[..]), &out) };
         CALLS.set(0);
         self.engine.place(place);
@@ -330,7 +330,7 @@ impl Deck {
         }
         self.calls += CALLS.take();
     }
-    /// 曲の頭から、128 ずつ再生する
+    /// Plays from the start of the song, 128 at a time
     fn play(&mut self, tempo: f64, input: &Audio, out: &mut Audio) {
         for at in (0..input.len()).step_by(128) {
             let range = at..input.len().min(at + 128);
@@ -341,7 +341,7 @@ impl Deck {
     }
 }
 
-/// 曲。位置から決まる音なので、何度再生しても同じになる。take を変えると、別の演奏になる。どれも 1 秒で 1 周する
+/// A song. The position decides the sound, so it is the same however often it is played. Another take is another performance. Each one goes round in 1 second
 fn song(at: i64, frames: usize, take: usize) -> Audio {
     static TAKES: LazyLock<[Audio; 4]> = LazyLock::new(|| {
         [0, 1, 2, 3].map(|take| {
@@ -355,23 +355,23 @@ fn song(at: i64, frames: usize, take: usize) -> Audio {
     Audio(TAKES[take].0.each_ref().map(|x| (0..frames).map(|i| x[(at as usize + i) % 48000]).collect()))
 }
 
-/// 同じことを 2 台にさせて、音を比べる
+/// Has two of them do the same thing and compares the sound
 struct Pair {
     calc: Deck,
     keep: Deck,
-    forks: Vec<i64>, // 前に、入力かつまみを変えた場所。次に通るときは、前と同じに進むという見込みが外れることがある
+    forks: Vec<i64>, // where the input or a knob was changed before. The next time through, expecting it to go on as before can be wrong there
     turned: bool,
     take: Option<usize>,
-    key: Option<usize>, // サイドチェーンに入れる演奏
+    key: Option<usize>, // the take that goes into the side-chain
     tempo: f64,
     total: i64,
     changed: i64,
-    worst: f64, // 変えた直後を除いた、いちばん大きな差と、その場所
+    worst: f64, // the largest difference, leaving out the time right after a change, and where it was
     worst_at: i64,
-    all: f64, // 変えた直後も含めた差
+    all: f64, // the difference, the time right after a change included
 }
 impl Pair {
-    const GRACE: i64 = 1200; // 25 ms：移り終わるまでの 20 ms と、残響に残る 5 ms
+    const GRACE: i64 = 1200; // 25 ms: 20 ms until it has moved over, and 5 ms that stay in the reverb
 
     fn new<E: Effect>(plan: Plan) -> Self {
         Self::of::<E>(plan, &KEEP)
@@ -383,7 +383,7 @@ impl Pair {
         }
     }
 
-    /// 曲の at から frames サンプルを、block ずつ再生する
+    /// Plays `frames` samples of the song from `at`, `block` at a time
     fn play(&mut self, at: i64, frames: usize, block: usize) {
         self.play_take(at, frames, block, 0);
     }
@@ -405,14 +405,14 @@ impl Pair {
         self.calc.engine.set(param as usize - 1, x);
         self.keep.engine.set(param as usize - 1, x);
     }
-    /// ホストが線で送ってきた
+    /// The host sent it as a line
     fn line(&mut self, param: u32, from: f64, to: f64, samples: f64) {
         for deck in [&mut self.calc, &mut self.keep] {
             deck.engine.along(param as usize - 1, to - from, samples);
         }
         self.move_to(param, to);
     }
-    /// 前と違うことをした
+    /// Did something other than before
     fn turn(&mut self) {
         self.note();
         self.turned = true;
@@ -462,29 +462,29 @@ impl Pair {
     }
 }
 
-// ---- 試験 -------------------------------------------------------------------
+// ---- Tests -------------------------------------------------------------------
 
 #[test]
-fn 記憶_同じ所を頭から_2_回再生すると_2_回目はほとんど計算せず_1_ビットも違わない() {
+fn replay_second_pass_barely_computes_and_is_bit_identical() {
     let mut t = Pair::new::<Room>(always());
     for pass in 0..3 {
         t.stopped(9600, 256);
         (t.keep.calls, t.all) = (0, 0.0);
         t.play(1010, 80128, 256);
-        assert_eq!(t.all, 0.0, "{pass} 回目");
-        t.play(1010 + 80128, 15872, 256); // 覚えた音が終わる手前で、続きを計算できるように追いつく
-        assert!(t.all_db() < -140.0, "{pass} 回目に {} dB", t.all_db());
+        assert_eq!(t.all, 0.0, "pass {pass}");
+        t.play(1010 + 80128, 15872, 256); // just before the remembered sound ends, it catches up so that it can compute what follows
+        assert!(t.all_db() < -140.0, "pass {pass}: {} dB", t.all_db());
         if pass == 0 {
             assert!(t.keep.calls >= 3000);
         } else {
-            assert!(t.keep.calls < 200, "{} 格子も計算した", t.keep.calls); // 始まりの 8 格子と、終わりに備えて追いつく分
+            assert!(t.keep.calls < 200, "computed as many as {} cells", t.keep.calls); // the 8 cells at the beginning, and the part that catches up before the end
         }
     }
     assert!(t.keep.spared() > 5900);
 }
 
 #[test]
-fn 記憶_同じ所を繰り返すと_3_周目からは_1_度も計算しない() {
+fn replay_loop_computes_nothing_from_the_third_round_on() {
     for block in [64, 100, 480, 1024] {
         for (from, length) in [(48000, 48000), (1010, 50001), (77, 12345)] {
             let mut t = Pair::new::<Room>(always());
@@ -493,14 +493,14 @@ fn 記憶_同じ所を繰り返すと_3_周目からは_1_度も計算しない(
             t.play(from, length, block);
             t.keep.calls = 0;
             (0..3).for_each(|_| t.play(from, length, block));
-            assert_eq!(t.keep.calls, 0, "{length} サンプルを {block} ずつ");
-            assert!(t.worst_db() < -120.0, "{length} サンプルを {block} ずつで {} dB", t.worst_db());
+            assert_eq!(t.keep.calls, 0, "{length} samples, {block} at a time");
+            assert!(t.worst_db() < -120.0, "{length} samples, {block} at a time: {} dB", t.worst_db());
         }
     }
 }
 
 #[test]
-fn 記憶_繰り返しを抜けてまっすぐ先へ進んでも途切れない() {
+fn replay_leaving_a_loop_straight_ahead_has_no_break() {
     for length in [48000, 50001, 12345] {
         let mut t = Pair::new::<Room>(always());
         for _ in 0..2 {
@@ -512,12 +512,12 @@ fn 記憶_繰り返しを抜けてまっすぐ先へ進んでも途切れない(
         t.play(1010, length, 128);
         assert_eq!(t.keep.calls, 0);
         t.play(1010 + length as i64, 20000, 128);
-        assert!(t.worst_db() < -120.0, "{length} サンプルで {} dB", t.worst_db());
+        assert!(t.worst_db() < -120.0, "{length} samples: {} dB", t.worst_db());
     }
 }
 
 #[test]
-fn 記憶_飛ばずに進んだ先で覚えた音がすぐに尽きるときは先に計算へ戻る() {
+fn replay_computes_again_before_remembered_sound_runs_out() {
     for more in [64, 77, 320] {
         let mut t = Pair::new::<Room>(Plan { pace: 12, ..always() });
         let mut pass = |to: usize| {
@@ -526,37 +526,37 @@ fn 記憶_飛ばずに進んだ先で覚えた音がすぐに尽きるときは�
             t.play(24000, 8000, 128);
             t.note();
         };
-        pass(12000 + more); // 12000 の先は、ここまでしか覚えていない
+        pass(12000 + more); // beyond 12000, it remembers only this far
         (0..6).for_each(|_| pass(12000));
         t.play(0, 16000, 128);
         assert!(t.keep.spared() > 1000);
-        assert!(t.worst_db() < -110.0, "{more}：{} サンプル目で {} dB", t.worst_at, t.worst_db());
+        assert!(t.worst_db() < -110.0, "{more}: at sample {}, {} dB", t.worst_at, t.worst_db());
     }
 }
 
 #[test]
-fn 記憶_覚えた音に移ってすぐに外れたら止めておいた製品の続きを計算する() {
-    // 計算し直すと 28 格子。移ってから 10 格子なら、続きを計算するほうが早く、前の音のなごりも残らない
+fn replay_that_fails_right_away_goes_on_from_the_paused_product() {
+    // Computing again takes 28 cells. Only 10 cells after moving over, computing onward is faster, and leaves no trace of the earlier sound either
     let mut t = Pair::new::<Room>(always());
     t.play(0, 48000, 32);
     t.keep.calls = 0;
     let mut at = 0;
     while t.keep.spared() < 10 {
-        t.play(at, 32, 32); // 覚えた音で 10 格子
+        t.play(at, 32, 32); // 10 cells of remembered sound
         at += 32;
     }
     let before = t.keep.calls;
     t.set(LEVEL, 0.9);
     t.play(at, 32, 32);
-    assert!(t.keep.calls - before <= 11, "{}", t.keep.calls - before); // 抜けていた 10 格子と、今の格子
+    assert!(t.keep.calls - before <= 11, "{}", t.keep.calls - before); // the 10 cells that were left out, and the current one
     t.play(at + 32, 256, 32);
     t.all = 0.0;
-    t.play(at + 288, 9600, 32); // つなぎ（5 ms）のあとは、1 ビットも違わない
+    t.play(at + 288, 9600, 32); // after the crossfade (5 ms), not a single bit differs
     assert_eq!(t.all, 0.0);
 }
 
 #[test]
-fn 記憶_つまみを触ると_20ms_で新しい音に移り同じ所をもう一度通ればまた覚える() {
+fn replay_knob_moves_to_new_sound_in_20ms_and_is_learned_again() {
     let mut t = Pair::new::<Room>(always());
     (0..3).for_each(|_| t.play(0, 48000, 128));
     t.play(0, 20000, 128);
@@ -574,7 +574,7 @@ fn 記憶_つまみを触ると_20ms_で新しい音に移り同じ所をもう�
 }
 
 #[test]
-fn 記憶_入ってくる音が変わっても_20ms_で新しい音に移る() {
+fn replay_changed_input_moves_to_the_new_sound_in_20ms() {
     let mut t = Pair::new::<Room>(always());
     (0..3).for_each(|_| t.play(0, 48000, 128));
     assert!(t.keep.spared() > 1000);
@@ -587,7 +587,7 @@ fn 記憶_入ってくる音が変わっても_20ms_で新しい音に移る() {
 }
 
 #[test]
-fn 記憶_自動化の線が付いた所も覚える() {
+fn replay_remembers_places_with_automation_lines_too() {
     let mut t = Pair::new::<Room>(always());
     for pass in 0..5 {
         match pass {
@@ -608,13 +608,13 @@ fn 記憶_自動化の線が付いた所も覚える() {
 }
 
 #[test]
-fn 記憶_つまみが動き続けている途中で追いついても値がずれない() {
+fn replay_values_stay_right_when_catching_up_with_a_moving_knob() {
     for lines in [false, true] {
-        let mut t = Pair::new::<Gain>(Plan { pace: 12, ..always() }); // 音の記憶がない製品
+        let mut t = Pair::new::<Gain>(Plan { pace: 12, ..always() }); // a product with no audio state
         for pass in 0..4 {
             let mut before = 0.0;
             for k in 0..1500 {
-                // 格子 1 つごとに、点か線が届く
+                // A point or a line arrives for every single cell
                 let x = f64::from(k);
                 let now = 0.55 + 0.4 * (x * 0.011).sin() * (x * 0.0037 + 1.0).sin();
                 if lines && k > 0 { t.line(GAIN, before, now, 32.0) } else { t.move_to(GAIN, now) }
@@ -622,7 +622,7 @@ fn 記憶_つまみが動き続けている途中で追いついても値がず�
                 if k % 400 == 200 {
                     t.note();
                 }
-                t.play_take((k * 32).into(), 32, 32, if k % 400 >= 200 { pass } else { 0 }); // 途中で、違う音に変わる
+                t.play_take((k * 32).into(), 32, 32, if k % 400 >= 200 { pass } else { 0 }); // halfway, it changes to another sound
             }
         }
         assert!(t.keep.spared() > 700, "{}", t.keep.spared());
@@ -630,7 +630,7 @@ fn 記憶_つまみが動き続けている途中で追いついても値がず�
     }
 }
 
-/// でたらめに触る。返した格子の数を返す
+/// Touches it at random. Returns how many cells came from the remembered sound
 fn shake<E: Effect>(seed: u64, info: &'static PluginInfo) -> u64 {
     let mut dice = Dice(seed);
     let plan = Plan { pace: 12 + dice.below(40) as i64, reels: if dice.below(3) == 0 { 6 } else { 0 }, ..always() };
@@ -670,7 +670,7 @@ fn shake<E: Effect>(seed: u64, info: &'static PluginInfo) -> u64 {
                 t.note();
             }
             _ => {
-                // 同じ所を、何度か繰り返す
+                // Repeats the same place several times
                 let (from, length) = (dice.below(4) * 8000 + 5, 8000 + dice.below(2) * 4000);
                 t.note();
                 for _ in 0..4 {
@@ -684,15 +684,15 @@ fn shake<E: Effect>(seed: u64, info: &'static PluginInfo) -> u64 {
         t.play(at, more, block);
         at += more as i64;
     }
-    let which = format!("{}、種 {seed}", std::any::type_name::<E>());
-    assert!(t.worst_db() < -110.0, "{which}：いちばん違ったのは {} サンプル目で {} dB", t.worst_at, t.worst_db());
+    let which = format!("{}, seed {seed}", std::any::type_name::<E>());
+    assert!(t.worst_db() < -110.0, "{which}: the largest difference is at sample {}, {} dB", t.worst_at, t.worst_db());
     assert!(!t.keep.engine.replay().unwrap().is_misled(), "{which}");
     t.keep.spared()
 }
 
 #[test]
-fn 記憶_でたらめに触ってもいつも計算するものと同じ音になる() {
-    // 長く回すときは、乱数の最初の種を SEED、数を SEEDS で渡す
+fn replay_touched_at_random_sounds_like_always_computing() {
+    // For a long run, pass the first seed of the random numbers as SEED and how many as SEEDS
     let number = |name, default| std::env::var(name).map_or(default, |x| x.parse().unwrap());
     let (from, count) = (number("SEED", 1), number("SEEDS", 4));
     let mut spared = [0; 5];
@@ -706,11 +706,11 @@ fn 記憶_でたらめに触ってもいつも計算するものと同じ音に�
         ];
         spared.iter_mut().zip(now).for_each(|(all, now)| *all += now);
     }
-    assert!(spared.iter().all(|x| *x > 4000 * count), "覚えた音が、あまり使われていない：{spared:?}");
+    assert!(spared.iter().all(|x| *x > 4000 * count), "the remembered sound is not used much: {spared:?}");
 }
 
 #[test]
-fn 記憶_曲の位置が分からないときと止まっているときは使わない() {
+fn replay_is_not_used_when_stopped_or_without_a_position() {
     let (mut deck, input) = (Deck::new::<Room>(always(), &KEEP), Audio::noise(4096));
     for pass in 0..6 {
         let (mut out, [l, r]) = (Audio::new(4096), &input.0);
@@ -721,7 +721,7 @@ fn 記憶_曲の位置が分からないときと止まっているときは使�
 }
 
 #[test]
-fn 記憶_入力と設定だけでは決まらない音には使わない() {
+fn replay_is_not_used_unless_input_and_settings_decide_the_sound() {
     let mut t = Pair::new::<With<Wobble>>(always());
     (0..12).for_each(|_| t.play(0, 48000, 128));
     assert_eq!(t.keep.spared(), 0);
@@ -730,7 +730,7 @@ fn 記憶_入力と設定だけでは決まらない音には使わない() {
 }
 
 #[test]
-fn 記憶_memory_が短すぎる製品は気づいたら使うのをやめる() {
+fn replay_stops_once_it_notices_that_memory_is_too_short() {
     let mut t = Pair::new::<With<Liar, 830>>(always());
     (0..4).for_each(|_| t.play(0, 24000, 128));
     t.play(0, 12000, 128);
@@ -739,13 +739,13 @@ fn 記憶_memory_が短すぎる製品は気づいたら使うのをやめる() 
     assert!(t.keep.engine.replay().unwrap().is_misled());
     assert!(!t.keep.is_working());
     t.play(0, 24000, 128);
-    t.worst = 0.0; // 気づくまでの音は、違っていてもしかたがない
+    t.worst = 0.0; // until it notices, the sound may differ; that cannot be helped
     t.play(0, 48000, 128);
     assert!(t.worst_db() < -100.0, "{} dB", t.worst_db());
 }
 
 #[test]
-fn 記憶_曲の速さを読む製品は速さが変わったら計算し直す() {
+fn replay_of_a_tempo_reader_is_computed_again_at_a_new_tempo() {
     let (mut deck, input) = (Deck::new::<With<Synced>>(always(), &KEEP), song(0, 24000, 0));
     let mut level = |tempo| {
         let mut out = Audio::new(input.len());
@@ -755,18 +755,18 @@ fn 記憶_曲の速さを読む製品は速さが変わったら計算し直す(
     (0..4).for_each(|_| _ = level(120.0));
     let ((fast, spared), (slow, _)) = (level(120.0), level(90.0));
     assert!(spared > 1000);
-    assert!((fast - slow - 6.0206).abs() < 0.007, "{fast} dB と {slow} dB");
+    assert!((fast - slow - 6.0206).abs() < 0.007, "{fast} dB and {slow} dB");
 }
 
 #[test]
-fn 記憶_つまみを自分で動かす製品には使わない() {
+fn replay_is_not_used_for_products_that_move_their_own_knobs() {
     let mut t = Pair::new::<With<Writer>>(always());
     (0..4).for_each(|_| t.play(0, 24000, 128));
     assert!(!t.keep.is_working());
 }
 
 #[test]
-fn 記憶_壊れた値を出す製品には使わずいつもと同じように無音にする() {
+fn replay_is_not_used_for_broken_values_which_are_still_silenced() {
     let mut t = Pair::new::<With<Broken>>(always());
     (0..3).for_each(|_| t.play(0, 24000, 128));
     assert!(t.calc.engine.take_faults() > 0);
@@ -776,8 +776,8 @@ fn 記憶_壊れた値を出す製品には使わずいつもと同じように�
 }
 
 #[test]
-fn 記憶_置き場が足りなくても音は同じで入る分だけは使う() {
-    let mut t = Pair::new::<Room>(Plan { reels: 5, ..always() }); // 5 巻き。0.43 秒ぶん
+fn replay_short_of_space_sounds_the_same_and_uses_what_fits() {
+    let mut t = Pair::new::<Room>(Plan { reels: 5, ..always() }); // 5 reels. Enough for 0.43 seconds
     t.play(0, 48000, 128);
     t.note();
     t.play(0, 48000, 128);
@@ -788,7 +788,7 @@ fn 記憶_置き場が足りなくても音は同じで入る分だけは使う(
 }
 
 #[test]
-fn 記憶_ブロックの切り方が違っても覚えた音が使える() {
+fn replay_works_however_the_blocks_are_cut() {
     let mut t = Pair::new::<Room>(always());
     t.play(0, 48000, 128);
     t.note();
@@ -802,16 +802,16 @@ fn 記憶_ブロックの切り方が違っても覚えた音が使える() {
 }
 
 #[test]
-fn 記憶_軽い製品では使わず重い製品では使い書き出し中は使わない() {
+fn replay_is_used_for_heavy_products_only_and_not_in_a_bounce() {
     let light = Deck::new::<Gain>(never(), &KEEP).engine.weigh();
     if !cfg!(debug_assertions) {
-        assert!(light < WORTH, "{light} 秒"); // 最適化なしでは、どの製品も何倍も遅い
+        assert!(light < WORTH, "{light} seconds"); // without optimization, every product is many times slower
     }
     let when = |cost| Plan { cost, ..Plan::default() };
     assert!(Deck::new::<Gain>(when(light.min(WORTH * 0.99)), &KEEP).engine.replay().is_none());
 
     let cost = Deck::new::<With<Heavy>>(never(), &KEEP).engine.weigh();
-    assert!(cost > WORTH, "{cost} 秒");
+    assert!(cost > WORTH, "{cost} seconds");
     let mut heavy = Deck::new::<With<Heavy>>(when(cost), &KEEP);
     assert!(heavy.engine.replay().is_some());
     heavy.engine.prepare(RATE, 2, true, &defaults()).unwrap();
@@ -821,7 +821,7 @@ fn 記憶_軽い製品では使わず重い製品では使い書き出し中は�
 }
 
 #[test]
-fn 記憶_重さはサイドチェーンをつないで量る() {
+fn replay_weighs_a_product_with_the_sidechain_connected() {
     for (info, connected) in [(&KEEP, false), (&KEEP_SIDE, true)] {
         Deck::new::<Key>(never(), info).engine.weigh();
         assert_eq!(CONNECTED.get(), connected);
@@ -829,11 +829,11 @@ fn 記憶_重さはサイドチェーンをつないで量る() {
 }
 
 #[test]
-fn 記憶_音声スレッドではメモリを確保しない() {
+fn replay_allocates_no_memory_on_the_audio_thread() {
     let mut deck = Deck::new::<Room>(Plan { usage: Use::Always, ..Plan::default() }, &KEEP);
     let (input, mut out, before) = (song(0, 24000, 0), Audio::new(24000), alloc::calls());
     for _ in 0..12 {
-        std::thread::sleep(Duration::from_millis(60)); // 倉庫番が置き場を用意する
+        std::thread::sleep(Duration::from_millis(60)); // the keeper gets the buffers ready
         let _guard = NoMemory::new();
         deck.play(120.0, &input, &mut out);
     }
@@ -841,7 +841,7 @@ fn 記憶_音声スレッドではメモリを確保しない() {
     assert!(deck.spared() >= 2000, "{}", deck.spared());
 }
 
-/// 残る長さが 5 秒を超える、こだま
+/// An echo that takes more than 5 seconds to die away
 #[derive(Default)]
 struct Canyon(Echo);
 impl Effect for Canyon {
@@ -871,12 +871,12 @@ impl Effect for Canyon {
 }
 
 #[test]
-fn 記憶_残る長さが_5_秒を超える部品でも_長い曲なら計算が減る() {
+fn replay_saves_work_in_long_songs_for_tails_over_5_seconds() {
     const GRIDS: u64 = 20 * 1500;
     let mut t = Pair::new::<Canyon>(always());
     let saved = [0; 3].map(|_| {
         let before = t.keep.spared();
-        [&mut t.calc, &mut t.keep].into_iter().for_each(|deck| deck.engine.reset()); // 前の響きが残っていると、その間は計算が要る
+        [&mut t.calc, &mut t.keep].into_iter().for_each(|deck| deck.engine.reset()); // if the earlier reverberation is still there, it has to compute for that long
         t.play(0, GRIDS as usize * 32, 480);
         t.keep.spared() - before
     });
@@ -885,9 +885,9 @@ fn 記憶_残る長さが_5_秒を超える部品でも_長い曲なら計算が
 }
 
 #[test]
-fn 残る長さは_1_つめの音を通す前から_今の設定で答える() {
+fn tail_answers_for_the_current_settings_before_any_sound() {
     let mut deck = Deck::new::<Canyon>(never(), &KEEP);
-    assert!(deck.engine.tail() > 3.0, "{} 秒", deck.engine.tail());
+    assert!(deck.engine.tail() > 3.0, "{} seconds", deck.engine.tail());
     deck.engine.reset();
-    assert!(deck.engine.tail() > 3.0, "{} 秒", deck.engine.tail());
+    assert!(deck.engine.tail() > 3.0, "{} seconds", deck.engine.tail());
 }

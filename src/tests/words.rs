@@ -1,4 +1,4 @@
-//! 窓に描いた文字を、絵を見ずに数字で確かめる：全部を読み戻せること、切れない・はみ出さない・重ならないこと（docs/spec.md 15 章の U04・16.2）
+//! Checks the text in the window by numbers, not by eye: all can be read back; none is cut, sticks out or overlaps (docs/spec.md, chapter 15 U04, and 16.2)
 
 use super::gauge::readout;
 use super::view::{SAMPLE, defaults, with_look, with_pages};
@@ -13,7 +13,7 @@ use crate::view::{beat, font, gauge, look};
 
 type Words = Vec<(Option<usize>, Said)>;
 
-/// `values` のときの窓
+/// The window with these `values`
 fn drawn(info: &'static PluginInfo, values: &[f64], wish: Wish) -> Screen {
     let mut screen = Screen::of(info, &wish, values);
     screen.settle(&wish, values, || Box::new(|_| None), |_| {});
@@ -23,29 +23,29 @@ fn texts(words: &Words) -> Vec<(&str, Option<usize>)> {
     words.iter().map(|(part, said)| (&*said.text, *part)).collect()
 }
 
-/// 部品の違う文字どうしの重なり、窓からのはみ出し、切れた文字、□ になった文字
+/// Text of different parts that overlaps, text that sticks out of the window, text that is cut, and text that became □
 fn flaws(screen: &Screen) -> Vec<String> {
     let words = screen.words();
     let mut out = Vec::new();
     for (i, (part, said)) in words.iter().enumerate() {
         let a = said.area;
         if said.cut || said.lost > 0 {
-            out.push(format!("切れたか、書体にない：{said:?}"));
+            out.push(format!("cut, or not in the font: {said:?}"));
         }
         if a.x0 < 0.0 || a.y0 < 0.0 || a.x1 > screen.face.width || a.y1 > screen.face.height {
-            out.push(format!("窓の外：{said:?}"));
+            out.push(format!("outside the window: {said:?}"));
         }
         for (other, near) in words[..i].iter().filter(|(other, _)| other != part) {
             let b = near.area;
             if a.x0 < b.x1 && b.x0 < a.x1 && a.y0 < b.y1 && b.y0 < a.y1 {
-                out.push(format!("重なり：{part:?} {:?} と {other:?} {:?}", said.text, near.text));
+                out.push(format!("overlap: {part:?} {:?} and {other:?} {:?}", said.text, near.text));
             }
         }
     }
     out
 }
 
-/// 値を、全部のつまみで、端・初め・途中・どの段階にもした組
+/// Sets of values with all the knobs at the ends, at the default, on the way, and at every step
 fn settings(info: &PluginInfo) -> Vec<Vec<f64>> {
     let most = info.params.iter().map(|p| p.steps.len()).max().unwrap_or(0);
     let parts = [0.0, 1.0, 0.37, 0.61].map(|t| info.params.iter().map(|p| if p.steps.is_empty() { t } else { (t * p.host_max()).round() }).collect());
@@ -54,10 +54,10 @@ fn settings(info: &PluginInfo) -> Vec<Vec<f64>> {
 }
 
 #[test]
-fn 文字_大文字の高さ() {
+fn words_height_of_a_capital_letter() {
     let glyph = font::letters("H", NAME).unwrap()[0].0;
     let mut ys = vec![0];
-    // 「m x y l dx dy …」の、縦だけをたどる
+    // follows only the up and down of "m x y l dx dy …"
     let path = font::outline(glyph, 500.0);
     let numbers: Vec<i32> = path.replace('-', " -").split(|c: char| c.is_ascii_alphabetic() || c == ' ').filter_map(|x| x.parse().ok()).collect();
     numbers.chunks(2).for_each(|two| ys.push(ys.last().unwrap() + two[1]));
@@ -66,14 +66,14 @@ fn 文字_大文字の高さ() {
 }
 
 #[test]
-fn 文字_全部を読み戻す() {
+fn words_are_all_read_back() {
     let screen = drawn(&SAMPLE, &defaults(&SAMPLE), Wish { zoom: 2.0, ..Wish::default() });
     let words = screen.words();
     let all = texts(&words);
     for wanted in ["First Blade", "Drive", "6.0", "dB", "Tone", "Soft", "Hard", "Small Room", "Bypass"] {
-        assert!(all.iter().any(|one| one.0 == wanted), "{wanted} がない：{all:?}");
+        assert!(all.iter().any(|one| one.0 == wanted), "{wanted} is missing: {all:?}");
     }
-    // 場所は、2 倍で描いても等倍の数。名前は、その部品の中にある
+    // places are numbers at normal size even when drawn at double size. A name is inside its own part
     for (part, said) in words.iter().filter_map(|(part, said)| Some(((*part)?, said))) {
         let place = screen.face.place(part).unwrap();
         assert!(said.area.x0 >= place.x - 1.0 && said.area.x1 <= place.x + place.width + 1.0, "{said:?} {place:?}");
@@ -82,7 +82,7 @@ fn 文字_全部を読み戻す() {
 }
 
 #[test]
-fn 文字_どの見た目でも読める() {
+fn words_can_be_read_in_every_look() {
     for name in ["gather"].iter().chain(look::NAMES) {
         let info = if *name == "gather" { &SAMPLE } else { with_look(name) };
         for values in settings(info) {
@@ -95,7 +95,7 @@ fn 文字_どの見た目でも読める() {
 }
 
 #[test]
-fn 文字_開いた一覧でも読める() {
+fn words_can_be_read_in_an_open_list() {
     let values = defaults(&SAMPLE);
     let screen = drawn(&SAMPLE, &values, Wish { zoom: 1.0, ..Wish::default() });
     let room = (0..).map_while(|i| screen.face.place(i)).position(|place| place.param == 9).unwrap();
@@ -107,7 +107,7 @@ fn 文字_開いた一覧でも読める() {
 }
 
 #[test]
-fn 文字_ページとメーターとボタンでも読める() {
+fn words_can_be_read_with_pages_meters_and_buttons() {
     let readouts: Vec<_> = gauge::ALL.iter().take(4).enumerate().map(|(i, gauge)| ReadoutInfo { name: "Low Band", ..readout(gauge, i) }).collect();
     let action = |(i, look): (usize, &&'static beat::Look)| ActionInfo { id: "x", name: "Capture", help: "", slot: 7, look, feel: if i % 2 == 0 { Feel::Press } else { Feel::Hold } };
     for from in 0..beat::ALL.len() {
@@ -120,9 +120,9 @@ fn 文字_ページとメーターとボタンでも読める() {
     }
 }
 
-/// 長い名前や、書体にない文字は、見逃さない
+/// Long names, and letters that are not in the font, are not overlooked
 #[test]
-fn 文字_切れたところが分かる() {
+fn words_tell_where_they_are_cut() {
     let named = |name: &'static str| -> &'static PluginInfo {
         let params = SAMPLE.params.iter().map(|p| ParamInfo { name: if p.id == "drive" { name } else { p.name }, ..*p }).collect::<Vec<_>>();
         Box::leak(Box::new(PluginInfo { params: params.leak(), ..SAMPLE }))
@@ -136,9 +136,9 @@ fn 文字_切れたところが分かる() {
     assert!(lost.len() == 1 && lost[0].1.text == "歪み" && lost[0].1.lost == 2, "{:?}", texts(&strange));
 }
 
-/// 製品の名前とページの名前が長くても、ほかの文字に重ならない
+/// Even when the name of the product and the names of the pages are long, they do not overlap other text
 #[test]
-fn 文字_製品とページの長い名前() {
+fn words_long_names_of_the_product_and_the_pages() {
     let names = ["Main Controls and Colour", "Sidechain Filter Section", "Output Stage and Metering"];
     let pages: Vec<PageInfo> = with_pages(20, false).pages.iter().zip(names).map(|(page, name)| PageInfo { name, params: page.params }).collect();
     const LONG: &std::ffi::CStr = c"Extraordinarily Long Product Name 2000 with Everything";
@@ -147,7 +147,7 @@ fn 文字_製品とページの長い名前() {
     for info in [paged, narrow] {
         let info = Box::leak(Box::new(info));
         let screen = drawn(info, &defaults(info), Wish { zoom: 1.0, ..Wish::default() });
-        let flaws: Vec<_> = flaws(&screen).into_iter().filter(|flaw| !flaw.starts_with("切れた")).collect();
+        let flaws: Vec<_> = flaws(&screen).into_iter().filter(|flaw| !flaw.starts_with("cut")).collect();
         assert!(flaws.is_empty(), "{}", flaws.join("\n"));
     }
 }

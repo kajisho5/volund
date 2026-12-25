@@ -1,5 +1,5 @@
-//! 製品を別に 1 つ作って、いちばん大きい正弦波（0 dBFS）を通し、出てきた波の 1 周期を返す。窓が、選んだ音の形を線にするため。
-//! 鳴っている 1 個には触らない
+//! Makes a separate instance of the product, passes the largest sine wave (0 dBFS) through it, and returns one period of the wave that comes out.
+//! The window uses this to draw the shape of the chosen sound as a line. The instance that is sounding is not touched
 
 use crate::runtime::denormals::NoDenormals;
 use crate::runtime::engine::{Engine, Io};
@@ -8,19 +8,19 @@ use crate::runtime::keys::Message;
 use crate::runtime::wire::{News, Watch, Wire};
 use std::f64::consts::TAU;
 
-/// 1 周期のサンプル数
+/// The number of samples in one period
 pub(crate) const CYCLE: usize = 64;
-/// 1 周期。いちばん大きい所が 1。音が出なければ、全部 0
+/// One period. The largest point is 1. All 0 if no sound comes out
 pub(crate) type Wave = [f32; CYCLE];
 
-const RATE: f64 = 48_000.0; // 1 周期が 64 サンプルなので、750 Hz
-const SETTLE: usize = 75 * CYCLE; // 0.1 秒。つまみやコンプが落ち着くまで
+const RATE: f64 = 48_000.0; // one period is 64 samples, so 750 Hz
+const SETTLE: usize = 75 * CYCLE; // 0.1 seconds, for the knobs and compressors to settle
 
 pub(crate) struct Taste {
     product: Product,
     engine: Option<Engine>,
-    values: Vec<f64>, // engine に渡してある、ホスト値
-    gone: bool,       // 途中で panic した。もう鳴らさない
+    values: Vec<f64>, // the host values given to engine
+    gone: bool,       // it panicked on the way. No more sound from it
 }
 
 impl Taste {
@@ -28,12 +28,12 @@ impl Taste {
         Taste { product, engine: None, values: Vec::new(), gone: false }
     }
 
-    /// 今のつまみでの、音の形。製品が途中で panic したら None
+    /// The shape of the sound with the knobs as they are now. None if the product panics on the way
     pub(crate) fn wave(&mut self, values: &[f64]) -> Option<Wave> {
         if self.gone {
             return None;
         }
-        // 見たいのは製品の音なので、共通の枠は、処理した音をそのまま通す形にする
+        // what we want to see is the sound of the product, so the common frame is set to pass the processed sound as it is
         let own = |(p, x): (&crate::glue::ParamInfo, &f64)| match p.id {
             _ if p.slot.is_some() => *x,
             "volund.mix" => p.host_max(),
@@ -71,11 +71,11 @@ impl Taste {
     }
 }
 
-/// 見本の音（0.5 秒ごとの太鼓、3 つの高さの音、短い雑音）を 3 秒ぶん製品に通して、窓に届くはずのものを、1/60 秒ずつ渡す
+/// Passes 3 seconds of sample sound (a drum every 0.5 seconds, tones of 3 pitches, short noise) through the product, and hands over what would reach the window, 1/60 of a second at a time
 pub(crate) fn play(product: Product, values: &[f64], hear: &mut dyn FnMut(&News, f32)) {
     const FRAME: usize = 800;
     let Some(wire) = Wire::new(product.info) else { return };
-    // 途中で panic したら、そこまでの絵になる
+    // if it panics on the way, the picture shows what came before that
     let _ = shielded(|| {
         let _quick = NoDenormals::new();
         let mut engine = Engine::new(product.info, (product.create)());
@@ -91,7 +91,7 @@ pub(crate) fn play(product: Product, values: &[f64], hear: &mut dyn FnMut(&News,
             let mut out = [[0.0_f32; FRAME]; 2];
             let from = input.each_ref().map(|x| x.as_ptr());
             let to = out.each_mut().map(|x| x.as_mut_ptr());
-            // SAFETY: どれも FRAME 個あり、out の 2 つは別の場所。run() が返るまで生きている
+            // SAFETY: each has FRAME values, and the two in out are separate places. They live until run() returns
             let io = unsafe { Io::new(&from, &[], &to) };
             engine.begin_block(FRAME);
             if product.info.notes {
@@ -107,7 +107,7 @@ pub(crate) fn play(product: Product, values: &[f64], hear: &mut dyn FnMut(&News,
     });
 }
 
-/// 0.5 秒ごとに、和音を替えて弾く
+/// Plays a new chord every 0.5 seconds
 fn strum(engine: &mut Engine, frame: usize) {
     const CHORDS: [[u8; 4]; 3] = [[45, 60, 64, 69], [41, 57, 60, 65], [48, 55, 64, 72]];
     let (beat, place) = (frame / 30, frame % 30);
@@ -133,7 +133,7 @@ fn sample(i: usize, seed: &mut u32) -> [f32; 2] {
 
 fn run(mut engine: Engine, instrument: bool) -> (Engine, Wave) {
     if instrument {
-        // 750 Hz は、78 の鍵の 0.2327 半音上。ベンドの端は 2 半音
+        // 750 Hz is 0.2327 semitones above key 78. The end of the bend is 2 semitones
         engine.note(Message::Bend(0.2327 / 2.0));
         engine.note(Message::On { channel: 0, key: 78, force: 1.0 });
     }
@@ -142,14 +142,14 @@ fn run(mut engine: Engine, instrument: bool) -> (Engine, Wave) {
     let mut out = [vec![0.0_f32; long], vec![0.0_f32; long]];
     let input = [one.as_ptr(), one.as_ptr()];
     let output = out.each_mut().map(|x| x.as_mut_ptr());
-    // SAFETY: どれも long 個あり、out の 2 つは別の場所。run() が返るまで生きている
+    // SAFETY: each has long values, and the two in out are separate places. They live until run() returns
     let io = unsafe { Io::new(&input, &[], &output) };
     engine.run(&io, 0, long);
     let last: &[f32] = &out[0][long - CYCLE..];
     (engine, line_up(last))
 }
 
-/// 上がりながら 0 を通る所を頭にそろえ、大きさを 1 にする。遅延のある製品でも、絵が横にずれないように
+/// Puts the place where it rises through 0 at the start, and makes the size 1. This way the picture does not shift sideways even for a product with latency
 fn line_up(x: &[f32]) -> Wave {
     let top = x.iter().fold(0.0_f32, |top, x| top.max(x.abs()));
     let mut to = [0.0; CYCLE];
@@ -158,7 +158,7 @@ fn line_up(x: &[f32]) -> Wave {
     }
     let turn = |i: usize| TAU * i as f64 / CYCLE as f64;
     let (sin, cos) = x.iter().enumerate().fold((0.0, 0.0), |(s, c), (i, x)| (s + f64::from(*x) * turn(i).sin(), c + f64::from(*x) * turn(i).cos()));
-    // 基本の波が a sin + b cos なら、頭は −atan2(b, a) だけずれている
+    // if the basic wave is a sin + b cos, the start is off by −atan2(b, a)
     let shift = (-cos.atan2(sin) / TAU).rem_euclid(1.0) * CYCLE as f64;
     let (whole, part) = (shift as usize, shift.fract() as f32);
     for (i, y) in to.iter_mut().enumerate() {

@@ -1,8 +1,8 @@
-//! 残響
+//! Reverb
 
 use super::*;
 
-/// 1 回たたいたあとの響き
+/// The reverb after a single hit
 fn hit(rate: f64, seconds: f64, set: impl Fn(&mut Reverb, &Context)) -> Vec<[f32; 2]> {
     let mut part = Reverb::default();
     part.prepare(&setup(rate));
@@ -15,7 +15,7 @@ fn hit(rate: f64, seconds: f64, set: impl Fn(&mut Reverb, &Context)) -> Vec<[f32
     }
     y
 }
-/// 帯だけを取り出して、−5 dB から −35 dB までの傾きから、60 dB 下がる秒数を出す
+/// Takes out one band, and works out the seconds it takes to fall by 60 dB from the slope between −5 dB and −35 dB
 fn length(y: &[[f32; 2]], rate: f64, hz: f32) -> f64 {
     let mut cut = [Filter::default(), Filter::default()];
     cut.iter_mut().for_each(|part| {
@@ -33,7 +33,7 @@ fn length(y: &[[f32; 2]], rate: f64, hz: f32) -> f64 {
 }
 
 #[test]
-fn reverb_の長さは_決めた秒数で_高さごとにも変えられる() {
+fn reverb_length_is_the_seconds_set_and_can_differ_by_pitch() {
     for rate in [44100.0, 96000.0] {
         for (seconds, size, motion) in [(0.5, 0.5, 0.0), (2.0, 1.0, 0.5), (4.0, 1.6, 1.0)] {
             let y = hit(rate, seconds * 1.3 + 0.3, |p, cx| {
@@ -41,14 +41,14 @@ fn reverb_の長さは_決めた秒数で_高さごとにも変えられる() {
                 p.set(cx, seconds as f32, size, motion);
             });
             let [low, mid, high] = [60.0, 1000.0, 13000.0].map(|hz| length(&y, rate, hz) / seconds);
-            println!("{rate} Hz、{seconds} 秒、大きさ {size}：低い {low:.2} 倍、まん中 {mid:.2} 倍、高い {high:.2} 倍");
+            println!("{rate} Hz, {seconds} seconds, size {size}: low {low:.2} times, middle {mid:.2} times, high {high:.2} times");
             assert!((mid - 1.0).abs() < 0.12 && (1.25..1.65).contains(&low) && (0.33..0.65).contains(&high));
         }
     }
 }
 
 #[test]
-fn reverb_は_長さを変えても響きの大きさが変わらず_左右が違う() {
+fn reverb_level_holds_when_the_length_changes_and_the_sides_differ() {
     let levels: Vec<f64> = [0.3, 1.0, 3.0, 12.0].into_iter().map(|seconds| {
         let mut part = Reverb::default();
         part.prepare(&setup(FS));
@@ -64,23 +64,23 @@ fn reverb_は_長さを変えても響きの大きさが変わらず_左右が�
         let mut together = Together::default();
         together.prepare(&setup(FS));
         end.iter().for_each(|y| together.next(*y));
-        assert!(together.now().abs() < 0.35, "左右のそろい方 {}", together.now());
+        assert!(together.now().abs() < 0.35, "how alike left and right are {}", together.now());
         let was = 1.0 / 3.0_f64.sqrt();
         db(end.iter().map(|y| rms(*y).powi(2)).sum::<f64>().div_euclid(1e-12) * 1e-12 / end.len() as f64) / 2.0 - db(was)
     }).collect();
-    println!("入力に対する響きの大きさ {levels:.1?} dB");
+    println!("level of the reverb against the input {levels:.1?} dB");
     let (low, high) = levels.iter().fold((99.0, -99.0), |(low, high): (f64, f64), x| (low.min(*x), high.max(*x)));
     assert!(high - low < 2.0 && low > -6.0 && high < 3.0, "{levels:?}");
 }
 
-/// すぐに密になり、決まった高さだけが鳴り続けない
+/// It gets dense soon, and no fixed pitch goes on sounding alone
 #[test]
-fn reverb_は_密で_金属のように鳴らない() {
+fn reverb_is_dense_and_does_not_sound_like_metal() {
     let y = hit(FS, 3.0, |p, cx| {
         p.tone(1.0, 250.0, 1.0, 5000.0);
         p.set(cx, 3.0, 1.0, 0.5);
     });
-    // 密さ：20 ミリ秒の中で、標準偏差を超える点の割合が、でたらめな音（31.7 %）と同じくらいか
+    // Density: is the share of points above the standard deviation, within 20 milliseconds, about the same as in random sound (31.7 %)?
     let dense = |at: f64| {
         let from = (at * FS) as usize;
         let part: Vec<f32> = y[from..from + 960].iter().map(|y| y[0]).collect();
@@ -88,17 +88,17 @@ fn reverb_は_密で_金属のように鳴らない() {
         part.iter().filter(|x| f64::from(x.abs()) > level).count() as f64 / 960.0 / 0.317
     };
     let early: Vec<f64> = [0.03, 0.05, 0.08, 0.12, 0.2, 1.0].into_iter().map(dense).collect();
-    println!("密さ（1 で、でたらめな音と同じ） {early:.2?}");
+    println!("density (1 is the same as random sound) {early:.2?}");
     assert!(early[3] > 0.8 && early[5] > 0.85);
-    // 高さの偏り：1 秒後からの音で、いちばん強い目盛りが、周りの平均よりどれだけ強いか
+    // Unevenness of pitch: in the sound from 1 second on, how much stronger the strongest bin is than the average around it
     let power = spectrum(&y[48000..48000 + (1 << 15)].iter().map(|y| y[0]).collect::<Vec<_>>());
     let worst = (400..12000).map(|i| power[i] / (power[i - 100..i + 100].iter().sum::<f64>() / 200.0)).fold(0.0, f64::max);
-    println!("飛び出した高さ {:.1} dB", 10.0 * worst.log10());
-    assert!(10.0 * worst.log10() < 14.0); // でたらめな音でも、10 dB くらいは飛び出す
+    println!("pitch that sticks out {:.1} dB", 10.0 * worst.log10());
+    assert!(10.0 * worst.log10() < 14.0); // even random sound sticks out by about 10 dB
 }
 
 #[test]
-fn reverb_は_大きさを動かしても音が跳ねない() {
+fn reverb_sound_does_not_jump_when_the_size_moves() {
     let y = {
         let mut part = Reverb::default();
         part.prepare(&setup(FS));

@@ -1,4 +1,4 @@
-//! volund look（docs/spec.md 16.2）
+//! volund look (docs/spec.md 16.2)
 
 use crate::scene::Scene;
 use crate::temper::{product, sample};
@@ -6,7 +6,7 @@ use crate::value::Value;
 use crate::{only, summary, text, texts};
 use std::fs;
 
-/// 絵の幅と高さ
+/// The width and height of the image
 fn size(scene: &Scene, image: &str) -> (u32, u32) {
     let data = fs::read(scene.path(image)).unwrap();
     assert_eq!(data[..8], *b"\x89PNG\r\n\x1a\n");
@@ -31,13 +31,13 @@ fn both_themes_and_the_parts() {
         fs::read(scene.path(image)).unwrap()
     });
     assert_ne!(light, dark);
-    // 描いた文字を、場所と一緒に、数字で読める
+    // the text that was drawn can be read as data, together with its place
     let words = said.at("words").list();
     let of = |id: &str| words.iter().filter(|word| text(word, "of") == id).map(|word| text(word, "text")).collect::<Vec<_>>();
     assert_eq!((of("drive"), of("shape"), of("volund.bypass")), (vec!["Drive", "0.0", "dB"], vec!["Soft", "Hard"], vec!["Bypass"]));
     assert_eq!((text(&words[0], "text"), words[0].at("of")), ("Temper Test", &Value::Null));
     assert!(words.iter().all(|word| word.at("cut").flag() == Some(false) && word.at("missing").whole() == Some(0)));
-    // 部品は、窓の中に、重ならずに並ぶ（U04）
+    // the parts are laid out inside the window without overlapping (U04)
     let area = |part: &Value| ["x", "y", "width", "height"].map(|key| part.at(key).number().unwrap());
     let parts: Vec<_> = said.at("parts").list().iter().map(area).collect();
     for (i, a) in parts.iter().enumerate() {
@@ -46,7 +46,7 @@ fn both_themes_and_the_parts() {
             assert!(a[0] >= b[0] + b[2] || b[0] >= a[0] + a[2] || a[1] >= b[1] + b[3] || b[1] >= a[1] + a[3], "{a:?} {b:?}");
         }
     }
-    assert_eq!(summary(&scene.json(&["look", "--lang", "en"], 0)), "drew the window (6 parts)");
+    assert_eq!(summary(&scene.json(&["look"], 0)), "drew the window (6 parts)");
 }
 
 #[test]
@@ -65,7 +65,7 @@ fn values_size_and_place() {
     assert_eq!(size(&scene, "build/look/light.png"), (double("width"), double("height")));
 }
 
-/// ページに分けた窓は、ページごとに描ける。部品の一覧には、どのページのものも入る
+/// A window divided into pages can be drawn page by page. The list of parts has those of every page
 #[test]
 fn pages() {
     let scene = product("paged");
@@ -80,11 +80,11 @@ fn pages() {
     assert!(first != second && picture(&["--page", "1"]) == first && picture(&["--page", "Out"]) == second);
     for wrong in ["0", "3", "Tnoe"] {
         let said = scene.json(&["look", "--page", wrong], 2);
-        assert_eq!((summary(&said), text(only(&said), "expected")), (&*format!("ないページ：{wrong}"), "1〜2 の数か、名前（Tone, Out）"));
+        assert_eq!((summary(&said), text(only(&said), "expected")), (&*format!("no such page: {wrong}"), "1 to 2, or a name (Tone, Out)"));
     }
 }
 
-/// メーターは、つまみとは別に、readout の id で分かる。見本の音を聞かせた絵なので、何度描いても同じ
+/// Meters are told apart from knobs by the id of the readout. The image is made by playing the sample sound, so it is the same every time
 #[test]
 fn meters() {
     let scene = product("metered");
@@ -100,7 +100,7 @@ fn meters() {
     assert!(first == picture());
 }
 
-/// ボタンは、action の id で分かる
+/// Buttons are identified by the id of the action
 #[test]
 fn buttons() {
     let said = product("button").json(&["look", "--theme", "light"], 0);
@@ -113,22 +113,22 @@ fn buttons() {
 fn mistakes() {
     let scene = product("good");
     let said = scene.json(&["look", "--set", "drvie=3"], 2);
-    assert_eq!((summary(&said), text(only(&said), "fix")), ("知らないつまみ：drvie=3", "drive の書き間違いなら直す"));
-    assert_eq!(summary(&scene.json(&["look", "--set", "drive"], 2)), "知らないつまみ：drive");
+    assert_eq!((summary(&said), text(only(&said), "fix")), ("unknown parameter: drvie=3", "did you mean drive?"));
+    assert_eq!(summary(&scene.json(&["look", "--set", "drive"], 2)), "unknown parameter: drive");
     let said = scene.json(&["look", "--set", "drive=大きめ"], 1);
-    assert_eq!((summary(&said), text(only(&said), "found")), ("Drive の値として読めない", "大きめ"));
+    assert_eq!((summary(&said), text(only(&said), "found")), ("Not a value of Drive", "大きめ"));
     for zoom in ["0", "9", "nan", "大"] {
-        assert_eq!(summary(&scene.json(&["look", "--zoom", zoom], 2)), format!("--zoom に {zoom} は使えない"));
+        assert_eq!(summary(&scene.json(&["look", "--zoom", zoom], 2)), format!("--zoom cannot be {zoom}"));
     }
-    assert_eq!(summary(&sample("raw_none").json(&["look"], 1)), "画面を描けない"); // VOLUND で作っていない
+    assert_eq!(summary(&sample("raw_none").json(&["look"], 1)), "The window cannot be drawn"); // not made with VOLUND
     fs::remove_dir_all(scene.path("build")).unwrap();
     assert_eq!(text(only(&scene.json(&["look"], 2)), "fix"), "volund forge");
 }
 
-/// 絵を見なくても、読めない文字が分かる
+/// Text that cannot be read is found without looking at the image
 #[test]
 fn words_nobody_can_read() {
-    let said = product("window_strange").json(&["look", "--theme", "light", "--lang", "en"], 0);
+    let said = product("window_strange").json(&["look", "--theme", "light"], 0);
     let problem = &said.at("problems").list()[0];
     assert_eq!((text(problem, "code"), text(problem, "severity"), text(problem, "found")), ("U04", "warning", "drive"));
     assert!(text(problem, "title").contains("歪み"), "{}", said.pretty());

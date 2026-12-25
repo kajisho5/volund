@@ -1,4 +1,4 @@
-//! 窓のメーター（docs/spec.md 11.1）。並び、描き方、触れ方
+//! Meters in the window (docs/spec.md 11.1). Layout, how they draw, how they are touched
 
 use crate::glue::{PageInfo, ParamInfo, PluginInfo, Reading, ReadoutInfo};
 use crate::runtime::wire::News;
@@ -19,7 +19,7 @@ mod png;
 const FRAME: f32 = 1.0 / 60.0;
 const RATE: f32 = 48000.0;
 
-/// 部品に、窓と同じ速さで音を聞かせる。`wave` は、時刻（秒）から左右の音
+/// Lets a part hear sound at the same pace as the window. `wave` gives left and right from the time (seconds)
 pub(crate) fn play(piece: &mut dyn Piece, seconds: f32, mut wave: impl FnMut(f32) -> [f32; 2]) {
     for frame in 0..(seconds * 60.0) as usize {
         let (left, right): (Vec<f32>, Vec<f32>) = (0..800).map(|i| <(f32, f32)>::from(wave((frame * 800 + i) as f32 / RATE))).unzip();
@@ -28,7 +28,7 @@ pub(crate) fn play(piece: &mut dyn Piece, seconds: f32, mut wave: impl FnMut(f32
     }
 }
 
-/// この見せ方の、できるだけ字の長くなるもの
+/// The one with this look whose text gets as long as possible
 pub(super) fn readout(gauge: &'static Gauge, slot: usize) -> ReadoutInfo {
     let reading = match gauge.reads {
         Reads::Sound => [Reading::Input, Reading::Output][slot % 2],
@@ -52,7 +52,7 @@ fn with(gauges: &[&'static Gauge]) -> &'static PluginInfo {
     Box::leak(Box::new(PluginInfo { readouts: all.leak(), ..SAMPLE }))
 }
 
-/// 1 コマぶんの音と値。`loud` は音の大きさ
+/// The sound and the values for one frame. `loud` is how loud the sound is
 fn news(info: &PluginInfo, frame: usize, loud: f32) -> News {
     let part = |c: usize| (0..800).map(|i| ((frame * 800 + i) as f32 * (220.0 + 110.0 * c as f32) / RATE * TAU).sin() * loud).collect::<Vec<_>>();
     let sound = [part(0), part(1)];
@@ -72,7 +72,7 @@ impl Window {
         let values: Vec<f64> = info.params.iter().map(ParamInfo::default_host).collect();
         Window { screen: Screen::new(info, theme, zoom, &values), values, acts: Vec::new(), time: 0 }
     }
-    /// 音を聞かせながら進める
+    /// Moves on while it hears sound
     fn run(&mut self, frames: usize, loud: f32) {
         for _ in 0..frames {
             self.screen.hear(&news(self.screen.face.info(), self.time, loud));
@@ -99,9 +99,9 @@ fn apart(a: Area, b: Area) -> bool {
     a.x1 <= b.x0 || b.x1 <= a.x0 || a.y1 <= b.y0 || b.y1 <= a.y0
 }
 
-/// どの組み合わせでも、メーターは窓に収まり、ほかのメーターともつまみとも重ならず、つまみと同じ列にそろう
+/// In any combination, the meters fit in the window, overlap neither each other nor the knobs, and line up with the columns of the knobs
 #[test]
-fn メーター_重ならずに並ぶ() {
+fn meter_layout_without_overlap() {
     let mut seed = 5_usize;
     for round in 0..200 {
         let count = 1 + round % 8;
@@ -114,23 +114,23 @@ fn メーター_重ならずに並ぶ() {
         let face = Face::standard(with(&gauges));
         assert_eq!(face.meters.iter().map(|m| m.readout).collect::<Vec<_>>(), (0..count).collect::<Vec<_>>());
         for (i, meter) in face.meters.iter().enumerate() {
-            // 名前の行も入れる
+            // the line of the name is included
             let whole = Area { y0: meter.area.y0 - 20.0, ..meter.area };
-            assert!(whole.x0 >= 28.0 && whole.x1 <= face.width - 27.9 && whole.y0 >= 40.0 && whole.y1 < face.height, "{gauges:?} の {i} 番目 {whole:?}");
-            assert!((whole.x0 - 28.0) % 126.0 < 0.01, "列にそろっていない {whole:?}");
-            assert!(face.meters[..i].iter().all(|other| apart(Area { y0: other.area.y0 - 20.0, ..other.area }, whole)), "{gauges:?} の {i} 番目");
-            assert!(face.parts.iter().all(|part| apart(part.area, whole)), "{gauges:?} の {i} 番目が、つまみに重なる");
-            // 横に広いものがある行は、窓の右の端まで使う
+            assert!(whole.x0 >= 28.0 && whole.x1 <= face.width - 27.9 && whole.y0 >= 40.0 && whole.y1 < face.height, "{gauges:?}, number {i} {whole:?}");
+            assert!((whole.x0 - 28.0) % 126.0 < 0.01, "not in line with the columns {whole:?}");
+            assert!(face.meters[..i].iter().all(|other| apart(Area { y0: other.area.y0 - 20.0, ..other.area }, whole)), "{gauges:?}, number {i}");
+            assert!(face.parts.iter().all(|part| apart(part.area, whole)), "{gauges:?}, number {i} overlaps a knob");
+            // a row with a broad one uses the window up to its right edge
             let row: Vec<_> = face.meters.iter().filter(|other| other.area.y0 == meter.area.y0).collect();
             let end = row.iter().fold(0.0_f32, |most, other| most.max(other.area.x1));
-            assert!(row.iter().all(|other| !gauges[other.readout].is_broad()) || end > face.width - 30.0, "{gauges:?} の {i} 番目の行が、右の端まで届かない");
+            assert!(row.iter().all(|other| !gauges[other.readout].is_broad()) || end > face.width - 30.0, "{gauges:?}, the row of number {i} does not reach the right edge");
         }
     }
 }
 
-/// 数がいちばん長くなっても、メーターは自分の場所からはみ出さない。しるしの線の端だけは、2 画素まで出てよい
+/// Even with the longest number, a meter does not go outside its own place. Only the ends of the lines of its marks may stick out, by up to 2 pixels
 #[test]
-fn メーター_自分の場所の中に描く() {
+fn meter_draws_inside_its_own_place() {
     for gauge in ALL {
         let mut window = Window::new(with(&[gauge]), LIGHT, 1.0);
         let area = window.screen.face.meters[0].area;
@@ -156,17 +156,17 @@ fn メーター_自分の場所の中に描く() {
             }
         }
         let [x0, y0, x1, y1] = most;
-        assert!(inked > 300, "{gauge:?} が、何も描いていない");
+        assert!(inked > 300, "{gauge:?} draws nothing");
         assert!(
             x0 >= area.x0 - 2.1 && x1 <= area.x1 + 2.1 && y0 >= area.y0 - 20.0 && y1 <= area.y1 + 1.0,
-            "{gauge:?} が {:.0} {:.0} {:.0} {:.0} だけはみ出す", area.x0 - x0, area.y0 - 20.0 - y0, x1 - area.x1, y1 - area.y1
+            "{gauge:?} sticks out by {:.0} {:.0} {:.0} {:.0}", area.x0 - x0, area.y0 - 20.0 - y0, x1 - area.x1, y1 - area.y1
         );
     }
 }
 
-/// 音が鳴っている間も、変わった所だけを塗った絵は、全部を塗った絵と 1 画素も違わない
+/// Even while sound is playing, the picture with only the changed places painted is the same to the pixel as the one painted in full
 #[test]
-fn メーター_変わった所だけ塗っても同じ絵() {
+fn meter_painting_only_what_changed_gives_the_same_picture() {
     for (gauges, theme, zoom) in [(&ALL[..8], LIGHT, 1.0), (&ALL[7..], DARK, 1.37)] {
         let mut window = Window::new(with(gauges), theme, zoom);
         let mut kept = window.picture();
@@ -175,16 +175,16 @@ fn メーター_変わった所だけ塗っても同じ絵() {
             window.run(1, [0.8, 0.02, 0.0][i / 20]);
             painted += window.screen.paint_into(&mut kept);
             if i % 6 == 0 {
-                assert!(kept == window.picture(), "{i} コマ目に、塗り残しがある");
+                assert!(kept == window.picture(), "something was left unpainted at frame {i}");
             }
         }
         assert!(painted > 100);
     }
 }
 
-/// 届いた音と値のとおりの数を指す
+/// It shows the number that follows from the sound and the values that arrived
 #[test]
-fn メーター_届いたとおりに指す() {
+fn meter_shows_what_arrived() {
     let info = with(&[ALL[0], &crate::view::gauge::REDUCTION, &crate::view::gauge::LEVEL]);
     let mut window = Window::new(info, LIGHT, 1.0);
     let half = vec![0.5, -0.5, 0.25];
@@ -199,9 +199,9 @@ fn メーター_届いたとおりに指す() {
     assert!(says[2].contains("250"), "{says:?}");
 }
 
-/// 触れてもつまみは動かず、続けて 2 回押すと、初めの様子に戻る
+/// Touching it does not move a knob, and pressing twice in a row brings it back to how it was at first
 #[test]
-fn メーター_触れて_2_回押すと戻る() {
+fn meter_pressed_twice_goes_back() {
     for gauge in ALL {
         let info = with(&[gauge]);
         let mut window = Window::new(info, DARK, 1.0);
@@ -211,22 +211,22 @@ fn メーター_触れて_2_回押すと戻る() {
             window.touch(phase, spot, 1);
             window.run(2, 0.7);
         }
-        assert!(window.acts.is_empty(), "{gauge:?} に触れて、つまみが動いた");
+        assert!(window.acts.is_empty(), "touching {gauge:?} moved a knob");
         window.touch(Phase::Leave, spot, 1);
-        window.run(600, 0.0); // 鳴っている間に戻しても、また覚えてしまう
+        window.run(600, 0.0); // put back while sound is playing, it would remember again
         window.touch(Phase::Down, spot, 2);
         window.touch(Phase::Up, spot, 2);
         window.run(60, 0.0);
         let mut fresh = Window::new(info, DARK, 1.0);
-        fresh.run(window.time, 0.0); // 流れる絵は、進んだ時間もそろえる
-        assert!(window.picture() == fresh.picture(), "{gauge:?} が、初めの様子に戻らない");
+        fresh.run(window.time, 0.0); // for pictures that flow, the time that passed is made the same too
+        assert!(window.picture() == fresh.picture(), "{gauge:?} does not go back to how it was at first");
         assert!(window.acts.is_empty());
     }
 }
 
-/// 開いた一覧は、ページの名前もメーターも隠す
+/// An open list hides both the names of the pages and the meters
 #[test]
-fn メーター_開いた一覧の下に隠れる() {
+fn meter_is_hidden_under_an_open_list() {
     const MANY: &[&str] = &["One", "Two", "Three", "Four", "Five", "Six", "Seven"];
     let mut params = SAMPLE.params.to_vec();
     params.push(ParamInfo { slot: Some(6), ..stepped(12, "many", "Many", MANY) });
@@ -242,17 +242,17 @@ fn メーター_開いた一覧の下に隠れる() {
         window.touch(Phase::Down, spot, 1);
         window.touch(Phase::Up, spot, 1);
         window.run(60, loud);
-        // 一覧の上で、メーターのある所を押しても、メーターには届かない
+        // The open list covers the meter, so the picture is the same with sound and without
         (before, window.picture())
     });
     let (loud, quiet) = pictures.split_at_mut(1);
-    assert!(loud[0].0 != quiet[0].0, "メーターが動いていない");
-    assert!(loud[0].1 == quiet[0].1, "一覧の上に、メーターが残っている");
+    assert!(loud[0].0 != quiet[0].0, "the meter does not move");
+    assert!(loud[0].1 == quiet[0].1, "the meter still shows on top of the list");
 }
 
-/// 線で描くメーターは、線の近くだけを塗り直す。広い窓でも軽いのは、このため
+/// A meter drawn with a line paints again only near the line. This is why it is light even in a large window
 #[test]
-fn メーター_線の近くだけ塗る() {
+fn meter_paints_only_near_the_line() {
     for name in ["spectrum", "trace", "scope"] {
         let gauge = ALL.iter().find(|gauge| gauge.name == name).unwrap();
         let info = with(&[gauge]);
@@ -267,13 +267,13 @@ fn メーター_線の近くだけ塗る() {
         }
         let area = window.screen.face.meters[0].area;
         let whole = ((area.x1 - area.x0) * (area.y1 - area.y0) * 4.0) as usize / (TILE * TILE);
-        assert!((1..whole / 2).contains(&most), "{name}：{whole} 枚のうち {most} 枚");
+        assert!((1..whole / 2).contains(&most), "{name}: of {whole} tiles, {most}");
     }
 }
 
-/// 音がなければ「−∞」。997 Hz のいっぱいの正弦波を左だけに入れると、−3.01 LUFS（ITU-R BS.1770）
+/// Without sound it is "−∞". A full-scale 997 Hz sine on the left only gives −3.01 LUFS (ITU-R BS.1770)
 #[test]
-fn メーター_聞こえる大きさ() {
+fn meter_loudness() {
     let gauge = ALL.iter().find(|gauge| gauge.name == "loudness").unwrap();
     for rate in [44100.0_f32, 48000.0, 96000.0] {
         let mut piece = (gauge.make)(&Scale { unit: "", min: 0.0, max: 1.0, wide: 350.0 });
@@ -289,7 +289,7 @@ fn メーター_聞こえる大きさ() {
     }
 }
 
-/// 目で見るときの音：低い太鼓、低音、和音、細かい音。`time` は秒
+/// The sound for looking at the meters: a low drum, a bass, a chord, a fine sound. `time` is in seconds
 fn band(time: f32) -> [f32; 2] {
     let tone = |hertz: f32| (TAU * (hertz * time).fract()).sin();
     let since = |every: f32| time % every;
@@ -307,11 +307,11 @@ fn band(time: f32) -> [f32; 2] {
     })
 }
 
-/// 目で見るための絵：VOLUND_LOOK=tilt,peak cargo test --release --lib look_sheets -- --ignored --nocapture
-/// 1 つの名前につき、target/looks/<名前>.png が 1 枚。上が白、下が黒。左から、無音、小さい音、大きい音、大きい音の中でなぞったところ。
-/// VOLUND_SONG=<48 kHz、左右交互の 32 ビット小数だけのファイル> と書けば、その曲で描く
+/// Pictures to look at: VOLUND_LOOK=tilt,peak cargo test --release --lib look_sheets -- --ignored --nocapture
+/// One target/looks/<name>.png for each name. White on top, black below. From the left: silence, a quiet sound, a loud sound, a loud sound while touched.
+/// With VOLUND_SONG=<a file of only 32-bit floats at 48 kHz, left and right in turn>, that song is used
 #[test]
-#[ignore = "絵を書き出す。目で見るときだけ"]
+#[ignore = "writes pictures. Only for looking at them"]
 fn look_sheets() {
     let song = std::env::var("VOLUND_SONG").map(|path| std::fs::read(path).unwrap()).unwrap_or_default();
     let song: Vec<[f32; 2]> = song.as_chunks::<8>().0.iter().map(|b| [0, 4].map(|at| f32::from_le_bytes([b[at], b[at + 1], b[at + 2], b[at + 3]]))).collect();
@@ -320,8 +320,8 @@ fn look_sheets() {
     };
     let folder = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("target/looks");
     std::fs::create_dir_all(&folder).unwrap();
-    for name in std::env::var("VOLUND_LOOK").expect("VOLUND_LOOK に、見たい look の名前を書く").split(',') {
-        let gauge = crate::view::gauge::find(name).unwrap_or_else(|| panic!("{name} という look はない"));
+    for name in std::env::var("VOLUND_LOOK").expect("put the names of the looks to see in VOLUND_LOOK").split(',') {
+        let gauge = crate::view::gauge::find(name).unwrap_or_else(|| panic!("there is no look called {name}"));
         let info: &PluginInfo = Box::leak(Box::new(PluginInfo { readouts: vec![ReadoutInfo { name: gauge.name, ..readout(gauge, 0) }].leak(), ..SAMPLE }));
         let (mut rows, mut wide, mut times) = (Vec::new(), 0, Vec::new());
         for theme in [LIGHT, DARK] {
@@ -362,14 +362,14 @@ fn look_sheets() {
         }
         let path = folder.join(format!("{name}.png"));
         std::fs::write(&path, png::write(wide, &rows)).unwrap();
-        println!("{name}：平均 {:.2} ms、最長 {:.2} ms（2 倍の大きさ、大きい音） {}", times.iter().sum::<f64>() / times.len() as f64, times.iter().fold(0.0, |a: f64, b| a.max(*b)), path.display());
+        println!("{name}: average {:.2} ms, longest {:.2} ms (double size, loud sound) {}", times.iter().sum::<f64>() / times.len() as f64, times.iter().fold(0.0, |a: f64, b| a.max(*b)), path.display());
     }
 }
 
-/// メーターごとの、1 コマの重さ：cargo test --release --lib メーター_速さ -- --include-ignored --nocapture
+/// The cost of one frame for each meter: cargo test --release --lib meter_speed -- --include-ignored --nocapture
 #[test]
-#[ignore = "速さを測るだけ"]
-fn メーター_速さ() {
+#[ignore = "only measures speed"]
+fn meter_speed() {
     let only = std::env::var("VOLUND_METER").unwrap_or_default();
     let turns: usize = std::env::var("VOLUND_TURNS").map_or(1200, |turns| turns.parse().unwrap());
     for zoom in [1.0_f32, 2.0] {
@@ -378,7 +378,7 @@ fn メーター_速さ() {
             let mut window = Window::new(info, LIGHT, zoom);
             let mut picture = vec![0; window.screen.width * window.screen.height];
             window.screen.paint_into(&mut picture);
-            // 実際の音に近い、高さと大きさの変わる音
+            // like real sound, its pitch and loudness change
             let all: Vec<News> = (0..240).map(|i| news(info, i, 0.05 + 0.9 * (i as f32 * 0.13).sin().abs())).collect();
             let (mut hear, mut step, mut paint, mut tiles) = (Vec::new(), Vec::new(), Vec::new(), 0);
             for i in 0..turns {
@@ -396,32 +396,32 @@ fn メーター_速さ() {
                 x.sort();
                 x[turns / 2].as_secs_f64() * 1.0e6
             });
-            println!("{zoom} 倍 {:12} 聞く {hear:6.1}、進める {step:6.1}、塗る {paint:7.1} µs、{:4} 枚", gauge.name, tiles / turns);
+            println!("{zoom} x {:12} hear {hear:6.1}, step {step:6.1}, paint {paint:7.1} µs, {:4} tiles", gauge.name, tiles / turns);
         }
     }
 }
 
-/// つり合いのメーター：ピンクノイズで水平、低い音で左、高い音で右が沈む。押している間は動かない
+/// The meter with a balance: level with pink noise, the left sinks with low sound, the right with high sound. It does not move while pressed
 #[test]
-fn メーター_つり合い() {
+fn meter_balance() {
     let lean = |piece: &dyn Piece| piece.says().split(' ').nth(1).unwrap().parse::<f32>().unwrap();
     let hear = |piece: &mut dyn Piece, seconds: f32, wave: &mut dyn FnMut(f32) -> f32| play(piece, seconds, |time| [wave(time); 2]);
     let new = || (crate::view::gauge::find("tilt").unwrap().make)(&Scale { unit: "", min: 0.0, max: 0.0, wide: 160.0 });
-    // 20 Hz〜20 kHz に、3 分の 1 オクターブずつ、同じ強さの音を並べる。1 オクターブごとの強さは、ピンクノイズと同じ
+    // From 20 Hz to 20 kHz, sounds of the same strength every third of an octave. The strength in each octave is the same as in pink noise
     let mut pink = |t: f32| (0..31).map(|i| (TAU * (20.0 * 2.0_f32.powf(i as f32 / 3.0) * t).fract() + i as f32 * i as f32).sin()).sum::<f32>() * 0.03;
     let mut even = new();
     hear(&mut *even, 4.0, &mut pink);
-    assert!(lean(&*even).abs() < 0.5, "どの高さも同じ強さで {}", even.says());
+    assert!(lean(&*even).abs() < 0.5, "with the same strength at every pitch: {}", even.says());
     let mut tone = new();
     hear(&mut *tone, 2.0, &mut |t| (TAU * 100.0 * t).sin() * 0.5);
-    assert!(lean(&*tone) < -11.5, "100 Hz で {}", tone.says());
+    assert!(lean(&*tone) < -11.5, "at 100 Hz: {}", tone.says());
     let touch = |phase, taps| Touch { phase, at: at(80.0, 40.0), from: at(80.0, 40.0), turn: at(0.0, 0.0), taps, fine: false };
     tone.touch(&touch(Phase::Down, 1));
     hear(&mut *tone, 1.0, &mut |t| (TAU * 6000.0 * t).sin() * 0.5);
-    assert!(lean(&*tone) < -11.5, "押している間に動いた：{}", tone.says());
+    assert!(lean(&*tone) < -11.5, "it moved while pressed: {}", tone.says());
     tone.touch(&touch(Phase::Up, 1));
     hear(&mut *tone, 3.0, &mut |t| (TAU * 6000.0 * t).sin() * 0.5);
-    assert!(lean(&*tone) > 11.5, "6 kHz で {}", tone.says());
+    assert!(lean(&*tone) > 11.5, "at 6 kHz: {}", tone.says());
     hear(&mut *tone, 6.0, &mut |_| 0.0);
-    assert_eq!(lean(&*tone), 0.0, "音が止まっても戻らない");
+    assert_eq!(lean(&*tone), 0.0, "it does not go back when the sound stops");
 }

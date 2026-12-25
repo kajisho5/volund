@@ -1,72 +1,74 @@
 # AGENTS.md — VOLUND
 
-オーディオプラグイン用のフレームワーク。全部を Rust（1.91 以上）で書き、ほかの人のライブラリは使わない。
+A framework for audio plugins. All of it is written in Rust (1.91 or later), without anyone else's libraries.
 
-## 正
+[日本語](AGENTS.ja.md)
 
-| 何 | どこ |
+## Sources of truth
+
+| What | Where |
 | --- | --- |
-| 目的、決定と理由、作る順番、終わりの条件 | `docs/design.md` |
-| 動き、形式、API、検査項目、上限 | `docs/spec.md` |
+| The aim, the decisions and their reasons, the order of work, what counts as done | `docs/design.md` |
+| Behaviour, formats, the API, the checks, the limits | `docs/spec.md` |
 
-- 食い違ったら、実装を止めて文書を先に直す。動きを変えたら、同じコミットで `docs/spec.md` も直す。
-- 正は日本語の文書。直したら、英語（`README.md`・`docs/en/`）も同じコミットで直す（`english` の試験が、ずれを見つける）。
-- 仕組みを足す・変えるときは、設計書（日英）に図を必ず付ける。図は `src/tests/figure.rs` に書き、`VOLUND_FIGURES=write cargo test --lib 図_` で書き出す。図だけで流れが分かるようにし、同じ流れを `alt` にも文で書く。
-- スレッドをまたぐ変数（`src/runtime/atom.rs` のもの）を足す・変えるときは、`src/tests/order.rs` に手順を書き、本物のコードと比べる。
-- 様子が変わるもの（鍵、休み、ボタンなど）を足す・変えるときは、「今の様子 × 起こること」の全部のマスを `const fn` の表に書き、本物のコードと図の両方がその表を引くようにする（手本は `src/runtime/keys.rs` の `next()`）。`_` で残りをまとめない。全部の順番を本物に通す試験を付け、わざと間違えて、見つかることを確かめる。
-- 前の段階が「終わりの条件」を満たすまで、次の段階のものを作らない。
-- 速さに関わる変更は、前と後を同じ条件で測る。既存のフレームワークに負けたら、直すか、理由を報告する（設計書の G14）。1 ブロックの命令の数には予算がある（`cargo test --profile weight --lib 重さ_ -- --ignored`、設計書の 7.8）。上げるときは、理由を PR に書く。
+- When they disagree with the code, stop and correct the document first. If you change behaviour, change `docs/spec.md` in the same commit.
+- English comes first: documents, figures, messages, comments and the names of tests. The Japanese translations are in `docs/ja/` and in the files ending in `.ja.md`. Change them in the same commit (the `english` tests find what is out of step).
+- When you add or change a mechanism, always put a figure in the design document, in both languages. Draw it in `src/tests/figure.rs` and write it out with `VOLUND_FIGURES=write cargo test --lib figures_`. The figure alone has to show the flow; describe the same flow in words in its `alt`.
+- When you add or change a variable shared between threads (the ones in `src/runtime/atom.rs`), write its steps in `src/tests/order.rs` and compare them with the real code.
+- When you add or change something that moves between states (a key, resting, a button), write every cell of "state now × what happens" in a `const fn` table, and have both the real code and the figure read that table (the model is `next()` in `src/runtime/keys.rs`). Do not use `_` for the rest. Add a test that runs every order through the real code, then break it on purpose and see that the test finds it.
+- Do not build anything of the next stage until the stage before it meets its "done when".
+- For a change that affects speed, measure before and after under the same conditions. If it loses to an existing framework, fix it or report why (G14 in the design document). The number of instructions in a block has a budget (`cargo test --profile weight --lib weight_ -- --ignored`, 7.8 in the design document). If you raise it, give the reason in the PR.
 
-## 決まり
+## Rules
 
-- 日本語で簡潔に書く。「版」ではなく「バージョン」と書く。
-- 事実・推測・未確認を分けて書く。測っていない数値を、測ったように書かない。
-- 検査の基準をゆるめて通さない。ゆるめるときは理由を残し、人に知らせる。
-- 頼まれていない機能、ついでの整理、依存のバージョン上げをしない。
-- 音声スレッドで、メモリの確保・ロック・ファイル操作をしない。
+- Write short, plain sentences. `AGENTS.ja.md` has the choice of words for the Japanese texts.
+- Keep facts, guesses and what you have not checked apart. Never write a number you did not measure as if you had.
+- Do not relax a check to make it pass. If one has to be relaxed, leave the reason and tell a person.
+- Do not add features nobody asked for, tidy up along the way, or raise the versions of dependencies.
+- Do not allocate memory, take a lock or touch files on the audio thread.
 
-## フォルダ
+## Folders
 
-| 場所 | 中身 |
+| Place | Contents |
 | --- | --- |
-| `src/lib.rs`・`effect.rs`・`params.rs`・`memory.rs` | 製品が使う API。互換を約束するのは、ここと道具の使い方だけ |
-| `src/dsp/` | 音の部品（`volund::dsp`）。これも約束する API。1 つ直したら、`src/tests/dsp/` で前と後の数字を比べ、`docs/parts.md` の数字も直す |
-| `src/runtime/`・`src/formats/` | 音の土台（格子、つまみ、共通の枠、記憶、保存）と、CLAP・VST3・AU の口。`src/tests/` は、その試験 |
-| `src/view/`・`src/window/` | 画面の部品と描き方（`unsafe` なし。どの OS でも同じ絵）と、OS ごとの窓。窓の試験は、Linux では Xvfb が要る |
-| `src/math/` | 計算の関数（`sin`・`exp`・`pow` など）。どの OS・CPU でも、1 ビットも違わない答えになる |
-| `src/platform/` | OS の開発キットなしでつなぐときに足りない、小さな部品（`volund forge` のときだけ入る） |
-| `tool/` | `volund` コマンド。`host/` は検査のホスト、`kit/` は OS の関数の名前と置き場所の一覧、`template/` はひな形、`explain.toml` は検査番号の説明、`tests/` は中の部品の試験。`src/` を丸ごと中に持つので、ファイルを足したら `source.rs` にも足す |
-| `tests/` | `volund` を、使う人と同じように動かす試験。`temper/products/` は、わざと壊した見本 |
-| `docs/ai.md`・`docs/parts.md`・`docs/window.md`・`docs/looks.md` | 製品を作る AI 用の説明書、音の部品の一覧、窓の部品の選び方と作り方、増やした部品の名前（最後のものはコードから書く）。項目・コマンド・検査・部品を変えたら直す（`guide` の試験が食い違いを見つける） |
+| `src/lib.rs`, `effect.rs`, `params.rs`, `memory.rs` | The API that products use. Compatibility is promised only here and for the use of the tool |
+| `src/dsp/` | The DSP parts (`volund::dsp`). Also part of the promised API. When you change one, compare the numbers before and after in `src/tests/dsp/`, and correct the numbers in `docs/parts.md` |
+| `src/runtime/`, `src/formats/` | The audio core (grid, knobs, the common frame, memory, saving) and the ways into CLAP, VST3 and AU. `src/tests/` holds their tests |
+| `src/view/`, `src/window/` | The window parts and how they are drawn (no `unsafe`; the same picture on every OS), and the window of each OS. On Linux the window tests need Xvfb |
+| `src/math/` | The functions for computing (`sin`, `exp`, `pow` and so on). The answer is the same to the last bit on every OS and CPU |
+| `src/platform/` | The small pieces that are missing when linking without an OS development kit (added only by `volund forge`) |
+| `tool/` | The `volund` command. `host/` is the host for the checks, `kit/` lists the names of OS functions and where they are, `template/` holds the templates, `explain.toml` explains the check codes, `tests/` tests the parts inside. It carries all of `src/` within it, so when you add a file there, add it to `source.rs` too |
+| `tests/` | Tests that run `volund` the way people do. `temper/products/` holds samples that are broken on purpose |
+| `docs/ai.md`, `docs/parts.md`, `docs/window.md`, `docs/looks.md` | The guide for AI agents that make products, the list of DSP parts, how to choose and make window parts, and the names of the parts added since (the last one is written from the code). When you change a setting, a command, a check or a part, correct them (the `guide` tests find what disagrees) |
 
-## 確かめ方
+## How to check
 
-変えた所に合わせて流す。push の前には全部流す。
+Run what fits the change. Run everything before you push.
 
 ```bash
-cargo clippy --all-targets -- -D warnings      # 書き方
-cargo test --lib                               # 音の土台
-cargo test --bin volund                        # 道具の中の部品
-cargo test --test all                          # コマンド。`cargo test --test all forge::` のように、下の名前で絞れる
-#   check、cli、code（作るコード）、new、project（設定）
-#   english  日本語と英語の文書がずれていないか
-#   forge    ビルド
-#   temper   わざと壊した見本が、狙った番号で落ちるか
-#   guide    説明書の例と見本が、手順のとおりに作れて、検査に通るか。見本の音が、前と 1 ビットも違わないか
+cargo clippy --all-targets -- -D warnings      # style
+cargo test --lib                               # the audio core
+cargo test --bin volund                        # the parts inside the tool
+cargo test --test all                          # the commands. Narrow it down by the names below, as in `cargo test --test all forge::`
+#   check, cli, code (the generated code), new, project (the settings)
+#   english  whether the English and Japanese documents are in step
+#   forge    building
+#   temper   whether the samples broken on purpose fail with the code they aim for
+#   guide    whether the examples in the guide can be made by its steps and pass the checks, and whether the samples sound the same to the last bit
 ```
 
-- `forge` の試験は、5 つの相手のプラグインを全部作る。先に 1 度だけ `rustup target add x86_64-pc-windows-msvc aarch64-pc-windows-msvc x86_64-apple-darwin aarch64-apple-darwin x86_64-unknown-linux-gnu aarch64-unknown-linux-gnu` を流す。
-- 音の土台を変えたら、`cargo test --lib --release` も流す（最適化で変わる間違いを見つける）。
-- `src/math/` を変えたら、`cargo test --release --lib 全部の入力 -- --ignored --nocapture` も流す（4 コアの PC で 30 分ほど）。答えの指紋（`src/tests/math.rs` の `PRINTS`）が変わるのは、どこかの製品の音が変わるということ。ARM と Windows でも同じ指紋になるか確かめる。
-- ほかの OS だけの所を変えたら、`RUSTFLAGS="--cfg volund_kit" cargo clippy --lib --bin volund --target <相手> -- -D warnings` も流す。
-- `unsafe` には、正しい理由（`SAFETY:`）を必ず書く。書かないと clippy が止める。製品のコードと見本では使わない。
-- 公式の検査は、`VOLUND_CLAP_VALIDATOR`・`VOLUND_VST3_VALIDATOR` で場所を教えると、一緒に動く。
-- 検査を足したら、それで落ちる見本を `tests/temper/products/` に足す。
-- PR を出すと、GitHub の PC 6 台（Windows・macOS・Linux の、x86 と ARM）で全部流れる（`.github/workflows/check.yml`）。全部通ってから main に入れる。
+- The `forge` tests build plugins for five other targets. Run `rustup target add x86_64-pc-windows-msvc aarch64-pc-windows-msvc x86_64-apple-darwin aarch64-apple-darwin x86_64-unknown-linux-gnu aarch64-unknown-linux-gnu` once beforehand.
+- If you changed the audio core, run `cargo test --lib --release` as well (it finds mistakes that appear with optimisation).
+- If you changed `src/math/`, run `cargo test --release --lib every_input -- --ignored --nocapture` as well (about 30 minutes on a 4-core PC). If a fingerprint of the answers changes (`PRINTS` in `src/tests/math.rs`), the sound of some product changes. Check that ARM and Windows give the same fingerprint.
+- If you changed something that exists only for another OS, run `RUSTFLAGS="--cfg volund_kit" cargo clippy --lib --bin volund --target <target> -- -D warnings` as well.
+- Every `unsafe` needs its reason (`SAFETY:`); clippy stops you without it. Products and samples do not use `unsafe`.
+- The official validators run too if you say where they are in `VOLUND_CLAP_VALIDATOR` and `VOLUND_VST3_VALIDATOR`.
+- When you add a check, add a sample that fails it to `tests/temper/products/`.
+- A PR runs everything on six GitHub machines (Windows, macOS and Linux, on x86 and ARM; `.github/workflows/check.yml`). It goes into main after all of them pass.
 
-## 入れてはいけないもの
+## What must stay out
 
-- AAX の SDK と、そこから写したコード
-- 鍵、証明書、トークン、`.env`
-- 実在の人・会社の名前を使った見本やテストデータ
-- 比較や参考にした、ほかのフレームワークの名前（文書・コード・コミット・PR のどこにも書かない）
+- The AAX SDK, and code copied from it
+- Keys, certificates, tokens, `.env`
+- Samples or test data that use the names of real people or companies
+- The names of other frameworks used for comparison or reference (not in documents, code, commits or PRs)

@@ -1,4 +1,4 @@
-//! 正しい製品：Learn を押すと 0.1 秒聴いて Drive を決め、Clear で元に戻す
+//! A correct product: Learn listens for 0.1 seconds and sets Drive, Clear puts it back
 
 use volund::prelude::*;
 
@@ -6,8 +6,8 @@ volund::params!();
 
 #[derive(Default)]
 struct Sample {
-    listen: usize, // 聴く長さ（サンプル）
-    left: usize,   // 聴く残り
+    listen: usize, // how long to listen (samples)
+    left: usize,   // how much is left to listen to
     peak: f32,
 }
 

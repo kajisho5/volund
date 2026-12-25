@@ -1,4 +1,4 @@
-//! 音を遅らせて作る部品
+//! Parts made by delaying sound
 
 use super::motion::Turn;
 use super::{FIRST_RATE, MEMORY, Moving, Part, Pole, TAIL, within};
@@ -6,7 +6,7 @@ use crate::effect::{Context, GRID, MAX_CHANNELS, Setup};
 use crate::memory::Buffer;
 use std::f64::consts::PI;
 
-/// 音を遅らせる。サンプルの間の長さも、なめらかに読める
+/// Delays sound. Lengths between samples are read smoothly too
 #[derive(Default)]
 pub struct Delay {
     line: [Buffer<f32>; MAX_CHANNELS],
@@ -15,14 +15,14 @@ pub struct Delay {
     rate: f64,
 }
 impl Delay {
-    /// 音を始める前に呼ぶ。`longest` は、いちばん長い遅れ（秒）
+    /// Call before the sound starts. `longest` is the longest delay (seconds)
     pub fn prepare(&mut self, s: &Setup, longest: f64) {
         self.rate = s.rate;
         self.longest = (longest.clamp(0.0, 600.0) * s.rate).ceil() as usize;
         self.line = std::array::from_fn(|c| if c < s.channels { s.buffer((self.longest + 4).next_power_of_two()) } else { Buffer::default() });
         self.at = [0; MAX_CHANNELS];
     }
-    /// 1 サンプル書いて、時間を 1 つ進める
+    /// Writes 1 sample and moves time on by one
     #[inline]
     pub fn write(&mut self, c: usize, x: f32) {
         let line = &mut self.line[c];
@@ -38,7 +38,7 @@ impl Delay {
         let line = &self.line[c];
         line.get(self.at[c].wrapping_sub(samples) & line.len().wrapping_sub(1)).copied().unwrap_or(0.0)
     }
-    /// `samples` 前に書いた音。0 なら、いちばん新しいもの。小数なら、間を 3 次の曲線でつなぐ
+    /// The sound written `samples` ago. 0 is the newest one. For a fraction, a third-order curve joins the samples around it
     #[inline]
     pub fn read(&self, c: usize, samples: f64) -> f32 {
         let samples = if samples >= 0.0 { samples.min(self.longest as f64) } else { 0.0 };
@@ -49,11 +49,11 @@ impl Delay {
             return b;
         }
         let (a, e) = (self.old(c, whole.saturating_sub(1)), self.old(c, whole + 2));
-        // a・b・d・e の順に古くなる。b と d の間を、傾きがつながる 3 次の曲線（エルミート）で
+        // a, b, d and e go from new to old. Between b and d, a third-order curve whose slope connects (Hermite)
         let (one, two, three) = (0.5 * (d - a), a - 2.5 * b + 2.0 * d - 0.5 * e, 0.5 * (e - a) + 1.5 * (b - d));
         ((three * t + two) * t + one) * t + b
     }
-    /// 書いて、`samples` 前の音を読む
+    /// Writes, then reads the sound of `samples` ago
     #[inline]
     pub fn next(&mut self, c: usize, x: f32, samples: f64) -> f32 {
         self.write(c, x);
@@ -73,13 +73,13 @@ impl Part for Delay {
     }
 }
 
-/// `seconds` ごとに `back` 倍で繰り返すものが、`fall` だけ下がるまでの秒数
+/// Seconds until something that repeats every `seconds` with a gain of `back` has fallen by `fall`
 pub(super) fn repeats(seconds: f64, back: f64, fall: f64) -> f64 {
     let back = back.abs();
     if back < 1e-6 { seconds } else if back >= 1.0 { f64::INFINITY } else { seconds * (1.0 + (fall / -back.ln()).ceil()) }
 }
 
-/// 長さを変えても、音の高さが揺れずに、短い間に移る読み口
+/// A read head that moves over in a short time without bending the pitch when the length changes
 #[derive(Clone, Copy, Debug, Default)]
 pub(super) struct Head {
     now: f64,
@@ -90,11 +90,11 @@ pub(super) struct Head {
 }
 impl Head {
     pub(super) const SECONDS: f64 = 0.05;
-    /// `samples` の所にある、まだ使っていない読み口。使う前に行き先が変われば、移らずに、すぐそこから始める
+    /// A read head at `samples` that has not been used yet. If its goal changes before it is used, it starts there at once without moving over
     pub(super) const fn at(samples: f64) -> Head {
         Head { now: samples, next: samples, mix: 0.0, fresh: true, moving: Moving { grids: 0 } }
     }
-    /// 格子の頭で、行き先を決める。移っている途中なら、着いてから次へ向かう
+    /// Sets the goal, at the start of a cell. If it is still moving over, it arrives first and then heads for the next one
     pub(super) fn to(&mut self, samples: f64) {
         if self.fresh {
             *self = Head::at(samples);
@@ -105,11 +105,11 @@ impl Head {
             (self.next, self.mix) = (samples, f32::MIN_POSITIVE);
         }
     }
-    /// 今の所を決めている、いちばん古い時までの秒数
+    /// Seconds back to the oldest time that decides where it is now
     pub(super) fn memory(&self, rate: f64) -> f64 {
         Self::SECONDS + self.moving.seconds(rate)
     }
-    /// 向かっている所
+    /// Where it is heading
     pub(super) fn goal(&self) -> f64 {
         if self.mix > 0.0 { self.next } else { self.now }
     }
@@ -129,13 +129,13 @@ impl Head {
     }
 }
 
-/// こだま。繰り返すたびに、高い音と低い音を少しずつ削れる。返るのは、こだまだけ
+/// Echoes. Every repeat can lose a little of its high and low sound. It returns only the echoes
 pub struct Echo {
     line: Delay,
     head: [Head; MAX_CHANNELS],
     low: Pole,
     high: Pole,
-    cuts: [bool; 2], // 低いほうと高いほうを、削るか
+    cuts: [bool; 2], // whether to cut the low side and the high side
     rate: f64,
     seconds: f64,
     back: f32,
@@ -151,7 +151,7 @@ impl Default for Echo {
     }
 }
 impl Echo {
-    /// 音を始める前に呼ぶ。`longest` は、いちばん長い間隔（秒）
+    /// Call before the sound starts. `longest` is the longest interval (seconds)
     pub fn prepare(&mut self, s: &Setup, longest: f64) {
         let both = Setup { channels: MAX_CHANNELS, ..s.clone() };
         self.line.prepare(&both, longest);
@@ -162,31 +162,31 @@ impl Echo {
         self.tone(20.0, 20000.0);
         self.reset();
     }
-    /// 間隔（秒）と、戻す量（0〜1）。`cross` は 0 でまっすぐ、1 で左右に跳ね返る
+    /// The interval (seconds) and the feedback (0 to 1). With `cross` at 0 it goes straight, at 1 it bounces between left and right
     pub fn set(&mut self, seconds: f32, feedback: f32, cross: f32) {
         self.seconds = within(seconds, 0.001, 600.0).min(self.line.tail()).max(1.0 / self.rate);
         self.back = within(feedback, 0.0, 0.99) as f32;
         self.cross = within(cross, 0.0, 1.0) as f32;
         self.head.iter_mut().for_each(|head| head.to((self.seconds * self.rate).round()));
     }
-    /// 繰り返すたびに削る高さ（Hz）。`low` より下と、`high` より上。20 から 20000 までなら、どこも削らない
+    /// Where every repeat is cut (Hz): below `low` and above `high`. With 20 and 20000, nothing is cut
     pub fn tone(&mut self, low: f32, high: f32) {
         self.cuts = [low > 20.0, high < 20000.0];
         self.low.high_pass(low);
         self.high.low_pass(high);
     }
-    /// 1 サンプル進める
+    /// Advances by 1 sample
     #[inline]
     pub fn next(&mut self, x: [f32; MAX_CHANNELS]) -> [f32; MAX_CHANNELS] {
         let line = &self.line;
-        // 書く前に読むので、1 つ少なく
+        // It reads before it writes, so one less
         let wet: [f32; MAX_CHANNELS] = std::array::from_fn(|c| self.head[c].read(self.step, |samples| line.read(c, samples - 1.0)));
         let back: [f32; MAX_CHANNELS] = std::array::from_fn(|c| {
             let v = if self.cuts[0] { self.low.next(c, wet[c]) } else { wet[c] };
             (if self.cuts[1] { self.high.next(c, v) } else { v }) * self.back
         });
         for c in 0..MAX_CHANNELS {
-            // 跳ね返るときは、左から入れて、左右を行き来させる
+            // When bouncing, sound goes in on the left and travels between left and right
             let straight = x[c] + back[c];
             let bounce = if c == 0 { 0.5 * (x[0] + x[1]) + back[1] } else { back[0] };
             self.line.write(c, straight + (bounce - straight) * self.cross);
@@ -209,7 +209,7 @@ impl Part for Echo {
     }
 }
 
-/// 音を少し遅らせて揺らし、何人かで鳴らしているように広げる。遅れを短く、戻りを大きくすると、ジェット機のような音（フランジャー）になる。返るのは、揺らした音だけ
+/// Delays sound a little and moves the delay, to widen it as if several people were playing. A short delay with strong feedback makes a sound like a jet plane (a flanger). It returns only the moving sound
 #[derive(Default)]
 pub struct Chorus {
     line: Delay,
@@ -220,20 +220,20 @@ pub struct Chorus {
     back: f32,
     voices: usize,
     level: f32,
-    now: [[f64; VOICES]; MAX_CHANNELS], // 声ごとの遅れ（サンプル）と、1 サンプルでの動き
+    now: [[f64; VOICES]; MAX_CHANNELS], // the delay of each voice (samples), and how it moves in 1 sample
     step: [[f64; VOICES]; MAX_CHANNELS],
     last: [f32; MAX_CHANNELS],
 }
-/// 声の数の上限
+/// The upper limit of voices
 const VOICES: usize = 4;
-const LONGEST: f64 = 0.1; // 秒
+const LONGEST: f64 = 0.1; // seconds
 impl Chorus {
-    /// 音を始める前に呼ぶ
+    /// Call before the sound starts
     pub fn prepare(&mut self, s: &Setup) {
         self.line.prepare(s, LONGEST);
         self.rate = s.rate;
     }
-    /// `control()` で毎回呼ぶ。揺れる速さ（Hz）、遅れと揺れる幅（ミリ秒）、戻す量（−1〜1）、声の数（1〜4）
+    /// Call it in `control()` every time. The speed of the movement (Hz), the delay and its depth (milliseconds), the feedback (−1 to 1), the number of voices (1 to 4)
     pub fn set(&mut self, cx: &Context, hz: f32, delay: f32, depth: f32, feedback: f32, voices: usize) {
         self.turn.run(cx, within(hz, 0.0, 100.0), self.rate);
         let most = LONGEST * 1000.0;
@@ -245,17 +245,17 @@ impl Chorus {
         let ends = self.turn.ends();
         for c in 0..MAX_CHANNELS {
             for voice in 0..self.voices {
-                // 声ごとに、揺れの場所をずらす。左右も、その間に入れる。格子の間は、直線でつなぐ
+                // Each voice is at a different place in the movement. Left and right fall in between, too. Within a cell they are joined with straight lines
                 let ahead = (voice as f64 + 0.5 * c as f64) / self.voices as f64;
                 let [from, to] = ends.map(|look| 1.0 + self.delay + self.depth * look.of(|turn| 0.5 - 0.5 * ((turn + ahead) * 2.0 * PI).cos()));
                 (self.now[c][voice], self.step[c][voice]) = (from, (to - from) / GRID as f64);
             }
         }
     }
-    /// 1 サンプル進める
+    /// Advances by 1 sample
     #[inline]
     pub fn next(&mut self, c: usize, x: f32) -> f32 {
-        let _ = self.turn.next(c); // 使うのは頭と終わりだけ。進めておく
+        let _ = self.turn.next(c); // only the start and the end are used. Just advance it
         self.line.write(c, x + self.last[c] * self.back);
         let mut sum = 0.0;
         for (now, step) in self.now[c][..self.voices].iter_mut().zip(&self.step[c]) {
@@ -283,7 +283,7 @@ impl Part for Chorus {
     }
 }
 
-/// いくつかの高さの音を打ち消して、その場所をゆっくり動かす。返るのは、波をずらした音だけ。元の音と半分ずつ混ぜると、打ち消しが見える
+/// Cancels out a few frequencies and slowly moves them. It returns only the shifted wave. Mixed half and half with the original sound, the cancelling shows
 #[derive(Clone, Debug, Default)]
 pub struct Phaser {
     turn: Turn,
@@ -298,11 +298,11 @@ pub struct Phaser {
 }
 const STAGES: usize = 12;
 impl Phaser {
-    /// 音を始める前に呼ぶ
+    /// Call before the sound starts
     pub fn prepare(&mut self, s: &Setup) {
         self.rate = s.rate;
     }
-    /// `control()` で毎回呼ぶ。揺れる速さ（Hz）、動く範囲（Hz）、段の数（2〜12。2 つで 1 か所を打ち消す）、戻す量（−1〜1）
+    /// Call it in `control()` every time. The speed (Hz), the range it moves in (Hz), the number of stages (2 to 12; every 2 cancel out one place), the feedback (−1 to 1)
     pub fn set(&mut self, cx: &Context, hz: f32, low: f32, high: f32, stages: usize, feedback: f32) {
         self.turn.run(cx, within(hz, 0.0, 100.0), self.rate);
         self.stages = stages.clamp(1, STAGES);
@@ -318,17 +318,17 @@ impl Phaser {
                 let swing = look.of(|turn| 0.5 - 0.5 * ((turn + 0.25 * c as f64) * 2.0 * PI).cos());
                 place(low + (high - low) * swing)
             });
-            // 格子の間は、直線でつなぐ
+            // Within a cell they are joined with straight lines
             (self.a[c], self.step[c]) = (from, (to - from) / GRID as f64);
         }
         self.slowest = place(low.min(high));
     }
-    /// 1 サンプル進める
+    /// Advances by 1 sample
     #[inline]
     pub fn next(&mut self, c: usize, x: f32) -> f32 {
         let a = self.a[c];
         self.a[c] += self.step[c];
-        let _ = self.turn.next(c); // 使うのは頭と終わりだけ。進めておく
+        let _ = self.turn.next(c); // only the start and the end are used. Just advance it
         let mut v = f64::from(x) + self.last[c] * self.back;
         for z in &mut self.z[c][..self.stages] {
             let d = (v - *z) * a;
@@ -340,7 +340,7 @@ impl Phaser {
         v as f32
     }
     fn long(&self, fall: f64) -> f64 {
-        // いちばん低い所での 1 段の減り方。段が重なる分と、戻る分
+        // How one stage falls at the lowest place. Then what the stages in a row add, and what the feedback adds
         let pole = 1.0 - 2.0 * self.slowest;
         let one = super::decay(pole.max(0.0), fall, self.rate.max(1.0));
         let delay = 2.0 * self.stages as f64 * (1.0 / self.slowest.max(1e-6)) / self.rate.max(1.0);
@@ -359,8 +359,8 @@ impl Part for Phaser {
     }
 }
 
-/// 音の高さを変える。長さは変わらない。2 つの読み口を、交代で使う。声や 1 本の楽器に向く。
-/// 音は、0〜60 ミリ秒の間で動きながら遅れる。決まった遅延ではないので、`latency()` は 0 と答える
+/// Changes the pitch. The length does not change. It uses two read heads in turn. Best for a voice or a single instrument.
+/// The sound is late by 0 to 60 milliseconds, and that keeps moving. It is not a fixed latency, so `latency()` answers 0
 #[derive(Default)]
 pub struct Pitch {
     line: Delay,
@@ -368,20 +368,20 @@ pub struct Pitch {
     rate: f64,
     window: f64,
 }
-const WINDOW: f64 = 0.06; // 秒
+const WINDOW: f64 = 0.06; // seconds
 impl Pitch {
-    /// 音を始める前に呼ぶ
+    /// Call before the sound starts
     pub fn prepare(&mut self, s: &Setup) {
         self.line.prepare(s, WINDOW + 0.001);
         (self.rate, self.window) = (s.rate, WINDOW * s.rate);
     }
-    /// 上げる半音の数。マイナスなら下げる。`control()` で毎回呼ぶ
+    /// How many semitones to go up. Negative values go down. Call it in `control()` every time
     pub fn set(&mut self, cx: &Context, semitones: f32) {
         let ratio = 2.0_f64.powf(within(semitones, -24.0, 24.0) / 12.0);
         let step = (1.0 - ratio) / self.window.max(1.0);
         self.turn.head(cx.grid() as f64 * GRID as f64 * step, step, self.rate);
     }
-    /// 1 サンプル進める
+    /// Advances by 1 sample
     #[inline]
     pub fn next(&mut self, c: usize, x: f32) -> f32 {
         self.line.write(c, x);
@@ -389,7 +389,7 @@ impl Pitch {
         self.turn.next(c).of(|turn| {
             let at = turn - turn.floor();
             let other = if at < 0.5 { at + 0.5 } else { at - 0.5 };
-            // 読み口が跳ぶときは、音量が 0
+            // When a read head jumps, its volume is 0
             let gain = (at * PI).sin().powi(2);
             f64::from(line.read(c, 1.0 + at * window)) * gain + f64::from(line.read(c, 1.0 + other * window)) * (1.0 - gain)
         }) as f32

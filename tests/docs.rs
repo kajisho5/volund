@@ -1,18 +1,18 @@
-//! volund docs：道具の中の説明書を、章か言葉で引く（docs/spec.md 17.1）
+//! volund docs: looks things up in the guides inside the tool, by chapter or by word (docs/spec.md 17.1)
 
 use crate::scene::{Scene, between};
 use crate::{has_japanese, json, only, summary, text, texts, value::Value};
 
-/// 名前、日本語、英語
+/// Name, Japanese, English
 const BOOKS: [(&str, &str, &str); 5] = [
-    ("guide", include_str!("../docs/ai.md"), include_str!("../docs/en/ai.md")),
-    ("parts", include_str!("../docs/parts.md"), include_str!("../docs/en/parts.md")),
-    ("window", include_str!("../docs/window.md"), include_str!("../docs/en/window.md")),
-    ("looks", include_str!("../docs/looks.md"), include_str!("../docs/en/looks.md")),
-    ("spec", include_str!("../docs/spec.md"), include_str!("../docs/en/spec.md")),
+    ("guide", include_str!("../docs/ja/ai.md"), include_str!("../docs/ai.md")),
+    ("parts", include_str!("../docs/ja/parts.md"), include_str!("../docs/parts.md")),
+    ("window", include_str!("../docs/ja/window.md"), include_str!("../docs/window.md")),
+    ("looks", include_str!("../docs/ja/looks.md"), include_str!("../docs/looks.md")),
+    ("spec", include_str!("../docs/ja/spec.md"), include_str!("../docs/spec.md")),
 ];
 
-/// 例の中の「#」で始まる行を除いた、番号のある見出し：段、番号、題
+/// The headings with a number, leaving out lines in examples that start with "#": level, number, title
 fn headings(book: &str) -> Vec<(usize, &str, &str)> {
     let mut inside = false;
     let mut found = Vec::new();
@@ -34,11 +34,11 @@ fn data(scene: &Scene, words: &[&str], lang: &str) -> Value {
     json::read(&docs(scene, &[words, &["--json"]].concat(), lang)).unwrap().at("docs").clone()
 }
 
-/// 一覧には、5 冊の全部の章がある。はじめに、まず読むものを言う
+/// The list has every chapter of all 5 books. It begins with what to read first
 #[test]
 fn the_list() {
     let scene = Scene::new();
-    for (lang, first) in [("ja", "volund docs guide"), ("en", "volund docs guide --lang en")] {
+    for (lang, first) in [("ja", "volund docs guide --lang ja"), ("en", "volund docs guide")] {
         let out = docs(&scene, &[], lang);
         assert!(out.lines().take(3).any(|line| line.trim() == first), "{out}");
         assert_eq!(has_japanese(&out), lang == "ja", "{out}");
@@ -54,7 +54,7 @@ fn the_list() {
     }
 }
 
-/// 1 冊を引くと、文書と 1 文字も違わない。60 行を超えても、切らない
+/// Looking up a whole book gives the document, not one character different. It is not cut, even beyond 60 lines
 #[test]
 fn whole_books() {
     let scene = Scene::new();
@@ -63,10 +63,10 @@ fn whole_books() {
             assert_eq!(docs(&scene, &[name], lang).trim_end(), source.trim_end(), "{name} {lang}");
         }
     }
-    assert!(scene.files("").is_empty(), "フォルダに何か書いた");
+    assert!(scene.files("").is_empty(), "something was written to the folder");
 }
 
-/// 章を引くと、見出しから、次の同じ段の見出しの前まで
+/// Looking up a chapter gives everything from its heading up to the next heading of the same level
 #[test]
 fn chapters() {
     let scene = Scene::new();
@@ -74,7 +74,7 @@ fn chapters() {
         let marks = headings(ja);
         assert!(marks.len() >= if name == "looks" { 1 } else { 9 });
         for (lang, source) in [("ja", ja), ("en", en)] {
-            // 道具は速いが、96 章ぶん起こすと長いので、英語は飛び飛びに見る
+            // the tool is fast, but starting it for 96 chapters takes long, so in English only some of them are looked at
             for (i, (level, number, title)) in headings(source).into_iter().enumerate().filter(|(i, _)| lang == "ja" || i % 5 == 0) {
                 let start = source.find(&format!("\n{} {}", "#".repeat(level), if level == 2 { format!("{number}. {title}") } else { format!("{number} {title}") })).unwrap();
                 let end = marks[i + 1..].iter().find(|one| one.0 <= level).map_or(source.len(), |next| {
@@ -91,7 +91,7 @@ fn chapters() {
     assert_eq!(docs(&scene, &["spec", "5.5."], "ja"), docs(&scene, &["spec", "5.5"], "ja"));
 }
 
-/// 設定の項目と検査の番号は、どれも、その説明のある行が先頭に出る
+/// For every item of the settings and every check code, the line that describes it comes first
 #[test]
 fn settings_and_checks_come_first() {
     let scene = Scene::new();
@@ -108,7 +108,7 @@ fn settings_and_checks_come_first() {
     }
 }
 
-/// 語の切れ目で比べる。いくつか書けば、全部がある所だけ。1 冊だけも選べる。大文字と小文字、全角と半角は同じ
+/// Matched as whole words. With several words, only places that have them all. One book can be chosen. Case and full or half width do not matter
 #[test]
 fn searching() {
     let scene = Scene::new();
@@ -119,10 +119,10 @@ fn searching() {
     let ids = texts(found.at("found").list(), "id");
     assert_eq!((ids.len() as f64).min(8.0), found.at("count").number().unwrap().min(8.0));
     assert!(out.contains(summary(&json::read(&docs(&scene, &["hold", "--json"], "ja")).unwrap())));
-    // 表は、見出しの行を付けて出す
+    // a table comes with its heading row
     let first = text(&found.at("found").list()[0], "text");
     assert!(first.starts_with("| 項目 |") && first.lines().nth(1).unwrap().starts_with("| ---"), "{first}");
-    // 全部の言葉
+    // all of the words
     for one in data(&scene, &["latency", "prepare"], "en").at("found").list() {
         let text = text(one, "text").to_lowercase();
         assert!(text.contains("latency") && text.contains("prepare"), "{text}");
@@ -131,13 +131,13 @@ fn searching() {
     for (a, b) in [("cx.pressed", "CX.PRESSED"), ("S01", "Ｓ０１"), ("残響", "残響")] {
         assert_eq!(data(&scene, &[a], "ja").at("found"), data(&scene, &[b], "ja").at("found"));
     }
-    // 長い例からは、その言葉の前後だけを出す
+    // from a long example, only the part around the word is printed
     let widest = data(&scene, &["the"], "en");
     assert!(widest.at("found").list().len() == 8 && widest.at("count").number().unwrap() > 8.0);
     assert!(docs(&scene, &["the"], "en").lines().last().unwrap().contains("more"));
 }
 
-/// ないものは、終了コード 2。近い綴りを教える
+/// If there is nothing, exit code 2. A similar spelling is suggested
 #[test]
 fn nothing_found() {
     let scene = Scene::new();
@@ -147,13 +147,13 @@ fn nothing_found() {
     }
 }
 
-/// 文書やひな形に書いた volund docs の例は、どれも引ける
+/// Every example of volund docs in the documents and templates can be looked up
 #[test]
 fn every_example_works() {
     let scene = Scene::new();
     let pages = [
         BOOKS[0].1, BOOKS[0].2, BOOKS[1].1, BOOKS[1].2, BOOKS[2].1, BOOKS[2].2, BOOKS[3].1, BOOKS[3].2,
-        include_str!("../tool/template/AGENTS.md"), include_str!("../tool/template/en/AGENTS.md"), include_str!("../tool/template/volund.toml"),
+        include_str!("../tool/template/ja/AGENTS.md"), include_str!("../tool/template/AGENTS.md"), include_str!("../tool/template/volund.toml"),
     ];
     let mut seen = Vec::new();
     for page in pages {
@@ -161,7 +161,7 @@ fn every_example_works() {
             let words = rest.split(['`', '\n', '|', '}', '（']).next().unwrap().trim();
             if !words.contains('[') && !seen.contains(&words) {
                 seen.push(words);
-                docs(&scene, &words.split(' ').filter(|word| !word.is_empty() && !["--lang", "en"].contains(word)).collect::<Vec<_>>(), if words.contains("--lang en") { "en" } else { "ja" });
+                docs(&scene, &words.split(' ').filter(|word| !word.is_empty() && !["--lang", "ja"].contains(word)).collect::<Vec<_>>(), if words.contains("--lang ja") { "ja" } else { "en" });
             }
         }
     }

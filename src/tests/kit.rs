@@ -1,4 +1,4 @@
-//! 部品のひとそろいの試験。全部の種類を、同じ約束で確かめる
+//! Tests for the whole set of parts. Every kind is checked against the same promises
 
 use crate::view::at;
 use crate::view::kit::ear::{self, Ear};
@@ -31,7 +31,7 @@ const KEYS: [Key; 14] = [
     Key::Left, Key::Right, Key::Up, Key::Down, Key::Home, Key::End, Key::Enter, Key::Escape, Key::Backspace, Key::Delete, Key::Char(' '), Key::Char('7'), Key::Char('a'), Key::Char('.'),
 ];
 
-/// でたらめに 1 回触るか、キーを押すか、音を聴かせる
+/// At random, touches it once, presses a key, or lets it hear sound
 fn poke(stage: &mut Stage, dice: &mut Dice) {
     let (w, h) = stage.piece().size();
     let here = at((dice.roll() * 1.3 - 0.15) * w, (dice.roll() * 1.3 - 0.15) * h);
@@ -51,9 +51,9 @@ fn poke(stage: &mut Stage, dice: &mut Dice) {
     }
 }
 
-/// でたらめに触っている途中のどこでも、少しずつ塗り直した絵は、全部を塗り直した絵と 1 画素も違わない
+/// Anywhere in the middle of random touches, the picture painted bit by bit does not differ by a single pixel from the one painted in full
 #[test]
-fn 部品_変わった所だけ塗っても同じ絵() {
+fn part_painting_only_what_changed_gives_the_same_picture() {
     let mut bad = vec![];
     for (n, entry) in entries().enumerate() {
         let (theme, zoom) = if n % 2 == 0 { (LIGHT, 1.0) } else { (DARK, 1.37) };
@@ -73,22 +73,22 @@ fn 部品_変わった所だけ塗っても同じ絵() {
             stage.look(theme, zoom);
             stage.paint(&mut whole);
             if picture != whole {
-                bad.push(format!("{}：{turn} 回目", entry.name[0]));
+                bad.push(format!("{}: turn {turn}", entry.name[0]));
                 break;
             }
         }
     }
-    assert!(bad.is_empty(), "塗り残し：{bad:?}");
+    assert!(bad.is_empty(), "left unpainted: {bad:?}");
 }
 
-/// どう触っても、どんな間隔で時間が進んでも落ちない。そのあと、必ず既定に戻せる
+/// However it is touched, and at whatever pace time moves on, it does not crash. After that, it can always be put back to the default
 #[test]
-fn 部品_必ず既定に戻る() {
+fn part_always_goes_back_to_the_default() {
     let mut bad = vec![];
     for (n, entry) in entries().enumerate() {
         let mut dice = Dice(n as u32 + 1000);
         let mut stage = Stage::new((entry.make)(), LIGHT, 1.0);
-        assert!(!stage.piece().changed(), "{}：触る前から、変わったことになっている", entry.name[0]);
+        assert!(!stage.piece().changed(), "{}: it counts as changed before it is touched", entry.name[0]);
         let first = stage.piece().says();
         let mut picture = vec![0; stage.width * stage.height];
         for turn in 0..300 {
@@ -99,30 +99,30 @@ fn 部品_必ず既定に戻る() {
                 stage.paint(&mut picture);
             }
         }
-        // 押したままで取り上げられても、戻せる
+        // it can be put back even if it is taken away while pressed
         stage.touch(Touch { phase: Phase::Leave, at: at(0.0, 0.0), from: at(0.0, 0.0), turn: at(0.0, 0.0), taps: 1, fine: false });
         stage.reset();
         (0..240).for_each(|_| {
             stage.step(FRAME);
         });
-        // 時計や音で変わるもののほかは、言葉も初めと同じ
+        // except for those that change with the clock or sound, the words are the same as at first too
         let says = stage.piece().says();
         if stage.piece().changed() || !LIVE.contains(&entry.name[0]) && says != first {
-            bad.push(format!("{}：{first} が {says} になった", entry.name[0]));
+            bad.push(format!("{}: {first} became {says}", entry.name[0]));
         }
     }
-    assert!(bad.is_empty(), "戻らない：{bad:#?}");
+    assert!(bad.is_empty(), "does not go back: {bad:#?}");
 }
 
-/// 音や時計で、ずっと動いているもの
+/// Those that keep moving, with sound or the clock
 const LIVE: &[&str] = &[
     "Depth", "Threshold", "Live fader", "Tap", "Beat length", "Signal chain", "Peak", "Swell meter", "Reduction", "Needle", "Ladder", "Correlation", "Scope", "Notes", "Stage", "Loudness", "Spectrum", "History", "Spectrogram",
     "Compressor", "Envelope", "Drawn wave", "Steps", "Piano roll", "Patch", "Automation", "Trim", "Crossover", "Working", "Empty",
 ];
 
-/// 触らなければ、動きは止まる。止まれば何も塗らない。ずっと動くのは、音や時計を見せるものだけ
+/// If not touched, the movement stops. Once stopped, nothing is painted. Only those that show sound or the clock keep moving
 #[test]
-fn 部品_触らなければ止まる() {
+fn part_stops_when_it_is_not_touched() {
     let mut moving = vec![];
     for entry in entries() {
         let mut stage = Stage::new((entry.make)(), LIGHT, 1.0);
@@ -135,28 +135,28 @@ fn 部品_触らなければ止まる() {
             moving.push(entry.name[0]);
         } else {
             stage.paint(&mut picture);
-            assert_eq!(stage.paint(&mut picture).4, 0, "{}：止まっているのに塗った", entry.name[0]);
+            assert_eq!(stage.paint(&mut picture).4, 0, "{}: painted although it had stopped", entry.name[0]);
         }
     }
     assert_eq!(moving, LIVE);
 }
 
 #[test]
-fn 部品_一覧() {
+fn part_list() {
     let (mut names, mut same) = (HashSet::new(), vec![]);
     for entry in entries() {
         for text in entry.name.into_iter().chain(entry.say) {
             assert!(!text.is_empty() && text.trim() == text, "{}", entry.name[0]);
         }
         let (w, h) = (entry.make)().size();
-        assert!((w == 160.0 || w == LARGE) && (60.0..=246.0).contains(&h), "{}：{w}×{h}", entry.name[0]);
+        assert!((w == 160.0 || w == LARGE) && (60.0..=246.0).contains(&h), "{}: {w}×{h}", entry.name[0]);
         same.extend(entry.name.into_iter().filter(|name| !names.insert(*name)));
     }
-    assert!(same.is_empty(), "同じ名前がある：{same:?}");
+    assert!(same.is_empty(), "the same name is there twice: {same:?}");
     assert_eq!(names.len(), (205 + more::GAUGES.len()) * 2);
 }
 
-/// 増やしていく部品の名前の表。日本語と英語
+/// The table of names of the parts that keep being added. In Japanese and in English
 fn table(english: bool) -> String {
     let pick = |two: [&'static str; 2]| two[usize::from(!english)];
     let mut text = pick([
@@ -180,26 +180,26 @@ fn table(english: bool) -> String {
     text
 }
 
-/// 名前はファイルの名前と同じで、ほかと重ならない。説明書の表は、今のコードと同じ
+/// A name is the same as the name of its file, and no other has it. The table in the guide is the same as the code now
 #[test]
-fn 部品_増やしたものの名前と表() {
+fn part_names_and_table_of_the_added_ones() {
     for (gauge, file) in more::GAUGES.iter().zip(more::FILES) {
-        assert_eq!(gauge.name.replace('-', "_"), *file, "look の名前と、ファイルの名前が違う");
+        assert_eq!(gauge.name.replace('-', "_"), *file, "the name of the look and the name of the file differ");
     }
     let mut names = HashSet::new();
-    assert!(gauge::NAMES.iter().all(|name| names.insert(name)), "同じ look がある");
-    for (path, english) in [("docs/looks.md", false), ("docs/en/looks.md", true)] {
+    assert!(gauge::NAMES.iter().all(|name| names.insert(name)), "the same look is there twice");
+    for (path, english) in [("docs/looks.md", true), ("docs/ja/looks.md", false)] {
         let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join(path);
         if std::env::var_os("VOLUND_LOOKS").is_some() {
             std::fs::write(&path, table(english)).unwrap();
         }
-        assert!(std::fs::read_to_string(&path).is_ok_and(|text| text == table(english)), "{path:?} が古い。VOLUND_LOOKS=write cargo test --lib tests::kit で書き直す");
+        assert!(std::fs::read_to_string(&path).is_ok_and(|text| text == table(english)), "{path:?} is out of date. Write it again with VOLUND_LOOKS=write cargo test --lib tests::kit");
     }
 }
 
-/// つかんだまま、離した知らせが来ずに、続けて 2 回押したことになっても落ちない。点や音符が、つかんでいる間に減ることがある
+/// It does not crash even if no release comes while it is held and it counts as pressed 2 times in a row. Points and notes may get fewer while held
 #[test]
-fn 部品_離した知らせが来なくても落ちない() {
+fn part_does_not_crash_when_no_release_comes() {
     for entry in entries() {
         let mut piece = (entry.make)();
         let (w, h) = piece.size();
@@ -221,17 +221,17 @@ fn sine(hertz: f32, rate: f32, seconds: f32) -> Vec<f32> {
     (0..(rate * seconds) as usize).map(|i| (TAU * (hertz / rate * i as f32).fract()).sin()).collect()
 }
 
-/// いっぱいの正弦波は、その高さの帯で 0 dB。左だけに入れれば、左に出る
+/// A full-scale sine gives 0 dB in the band of its pitch. Put in on the left only, it comes out on the left
 #[test]
-fn 耳_帯ごとの大きさ() {
+fn ear_level_of_each_band() {
     for (rate, hertz) in [(44100.0, 1000.0), (48000.0, 100.0), (96000.0, 8000.0)] {
         let mut ear = Ear::default();
         let (left, right) = (sine(hertz, rate, 0.2), vec![0.0; (rate * 0.2) as usize]);
         ear.hear(&Sound { left: &left, right: &right, rate });
         ear.listen();
         let most = (0..ear::BANDS).max_by(|&a, &b| ear.bands[a].total_cmp(&ear.bands[b])).unwrap();
-        assert!(ear.bands[most].abs() < 1.6, "{hertz} Hz：{} dB", ear.bands[most]);
-        assert!((ear::band_hertz(most as f32) / hertz).log2().abs() < 0.25, "{hertz} Hz が {} Hz に出た", ear::band_hertz(most as f32));
+        assert!(ear.bands[most].abs() < 1.6, "{hertz} Hz: {} dB", ear.bands[most]);
+        assert!((ear::band_hertz(most as f32) / hertz).log2().abs() < 0.25, "{hertz} Hz came out at {} Hz", ear::band_hertz(most as f32));
         assert!(ear.sides[most] < -0.95);
     }
 }

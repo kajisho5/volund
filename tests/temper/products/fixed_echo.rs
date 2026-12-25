@@ -1,4 +1,4 @@
-//! S02：こだまの長さを、48 kHz のつもりのサンプル数で書いている
+//! S02: the length of the echo is written as a number of samples that assumes 48 kHz
 
 use volund::prelude::*;
 

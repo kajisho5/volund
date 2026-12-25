@@ -1,10 +1,10 @@
-# 窓の部品
+# Window parts
 
-プラグインの窓に出る、つまみ・ボタン・メーター・グラフ。1 章は選び方、2 章から後ろは、VOLUND に新しい部品を足すときの作り方。どの部品も Rust の式だけで描き、画像は使わない。
+The knobs, buttons, meters and graphs in a plugin window. Chapter 1 is about picking them. From chapter 2 on, this is how to add a new part to VOLUND. Every part is drawn by formulas in Rust, without images.
 
-## 1. 選んで使う
+## 1. Pick one
 
-`volund.toml` に `look` を 1 行書く。書かなければ、標準の見た目になる。
+Write one line, `look`, in `volund.toml`. Without it, you get the standard look.
 
 ```toml
 [[param]]
@@ -23,57 +23,57 @@ kind = "output"
 look = "tilt"
 ```
 
-| 書く所 | 選べるもの | 種類の数 |
+| Where | What you can pick | Looks |
 | --- | --- | --- |
-| `[[param]]` | つまみ・切り替え・並べた名前 | 27 |
-| `[[readout]]` | メーター・グラフ・立体・水や火や光 | 88 |
-| `[[action]]` | ボタン | 13 |
+| `[[param]]` | Knobs, switches, rows of names | 27 |
+| `[[readout]]` | Meters, graphs, solids, water, fire and light | 88 |
+| `[[action]]` | Buttons | 13 |
 
-- それぞれの見せ方は、[仕様書](spec.md) 11.1 にある。`[[readout]]` には、ほかに [もっとある窓の部品](looks.md) の名前も書ける。
-- 使った部品だけが、できあがったプラグインに入る。
-- `volund forge` のあとで `volund look` を動かすと、窓の絵が `build/look/` にできる。
-- 製品のコードの中で、自分だけの部品を描く口は、まだない。新しい部品は、次の章からの手順で VOLUND に足す。
+- What each one shows is in 11.1 of the [specification](spec.md). `[[readout]]` also takes the names in [More window parts](looks.md).
+- Only the parts you use go into the finished plugin.
+- After `volund forge`, run `volund look` to get images of the window in `build/look/`.
+- There is no way yet to draw a part of your own from the code of a product. New parts are added to VOLUND, following the chapters below.
 
-## 2. 部品の約束
+## 2. What a part promises
 
-部品は、覚えているものと、それを描く関数でできている。外から届くのは、音と指と時間の 3 つだけ。
+A part is what it remembers, plus a function that draws it. Only three things reach it from outside: sound, the finger, and time.
 
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="images/figures/piece-ja-dark.svg">
-  <img src="images/figures/piece-ja-light.svg" width="760" alt="窓に届いた音は hear()、指は touch()、時間は step() を通って、部品が覚えているものを変える。draw() は覚えているものだけから線を並べ、前と違う 16×16 画素の所だけが塗り直される">
+  <source media="(prefers-color-scheme: dark)" srcset="images/figures/piece-en-dark.svg">
+  <img src="images/figures/piece-en-light.svg" width="760" alt="Sound reaches a part through hear(), the finger through touch() and time through step(), and each changes what the part remembers. draw() lays out lines from that alone, and only the tiles of 16×16 pixels that differ are painted again">
 </picture>
 
-`src/view/piece.rs` の `Piece` を実装する。要るのは `size` と `draw` だけで、ほかは使うものだけ書く。
+Implement `Piece` from `src/view/piece.rs`. Only `size` and `draw` are required. Write the others when you need them.
 
-| 関数 | いつ呼ばれるか | すること |
+| Function | When it is called | What it does |
 | --- | --- | --- |
-| `size()` | 並べるとき | 幅と高さを返す |
-| `hear(sound)` | 音が届いたとき | 測って、覚える |
-| `weigh(change)` | 製品の前と後の音が届いたとき。`kind = "change"` のものだけ | 比べて、覚える |
-| `touch(touch)` | 指やマウスが動いたとき | 値を変える |
-| `key(key, fine)` | 選ばれている間に、キーが押されたとき | 使ったら `true` |
-| `step(seconds)` | 1 コマごと | 動きを進める。まだ動くなら `true` |
-| `draw(to)` | 1 コマごと | 今の様子を、線と文字で並べる |
-| `reset()` | 2 回続けて押したときなど | 初めに戻す |
-| `says()` | 値を言葉で知りたいとき | 今の値を文にする |
+| `size()` | When parts are laid out | Returns width and height |
+| `hear(sound)` | When sound arrives | Measures it and remembers |
+| `weigh(change)` | When the sound before and after the plugin arrives. Only for `kind = "change"` | Compares and remembers |
+| `touch(touch)` | When a finger or the mouse moves | Changes the value |
+| `key(key, fine)` | When a key is pressed while it has focus | Returns `true` if it used the key |
+| `step(seconds)` | Every frame | Moves on. Returns `true` while it still moves |
+| `draw(to)` | Every frame | Lays out lines and text for how it stands |
+| `reset()` | On a double press, for one | Goes back to the start |
+| `says()` | When the value is needed in words | Puts the value now into a sentence |
 
-守ること：
+Rules:
 
-- `draw()` は、覚えているものだけで決める。時計や乱数を読まない。同じ様子なら、必ず同じ絵になる。
-- 何も動いていなければ、`step()` で `false` を返す。返さないと、窓を開いている間ずっと描き続ける。
-- どう触ったあとでも、初めに戻れる。
-- 赤（`ALARM`）は、人が手を出す必要がある所だけに使う。
+- `draw()` depends only on what the part remembers. It never reads a clock or a random number. The same state always gives the same picture.
+- If nothing moves, `step()` returns `false`. Otherwise it keeps drawing for as long as the window is open.
+- However it was touched, it can go back to the start.
+- Red (`ALARM`) is only for places where a person has to act.
 
-## 3. 1 つ作る
+## 3. Make one
 
-例は、低い音と高い音のどちらが大きいかを、てんびんの傾きで見せるメーター `tilt`。本当に VOLUND に入っているもので、下のコードは、そのファイルの全部。
+The example is `tilt`, a meter that shows which is louder, the low notes or the high notes, by the lean of a balance. It is a real part of VOLUND, and the code below is the whole file.
 
-### 3.1 書く
+### 3.1 Write it
 
-`src/view/kit/more/tilt.rs` を作る。1 つの部品は、試験も入れて 1 つのファイルに書く。
+Create `src/view/kit/more/tilt.rs`. One part is one file, tests included.
 
 ```rust
-//! 低い音と高い音のつり合い。作り方の説明（docs/window.md 3 章）は、このファイルをそのまま載せている
+//! Low notes against high notes. The guide (docs/window.md, chapter 3) prints this file as it is
 
 use crate::view::gauge::{Gauge, Reads};
 use crate::view::kit::Entry;
@@ -83,36 +83,36 @@ use crate::view::piece::{Phase, Piece, Sound, Touch};
 use crate::view::sheet::{FAINT, INK, MARKS, SOFT, Sheet, Side};
 use std::f32::consts::TAU;
 
-/// 製品の窓で使うための 1 行：名前、何を見せるか、描いてある所の左と右の端、作り方
+/// One line for product windows: name, what it reads, left and right edge of the drawing, how to make it
 pub const GAUGE: Gauge = Gauge { name: "tilt", reads: Reads::Sound, area: (16.0, 144.0), make: |_| Box::new(Tilt::default()) };
-/// 部品の一覧に載せる 1 行：英語と日本語の、名前と説明
+/// One line for the list of parts: name and description, in English and Japanese
 pub const ENTRY: Entry = Entry {
-    name: ["Tilt", "つり合い"],
-    say: ["The louder half sinks. Hold to freeze", "大きいほうが沈む。押している間は止まる"],
+    name: ["Tilt", "…"],
+    say: ["The louder half sinks. Hold to freeze", "…"],
     make: || Box::new(Tilt::default()),
 };
 
-/// 覚えておくもの
+/// What it remembers
 #[derive(Default)]
 struct Tilt {
-    low: [f32; 2],   // 左右の音から取り出した、低い音
-    power: [f32; 2], // 低い音と高い音の強さ
-    lean: Spring,    // 傾き。-1 で左（低い音）、1 で右（高い音）がいちばん沈む
-    held: bool,      // 押している間は true
+    low: [f32; 2],   // low notes taken from left and right
+    power: [f32; 2], // strength of the low and the high notes
+    lean: Spring,    // at -1 the left (low) is all the way down, at 1 the right (high)
+    held: bool,      // true while pressed
 }
 
 impl Piece for Tilt {
-    /// 大きさ
+    /// Size
     fn size(&self) -> (f32, f32) {
         (160.0, 96.0)
     }
 
-    /// 音が届いた。音のスレッドではないので、ゆっくりでもよい
+    /// Sound arrived. This is not the audio thread, so there is no rush
     fn hear(&mut self, sound: &Sound) {
         if self.held {
             return;
         }
-        let part = 1.0 - (-TAU * 640.0 / sound.rate).exp(); // 640 Hz で分ける。20 Hz と 20 kHz の、ちょうどまんなか
+        let part = 1.0 - (-TAU * 640.0 / sound.rate).exp(); // splits at 640 Hz, halfway between 20 Hz and 20 kHz
         for (&l, &r) in sound.left.iter().zip(sound.right) {
             for (low, x) in self.low.iter_mut().zip([l, r]) {
                 *low += part * (x - *low);
@@ -122,28 +122,28 @@ impl Piece for Tilt {
         }
     }
 
-    /// 時間が進んだ。まだ動いているなら true。false を返すと、次に触れるか音が来るまで描かない
+    /// Time passed. Return true while it still moves. After false, nothing is drawn until a touch or sound
     fn step(&mut self, seconds: f32) -> bool {
         if self.held {
             return false;
         }
-        let [low, high] = self.power.map(|power| power * (-seconds / 0.3).exp()); // 0.3 秒ほどの平均
+        let [low, high] = self.power.map(|power| power * (-seconds / 0.3).exp()); // average over about 0.3 seconds
         let sounds = low + high > 1.0e-4;
         self.power = if sounds { [low, high] } else { [0.0; 2] };
-        let goal = if sounds { ((high / low).log10() * 10.0 / 12.0).clamp(-1.0, 1.0) } else { 0.0 }; // 12 dB の差で、いっぱい
+        let goal = if sounds { ((high / low).log10() * 10.0 / 12.0).clamp(-1.0, 1.0) } else { 0.0 }; // 12 dB apart is all the way
         self.lean.go(goal, 0.09, 0.002, seconds) || sounds
     }
 
-    /// 今の様子を描く。覚えているものだけで決まる
+    /// Draws how it stands. Only what it remembers decides the picture
     fn draw(&self, to: &mut Sheet) {
         let end = |side: f32| at(80.0 + 61.0 * side, 40.0 + 22.0 * self.lean.at * side);
-        to.line(at(16.0, 40.0), at(144.0, 40.0), 1.2, FAINT); // つり合った所
+        to.line(at(16.0, 40.0), at(144.0, 40.0), 1.2, FAINT); // where it balances
         to.line(end(-1.0), end(1.0), 6.5, INK);
         to.text("Low", at(16.0, 84.0), MARKS, SOFT, Side::Left);
         to.text("High", at(144.0, 84.0), MARKS, SOFT, Side::Right);
     }
 
-    /// ここを押したら、離すまで自分のものにする
+    /// Once pressed here, the finger belongs to this part until it lets go
     fn grabs(&self, _: Point) -> bool {
         true
     }
@@ -156,12 +156,12 @@ impl Piece for Tilt {
         }
     }
 
-    /// 初めに戻す。どの部品にも要る
+    /// Back to the start. Every part needs this
     fn reset(&mut self) {
         *self = Tilt { lean: self.lean, ..Tilt::default() };
     }
 
-    /// 今の値を言葉にする
+    /// The value now, in words
     fn says(&self) -> String {
         format!("Tilt {:+.1} dB", self.lean.at * 12.0)
     }
@@ -172,7 +172,7 @@ mod tests {
     use super::*;
     use crate::tests::play;
 
-    /// 答えの分かっている音で確かめる
+    /// Checked with sounds whose answer is known
     #[test]
     fn the_louder_half_sinks() {
         let hear = |notes: &[f32]| {
@@ -187,9 +187,9 @@ mod tests {
 }
 ```
 
-### 3.2 載せる
+### 3.2 List it
 
-`src/view/kit/more/list.rs` に、ファイルの名前を 1 行足す。
+Add the name of the file to `src/view/kit/more/list.rs`, on a line of its own.
 
 ```rust
 more! {
@@ -198,21 +198,21 @@ more! {
 ```
 
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="images/figures/list-ja-dark.svg">
-  <img src="images/figures/list-ja-light.svg" width="760" alt="list.rs にファイルの名前を 1 つ足すと、4 つの所に入る。volund.toml で選べる look、でたらめに触る試験にも使う部品の一覧、名前の表 docs/looks.md、道具が製品に書き出すファイル">
+  <source media="(prefers-color-scheme: dark)" srcset="images/figures/list-en-dark.svg">
+  <img src="images/figures/list-en-light.svg" width="760" alt="One file name in list.rs reaches four places: look in volund.toml, the list of parts that the tests touch at random, the table of names in docs/looks.md, and the files the tool writes into a product">
 </picture>
 
-- ファイルには、`GAUGE`（製品の窓で使う 1 行）と `ENTRY`（部品の一覧に載せる 1 行）が要る。
-- `GAUGE` の `name` は、ファイルの名前と同じにする。`_` だけは `-` に変える。
-- 名前の表は、コードから書き直す：
+- The file needs a `GAUGE` (one line for product windows) and an `ENTRY` (one line for the list of parts).
+- The `name` in `GAUGE` is the name of the file. Only `_` turns into `-`.
+- The table of names is written from the code:
 
 ```bash
 VOLUND_LOOKS=write cargo test --lib tests::kit
 ```
 
-### 3.3 使う
+### 3.3 Use it
 
-これで、どの製品でも選べる。
+Now every product can pick it.
 
 ```toml
 [[readout]]
@@ -222,9 +222,9 @@ kind = "output"
 look = "tilt"
 ```
 
-### 3.4 確かめる
+### 3.4 Check it
 
-一覧に載せた部品は、それだけで次の試験に入る。
+A part that is on the list goes through these tests without any extra work.
 
 ```bash
 cargo test --release --lib -- tests::kit tests::gauge
@@ -232,112 +232,112 @@ cargo test --release --lib -- kit::more
 cargo test --bin volund
 ```
 
-- でたらめに触っても、少しずつ塗った絵が、全部を塗り直した絵と 1 画素も違わない。
-- どう触ったあとでも、初めの絵に戻る。
-- 触らなければ、描くのをやめる。
-- 隣の部品にはみ出さない。
-- 名前がほかと重ならず、名前の表がコードと同じ。
+- However it is touched, painting only what changed gives the same picture as painting everything, to the pixel.
+- It goes back to the first picture, whatever was done to it.
+- Left alone, it stops drawing.
+- It does not spill over its neighbours.
+- Its name is not taken, and the table of names matches the code.
 
 ```bash
 VOLUND_LOOK=tilt cargo test --release --lib look_sheets -- --ignored --nocapture
 ```
 
-これで `target/looks/tilt.png` ができる。左から、無音、小さい音、大きい音、大きい音の中でなぞったところ。上が白い地、下が黒い地。1 コマの時間も出る。名前は `,` でつなげば何個でも書ける。
+This writes `target/looks/tilt.png`: from the left, silence, a quiet sound, a loud sound, and a loud sound while a finger drags across it. White ground on top, black below. It also prints the time for a frame. Join names with `,` to draw as many as you like.
 
-測り方が正しいかは、部品ごとに、同じファイルの終わりに試験を書く。答えの分かっている音を `play()` で聞かせて、数を比べる。
+Whether it measures correctly needs a test of its own, at the end of the same file. Let it hear a sound with a known answer through `play()`, and compare the numbers.
 
-## 4. 描く
+## 4. Draw
 
-`draw()` に渡る `Sheet` に、下にあるものから順に並べる。長さは、窓を等倍で見たときの画素。大きさの変更と白黒の入れ替えは、`Sheet` がまとめて受け持つ。
+`draw()` gets a `Sheet`. Lay things out from the bottom up. Lengths are pixels at normal size. `Sheet` takes care of zooming and of black and white.
 
-| 関数 | 描くもの |
+| Function | What it draws |
 | --- | --- |
-| `line`・`path`・`taper` | まっすぐな線、点をつないだ線、太さの変わる線 |
-| `ring`・`arc` | 輪と、その一部。角度は 1 周を 1 とする |
-| `dot`・`dots` | 丸。たくさんあるなら `dots` |
-| `fill`・`band`・`block`・`frame` | 点で囲んだ形、2 本の線の間、四角、四角の枠 |
-| `text`・`fitted` | 文字。`fitted` は、幅に入らなければ小さくする |
-| `plate` | 画素ごとの濃さを自分で計算する板。立体・水・火・光は、これで描いている |
-| `within`・`faded`・`shifted` | 中だけに描く、薄くする、ずらす |
+| `line`, `path`, `taper` | A straight line, a line through points, a line that changes thickness |
+| `ring`, `arc` | A ring, and a part of one. One full turn is 1 |
+| `dot`, `dots` | A disc. Use `dots` for many |
+| `fill`, `band`, `block`, `frame` | A shape around points, the space between two lines, a rectangle, its outline |
+| `text`, `fitted` | Text. `fitted` shrinks it when it does not fit |
+| `plate` | A plate where you compute every pixel yourself. Solids, water, fire and light are drawn with it |
+| `within`, `faded`, `shifted` | Draw only inside, fade, move |
 
-| 濃さ | 使う所 |
+| Shade | Where it is used |
 | --- | --- |
-| `INK` | 主役。今の値 |
-| `SOFT` | 単位や、選んでいないもの |
-| `FAINT` | 動ける範囲を表す細い線 |
-| `HINT` | 目盛り |
-| `ALARM` | 人が手を出す必要がある所 |
+| `INK` | The main thing: the value now |
+| `SOFT` | Units, and what is not selected |
+| `FAINT` | The thin line for the range |
+| `HINT` | Marks on a scale |
+| `ALARM` | Where a person has to act |
 
-太い線は 6.5、細い線は 1.2。文字の大きさは `NAME`・`VALUE`・`UNIT`・`MARKS` から選ぶ。
+A bold line is 6.5 thick, a thin one 1.2. Pick text sizes from `NAME`, `VALUE`, `UNIT` and `MARKS`.
 
-## 5. 動かす
+## 5. Move
 
-動きも式で書く。1 コマごとの時間が違っても、同じ時刻には同じ所にいる。
+Motion is a formula too. Even if frames take different times, it is in the same place at the same moment.
 
-| 使うもの | 動き |
+| Use | Motion |
 | --- | --- |
-| `Spring::go(goal, pace, fine, seconds)` | 行き過ぎずに `goal` へ。`pace` は速さ（秒）、`fine` は着いたことにする差 |
-| `Spring::swing(goal, hertz, fade, fine, seconds)` | 行き過ぎて、揺れながら `goal` へ |
-| `Pose` | 線の両端。先が先に伸びて、後ろが追いつく |
-| `span(t, a, b)`・`ease(x)`・`mix(a, b, t)` | `t` が `a` から `b` へ進む間の 0〜1、なめらかな 0〜1、2 つの値の間 |
+| `Spring::go(goal, pace, fine, seconds)` | To `goal` without overshooting. `pace` is the speed in seconds, `fine` the distance that counts as arrived |
+| `Spring::swing(goal, hertz, fade, fine, seconds)` | Overshoots and swings its way to `goal` |
+| `Pose` | The two ends of a line. The front reaches out first, and the back catches up |
+| `span(t, a, b)`, `ease(x)`, `mix(a, b, t)` | 0 to 1 while `t` goes from `a` to `b`, a smooth 0 to 1, a value between two values |
 
-どちらの `Spring` も、まだ動いていれば `true` を返すので、そのまま `step()` の答えに使える。
+Both kinds of `Spring` return `true` while they still move, so you can use that as the answer of `step()`.
 
-## 6. 触る
+## 6. Touch
 
-値を 1 つ動かす部品は、`src/view/kit/mod.rs` の `Grip` に任せる。引く、ホイール、矢印のキー、Shift で細かく、2 回押すと既定、が全部そろう。押して離すと決まる所には `Push` を使う。
+For a part that moves one value, leave it to `Grip` in `src/view/kit/mod.rs`. Dragging, the wheel, arrow keys, fine steps with Shift and the default on a double press all come with it. Use `Push` for a place that acts when you press and let go.
 
-| `touch.phase` | いつ |
+| `touch.phase` | When |
 | --- | --- |
-| `Over` | 押さずに上を通っている。マウスだけ |
-| `Down` | 押した。`touch.taps` が 2 なら、続けて 2 回目 |
-| `Move` | 押したまま動いている |
-| `Up` | 離した |
-| `Leave` | 上から離れた。押している途中で取り上げられたときも来る |
-| `Wheel` | ホイール。量は `touch.turn` |
+| `Over` | Passing over it without pressing. Mouse only |
+| `Down` | Pressed. If `touch.taps` is 2, it is the second press in a row |
+| `Move` | Moving while pressed |
+| `Up` | Let go |
+| `Leave` | Left the part. Also comes when a press is taken away halfway |
+| `Wheel` | The wheel. The amount is in `touch.turn` |
 
-`Up` が来ないまま `Leave` で終わることがある。押している間だけの様子は、必ず両方で終わらせる。
+A press can end with `Leave` and no `Up`. Whatever lasts only while pressed has to end on both.
 
-## 7. 音を読む
+## 7. Read the sound
 
-`hear()` には、前に届いた分の続きが届く。自分で測るほかに、測ったものを持つ部品が 2 つある。
+`hear()` gets what follows the last piece of sound. You can measure it yourself, or use one of two things that already do.
 
-| 使うもの | 分かること |
+| Use | What it tells you |
 | --- | --- |
-| `src/view/kit/ear.rs` の `Ear` | 20 Hz〜20 kHz を 96 に分けた大きさ（dB）、左右のどちら寄りか、左右のそろい具合 |
-| `src/view/kit/field.rs` の `Field` | `Ear` に加えて、なめらかにした 0〜1 の大きさ、低い音・中・高い音、12 の音の名前、直前の約 5 秒 |
+| `Ear` in `src/view/kit/ear.rs` | The level (dB) of 96 bands from 20 Hz to 20 kHz, which side each leans to, and how alike left and right are |
+| `Field` in `src/view/kit/field.rs` | On top of `Ear`: smoothed levels from 0 to 1, low, middle and high, the 12 notes, and about the last 5 seconds |
 
-`Field` を使うグラフと立体は、形を決める関数を 1 つ書くだけで作れる。3 章の `GAUGE`・`ENTRY`・`Piece` の代わりに、`show!` の 1 つで済む。
+Graphs and solids that use `Field` take only one function that decides the shape. A single `show!` stands in for `GAUGE`, `ENTRY` and `Piece` from chapter 3.
 
 ```rust
-show! { "pendulums" ["Pendulum wave", "振り子の波"]
-    ["One pendulum for each band, low to high. They all meet again every 40 seconds", "音の高さごとに 1 本。左が低い音。ずれては、40 秒ごとに全部がそろう"]
+show! { "pendulums" ["Pendulum wave", "…"]
+    ["One pendulum for each band, low to high. They all meet again every 40 seconds", "…"]
     Hold draw }
 ```
 
-| 作れるもの | 書くもの | 手本 |
+| What you get | What to write | Examples |
 | --- | --- | --- |
-| グラフ。押している間は止まる | `Hold` と、`fn(&mut Plate, &Scene)` | `src/view/kit/more/pendulums.rs`・`src/view/kit/graph.rs` |
-| 立体。引くと回る | `Turn` と、`fn(&mut Plate, &Scene)` | `src/view/kit/solid.rs` |
-| 水や火のように、前の様子から次が決まるもの | `Life` と、`Life` を実装した型 | `src/view/kit/water.rs`・`fire.rs` |
+| A graph. It holds still while pressed | `Hold` and a `fn(&mut Plate, &Scene)` | `src/view/kit/more/pendulums.rs`, `src/view/kit/graph.rs` |
+| A solid. Drag to turn it | `Turn` and a `fn(&mut Plate, &Scene)` | `src/view/kit/solid.rs` |
+| Things like water and fire, where the next moment follows from the last | `Life` and a type that implements `Life` | `src/view/kit/water.rs`, `fire.rs` |
 
-## 8. つまみ・ボタン・名前の線
+## 8. Knobs, buttons and the line under names
 
-値を持つ部品は、メーターとは別の所に足す。
+Parts that hold a value are added in other places than meters.
 
-| 足すもの | ファイル | 書くもの |
+| What you add | File | What to write |
 | --- | --- | --- |
-| 回す・引くつまみ | `src/view/dial.rs` | `Dial`：描く関数、進める関数、引き方 |
-| Off と On の切り替え | `src/view/latch.rs` | `Latch` |
-| 並べた名前の下の線の動き | `src/view/gait.rs` | `Gait` |
-| ボタン | `src/view/beat.rs` | `Look`：名前、止まるまでの秒数、描く関数 |
+| A knob you turn or drag | `src/view/dial.rs` | `Dial`: a function that draws, one that moves on, and how it is dragged |
+| A switch for Off and On | `src/view/latch.rs` | `Latch` |
+| How the line under a row of names moves | `src/view/gait.rs` | `Gait` |
+| A button | `src/view/beat.rs` | `Look`: a name, the seconds until it rests, and a function that draws |
 
-どれも、同じファイルの `ALL` に載せると `look` で選べるようになる。仕様書の表は、`every_look` が見る。
+Each one can be picked with `look` once it is in `ALL` of the same file. `every_look` watches the table in the specification.
 
-## 9. 軽さを測る
+## 9. Measure the cost
 
 ```bash
 VOLUND_METER=tilt cargo test --release --lib tests::gauge -- --ignored --nocapture
 ```
 
-1 コマを描く時間が、等倍と 2 倍で出る。重いときは、まず `step()` が止まっているか、次に、変わっていない所まで動かしていないかを見る。塗り直すのは、前と違う 16×16 画素の所だけなので、動く所が狭いほど軽い。
+It prints the time to draw one frame, at normal size and at double. If it is heavy, first see whether `step()` comes to rest, then whether you move things that did not change. Only the tiles of 16×16 pixels that differ are painted again, so the smaller the moving area, the lighter it is.

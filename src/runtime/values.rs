@@ -1,15 +1,15 @@
-//! ホスト値（連続は 0〜1、段階は 0 からの順番）と、人が読む値・文字のあいだの変換（docs/spec.md 5 章）
+//! Conversion between host values (0 to 1 if continuous, the position from 0 for steps) and the values and text people read (docs/spec.md, chapter 5)
 
 use crate::glue::{Curve, ParamInfo};
 
 const FADER_OFF: f64 = -100.0;
 
-/// 0〜1 を 2^-40 の目盛りにそろえる
+/// Puts 0 to 1 on a scale with marks of 2^-40
 fn tidy(x: f64) -> f64 {
     x + 6144.0 - 6144.0
 }
 
-/// 目盛りにそろえた分だけ 0 からずれた値を、ぴったり 0 に戻す。`slope` は、0 の所での曲線の傾き
+/// Puts a value that is off 0 only because of the scale back to exactly 0. `slope` is the slope of the curve at 0
 fn exact_zero(v: f64, slope: f64) -> f64 {
     if v.abs() < slope * 4.6e-13 { 0.0 } else { v }
 }
@@ -19,28 +19,28 @@ impl ParamInfo {
         self.curve == Curve::Step
     }
 
-    /// ホスト値の上限
+    /// The upper limit of the host value
     pub(crate) fn host_max(&self) -> f64 {
         if self.is_step() { self.steps.len() as f64 - 1.0 } else { 1.0 }
     }
 
-    /// 有限でなければ既定値、範囲の外なら端
+    /// The default if it is not finite, the end if it is out of range
     pub(crate) fn clean_host(&self, x: f64) -> f64 {
         if !x.is_finite() {
             return self.default_host();
         }
         let x = x.clamp(0.0, self.host_max());
-        // 段階は切り捨て（CLAP の決まり）。計算の誤差で 1 つ下がらないようにする
+        // steps are rounded down (the rule of CLAP). Keeps errors in the computing from making it one lower
         if self.is_step() { (x + 1.0e-6).floor() } else { x }
     }
 
-    /// 音と保存に使う値。人が読む値に直して戻しても、同じ数になる
+    /// The value used for the sound and for saving. Turned into the value people read and back, it is the same number
     pub(crate) fn tidy_host(&self, x: f64) -> f64 {
         let x = self.clean_host(x);
         if self.is_step() { x } else { tidy(x) }
     }
 
-    /// 音に出ない、計算の端数だけの差か
+    /// Whether they differ only by rounding in the computing, which does not reach the sound
     pub(crate) fn same_host(&self, a: f64, b: f64) -> bool {
         self.tidy_host(a) == self.tidy_host(b)
     }
@@ -93,7 +93,7 @@ impl ParamInfo {
         tidy(x.clamp(0.0, 1.0))
     }
 
-    /// dB をゲインにする。fader の Off は 0
+    /// Turns dB into a gain. Off of a fader is 0
     pub(crate) fn plain_to_gain(&self, plain: f64) -> f64 {
         if self.curve == Curve::Fader && plain <= FADER_OFF {
             return 0.0;
@@ -101,7 +101,7 @@ impl ParamInfo {
         (plain * 0.115_129_254_649_702_29).exp() // ln(10) / 20
     }
 
-    /// 表示の文字
+    /// The text to show
     pub(crate) fn format(&self, x: f64) -> String {
         let x = self.clean_host(x);
         if self.is_step() {
@@ -112,10 +112,10 @@ impl ParamInfo {
             (_, Some(label)) if x >= 1.0 => return label.into(),
             _ => {}
         }
-        // 丸めた値で単位が切り替わることがある（999.7 Hz → 1.00 kHz）ので、もう 1 回通す
+        // The unit can change with the rounded value (999.7 Hz → 1.00 kHz), so it goes through once more
         let (_, shown) = self.once(self.to_plain(x));
         let (s, _) = self.once(shown);
-        // 丸めると端と同じ表示になる値は、端の文字で出す（読み戻したときに、同じ文字になるように）
+        // A value that shows the same as the end when rounded is shown with the text of the end (so that it is the same text when it is read back)
         for (label, end) in [(self.min_label, self.min), (self.max_label, self.max)] {
             if let Some(label) = label
                 && s == self.once(end).0
@@ -126,7 +126,7 @@ impl ParamInfo {
         s
     }
 
-    /// 1 回分の表示と、その文字が表す値
+    /// What is shown in one pass, and the value that text stands for
     fn once(&self, v: f64) -> (String, f64) {
         let a = v.abs();
         let (mut scale, mut unit) = (1.0, self.unit);
@@ -154,7 +154,7 @@ impl ParamInfo {
         (s, shown)
     }
 
-    /// 文字をホスト値に戻す。全角の数字と英字も読む
+    /// Turns text back into a host value. Full-width digits and letters are read too
     pub(crate) fn parse(&self, text: &str) -> Option<f64> {
         let s = normalized(text);
         if s.is_empty() {
@@ -181,7 +181,7 @@ impl ParamInfo {
     }
 }
 
-/// 小数点以下 `digits` 桁の文字
+/// The text with `digits` digits after the decimal point
 fn fixed(v: f64, digits: usize) -> String {
     let scale = 10_u64.pow(digits as u32);
     let n = (v.abs() * scale as f64).round().min(9.0e15) as u64;
@@ -189,7 +189,7 @@ fn fixed(v: f64, digits: usize) -> String {
     if digits == 0 { format!("{sign}{n}") } else { format!("{sign}{}.{:0digits$}", n / scale, n % scale) }
 }
 
-/// 全角の英数字と記号を半角にし、前後の空白を取って小文字にする
+/// Turns full-width letters, digits and symbols into half-width ones, takes off the spaces at both ends and makes it lower case
 fn normalized(text: &str) -> String {
     let half = |c: char| match c {
         '！'..='～' => char::from((c as u32 - '！' as u32) as u8 + b'!'),
@@ -201,7 +201,7 @@ fn normalized(text: &str) -> String {
     s.trim_matches([' ', '\t', '\r', '\n']).to_ascii_lowercase()
 }
 
-/// 頭の数と、そのあとの文字
+/// The number at the front, and the text after it
 fn number(s: &str) -> Option<(f64, &str)> {
     let (sign, digits) = match s.as_bytes().first()? {
         b'-' => (-1.0, &s[1..]),

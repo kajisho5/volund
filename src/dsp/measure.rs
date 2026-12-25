@@ -1,4 +1,4 @@
-//! 音を測る部品。画面に出す数字や、音で決まる動きに使う
+//! Parts that measure sound. For numbers shown on screen and for movement decided by the sound
 
 use super::over::kaiser;
 use super::{FIRST_RATE, Part, pull, within};
@@ -6,15 +6,15 @@ use crate::effect::{Context, GRID, MAX_CHANNELS, Setup};
 use crate::memory::Buffer;
 use std::f64::consts::PI;
 
-/// 音を、高さごとの強さに分ける（高速フーリエ変換）。実部と虚部を別々に渡すので、左右の音を 1 回で変換できる
+/// Splits sound into the strength of each frequency (fast Fourier transform). The real and imaginary parts are passed separately, so left and right can be transformed in one go
 #[derive(Default)]
 pub struct Fft {
-    turns: Buffer<[f32; 2]>, // cos と −sin。長さごとに、小さい順に並べる
+    turns: Buffer<[f32; 2]>, // cos and −sin. For each length, from the smallest up
     order: Buffer<u32>,
     size: usize,
 }
 impl Fft {
-    /// 音を始める前に呼ぶ。`size` は点の数。2 の累乗でなければ、その上の 2 の累乗にする（2〜65536）
+    /// Call before the sound starts. `size` is the number of points. If it is not a power of 2, the next power of 2 is used (2 to 65536)
     pub fn prepare(&mut self, s: &Setup, size: usize) {
         let size = size.clamp(2, 65536).next_power_of_two();
         self.size = size;
@@ -33,11 +33,11 @@ impl Fft {
             *order = (i as u32).reverse_bits() >> (32 - bits);
         }
     }
-    /// 点の数
+    /// The number of points
     pub fn size(&self) -> usize {
         self.size
     }
-    /// 音から、高さごとの値へ。`re` と `im` の長さは `size()`
+    /// From sound to the values of each frequency. `re` and `im` are `size()` long
     pub fn forward(&self, re: &mut [f32], im: &mut [f32]) {
         if re.len() != self.size || im.len() != self.size {
             return;
@@ -62,31 +62,31 @@ impl Fft {
             half *= 2;
         }
     }
-    /// 高さごとの値から、音へ。`forward` のあとに呼ぶと、元に戻る
+    /// From the values of each frequency to sound. Called after `forward`, it gives back the original
     pub fn back(&self, re: &mut [f32], im: &mut [f32]) {
-        self.forward(im, re); // 実部と虚部を入れ替えると、逆向きになる
+        self.forward(im, re); // swapping the real and imaginary parts reverses the direction
         let scale = 1.0 / self.size.max(1) as f32;
         re.iter_mut().chain(im).for_each(|x| *x *= scale);
     }
 }
 
-/// 音の大きさを、耳の感じ方に合わせて測る（ITU-R BS.1770、EBU R 128）。単位は LUFS。何もない音は −∞
+/// Measures loudness as the ear hears it (ITU-R BS.1770, EBU R 128). The unit is LUFS. No sound at all is −∞
 pub struct Loudness {
     rate: f64,
     first: [f64; 5],
     second: [f64; 5],
     z: [[[f64; 2]; 2]; MAX_CHANNELS],
-    long: usize, // 0.1 秒のサンプル数。格子のちょうど何倍か
+    long: usize, // samples in 0.1 seconds, as a whole number of grid cells
     count: usize,
-    heard: usize, // そのうち、本当に通した数
+    heard: usize, // how many of them really went through
     sum: f64,
-    parts: [f64; PARTS], // 0.1 秒ごとの強さ。新しいものが前
+    parts: [f64; PARTS], // the strength of every 0.1 seconds. The newest comes first
     ready: usize,
-    rows: Buffer<Row>, // 0.1 LU ごとの、これまでの 0.4 秒の数と強さ
+    rows: Buffer<Row>, // for every 0.1 LU, the number and the strength of the 0.4-second stretches so far
 }
 type Row = [f64; 2];
 const PARTS: usize = 30;
-const LOWEST: f64 = -70.0; // LUFS。これより小さい所は数えない
+const LOWEST: f64 = -70.0; // LUFS. Anything quieter than this is not counted
 const ROWS: usize = 900;
 impl Default for Loudness {
     fn default() -> Self {
@@ -100,12 +100,12 @@ fn lufs(power: f64) -> f64 {
     if power > 0.0 { 10.0 * power.log10() - 0.691 } else { f64::NEG_INFINITY }
 }
 impl Loudness {
-    /// 音を始める前に呼ぶ
+    /// Call before the sound starts
     pub fn prepare(&mut self, s: &Setup) {
         self.rate = s.rate;
         self.long = (0.1 * s.rate / GRID as f64).round().max(1.0) as usize * GRID;
         self.rows = s.buffer(ROWS);
-        // 規格の係数（48 kHz）を、どのサンプルレートでも同じ形になるように作り直したもの
+        // The coefficients of the standard (48 kHz), made again so that the shape is the same at every sample rate
         let k = (PI * 1_681.974_450_955_533 / s.rate).tan();
         let (vh, q) = (10.0_f64.powf(3.999_843_853_973_347 / 20.0), 0.707_175_236_955_419_6);
         let vb = vh.powf(0.499_666_774_154_541_6);
@@ -116,11 +116,11 @@ impl Loudness {
         self.second = [1.0, -2.0, 1.0, 2.0 * (k * k - 1.0) / a0, (1.0 - k / q + k * k) / a0];
         self.reset();
     }
-    /// `control()` で毎回呼ぶ。0.1 秒ごとの区切りを、曲の位置に合わせる。どこから再生しても、同じ所で同じ値になる
+    /// Call it in `control()` every time. Lines up the 0.1-second divisions with the song position. Wherever playback starts, the same place gives the same value
     pub fn follow(&mut self, cx: &Context) {
         self.count = cx.grid().rem_euclid((self.long / GRID) as i64) as usize * GRID + self.count % GRID;
     }
-    /// 1 サンプル進める。左右の音を一緒に渡す。1 チャンネルなら、もう片方は 0
+    /// Advances by 1 sample. Pass left and right together. With one channel, pass 0 for the other
     #[inline]
     pub fn next(&mut self, x: [f32; MAX_CHANNELS]) {
         for (x, z) in x.into_iter().zip(&mut self.z) {
@@ -155,15 +155,15 @@ impl Loudness {
     fn mean(&self, count: usize) -> f64 {
         self.parts[..count].iter().sum::<f64>() / count as f64
     }
-    /// 今の大きさ（この 0.4 秒）
+    /// The loudness now (the last 0.4 seconds)
     pub fn momentary(&self) -> f32 {
         lufs(self.mean(4)) as f32
     }
-    /// 少しならした大きさ（この 3 秒）
+    /// A slightly smoothed loudness (the last 3 seconds)
     pub fn short_term(&self) -> f32 {
         lufs(self.mean(PARTS)) as f32
     }
-    /// `reset()` してからの全体の大きさ。静かな所は、規格のとおりに除く
+    /// The loudness of everything since `reset()`. Quiet places are left out, as the standard says
     pub fn integrated(&self) -> f32 {
         let mean = |rows: &[Row]| {
             let [count, power] = rows.iter().fold([0.0, 0.0], |sum, row| [sum[0] + row[0], sum[1] + row[1]]);
@@ -182,13 +182,13 @@ impl Part for Loudness {
     fn tail(&self) -> f64 {
         0.0
     }
-    /// `momentary` と `short_term` の分。`integrated` は初めからの全部を覚えるので、音を変えるのには使わない
+    /// For `momentary` and `short_term`. `integrated` remembers everything from the beginning, so do not use it to change the sound
     fn memory(&self) -> f64 {
         3.3
     }
 }
 
-/// サンプルの間にある、本当の頂点を測る（ITU-R BS.1770 のトゥルーピーク）。サンプルの値が 1 を超えなくても、機器の中では超えることがある
+/// Measures the real peak between the samples (the true peak of ITU-R BS.1770). Even if no sample goes over 1, the sound can go over it inside a device
 #[derive(Clone, Debug, Default)]
 pub struct TruePeak {
     taps: [[f32; LONG]; 3],
@@ -198,7 +198,7 @@ pub struct TruePeak {
 }
 const LONG: usize = 16;
 impl TruePeak {
-    /// 音を始める前に呼ぶ
+    /// Call before the sound starts
     pub fn prepare(&mut self, s: &Setup) {
         self.rate = s.rate;
         for (way, taps) in self.taps.iter_mut().enumerate() {
@@ -210,7 +210,7 @@ impl TruePeak {
             *taps = raw.map(|x| (x / all) as f32);
         }
     }
-    /// 1 サンプル進める。この辺りの、いちばん大きい所（0 から）が返る。8 サンプル前の音を見ている
+    /// Advances by 1 sample. Returns the largest level around here (from 0). It looks at the sound of about 8 samples ago
     #[inline]
     pub fn next(&mut self, c: usize, x: f32) -> f32 {
         let at = if self.at[c] == 0 { LONG - 1 } else { self.at[c] - 1 };
@@ -233,7 +233,7 @@ impl Part for TruePeak {
     }
 }
 
-/// 左右の音の、そろい方。1 なら同じ音、0 なら関係のない音、−1 なら逆向き（1 つのスピーカーで鳴らすと消える）
+/// How alike left and right are. 1 is the same sound, 0 is unrelated sound, −1 is opposite sound (it disappears when played on one speaker)
 #[derive(Clone, Debug)]
 pub struct Together {
     rate: f64,
@@ -249,17 +249,17 @@ impl Default for Together {
     }
 }
 impl Together {
-    /// 音を始める前に呼ぶ
+    /// Call before the sound starts
     pub fn prepare(&mut self, s: &Setup) {
         self.rate = s.rate;
         self.set((self.fall * 1000.0) as f32);
     }
-    /// ならす長さ（ミリ秒）
+    /// The length of the smoothing (milliseconds)
     pub fn set(&mut self, milliseconds: f32) {
         let ms = within(milliseconds, 1.0, 60_000.0);
         (self.pull, self.fall) = (pull(ms, self.rate), ms * 0.001);
     }
-    /// 1 サンプル進める
+    /// Advances by 1 sample
     #[inline]
     pub fn next(&mut self, x: [f32; MAX_CHANNELS]) {
         let [l, r] = x.map(f64::from);
@@ -267,7 +267,7 @@ impl Together {
             *sum += (v - *sum) * self.pull;
         }
     }
-    /// 今の値。−1〜1。どちらかが無音なら 0
+    /// The value now. −1 to 1. 0 if either side is silent
     pub fn now(&self) -> f32 {
         let [l, r, both] = self.sums;
         let size = (l * r).sqrt();

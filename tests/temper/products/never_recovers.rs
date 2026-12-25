@@ -1,4 +1,4 @@
-//! S06：大きすぎる入力で足し算があふれ、`reset()` でも消さないので、ずっと NaN を出す（枠が無音にする）
+//! S06: with input that is too large, a sum overflows, and `reset()` does not clear it, so it outputs NaN forever (the frame makes it silent)
 
 use volund::prelude::*;
 

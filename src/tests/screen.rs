@@ -1,4 +1,4 @@
-//! 窓の中身の、触ったときとキーの動き。OS の窓は使わない
+//! What the contents of the window do when touched and with keys. No window of the OS is used
 
 use super::view::SAMPLE;
 use crate::glue::{Curve, ParamInfo, PluginInfo};
@@ -10,7 +10,7 @@ use crate::view::piece::{Key, Phase, Touch};
 use crate::view::screen::{Act, Screen};
 use crate::view::sheet::{DARK, LIGHT};
 
-/// 窓と、ホストの側の値
+/// The window, and the values on the side of the host
 struct Desk {
     screen: Screen,
     values: Vec<f64>,
@@ -37,7 +37,7 @@ impl Desk {
         self.follow();
         used
     }
-    /// つかむ・変える・離すが、いつも正しい順で来ること
+    /// Grab, turn and let go must always come in the right order
     fn follow(&mut self) {
         let mut held: Option<usize> = None;
         for act in &self.acts {
@@ -48,7 +48,7 @@ impl Desk {
                     self.values[i] = x;
                 }
                 Act::Free(i) => assert_eq!(held.take(), Some(i)),
-                Act::Press(_) => unreachable!("ボタンのない見本"),
+                Act::Press(_) => unreachable!("the sample has no buttons"),
             }
         }
         if held.is_none() {
@@ -68,7 +68,7 @@ impl Desk {
                 return;
             }
         }
-        panic!("止まらない");
+        panic!("it does not stop");
     }
     fn type_in(&mut self, text: &str) {
         text.chars().for_each(|c| assert!(self.key(Key::Char(c))));
@@ -77,7 +77,7 @@ impl Desk {
 fn index(info: &PluginInfo, id: &str) -> usize {
     info.params.iter().position(|p| p.id == id).unwrap()
 }
-/// 部品のまんなか。つまみなら輪のまんなか
+/// The middle of a part. For a knob, the middle of the ring
 fn spot(info: &'static PluginInfo, id: &str) -> Point {
     let face = Face::standard(info);
     let part = face.parts.iter().find(|part| part.param == index(info, id)).unwrap();
@@ -85,7 +85,7 @@ fn spot(info: &'static PluginInfo, id: &str) -> Point {
 }
 
 #[test]
-fn 操作_つまみを引く() {
+fn touch_dragging_a_knob() {
     let mut desk = Desk::new(&SAMPLE);
     let (drive, p) = (index(&SAMPLE, "drive"), spot(&SAMPLE, "drive"));
     let start = desk.values[drive];
@@ -94,28 +94,28 @@ fn 操作_つまみを引く() {
     desk.touch(Phase::Move, at(p.x + 10.0, p.y - 30.0), at(0.0, 0.0), 1, false);
     assert!((desk.values[drive] - start - 0.2).abs() < 1e-9);
     desk.touch(Phase::Move, at(p.x + 10.0, p.y - 50.0), at(0.0, 0.0), 1, true);
-    assert!((desk.values[drive] - start - 0.2125).abs() < 1e-9, "Shift で細かく");
-    // 自分で動かしている間は、遅れて返ってくる古い値に引き戻されない
+    assert!((desk.values[drive] - start - 0.2125).abs() < 1e-9, "in fine steps with Shift");
+    // While you move it yourself, an old value that comes back late does not pull it back
     let old = vec![0.0; desk.values.len()];
     desk.screen.step(&old, 0.01);
     desk.touch(Phase::Move, at(p.x + 10.0, p.y - 70.0), at(0.0, 0.0), 1, false);
     assert!((desk.values[drive] - start - 0.3125).abs() < 1e-9);
-    // 端を越えて引き、戻すと、すぐ戻り始める
+    // Dragged past the end and back, it starts back at once
     desk.touch(Phase::Move, at(p.x, p.y - 900.0), at(0.0, 0.0), 1, false);
     assert_eq!(desk.values[drive], 1.0);
     desk.touch(Phase::Move, at(p.x, p.y - 880.0), at(0.0, 0.0), 1, false);
     assert!((desk.values[drive] - 0.9).abs() < 1e-9);
     desk.touch(Phase::Leave, p, at(0.0, 0.0), 1, false);
-    assert!(desk.acts.is_empty(), "取り上げられたら、離したことにする");
-    // 2 回続けて押すと、既定に戻る
+    assert!(desk.acts.is_empty(), "when it is taken away, it counts as let go");
+    // Pressed twice in a row, it goes back to the default
     desk.touch(Phase::Down, p, at(0.0, 0.0), 2, false);
     desk.touch(Phase::Up, p, at(0.0, 0.0), 2, false);
     assert_eq!(desk.values[drive], start);
 }
 
-/// 離した知らせが届かないまま、次を押すことがある。前のつまみを、つかんだままにしない
+/// The next press may come without a release having arrived. The knob before it must not stay held
 #[test]
-fn 操作_離さずに次を押す() {
+fn touch_next_press_without_letting_go() {
     let mut desk = Desk::new(&SAMPLE);
     let (drive, tone) = (index(&SAMPLE, "drive"), index(&SAMPLE, "tone"));
     desk.touch(Phase::Down, spot(&SAMPLE, "drive"), at(0.0, 0.0), 1, false);
@@ -126,7 +126,7 @@ fn 操作_離さずに次を押す() {
 }
 
 #[test]
-fn 操作_選ぶものと切り替え() {
+fn touch_choices_and_switches() {
     let mut desk = Desk::new(&SAMPLE);
     let (shape, limit, bypass) = (index(&SAMPLE, "shape"), index(&SAMPLE, "limit"), index(&SAMPLE, "volund.bypass"));
     let p = spot(&SAMPLE, "shape");
@@ -138,11 +138,11 @@ fn 操作_選ぶものと切り替え() {
     assert_eq!(desk.values[limit], 0.0);
     desk.click(spot(&SAMPLE, "volund.bypass"));
     assert_eq!(desk.values[bypass], 1.0);
-    // 押したまま外で離すと、取りやめ
+    // Letting go outside after a press calls it off
     desk.touch(Phase::Down, p, at(0.0, 0.0), 1, false);
     desk.touch(Phase::Up, at(5.0, 5.0), at(0.0, 0.0), 1, false);
     assert_eq!(desk.values[shape], 0.0);
-    // ホイールは、下に回すと次へ。切り替えは、上で入る
+    // Turning the wheel down goes to the next one. A switch goes on when turned up
     desk.wheel(p, 1.0, false);
     desk.wheel(p, 1.0, false);
     assert_eq!(desk.values[shape], 1.0);
@@ -151,7 +151,7 @@ fn 操作_選ぶものと切り替え() {
 }
 
 #[test]
-fn 操作_一覧を開いて選ぶ() {
+fn touch_opening_a_list_and_choosing() {
     let mut desk = Desk::new(&SAMPLE);
     let (room, p) = (index(&SAMPLE, "room"), spot(&SAMPLE, "room"));
     let row = |i: usize| at(60.0, 58.0 + 26.0 * i as f32 + 12.0);
@@ -160,12 +160,12 @@ fn 操作_一覧を開いて選ぶ() {
     desk.click(row(2));
     assert_eq!(desk.values[room], 2.0);
     desk.settle();
-    // 外を押すと、選ばずに閉じる。閉じたあとは、下のつまみが動く
+    // A press outside closes it without choosing. Once closed, the knobs under it move
     desk.click(p);
     desk.click(at(100.0, 10.0));
     desk.settle();
     assert_eq!(desk.values[room], 2.0);
-    // 矢印と Enter でも選べる。Esc でやめる
+    // The arrows and Enter choose too. Esc calls it off
     desk.click(p);
     assert!(desk.key(Key::Down) && desk.key(Key::Enter));
     assert_eq!(desk.values[room], 3.0);
@@ -173,7 +173,7 @@ fn 操作_一覧を開いて選ぶ() {
     assert!(desk.key(Key::Home) && desk.key(Key::Escape));
     assert_eq!(desk.values[room], 3.0);
     desk.settle();
-    // 開いて閉じたあとの絵は、初めから描いた絵と同じ
+    // The picture after opening and closing is the same as one painted from scratch
     let mut kept = vec![0; desk.screen.width * desk.screen.height];
     desk.screen.canvas.spoil_all();
     desk.screen.paint_into(&mut kept);
@@ -191,9 +191,9 @@ static LONG: PluginInfo = PluginInfo {
     ..info(false)
 };
 
-/// 窓に入りきらない数の選択肢でも、最後まで選べる
+/// Even with more choices than fit in the window, you can reach the last one
 #[test]
-fn 操作_長い一覧() {
+fn touch_long_list() {
     let mut desk = Desk::new(&LONG);
     desk.click(spot(&LONG, "many"));
     for _ in 0..200 {
@@ -205,42 +205,42 @@ fn 操作_長い一覧() {
     desk.settle();
     desk.click(spot(&LONG, "many"));
     desk.settle();
-    // いちばん左の上に見えているものを押す
+    // Press the one that is shown at the top left
     desk.click(at(40.0, 70.0));
     assert!((1.0..49.0).contains(&desk.values[1]), "{}", desk.values[1]);
 }
 
 #[test]
-fn 操作_数を打つ() {
+fn touch_typing_a_number() {
     let mut desk = Desk::new(&SAMPLE);
     let (drive, tone, p) = (index(&SAMPLE, "drive"), index(&SAMPLE, "tone"), spot(&SAMPLE, "drive"));
     let label = at(p.x, p.y + 56.0);
     let shown = |desk: &Desk, i: usize| SAMPLE.params[i].format(desk.values[i]);
-    assert!(!desk.key(Key::Char('5')), "打つ所がなければ、キーはホストに返す");
+    assert!(!desk.key(Key::Char('5')), "with no place to type, the key goes back to the host");
     desk.click(label);
     assert!(desk.screen.writes());
     desk.type_in("9.5");
     assert!(desk.key(Key::Enter) && !desk.screen.writes());
     assert_eq!(shown(&desk, drive), "9.5 dB");
-    // 読めないものは、直せるように残す
+    // What cannot be read stays, so that it can be corrected
     desk.click(label);
     desk.type_in("9..5");
     assert!(desk.key(Key::Enter) && desk.screen.writes());
     assert!(desk.key(Key::Backspace) && desk.key(Key::Backspace) && desk.key(Key::Backspace) && desk.key(Key::Enter));
     assert_eq!(shown(&desk, drive), "9.0 dB");
-    // Esc でやめる。空のままなら変えない
+    // Esc calls it off. Left empty, it changes nothing
     desk.click(label);
     desk.type_in("3");
     assert!(desk.key(Key::Escape) && !desk.screen.writes());
     desk.click(label);
     assert!(desk.key(Key::Enter) && !desk.screen.writes());
     assert_eq!(shown(&desk, drive), "9.0 dB");
-    // Tab で次のつまみへ。数字を打つと、そのまま打ち始める
+    // Tab goes to the next knob. Type a digit, and you are already typing
     assert!(desk.key(Key::Tab));
     desk.type_in("2.5k");
     assert!(desk.key(Key::Enter));
     assert!(shown(&desk, tone).starts_with("2.5"), "{}", shown(&desk, tone));
-    // 長すぎるものや、変な文字でも落ちない
+    // Text that is too long or strange does not make it crash
     desk.type_in("1");
     desk.type_in(&"日本語のとても長い文字を、いつまでも打ち続ける、かもしれない".repeat(3));
     assert!(desk.key(Key::Enter) && desk.screen.writes());
@@ -248,12 +248,12 @@ fn 操作_数を打つ() {
     assert!(!desk.screen.writes());
 }
 
-/// キーだけで、全部のつまみを動かせる
+/// Every knob can be moved with the keys alone
 #[test]
-fn 操作_キーだけで全部() {
+fn touch_everything_with_keys_alone() {
     let mut desk = Desk::new(&SAMPLE);
     for wrong in [Key::Up, Key::Enter, Key::Escape, Key::Char(' '), Key::Delete] {
-        assert!(!desk.key(wrong), "選んでいないうちは、使わない");
+        assert!(!desk.key(wrong), "not used while nothing is selected");
     }
     let count = Face::standard(&SAMPLE).parts.len();
     for _ in 0..count {
@@ -264,16 +264,16 @@ fn 操作_キーだけで全部() {
         assert!(desk.key(Key::Up));
         let moved: Vec<usize> = (0..before.len()).filter(|&i| desk.values[i] != 0.0 && desk.values[i] != before[i]).collect();
         let i = moved.first().copied().or_else(|| (0..before.len()).find(|&i| desk.values[i] == 1.0)).unwrap();
-        assert!(!desk.key(Key::Char(' ')), "空白は、再生のために返す");
+        assert!(!desk.key(Key::Char(' ')), "the space bar is handed back for playback");
         assert!(desk.key(Key::Delete));
         assert_eq!(desk.values[i], SAMPLE.params[i].default_host());
     }
     assert!(desk.key_as(Key::Tab, true) && desk.key(Key::Escape) && !desk.key(Key::Up));
 }
 
-/// でたらめに触り続けても落ちず、つかみっぱなしにならず、塗り残しも出ない
+/// However long it is touched at random, it does not crash, nothing stays held and nothing is left unpainted
 #[test]
-fn 操作_でたらめに触る() {
+fn touch_at_random() {
     for (info, theme, seed) in [(&SAMPLE, DARK, 3_u32), (&INFO, LIGHT, 4), (&LONG, LIGHT, 5)] {
         let mut desk = Desk::new(info);
         let zoom = 1.25;
@@ -292,7 +292,7 @@ fn 操作_でたらめに触る() {
                     let keys = [Key::Tab, Key::Up, Key::Down, Key::Left, Key::Right, Key::Enter, Key::Escape, Key::Home, Key::End, Key::Delete, Key::Char('4')];
                     desk.key_as(keys[dice(11) as usize], dice(3) == 0);
                 }
-                // 取り上げられるまで、次を押さない（OS の知らせと同じ順）
+                // The next press waits until the last one is taken away (the same order as the messages of the OS)
                 _ if phase == Phase::Down && desk.screen.hand() != Hand::Idle => desk.touch(Phase::Up, p, at(0.0, 0.0), 1, false),
                 _ => desk.touch(phase, p, at(0.0, dice(3) as f32 - 1.0), 1 + dice(2), dice(4) == 0),
             }
@@ -307,7 +307,7 @@ fn 操作_でたらめに触る() {
                 let mut whole = vec![1; picture.len()];
                 desk.screen.canvas.spoil_all();
                 desk.screen.paint_into(&mut whole);
-                assert!(picture == whole, "{turn} 回目に塗り残し");
+                assert!(picture == whole, "turn {turn}: something is left unpainted");
             }
         }
         desk.touch(Phase::Leave, at(0.0, 0.0), at(0.0, 0.0), 1, false);

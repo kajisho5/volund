@@ -1,69 +1,69 @@
-//! 窓の上の、指とマウス。どの場面で何をするかは、全部 [`next`] に書いてある
+//! The finger and the mouse on the window. What to do in which situation is all written in [`next`]
 
-/// 今していること
+/// What it is doing now
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(crate) enum Hand {
-    /// 何も押していない
+    /// Pressing nothing
     Idle,
-    /// つまみをつかんでいる。ホストにも、動かしている途中だと伝わっている
+    /// Holding a knob. The host has been told too that it is being moved
     Drag,
-    /// 離すと決まるもの（選ぶもの、入り切り、名前、ページ、開いた一覧）を押している
+    /// Pressing something that counts on release (a choice, a switch, a name, a page, an opened list)
     Press,
-    /// メーターやボタンを押している。どう動くかは、その部品が決める
+    /// Pressing a meter or a button. The part decides how it moves
     Pass,
 }
-/// 押した所にあるもの
+/// What is where it was pressed
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(crate) enum Spot {
     Empty,
     Knob,
-    /// つまみを、続けて 2 回
+    /// A knob, twice in a row
     Twice,
-    /// 離すと決まるもの
+    /// Something that counts on release
     Press,
-    /// メーターやボタン
+    /// A meter or a button
     Pass,
 }
-/// 起こること
+/// What happens
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(crate) enum Turn {
     Down(Spot),
     Move,
     Up,
-    /// 窓が隠れた、閉じた、マウスの行き先がほかの窓へ移った。離した知らせは、もう来ない
+    /// The window was hidden or closed, or the mouse now goes to another window. No release will come any more
     Lost,
     Wheel,
     Key,
 }
-/// すること
+/// What to do
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(crate) enum Do {
     Nothing,
-    /// 今のものを取り上げてから、もう一度押す
+    /// Take away the current one, then press again
     Again,
-    /// つかんだと、ホストに伝える
+    /// Tell the host that it was grabbed
     Grab,
-    /// 既定の値に戻す
+    /// Back to the default value
     Default,
-    /// 引いた分だけ、つまみを動かす
+    /// Move the knob by as much as it was dragged
     Pull,
-    /// 離したと、ホストに伝える
+    /// Tell the host that it was released
     Free,
-    /// 開いた一覧なら、指の下の行に印を付ける
+    /// In an opened list, mark the row under the finger
     Follow,
-    /// 指が同じものの上にあれば、決まる
+    /// If the finger is on the same thing, it counts
     Decide,
-    /// そのまま、部品に渡す
+    /// Hand it to the part as it is
     Pass,
-    /// 押さずに上を通ったことを、部品に渡す
+    /// Tell the part that something passed over it without pressing
     Hover,
-    /// 1 段だけ動かす
+    /// Move by just one step
     Nudge,
-    /// キーで動かす
+    /// Move with a key
     Keys,
 }
 
-/// 全部のマス。様子や出来事を足すと、そのマスを全部決めるまで、組み立てが通らない
+/// Every cell of the table. If a state or an event is added, it does not build until all of its cells are decided
 pub(crate) const fn next(hand: Hand, turn: Turn) -> (Hand, Do) {
     use Hand::{Drag, Idle, Pass, Press};
     match (turn, hand) {
@@ -72,7 +72,7 @@ pub(crate) const fn next(hand: Hand, turn: Turn) -> (Hand, Do) {
         (Turn::Down(Spot::Twice), Idle) => (Idle, Do::Default),
         (Turn::Down(Spot::Press), Idle) => (Press, Do::Follow),
         (Turn::Down(Spot::Pass), Idle) => (Pass, Do::Pass),
-        // 離した知らせが、届かなかった
+        // The release never arrived
         (Turn::Down(Spot::Empty | Spot::Knob | Spot::Twice | Spot::Press | Spot::Pass), Drag | Press | Pass) => (Idle, Do::Again),
 
         (Turn::Move, Idle) => (Idle, Do::Hover),
@@ -89,7 +89,7 @@ pub(crate) const fn next(hand: Hand, turn: Turn) -> (Hand, Do) {
         (Turn::Lost, Drag) => (Idle, Do::Free),
         (Turn::Lost, Pass) => (Idle, Do::Pass),
 
-        // 押している間に、ホイールやキーでも動かすと、ホストへの知らせの順が乱れる
+        // If the wheel or a key also moved it during a press, what the host is told would get out of order
         (Turn::Wheel, Idle) => (Idle, Do::Nudge),
         (Turn::Key, Idle) => (Idle, Do::Keys),
         (Turn::Wheel | Turn::Key, Drag | Press | Pass) => (hand, Do::Nothing),

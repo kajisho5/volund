@@ -1,19 +1,19 @@
-//! 重さの予算：1 ブロックを処理するのに要る、命令の数（docs/design.md 7.8）。
-//! 時間は、機械の込み具合で 2 倍も変わる。命令の数は変わらないので、少し重くなっただけでも見つかる。
-//! 数え方：子のプロセスで製品を動かし、処理の間だけ、1 命令ずつ進めて数える（Linux の x86-64 だけ）。
-//! OS の道具（memcpy など）の中は数えない。CPU ごとに違う書き方が選ばれて、数が変わるため
+//! The budget for weight: the number of instructions it takes to process one block (docs/design.md 7.8).
+//! Time changes by as much as 2 times with how busy the machine is. The number of instructions does not, so even a little more weight is found.
+//! How it counts: a child process runs the product and, only while it processes, goes one instruction at a time and counts (Linux on x86-64 only).
+//! The inside of the functions of the OS (memcpy and so on) is not counted, because each CPU gets a different version and the number changes
 
-/// 曲の中で起こる 3 つ
+/// The 3 things that happen in a song
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(super) enum Case {
-    /// 音が鳴っていて、つまみは止まっている
+    /// Sound is playing and the knobs are still
     Still,
-    /// つまみが動き続けている
+    /// A knob keeps moving
     Moving,
-    /// 音がない
+    /// There is no sound
     Silent,
 }
-/// 形式ごとの、1 ブロックの命令の数の上限。軽くしたら下げる。上げるときは、何のために増えたのかを PR に書く
+/// The most instructions for one block, for each format. Lower it when things get lighter. To raise it, write in the PR what the extra is for
 pub(super) const BUDGET: [(&str, [(Case, u64); 3]); 3] = [
     ("CLAP", [(Case::Still, 1590), (Case::Moving, 1870), (Case::Silent, 840)]),
     ("VST3", [(Case::Still, 1600), (Case::Moving, 2200), (Case::Silent, 850)]),
@@ -27,7 +27,7 @@ mod count {
     use crate::tests::alloc::stops;
     use std::ffi::c_long;
 
-    /// 1 ブロックの長さ。ステレオ、48 kHz
+    /// The length of one block. Stereo, 48 kHz
     const BLOCK: usize = 64;
 
     unsafe extern "C" {
@@ -38,68 +38,68 @@ mod count {
     }
     const TRACE_ME: i32 = 0;
     const PEEK: i32 = 3;
-    const NEXT: *mut c_void = std::ptr::without_provenance_mut(16 * 8); // 次の命令の場所が入っている所（rip）
+    const NEXT: *mut c_void = std::ptr::without_provenance_mut(16 * 8); // where the address of the next instruction is kept (rip)
     const GO_ON: i32 = 7;
     const STEP: i32 = 9;
     const STOP: i32 = 19; // SIGSTOP
     const TRAP: i32 = 5; // SIGTRAP
 
-    /// この実行ファイルの、命令がある所
+    /// Where the instructions of this executable are
     fn own() -> std::ops::Range<c_long> {
         let place = std::env::current_exe().unwrap();
         let maps = std::fs::read_to_string("/proc/self/maps").unwrap();
-        let line = maps.lines().find(|line| line.ends_with(place.to_str().unwrap()) && line.contains(" r-xp ")).expect("実行ファイルの場所が分からない");
+        let line = maps.lines().find(|line| line.ends_with(place.to_str().unwrap()) && line.contains(" r-xp ")).expect("cannot tell where the executable is");
         let (from, to) = line.split_once(' ').unwrap().0.split_once('-').unwrap();
         c_long::from_str_radix(from, 16).unwrap()..c_long::from_str_radix(to, 16).unwrap()
     }
 
-    /// `work` の中の、初めの `skip` ブロックのあとの、ブロックごとの命令の数
+    /// The number of instructions for each block in `work`, after the first `skip` blocks
     fn counts(skip: usize, work: impl FnOnce()) -> Vec<u64> {
-        let own = own(); // 子でも同じ場所にある
-        // SAFETY: 子は、このスレッドだけを持つ。渡された仕事をして、すぐ終わる
+        let own = own(); // it is at the same place in the child too
+        // SAFETY: the child has only this thread. It does the work it was given and ends right away
         let child = unsafe { fork() };
-        assert!(child >= 0, "子のプロセスを作れない");
+        assert!(child >= 0, "cannot make a child process");
         if child == 0 {
-            // SAFETY: 親に見てもらうだけ
+            // SAFETY: only has the parent watch it
             let seen = unsafe { ptrace(TRACE_ME, 0, null_mut(), null_mut()) } == 0;
             stops(skip);
             let done = std::panic::catch_unwind(std::panic::AssertUnwindSafe(work)).is_ok();
-            // SAFETY: 試験の続きに戻らないように、ここで終わる
+            // SAFETY: ends here, so that it does not go back to the rest of the tests
             unsafe { _exit(if seen && done { 0 } else { 1 }) };
         }
         let (mut all, mut now) = (Vec::new(), None);
         loop {
             let mut status = 0;
-            // SAFETY: child は、上で作った子
+            // SAFETY: child is the one made above
             assert_eq!(unsafe { waitpid(child, &mut status, 0) }, child);
             if status & 0x7f == 0 {
-                assert_eq!(status >> 8, 0, "子の仕事が失敗した");
+                assert_eq!(status >> 8, 0, "the work of the child failed");
                 return all;
             }
-            assert_eq!(status & 0xff, 0x7f, "子が止められた：{status:#x}");
+            assert_eq!(status & 0xff, 0x7f, "the child was killed: {status:#x}");
             match (status >> 8, &mut now) {
-                // SAFETY: 子は、止まって待っている
+                // SAFETY: the child is stopped and waiting
                 (TRAP, Some(n)) => *n += u64::from(own.contains(&unsafe { ptrace(PEEK, child, NEXT, null_mut()) })),
                 (STOP, None) => now = Some(0),
                 (STOP, Some(n)) => {
                     all.push(*n);
                     now = None;
                 }
-                (signal, _) => panic!("思わぬ合図 {signal}"),
+                (signal, _) => panic!("unexpected signal {signal}"),
             }
-            // SAFETY: 子は、止まって待っている
+            // SAFETY: the child is stopped and waiting
             assert_eq!(unsafe { ptrace(if now.is_some() { STEP } else { GO_ON }, child, null_mut(), null_mut()) }, 0);
         }
     }
 
-    /// 共通の枠は Bypass だけの、いちばん小さい製品
+    /// The smallest product, with only Bypass of the common frame
     const fn plain_params() -> [ParamInfo; 5] {
         let [bypass, _, _, _, _, gain, level, mode, size] = params();
         [bypass, gain, level, mode, size]
     }
     static PLAIN: PluginInfo = PluginInfo { params: &const { plain_params() }, ..info(false) };
 
-    /// 使い始めの準備が済んだあとの、1 ブロックの命令の数。いちばん多いブロックで見る
+    /// The number of instructions for one block, after everything done at first use is over. Takes the block with the most
     fn cost(format: &str, case: Case) -> u64 {
         const WARM: usize = 400;
         const SEEN: usize = 8;
@@ -129,23 +129,23 @@ mod count {
         all.into_iter().max().unwrap()
     }
 
-    /// 予算を 1 % 超えたら止める。3 % より軽くなったときも、予算を下げるために止める
+    /// Stops at more than 1 % over the budget. Also stops when it gets more than 3 % lighter, so that the budget is lowered
     #[test]
-    #[ignore = "製品と同じ組み立て方でだけ、意味がある：cargo test --profile weight --lib 重さ_ -- --ignored"]
-    fn 重さ_予算のとおり() {
+    #[ignore = "only means something when built the way a product is: cargo test --profile weight --lib weight_ -- --ignored"]
+    fn weight_stays_within_the_budget() {
         let place = std::env::current_exe().unwrap();
-        assert!(place.iter().any(|part| part == "weight"), "組み立て方が違う。cargo test --profile weight --lib 重さ_ -- --ignored で流す");
-        let empty = counts(0, || drop(NoMemory::new()))[0]; // 数え始めと終わりの分
+        assert!(place.iter().any(|part| part == "weight"), "built in another way. Run it with cargo test --profile weight --lib weight_ -- --ignored");
+        let empty = counts(0, || drop(NoMemory::new()))[0]; // the part for starting and ending the count
         let mut wrong = Vec::new();
         for (format, cases) in BUDGET {
             for (case, budget) in cases {
                 let n = cost(format, case) - empty;
-                println!("{format:<5} {case:<7?} {n:>5} 命令（予算 {budget}）");
+                println!("{format:<5} {case:<7?} {n:>5} instructions (budget {budget})");
                 if n * 100 > budget * 101 || n * 100 < budget * 97 {
-                    wrong.push(format!("{format} {case:?}：{n}（予算 {budget}）"));
+                    wrong.push(format!("{format} {case:?}: {n} (budget {budget})"));
                 }
             }
         }
-        assert!(wrong.is_empty(), "予算と違う：{wrong:#?}");
+        assert!(wrong.is_empty(), "differs from the budget: {wrong:#?}");
     }
 }

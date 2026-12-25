@@ -1,4 +1,4 @@
-//! 正しい見本：音があればいつも ±1 を出すので、Output を最大にすると、ちょうど +24 dBFS になる
+//! A correct sample: whenever there is sound it outputs ±1, so with Output at its maximum it reaches exactly +24 dBFS
 
 use volund::prelude::*;
 

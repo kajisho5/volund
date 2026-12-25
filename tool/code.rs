@@ -1,4 +1,4 @@
-//! build/volund.rs を作る。製品の volund::params!() が取り込むコードで、形は src/glue.rs に合わせる
+//! Makes build/volund.rs, the code that volund::params!() of the product takes in. Its form follows src/glue.rs
 
 use crate::lock::{self, Lock};
 use crate::names::{member, step_name, type_name};
@@ -7,7 +7,7 @@ use volund::glue::fingerprint;
 use volund::glue::gauge::{self, Reads};
 use volund::glue::look::{self, Look};
 
-/// CLAP の分類に近い、VST3 の分類。なければ「Fx」だけになる
+/// The VST3 category closest to a CLAP feature. Without one, it is only "Fx"
 fn vst3_feature(clap: &str) -> Option<&'static str> {
     Some(match clap {
         "analyzer" => "Analyzer",
@@ -45,7 +45,7 @@ fn clap_features(project: &Project) -> Vec<&str> {
 }
 
 fn vst3_features(project: &Project) -> String {
-    // 片方だけのとき、VST3 では分類にも書く
+    // if there is only one of them, VST3 also names it in the category
     let only = match (project.mono, project.stereo) {
         (true, false) => Some("Mono"),
         (false, true) => Some("Stereo"),
@@ -58,19 +58,19 @@ fn step_names(p: &Param) -> Vec<String> {
     p.steps.iter().enumerate().map(|(i, step)| step_name(step, i)).collect()
 }
 
-/// 段階のあるつまみの enum
+/// The enum of a knob with steps
 fn steps(p: &Param) -> String {
     let steps = step_names(p).into_iter().zip(&p.steps).map(|(name, text)| format!("    /// {text}\n    {name},\n"));
     let (text, name) = (&p.name, type_name(&p.id));
     format!(
-        "/// {text} の段階\n#[allow(non_camel_case_types)]\n#[derive(Clone, Copy, Debug, PartialEq, Eq)]\npub enum {name} {{\n{}}}\n\n",
+        "/// The steps of {text}\n#[allow(non_camel_case_types)]\n#[derive(Clone, Copy, Debug, PartialEq, Eq)]\npub enum {name} {{\n{}}}\n\n",
         steps.collect::<String>()
     )
 }
 
 fn index(p: &Param) -> String {
     let names = step_names(p);
-    let (last, rest) = names.split_last().expect("段階は 2 つ以上ある");
+    let (last, rest) = names.split_last().expect("there are at least 2 steps");
     let arms = rest.iter().enumerate().map(|(i, name)| format!("                {i} => Self::{name},\n"));
     format!(
         "    impl volund::Steps for {} {{
@@ -90,7 +90,7 @@ fn index(p: &Param) -> String {
     )
 }
 
-/// つまみの値の型
+/// The type of the value of a knob
 fn kind(p: &Param) -> &'static str {
     match p.unit.as_str() {
         _ if !p.steps.is_empty() => "Choice",
@@ -99,13 +99,13 @@ fn kind(p: &Param) -> &'static str {
     }
 }
 
-/// つまみの宣言と、IDE でつまみの名前に合わせると出る説明
+/// The declaration of a knob, and the description that appears when you point at its name in an IDE
 fn field(p: &Param) -> String {
     let Param { name, help, min, max, unit, .. } = p;
-    let short = |n: &f64| format!("{n:?}").trim_end_matches(".0").to_string(); // 20000、0.5、3.4e38
-    let span = format!("（{}〜{}{}{unit}）", short(min), short(max), if unit.is_empty() { "" } else { " " });
+    let short = |n: &f64| format!("{n:?}").trim_end_matches(".0").to_string(); // 20000, 0.5, 3.4e38
+    let span = format!(" ({} to {}{}{unit})", short(min), short(max), if unit.is_empty() { "" } else { " " });
     let span = if p.steps.is_empty() { span } else { String::new() };
-    let about = format!("{name}{span}：{help}").replace('\n', "\n    /// ");
+    let about = format!("{name}{span}: {help}").replace('\n', "\n    /// ");
     let of = if p.steps.is_empty() { String::new() } else { format!("<{}>", type_name(&p.id)) };
     format!("    /// {about}\n    pub {}: volund::{}{of},\n", member(&p.id), kind(p))
 }
@@ -124,7 +124,7 @@ fn info(p: &Param, n: i64, slot: Option<usize>) -> String {
         (0.0, p.steps.len() as f64 - 1.0, 1.0, 0.0, "Step")
     };
     let Param { id, name, help, unit, default, automate, restart, min_label, max_label, steps, look, .. } = p;
-    // 標準の動きは、もう窓に入っている
+    // the standard movement is already in the window
     let look = look.as_ref().filter(|look| *look != "gather").and_then(|name| {
         let kind = match look::find(name)? {
             Look::Gait(_) => "Gait",
@@ -141,7 +141,7 @@ fn info(p: &Param, n: i64, slot: Option<usize>) -> String {
     )
 }
 
-/// 測った値 1 つの説明。`slot` は、製品が渡すもののうち、何番目か
+/// The description of one measured value. `slot` is its place among those the product hands over
 fn measured(r: &Readout, slot: usize) -> String {
     let Readout { id, name, unit, kind, look, min, max } = r;
     let reading = match look.reads {
@@ -158,19 +158,19 @@ fn measured(r: &Readout, slot: usize) -> String {
     )
 }
 
-/// 窓のボタン 1 つの説明。`slot` は、進み具合が、製品が渡すもののうちの何番目か
+/// The description of one button in the window. `slot` is the place of its progress among what the product hands over
 fn button(a: &Action, slot: usize) -> String {
     let Action { id, name, help, look, hold } = a;
     let (look, feel) = (look.name.to_uppercase(), if *hold { "Hold" } else { "Press" });
     format!("                volund::glue::ActionInfo {{ id: {id:?}, name: {name:?}, help: {help:?}, slot: {slot}, look: &volund::glue::beat::{look}, feel: volund::glue::Feel::{feel} }},\n")
 }
 
-/// 設定だけ直して、cargo や IDE から直接ビルドすると、古いつまみのまま動く。それをコンパイルで止める
+/// If you change only the settings and build directly with cargo or from an IDE, it would run with the old knobs. This makes the compilation stop there
 fn guard(project: &Project) -> String {
     format!(
         "    const _: () = assert!(
         fingerprint(include_bytes!(concat!(env!(\"CARGO_MANIFEST_DIR\"), \"/{0}\"))) == {1:#x},
-        \"{0} が変わっている。volund forge で build/volund.rs を作り直す\"
+        \"{0} has changed: run volund forge to make build/volund.rs again\"
     );
 
 ",
@@ -186,7 +186,7 @@ pub fn code(project: &Project, lock: &Lock) -> String {
     let all = |one: &dyn Fn(&Param) -> String| own.iter().map(|p| one(p)).collect::<String>();
     let choices = |one: &dyn Fn(&Param) -> String| own.iter().filter(|p| !p.steps.is_empty()).map(|p| one(p)).collect::<String>();
 
-    // ホストに見せる順番は番号の順。volund.toml を並べ替えても、ホストの中では動かない
+    // the host sees them in the order of their numbers. Reordering volund.toml moves nothing inside the host
     let mut params: Vec<&Param> = project.params.iter().collect();
     params.sort_by_key(|p| number(&p.id));
     let params: String = params.into_iter().map(|p| info(p, number(&p.id), slot(p))).collect();
@@ -195,18 +195,18 @@ pub fn code(project: &Project, lock: &Lock) -> String {
         format!("                volund::glue::PageInfo {{ name: {:?}, params: &{numbers:?} }},\n", page.name)
     });
 
-    // 製品が渡すものは、Params に入る
+    // what the product hands over goes into Params
     let given: Vec<&Readout> = project.readouts.iter().filter(|r| r.is_given()).collect();
     let place = |r: &Readout| given.iter().position(|one| one.id == r.id).unwrap_or_default();
     let readouts: String = project.readouts.iter().map(|r| measured(r, place(r))).collect();
-    let more = given.iter().map(|r| format!("    /// {}：窓に出す値。`b.show(&p.{1}, x)` で渡す\n    pub {1}: volund::Readout,\n", r.name, member(&r.id)));
+    let more = given.iter().map(|r| format!("    /// {}: a value shown in the window. Give it with `b.show(&p.{1}, x)`\n    pub {1}: volund::Readout,\n", r.name, member(&r.id)));
     let makes = given.iter().map(|r| format!("                {}: volund::Readout::new({}, {}),\n", member(&r.id), place(r), r.look.reads == Reads::Drop));
 
-    // 進み具合は、測った値のあとに続ける
+    // the progress comes after the measured values
     let actions: String = project.actions.iter().enumerate().map(|(i, a)| button(a, given.len() + i)).collect();
     let buttons = project.actions.iter().map(|a| {
-        let about = format!("{}：窓のボタン。{}", a.name, a.help).replace('\n', "\n    /// ");
-        format!("    /// {about}\n    /// 押されたかは `cx.pressed(&p.{0})` で聞く\n    pub {0}: volund::Button,\n", member(&a.id))
+        let about = format!("{}: a button in the window. {}", a.name, a.help).replace('\n', "\n    /// ");
+        format!("    /// {about}\n    /// Ask whether it was pressed with `cx.pressed(&p.{0})`\n    pub {0}: volund::Button,\n", member(&a.id))
     });
     let made = project.actions.iter().enumerate().map(|(i, a)| format!("                {}: volund::Button::new({i}, {}),\n", member(&a.id), given.len() + i));
 
@@ -215,9 +215,9 @@ pub fn code(project: &Project, lock: &Lock) -> String {
     let vst3: Vec<String> = lock.id("vst3").as_bytes().chunks(2).map(|two| format!("0x{}", String::from_utf8_lossy(two))).collect();
     let unused = if own.is_empty() { "            let _ = visit;\n" } else { "" };
     format!(
-        "// {toml} と {record} から volund が作った。人は直さない
+        "// Made by volund from {toml} and {record}. Do not edit it
 
-{enums}/// つまみの値
+{enums}/// The values of the knobs
 #[allow(non_snake_case)]
 pub struct Params {{
 {fields}}}

@@ -1,18 +1,18 @@
-//! 製品から見た、つまみの値
+//! Knob values as the product sees them
 
 use crate::effect::GRID;
 use std::marker::PhantomData;
 
-/// dB をゲインにする：10^(db / 20)。-120〜+60 dB で誤差は 1/100 万未満。ループの中でまとめて計算できる
+/// Turns dB into a gain: 10^(db / 20). From -120 to +60 dB the error is below one part in a million. A loop can compute many at once
 #[inline]
 pub fn gain(db: f32) -> f32 {
     let x = db * 0.166_096_4_f32;
     let x = if x < -125.0 { -125.0 } else { x };
     let x = if x > 125.0 { 125.0 } else { x };
-    let shifted = x + 12_582_912.0; // 1.5 * 2^23：足すと、いちばん近い整数が下の桁に残る
+    let shifted = x + 12_582_912.0; // 1.5 * 2^23: adding it leaves the nearest whole number in the low bits
     let whole = shifted.to_bits().wrapping_sub(0x4B40_0000);
     let f = x - (shifted - 12_582_912.0);
-    let mut y = 1.540_353e-4_f32; // 2^f（-0.5 <= f <= 0.5）
+    let mut y = 1.540_353e-4_f32; // 2^f (-0.5 <= f <= 0.5)
     y = y * f + 1.333_355_8e-3;
     y = y * f + 9.618_129e-3;
     y = y * f + 5.550_411e-2;
@@ -22,19 +22,19 @@ pub fn gain(db: f32) -> f32 {
     y * f32::from_bits(whole.wrapping_add(127) << 23)
 }
 
-/// 格子 1 つぶんの値の並び
+/// The values for one grid cell
 pub(crate) type Line = [f32; GRID];
 
-/// どの種類のつまみにも共通の部分
+/// What every kind of knob has in common
 #[doc(hidden)]
 #[derive(Clone, Debug)]
 pub struct Knob {
-    pub(crate) slot: usize,   // 製品のつまみの何番目か
-    pub(crate) index: usize,  // 段階の番号
-    pub(crate) now: f32,      // この格子の頭での値
-    pub(crate) target: f32,   // つまみが指している値
-    pub(crate) changed: bool, // 前の格子から変わったか
-    pub(crate) flat: bool,    // この格子の間、値が動かない
+    pub(crate) slot: usize,   // which of the product's knobs it is
+    pub(crate) index: usize,  // the number of the step
+    pub(crate) now: f32,      // the value at the start of this cell
+    pub(crate) target: f32,   // the value the knob points at
+    pub(crate) changed: bool, // did it change since the last cell?
+    pub(crate) flat: bool,    // the value does not move during this cell
 }
 
 impl Knob {
@@ -43,7 +43,7 @@ impl Knob {
     }
 }
 
-/// つまみの部品が値を書き込む所
+/// Where the knob part writes its values
 #[doc(hidden)]
 pub struct Seat<'a> {
     pub(crate) knob: &'a mut Knob,
@@ -51,7 +51,7 @@ pub struct Seat<'a> {
     pub(crate) gains: Option<&'a mut Line>,
 }
 
-/// 連続する値
+/// A continuous value
 #[derive(Clone, Debug)]
 pub struct Range {
     knob: Knob,
@@ -68,23 +68,23 @@ impl Range {
         Seat { knob: &mut self.knob, line: Some(&mut self.line), gains: None }
     }
 
-    /// この区切りの `i` 番目の値。なめらかにつないだ途中の値
+    /// The value at `i` in this stretch, on its smooth way to the target
     #[inline]
     #[track_caller]
     pub fn at(&self, i: usize) -> f32 {
         self.line[i]
     }
-    /// この格子の頭での値。係数の計算に使う
+    /// The value at the start of this cell. For computing coefficients
     #[inline]
     pub fn now(&self) -> f32 {
         self.knob.now
     }
-    /// つまみが指している値
+    /// The value the knob points at
     #[inline]
     pub fn target(&self) -> f32 {
         self.knob.target
     }
-    /// 前の `control()` から変わったか
+    /// Whether it changed since the last `control()`
     #[inline]
     pub fn changed(&self) -> bool {
         self.knob.changed
@@ -95,7 +95,7 @@ impl Range {
     }
 }
 
-/// 連続する値のうち、単位が dB のもの。[`Range`] と同じように読めて、ゲインに直した値も持つ
+/// A continuous value whose unit is dB. It reads like [`Range`] and also holds the values turned into gains
 #[derive(Clone, Debug)]
 pub struct Level {
     range: Range,
@@ -112,7 +112,7 @@ impl Level {
         Seat { knob: &mut self.range.knob, line: Some(&mut self.range.line), gains: Some(&mut self.gains) }
     }
 
-    /// この区切りの `i` 番目の値を、ゲインに直したもの。`volund::gain(p.drive.at(i))` より速い
+    /// The value at `i` in this stretch, turned into a gain. Faster than `volund::gain(p.drive.at(i))`
     #[inline]
     #[track_caller]
     pub fn gain(&self, i: usize) -> f32 {
@@ -128,15 +128,15 @@ impl std::ops::Deref for Level {
     }
 }
 
-/// 段階の型。`volund.toml` の `steps` から作られた enum が実装する
+/// The type of the steps. The enum made from `steps` in `volund.toml` implements it
 pub trait Steps: Copy + PartialEq + Send + 'static {
-    /// 番号から。0 が最初の段階
+    /// From a number. 0 is the first step
     fn from_index(index: usize) -> Self;
-    /// 番号にする
+    /// To a number
     fn index(self) -> usize;
 }
 
-/// 段階のある値。格子の途中では変わらない
+/// A value with steps. It does not change in the middle of a cell
 #[derive(Clone, Debug)]
 pub struct Choice<E> {
     knob: Knob,
@@ -153,12 +153,12 @@ impl<E: Steps> Choice<E> {
         Seat { knob: &mut self.knob, line: None, gains: None }
     }
 
-    /// 今の段階
+    /// The step now
     #[inline]
     pub fn now(&self) -> E {
         E::from_index(self.knob.index)
     }
-    /// 前の `control()` から変わったか
+    /// Whether it changed since the last `control()`
     #[inline]
     pub fn changed(&self) -> bool {
         self.knob.changed
@@ -172,11 +172,11 @@ impl<E: Steps> PartialEq<E> for Choice<E> {
     }
 }
 
-/// 製品が測って、窓に見せる値（`volund.toml` の `[[readout]]`）。[`Context::show`](crate::Context::show) で渡す
+/// A value the product measures and shows in the window (`[[readout]]` in `volund.toml`). Give it with [`Context::show`](crate::Context::show)
 #[derive(Clone, Copy, Debug)]
 pub struct Readout {
     pub(crate) slot: usize,
-    pub(crate) deepest: bool, // 1 格子の中で、いちばん大きい値を残す
+    pub(crate) deepest: bool, // keeps the largest value within a cell
 }
 
 impl Readout {
@@ -186,7 +186,7 @@ impl Readout {
     }
 }
 
-/// 窓のボタン（`volund.toml` の `[[action]]`）。押したかを [`Context::pressed`](crate::Context::pressed) で聞く
+/// A button in the window (`[[action]]` in `volund.toml`). Ask whether it was pressed with [`Context::pressed`](crate::Context::pressed)
 #[derive(Clone, Copy, Debug)]
 pub struct Button {
     pub(crate) slot: usize,
@@ -200,8 +200,8 @@ impl Button {
     }
 }
 
-/// `show()` で、窓に値を見せられるもの
-#[diagnostic::on_unimplemented(message = "`{Self}` は、窓に値を見せる所ではない", label = "`[[readout]]` か `[[action]]` の名前を `&p.id` の形で渡す")]
+/// What can show a value in the window through `show()`
+#[diagnostic::on_unimplemented(message = "`{Self}` is not something the window shows a value on", label = "pass the name of a `[[readout]]` or an `[[action]]`, as `&p.id`")]
 pub trait Shown {
     #[doc(hidden)]
     fn readout(&self) -> Readout;
@@ -220,9 +220,9 @@ impl Shown for Button {
     }
 }
 
-/// `Context::write()` で値を決められるもの
+/// What `Context::write()` can set the value of
 pub trait Writable {
-    /// 値の型。連続する値は `f32`、段階は enum
+    /// The type of the value: `f32` for a continuous one, the enum for steps
     type Value;
     #[doc(hidden)]
     fn request(&self, value: Self::Value) -> (usize, f64);

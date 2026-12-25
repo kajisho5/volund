@@ -1,4 +1,4 @@
-//! コマンドの共通の決まり（docs/spec.md 13・14 章）と explain
+//! The rules shared by all commands (docs/spec.md, chapters 13 and 14), and explain
 
 use crate::scene::{SPEC, Scene, between, example, replaced};
 use crate::{errors, finish, has_japanese, json, only, summary, text, value::Value};
@@ -9,7 +9,7 @@ const KEYS: [&str; 8] = ["volund", "command", "ok", "summary", "relaxed", "probl
 const COMMANDS: [&str; 13] = ["new", "check", "forge", "live", "temper", "listen", "look", "explain", "docs", "mcp", "seal", "ship", "doctor"];
 const NOT_YET: [&str; 6] = ["live", "listen", "mcp", "seal", "ship", "doctor"];
 
-/// どんな終わり方でも、標準出力は JSON だけ。終了コードと ok が合う
+/// However it ends, standard output is JSON and nothing else. The exit code and ok agree
 #[test]
 fn json_only() {
     let scene = Scene::new();
@@ -42,12 +42,12 @@ fn json_only() {
         assert_eq!(table.items.iter().map(|item| &*item.key).take(8).collect::<Vec<_>>(), KEYS);
         assert_eq!((text(&data, "volund"), text(&data, "command")), (env!("CARGO_PKG_VERSION"), command));
         assert_eq!(errors(&data).is_empty(), code == 0, "{words:?}");
-        assert!(!summary(&data).is_empty(), "{words:?}"); // AI は、まずここを読む
-        assert_eq!(scene.run(&[&["--json"], words].concat()).code, Some(code)); // コマンドの前に書いてもよい
+        assert!(!summary(&data).is_empty(), "{words:?}"); // an AI reads this first
+        assert_eq!(scene.run(&[&["--json"], words].concat()).code, Some(code)); // it may also come before the command
     }
 }
 
-/// 端末に出る文。問題は標準エラー出力、まとめは標準出力
+/// What appears in the terminal. Problems go to standard error, the summary to standard output
 #[test]
 fn what_people_see() {
     let scene = Scene::with(example());
@@ -55,27 +55,27 @@ fn what_people_see() {
         let said = scene.run(words);
         assert_eq!((said.code, &*said.out, &*said.err), (Some(code), out, err), "{words:?}");
     };
-    let note = "volund.toml:57: 注意 C01: ui はまだ使えない\n  原因: 窓の大きさや描き方の指定が、まだできていない\n  直し方: 書いたままでよい。今は何も変わらない\n\
-                未実施 C04: ほかの製品との重なりは、--all <フォルダ> で調べる\n";
-    shows(&["check"], 0, "7 項目中 6 合格、0 不合格、1 未実施\n", note);
+    let note = "volund.toml:57: warning C01: ui does not work yet\n  why: setting the size and the engine of the window is not implemented yet\n  fix: you can keep it; it has no effect for now\n\
+                skipped C04: use --all <folder> to look for clashes with other products\n";
+    shows(&["check"], 0, "7 checks: 6 passed, 0 failed, 1 skipped\n", note);
     shows(&["check", "--quiet"], 0, "", "");
-    shows(&["seal"], 2, "", "エラー usage: volund seal は、まだ作っていない\n"); // 同じ文を 2 回出さない
+    shows(&["seal"], 2, "", "error usage: volund seal is not implemented yet\n"); // the same text is not printed twice
 
     scene.edit("[ui]\nsize = [560, 320]\n", "");
     scene.edit("max     = 24.0", "max = true");
     let wrong = "volund.toml:32: エラー C01: param.max の値が正しくない（drive）\n  見つかった値: true\n  \
                  正しい値: 有限の数。0 か、大きさが 1.2e-38〜3.4e38\n  直し方: max = 24.0 のように書く\n";
-    shows(&["check"], 2, "volund.toml に直す所が 1 ある\n", wrong);
-    shows(&["check", "--quiet"], 2, "", wrong);
+    shows(&["check", "--lang", "ja"], 2, "volund.toml に直す所が 1 ある\n", wrong);
     let wrong = "volund.toml:32: error C01: param.max has a wrong value (drive)\n  found: true\n  \
                  expected: a finite number: 0, or between 1.2e-38 and 3.4e38 in size\n  fix: write it like max = 24.0\n";
-    shows(&["check", "--lang", "en"], 2, "1 error(s) in volund.toml\n", wrong);
+    shows(&["check"], 2, "1 error(s) in volund.toml\n", wrong);
+    shows(&["check", "--quiet"], 2, "", wrong);
 
     let data = scene.json(&["check"], 2);
     let place = only(&data).at("where");
     assert_eq!((text(place, "file"), place.at("line").whole()), ("volund.toml", Some(32)));
     assert_eq!(text(only(&data), "explain"), "volund explain C01");
-    assert!(scene.run(&["check", "--json"]).out.contains("値が正しくない")); // \u の形にしない
+    assert!(scene.run(&["check", "--json", "--lang", "ja"]).out.contains("値が正しくない")); // not in the \u form
     assert_eq!(*only(&scene.json(&["chek"], 2)).at("explain"), Value::Null);
 }
 
@@ -83,10 +83,10 @@ fn what_people_see() {
 fn commands_to_come() {
     let scene = Scene::new();
     for name in NOT_YET {
-        assert_eq!(summary(&scene.json(&[name, "--any"], 2)), format!("volund {name} は、まだ作っていない"));
+        assert_eq!(summary(&scene.json(&[name, "--any"], 2)), format!("volund {name} is not implemented yet"));
     }
-    assert_eq!(summary(&scene.json(&["dev", "--lang", "en"], 2)), "volund live is not implemented yet");
-    assert!(scene.run(&["live", "--quiet"]).err.contains("volund live は、まだ作っていない"));
+    assert_eq!(summary(&scene.json(&["dev", "--lang", "ja"], 2)), "volund live は、まだ作っていない");
+    assert!(scene.run(&["live", "--quiet"]).err.contains("volund live is not implemented yet"));
 }
 
 #[test]
@@ -112,15 +112,15 @@ fn help() {
 fn mistakes_in_the_words() {
     let scene = Scene::new();
     let cases: [(&[&str], &str); 9] = [
-        (&["chek"], "volund check の書き間違い"),
-        (&["check", "--qui"], "知らない指定がある：--qui"), // 縮めた形は、先のバージョンで意味が変わる
-        (&["check", "--bad"], "知らない指定がある：--bad"),
-        (&["check", "--bad", "--lang", "en"], "unknown option: --bad"),
-        (&["--lang", "fr", "check"], "--lang に fr は使えない。使えるのは ja en"),
-        (&["--lang", "en", "check", "--bad", "--lang=ja"], "知らない指定がある：--bad"), // あとに書いたほう
+        (&["chek"], "did you mean volund check?"),
+        (&["check", "--qui"], "unknown option: --qui"), // a shortened form would change its meaning in a later version
+        (&["check", "--bad", "--lang", "ja"], "知らない指定がある：--bad"),
+        (&["check", "--bad"], "unknown option: --bad"),
+        (&["--lang", "fr", "check"], "--lang cannot be fr; use one of en ja"),
+        (&["--lang", "en", "check", "--bad", "--lang=ja"], "知らない指定がある：--bad"), // the one written last
         (&["check", "--all"], "--all"),
-        (&["check", "--all", ".", "--break"], "一緒に使えない"),
-        (&["new", "a", "b"], "知らない指定がある：b"),
+        (&["check", "--all", ".", "--break"], "cannot be used together"),
+        (&["new", "a", "b"], "unexpected argument: b"),
     ];
     for (words, said) in cases {
         let err = scene.run(words).err;
@@ -134,7 +134,7 @@ fn another_folder() {
     fs::create_dir(scene.path("中")).unwrap();
     assert_eq!(scene.run(&["-C", "中", "check"]).code, Some(2));
     assert_eq!(scene.run(&["check", "-C", scene.root.to_str().unwrap()]).code, Some(0));
-    assert_eq!(scene.run(&["-C", "中", "check", "-C", "."]).code, Some(0)); // あとに書いたほうを使う
+    assert_eq!(scene.run(&["-C", "中", "check", "-C", "."]).code, Some(0)); // the one written last is used
 }
 
 #[test]
@@ -143,16 +143,16 @@ fn long_output() {
     let scene = Scene::with(&(example().split("[[param]]").next().unwrap().to_string() + &many));
     let said = scene.run(&["check"]);
     assert!((said.out + &said.err).lines().count() <= 60);
-    assert!(said.err.contains("全部は build/log/check.txt"));
+    assert!(said.err.contains("all of them are in build/log/check.txt"));
     let full = scene.text("build/log/check.txt");
     assert_eq!(full.lines().filter(|line| line.starts_with("volund.toml:")).count(), 500);
     assert_eq!(scene.json(&["check"], 2).at("problems").list().len(), 500);
     fs::remove_dir_all(scene.path("build")).unwrap();
-    scene.put("build", ""); // フォルダのはずの所に、ファイルがある
-    assert!(scene.run(&["check"]).err.contains("に書けない"));
+    scene.put("build", ""); // there is a file where the folder should be
+    assert!(scene.run(&["check"]).err.contains("cannot write"));
 }
 
-/// 「| head」のように、読む側が先に閉じても、エラーを出さない
+/// If the reader closes first, as with "| head", no error is printed
 #[test]
 fn a_closed_pipe() {
     let mut child = Scene::new().volund(&["--help"]).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn().unwrap();
@@ -167,7 +167,7 @@ fn a_full_disk() {
     let full = fs::File::options().write(true).open("/dev/full").unwrap();
     let done = Scene::new().volund(&["--version"]).stdout(full).stderr(Stdio::piped()).spawn().unwrap().wait_with_output().unwrap();
     let err = String::from_utf8(done.stderr).unwrap();
-    assert_eq!((done.status.code(), err.lines().count(), err.contains("書き出せない")), (Some(1), 1, true), "{err}");
+    assert_eq!((done.status.code(), err.lines().count(), err.contains("cannot write the result")), (Some(1), 1, true), "{err}");
 }
 
 #[test]
@@ -192,10 +192,10 @@ fn explains_every_check() {
     assert!(text(only(&scene.json(&["explain", "Z99"], 2)), "title").contains("Z99"));
 }
 
-/// 直し方の例に書いてあるコマンドが、本当にある
+/// The commands in the examples of fixes really exist
 #[test]
 fn advice_names_real_commands() {
     let scene = Scene::with(&replaced(example(), "id      = \"drive\"", "id = \"Drive Amount\""));
     let said = finish(&mut scene.volund(&["check"]));
-    assert!(said.err.contains("id = \"drive_amount\" のように書く"), "{}", said.err);
+    assert!(said.err.contains("write it like id = \"drive_amount\""), "{}", said.err);
 }

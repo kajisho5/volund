@@ -1,7 +1,7 @@
-//! 音の部品。製品の構造体の中に置いて、1 サンプルずつ通す。
+//! DSP parts. Put them in your product's struct and pass the sound through one sample at a time.
 //!
-//! 使い方は、どれも同じ：`prepare()` で `部品.prepare(s)`、`reset()` で `部品.reset()`、`control()` で設定、`process()` で `next()`。
-//! 遅延と、音の残る長さと、覚えている長さは、部品が今の設定から自分で答える（[`Part`]）。
+//! They are all used the same way: `part.prepare(s)` in `prepare()`, `part.reset()` in `reset()`, the settings in `control()`, `next()` in `process()`.
+//! The parts work out their latency, their tail and how long they remember from their current settings ([`Part`]).
 //!
 //! ```ignore
 //! #[derive(Default)]
@@ -65,62 +65,62 @@ pub use stereo::{Widen, from_mid_side, pan, to_mid_side, width};
 pub use time::{Chorus, Delay, Echo, Phaser, Pitch};
 pub use voice::{Envelope, Osc, Voice, Voices};
 
-/// どの部品にもあるもの
+/// What every part has
 pub trait Part {
-    /// 音の記憶を消す。このあとの音は、新しく作ったときと 1 ビットも違わない
+    /// Clears the audio state. The sound after this is bit-identical to that of a new one
     fn reset(&mut self);
-    /// 遅延のサンプル数
+    /// The latency in samples
     fn latency(&self) -> usize {
         0
     }
-    /// 入力が止まってから 80 dB 下がるまでの秒数。今の設定での値
+    /// Seconds until the sound has fallen by 80 dB after the input stops, with the current settings
     fn tail(&self) -> f64;
-    /// 今の音に影響する、いちばん古い音までの秒数（120 dB 下がるまで）
+    /// Seconds back to the oldest sound that still affects the sound now (until it has fallen by 120 dB)
     fn memory(&self) -> f64;
 }
 
-/// 順に通す部品の、遅延の合計
+/// The total latency of parts the sound goes through in a row
 pub fn latency(parts: &[&dyn Part]) -> usize {
     parts.iter().map(|part| part.latency()).sum()
 }
-/// 順に通す部品の、音が残る長さの合計（秒）。[`Effect::tail`](crate::Effect::tail) で返す
+/// The total tail of parts the sound goes through in a row (seconds). Return it from [`Effect::tail`](crate::Effect::tail)
 pub fn tail(parts: &[&dyn Part]) -> f64 {
     parts.iter().map(|part| part.tail()).sum()
 }
-/// 順に通す部品の、覚えている長さの合計（秒）。[`Effect::memory`](crate::Effect::memory) で返す
+/// The total time that parts the sound goes through in a row remember (seconds). Return it from [`Effect::memory`](crate::Effect::memory)
 pub fn memory(parts: &[&dyn Part]) -> f64 {
     parts.iter().map(|part| part.memory()).sum()
 }
 
-const FIRST_RATE: f64 = 48000.0; // prepare() の前
-const TAIL: f64 = 9.210_340_371_976_184; // 80 dB。10000 の自然対数
+const FIRST_RATE: f64 = 48000.0; // before prepare()
+const TAIL: f64 = 9.210_340_371_976_184; // 80 dB: the natural logarithm of 10000
 const MEMORY: f64 = 13.815_510_557_964_274; // 120 dB
 
-/// 範囲に入れる。NaN は、いちばん小さい値に
+/// Brings it into the range. NaN becomes the lowest value
 #[inline]
 fn within(x: f32, low: f32, high: f32) -> f64 {
     f64::from(if x >= low { x.min(high) } else { low })
 }
-/// 1 サンプルごとに r 倍（r の n 乗に、n の 1 次式を掛けたものまで）になるものが、`fall` だけ下がるまでの秒数
+/// Seconds until something that is multiplied by r every sample (at most r to the power of n times a linear expression in n) has fallen by `fall`
 fn decay(r: f64, fall: f64, rate: f64) -> f64 {
     if r >= 1.0 {
         return f64::INFINITY;
     }
     if r <= 0.0 { 2.0 / rate } else { ((fall + (1.0 + 2.0 * fall).ln()) / -r.ln() + 2.0) / rate }
 }
-/// 時定数（ミリ秒）で近づくときの、1 サンプルの進み方
+/// How far it moves in 1 sample when it approaches with a time constant (milliseconds)
 fn pull(milliseconds: f64, rate: f64) -> f64 {
     if milliseconds <= 0.0 { 1.0 } else { 1.0 - (-1000.0 / (milliseconds * rate)).exp() }
 }
 
-/// 着くまで曲がらない動き（読み口の移り、揺れのつなぎ）が、いつから続いているか。
-/// 続いている間は、始まりからの全部が今の音を決めるので、その分だけ `memory()` を伸ばす
+/// For how long a movement that does not turn until it arrives has been going on (a read head moving over, movements being joined).
+/// While it goes on, everything since its beginning decides the sound now, so `memory()` grows by that much
 #[derive(Clone, Copy, Debug, Default)]
 struct Moving {
     grids: u32,
 }
 impl Moving {
-    /// 格子の頭で 1 回
+    /// Once at the start of a cell
     fn note(&mut self, moving: bool) {
         self.grids = if moving { self.grids.saturating_add(1) } else { 0 };
     }

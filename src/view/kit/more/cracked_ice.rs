@@ -1,4 +1,4 @@
-//! 割れる氷。音が 0 dBFS で割れるたびに、ひびが 1 本走る。ひびは氷の粒の境目を通り、前のひびで止まる
+//! Ice that cracks. Each time the sound clips at 0 dBFS, one crack runs. Cracks follow the borders between the grains of ice, and stop at older cracks
 
 use crate::view::gauge::Gauge;
 use crate::view::kit::form::smooth;
@@ -19,38 +19,38 @@ pub const ENTRY: Entry = Entry {
     make: || Box::new(Ice::new(LARGE)),
 };
 
-const GRAIN: f32 = 12.5; // 氷の粒の、1 辺
-const RUN: f32 = 0.2; // ひびが走り切る秒数
-const MOST: usize = 48; // 覚えておくひびの数。数は、そのあとも数える
-const FULL: f32 = 0.999_9; // これ以上が 3 標本続いたら、割れている
+const GRAIN: f32 = 12.5; // one side of a grain of ice
+const RUN: f32 = 0.2; // seconds for a crack to run all the way
+const MOST: usize = 48; // how many cracks to remember. The count goes on after that
+const FULL: f32 = 0.999_9; // 3 samples in a row at this or above mean that it clipped
 
-/// ひび 1 本。粒の境目を通る枝の集まり
+/// One crack. A set of arms that follow the borders of the grains
 struct Crack {
-    /// 通る点、走り始める時刻（0〜1）、根もとと先の太さ
+    /// The points it passes, when it starts to run (0 to 1), and the thickness at the root and at the tip
     arms: Vec<(Vec<usize>, f32, f32, f32)>,
     age: f32,
 }
 
 struct Ice {
     wide: f32,
-    spots: Vec<Point>,           // 粒の角
-    near: Vec<Vec<usize>>,       // 角ごとの、つながる角
+    spots: Vec<Point>,           // corners of the grains
+    near: Vec<Vec<usize>>,       // for each corner, the corners it is joined to
     cracks: Vec<Crack>,
-    broken: Vec<bool>, // ひびの通った角
+    broken: Vec<bool>, // corners that a crack has passed
     count: usize,
     held: Option<Crack>,
-    heal: Spring, // 押して走らせたひびの濃さ
+    heal: Spring, // how dark the crack made by a press is
     streak: [usize; 2],
-    wait: f32, // 前に割れてからの秒数。0.02 秒の中で続く分は、1 回と数える
+    wait: f32, // seconds since the last clip. What follows within 0.02 seconds counts as one
     peak: f32,
-    level: Spring, // 0〜1。1 が 0 dBFS
+    level: Spring, // 0 to 1. 1 is 0 dBFS
     db: f32,
     since: f32,
 }
 
 impl Ice {
     fn new(wide: f32) -> Self {
-        // 六角の升目の角を、でたらめに少しずつずらす。となりと 3 本ずつつながったまま、不ぞろいな粒になる
+        // Shifts the corners of hexagonal cells a little, at random. Each stays joined to 3 neighbours, and the grains turn out uneven
         let area = Self::area(wide);
         let (across, down) = (GRAIN * 3.0_f32.sqrt() * 0.5, GRAIN * 1.5);
         let columns = ((area.x1 - area.x0) / across) as usize + 4;
@@ -86,7 +86,7 @@ impl Ice {
     fn inside(&self, k: usize) -> bool {
         Self::area(self.wide).grown(2.0).has(self.spots[k])
     }
-    /// 前のひびか、氷の端に当たるまで、まっすぐに近い境目を選んで進む
+    /// Goes along borders that are close to straight, until it meets an older crack or the edge of the ice
     fn walk(&self, dice: &mut Dice, from: usize, turn: f32, most: usize, own: &mut Vec<usize>) -> Vec<usize> {
         let mut path = vec![from];
         let (mut here, mut turn) = (from, turn);
@@ -111,7 +111,7 @@ impl Ice {
         }
         path
     }
-    /// `spot` からひびを 1 本走らせる。両側へ伸び、ところどころで枝分かれする
+    /// Runs one crack from `spot`. It grows to both sides, and branches here and there
     fn crack(&self, spot: Point, seed: u32) -> Crack {
         let mut dice = Dice(seed.wrapping_mul(0x9e37_79b9) | 1);
         (0..4).for_each(|_| {
@@ -151,7 +151,7 @@ impl Ice {
         if self.cracks.len() >= MOST {
             return;
         }
-        // 走り始める所は、まだ割れていない所へ順に散らす
+        // The places where they start are spread in turn over what has not cracked yet
         let n = self.count as f32;
         let area = Self::area(self.wide);
         let spot = at(mix(area.x0, area.x1, (0.18 + n * 0.754_877_7).fract()), mix(area.y0, area.y1, (0.02 + n * 0.569_840_3).fract()));
@@ -225,7 +225,7 @@ impl Piece for Ice {
         to.text(&peak, at(self.wide - 16.0, 30.0), UNIT, SOFT, Side::Right);
         let whole = |to: &mut Sheet, shade, draw: &dyn Fn(&mut Plate)| to.plate(area, shade, |to| to.placed(at(0.0, 0.0), 1.0, at(0.0, 0.0), |to| draw(to)));
         whole(to, INK, &|to| {
-            // 粒の境目。音が大きいほど、まんなかから外へ、力のかかった所が濃くなる。端まで届くと 0 dBFS
+            // The borders of the grains. The louder, the further out from the middle the strained places turn dark. At the edge, it is 0 dBFS
             let (mid, half) = (at(self.wide * 0.5, (area.y0 + area.y1) * 0.5), at((area.x1 - area.x0) * 0.5, (area.y1 - area.y0) * 0.5));
             let load = |p: Point| {
                 let far = ((p.x - mid.x) / half.x).hypot((p.y - mid.y) / half.y * 0.72);
@@ -278,14 +278,14 @@ mod tests {
     use super::*;
     use crate::tests::play;
 
-    /// 0.3 秒ごとに 1 か所、5 か所だけ割った音
+    /// A sound that clips in 5 places only, one every 0.3 seconds
     fn five(time: f32) -> [f32; 2] {
         let hot = (1..=5).any(|k| (time - 0.3 * k as f32).abs() < 0.001);
         let x = (TAU * (300.0 * time).fract()).sin();
         [if hot { (x * 4.0).clamp(-1.0, 1.0) } else { x * 0.7 }, x * 0.5]
     }
 
-    /// 割れた所の数だけ、ひびが増える。同じ音なら、同じひび
+    /// As many cracks are added as there are places that clipped. The same sound gives the same cracks
     #[test]
     fn five_clips_make_five_cracks() {
         let hear = || {
@@ -302,7 +302,7 @@ mod tests {
         }
     }
 
-    /// −0.1 dBFS まで大きくても、割れていなければ、ひびは入らない
+    /// Even as loud as −0.1 dBFS, there is no crack if it did not clip
     #[test]
     fn a_loud_clean_sound_does_not_crack() {
         let mut ice = Ice::new(LARGE);
@@ -313,7 +313,7 @@ mod tests {
         assert!(!ice.step(0.02));
     }
 
-    /// ひびは、前のひびを越えない
+    /// A crack does not cross an older one
     #[test]
     fn a_crack_stops_at_an_older_one() {
         let mut ice = Ice::new(LARGE);

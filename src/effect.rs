@@ -1,60 +1,60 @@
-//! 製品の音の処理が、実装するものと受け取るもの
+//! What the audio processing of a product implements and receives
 
 use crate::memory::{Buffer, NoMemory, Number};
 use crate::params::{Button, Shown, Writable};
 use crate::runtime::keys::Wheels;
 use std::cell::Cell;
 
-/// 格子：32 サンプルごとの区切り。再生中は曲の頭から数える。つまみの値と係数は、格子の頭でだけ変わる
+/// The grid: a boundary every 32 samples. While playing it counts from the start of the song. Knob values and coefficients change only at the start of a cell
 pub const GRID: usize = 32;
-/// チャンネルの数の上限
+/// The most channels there can be
 pub const MAX_CHANNELS: usize = 2;
 
-/// 製品の音の処理。
+/// The audio processing of a product.
 ///
-/// `prepare` のほかは音声スレッドで動く。メモリの確保、ロック、ファイル、文字の出力をしない。
-/// 途中で panic が起きても、DAW は落ちない（音を止めて、ホストに知らせる）
-#[diagnostic::on_unimplemented(message = "`{Self}` に、音の処理がない", label = "`impl Effect for {Self}` と書いて、`process()` を作る")]
+/// Everything except `prepare` runs on the audio thread. Do not allocate memory, take locks, touch files or print.
+/// If it panics halfway, the DAW does not go down (the sound stops and the host is told)
+#[diagnostic::on_unimplemented(message = "`{Self}` has no audio processing", label = "write `impl Effect for {Self}` with a `process()`")]
 pub trait Effect: Default + Send + 'static {
-    /// `volund::params!()` が作る、つまみの入れ物
+    /// The set of parameters that `volund::params!()` makes
     type Params: crate::glue::Knobs;
 
-    /// 音を始める前。長さがレートで変わる置き場は、ここで [`Setup::buffer`] から受け取る。このあと、必ず `reset` が呼ばれる
+    /// Before the sound starts. Buffers whose length depends on the sample rate come from [`Setup::buffer`] here. `reset` is always called after this
     fn prepare(&mut self, _p: &Self::Params, _s: &Setup) {}
-    /// 音の記憶を消す。メモリは確保しない
+    /// Clears the audio state. Does not allocate memory
     fn reset(&mut self) {}
-    /// 格子の頭（32 サンプルごと）。係数の計算はここ。`reset` のすぐ前にも呼ぶ
+    /// The start of a grid cell (every 32 samples). Compute coefficients here. Also called just before `reset`
     fn control(&mut self, _p: &Self::Params, _cx: &Context) {}
-    /// 音符が届いた時刻に呼ぶ。`process` はそこで区切られるので、何サンプル目かを気にしなくてよい。
-    /// 格子の頭と重なれば、`control` のあとに呼ぶ
+    /// Called at the time a note arrives. `process` is split there, so you need not care which sample it was.
+    /// If it falls on the start of a cell, this is called after `control`
     fn note(&mut self, _p: &Self::Params, _cx: &Context, _note: &Note) {}
-    /// 音の計算。1 回は 1〜32 サンプルで、格子をまたがない
+    /// Computes the audio. One call covers 1 to 32 samples and never crosses into the next cell
     fn process(&mut self, p: &Self::Params, b: &mut Block);
-    /// 遅延のサンプル数。`prepare` のすぐあとに読む
+    /// The latency in samples. Read right after `prepare`
     fn latency(&self, _p: &Self::Params) -> usize {
         0
     }
-    /// 入力が止まってから 80 dB 下がるまでの秒数。ずっと続くなら `f64::INFINITY`
+    /// Seconds until the sound has fallen by 80 dB after the input stops. `f64::INFINITY` if it never ends
     fn tail(&self, _p: &Self::Params) -> f64 {
         0.1
     }
-    /// 今の音に影響する、いちばん古い音までの秒数
+    /// Seconds back to the oldest sound that still affects the sound now
     fn memory(&self, p: &Self::Params) -> f64 {
         self.tail(p) * 1.5
     }
 }
 
-/// 音を始めるときの条件
+/// The conditions when the sound starts
 #[derive(Clone, Debug)]
 #[non_exhaustive]
 pub struct Setup {
-    /// サンプルレート（Hz）
+    /// Sample rate (Hz)
     pub rate: f64,
-    /// 1 か 2
+    /// 1 or 2
     pub channels: usize,
-    /// 書き出し中
+    /// The host is bouncing
     pub offline: bool,
-    /// 録音スイッチが入っている。`latency` は 0 を返す（設計書の段階 4。今はいつも false）
+    /// The recording switch is on. `latency` returns 0 (stage 4 in the design document; always false for now)
     pub live: bool,
 }
 
@@ -63,28 +63,28 @@ impl Setup {
         Setup { rate, channels, offline, live: false }
     }
 
-    /// 音の記憶の置き場。0 で始まり、触るまでメモリを使わない。
-    /// メモリが足りなければ `prepare` はそこで終わり、ホストには「始められない」と伝わる
+    /// A buffer for the audio state. It starts at 0 and uses no memory until it is touched.
+    /// If there is not enough memory, `prepare` ends there and the host is told that it cannot start
     pub fn buffer<T: Number>(&self, count: usize) -> Buffer<T> {
-        // 標準の Vec は、足りないとその場でアプリごと終わる。DAW を巻き込まないように、自分で受け止める
+        // when memory runs out, the standard Vec ends the whole application. Catch it here, so that the DAW is not taken along
         Buffer::new(count).unwrap_or_else(|NoMemory| std::panic::resume_unwind(Box::new(NoMemory)))
     }
 }
 
-/// 曲の速さと位置。格子の頭での値。ホストが教えないものは 0（拍子は 4/4）
+/// The tempo and the position in the song, at the start of the cell. What the host does not tell is 0 (the time signature is 4/4)
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Transport {
-    /// 再生中
+    /// Playing
     pub playing: bool,
-    /// 1 分あたりの拍（4 分音符）
+    /// Beats per minute (quarter notes)
     pub tempo: f64,
-    /// 曲の頭からの拍
+    /// Beats from the start of the song
     pub beat: f64,
-    /// 今の小節の頭の拍
+    /// The beat at the start of the current bar
     pub bar: f64,
-    /// 拍子の上の数
+    /// The upper number of the time signature
     pub numerator: u32,
-    /// 拍子の下の数
+    /// The lower number of the time signature
     pub denominator: u32,
 }
 
@@ -94,41 +94,41 @@ impl Default for Transport {
     }
 }
 
-/// 音符 1 つ。鍵が押されたか、離された
+/// One note: a key was pressed or released
 #[derive(Clone, Copy, Debug, PartialEq)]
 #[non_exhaustive]
 pub struct Note {
-    /// 鍵の番号。60 がまん中のド
+    /// The number of the key. 60 is middle C
     pub key: u8,
-    /// 押されたら `true`、離されたら `false`
+    /// `true` when pressed, `false` when released
     pub on: bool,
-    /// 押した強さか、離した速さ（0〜1）
+    /// How hard it was pressed, or how fast it was released (0 to 1)
     pub force: f32,
-    /// MIDI のチャンネル（0〜15）
+    /// The MIDI channel (0 to 15)
     pub channel: u8,
 }
 
 impl Note {
-    /// 音の高さ。まん中のラ（69）が 440 Hz
+    /// The pitch. The A above middle C (69) is 440 Hz
     pub fn hz(&self) -> f32 {
         440.0 * 2.0_f32.powf((f32::from(self.key) - 69.0) / 12.0)
     }
 }
 
-/// 計算の途中で製品が使えるもの
+/// What a product can use while computing
 pub struct Context {
     pub(crate) rate: f32,
     pub(crate) transport: Transport,
-    pub(crate) asked: Cell<bool>, // transport() を読んだことがあるか
+    pub(crate) asked: Cell<bool>, // has transport() ever been read?
     pub(crate) grid: i64,
-    pub(crate) counted: Cell<bool>, // grid() を読んだことがあるか
-    pub(crate) wrote: Cell<bool>, // write() があった
-    pub(crate) deaf: Cell<bool>,  // write() を受け取らない
-    pub(crate) requests: Box<[Cell<Option<f64>>]>, // write() で頼まれた値。つまみごと
-    pub(crate) shown: Box<[Cell<f32>]>, // show() で渡された値。この格子の分
-    pub(crate) pressed: u32, // この格子で押されたボタン。1 つに 1 ビット
-    pub(crate) wheels: Wheels, // ピッチベンドとホイール
-    pub(crate) heeded: Cell<u32>, // 製品が、押されたかを聞いたボタン。検査で、読み忘れを見つける
+    pub(crate) counted: Cell<bool>, // has grid() ever been read?
+    pub(crate) wrote: Cell<bool>, // there was a write()
+    pub(crate) deaf: Cell<bool>,  // write() is not accepted
+    pub(crate) requests: Box<[Cell<Option<f64>>]>, // values asked for with write(), one per knob
+    pub(crate) shown: Box<[Cell<f32>]>, // values given to show(), for this cell
+    pub(crate) pressed: u32, // buttons pressed in this cell, one bit each
+    pub(crate) wheels: Wheels, // pitch bend and wheel
+    pub(crate) heeded: Cell<u32>, // buttons the product asked about. The checks use it to find one that is never read
 }
 
 impl Context {
@@ -149,35 +149,35 @@ impl Context {
         }
     }
 
-    /// サンプルレート（Hz）
+    /// Sample rate (Hz)
     #[inline]
     pub fn rate(&self) -> f32 {
         self.rate
     }
-    /// 曲の速さと位置
+    /// The tempo and the position in the song
     #[inline]
     pub fn transport(&self) -> &Transport {
         self.asked.set(true);
         &self.transport
     }
-    /// 今の格子の番号。再生中は曲の頭から数え、止まっている間は音を流し始めてから数える。
-    /// 揺れや乱数をここから決めると、同じ所は、どこから再生しても同じ音になる
+    /// The number of the current grid cell. It counts from the start of the song while playing, and from when the audio started while stopped.
+    /// If you derive modulation and random numbers from it, the same place sounds the same wherever playback starts
     #[inline]
     pub fn grid(&self) -> i64 {
         self.counted.set(true);
         self.grid
     }
-    /// ピッチベンド。半音で −2〜+2。音符を受け取らない製品では 0
+    /// Pitch bend, in semitones from −2 to +2. 0 in a product that takes no notes
     #[inline]
     pub fn bend(&self) -> f32 {
         self.wheels.bend.at(0)
     }
-    /// モジュレーションホイール。0〜1
+    /// Modulation wheel, 0 to 1
     #[inline]
     pub fn wheel(&self) -> f32 {
         self.wheels.wheel.at(0)
     }
-    /// 製品が自分でつまみの値を決め、ホストに記録させる（学習ボタンなど）。次の格子から効く
+    /// The product sets the value of a knob itself and has the host record it (a learn button, for example). It takes effect from the next cell
     pub fn write<K: Writable>(&self, knob: &K, value: K::Value) {
         if self.deaf.get() {
             return;
@@ -186,16 +186,16 @@ impl Context {
         self.requests[slot].set(Some(value));
         self.wrote.set(true);
     }
-    /// 窓のボタンが押されたか。1 回押すと、次の格子の `control` で 1 度だけ true になる。
-    /// 音がなくて休んでいる間に押した分は、音が来たときに届く
+    /// Whether a button in the window was pressed. One press makes this true once, in `control` of the next cell.
+    /// A press while the product rests for lack of sound arrives when sound comes
     #[inline]
     pub fn pressed(&self, button: &Button) -> bool {
         self.heeded.set(self.heeded.get() | 1 << button.slot);
         self.pressed >> button.slot & 1 != 0
     }
-    /// 測った値を、窓に見せる。`gain-reduction` は、下げた分（dB、プラス）を渡す。32 サンプルの間に何度か渡すと、
-    /// いちばん大きい値が残る。`value` は、最後の値が残る。ボタンには、進み具合を 0〜1 で渡す（渡さなければ 0）。
-    /// 軽いので、窓が閉じていても呼んでよい
+    /// Shows a measured value in the window. For `gain-reduction`, give the amount it was lowered (dB, positive). If you give several within 32 samples,
+    /// the largest stays. For `value`, the last one stays. For a button, give its progress from 0 to 1 (0 if you give none).
+    /// It is light, so you may call it while the window is closed
     #[inline]
     pub fn show(&self, to: &impl Shown, value: f32) {
         let readout = to.readout();
@@ -206,7 +206,7 @@ impl Context {
     }
 }
 
-/// `process` に渡る、1 区切りの音。長さは 1〜32 サンプル
+/// One stretch of audio, given to `process`. It is 1 to 32 samples long
 pub struct Block<'a> {
     pub(crate) cx: &'a Context,
     pub(crate) frames: usize,
@@ -218,29 +218,29 @@ pub struct Block<'a> {
 }
 
 impl<'a> Block<'a> {
-    /// 長さ
+    /// Length
     #[inline]
     pub fn frames(&self) -> usize {
-        self.frames.min(GRID) // いつも GRID 以下。こう書くと、コンパイラにも伝わる
+        self.frames.min(GRID) // always GRID or less. Written this way, the compiler knows it too
     }
-    /// 1 か 2
+    /// 1 or 2
     #[inline]
     pub fn channels(&self) -> usize {
         self.channels
     }
-    /// 格子の何番目から始まるか（0〜31）。1 つの格子が、分かれて届くことがある
+    /// Where in the cell it starts (0 to 31). One cell can arrive in several parts
     #[inline]
     pub fn offset(&self) -> usize {
         self.offset
     }
 
-    /// 入力と出力。長さはどちらも `frames()`
+    /// Input and output. Both are `frames()` long
     #[inline]
     #[track_caller]
     pub fn io(&mut self, channel: usize) -> (&[f32], &mut [f32]) {
         (self.input(channel), self.output(channel))
     }
-    /// 入力
+    /// Input
     #[inline]
     #[track_caller]
     pub fn input(&self, channel: usize) -> &'a [f32] {
@@ -249,7 +249,7 @@ impl<'a> Block<'a> {
             None => no_channel(channel, self.channels),
         }
     }
-    /// 出力。入力とは必ず別の場所
+    /// Output. Always a different place from the input
     #[inline]
     #[track_caller]
     pub fn output(&mut self, channel: usize) -> &mut [f32] {
@@ -259,7 +259,7 @@ impl<'a> Block<'a> {
             None => no_channel(channel, channels),
         }
     }
-    /// 左右の入力と出力。モノなら `None`
+    /// Left and right input and output. `None` in mono
     #[inline]
     #[allow(clippy::type_complexity)]
     pub fn stereo(&mut self) -> Option<([&[f32]; 2], [&mut [f32]; 2])> {
@@ -270,14 +270,14 @@ impl<'a> Block<'a> {
         let [l, r] = &mut self.output;
         Some(([&self.input[0][..n], &self.input[1][..n]], [&mut l[..n], &mut r[..n]]))
     }
-    /// `i` 番目の、左右の入力。モノなら、同じ音を両方に入れる。左右を一緒に渡す音の部品のために
+    /// Left and right input at `i`. In mono, the same sound goes to both. For DSP parts that take left and right together
     #[inline]
     #[track_caller]
     pub fn both(&self, i: usize) -> [f32; 2] {
         let l = self.input(0)[i];
         [l, if self.channels == 2 { self.input(1)[i] } else { l }]
     }
-    /// `i` 番目の、左右の出力。モノなら、左だけを使う
+    /// Left and right output at `i`. In mono, only the left is used
     #[inline]
     #[track_caller]
     pub fn put(&mut self, i: usize, [l, r]: [f32; 2]) {
@@ -286,14 +286,14 @@ impl<'a> Block<'a> {
             self.output(1)[i] = r;
         }
     }
-    /// `i` 番目の、左右のサイドチェーン。モノなら、同じ音を両方に入れる。つながっていなければ `None`
+    /// Left and right sidechain at `i`. In mono, the same sound goes to both. `None` if nothing is connected
     #[inline]
     #[track_caller]
     pub fn side_both(&self, i: usize) -> Option<[f32; 2]> {
         let l = self.side(0)?[i];
         Some([l, if self.channels == 2 { self.side(1)?[i] } else { l }])
     }
-    /// サイドチェーン。つながっていなければ `None`
+    /// The sidechain. `None` if nothing is connected
     #[inline]
     #[track_caller]
     pub fn side(&self, channel: usize) -> Option<&'a [f32]> {
@@ -304,32 +304,32 @@ impl<'a> Block<'a> {
         }
     }
 
-    /// サンプルレート（Hz）
+    /// Sample rate (Hz)
     #[inline]
     pub fn rate(&self) -> f32 {
         self.cx.rate()
     }
-    /// `i` 番目のサンプルでのピッチベンド。半音で −2〜+2
+    /// Pitch bend at sample `i`, in semitones from −2 to +2
     #[inline]
     pub fn bend(&self, i: usize) -> f32 {
         self.cx.wheels.bend.at(i)
     }
-    /// `i` 番目のサンプルでのモジュレーションホイール。0〜1
+    /// Modulation wheel at sample `i`, 0 to 1
     #[inline]
     pub fn wheel(&self, i: usize) -> f32 {
         self.cx.wheels.wheel.at(i)
     }
-    /// 曲の速さと位置。格子の頭での値
+    /// The tempo and the position in the song, at the start of the cell
     #[inline]
     pub fn transport(&self) -> &'a Transport {
         self.cx.transport()
     }
-    /// [`Context::show`] と同じ
+    /// The same as [`Context::show`]
     #[inline]
     pub fn show(&self, to: &impl Shown, value: f32) {
         self.cx.show(to, value);
     }
-    /// [`Context::write`] と同じ
+    /// The same as [`Context::write`]
     pub fn write<K: Writable>(&self, knob: &K, value: K::Value) {
         self.cx.write(knob, value);
     }
@@ -338,5 +338,5 @@ impl<'a> Block<'a> {
 #[cold]
 #[track_caller]
 fn no_channel(channel: usize, channels: usize) -> ! {
-    panic!("チャンネル {channel} はない（channels() は {channels}）")
+    panic!("there is no channel {channel} (channels() is {channels})")
 }

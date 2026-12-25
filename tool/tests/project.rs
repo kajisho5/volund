@@ -1,4 +1,4 @@
-//! volund.toml から読み取った値（docs/spec.md 3 章）
+//! The values read from volund.toml (docs/spec.md, chapter 3)
 
 use super::good;
 use super::scene::{changed, example};
@@ -29,7 +29,7 @@ fn the_example() {
     assert_eq!(project.formats, ["clap", "vst3", "au", "aax"]);
 }
 
-/// 書かなかった項目の値
+/// The values of items that were not written
 #[test]
 fn defaults() {
     let is_written = |line: &&str| !["build", "layouts", "sidechain", "mix", "output"].iter().any(|start| line.starts_with(start));
@@ -47,7 +47,7 @@ fn the_frame() {
     let project = good(&changed("[frame]", "[frame]\ndelta = true\nautogain = true"));
     let frame = ids(project.params.iter().filter(|p| p.frame));
     assert_eq!(frame, ["volund.bypass", "volund.mix", "volund.output", "volund.autogain", "volund.delta"]);
-    let page = example().replace(", \"volund.mix\"", ""); // Mix がなければ、ページにも並べられない
+    let page = example().replace(", \"volund.mix\"", ""); // without Mix, it cannot be put on a page either
     let first = |line: &str| good(&page.replace("mix    = true", line)).params.iter().find(|p| p.id == "volund.mix").map(|p| p.default);
     assert_eq!(["mix = true", "mix = 35", "mix = 0", "mix = false"].map(first), [Some(100.0), Some(35.0), Some(0.0), None]);
 }
@@ -67,11 +67,11 @@ fn curves() {
     assert_eq!(find(&project, "fader").min_label.as_deref(), Some("Off"));
 }
 
-/// ページを書かなければ、8 個ずつに分ける
+/// If no pages are written, they are split into groups of 8
 #[test]
 fn pages_made_for_you() {
     let project = good(&(head().to_string() + &(0..1024).map(param).collect::<String>()));
-    assert_eq!((project.params.len(), project.pages.len()), (3 + 1024, 129)); // 製品のもの 1024 個と Mix・Output
+    assert_eq!((project.params.len(), project.pages.len()), (3 + 1024, 129)); // the 1024 of the product, plus Mix and Output
     let names: Vec<_> = project.pages.iter().take(3).map(|page| &*page.name).collect();
     assert_eq!(names, ["Main", "Main 2", "Main 3"]);
     let (last, rest) = project.pages.split_last().unwrap();

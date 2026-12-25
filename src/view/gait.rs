@@ -1,4 +1,4 @@
-//! 選んだものの下の線が、次の名前へ移る動き。`volund.toml` の `look` で選ぶ。使わない動きは、製品に入らない
+//! How the line under the chosen name moves to the next one. Chosen with `look` in `volund.toml`. Movements that are not used do not go into the product
 
 use crate::view::Type;
 use crate::view::line::{Point, at};
@@ -9,42 +9,42 @@ use std::f32::consts::{PI, TAU};
 
 const THICK: f32 = 4.0;
 
-/// 線の、始まりと終わり
+/// The start and end of a line
 pub type Ends = (f32, f32);
 
-/// 動き 1 つ
+/// One movement
 #[derive(Clone, Copy, Debug)]
 pub struct Gait {
     shape: fn(&Move) -> Shape,
-    long: f32,       // 動き終わるまでの秒数
-    hears: bool,     // 線の形が、選んだ音の波形になる
+    long: f32,       // seconds until the movement ends
+    hears: bool,     // the line takes the shape of the waveform of the chosen sound
 }
 
-/// 動いている途中の、ある時刻
+/// One moment in the middle of a movement
 pub struct Move<'a> {
     from: Ends,
     to: Ends,
     time: f32,
     long: f32,
-    wide: f32,                      // 細い線の長さ
-    wave: &'a dyn Fn(f32) -> f32,   // 選んだ音の 1 周期（0〜1 → −1〜1）
+    wide: f32,                      // the length of the thin line
+    wave: &'a dyn Fn(f32) -> f32,   // one cycle of the chosen sound (0 to 1 → −1 to 1)
 }
 
-/// その時刻の、線の形
+/// The shape of the line at that moment
 #[derive(Default)]
 struct Shape {
     lines: Vec<Vec<(Point, f32)>>,
     dot: Option<(Point, f32)>,
-    /// 選んだ側に、どれだけ移ったか
+    /// How far it has moved over to the chosen side
     on: f32,
-    /// 細い線の曲がり
+    /// How the thin line bends
     thin: Option<Box<dyn Fn(f32) -> f32>>,
 }
 
 macro_rules! gaits {
     ($($constant:ident $name:literal $shape:ident $long:literal $hears:literal)*) => {
         $(#[allow(missing_docs)] pub const $constant: Gait = Gait { shape: $shape, long: $long, hears: $hears };)*
-        /// `look` に書ける名前と、その動き
+        /// The names that can be written in `look`, and their movements
         pub const ALL: &[(&str, Gait)] = &[$(($name, $constant)),*];
     };
 }
@@ -63,7 +63,7 @@ gaits! {
     DENT "dent" dent 0.8 false
 }
 
-/// 標準の窓で、名前が横に並ぶか。並ばないものには、下を動く線がない
+/// Do the names fit side by side in the standard window? If they do not, there is no line that moves under them
 pub fn fits(steps: &[&str]) -> bool {
     stepped(steps).0 == Kind::Pick
 }
@@ -86,7 +86,7 @@ fn flat(a: f32, b: f32, thick: f32) -> Vec<(Point, f32)> {
 fn bent(a: f32, b: f32, thick: f32, y: impl Fn(f32, f32) -> f32) -> Vec<(Point, f32)> {
     (0..=48).map(|i| i as f32 / 48.0).map(|s| (at(mix(a, b, s), y(mix(a, b, s), s)), thick)).collect()
 }
-/// 接している所 `x` から、長さ `long` を向き `way` へ。`curl` は丸め具合で、1 なら輪
+/// From the place `x` where it touches, `long` in length, in the direction `way`. `curl` is how far it is curled, and 1 is a ring
 fn curled(x: f32, long: f32, way: f32, curl: f32, turn: f32) -> Vec<(Point, f32)> {
     let bend = TAU * curl.max(1.0e-4) / long;
     let r = 1.0 / bend;
@@ -108,7 +108,7 @@ impl Move<'_> {
     fn way(&self) -> f32 {
         if self.ahead() { 1.0 } else { -1.0 }
     }
-    /// 前と後の、線の長さ
+    /// The lengths of the line before and after
     fn longs(&self) -> (f32, f32) {
         (self.from.1 - self.from.0, self.to.1 - self.to.0)
     }
@@ -119,7 +119,7 @@ impl Move<'_> {
     fn middle(&self, u: f32) -> f32 {
         mix((self.from.0 + self.from.1) * 0.5, (self.to.0 + self.to.1) * 0.5, u)
     }
-    /// 進む向きへ流れる波
+    /// A wave that flows in the direction it is going
     fn ripple(&self, x: f32, s: f32) -> f32 {
         (PI * s).sin().max(0.0).powf(0.7) * (self.way() * x / 10.5 * TAU - self.time * 38.0).sin()
     }
@@ -254,35 +254,35 @@ fn dent(m: &Move) -> Shape {
     Shape { lines: vec![line], on: u, thin: (t < m.long).then(|| Box::new(sag) as _), dot: None }
 }
 
-/// 並んだ名前と、その下を動く線
+/// Names side by side, and the line that moves under them
 pub struct Walk {
     gait: Gait,
     places: Vec<Ends>,
     wide: f32,
     from: usize,
     to: usize,
-    next: Option<usize>, // 動いている途中で選ばれたもの
+    next: Option<usize>, // what was chosen in the middle of a movement
     time: f32,
 }
 
 impl Walk {
-    /// `places` は名前ごとの左右の端、`wide` は細い線の長さ、`now` は初めに選んであるもの
+    /// `places` are the left and right ends of each name, `wide` is the length of the thin line, `now` is what is chosen at first
     pub fn new(gait: Gait, places: Vec<Ends>, wide: f32, now: usize) -> Self {
         let now = now.min(places.len().saturating_sub(1));
         Walk { gait, places, wide, from: now, to: now, next: None, time: gait.long }
     }
-    /// 線の形が、選んだ音の波形になる動きか
+    /// Is it a movement where the line takes the shape of the waveform of the chosen sound?
     pub fn hears(&self) -> bool {
         self.gait.hears
     }
     pub fn places(&self) -> &[Ends] {
         &self.places
     }
-    /// 選んであるもの。まだ動いている途中でも、行き先を答える
+    /// What is chosen. Even in the middle of a movement, the answer is where it is going
     pub fn aim(&self) -> usize {
         self.next.unwrap_or(self.to)
     }
-    /// 前に選んでいたもの、今のもの、どれだけ移ったか
+    /// What was chosen before, what is chosen now, and how far it has moved over
     pub fn turned(&self) -> (usize, usize, f32) {
         (self.from, self.to, smooth(self.time, 0.0, 0.4))
     }
@@ -300,19 +300,19 @@ impl Walk {
             (self.from, self.to, self.time) = (self.to, i, 0.0);
         }
     }
-    /// 絵が変わるなら true
+    /// true if the picture changes
     pub fn step(&mut self, seconds: f32) -> bool {
         if self.is_still() {
             let Some(next) = self.next.take() else { return false };
             self.pick(next);
             return true;
         }
-        // 次が決まっていれば、残りは急いで済ませる
+        // If the next one is already decided, the rest is finished in a hurry
         self.time += seconds * if self.next.is_some() { 4.0 } else { 1.0 };
         true
     }
 
-    /// 細い線の左の端を (0, 0) にして描く。`wave` は、選んだ音の 1 周期
+    /// Draws with the left end of the thin line at (0, 0). `wave` is one cycle of the chosen sound
     pub fn draw(&self, to: &mut Sheet, words: &[&str], wave: &dyn Fn(f32) -> f32) {
         let still = self.is_still();
         let (Some(&a), Some(&b)) = (self.places.get(self.from), self.places.get(self.to)) else { return };

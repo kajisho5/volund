@@ -3,7 +3,7 @@ dist/
 target/
 .DS_Store
 
-# 秘密と SDK は入れない
+# Secrets and SDKs stay out
 .env
 .env.*
 !.env.example

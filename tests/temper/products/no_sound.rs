@@ -1,4 +1,4 @@
-//! S03：音がまったく出ない
+//! S03: no sound comes out at all
 
 use volund::prelude::*;
 

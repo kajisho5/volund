@@ -1,4 +1,4 @@
-//! 水：墨流し、水滴、水面
+//! Water: marbling, droplets, a pool
 
 use super::form::smooth;
 use super::nature::{Cue, Dice, Life};
@@ -7,32 +7,32 @@ use crate::view::motion::mix;
 use crate::view::plate::Plate;
 use std::f32::consts::TAU;
 
-// ---- 墨流し
+// ---- Marbling
 
-/// 落とした 1 滴のふち
+/// The edge of one drop that fell
 struct Ring {
     points: Vec<Point>,
-    /// 中が外より濃ければ 1、薄ければ −1、同じなら 0
+    /// 1 if the inside is darker than the outside, −1 if it is lighter, 0 if they are the same
     step: f32,
 }
 
-/// 広がっている途中の 1 滴
+/// One drop, still spreading
 struct Source {
     at: Point,
-    left: f32, // これから広がる分の、半径の 2 乗
+    left: f32, // the square of the radius it will still spread by
     pace: f32,
 }
 
-/// 水に落とした墨。1 滴落とすと、中心からの遠さの 2 乗が、どこも同じだけ増える。
-/// 水はふくらまないので、模様はつぶれずに押しのけられる
+/// Ink dropped on water. When one drop falls, the square of the distance from its center grows by the same amount everywhere.
+/// Water does not swell, so the pattern is pushed aside without being crushed
 pub struct Marble {
     size: (f32, f32),
     rings: Vec<Ring>,
     sources: Vec<Source>,
-    paper: f32, // 窓を全部囲んで外へ出ていった輪の、合計
+    paper: f32, // the sum of the rings that went outside, all around the window
     flow: f32,
     clock: f32,
-    since: f32, // 前に指で落としてから
+    since: f32, // since the last drop by finger
     turn: usize,
     dice: Dice,
 }
@@ -43,7 +43,7 @@ impl Marble {
     pub fn new(wide: f32, high: f32) -> Self {
         let size = (wide, high);
         let mut all = Marble { size, rings: vec![], sources: vec![], paper: 0.0, flow: 0.0, clock: 0.0, since: 0.0, turn: 0, dice: Dice(7) };
-        // 初めの模様。34 滴落として、2 回かき混ぜる。四隅の外まで広げておく
+        // The first pattern. Let 34 drops fall and stir twice. It is spread beyond the four corners
         let r = (wide * high * 2.0 / TAU * 2.0 / 34.0).sqrt();
         for i in 0..34 {
             let p = at(wide * (0.5 + 0.2 * (i as f32 * 0.9).sin()), high * (0.5 + 0.06 * (i as f32 * 1.7).cos()));
@@ -62,19 +62,19 @@ impl Marble {
         }
         all
     }
-    /// その場所の濃さ
+    /// How dark it is at that place
     fn shade(&self, p: Point) -> f32 {
         self.paper + self.rings.iter().filter(|ring| ring.step != 0.0).map(|ring| ring.step * around(&ring.points, p)).sum::<f32>()
     }
     fn drop(&mut self, p: Point, r: f32, ink: bool) {
         let step = f32::from(ink) - self.shade(p).round();
-        // 初めの大きさの分も、まわりを押しのける
+        // The size it starts with pushes what is around it away too
         self.push(p, 1.0);
         let points = (0..16).map(|i| (i as f32 / 16.0 * TAU).sin_cos()).map(|(s, c)| at(p.x + c, p.y + s)).collect();
         self.rings.push(Ring { points, step });
         self.sources.push(Source { at: p, left: r * r - 1.0, pace: r * r / 0.22 });
     }
-    /// `c` を中心に、遠さの 2 乗を `more` 増やす
+    /// Adds `more` to the square of the distance from the center `c`
     fn push(&mut self, c: Point, more: f32) {
         for p in self.rings.iter_mut().flat_map(|ring| &mut ring.points) {
             let (dx, dy) = (p.x - c.x, p.y - c.y);
@@ -85,7 +85,7 @@ impl Marble {
     fn spread(&mut self, seconds: f32) {
         for i in 0..self.sources.len() {
             let source = &mut self.sources[i];
-            // 初めは速く、だんだんゆっくり
+            // Fast at first, then slower and slower
             let more = (source.left * (1.0 - (-seconds / 0.12).exp()) + source.pace * seconds * 0.1).min(source.left);
             source.left -= more;
             let c = source.at;
@@ -93,7 +93,7 @@ impl Marble {
         }
         self.sources.retain(|source| source.left > 0.01);
     }
-    /// 指が `p` で `way` だけ動いた分、まわりの水が動く。どこも湧かず、消えない流れ
+    /// As the finger at `p` moves by `way`, the water around it moves. A flow that wells up nowhere and vanishes nowhere
     fn stir(&mut self, p: Point, way: (f32, f32)) {
         let move_ = |q: &mut Point| {
             let (x, y) = (q.x - p.x, q.y - p.y);
@@ -104,7 +104,7 @@ impl Marble {
         self.rings.iter_mut().flat_map(|ring| &mut ring.points).for_each(move_);
         self.sources.iter_mut().for_each(|source| move_(&mut source.at));
     }
-    /// 音が鳴っている間の、ゆっくりした流れ
+    /// The slow flow while sound plays
     fn drift(&mut self, seconds: f32) {
         let (w, h) = self.size;
         let (by, t) = (self.flow * seconds, self.clock);
@@ -116,7 +116,7 @@ impl Marble {
             *p = at(p.x + by * (sx * cy * 0.9 + c2 * 0.5 + s2 * 0.0), p.y - by * (cx * sy * 1.8 * a / b + c2 * 0.25 * a / b));
         }
     }
-    /// 伸びた所に点を足し、縮んだ所から抜く。外へ出たものは片づける
+    /// Adds points where it stretched, and takes them out where it shrank. Clears away what went outside
     fn tidy(&mut self) {
         let (w, h) = self.size;
         let total: usize = self.rings.iter().map(|ring| ring.points.len()).sum();
@@ -136,7 +136,7 @@ impl Marble {
                 }
                 let more = (long / gap).floor().min(24.0);
                 if more > 0.0 {
-                    // 足す点は、前後の点も通るなめらかな曲線の上に置く。となりが遠すぎるときは、まっすぐ
+                    // Added points go on a smooth curve that also passes through the points before and after. If a neighbour is too far away, a straight line
                     let after = old[(k + 1) % old.len()];
                     let near = |q: Point, r: Point| (q.x - r.x).hypot(q.y - r.y) < 3.0 * long;
                     let lean = |q: Point, r: Point, even: bool| if even { ((r.x - q.x) * 0.5, (r.y - q.y) * 0.5) } else { (p.x - last.x, p.y - last.y) };
@@ -164,7 +164,7 @@ impl Marble {
     }
 }
 
-/// `p` のまわりを何周しているか
+/// How many times it goes around `p`
 fn around(points: &[Point], p: Point) -> f32 {
     let Some(&last) = points.last() else { return 0.0 };
     let mut last = last;
@@ -202,7 +202,7 @@ impl Life for Marble {
             self.drop(p, 7.0 + 11.0 * light, false);
         }
         if finger.fresh || finger.down && finger.speed.0.hypot(finger.speed.1) < 8.0 && self.since > 0.32 {
-            // 押し続けると、墨と水を代わるがわる落とす
+            // While pressed, ink and water drop in turn
             self.turn += 1;
             let ink = self.shade(finger.at) < 0.5;
             self.drop(finger.at, 17.0, ink);
@@ -212,7 +212,7 @@ impl Life for Marble {
         if finger.down {
             let way = (finger.speed.0 * cue.seconds, finger.speed.1 * cue.seconds);
             let long = way.0.hypot(way.1);
-            // 1 回に大きく動かすと形が裂けるので、細かく分ける
+            // One large move tears the shape, so split it into small ones
             let cuts = (long / 5.0).ceil().min(40.0);
             for i in 0..cuts as usize {
                 let back = 1.0 - (i as f32 + 0.5) / cuts;
@@ -238,29 +238,29 @@ impl Life for Marble {
     }
 }
 
-// ---- 水滴
+// ---- Droplets
 
 #[derive(Clone, Copy)]
 struct Bead {
     at: Point,
     speed: (f32, f32),
     r: f32,
-    grown: f32, // いま見えている半径
-    /// 楕円へのゆがみ。大きさと向きを、cos 2θ と sin 2θ の 2 つで持つ
+    grown: f32, // the radius that is seen now
+    /// How it is bent into an ellipse. Size and direction are kept as two values, for cos 2θ and sin 2θ
     bend: (f32, f32),
     rush: (f32, f32),
 }
 
-/// 線を引いた紙の上の水滴。下の線は、水のレンズで曲がって見える
+/// Droplets on ruled paper. The lines below look bent through the lens of water
 pub struct Beads {
     size: (f32, f32),
     all: Vec<Bead>,
     held: Option<usize>,
-    trail: f32, // 前に小さな粒を残してから、動いた長さ
+    trail: f32, // how far it has moved since it last left a small bead
     dice: Dice,
 }
 
-/// 線の間
+/// Between the lines
 const RULE: f32 = 4.4;
 
 impl Beads {
@@ -268,7 +268,7 @@ impl Beads {
         let mut dice = Dice(41);
         let mut all: Vec<Bead> = vec![];
         for r in [44.0, 31.0, 24.0, 18.0, 14.0, 11.0, 9.0, 7.0, 6.0, 5.0, 4.0, 4.0] {
-            // 重ならない場所を探す
+            // Look for a place where they do not overlap
             for _ in 0..200 {
                 let p = at(dice.within(r + 8.0, wide - r - 8.0), dice.within((r + 8.0).min(high * 0.5), (high - r - 8.0).max(high * 0.5)));
                 if all.iter().all(|b| (b.at.x - p.x).hypot(b.at.y - p.y) > b.r + r + 14.0) {
@@ -300,11 +300,11 @@ impl Life for Beads {
         if !finger.down {
             self.held = None;
         }
-        // 低い音で全部が震え、高い音で小さな粒が落ちる
+        // On low notes they all shiver, and on high notes a small bead falls
         if cue.hits[0] > 0.0 {
             for b in &mut self.all {
                 let (s, c) = (self.dice.roll() * TAU).sin_cos();
-                let by = 5.5 * cue.hits[0] * (b.r / 18.0).min(1.0); // 小さな粒ほど硬くて、揺れない
+                let by = 5.5 * cue.hits[0] * (b.r / 18.0).min(1.0); // small beads are stiffer, and do not shake
                 b.rush = (b.rush.0 + by * c, b.rush.1 + by * s);
             }
         }
@@ -318,7 +318,7 @@ impl Life for Beads {
             let way = ((finger.at.x - b.at.x) * pull, (finger.at.y - b.at.y) * pull);
             b.speed = (way.0 / dt.max(1.0e-4), way.1 / dt.max(1.0e-4));
             self.trail += way.0.hypot(way.1);
-            // 速く引くと、通った跡に粒を残して、少し小さくなる
+            // Dragged fast, it leaves beads on its path and gets a little smaller
             if self.trail > 30.0 && b.r > 9.0 && self.all.len() < 26 {
                 self.trail = 0.0;
                 let b = &mut self.all[i];
@@ -329,7 +329,7 @@ impl Life for Beads {
                 self.add(p, left);
             }
         }
-        // 近いものどうしは引き合い、十分に重なると 1 つになる
+        // Those close to each other attract, and once they overlap enough they become one
         let mut gone = None;
         for i in 0..self.all.len() {
             for j in i + 1..self.all.len() {
@@ -355,7 +355,7 @@ impl Life for Beads {
             let part = mb / (ma + mb);
             let (dx, dy) = (b.at.x - a.at.x, b.at.y - a.at.y);
             let far = dx.hypot(dy).max(0.01);
-            // つながった方向に伸びた形から、丸に戻ろうとして揺れる
+            // It is stretched in the direction in which they joined, and shakes as it tries to become round again
             let long = 0.55 * (part * (1.0 - part) * 4.0).sqrt();
             let (c, s) = (dx / far, dy / far);
             self.all[i] = Bead {
@@ -369,7 +369,7 @@ impl Life for Beads {
             let end = self.all.len();
             self.held = self.held.map(|h| if h == j { i } else if h == end { j } else { h });
         }
-        // 大きくなりすぎたら、少しずつ乾く。小さな粒も乾いて消える
+        // Those that get too large dry little by little. Small beads dry up and are gone too
         let most = (w.min(h) * 0.27).max(20.0);
         let mut moving = finger.down;
         let crowd = self.all.len();
@@ -386,10 +386,10 @@ impl Life for Beads {
                 b.r -= dt * 1.2;
             }
             b.grown += (b.r - b.grown) * (1.0 - (-dt / 0.05).exp());
-            // 表面張力の揺れ。小さいほど速く震える（速さは、半径の 1.5 乗に反比例する）
-            // 1 コマ（60 分の 1 秒）で追える速さまで
+            // Shaking from surface tension. The smaller, the faster it trembles (the speed is inversely proportional to the radius to the power of 1.5),
+            // up to a speed that can be followed in one frame (1/60 of a second)
             let speed = (TAU * 5.2 * (24.0 / b.r.max(6.0)).powf(1.5)).min(TAU * 10.0);
-            // 動いている間は、進む向きに伸びる
+            // While it moves, it stretches in the direction it is going
             let run = (b.speed.0 * b.speed.0 + b.speed.1 * b.speed.1).sqrt();
             let long = (run / 900.0).min(0.42);
             let goal = if run > 1.0 { (long * (b.speed.0 * b.speed.0 - b.speed.1 * b.speed.1) / (run * run), long * 2.0 * b.speed.0 * b.speed.1 / (run * run)) } else { (0.0, 0.0) };
@@ -410,14 +410,14 @@ impl Life for Beads {
         moving
     }
     fn draw(&self, to: &mut Plate) {
-        // 紙の線の、0 から y までの墨の量。間を取れば、どんなに詰まった線もちらつかない
+        // How much ink the lines of the paper have from 0 to y. By taking the difference, lines do not flicker however dense they are
         let inked = |y: f32| {
             let t = y / RULE;
             (t.floor() + (t.fract() / 0.2).min(1.0)) * 0.2 * RULE
         };
         let dark = to.dark;
         let shade = |p: Point, near: &[&Bead]| -> (f32, f32, f32, f32) {
-            // いちばん近いふちまでの距離（中が負）と、その向き。近いものどうしは、なめらかにつなぐ
+            // Distance to the nearest edge (negative inside), and its direction. Those close to each other are joined smoothly
             let (mut d, mut nx, mut ny, mut deep) = (1.0e3_f32, 0.0, 0.0, 1.0);
             for b in near {
                 let (x, y) = (p.x - b.at.x, p.y - b.at.y);
@@ -434,7 +434,7 @@ impl Life for Beads {
         to.wash(|to, row, y, px| {
             let plain = (inked(y + px * 0.5) - inked(y - px * 0.5)) / px * 0.62;
             row.fill((plain.clamp(0.0, 1.0) * 255.0) as u8);
-            // この行で、水滴がかかるかもしれない範囲。横に重なるものは、まとめて 1 つの範囲にする
+            // The ranges on this row that droplets may cover. Those that overlap sideways are put together into one range
             let mut spans: Vec<(f32, f32, &Bead)> = self.all.iter().filter_map(|b| {
                 let reach = b.grown * (1.02 + b.bend.0.hypot(b.bend.1)) + 5.0;
                 let wide = reach * reach - (b.at.y - y) * (b.at.y - y);
@@ -455,7 +455,7 @@ impl Life for Beads {
                     let mut dense = plain;
                     let (d, nx, ny, deep) = shade(at(x, y), &near);
                     if d < px {
-                        // 下の線が、どこに見えるか。まんなかは 2 倍ほどに大きく、ふちに近いほど詰まる
+                        // Where the lines below are seen. In the middle about twice as large, and closer together toward the edge
                         let look = |d: f32, ny: f32, y: f32| {
                             let u = 1.0 - (-d / deep.max(1.0)).clamp(0.0, 1.0);
                             y - ny * deep * (0.56 * u - 0.36 * u * u * u)
@@ -463,7 +463,7 @@ impl Life for Beads {
                         let (a, b) = (look(d - ny * half, ny, y - half), look(d + ny * half, ny, y + half));
                         let (a, b) = if a < b { (a, b) } else { (b, a) };
                         let lined = if b - a > 1.0e-4 { (inked(b) - inked(a)) / (b - a) } else { plain };
-                        // 光は左上から。右下のふちが暗く、左上に明るい所がある
+                        // The light comes from the upper left. The edge at the lower right is dark, and there is a bright spot at the upper left
                         let t = (-d / deep.max(1.0)).clamp(0.0, 1.0);
                         let side = nx * 0.6 + ny * 0.8;
                         let rim = smooth(0.34, 0.0, t) * smooth(-0.35, 1.0, if dark { -side } else { side });
@@ -483,9 +483,9 @@ impl Life for Beads {
     }
 }
 
-// ---- 水面
+// ---- Pool
 
-/// 上から斜めに見た水面。波は、となりとの高さの差で伝わる
+/// Water seen at an angle from above. Waves travel by the difference in height to the neighbours
 pub struct Pool {
     size: (f32, f32),
     high: Vec<f32>,
@@ -500,7 +500,7 @@ impl Pool {
     pub fn new(wide: f32, high: f32) -> Self {
         Pool { size: (wide, high), high: vec![0.0; ACROSS * DEEP], speed: vec![0.0; ACROSS * DEEP], dice: Dice(5) }
     }
-    /// 奥が 0、手前が 1
+    /// The back is 0, the front is 1
     fn place(&self, x: f32, z: f32) -> (Point, f32) {
         let (w, h) = self.size;
         let near = 0.56 + 0.44 * z.max(0.0).powf(1.3);
@@ -511,7 +511,7 @@ impl Pool {
         let far = ((p.y / h - 0.12) / 0.82).clamp(0.0, 1.0);
         ((p.x / w - 0.5) / (0.56 + 0.44 * far) + 0.5, far.powf(1.0 / 1.3))
     }
-    /// 丸く押す
+    /// Presses it down in a circle
     fn press(&mut self, x: f32, z: f32, r: f32, by: f32) {
         for j in 0..DEEP {
             for i in 0..ACROSS {
@@ -539,7 +539,7 @@ impl Life for Pool {
                 self.press(x, z, r, by * hit);
             }
         }
-        // 細かく分けて進めないと、速い波が暴れる
+        // Unless time moves on in small steps, fast waves run wild
         let (steps, dt) = (3, cue.seconds.min(1.0 / 60.0) / 3.0);
         let mut loud = 0.0_f32;
         for _ in 0..steps {
@@ -578,7 +578,7 @@ impl Life for Pool {
             let line: Vec<_> = (0..ACROSS).map(|i| {
                 let (p, near) = self.place(i as f32 / (ACROSS - 1) as f32, z);
                 let side = read((i + 1).min(ACROSS - 1)) - read(i.saturating_sub(1));
-                // 光に向いた斜面は、白い地では細く、黒い地では太い
+                // A slope that faces the light is thin on white ground, and thick on black ground
                 let light = (side * 5.0 - slope(i) * 8.0).clamp(-1.0, 1.0) * if to.dark { -1.0 } else { 1.0 };
                 (at(p.x, p.y - read(i) * 150.0 * near), (1.0 + 2.0 * light.max(-0.42)) * near, 1.0)
             }).collect();

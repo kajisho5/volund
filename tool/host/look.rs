@@ -1,4 +1,4 @@
-//! 画面を、窓を開かずに描いて PNG にする（volund look）
+//! Draws the window without opening it and makes a PNG (volund look)
 
 use super::bench::Bench;
 use super::check::{Items, Verdict, failed, passed};
@@ -12,13 +12,13 @@ use volund::glue::abi::{KINDS, Look};
 
 pub const ITEMS: Items = &[("look", look)];
 
-/// 描く画面
+/// The window to draw
 #[derive(Clone, Default)]
 pub struct Wish {
-    pub values: Vec<(u32, String)>, // つまみの番号と、人が読む値
+    pub values: Vec<(u32, String)>, // the number of the knob, and a value as people read it
     pub zoom: f32,
     pub dark: bool,
-    pub page: i32, // 0 から
+    pub page: i32, // from 0
 }
 
 fn look(b: &Bench) -> Done<Verdict> {
@@ -36,10 +36,10 @@ fn look(b: &Bench) -> Done<Verdict> {
     let Some(inspector) = p.face().inspector else {
         return Ok(failed(say!("画面を描けない", "The window cannot be drawn"), say!("描く口がない", "no way to draw it"), say!("今の volund forge で作ったもの", "a plug-in made with this volund forge")));
     };
-    // SAFETY: 口は、プラグインが消えるまである
+    // SAFETY: the interface exists until the plug-in is gone
     let inspector = unsafe { inspector.as_ref() };
     let mut look = Look { zoom: b.options.look.zoom, dark: b.options.look.dark.into(), page: b.options.look.page, ..Look::default() };
-    // SAFETY: 1 回目で大きさを聞き、2 回目で、そのとおりの場所を渡す
+    // SAFETY: the first call asks for the size, and the second passes a place of exactly that size
     let pixels = unsafe {
         (inspector.look)(inspector.this, &raw mut look, null_mut());
         let mut pixels = vec![0_u32; look.width as usize * look.height as usize];
@@ -56,7 +56,7 @@ fn look(b: &Bench) -> Done<Verdict> {
         let kind = KINDS.get(place.kind as usize).copied().unwrap_or_default();
         let [x, y, width, height] = [("x", place.x), ("y", place.y), ("width", place.width), ("height", place.height)].map(|(key, x)| (key, number(x)));
         if let Some(key) = [("v-meter", "readout"), ("v-button", "action")].iter().find(|of| of.0 == kind).map(|of| of.1) {
-            // 名前は、呼んだ側が volund.toml から足す
+            // the caller adds the names from volund.toml
             parts.push(table([("kind", kind.into()), (key, (place.param as usize).into()), ("page", Value::Null), ("name", Value::Null), x, y, width, height]));
             continue;
         }
@@ -73,7 +73,7 @@ fn look(b: &Bench) -> Done<Verdict> {
             height,
         ]));
     }
-    // どの部品の文字かは、呼んだ側が parts の番号から ID に直す
+    // which part a text belongs to is turned by the caller from a number in parts into an id
     let words = words(&*p, &look).into_iter().map(|said| {
         let [x, y, width, height] = said.area.map(number);
         let of = said.part.map_or(Value::Null, Value::from);

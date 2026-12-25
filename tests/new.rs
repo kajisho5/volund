@@ -1,4 +1,4 @@
-//! volund new（docs/spec.md 2 章）
+//! volund new (docs/spec.md, chapter 2)
 
 use crate::english::in_step;
 use crate::scene::{SPEC, Scene, between, replaced};
@@ -8,9 +8,9 @@ use std::fs;
 
 const FILES: [&str; 7] = [".gitignore", "AGENTS.md", "CLAUDE.md", "Cargo.toml", "src/lib.rs", "tests/states/.gitkeep", "volund.toml"];
 
-const FILES_OF_A_KIND: [&str; 2] = ["volund.toml", "src/lib.rs"]; // 種類ごとに違うもの
+const FILES_OF_A_KIND: [&str; 2] = ["volund.toml", "src/lib.rs"]; // what differs between the kinds
 
-/// folder の中の全部
+/// Everything in folder
 fn contents(scene: &Scene, folder: &str) -> BTreeMap<String, String> {
     scene.files(folder).into_iter().map(|name| (name.clone(), scene.text(&format!("{folder}/{name}")))).collect()
 }
@@ -24,19 +24,19 @@ fn a_new_product() {
     assert!(summary(&data).contains("cd first-blade && volund check && volund forge"));
     let files = contents(&scene, "first-blade");
     assert_eq!(files.keys().collect::<Vec<_>>(), FILES.iter().collect::<Vec<_>>());
-    assert_eq!(fs::read_dir(&scene.root).unwrap().count(), 1); // 一時ファイルが残らない
-    assert_eq!(files["src/lib.rs"], between(between(SPEC, "\n### 6.1 ", "\n### 6.2 "), "```rust\n", "```")); // 仕様書の見本と同じ
+    assert_eq!(fs::read_dir(&scene.root).unwrap().count(), 1); // no temporary files are left
+    assert_eq!(files["src/lib.rs"], between(between(SPEC, "\n### 6.1 ", "\n### 6.2 "), "```rust\n", "```")); // the same as the sample in the specification
     for (name, text) in &files {
-        assert!(!text.split('@').any(|word| !word.is_empty() && word.bytes().all(|b| b.is_ascii_uppercase())), "{name}\n{text}"); // 埋め忘れ
+        assert!(!text.split('@').any(|word| !word.is_empty() && word.bytes().all(|b| b.is_ascii_uppercase())), "{name}\n{text}"); // a blank that was not filled in
     }
     assert_eq!(scene.json(&["check", "-C", "first-blade"], 0).at("problems").list(), []);
 }
 
-/// 表示が英語なら、中身の説明も英語。説明のほかは、日本語のときと同じ
+/// Unless you say so, the explanations inside are in English too. With --lang ja, Japanese. All but the explanations is the same
 #[test]
-fn in_english() {
+fn in_both_languages() {
     let scene = Scene::new();
-    scene.json(&["new", "first-blade", "--lang", "en"], 0);
+    scene.json(&["new", "first-blade"], 0);
     let english = contents(&scene, "first-blade");
     assert_eq!(scene.json(&["check", "-C", "first-blade"], 0).at("problems").list(), []);
     fs::remove_dir_all(scene.path("first-blade")).unwrap();
@@ -47,22 +47,22 @@ fn in_english() {
         assert!(!has_japanese(text), "{name}\n{text}");
         in_step(name, &japanese[name], text);
     }
-    assert_eq!(english["src/lib.rs"], between(between(include_str!("../docs/en/spec.md"), "\n### 6.1 ", "\n### 6.2 "), "```rust\n", "```")); // 仕様書の見本と同じ
+    assert_eq!(english["src/lib.rs"], between(between(SPEC, "\n### 6.1 ", "\n### 6.2 "), "```rust\n", "```")); // the same as the sample in the specification
 }
 
-/// 選べる種類。仕様書の表と、`new --help` に並ぶもの
+/// The kinds you can choose: the table in the specification, and what `new --help` lists
 pub fn kinds() -> Vec<&'static str> {
-    let table = between(SPEC, "| 種類 | 中身 |\n| --- | --- |\n", "\n\n");
+    let table = between(SPEC, "| Kind | What it is |\n| --- | --- |\n", "\n\n");
     table.lines().map(|line| between(line, "| `", "` |")).collect()
 }
 
-/// どの種類も、日本語でも英語でも、そのまま設定の検査に通る。英語の中に日本語は残らず、説明のほかは同じ
+/// Every kind passes the checks of the settings as it is, in Japanese and in English. No Japanese is left in the English one, and all but the explanations is the same
 #[test]
 fn every_kind() {
     let scene = Scene::new();
     let help = scene.run(&["new", "--help"]).out;
-    assert_eq!(between(&help, "書かなければ drive： ", "\n  --").split_whitespace().collect::<Vec<_>>(), kinds()); // 長いので、折り返してある
-    let table = between(include_str!("../docs/en/spec.md"), "| Kind | What it is |\n| --- | --- |\n", "\n\n");
+    assert_eq!(between(&help, "drive by default: ", "\n  --").split_whitespace().collect::<Vec<_>>(), kinds()); // it is long, so it is wrapped
+    let table = between(include_str!("../docs/ja/spec.md"), "| 種類 | 中身 |\n| --- | --- |\n", "\n\n");
     assert_eq!(table.lines().map(|line| between(line, "| `", "` |")).collect::<Vec<_>>(), kinds());
     for kind in kinds() {
         let make = |lang: &str| {
@@ -71,7 +71,7 @@ fn every_kind() {
             assert_eq!(scene.json(&["check", "-C", "worn-blade"], 0).at("problems").list(), [], "{kind}");
             FILES_OF_A_KIND.map(|file| {
                 let text = scene.text(&format!("worn-blade/{file}"));
-                assert!(!text.contains('@') && !text.contains("{{"), "{kind}\n{text}"); // 埋め忘れ
+                assert!(!text.contains('@') && !text.contains("{{"), "{kind}\n{text}"); // a blank that was not filled in
                 text
             })
         };
@@ -84,7 +84,7 @@ fn every_kind() {
     assert_eq!(scene.json(&["new", "first-blade", "--template", "organ"], 2).at("problems").list().len(), 1);
 }
 
-/// 製品の名前が、ひな形で使っている部品や段階の名前と重なっても、コンパイルできる名前にする
+/// Even if the product is named like a part or a step that the template uses, it gets a name that compiles
 #[test]
 fn a_name_the_kind_uses() {
     let scene = Scene::new();
@@ -95,7 +95,7 @@ fn a_name_the_kind_uses() {
     }
 }
 
-/// 見本は短い（docs/design.md の G1。空行は除く）
+/// The sample is short (G1 in docs/design.md, not counting blank lines)
 #[test]
 fn a_short_sample() {
     let scene = Scene::new();
@@ -106,7 +106,7 @@ fn a_short_sample() {
     }
 }
 
-/// 番号の記録は、最初の check が作る。作ってすぐコミットしても、見本のつまみを自由に書き換えられる
+/// The first check makes the record of numbers. Even if you commit right after creating the product, you can freely rewrite the knobs of the sample
 #[test]
 fn rewriting_the_sample() {
     let scene = Scene::new();
@@ -117,7 +117,7 @@ fn rewriting_the_sample() {
     scene.put("first-blade/volund.toml", replaced(&settings, "max     = 24.0", "max     = 36.0"));
     scene.git(&["commit", "-q", "-a", "-m", "test"]);
     let data = scene.json(&["check", "-C", "first-blade"], 1);
-    assert_eq!(places(&[only(&data)]), ["C03 volund.lock"]); // 記録を、まだコミットしていない
+    assert_eq!(places(&[only(&data)]), ["C03 volund.lock"]); // the record is not committed yet
     scene.commit();
     assert_eq!(scene.json(&["check", "-C", "first-blade"], 0).at("problems").list(), []);
 }
@@ -128,22 +128,22 @@ fn nothing_is_overwritten() {
     fs::create_dir(scene.path("empty")).unwrap();
     scene.json(&["new", "empty"], 0);
     let before = contents(&scene, "empty");
-    assert!(text(only(&scene.json(&["new", "empty"], 2)), "title").contains("空ではない"));
+    assert!(text(only(&scene.json(&["new", "empty"], 2)), "title").contains("is not empty"));
     assert_eq!(contents(&scene, "empty"), before);
     scene.put("file", "x");
     scene.json(&["new", "file"], 2);
     assert_eq!(scene.text("file"), "x");
 }
 
-/// ファイルを作れない所
+/// A place where files cannot be created
 #[cfg(target_os = "linux")]
 #[test]
 fn a_place_that_cannot_be_written() {
     let data = Scene::new().json(&["new", "first-blade", "-C", "/proc"], 2);
-    assert_eq!(text(only(&data), "title"), "first-blade を作れない");
+    assert_eq!(text(only(&data), "title"), "cannot create first-blade");
 }
 
-/// 同じ名前で同時に作っても、できるのは 1 つで、中身がそろっている
+/// Even if the same name is created several times at once, only 1 is made, and its contents are complete
 #[test]
 fn several_at_once() {
     let scene = Scene::new();
@@ -173,7 +173,7 @@ fn names() {
     ];
     for (name, better) in cases {
         let data = scene.json(&["new", name], 2);
-        assert!(text(only(&data), "fix").starts_with(&format!("{better} ")), "{}", data.pretty());
+        assert_eq!(text(only(&data), "fix"), format!("write it like {better}"), "{}", data.pretty());
     }
     assert_eq!(fs::read_dir(&scene.root).unwrap().count(), 0);
     scene.json(&["new", &long[1..]], 0);
@@ -195,7 +195,7 @@ fn id_and_maker() {
     scene.json(&["check", "-C", "wide"], 0);
 }
 
-/// UTF-8 でない文字
+/// Text that is not UTF-8
 #[cfg(unix)]
 #[test]
 fn a_maker_that_is_not_utf8() {
@@ -204,7 +204,7 @@ fn a_maker_that_is_not_utf8() {
     assert!(text(only(&data), "title").contains("--maker"));
 }
 
-/// 製品の名前が、Rust・標準ライブラリ・VOLUND・ひな形の使う名前でも、警告なしでコンパイルできる
+/// Even if the product is named like something in Rust, the standard library, VOLUND or the template, it compiles without warnings
 #[test]
 fn names_used_by_others() {
     let taken = ["params", "effect", "block", "buffer", "context", "setup", "default", "option", "result", "string", "vec", "box"];
@@ -213,10 +213,10 @@ fn names_used_by_others() {
     for name in names.iter().chain(&taken) {
         scene.json(&["new", name], 0);
     }
-    // 1 つのワークスペースにまとめて、VOLUND のコンパイルを 1 回で済ませる
+    // put them all in 1 workspace, so that VOLUND is compiled only once
     for name in names.iter().chain(&taken) {
         let said = finish(scene.volund(&["forge", "-C", name]).env("CARGO", "no-such-cargo"));
-        assert_eq!(said.code, Some(3), "{}", said.err); // build/ の中のコードだけができる
+        assert_eq!(said.code, Some(3), "{}", said.err); // only the code in build/ is made
         let library = "[lib]\ncrate-type = [\"cdylib\"]\n[dependencies]\nvolund = { path = \"../x/build/volund\" }\n";
         scene.put(&format!("{name}/Cargo.toml"), format!("[package]\nname = \"{name}\"\nedition = \"2024\"\n{library}"));
     }

@@ -1,4 +1,4 @@
-//! 窓のボタン：並び、押したとき、長押し、進み具合、キー、音に届くまで（docs/spec.md 5.5・11.1）
+//! Buttons in the window: layout, pressing, holding, progress, keys, and all the way to the sound (docs/spec.md 5.5 and 11.1)
 
 use super::press::{ACTIONS, Louder, SHORT};
 use super::view::SAMPLE;
@@ -20,7 +20,7 @@ use crate::view::sheet::{DARK, LIGHT, NAME, Sheet, Theme};
 
 const NAMES: [&str; 8] = ["Learn", "Clear", "Tap", "Capture Room Noise", "Freeze", "Reset Peak Hold", "Undo", "Randomize"];
 
-/// 見本に、ボタンを `count` 個足す。奇数番目は長押し。見た目は `look` から順に、1 つずつ違うもの
+/// Adds `count` buttons to the sample. Every other one is a hold. The looks run in order from `look`, two buttons to each
 fn dressed(plain: &'static PluginInfo, count: usize, look: usize) -> &'static PluginInfo {
     let action = |i: usize| ActionInfo { id: NAMES[i], name: NAMES[i], help: "", slot: i, look: beat::ALL[(look + i / 2) % beat::ALL.len()], feel: if i % 2 == 1 { Feel::Hold } else { Feel::Press } };
     let actions = (0..count).map(action).collect::<Vec<_>>().leak();
@@ -49,13 +49,13 @@ impl Desk {
         }
         let mut acts = Vec::new();
         self.screen.touch(&Touch { phase, at: p, from: self.from, turn: at(0.0, 0.0), taps: 1, fine: false }, &mut acts);
-        assert!(acts.iter().all(|act| !matches!(act, Act::Press(_))), "押したことは、まとめて presses() で渡す");
+        assert!(acts.iter().all(|act| !matches!(act, Act::Press(_))), "presses are handed over together, through presses()");
     }
-    /// ここまでに決まったもの
+    /// What was decided so far
     fn presses(&mut self) -> Vec<usize> {
         self.screen.presses().collect()
     }
-    /// 1/60 秒ずつ進める。戻り値は、動き続けた長さ
+    /// Moves on by 1/60 of a second at a time. Returns how long it kept moving
     fn wait(&mut self, seconds: f32) -> f32 {
         let mut moved = 0.0;
         for i in 0..(seconds * 60.0).round() as usize {
@@ -75,7 +75,7 @@ impl Desk {
         self.screen.paint_into(&mut to);
         to
     }
-    /// 製品が見せた進み具合を、窓に届ける
+    /// Delivers the progress shown by the product to the window
     fn show(&mut self, button: usize, values: &[f32]) {
         let mut news = News { rate: 48000.0, ..News::default() };
         news.shown = (0..self.screen.face.buttons.len()).map(|i| if i == button { values.to_vec() } else { vec![0.0; values.len()] }).collect();
@@ -87,22 +87,22 @@ pub(super) const PUSHES: [Push; 4] = [Push::Rest, Push::Down, Push::Filling, Pus
 pub(super) const TURNS: [Turn; 7] = [Turn::Down, Turn::Enter, Turn::Wait, Turn::Up, Turn::Lost, Turn::Full, Turn::Done];
 
 #[test]
-fn ボタン_表の約束() {
+fn button_promises_of_the_table() {
     for (push, feel, turn) in PUSHES.iter().flat_map(|p| [Feel::Press, Feel::Hold, Feel::Either].map(|f| (*p, f))).flat_map(|(p, f)| TURNS.map(|t| (p, f, t))) {
         let (to, act) = next(push, feel, turn);
-        let what = format!("{feel:?} の {push:?}、{turn:?} → {to:?}、{act:?}");
+        let what = format!("{feel:?}: {push:?}, {turn:?} → {to:?}, {act:?}");
         let fires = matches!(act, Do::Tap | Do::Fire | Do::Complete);
-        assert!(!fires || to == Push::Rest, "決まったら、離れたことにする。続けて 2 回は決まらない：{what}");
-        assert!(!fires || push != Push::Rest || turn == Turn::Enter, "押していないのに、決まらない：{what}");
-        assert!(!fires || !matches!(turn, Turn::Lost | Turn::Done | Turn::Down | Turn::Wait), "決まるのは、離す・Enter・最後まで押す、だけ：{what}");
-        assert!(!(fires && feel == Feel::Hold) || turn == Turn::Full, "長押しは、最後まで押さないと決まらない：{what}");
-        assert!(turn != Turn::Lost || to == Push::Rest, "取り上げられたら、離れる：{what}");
-        assert!(turn != Turn::Done || to == push, "製品の作業が終わっても、押しは消えない：{what}");
-        assert!(!matches!(turn, Turn::Up | Turn::Wait) || push != Push::Alone || to == push, "Enter で始めた長押しは、指と関係ない：{what}");
+        assert!(!fires || to == Push::Rest, "once it counts, it is let go. It never counts twice in a row: {what}");
+        assert!(!fires || push != Push::Rest || turn == Turn::Enter, "it does not count without a press: {what}");
+        assert!(!fires || !matches!(turn, Turn::Lost | Turn::Done | Turn::Down | Turn::Wait), "only letting go, Enter and holding to the end count: {what}");
+        assert!(!(fires && feel == Feel::Hold) || turn == Turn::Full, "a hold only counts when held to the end: {what}");
+        assert!(turn != Turn::Lost || to == Push::Rest, "when it is taken away, it is let go: {what}");
+        assert!(turn != Turn::Done || to == push, "a press does not vanish when the work of the product ends: {what}");
+        assert!(!matches!(turn, Turn::Up | Turn::Wait) || push != Push::Alone || to == push, "a hold started with Enter has nothing to do with the finger: {what}");
     }
 }
 
-/// 起こすこと
+/// What to make happen
 #[derive(Clone, Copy, Debug, PartialEq)]
 enum Event {
     Down,
@@ -111,22 +111,22 @@ enum Event {
     UpOut,
     Leave,
     Enter,
-    /// 少し待つ
+    /// Wait a little
     Short,
-    /// 長押しが決まるまで待つ
+    /// Wait until a hold counts
     Long,
-    /// 製品の作業が終わる
+    /// The work of the product ends
     Done,
 }
 const EVENTS: [Event; 9] = [Event::Down, Event::Out, Event::Up, Event::UpOut, Event::Leave, Event::Enter, Event::Short, Event::Long, Event::Done];
 
-/// どの順番で押しても、押した分だけ決まり、最後は必ず元の絵で止まる
+/// In whatever order it is pressed, exactly the presses count, and in the end it always comes to rest on the first picture
 #[test]
-fn ボタン_全部の順番で_押した分だけ決まる() {
+fn button_in_every_order_counts_exactly_what_was_pressed() {
     for feel in [Feel::Press, Feel::Hold] {
         let area = Area { x0: 0.0, y0: 0.0, x1: 98.0, y1: 38.0 };
         let mut button = Button::new("Learn", &beat::LAP, feel, area);
-        // 指で押しているか、Enter の長押しが進んでいるか
+        // Whether the finger is pressing, or a hold started with Enter is going on
         let (mut finger, mut alone) = (false, false);
         for (n, event) in every_order(&EVENTS, 5).into_iter().enumerate() {
             let (p, out) = (at(40.0, 20.0), at(40.0, -90.0));
@@ -171,32 +171,32 @@ fn ボタン_全部の順番で_押した分だけ決まる() {
                 }
                 Event::Done => button.hear(&[1.0, 0.0]),
             }
-            assert_eq!(fired, want, "{feel:?} の {n} 番目の {event:?}");
+            assert_eq!(fired, want, "{feel:?}, number {n}, {event:?}");
         }
         button.leave();
         (0..240).for_each(|_| _ = button.step(1.0 / 60.0));
-        assert_eq!(button.step(1.0 / 60.0), (false, false), "{feel:?}：止まらない");
+        assert_eq!(button.step(1.0 / 60.0), (false, false), "{feel:?}: it does not stop");
     }
 }
 
-/// つまみと同じ列にそろい、窓の中で、ほかのものと重ならない
+/// They line up with the columns of the knobs, inside the window, without overlapping anything else
 #[test]
-fn ボタン_並び() {
+fn button_layout() {
     for count in 1..=8 {
         let info = with(&SAMPLE, count);
         let (plain, face) = (Face::standard(&SAMPLE), Face::standard(info));
-        assert_eq!((face.width, face.buttons.len()), (plain.width, count), "ボタンのために、横には広げない");
+        assert_eq!((face.width, face.buttons.len()), (plain.width, count), "the window does not get wider for buttons");
         assert!(face.height >= plain.height && Face::standard(with(&SAMPLE, 0)).height == plain.height);
         let areas: Vec<_> = face.parts.iter().map(|part| part.area).chain(face.buttons.iter().copied()).collect();
         for (i, a) in areas.iter().enumerate() {
-            assert!(a.x0 >= 0.0 && a.y0 >= 0.0 && a.x1 <= face.width && a.y1 <= face.height, "{count} 個の {i} 番");
-            assert!(areas[..i].iter().all(|b| a.x1 <= b.x0 || b.x1 <= a.x0 || a.y1 <= b.y0 || b.y1 <= a.y0), "{count} 個の {i} 番が重なる");
+            assert!(a.x0 >= 0.0 && a.y0 >= 0.0 && a.x1 <= face.width && a.y1 <= face.height, "number {i} with {count}");
+            assert!(areas[..i].iter().all(|b| a.x1 <= b.x0 || b.x1 <= a.x0 || a.y1 <= b.y0 || b.y1 <= a.y0), "number {i} with {count} overlaps");
         }
         for button in &face.buttons {
-            assert!(plain.parts.iter().any(|part| part.area.x0 == button.x0), "つまみの列にそろっていない");
+            assert!(plain.parts.iter().any(|part| part.area.x0 == button.x0), "not in line with the columns of the knobs");
         }
     }
-    // 選ぶものの右に空きがあれば、そこに入り、窓は高くならない。名前の下の線と、枠の下がそろう
+    // If there is room to the right of the choices, it goes there and the window gets no taller. The line under the name and the bottom edge align
     let params: &'static [ParamInfo] = SAMPLE.params.iter().filter(|p| !["room", "limit", "phase"].contains(&p.id)).cloned().collect::<Vec<_>>().leak();
     let few: &'static PluginInfo = Box::leak(Box::new(PluginInfo { params, ..SAMPLE }));
     let (plain, one, two) = (Face::standard(few), Face::standard(with(few, 1)), Face::standard(with(few, 4)));
@@ -205,9 +205,9 @@ fn ボタン_並び() {
     assert!(one.buttons[0].x0 >= shape.x1 && two.height > plain.height && two.buttons[0].x0 == shape.x0);
 }
 
-/// 押して離すと 1 回。外で離すか、取り上げられたら、取りやめ。どの見た目でも、押したことが見えて、元の絵に戻る
+/// Press and let go: once. Letting go outside or having it taken away calls it off. In every look the press shows, and the first picture comes back
 #[test]
-fn ボタン_押して離すと_1_回() {
+fn button_press_and_let_go_counts_once() {
     (0..beat::ALL.len()).for_each(tap);
 }
 fn tap(look: usize) {
@@ -217,15 +217,15 @@ fn tap(look: usize) {
     let still = desk.picture();
     desk.touch(Phase::Down, p);
     assert_eq!(desk.presses(), []);
-    assert!(desk.wait(0.05) > 0.0 && desk.picture() != still, "{name}：押したことが、すぐ見えない");
-    assert!(desk.wait(2.0) < 0.5, "{name}：押したまま止まっていても、描き直している");
+    assert!(desk.wait(0.05) > 0.0 && desk.picture() != still, "{name}: the press does not show at once");
+    assert!(desk.wait(2.0) < 0.5, "{name}: it keeps drawing even while held still");
     desk.touch(Phase::Up, p);
     assert_eq!(desk.presses(), [0]);
     desk.wait(0.05);
-    assert!(desk.picture() != still, "{name}：離したことが見えない");
+    assert!(desk.picture() != still, "{name}: letting go does not show");
     let moved = desk.wait(3.0);
-    assert!(moved < life + 0.05 && desk.picture() == still, "{name}：{moved} 秒たっても、元の絵に戻らない");
-    // 同じ 1 枚の間に押して離しても、押したことが見える
+    assert!(moved < life + 0.05 && desk.picture() == still, "{name}: after {moved} seconds the first picture is still not back");
+    // Even when pressed and let go within the same frame, the press shows
     desk.touch(Phase::Down, p);
     desk.touch(Phase::Up, p);
     desk.wait(0.05);
@@ -237,7 +237,7 @@ fn tap(look: usize) {
         desk.touch(out, at(p.x, p.y - 80.0));
         assert!(desk.wait(3.0) < life + 0.05 && desk.presses().is_empty() && desk.picture() == still, "{name}");
     }
-    // 続けて速く押した分も、全部届く
+    // Presses in quick succession all arrive too
     (0..5).for_each(|_| {
         desk.touch(Phase::Down, p);
         desk.touch(Phase::Up, p);
@@ -245,9 +245,9 @@ fn tap(look: usize) {
     assert_eq!(desk.presses(), [0; 5]);
 }
 
-/// 最後まで押すと、離す前に 1 回だけ決まる
+/// Held to the end, it counts once, before letting go
 #[test]
-fn ボタン_長押し() {
+fn button_hold() {
     (0..beat::ALL.len()).for_each(hold);
 }
 fn hold(look: usize) {
@@ -257,16 +257,16 @@ fn hold(look: usize) {
     let still = desk.picture();
     desk.touch(Phase::Down, p);
     desk.wait(0.8);
-    assert_eq!(desk.presses(), [], "早すぎる");
+    assert_eq!(desk.presses(), [], "too early");
     desk.touch(Phase::Up, p);
-    assert!(desk.wait(3.0) < life.max(1.0) + 0.05 && desk.presses().is_empty() && desk.picture() == still, "{name}：途中でやめたら、元に戻る");
+    assert!(desk.wait(3.0) < life.max(1.0) + 0.05 && desk.presses().is_empty() && desk.picture() == still, "{name}: when called off halfway, it goes back");
     desk.touch(Phase::Down, p);
     desk.wait(1.0);
     assert_eq!(desk.presses(), [1]);
     desk.wait(3.0);
     desk.touch(Phase::Up, p);
-    assert!(desk.wait(3.0) < 1.0 && desk.presses().is_empty() && desk.picture() == still, "{name}：押し続けても、1 回だけ");
-    // 押したまま外へ出ると、取りやめ
+    assert!(desk.wait(3.0) < 1.0 && desk.presses().is_empty() && desk.picture() == still, "{name}: held on and on, it counts only once");
+    // Moving outside while holding calls it off
     desk.touch(Phase::Down, p);
     desk.wait(0.5);
     desk.touch(Phase::Move, at(p.x, p.y - 80.0));
@@ -274,19 +274,19 @@ fn hold(look: usize) {
     assert!(desk.presses().is_empty());
 }
 
-/// 製品が見せた進み具合が、絵で分かる。どの見た目でも、進むたびに違う絵になり、終わると元に戻る
+/// The progress shown by the product can be seen in the picture. In every look each step gives another picture, and at the end it goes back
 #[test]
-fn ボタン_進み具合は_どの見た目でも見える() {
+fn button_progress_shows_in_every_look() {
     for (look, &Look { name, .. }) in beat::ALL.iter().enumerate() {
         let mut desk = Desk::of(dressed(&SAMPLE, 1, look));
         let still = desk.picture();
         let mut seen = vec![still.clone()];
         for part in [0.1, 0.3, 0.5, 0.7, 0.9] {
             desk.show(0, &[part]);
-            assert!(desk.wait(1.0) < 0.6, "{name}：着いたあとも動き続けている");
+            assert!(desk.wait(1.0) < 0.6, "{name}: it keeps moving even after it arrived");
             let now = desk.picture();
             let far = |a: &[u32]| a.iter().zip(&now).filter(|(a, b)| (**a & 0xff).abs_diff(**b & 0xff) > 0x60).count();
-            assert!(seen.iter().all(|before| far(before) > 25), "{name}：{part} まで進んだことが見えない");
+            assert!(seen.iter().all(|before| far(before) > 25), "{name}: it does not show that it got to {part}");
             seen.push(now);
         }
         desk.show(0, &[1.0, 0.0]);
@@ -294,9 +294,9 @@ fn ボタン_進み具合は_どの見た目でも見える() {
     }
 }
 
-/// 絵が跳ばない。時計が切り替わる所の前とあとで、同じ絵になる。はみ出しは、隣の列に届かないところまで
+/// The picture does not jump. Just before and after the clock switches, it is the same. What sticks out does not reach the next column
 #[test]
-fn ボタン_動きがつながっている() {
+fn button_movement_is_joined() {
     let area = Area { x0: 40.0, y0: 40.0, x1: 138.0, y1: 76.0 };
     let picture = |look: &Look, beat: &Beat, theme: Theme| {
         let mut canvas = Canvas::new(180, 116, theme.ground);
@@ -307,7 +307,7 @@ fn ボタン_動きがつながっている() {
         canvas.paint(|tile| (0..tile.height).for_each(|y| out[(tile.y + y) * 180 + tile.x..][..tile.width].copy_from_slice(&tile.pixels[y * TILE..][..tile.width])));
         out
     };
-    // いちばん違う所の、明るさの差の合計（真っ黒と真っ白の 1 画素が 1）
+    // The sum of the differences in brightness (one pixel of pure black against pure white is 1)
     let far = |a: &[u32], b: &[u32]| a.iter().zip(b).map(|(a, b)| (a & 0xff).abs_diff(b & 0xff) as f32 / 255.0).sum::<f32>();
     let mut bad = Vec::new();
     for &look in beat::ALL {
@@ -320,18 +320,18 @@ fn ボタン_動きがつながっている() {
             let mut check = |what: &str, a: Vec<u32>, b: Vec<u32>, most: f32| {
                 let gap = far(&a, &b);
                 if gap > most {
-                    bad.push(format!("{name}：{what}で、絵が {gap:.1} だけ跳ぶ"));
+                    bad.push(format!("{name}: {what}, the picture jumps by {gap:.1}"));
                 }
             };
-            check("押した瞬間", rest.clone(), draw(Beat { held: 1.0e-4, ..still }), 2.0);
-            check("離した瞬間", draw(down), draw(Beat { gone: 0.0, fired: true, ..down }), 12.0);
-            check("取りやめた瞬間", draw(down), draw(Beat { gone: 0.0, ..down }), 2.0);
-            check("動きの終わり", draw(Beat { gone: life, fired: true, ..down }), rest.clone(), 40.0);
-            check("取りやめの終わり", draw(Beat { gone: life, ..down }), rest.clone(), 2.0);
-            check("進み始め", rest.clone(), draw(Beat { way: 1.0e-4, ..still }), 6.0);
-            check("長押しの始まり", draw(down), draw(Beat { way: 1.0e-4, hold: true, ..down }), 6.0);
-            check("終わったあとの終わり", draw(Beat { full: 1.0, ..still }), rest.clone(), 12.0);
-            // どの時刻でも、ボタンの外へは 22 画素まで（隣の列までは 28 画素）
+            check("at the moment of the press", rest.clone(), draw(Beat { held: 1.0e-4, ..still }), 2.0);
+            check("at the moment of letting go", draw(down), draw(Beat { gone: 0.0, fired: true, ..down }), 12.0);
+            check("at the moment of calling it off", draw(down), draw(Beat { gone: 0.0, ..down }), 2.0);
+            check("at the end of the movement", draw(Beat { gone: life, fired: true, ..down }), rest.clone(), 40.0);
+            check("at the end of calling it off", draw(Beat { gone: life, ..down }), rest.clone(), 2.0);
+            check("at the start of the progress", rest.clone(), draw(Beat { way: 1.0e-4, ..still }), 6.0);
+            check("at the start of a hold", draw(down), draw(Beat { way: 1.0e-4, hold: true, ..down }), 6.0);
+            check("at the end after it is done", draw(Beat { full: 1.0, ..still }), rest.clone(), 12.0);
+            // At any time, at most 22 pixels outside the button (the next column is 28 pixels away)
             let ways = (0..40).map(|i| i as f32 / 40.0);
             let all = ways.clone().map(|t| Beat { held: t * 0.2, ..still }).chain(ways.clone().map(|t| Beat { gone: t * life, fired: true, ..down })).chain(ways.clone().map(|t| Beat { way: t, hold: true, ..down })).chain(ways.map(|t| Beat { full: t, ..still }));
             for beat in all {
@@ -339,7 +339,7 @@ fn ボタン_動きがつながっている() {
                 for (i, x) in draw(beat).into_iter().enumerate().filter(|(_, x)| (x & 0xff).abs_diff(ground) > 8) {
                     let p = at((i % 180) as f32 + 0.5, (i / 180) as f32 + 0.5);
                     if !area.grown(22.0).has(p) {
-                        bad.push(format!("{name}：{p:?} まではみ出す（{x:x}）。{beat:?}"));
+                        bad.push(format!("{name}: sticks out as far as {p:?} ({x:x}). {beat:?}"));
                         break;
                     }
                 }
@@ -349,9 +349,9 @@ fn ボタン_動きがつながっている() {
     assert!(bad.is_empty(), "{bad:#?}");
 }
 
-/// 長い名前でも、枠の外に出ない
+/// Even a long name does not go outside the edge
 #[test]
-fn ボタン_長い名前() {
+fn button_long_names() {
     let area = Area { x0: 40.0, y0: 40.0, x1: 138.0, y1: 76.0 };
     let names = ["Learn", "Capture Room Noise", "Automatic Gain Compensation Mode", "WWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWW", "i"];
     let (wide, high) = (180 * names.len(), 116 * beat::ALL.len());
@@ -361,10 +361,10 @@ fn ボタン_長い名前() {
             let mut canvas = Canvas::new(180, 116, LIGHT.ground);
             let mut sheet = Sheet::new(&LIGHT, 1.0);
             (look.draw)(&Beat::still(area), name, &mut sheet);
-            // 字が、読めない大きさまで縮まない
+            // the text does not shrink to a size that cannot be read
             for shape in &sheet.out {
                 if let Shape::Text { how, .. } = &shape.shape {
-                    assert!(how.size >= NAME.size * 0.75, "{}：{name} {}", look.name, how.size);
+                    assert!(how.size >= NAME.size * 0.75, "{}: {name} {}", look.name, how.size);
                 }
             }
             canvas.show(0, sheet.out);
@@ -373,7 +373,7 @@ fn ボタン_長い名前() {
                     for x in 0..tile.width {
                         let (px, py, color) = (tile.x + x, tile.y + y, tile.pixels[y * TILE + x]);
                         out[(row * 116 + py) * wide + column * 180 + px] = color;
-                        assert!(color & 0xff > 0xf0 || area.grown(3.0).has(at(px as f32 + 0.5, py as f32 + 0.5)), "{}：{name}", look.name);
+                        assert!(color & 0xff > 0xf0 || area.grown(3.0).has(at(px as f32 + 0.5, py as f32 + 0.5)), "{}: {name}", look.name);
                     }
                 }
             });
@@ -385,9 +385,9 @@ fn ボタン_長い名前() {
     }
 }
 
-/// 押した場所で、動きが違う
+/// It moves differently depending on where it is pressed
 #[test]
-fn ボタン_押した場所で違う動き() {
+fn button_moves_differently_by_where_it_is_pressed() {
     let same: Vec<&str> = (0..beat::ALL.len())
         .filter(|&look| {
             let [left, right] = [-30.0, 30.0].map(|x| {
@@ -401,31 +401,31 @@ fn ボタン_押した場所で違う動き() {
         })
         .map(|look| beat::NAMES[look])
         .collect();
-    assert_eq!(same, ["strike", "curl", "shut"], "この 3 つは、まんなかから動く");
+    assert_eq!(same, ["strike", "curl", "shut"], "these 3 move from the middle");
 }
 
-/// 標準の見た目では、進み具合が枠の線になる。止まっている間は描き直さず、終わると元の絵に戻る
+/// In the standard look the progress becomes the line of the rim. At rest nothing is drawn again, and at the end the first picture comes back
 #[test]
-fn ボタン_進み具合() {
+fn button_progress() {
     let mut desk = Desk::new(4);
     let still = desk.picture();
     let ink = |picture: &[u32]| picture.iter().filter(|&&x| x & 0xff < 0x60).count();
     let mut before = ink(&still);
     for part in [0.25, 0.5, 0.75, 1.0] {
         desk.show(0, &[part - 0.1, part]);
-        assert!(desk.wait(1.0) < 0.5, "着いたあとも動き続けている");
+        assert!(desk.wait(1.0) < 0.5, "it keeps moving even after it arrived");
         let now = ink(&desk.picture());
-        assert!(now > before + 80, "{part}：線が伸びない（{before} → {now}）");
+        assert!(now > before + 80, "{part}: the line does not grow ({before} → {now})");
         before = now;
     }
-    // 1 まで行って、同じ 1 枚の間に 0 に戻っても、終わったことが見える
+    // Even when it goes up to 1 and back to 0 within the same frame, it shows that it is done
     desk.show(0, &[0.0]);
     let done = desk.wait(0.05) > 0.0 && ink(&desk.picture()) > before;
     assert!(done && desk.wait(2.0) < 1.05 && desk.picture() == still);
     desk.show(0, &[0.9, 1.0, 0.0]);
     desk.wait(0.05);
     assert!(ink(&desk.picture()) > before && desk.wait(2.0) < 1.05 && desk.picture() == still);
-    // 途中でやめたら、線が縮むだけ
+    // When it stops halfway, the line only shrinks
     desk.show(0, &[0.5]);
     desk.wait(1.0);
     let half = ink(&desk.picture());
@@ -438,9 +438,9 @@ fn ボタン_進み具合() {
     }
 }
 
-/// 押している途中で、製品の作業が終わっても、その押しは消えない
+/// Even when the work of the product ends in the middle of a press, that press does not vanish
 #[test]
-fn ボタン_終わる瞬間に押しても届く() {
+fn button_pressed_just_as_the_work_ends_still_arrives() {
     let mut desk = Desk::new(2);
     for (button, seconds) in [(0, 0.05), (1, 1.0)] {
         let p = desk.middle(button);
@@ -455,9 +455,9 @@ fn ボタン_終わる瞬間に押しても届く() {
     }
 }
 
-/// キーだけでも押せる。長押しは、Enter で始まり、Escape でやめる
+/// It can be pressed with keys alone. A hold starts with Enter and is called off with Escape
 #[test]
-fn ボタン_キー() {
+fn button_keys() {
     let mut desk = Desk::new(2);
     let key = |desk: &mut Desk, key| desk.screen.key(key, false, &mut Vec::new());
     let parts = desk.screen.face.parts.len();
@@ -465,31 +465,31 @@ fn ボタン_キー() {
     let marked = desk.picture();
     assert!(key(&mut desk, Key::Enter));
     assert_eq!(desk.presses(), [0]);
-    assert!(!key(&mut desk, Key::Up) && !key(&mut desk, Key::Char('5')) && !key(&mut desk, Key::Char(' ')), "使わないキーは、ホストに返す");
+    assert!(!key(&mut desk, Key::Up) && !key(&mut desk, Key::Char('5')) && !key(&mut desk, Key::Char(' ')), "keys it does not use go back to the host");
     desk.wait(2.0);
     assert!(desk.picture() == marked);
     assert!(key(&mut desk, Key::Tab) && key(&mut desk, Key::Enter));
     desk.wait(0.5);
     assert!(key(&mut desk, Key::Escape));
     desk.wait(2.0);
-    assert!(desk.presses().is_empty() && !key(&mut desk, Key::Enter), "Escape で、印も消える");
+    assert!(desk.presses().is_empty() && !key(&mut desk, Key::Enter), "Escape takes the mark away too");
     (0..parts + 2).for_each(|_| assert!(key(&mut desk, Key::Tab)));
     assert!(key(&mut desk, Key::Enter));
     desk.wait(1.0);
     assert_eq!(desk.presses(), [1]);
-    assert!(key(&mut desk, Key::Tab) && key(&mut desk, Key::End), "次は、初めのつまみに戻る");
+    assert!(key(&mut desk, Key::Tab) && key(&mut desk, Key::End), "after that, back to the first knob");
 }
 
-/// でたらめに触っても、押した数と決まった数が合い、最後は元の絵で止まる
+/// Even touched at random, the number of presses matches the number that count, and in the end it rests on the first picture
 #[test]
-fn ボタン_でたらめに触る() {
+fn button_touched_at_random() {
     let mut dice = Dice(35);
     let mut desk = Desk::new(8);
     desk.wait(1.0);
     let still = desk.picture();
     let mut all = 0;
     for _ in 0..4000 {
-        // ボタンのまわりだけ。つまみと一覧は、ほかの試験で見る
+        // only around the buttons. Knobs and lists are covered by other tests
         let (mid, away) = (desk.middle(dice.below(8)), if dice.unit() < 0.2 { 90.0 } else { 12.0 });
         let p = at(mid.x + (dice.unit() as f32 - 0.5) * away, mid.y + (dice.unit() as f32 - 0.5) * away);
         let phase = [Phase::Down, Phase::Move, Phase::Move, Phase::Up, Phase::Up, Phase::Leave, Phase::Over][dice.below(7)];
@@ -511,9 +511,9 @@ fn ボタン_でたらめに触る() {
     assert!(desk.presses().is_empty() && desk.picture() == still);
 }
 
-/// 窓で押した分が、鳴っている製品に、押した数だけ届く。始める前の分も
+/// What is pressed in the window reaches the product as it plays, exactly as many times as it was pressed. Also what was pressed before the start
 #[test]
-fn ボタン_音に届く() {
+fn button_reaches_the_sound() {
     let (it, mut stage) = Instance::new(Product { info: &SHORT, create: make::<Louder> });
     it.press(0);
     assert!(it.activate(&mut stage, 48000.0));
@@ -521,16 +521,16 @@ fn ボタン_音に届く() {
         let (input, mut out) = ([1.0_f32; 320], [0.0_f32; 320]);
         let (from, to) = ([input.as_ptr(); 2], [out.as_mut_ptr(); 2]);
         stage.begin(it, 320);
-        // SAFETY: どれも同じ長さで、この関数が終わるまで動かない
+        // SAFETY: all have the same length and do not move until this function is over
         let io = unsafe { crate::runtime::engine::Io::new(&from, &[], &to) };
         assert_eq!(stage.run(&io, 0, 320), 320);
         stage.end(it);
         out[319]
     };
-    assert!((play(&it) - 0.1).abs() < 1e-6, "始める前に押した分");
+    assert!((play(&it) - 0.1).abs() < 1e-6, "what was pressed before the start");
     (0..3).for_each(|_| it.press(0));
     assert!((play(&it) - 0.4).abs() < 1e-6);
-    assert!((play(&it) - 0.4).abs() < 1e-6, "2 度届いている");
+    assert!((play(&it) - 0.4).abs() < 1e-6, "it arrived twice");
     it.press(1);
     assert_eq!(play(&it), 0.0);
     assert_eq!((ACTIONS.len(), SHORT.actions.len()), (2, 2));

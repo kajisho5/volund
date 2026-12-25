@@ -1,4 +1,4 @@
-//! 音声スレッドから窓へ、音と、製品が見せた値を届ける（docs/spec.md 5.4・11.1）
+//! Delivers the sound and the values shown by the product from the audio thread to the window (docs/spec.md 5.4 and 11.1)
 
 use super::*;
 use crate::effect::GRID;
@@ -20,7 +20,7 @@ pub(super) const READOUTS: &[ReadoutInfo] = &[
 ];
 static SHOW: PluginInfo = PluginInfo { readouts: READOUTS, replay: true, ..info(false) };
 
-/// 音を半分にして、「下げた分」として音の大きさの 10 倍を、「値」として左の最後の音を見せる
+/// Halves the sound. Shows 10 times the size of the sound as the "reduction", and the last sample on the left as the "value"
 #[derive(Default)]
 struct Show;
 impl Effect for Show {
@@ -38,7 +38,7 @@ impl Effect for Show {
     }
 }
 
-/// 値の一覧で、音がそのまま出る設定
+/// The settings with which the sound comes out unchanged, as a list of values
 fn plain() -> Vec<f64> {
     let mut values: Vec<_> = SHOW.params.iter().map(|p| if p.unit == "dB" { p.to_host(0.0) } else { 0.0 }).collect();
     values[MIX as usize - 1] = 1.0;
@@ -61,15 +61,15 @@ impl Deck {
         engine.prepare(48000.0, channels, false, &values).unwrap();
         Deck { engine, wire, channels }
     }
-    /// 曲の `at` から
+    /// From `at` of the song
     fn run(&mut self, at: usize, input: [&[f32]; 2]) -> [Vec<f32>; 2] {
         let frames = input[0].len();
         let mut out = [vec![9.0; frames], vec![9.0; frames]];
         let (from, to) = (input.map(<[f32]>::as_ptr), out.each_mut().map(|x| x.as_mut_ptr()));
-        // SAFETY: どれも frames 個あり、この関数が終わるまで動かない
+        // SAFETY: all hold frames numbers and do not move until this function is over
         let io = unsafe { Io::new(&from[..self.channels], &[], &to[..self.channels]) };
         let transport = Transport { playing: true, tempo: 120.0, beat: at as f64 / 24000.0, ..Transport::default() };
-        let watching = NoMemory::new(); // 窓が見ていても、メモリを確保しない
+        let watching = NoMemory::new(); // even with a window watching, no memory is allocated
         self.engine.place(&Place { transport, sample: Some(at as i64), has_bar: false });
         self.engine.begin_block(frames);
         assert_eq!(self.engine.run(&io, 0, frames), frames);
@@ -78,7 +78,7 @@ impl Deck {
     }
 }
 
-/// 届いたものを、つなげて残す
+/// Joins what arrived and keeps it
 #[derive(Default)]
 struct Heard {
     sound: [[Vec<f32>; 2]; 2],
@@ -97,7 +97,7 @@ fn never() -> Plan {
     Plan { usage: Use::Never, ..Plan::default() }
 }
 
-/// 製品が見せるはずの値。32 サンプルごとに 1 つ
+/// The values the product should show. One for every 32 samples
 fn wanted(input: &Audio) -> [Vec<f32>; 2] {
     let [l, r] = &input.0;
     let deepest = |(l, r): (&[f32; GRID], &[f32; GRID])| l.iter().chain(r).fold(0.0_f32, |most, x| most.max(x.abs() * 10.0));
@@ -106,7 +106,7 @@ fn wanted(input: &Audio) -> [Vec<f32>; 2] {
 }
 
 #[test]
-fn 線_書く人が追い越しても_混ざった分は渡さない() {
+fn wire_hands_over_nothing_mixed_even_when_the_writer_overtakes() {
     let ring = Ring::new(64);
     let stop = std::sync::atomic::AtomicBool::new(false);
     struct Stop<'a>(&'a std::sync::atomic::AtomicBool);
@@ -116,7 +116,7 @@ fn 線_書く人が追い越しても_混ざった分は渡さない() {
         }
     }
     std::thread::scope(|scope| {
-        let _stop = Stop(&stop); // 途中で落ちても、書くスレッドを止める
+        let _stop = Stop(&stop); // stops the writing thread even if this fails halfway
         scope.spawn(|| {
             let (mut dice, mut next) = (Dice(3), 0_u64);
             while !stop.load(Ordering::Relaxed) {
@@ -127,27 +127,27 @@ fn 線_書く人が追い越しても_混ざった分は渡さない() {
         });
         let (mut from, mut got, mut lost, mut last) = (0, Vec::new(), 0, None::<u64>);
         let (started, mut read) = (std::time::Instant::now(), 0);
-        // 追い越しは、読むスレッドが OS に止められたときに起きる。起きるまで続ける
+        // Overtaking happens when the OS pauses the reading thread. Go on until it happens
         while (lost < 1000 || read < 1_000_000) && started.elapsed().as_secs() < 20 {
             let before = from;
             ring.read(&mut from, &mut got);
-            // 掛けた数の逆をかけると、何番目に書いたものかが分かる
+            // Multiplying by the inverse of the multiplier tells which one in the order of writing it was
             let places: Vec<u64> = got.iter().map(|x| x.wrapping_mul(0xF1DE_83E1_9937_733D)).collect();
             assert!(places.windows(2).all(|two| two[1] == two[0] + 1), "{places:?}");
             if let (Some(first), Some(end)) = (places.first(), places.last()) {
-                assert_eq!(*end + 1, from, "いちばん新しいものが届いていない");
+                assert_eq!(*end + 1, from, "the newest one has not arrived");
                 assert!(*first >= before && last.is_none_or(|last| *first > last));
                 last = Some(*end);
             }
             lost += (from - before) as usize - got.len();
             read += got.len();
         }
-        assert!(lost > 0 && read > 0, "試したことにならない：消えた {lost}、届いた {read}");
+        assert!(lost > 0 && read > 0, "this tested nothing: lost {lost}, arrived {read}");
     });
 }
 
 #[test]
-fn 線_ホストが渡した音と_製品が見せた値が_そのまま届く() {
+fn wire_the_sound_of_the_host_and_the_shown_values_arrive_as_is() {
     let input = Audio::noise(9600);
     for block in [1, 7, 32, 100, 512, 4096] {
         let mut deck = Deck::new(never(), 2, &[]);
@@ -164,12 +164,12 @@ fn 線_ホストが渡した音と_製品が見せた値が_そのまま届く()
     }
 }
 
-/// 前と後を比べるメーターには、同じときの音が、1 サンプルもずれずに届く。窓をいつ開いても、読むのが遅れても
+/// A meter that compares before and after gets the sound of the same moment, not one sample apart. Whenever the window opens, and even when it reads late
 #[test]
-fn 線_前と後の音は_いつ読んでもそろっている() {
+fn wire_before_and_after_line_up_whenever_they_are_read() {
     static BOTH: PluginInfo = PluginInfo { readouts: &[ReadoutInfo { id: "c", name: "Change", unit: "", reading: Reading::Change, look: &gauge::OVERLAY }], ..SHOW };
     let wire = Wire::new(&BOTH).unwrap();
-    drop(Watch::new(&wire)); // 場所を取っておく
+    drop(Watch::new(&wire)); // takes the place in advance
     let stop = std::sync::atomic::AtomicBool::new(false);
     struct Stop<'a>(&'a std::sync::atomic::AtomicBool);
     impl Drop for Stop<'_> {
@@ -194,26 +194,26 @@ fn 線_前と後の音は_いつ読んでもそろっている() {
             let (mut watch, mut next) = (Watch::new(&wire), None);
             for _ in 0..dice.below(6) {
                 if dice.below(8) == 0 {
-                    std::thread::sleep(std::time::Duration::from_millis(1)); // その間に、書く人が追い越す
+                    std::thread::sleep(std::time::Duration::from_millis(1)); // meanwhile the writer overtakes
                 }
                 let news = watch.read(0.01);
                 let [before, after] = &news.sound;
                 assert_eq!(before[0].len(), after[0].len());
-                assert!(before[0].iter().zip(&after[1]).all(|(x, y)| *y == -x), "前と後がずれた");
+                assert!(before[0].iter().zip(&after[1]).all(|(x, y)| *y == -x), "before and after are not aligned");
                 read += before[0].len();
                 if let (Some(&first), Some(&last)) = (before[0].first(), before[0].last()) {
-                    late += usize::from(next.is_some_and(|next| next != first)); // 間が消えた
+                    late += usize::from(next.is_some_and(|next| next != first)); // a part in between was lost
                     next = Some((last + 1.0) % 60_001.0);
                 }
             }
         }
-        assert!(read > 100_000 && late >= 20, "試したことにならない：{read}、{late}");
+        assert!(read > 100_000 && late >= 20, "this tested nothing: {read}, {late}");
     });
 }
 
-/// 計算せずに覚えた音を返している間も、メーターは、その音のときの値を指す
+/// Even while remembered sound is returned without computing, the meters show the values from when that sound was computed
 #[test]
-fn 線_覚えた音を返すときは_その音の値が届く() {
+fn wire_values_of_the_remembered_sound_arrive_when_it_is_returned() {
     let input = Audio::noise(48000);
     let mut deck = Deck::new(Plan { usage: Use::Always, cost: 0.0, pace: 24, reels: 0, direct: true }, 2, &[]);
     let mut watch = Watch::new(&deck.wire);
@@ -223,13 +223,13 @@ fn 線_覚えた音を返すときは_その音の値が届く() {
             deck.run(at, input.0.each_ref().map(|x| &x[at..at + 128]));
             heard.take(&mut watch);
         }
-        assert_eq!(heard.shown, wanted(&input), "{time} 回目");
+        assert_eq!(heard.shown, wanted(&input), "time {time}");
     }
-    assert!(deck.engine.replay().map_or(0, Replay::spared) > 1500, "覚えた音を使っていない");
+    assert!(deck.engine.replay().map_or(0, Replay::spared) > 1500, "the remembered sound is not used");
 }
 
 #[test]
-fn 線_見ている窓がなければ_場所も取らず何も写さない() {
+fn wire_takes_no_place_and_copies_nothing_when_no_window_watches() {
     let input = Audio::noise(512);
     let both = input.0.each_ref().map(|x| &x[..]);
     let mut deck = Deck::new(never(), 2, &[]);
@@ -239,16 +239,16 @@ fn 線_見ている窓がなければ_場所も取らず何も写さない() {
     let mut second = Watch::new(&deck.wire);
     second.read(0.0);
     deck.run(512, both);
-    assert_eq!((first.read(0.0).sound[0][0].len(), second.read(0.0).sound[0][0].len()), (512, 512)); // 窓が 2 つでも、両方に届く
+    assert_eq!((first.read(0.0).sound[0][0].len(), second.read(0.0).sound[0][0].len()), (512, 512)); // even with 2 windows, it reaches both
     drop(first);
     assert!(deck.wire.is_watched());
     drop(second);
     assert!(!deck.wire.is_watched());
     deck.run(1024, both);
-    assert_eq!(Watch::new(&deck.wire).read(0.0).sound[1][0].len(), 0, "開く前の音が残っている");
+    assert_eq!(Watch::new(&deck.wire).read(0.0).sound[1][0].len(), 0, "sound from before the opening is still there");
 }
 
-/// 製品が知らされることを、全部、音と値に出す
+/// Puts everything the product is told into the sound and the values
 #[derive(Default)]
 struct Diary(f64);
 impl Effect for Diary {
@@ -267,12 +267,12 @@ impl Effect for Diary {
     }
 }
 
-/// Bypass・Mix・Output・Auto gain のない製品。Auto gain があると、いつも音の大きさを測るので、短い手順では進めない
+/// A product without Bypass, Mix, Output and Auto gain. With Auto gain the loudness is always measured, so it cannot go the short way
 static LEAN: PluginInfo = PluginInfo { params: SHOW.params.split_at(4).1, ..SHOW };
 
-/// 窓が見ている間は、いつもの道で計算する。見ていなければ、何も起きない所を短い手順で進む。音は 1 ビットも違わない
+/// While a window watches, it computes in the usual way. If none does, it goes the short way where nothing happens. The sound does not differ by one bit
 #[test]
-fn 線_窓が見ていても見ていなくても_同じ音になる() {
+fn wire_sounds_the_same_whether_a_window_watches_or_not() {
     for (channels, known, block) in [(2, true, 512), (2, false, 480), (1, true, 64), (2, true, 97), (1, false, 4096)] {
         let input = Audio::bursts(60_000, 3000, 3000, 21);
         let events = moves(60_000, 4000, &[GAIN], 22);
@@ -290,30 +290,30 @@ fn 線_窓が見ていても見ていなくても_同じ音になる() {
                     engine.set(param as usize - 5, x);
                 }
                 let beat = at as f64 / 24000.0;
-                let transport = Transport { playing: true, tempo: 120.0, beat, bar: beat.floor(), numerator: 1, denominator: 4 }; // 1 拍で 1 小節
+                let transport = Transport { playing: true, tempo: 120.0, beat, bar: beat.floor(), numerator: 1, denominator: 4 }; // one bar for every beat
                 engine.place(&Place { transport, sample: known.then_some(at as i64), has_bar: known });
                 engine.begin_block(to - at);
                 let (from, into) = (input.0.each_ref().map(|x| x[at..].as_ptr()), out.each_mut().map(|x| x[at..].as_mut_ptr()));
-                // SAFETY: どれも to - at 個あり、この文が終わるまで動かない
+                // SAFETY: all hold to - at numbers and do not move until this statement is over
                 let io = unsafe { Io::new(&from[..channels], &[], &into[..channels]) };
                 assert_eq!(engine.run(&io, 0, to - at), to - at);
                 tails.push(engine.tail());
             }
             (out, tails, engine.short)
         });
-        assert!((&heard[0].0, &heard[0].1) == (&heard[1].0, &heard[1].1), "{channels} ch、{block} ずつ");
-        // 1,875 個のうち、何かが起きる格子だけが、いつもの道を通る。音が止んでから休むまでも、短い手順
+        assert!((&heard[0].0, &heard[0].1) == (&heard[1].0, &heard[1].1), "{channels} ch, {block} at a time");
+        // Out of 1,875 cells, only those where something happens go the usual way. From the end of the sound until the rest it is the short way too
         let [(.., [short, dozed]), (.., watched)] = [&heard[0], &heard[1]];
-        assert!(block % GRID != 0 || short + dozed >= 1700, "{channels} ch、{block} ずつ：{short} ＋ {dozed}");
+        assert!(block % GRID != 0 || short + dozed >= 1700, "{channels} ch, {block} at a time: {short} + {dozed}");
         assert_eq!(*watched, [0, 0]);
         let left = &heard[0].0[0];
-        assert!(left.iter().any(|&y| y != 0.0) && left.iter().filter(|&&y| y == 0.0).count() > 3000, "休みも音も通っていない");
+        assert!(left.iter().any(|&y| y != 0.0) && left.iter().filter(|&&y| y == 0.0).count() > 3000, "it went through neither rest nor sound");
     }
 }
 
-/// 製品の音が出ていない間、下げた分は 0、ほかの値は前のまま（NaN）
+/// While the sound of the product is not coming out, the reduction is 0 and the other values stay as they were (NaN)
 #[test]
-fn 線_休みと_bypass_の間は_下げた分が_0_になる() {
+fn wire_reduction_becomes_0_during_rest_and_bypass() {
     let (sound, silence) = (Audio::noise(3200), Audio::new(3200));
     for (settings, input, rests) in [(&[][..], &silence, 90), (&[(BYPASS, 1.0)][..], &sound, 100)] {
         let mut deck = Deck::new(never(), 2, settings);
@@ -328,7 +328,7 @@ fn 線_休みと_bypass_の間は_下げた分が_0_になる() {
 }
 
 #[test]
-fn 線_モノの製品では_左右に同じ音が届く() {
+fn wire_mono_product_delivers_the_same_sound_left_and_right() {
     let input = Audio::noise(640);
     let mut deck = Deck::new(never(), 1, &[]);
     let (mut watch, mut heard) = (Watch::new(&deck.wire), Heard::default());
@@ -337,25 +337,25 @@ fn 線_モノの製品では_左右に同じ音が届く() {
     assert_eq!(heard.sound, [[input.0[0].clone(), input.0[0].clone()], [out[0].clone(), out[0].clone()]]);
 }
 
-/// ホストが音を止めても、針は途中で止まらずに下がる
+/// Even when the host stops the sound, the needles do not stop halfway but go down
 #[test]
-fn 線_音が来なくなったら_無音が届く() {
+fn wire_silence_arrives_when_no_more_sound_comes() {
     let input = Audio::noise(512);
     let mut deck = Deck::new(never(), 2, &[]);
     let mut watch = Watch::new(&deck.wire);
     deck.run(0, input.0.each_ref().map(|x| &x[..]));
     assert_eq!(watch.read(0.016).sound[1][0].len(), 512);
     for _ in 0..6 {
-        assert_eq!(watch.read(0.016).sound[1][0].len(), 0); // 次のブロックを待っているだけかもしれない
+        assert_eq!(watch.read(0.016).sound[1][0].len(), 0); // it may only be waiting for the next block
     }
     let news = watch.read(0.016);
     assert_eq!((&news.sound[1][0], &news.shown[0]), (&vec![0.0; 768], &vec![0.0; 24]));
     assert!(news.shown[1].is_empty());
 }
 
-/// 壊れた値を渡しても、窓にもホストにも出さない
+/// Even when given broken values, it gives them neither to the window nor to the host
 #[test]
-fn 線_有限でない値は捨てる() {
+fn wire_values_that_are_not_finite_are_thrown_away() {
     #[derive(Default)]
     struct Wild;
     impl Effect for Wild {
@@ -381,9 +381,9 @@ fn 線_有限でない値は捨てる() {
     assert_eq!(deck.engine.dropping(), Some(3.0));
 }
 
-/// 読むのが遅れて途中が消えても、値の並びはずれない
+/// Even when it reads late and a part is lost, the rows of values do not shift
 #[test]
-fn 線_長く読まなくても_値が入れ替わらない() {
+fn wire_values_are_not_swapped_even_when_not_read_for_long() {
     let input = Audio::noise(48000);
     let mut deck = Deck::new(never(), 2, &[]);
     let (mut watch, mut heard) = (Watch::new(&deck.wire), Heard::default());
@@ -397,16 +397,16 @@ fn 線_長く読まなくても_値が入れ替わらない() {
 }
 
 #[test]
-fn 線_clap_のホストにも_下げた分が見える() {
+fn wire_clap_host_sees_the_reduction_too() {
     let input = Audio::make(320, |_, _| 0.6);
     let mut show = Rig::new(product_of::<Show>(&SHOW), &[], 48000.0, 2);
     let metering: &abi::GainMetering = show.find(abi::GAIN_METERING);
-    // SAFETY: plugin は、show が消えるまで生きている
+    // SAFETY: plugin lives until show is gone
     let now = |show: &Rig| unsafe { (metering.get)(show.plugin) };
     assert_eq!(now(&show), 0.0);
     show.run(&input);
     assert!((now(&show) + 6.0).abs() < 1e-5, "{}", now(&show));
-    let plain = rig::<Gain>(&[]); // 下げた分を見せない製品には、この口がない
-    // SAFETY: 同じ
+    let plain = rig::<Gain>(&[]); // a product that shows no reduction does not have this interface
+    // SAFETY: the same
     assert!(unsafe { ((*plain.plugin).get_extension)(plain.plugin, abi::GAIN_METERING.as_ptr()) }.is_null());
 }

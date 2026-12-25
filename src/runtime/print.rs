@@ -1,6 +1,6 @@
-//! 指紋：音と設定から作る短い番号。同じ指紋なら、同じ音が出るとみなす（docs/spec.md 8.3）
+//! Fingerprints: short numbers made from sound and settings. With the same fingerprint, the same sound is taken to come out (docs/spec.md 8.3)
 
-/// 64 ビットどうしを掛けて、上半分と下半分を重ねる。1 ビットの違いが全体に広がる
+/// Multiplies two 64-bit numbers and lays the upper half over the lower half. A difference of one bit spreads over the whole
 #[inline]
 pub(crate) fn mix(a: u64, b: u64) -> u64 {
     let r = u128::from(a) * u128::from(b);
@@ -39,7 +39,7 @@ impl Stamp {
     }
 }
 
-/// 掛けると 1 になる数（2^64 で割った余りの世界で）
+/// The number that gives 1 when multiplied (among the remainders of dividing by 2^64)
 const fn under(odd: u64) -> u64 {
     let (mut x, mut i) = (odd, 0);
     while i < 6 {
@@ -52,21 +52,21 @@ const fn under(odd: u64) -> u64 {
 const BASE: [u64; 2] = [0xE703_7ED1_A0B4_28DB, 0xA076_1D64_78BD_642F];
 const UNDER: [u64; 2] = [under(BASE[0]), under(BASE[1])];
 
-/// 続いた格子の指紋を 1 つにまとめたもの。新しい格子を足し、いちばん古い格子を外せる。
-/// Σ 指紋 × BASE^(何格子前か) を、2^64 で割った余り。2 組持って 128 ビットにする
+/// The fingerprints of cells in a row, put together into one. A new cell can be added, and the oldest one taken off.
+/// The remainder of Σ fingerprint × BASE^(how many cells ago) divided by 2^64. Two of them are kept to make 128 bits
 #[derive(Default)]
 pub(crate) struct Chain {
     sum: [u64; 2],
-    top: [u64; 2], // いちばん古い格子に掛かっている数
+    top: [u64; 2], // the number the oldest cell is multiplied by
     mark: Option<u64>,
 }
 
 impl Chain {
-    /// 途中から数え始める
+    /// Starts counting in the middle
     pub(crate) fn start() -> Self {
         Chain { sum: [0; 2], top: UNDER, mark: None }
     }
-    /// 空の状態から数え始める。`mark` が違えば、そのあとが同じでも違うものになる
+    /// Starts counting from the empty state. With another `mark` the result is different, even if all that follows is the same
     pub(crate) fn start_from(mark: u64) -> Self {
         Chain { sum: [mark ^ SALT[0], mark ^ SALT[1]], top: UNDER, mark: Some(mark) }
     }
@@ -86,7 +86,7 @@ impl Chain {
         }
         self.mark = None;
     }
-    /// 始まりからの全部が入っているか
+    /// Whether everything since the beginning is in it
     pub(crate) fn is_marked(&self) -> bool {
         self.mark.is_some()
     }

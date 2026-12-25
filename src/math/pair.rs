@@ -1,5 +1,5 @@
-//! f64 を 2 つ足した形の数。`hi` がいちばん近い値、`lo` がその残りで、合わせて 107 桁（2 進）ほどになる。
-//! `slow_` の付くものは、つなぐ前に表を作るときに使う
+//! A number in the form of two f64 added together. `hi` is the closest value and `lo` is the rest; together they have about 107 (binary) digits.
+//! The ones with `slow_` are for making the tables before linking
 
 use super::Way;
 use std::f64::consts;
@@ -14,18 +14,18 @@ pub(super) const PI: Pair = Pair::new(consts::PI, 1.2246467991473532e-16);
 pub(super) const HALF_PI: Pair = Pair::new(consts::FRAC_PI_2, 6.123233995736766e-17);
 pub(super) const LN2: Pair = Pair::new(consts::LN_2, 2.3190468138462996e-17);
 pub(super) const LN10: Pair = Pair::new(consts::LN_10, -2.1707562233822494e-16);
-/// 1/ln(2) と 1/ln(10)
+/// 1/ln(2) and 1/ln(10)
 pub(super) const PER_LN2: Pair = Pair::new(consts::LOG2_E, 2.0355273740931033e-17);
 pub(super) const PER_LN10: Pair = Pair::new(consts::LOG10_E, 1.098319650216765e-17);
 
-/// a + b を、誤差なしで。|a| >= |b| か、a が 0 のとき
+/// a + b without error, when |a| >= |b| or a is 0
 #[inline(always)]
 pub(super) const fn near(a: f64, b: f64) -> Pair {
     let hi = a + b;
     Pair { hi, lo: b - (hi - a) }
 }
 
-/// a + b を、誤差なしで
+/// a + b without error
 #[inline(always)]
 pub(super) const fn sum(a: f64, b: f64) -> Pair {
     let hi = a + b;
@@ -33,13 +33,13 @@ pub(super) const fn sum(a: f64, b: f64) -> Pair {
     Pair { hi, lo: (a - (hi - part)) + (b - part) }
 }
 
-/// 上の 26 桁（2 進）だけ。26 桁か 27 桁の数を掛けても、誤差が出ない
+/// Only the top 26 (binary) digits. Multiplying it by a number of 26 or 27 digits has no error
 #[inline(always)]
 pub(super) const fn top(x: f64) -> f64 {
     f64::from_bits(x.to_bits() & !0x7FF_FFFF)
 }
 
-/// a * b と、その端数。「掛けて足す」命令を使わない仕方
+/// a * b and what is left over. The way that does not use the multiply-and-add instruction
 #[inline(always)]
 pub(super) const fn product(a: f64, b: f64) -> Pair {
     const fn split(x: f64) -> (f64, f64) {
@@ -55,20 +55,20 @@ impl Pair {
     pub(super) const fn new(hi: f64, lo: f64) -> Pair {
         Pair { hi, lo }
     }
-    /// ちょうど x
+    /// Exactly x
     #[inline(always)]
     pub(crate) const fn exact(x: f64) -> Pair {
         Pair { hi: x, lo: 0.0 }
     }
 
-    /// いちばん近い f64
+    /// The closest f64
     #[inline(always)]
     pub(crate) const fn wide(self) -> f64 {
-        if self.lo == 0.0 { self.hi } else { self.hi + self.lo } // -0.0 は、-0.0 のまま
+        if self.lo == 0.0 { self.hi } else { self.hi + self.lo } // -0.0 stays -0.0
     }
 
-    /// いちばん近い f32。f64 に丸めてから f32 に丸めると、2 度目で間違った向きへ行くことがある。
-    /// 残りがあるときは、最後の桁を 1 にしておくと、丸めが 1 度だけになる
+    /// The closest f32. Rounding to f64 and then to f32 can go the wrong way the second time.
+    /// If something is left over, setting the last digit to 1 makes it a single rounding
     pub(crate) fn narrow(self) -> f32 {
         if !self.hi.is_finite() {
             return self.hi as f32;
@@ -85,7 +85,7 @@ impl Pair {
     pub(super) const fn negative(self) -> Pair {
         Pair { hi: -self.hi, lo: -self.lo }
     }
-    /// 2^n や、桁の少ない数を掛ける
+    /// Multiplies by 2^n or by a number with few digits
     #[inline(always)]
     pub(super) const fn times(self, x: f64) -> Pair {
         Pair { hi: self.hi * x, lo: self.lo * x }
@@ -113,7 +113,7 @@ impl Pair {
         let back = W::product(first, other.hi);
         near(first, (((self.hi - back.hi) - back.lo) + self.lo - first * other.lo) / other.hi)
     }
-    /// 余りをもう 2 度割って、桁を増やす
+    /// Divides the remainder two more times to gain digits
     pub(super) const fn slow_div(self, other: Pair) -> Pair {
         let first = Pair::exact(self.hi / other.hi);
         let rest = self.plus(first.slow_mul(other).negative());
@@ -132,14 +132,14 @@ impl Pair {
         near(first, (((self.hi - back.hi) - back.lo) + self.lo) * 0.5 / first)
     }
 
-    /// hi が 26 桁までになるように、分け直す
+    /// Splits it again so that hi has at most 26 digits
     pub(super) const fn split(self) -> Pair {
         let head = top(self.hi);
         Pair { hi: head, lo: (self.hi - head) + self.lo }
     }
 }
 
-/// 整数の割り算の答えなど、1/n の表
+/// For tables of 1/n and the like: the answer of dividing whole numbers
 pub(super) const fn fraction(over: f64, under: f64) -> Pair {
     Pair::exact(over).slow_div(Pair::exact(under))
 }

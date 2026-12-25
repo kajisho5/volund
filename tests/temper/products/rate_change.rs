@@ -1,4 +1,4 @@
-//! S09：係数を初めの 1 回しか計算しないので、レートを変えて入れ直すと音が違う
+//! S09: computes the coefficients only the first time, so the sound differs when it is restarted at another rate
 
 use volund::prelude::*;
 

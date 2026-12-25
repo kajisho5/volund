@@ -1,4 +1,4 @@
-//! ホタル。ばらばらに光る 60 の点が、音の打点にそろって光り始める。飛んだあとに、光った所が玉になって残る
+//! Glowbugs. 60 lights that blink each on their own begin to blink in step with the hits. Where they lit up, a bead of light stays behind them as they fly
 
 use crate::view::gauge::Gauge;
 use crate::view::kit::nature::Dice;
@@ -19,37 +19,37 @@ pub const ENTRY: Entry = Entry {
 
 const MANY: usize = 60;
 const TICK: f32 = 1.0 / 60.0;
-const PAST: usize = 200; // 光った跡を残す数。3.3 秒
+const PAST: usize = 200; // how much of the trail of light to keep. 3.3 seconds
 const LANES: usize = 15;
-const SPEED: f32 = 38.0; // 1 秒に飛ぶ画素
-const TAIL: f32 = SPEED * PAST as f32 * TICK; // 跡の長さ
+const SPEED: f32 = 38.0; // pixels flown in one second
+const TAIL: f32 = SPEED * PAST as f32 * TICK; // length of the trail
 
 struct Bug {
-    pace: f32,                   // 自分の間隔で光る速さ（1 秒に何回）
-    turn: f32,                   // 光る周期の、どこか（0〜1）。0 で光る
+    pace: f32,                   // how fast it blinks at its own pace (times per second)
+    turn: f32,                   // where in its cycle it is (0 to 1). It lights up at 0
 }
 
 struct Bugs {
     wide: f32,
     bugs: Vec<Bug>,
-    past: Vec<[u8; MANY]>, // 直前の明るさ
+    past: Vec<[u8; MANY]>, // recent brightness
     place: usize,
     rest: f32,
     clock: f32,
-    // 打点
+    // The hits
     rate: f32,
     sum: (f32, usize),
-    level: [f32; 2], // いまの大きさと、少し前までの大きさ（dB）
-    wait: f32,       // 前の打点からの秒数
+    level: [f32; 2], // the level now, and the level until a moment ago (dB)
+    wait: f32,       // seconds since the last hit
     hits: usize,
-    gaps: [f32; 6], // 打点の間隔。新しいものが前
-    beat: (f32, f32), // みんながそろう先：周期のどこか、1 秒に何回
-    steady: f32,      // 打点の規則正しさ（0〜1）
-    lit: f32,         // 鳴っていれば 1
-    loud: f32,        // 大きさ（0〜1）。ゆっくり動く
+    gaps: [f32; 6], // time between hits. The newest comes first
+    beat: (f32, f32), // what they all fall in step with: where in the cycle, and how many times per second
+    steady: f32,      // how regular the hits are (0 to 1)
+    lit: f32,         // 1 while there is sound
+    loud: f32,        // level (0 to 1). Moves slowly
 }
 
-/// 1 周のうち `turn` の所での明るさ。すぐ光って、ゆっくり消える
+/// Brightness at `turn` in one cycle. Lights up at once, and fades slowly
 fn glow(turn: f32, pace: f32) -> f32 {
     let t = turn / pace.max(0.1);
     (t / 0.045).min(1.0) * (-(t - 0.045).max(0.0) / 0.11).exp()
@@ -64,26 +64,26 @@ impl Bugs {
             gaps: [0.0; 6], beat: (0.0, 1.0), steady: 0.0, lit: 0.0, loud: 0.0,
         }
     }
-    /// 先頭の、横の場所。15 本の道を 4 匹ずつ、同じ速さで右へ飛ぶ。道ごとの始まりが少しずつずれているので、
-    /// そろって光ると、光がひとつながりの波の形に並ぶ
+    /// Where the front of it is, across. 4 on each of 15 lanes, all flying right at the same speed. Each lane starts a little later than the last,
+    /// so when they light up together, the lights form one connected wave
     fn head(&self, i: usize) -> f32 {
         let lane = (i % LANES) as f32;
-        let whole = self.wide + TAIL + 24.0; // 右へ出て、跡が全部隠れてから、左に戻る
+        let whole = self.wide + TAIL + 24.0; // goes back to the left only after it has left on the right and its whole trail is hidden
         let start = (i / LANES) as f32 / (MANY / LANES) as f32 * whole + 24.0 * (lane * 0.62).sin() + 60.0;
         (start + self.clock * SPEED).rem_euclid(whole)
     }
-    /// 道。となりの道とは交わらない
+    /// A lane. It never crosses the next one
     fn lane(&self, i: usize, x: f32) -> Point {
         let y = 15.0 + (HIGH - 30.0) * ((i % LANES) as f32 + 0.5) / LANES as f32;
-        let edge = ((y - 18.0) * (HIGH - 18.0 - y) / 5600.0).clamp(0.0, 1.0); // 上と下の端では、まっすぐ
+        let edge = ((y - 18.0) * (HIGH - 18.0 - y) / 5600.0).clamp(0.0, 1.0); // straight at the top and bottom edges
         at(x, y + edge * (13.0 * (x / 78.0 + y / 70.0).sin() + 6.0 * (x / 37.0 - y / 52.0).sin()))
     }
-    /// 打点が来た
+    /// A hit has come
     fn hit(&mut self) {
         self.hits += 1;
         self.gaps.rotate_right(1);
         self.gaps[0] = std::mem::replace(&mut self.wait, 0.0);
-        // 新しい 4 つの間隔が、どれだけ同じか。抜けや、裏の 1 つは、倍や半分として数える
+        // How much the 4 newest gaps are alike. A missed hit, or an extra one on the offbeat, counts as double or half
         let gap = self.gaps[0];
         let off = self.gaps[1..5].iter().map(|&g| {
             let times = (g.max(gap) / g.min(gap).max(0.01)).round();
@@ -92,11 +92,11 @@ impl Bugs {
         let good = if gap < 2.0 && self.gaps[4] > 0.0 { (1.0 - off * 6.0).clamp(0.0, 1.0) } else { 0.0 };
         self.steady += (good - self.steady) * 0.4;
         if good > 0.3 {
-            // 光る間隔は、打点の間隔の何倍かで、0.45 秒より長い、いちばん短いもの
+            // The time between blinks is a multiple of the time between hits: the shortest one above 0.45 seconds
             let times = (0.45 / gap).ceil().max(1.0);
             let pace = 1.0 / (gap * times);
             self.beat.1 += (pace - self.beat.1) * if (pace / self.beat.1 - 1.0).abs() > 0.08 { 1.0 } else { 0.3 };
-            // いちばん近い打点の所へ寄せる
+            // Pull it toward the nearest hit
             let near = (self.beat.0 * times).round() / times;
             self.beat.0 += (near - self.beat.0) * 0.5;
         }
@@ -117,7 +117,7 @@ impl Bugs {
         let (beat, steady) = (self.beat, self.steady);
         self.place = (self.place + 1) % PAST;
         for (i, bug) in self.bugs.iter_mut().enumerate() {
-            // そろっていく式：自分の速さで回りながら、打点とのずれの sin だけ引き寄せられる
+            // The formula for falling in step: each turns at its own speed, and is pulled by the sin of its distance to the hit
             let off = (beat.0 - bug.turn) * TAU;
             let pace = bug.pace + (beat.1 - bug.pace) * steady;
             bug.turn = (bug.turn + (pace + 0.28 * steady * off.sin()) * TICK).rem_euclid(1.0);
@@ -139,7 +139,7 @@ impl Bugs {
                 (p, 0.7 + 2.0 * most * light(k) * left.sqrt(), ((0.34 * left + 3.0 * light(k)) * self.lit).min(1.0))
             };
             to.run((0..PAST / 3).map(knot));
-            // 光り始めは急なので、線だけだと片側が欠ける。いちばん明るい所に、丸を重ねる
+            // They light up so fast that a line alone would be cut off on one side. Lay a disc over the brightest place
             for k in (0..PAST / 3 - 1).filter(|&k| light(k) > 0.05 && light(k) > light(k + 1) && (k == 0 || light(k) >= light(k - 1))) {
                 let (p, thick, shade) = knot(k);
                 to.dot(p, thick * 0.5, shade);
@@ -158,7 +158,7 @@ impl Piece for Bugs {
         for (l, r) in sound.left.iter().zip(sound.right) {
             self.sum = (self.sum.0 + l * l + r * r, self.sum.1 + 1);
             if self.sum.1 >= part {
-                // 5 ミリ秒ごとの大きさが、少し前までより 7 dB 上がった所が打点
+                // A hit is where the level, taken every 5 milliseconds, rises 7 dB above what it was until a moment ago
                 let now = 10.0 * (self.sum.0 * 0.5 / self.sum.1 as f32).max(1.0e-9).log10();
                 self.sum = (0.0, 0);
                 self.level[1] += (self.level[0] - self.level[1]) * if self.level[0] > self.level[1] { 0.25 } else { 0.06 };
@@ -180,7 +180,7 @@ impl Piece for Bugs {
         self.rest = (self.rest + seconds).min(0.5);
         while self.rest >= TICK {
             self.rest -= TICK;
-            self.level[0] = (self.level[0] - 0.4).max(-90.0); // 音が届かなくなっても、暗くなっていく
+            self.level[0] = (self.level[0] - 0.4).max(-90.0); // goes darker even if no more sound arrives
             self.tick();
         }
         self.lit > 0.0 || self.level[0] > -60.0
@@ -218,13 +218,13 @@ mod tests {
     use super::*;
     use crate::tests::play;
 
-    /// 1 秒に 4 回の、短い打音
+    /// Short clicks, 4 in a second
     fn clicks(time: f32) -> [f32; 2] {
         let t = time % 0.25;
         [(TAU * 800.0 * t).sin() * (-t * 60.0).exp() * 0.5; 2]
     }
 
-    /// 打点は、来た数だけ数える
+    /// It counts as many hits as came
     #[test]
     fn it_counts_every_hit_once() {
         let mut bugs = Bugs::new(LARGE);
@@ -235,7 +235,7 @@ mod tests {
         assert_eq!(bugs.says(), "4.0 hits a second");
     }
 
-    /// 初めはばらばら。20 秒で、9 割が同じ時に光る
+    /// Scattered at first. Within 20 seconds, nine in ten light up at the same time
     #[test]
     fn they_fall_in_step() {
         let mut bugs = Bugs::new(LARGE);
@@ -248,12 +248,12 @@ mod tests {
         assert!(together(&bugs) < 15);
         play(&mut bugs, 20.0, clicks);
         assert!(together(&bugs) >= 54, "{}", together(&bugs));
-        // 光る周期の 2 回に 1 回は、ちょうど打点の上
+        // They blink once for every 2 hits, right on the hit
         let near = (bugs.beat.0 * 2.0 - ((bugs.wait / 0.25).fract())).rem_euclid(1.0);
         assert!(near.min(1.0 - near) < 0.15, "{near}");
     }
 
-    /// 音が止まると、消えて止まる
+    /// When the sound stops, they go dark and stop
     #[test]
     fn they_go_dark_without_sound() {
         let mut bugs = Bugs::new(LARGE);

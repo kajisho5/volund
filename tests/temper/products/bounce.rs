@@ -1,4 +1,4 @@
-//! S10：書き出すたびに、音の大きさが少し変わる
+//! S10: the level changes a little with every bounce
 
 use std::sync::atomic::{AtomicU32, Ordering};
 use volund::prelude::*;

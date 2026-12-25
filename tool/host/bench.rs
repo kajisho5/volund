@@ -1,4 +1,4 @@
-//! 検査の作業台：同じ音、同じつまみの動きを、いろいろな条件でプラグインに通す
+//! The workbench of the checks: puts the same sound and the same knob movements through the plug-in under many conditions
 
 use super::look;
 use super::plugin::{Block, CHANNELS, Done, Key, Module, Param, Plugin, Point, Stop, Transport};
@@ -9,13 +9,13 @@ use std::ops::Range;
 use std::path::PathBuf;
 use std::rc::Rc;
 
-/// 同じ種からは、どの OS でも同じ数が出る（splitmix64）
+/// The same seed gives the same numbers on every system (splitmix64)
 pub struct Random(u64);
 impl Random {
     pub fn new(seed: u64) -> Self {
         Random(seed)
     }
-    /// 0 以上 1 未満
+    /// At least 0 and below 1
     pub fn unit(&mut self) -> f64 {
         self.0 = self.0.wrapping_add(0x9E37_79B9_7F4A_7C15);
         let z = self.0;
@@ -36,7 +36,7 @@ impl Sound {
     pub fn silence(channels: usize, frames: usize) -> Self {
         Sound { channels: vec![vec![0.0; frames]; channels] }
     }
-    /// 平均 −20 dBFS（最大 −15 dBFS）の雑音
+    /// Noise of −20 dBFS on average (−15 dBFS at most)
     pub fn noise(channels: usize, frames: usize, seed: u64) -> Self {
         let mut r = Random::new(seed);
         let mut channel = || -> Vec<f32> { (0..frames).map(|_| ((r.unit() * 2.0 - 1.0) * 0.173_205_08) as f32).collect() };
@@ -45,11 +45,11 @@ impl Sound {
     pub fn frames(&self) -> usize {
         self.channels.first().map_or(0, Vec::len)
     }
-    /// 後ろにつなぐ
+    /// Joins it to the end
     pub fn add(&mut self, next: &Sound) {
         self.channels.iter_mut().zip(&next.channels).for_each(|(x, next)| x.extend(next));
     }
-    /// 有限でない値があれば ∞
+    /// ∞ if there is a value that is not finite
     pub fn peak(&self, part: Range<usize>) -> f32 {
         let part = part.start.min(self.frames())..part.end.min(self.frames());
         let all = self.channels.iter().flat_map(|x| &x[part.clone()]);
@@ -63,16 +63,16 @@ impl Sound {
     }
 }
 
-/// いちばん短い音符と、いちばん長い音符（秒）
+/// The shortest and the longest note (in seconds)
 const NOTE: (f64, f64) = (0.06, 0.56);
 
-/// 弾く音符。音の鳴っている所で、和音になるように重ねて押し、鳴り終わる所で全部離す。
-/// 時刻は、ブロックにも格子にも合わせない。秒で決めてからサンプルに直すので、どのレートでも同じ曲になる
+/// The notes to play. Where there is sound, they are pressed on top of each other to form chords, and where the sound ends, all of them are released.
+/// The times line up with neither blocks nor the grid. They are decided in seconds and then turned into samples, so it is the same song at every rate
 pub fn phrase(sound: &Sound, rate: f64) -> Vec<Key> {
-    const QUIET: usize = 64; // これだけ続けて 0 なら、無音
+    const QUIET: usize = 64; // this many 0s in a row are silence
     const NOTES: [u8; 7] = [0, 3, 5, 7, 10, 12, 15];
     let (mut r, mut all, mut at) = (Random::new(77), Vec::new(), 0);
-    // 音の終わりまで押している鍵も、最後のサンプルで離す。離さないと、続きを無音で流す検査で、鳴りっぱなしになる
+    // keys held to the end of the sound are released at its last sample too. Otherwise they would go on sounding in the checks that continue with silence
     let last = sound.frames().saturating_sub(1);
     let is_loud = |i: usize| sound.channels.iter().any(|x| x[i] != 0.0);
     while let Some(start) = (at..sound.frames()).find(|&i| is_loud(i)) {
@@ -81,10 +81,10 @@ pub fn phrase(sound: &Sound, rate: f64) -> Vec<Key> {
             end = next + 1;
         }
         let sample = |seconds: f64| start + (seconds * rate).round() as usize;
-        let mut time = 0.0; // start から数えた秒
-        let mut held: Vec<(f64, u8)> = Vec::new(); // 離す時刻と、鍵
+        let mut time = 0.0; // seconds counted from start
+        let mut held: Vec<(f64, u8)> = Vec::new(); // the time of the release, and the key
         while sample(time) < end {
-            // 乱数は、弾かない回でも同じ数だけ使う
+            // uses the same number of random numbers even in a round that does not play
             let key = 41 + NOTES[r.below(NOTES.len())] + 12 * r.below(3) as u8;
             let [force, long, wait] = [0.25 + 0.75 * r.unit(), NOTE.0 + (NOTE.1 - NOTE.0) * r.unit(), 0.03 + 0.12 * r.unit()];
             if sample(time) < last && !held.iter().any(|one| one.1 == key) {
@@ -103,7 +103,7 @@ pub fn phrase(sound: &Sound, rate: f64) -> Vec<Key> {
         all.extend(held.into_iter().map(|(_, key)| Key { time: end.min(last), key, force: 0.0 }));
         at = end;
     }
-    all.sort_by_key(|key| (key.time, key.force > 0.0)); // 同じ時刻なら、離すのが先
+    all.sort_by_key(|key| (key.time, key.force > 0.0)); // at the same time, releases come first
     all
 }
 
@@ -116,7 +116,7 @@ pub struct Knot {
     pub time: usize,
     pub value: f64,
 }
-/// つまみの動き。点のあいだは直線。飛ぶ所は、隣り合う 2 サンプルに点を置く
+/// The movement of a knob. Between points it is a straight line. For a jump, points are put on 2 samples next to each other
 #[derive(Clone)]
 pub struct Curve {
     pub param: usize,
@@ -126,7 +126,7 @@ impl Curve {
     pub fn new<const N: usize>(param: usize, knots: [(usize, f64); N]) -> Self {
         Curve { param, knots: knots.map(|(time, value)| Knot { time, value }).into() }
     }
-    /// `next` は、`time` より後の、最初の折れ目
+    /// `next` is the first corner after `time`
     fn between(&self, next: usize, time: usize) -> f64 {
         let Some(before) = next.checked_sub(1) else { return self.knots[0].value };
         let a = self.knots[before];
@@ -143,14 +143,14 @@ pub type Values = Vec<f64>;
 #[derive(Clone)]
 pub struct Take {
     pub input: Sound,
-    pub side: Sound, // 空なら、サイドチェーンはつながっていない
-    pub keys: Vec<Key>, // 弾く音符。時刻の順
+    pub side: Sound, // if empty, no sidechain is connected
+    pub keys: Vec<Key>, // the notes to play, in the order of time
     pub curves: Vec<Curve>,
-    pub from: i64,                             // 曲の中の、始める所（サンプル）
-    pub transport: Rc<dyn Fn(i64) -> Transport>, // 曲の中の位置 → ホストが教える値
+    pub from: i64,                             // where in the song it starts (in samples)
+    pub transport: Rc<dyn Fn(i64) -> Transport>, // position in the song → the values the host gives
 }
 impl Take {
-    /// 一部分。つまみは、全体の始めの値から、その場所の値へ飛ぶ
+    /// One part. The knobs jump from their values at the start of the whole to their values at that place
     pub fn part(&self, part: Range<usize>) -> Take {
         let start = part.start;
         let part = start..part.end.min(self.input.frames());
@@ -161,7 +161,7 @@ impl Take {
             curve.knots.extend(rest.map(|knot| Knot { time: knot.time - start, value: knot.value }));
             curve
         });
-        // 始めの所で押さえていた鍵は、そこで押し直す
+        // keys that were held at the start are pressed again there
         let mut keys: Vec<Key> = Vec::new();
         for key in self.keys.iter().filter(|key| key.time < part.end) {
             if key.time >= start {
@@ -174,7 +174,7 @@ impl Take {
         }
         Take { input: cut(&self.input), side: cut(&self.side), keys, curves: curves.collect(), from: self.from + start as i64, transport: self.transport.clone() }
     }
-    /// `part` の間、つまみを `value` に留める。`normal` は、動きのないつまみの、ふだんの値
+    /// Keeps a knob at `value` during `part`. `normal` is the usual value of a knob without movement
     pub fn hold(&mut self, param: usize, normal: f64, part: Range<usize>, value: f64) {
         let place = self.curves.iter().position(|curve| curve.param == param).unwrap_or_else(|| {
             self.curves.push(Curve::new(param, [(0, normal)]));
@@ -200,24 +200,24 @@ pub struct Setting {
 #[derive(Clone)]
 pub struct Options {
     pub rate: f64,
-    pub mix: Option<u32>,   // Mix のつまみの番号
-    pub frame: Vec<u32>,    // 共通の枠のつまみの番号
-    pub limit: Option<f64>, // ゆるめた基準（temper.allow）
-    pub songs: PathBuf,       // 前のバージョンの曲の記録があるフォルダ
-    pub out: PathBuf,         // 新しい記録を書くフォルダ
-    pub new: Option<String>,  // 新しく記録するバージョン
-    pub actions: Vec<String>, // 窓のボタンの id。窓と同じ並び
-    pub look: look::Wish,     // 描く画面
+    pub mix: Option<u32>,   // the number of the Mix knob
+    pub frame: Vec<u32>,    // the numbers of the knobs of the common frame
+    pub limit: Option<f64>, // the relaxed limit (temper.allow)
+    pub songs: PathBuf,       // the folder with the records of songs from earlier versions
+    pub out: PathBuf,         // the folder to write new records to
+    pub new: Option<String>,  // the version to record newly
+    pub actions: Vec<String>, // the ids of the buttons in the window, in the same order as in the window
+    pub look: look::Wish,     // the window to draw
 }
 
-// ---- つまみの動きを、形式ごとの決まりで届ける -------------------------------
+// ---- Delivering the movement of the knobs, by the rules of each format ------
 
 const GRID: usize = 32;
-const PHASE: i64 = 3; // 製品の格子の頭とは、わざとずらす
+const PHASE: i64 = 3; // deliberately not the start of a cell of the product
 
 struct Track<'a> {
     curve: &'a Curve,
-    next: usize, // まだ過ぎていない、最初の折れ目
+    next: usize, // the first corner not passed yet
     sent: f64,
 }
 impl Track<'_> {
@@ -225,7 +225,7 @@ impl Track<'_> {
         out.push(Point { time: time - block.start, param: self.curve.param, value });
         self.sent = value;
     }
-    /// VST3：折れ目の点と、ブロックの最後のサンプルでの値
+    /// VST3: the points at the corners, and the value at the last sample of the block
     fn lines(&mut self, block: &Range<usize>, out: &mut Vec<Point>) {
         while let Some(knot) = self.curve.knots.get(self.next).filter(|knot| knot.time < block.end) {
             self.next += 1;
@@ -238,7 +238,7 @@ impl Track<'_> {
             }
         }
     }
-    /// CLAP：32 サンプルごとの値。長さ 0 のブロックでも、ちょうどその時刻なら届ける
+    /// CLAP: a value every 32 samples. Even in a block of length 0, it is delivered if the time is exactly that one
     fn steps(&mut self, block: &Range<usize>, shift: usize, out: &mut Vec<Point>) {
         let mut grid = (block.start + shift).next_multiple_of(GRID) - shift;
         while grid < block.end || grid == block.start {
@@ -260,7 +260,7 @@ struct Automation<'a> {
     tracks: Vec<Track<'a>>,
 }
 impl<'a> Automation<'a> {
-    /// `from` は、曲の中の位置。CLAP の値は、曲の決まった位置に届ける。途中から流しても、同じ所で同じ動きになる
+    /// `from` is the position in the song. The values of CLAP are delivered at fixed positions of the song. Even when played from the middle, the movement is the same at the same place
     fn new(curves: &'a [Curve], draws_lines: bool, from: i64) -> Self {
         let tracks = curves.iter().map(|curve| Track { curve, next: 0, sent: curve.knots[0].value }).collect();
         Automation { draws_lines, shift: (from - PHASE).rem_euclid(GRID as i64) as usize, tracks }
@@ -270,20 +270,20 @@ impl<'a> Automation<'a> {
         for track in &mut self.tracks {
             if self.draws_lines { track.lines(block, out) } else { track.steps(block, self.shift, out) }
         }
-        out.sort_by_key(|point| point.time); // 同じ時刻なら、入れた順のまま
+        out.sort_by_key(|point| point.time); // at the same time, they stay in the order they were put in
     }
 }
 
-// ---- 流す -------------------------------------------------------------------
+// ---- Playing ----------------------------------------------------------------
 
 pub fn play(p: &mut dyn Plugin, take: &Take) -> Done<Sound> {
     play_in(p, take, &[512])
 }
-/// `blocks` の長さを順に繰り返して流す
+/// Plays it, going through the lengths in `blocks` in order, again and again
 pub fn play_in(p: &mut dyn Plugin, take: &Take, blocks: &[usize]) -> Done<Sound> {
     timed(p, take, blocks).map(|(sound, _)| sound)
 }
-/// 出てきた音と、process() だけにかかった時間
+/// The sound that came out, and the time spent in process() alone
 pub fn timed(p: &mut dyn Plugin, take: &Take, blocks: &[usize]) -> Done<(Sound, u64)> {
     let total = take.input.frames();
     let mut out = Sound::silence(p.face().channels, total);
@@ -319,7 +319,7 @@ pub fn timed(p: &mut dyn Plugin, take: &Take, blocks: &[usize]) -> Done<(Sound, 
     Ok((out, spent))
 }
 
-// ---- 作業台 -----------------------------------------------------------------
+// ---- The workbench ----------------------------------------------------------
 
 #[derive(Clone)]
 pub struct Bench<'a> {
@@ -328,13 +328,13 @@ pub struct Bench<'a> {
     pub params: Vec<Param>,
     pub channels: usize,
     pub side_channels: usize,
-    pub inputs: usize, // 音の入力。楽器なら 0
+    pub inputs: usize, // audio inputs. 0 for an instrument
     pub notes: bool,
     pub mix: Option<usize>,
     pub bypass: Option<usize>,
-    pub framed: Vec<bool>,   // 共通の枠のつまみか
-    pub restarts: Vec<bool>, // 変えると作り直しになるつまみか
-    written: RefCell<Vec<bool>>, // 空なら、まだ調べていない
+    pub framed: Vec<bool>,   // is it a knob of the common frame?
+    pub restarts: Vec<bool>, // is it a knob that asks for a restart when it changes?
+    written: RefCell<Vec<bool>>, // if empty, not examined yet
 }
 impl<'a> Bench<'a> {
     pub fn new(module: &'a dyn Module, options: Options) -> Done<Self> {
@@ -356,7 +356,7 @@ impl<'a> Bench<'a> {
             params,
         };
 
-        // 1 つずつ動かして、作り直しを頼まれるつまみを探す
+        // moves them one at a time and finds the knobs that ask for a restart
         let values: Values = bench.params.iter().map(|p| p.initial).collect();
         p.set(&values);
         bench.start(&mut *p, bench.rate(), 64, false)?;
@@ -381,7 +381,7 @@ impl<'a> Bench<'a> {
     pub fn rate(&self) -> f64 {
         self.options.rate
     }
-    /// この項目の基準
+    /// The limit for this item
     pub fn limit(&self, normal: f64) -> f64 {
         self.options.limit.unwrap_or(normal)
     }
@@ -391,14 +391,14 @@ impl<'a> Bench<'a> {
     pub fn samples(&self, seconds: f64) -> usize {
         (seconds * self.rate()) as usize
     }
-    /// 弾く音符の、いちばん長い秒数。音を入れる製品では 0
+    /// The longest length of the notes to play, in seconds. 0 for a product that takes sound in
     pub fn longest_note(&self) -> f64 {
         if self.inputs == 0 { NOTE.1 } else { 0.0 }
     }
     pub fn seconds(&self, frames: usize) -> f64 {
         frames as f64 / self.rate()
     }
-    /// 同じ製品を、別のレートで見る
+    /// Looks at the same product at another rate
     pub fn at(&self, rate: f64) -> Self {
         let mut other = self.clone();
         other.options.rate = rate;
@@ -416,7 +416,7 @@ impl<'a> Bench<'a> {
         p.take_complaint();
         Ok(())
     }
-    /// 新しく作り、設定を入れて始める
+    /// Makes a new one, puts in the settings and starts it
     pub fn ready(&self, values: &[f64]) -> Done<Box<dyn Plugin + 'a>> {
         self.ready_for(values, 4096, false)
     }
@@ -433,14 +433,14 @@ impl<'a> Bench<'a> {
             match dice {
                 _ if p.read_only || p.bypass => p.initial,
                 _ if p.steps > 1 => (x * p.steps as f64).floor() / (p.steps - 1) as f64,
-                ..0.1 => 0.0, // 端の値も混ぜる
+                ..0.1 => 0.0, // mix in the values at the ends too
                 ..0.2 => 1.0,
                 _ => x,
             }
         };
         self.params.iter().map(one).collect()
     }
-    /// 初期設定と、乱数の設定を `count` 個。Bypass は切っておく
+    /// The default settings, and `count` random settings. Bypass stays off
     pub fn settings(&self, count: u64) -> Vec<Setting> {
         let first = Setting { name: say!("初期設定", "default settings"), values: self.params.iter().map(|p| p.initial).collect() };
         let count = if self.params.is_empty() { 0 } else { count };
@@ -457,8 +457,8 @@ impl<'a> Bench<'a> {
     pub fn take(&self, input: Sound) -> Take {
         self.take_from(input, 0)
     }
-    /// 曲の `from` サンプル目から、テンポ 120 で流す。サイドチェーンの口があれば、別の雑音をつなぐ（入力が無音の所は、そちらも無音）。
-    /// 音符を受け取る製品なら、入力の鳴っている所で弾き、無音になる所で全部離す
+    /// Plays from sample `from` of the song, at tempo 120. If there is a sidechain input, other noise is connected to it (silent wherever the input is silent).
+    /// For a product that receives notes, plays where the input sounds, and releases all of them where it becomes silent
     pub fn take_from(&self, input: Sound, from: i64) -> Take {
         let mut side = Sound::noise(self.side_channels, input.frames(), 1000);
         for i in (0..side.frames()).filter(|i| input.channels.iter().all(|x| x[*i] == 0.0)) {
@@ -474,7 +474,7 @@ impl<'a> Bench<'a> {
         Take { input, side, keys, curves: Vec::new(), from, transport: Rc::new(transport) }
     }
 
-    /// 製品が自分で値を決めるつまみ。初めに聞いたときに、試しに鳴らして調べる
+    /// The knobs whose values the product sets by itself. The first time this is asked, it plays something and finds out
     pub fn written(&self) -> Done<Vec<bool>> {
         if self.written.borrow().is_empty() && !self.params.is_empty() {
             *self.written.borrow_mut() = vec![false; self.params.len()];
@@ -490,7 +490,7 @@ impl<'a> Bench<'a> {
         }
         Ok(self.written.borrow().clone())
     }
-    /// 全部のつまみを、少しずつ動かす。製品が自分で決めるつまみは動かさない（ホストと製品のどちらが勝つかが、ブロックの長さで変わるため）
+    /// Moves all the knobs, a little at a time. Those the product sets by itself are not moved (which one wins, the host or the product, depends on the block length)
     pub fn moves(&self, r: &mut Random, from: &[f64], frames: usize) -> Done<Vec<Curve>> {
         const LEGS: usize = 6;
         let mine = self.written()?;
@@ -509,7 +509,7 @@ impl<'a> Bench<'a> {
                     0 => r.unit(),
                     steps => r.below(steps) as f64 / (steps - 1).max(1) as f64,
                 };
-                let end = if param.steps > 0 || leg % 2 == 1 { start + 1 } else { end }; // 飛ぶ動きと、直線の動きを交互に
+                let end = if param.steps > 0 || leg % 2 == 1 { start + 1 } else { end }; // jumps and straight lines take turns
                 curve.knots.extend([Knot { time: start, value: old }, Knot { time: end, value: next }]);
                 old = next;
             }

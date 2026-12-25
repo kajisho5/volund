@@ -1,4 +1,4 @@
-//! S11：テンポが届かない（0）と、いつまでも終わらない
+//! S11: never ends if no tempo arrives (0)
 
 use volund::prelude::*;
 

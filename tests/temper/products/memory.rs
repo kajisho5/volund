@@ -1,4 +1,4 @@
-//! S16・S17・S18：0.7 秒のこだまがあるのに、`memory()` が短い
+//! S16, S17, S18: has an echo of 0.7 seconds, but `memory()` is short
 
 mod delay;
 

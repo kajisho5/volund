@@ -1,4 +1,4 @@
-//! S05・S16・S18：`reset()` でこだまを消さない
+//! S05, S16, S18: does not clear the echo in `reset()`
 
 mod delay;
 

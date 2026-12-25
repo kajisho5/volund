@@ -1,8 +1,8 @@
-//! TOML 1.0 の読み取り。間違いは、行の番号と理由で返す
+//! Reads TOML 1.0. A mistake is returned as a line number and a reason
 
 use crate::value::{Item, Made, Table, Value};
 
-/// 読めなかった所と、その理由（日本語、英語）
+/// The place that could not be read, and the reason (Japanese, English)
 #[derive(Debug, PartialEq)]
 pub struct Wrong {
     pub line: usize,
@@ -11,7 +11,7 @@ pub struct Wrong {
 type Why = (&'static str, &'static str);
 type Read<T> = Result<T, Wrong>;
 
-const DEEP: usize = 100; // 括弧の入れ子の数
+const DEEP: usize = 100; // how deep brackets can be nested
 
 const VALUE: Why = (
     "値の書き方が違う。文字は \"Soft\"、数は 0.5、はいといいえは true と false のように、半角で書く",
@@ -40,7 +40,7 @@ const NOTHING: Why = ("\\u で書いた文字がない", "there is no character 
 const CONTROL: Why = ("目に見えない制御文字がある", "there is an invisible control character");
 const TOO_DEEP: Why = ("括弧の入れ子が深すぎる", "brackets are nested too deeply");
 
-/// 改行は \n だけにしてから渡す
+/// Turn every line break into \n before passing it in
 pub fn read(text: &str) -> Read<Table> {
     let mut reader = Reader { rest: text, line: 1 };
     let mut top = Table::new(1, Made::Header);
@@ -69,7 +69,7 @@ impl<'a> Reader<'a> {
         Err(Wrong { line: self.line, why })
     }
 
-    // ---- 進む ----
+    // ---- Moving on ----
 
     fn skip(&mut self, bytes: usize) -> &'a str {
         let (passed, rest) = self.rest.split_at(bytes);
@@ -77,7 +77,7 @@ impl<'a> Reader<'a> {
         self.rest = rest;
         passed
     }
-    /// text で始まっていれば、その先へ進む
+    /// If it begins with text, moves past it
     fn eat(&mut self, text: &str) -> bool {
         let found = self.rest.starts_with(text);
         if found {
@@ -91,7 +91,7 @@ impl<'a> Reader<'a> {
     fn spaces(&mut self) {
         self.take(|c| matches!(c, ' ' | '\t'));
     }
-    /// 空白とコメント。改行の手前まで
+    /// Spaces and a comment, up to the line break
     fn comment(&mut self) -> Read<()> {
         self.spaces();
         if self.rest.starts_with('#') && self.take(|c| c != '\n').contains(unseen) {
@@ -99,7 +99,7 @@ impl<'a> Reader<'a> {
         }
         Ok(())
     }
-    /// 空白とコメントと改行
+    /// Spaces, comments and line breaks
     fn blanks(&mut self) -> Read<()> {
         self.comment()?;
         while self.eat("\n") {
@@ -108,9 +108,9 @@ impl<'a> Reader<'a> {
         Ok(())
     }
 
-    // ---- 項目と表 ----
+    // ---- Items and tables ----
 
-    /// 「.」でつないだ名前。最後のものだけ分ける
+    /// Names joined with ".". Only the last one is returned separately
     fn path(&mut self) -> Read<(Vec<String>, String)> {
         let mut path = Vec::new();
         loop {
@@ -130,7 +130,7 @@ impl<'a> Reader<'a> {
         }
     }
 
-    /// 「名前 = 値」を 1 つ読んで、table に入れる
+    /// Reads one "name = value" and puts it into table
     fn pair(&mut self, mut table: &mut Table, depth: usize) -> Read<()> {
         let line = self.line;
         let (path, last) = self.path()?;
@@ -155,7 +155,7 @@ impl<'a> Reader<'a> {
         Ok(())
     }
 
-    /// [a.b] か [[a.b]]。戻り値は、このあとの項目を入れる表
+    /// [a.b] or [[a.b]]. Returns the table that takes the items after it
     fn header<'t>(&mut self, top: &'t mut Table) -> Read<&'t mut Table> {
         let line = self.line;
         self.skip(1);
@@ -180,7 +180,7 @@ impl<'a> Reader<'a> {
             let fresh = !table.has(&last);
             let Value::List(list) = slot(table, last, line, Value::List(Vec::new())) else { return twice };
             if !fresh && !matches!(list.last(), Some(Value::Table(inner)) if inner.made == Made::Header) {
-                return twice; // = [ ] で書いた並びには、足せない
+                return twice; // nothing can be added to a list written with = [ ]
             }
             list.push(Value::Table(Table::new(line, Made::Header)));
             let Some(Value::Table(inner)) = list.last_mut() else { return twice };
@@ -195,7 +195,7 @@ impl<'a> Reader<'a> {
         }
     }
 
-    // ---- 値 ----
+    // ---- Values ----
 
     fn value(&mut self, depth: usize) -> Read<Value> {
         let line = self.line;
@@ -241,7 +241,7 @@ impl<'a> Reader<'a> {
         }
     }
 
-    /// 引用符で囲まない値：true、数、日付
+    /// A value without quotes: true, a number, a date
     fn plain(&mut self) -> Read<Value> {
         let word = |c| !matches!(c, ' ' | '\t' | '\n' | ',' | ']' | '}' | '#' | '=');
         let start = self.rest;
@@ -252,7 +252,7 @@ impl<'a> Reader<'a> {
             _ => {}
         }
         if is_date(token) {
-            // 日付と時刻の間は、空白でもよい
+            // a space between the date and the time is fine too
             if token.contains('-') && matches!(self.rest.as_bytes(), [b' ', b'0'..=b'9', _, b':', ..]) {
                 self.skip(1);
                 self.take(word);
@@ -264,7 +264,7 @@ impl<'a> Reader<'a> {
         number(token).map_or_else(|| self.wrong(if digit { MORE } else { VALUE }), Ok)
     }
 
-    /// 引用符で囲んだ文字。long なら、3 つの引用符で囲んで改行できる書き方も読む
+    /// Text in quotes. If long, also reads the form with 3 quotes, in which lines can break
     fn text(&mut self, long: bool) -> Read<String> {
         let line = self.line;
         let one = self.skip(1);
@@ -286,7 +286,7 @@ impl<'a> Reader<'a> {
         }
         for _ in 0..2 {
             if long && self.eat(one) {
-                out += one; // 終わりの引用符の前に、文字としての引用符を 2 つまで置ける
+                out += one; // before the closing quotes, up to 2 quotes can stand as part of the text
             }
         }
         Ok(out)
@@ -295,7 +295,7 @@ impl<'a> Reader<'a> {
     fn escape(&mut self, out: &mut String, long: bool) -> Read<()> {
         self.skip(1);
         if long && self.rest.trim_start_matches([' ', '\t']).starts_with('\n') {
-            self.take(|c| matches!(c, ' ' | '\t' | '\n')); // 行の終わりの \ は、次の文字までの空白と改行を消す
+            self.take(|c| matches!(c, ' ' | '\t' | '\n')); // a \ at the end of a line removes the spaces and line breaks up to the next character
             return Ok(());
         }
         let Some(c) = self.rest.chars().next() else { return self.wrong(ESCAPE) };
@@ -321,7 +321,7 @@ impl<'a> Reader<'a> {
     }
 }
 
-/// table の中の key の値。なければ、empty を入れる
+/// The value of key in table. If there is none, puts in empty
 fn slot(table: &mut Table, key: String, line: usize, empty: Value) -> &mut Value {
     let at = table.items.iter().position(|item| item.key == key).unwrap_or_else(|| {
         table.items.push(Item { key, line, value: empty });
@@ -330,12 +330,12 @@ fn slot(table: &mut Table, key: String, line: usize, empty: Value) -> &mut Value
     &mut table.items[at].value
 }
 
-/// 書いてはいけない制御文字か
+/// A control character that must not be written?
 fn unseen(c: char) -> bool {
     c != '\t' && c.is_ascii_control()
 }
 
-/// 日付か時刻の形か。どの項目でも使わないので、本当にある日付かまでは見ない
+/// Is it in the form of a date or time? No item uses one, so whether the date really exists is not looked at
 fn is_date(token: &str) -> bool {
     let shape: String = token.chars().map(|c| if c.is_ascii_digit() { '0' } else { c.to_ascii_uppercase() }).collect();
     let is_time = |text: &str| {
@@ -355,7 +355,7 @@ fn number(token: &str) -> Option<Value> {
         "nan" => return Some(Value::Number(f64::NAN)),
         _ => {}
     }
-    // 桁を区切る _ は、数字にはさまれた所にだけ置ける
+    // a _ that separates digits can only stand between digits
     let digit = |c: char| c.is_ascii_digit() || (unsigned.starts_with("0x") && c.is_ascii_hexdigit());
     if token.contains('_') && !unsigned.split('_').all(|part| part.starts_with(digit) && part.ends_with(digit)) {
         return None;
@@ -379,5 +379,5 @@ fn number(token: &str) -> Option<Value> {
     if part.is_none() && power.is_none() && let Ok(n) = token.parse() {
         return Some(Value::Whole(n));
     }
-    token.parse().ok().map(Value::Number) // 大きすぎる整数も、小数として読む。使えるかは、項目の決まりが見る
+    token.parse().ok().map(Value::Number) // an integer that is too large is read as a decimal too. Whether it can be used is up to the rule of the item
 }

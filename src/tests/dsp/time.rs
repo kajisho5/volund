@@ -1,8 +1,8 @@
-//! 音を遅らせて作る部品
+//! Parts made by delaying sound
 
 use super::*;
 
-/// 格子の頭ごとに `control`、1 サンプルごとに `next`
+/// `control` at the start of each cell of the grid, `next` once per sample
 fn run<P>(part: &mut P, rate: f64, x: &[f32], control: impl Fn(&mut P, &Context, usize), next: impl Fn(&mut P, f32) -> f32) -> Vec<f32> {
     let mut cx = context(rate);
     let mut y = Vec::new();
@@ -15,7 +15,7 @@ fn run<P>(part: &mut P, rate: f64, x: &[f32], control: impl Fn(&mut P, &Context,
 }
 
 #[test]
-fn delay_は_サンプルの間も正しく読む() {
+fn delay_reads_correctly_between_samples_too() {
     let mut part = Delay::default();
     part.prepare(&setup(FS), 0.1);
     let x = noise(1, 9600);
@@ -33,13 +33,13 @@ fn delay_は_サンプルの間も正しく読む() {
             let (level, turn) = tone(&y[4800..], hz, FS);
             let was = tone(&x[4800..], hz, FS).1;
             let slip = (was - turn - late * hz / FS * 360.0 + 180.0).rem_euclid(360.0) - 180.0;
-            assert!(db(level).abs() < by && slip.abs() < turned, "{hz} Hz {late}：{} dB {slip} 度", db(level));
+            assert!(db(level).abs() < by && slip.abs() < turned, "{hz} Hz {late}: {} dB {slip} degrees", db(level));
         }
     }
 }
 
 #[test]
-fn echo_は_決めた間隔と量で繰り返す() {
+fn echo_repeats_at_the_set_interval_and_amount() {
     let mut part = Echo::default();
     part.prepare(&setup(FS), 1.0);
     part.set(0.1, 0.5, 0.0);
@@ -48,7 +48,7 @@ fn echo_は_決めた間隔と量で繰り返す() {
     let y = play(&mut part);
     assert_eq!(y[4800], [1.0, 0.0]);
     assert_eq!((y[9600], y[14400], y[9601]), ([0.5, 0.0], [0.25, 0.0], [0.0; 2]));
-    // 左右に跳ね返り、繰り返すたびに高い所が減る
+    // It bounces between left and right, and loses more of the high sound with every repeat
     part.tone(200.0, 5000.0);
     part.set(0.1, 0.5, 1.0);
     part.reset();
@@ -61,7 +61,7 @@ fn peak_of(y: &[[f32; 2]], c: usize) -> f32 {
 }
 
 #[test]
-fn echo_は_間隔を変えても_音が途切れず高さも揺れない() {
+fn echo_changing_the_interval_makes_no_gap_and_no_wobble_in_pitch() {
     let mut part = Echo::default();
     part.prepare(&setup(FS), 1.0);
     let y = run(&mut part, FS, &sine(441.0, FS, 48000), |p, _, n| p.set(if n < 700 { 0.31 } else { 0.1734 }, 0.0, 0.0), |p, x| p.next([x; 2])[0]);
@@ -71,14 +71,14 @@ fn echo_は_間隔を変えても_音が途切れず高さも揺れない() {
 }
 
 #[test]
-fn chorus_と_phaser_は_揺れの幅と打ち消しが決めたとおり() {
+fn chorus_and_phaser_have_the_set_width_and_cancelling() {
     let mut part = Chorus::default();
     part.prepare(&setup(FS));
-    // 揺れなし、1 声なら、ただの遅れ
+    // Without movement and with 1 voice, it is only a delay
     let x: Vec<f32> = noise(2, 9600).iter().map(|x| x[0]).collect();
     let y = run(&mut part, FS, &x, |p, cx, _| p.set(cx, 1.0, 5.0, 0.0, 0.0, 1), |p, x| p.next(0, x));
     assert_eq!(y[1000], x[1000 - 241]);
-    // フェイザー：止めておくと、2 段ごとに 1 か所を打ち消す
+    // Phaser: held still, it cancels at 1 place for every 2 stages
     let mut part = Phaser::default();
     part.prepare(&setup(FS));
     let mut click = vec![0.0; 48000];
@@ -88,28 +88,28 @@ fn chorus_と_phaser_は_揺れの幅と打ち消しが決めたとおり() {
     let power = spectrum(&half[..32768]);
     let deep: Vec<usize> = (14..13600).filter(|i| power[*i] < 0.001).collect();
     let places = 1 + deep.windows(2).filter(|w| w[1] - w[0] > 60).count();
-    assert!(places == 2, "{places} か所");
+    assert!(places == 2, "{places} places");
 }
 
 #[test]
-fn pitch_は_半音の数だけ高さを変える() {
+fn pitch_changes_by_the_number_of_semitones() {
     for semitones in [-12, -5, 0, 7, 12] {
         let mut part = Pitch::default();
         part.prepare(&setup(FS));
         let y = run(&mut part, FS, &sine(300.0, FS, 44800), |p, cx, _| p.set(cx, semitones as f32), |p, x| p.next(0, x));
         let y = &y[12032..];
         let want = 300.0 * 2.0_f64.powf(f64::from(semitones) / 12.0);
-        // いちばん強い所を探す
+        // Looks for the strongest place
         let power = spectrum(y);
         let best = (1..power.len()).max_by(|a, b| power[*a].total_cmp(&power[*b])).unwrap() as f64 * FS / y.len() as f64;
-        assert!((best / want - 1.0).abs() < 0.03, "{semitones} 半音：{best:.1} Hz（{want:.1} のはず）");
+        assert!((best / want - 1.0).abs() < 0.03, "{semitones} semitones: {best:.1} Hz (should be {want:.1})");
         let level = db(rms(y.iter().copied()) * 2.0_f64.sqrt());
-        assert!((-4.0..0.5).contains(&level), "{semitones} 半音の大きさ {level}");
+        assert!((-4.0..0.5).contains(&level), "level at {semitones} semitones {level}");
     }
 }
 
 #[test]
-fn widen_は_左右を足した音を変えない() {
+fn widen_does_not_change_the_sum_of_left_and_right() {
     let mut part = Widen::default();
     part.prepare(&setup(FS));
     part.set(1.0);
@@ -124,11 +124,11 @@ fn widen_は_左右を足した音を変えない() {
         side.push(s);
     }
     let [mid, side] = [mid, side].map(|x| db(rms(x)));
-    assert!((side - mid).abs() < 1.0, "左右が同じ音から、同じ強さの横の音ができる：{mid} {side}");
+    assert!((side - mid).abs() < 1.0, "a sound with left and right the same gives sides of the same strength: {mid} {side}");
 }
 
 #[test]
-fn 左右の計算() {
+fn stereo_math() {
     let x = [0.3, -0.7];
     let back = from_mid_side(to_mid_side(x));
     assert!((back[0] - x[0]).abs() < 1e-7 && (back[1] - x[1]).abs() < 1e-7);

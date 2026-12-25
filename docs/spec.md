@@ -1,65 +1,65 @@
-# VOLUND 仕様書
+# VOLUND specification
 
-状態：**承認済み**（2026-12-22）　対象：最初の公開（0.x）まで
-なぜそう決めたかは [設計書](design.md) に書く。ここには「どう動くか」だけを書く。数値は、出どころを書いたもの以外は設計値で、作りながら測って見直す。
+Status: **approved** (2026-12-22). Scope: up to the first release (0.x)
+The [design document](design.md) says why things were decided this way. This one only says how they behave. Unless a source is given, the numbers are design values that will be measured and revised as the work goes on.
 
-## 1. 用語
+## 1. Terms
 
-| 言葉 | 意味 |
+| Term | Meaning |
 | --- | --- |
-| 製品 | VOLUND で作るプラグイン 1 つ |
-| 格子 | 32 サンプルごとの区切り。再生中は曲の頭から数える（7.1） |
-| 共通の枠 | Mix・Output・Bypass など、VOLUND が受け持つ処理 |
-| 番号 | ホストに渡すパラメータの番号。`volund.lock` が決める |
-| 値 | 人が読む単位の数（dB、Hz など） |
-| ホスト値 | ホストに渡す数。連続なら 0〜1、段階なら 0 からの順番 |
-| 鞘、中身 | 差し替えと隔離に使う外側のプラグインと、本体（18 章） |
+| Product | One plugin made with VOLUND |
+| Grid | The division of the audio into cells of 32 samples, counted from the start of the song during playback (7.1) |
+| Frame | The processing VOLUND takes care of, such as Mix, Output and Bypass |
+| Number | The number of a parameter that is given to the host. `volund.lock` decides it |
+| Value | A number in the unit people read (dB, Hz and so on) |
+| Host value | The number given to the host: 0 to 1 for continuous parameters, the position counted from 0 for stepped ones |
+| Sheath, inner plugin | The outer plugin used for swapping and isolation, and the plugin itself (chapter 18) |
 
-## 2. 製品のフォルダ
+## 2. The product folder
 
-`volund new first-blade` が作るもの：
+What `volund new first-blade` creates:
 
 ```text
 first-blade/
-  volund.toml        製品の情報。人（と AI）が書く
-  Cargo.toml         Rust のふつうのプロジェクトとして、IDE でも開ける
-  src/lib.rs         音の処理
-  ui/index.html      なくてもよい。なければ標準の画面になる
-  tests/states/      公開したバージョンごとの曲と、その音の指紋（15 章）
-  AGENTS.md          AI 用の決まりとコマンド
-  CLAUDE.md          「@AGENTS.md」の 1 行
+  volund.toml        the product; written by a person (or an AI)
+  Cargo.toml         an ordinary Rust project, so any IDE can open it
+  src/lib.rs         the DSP
+  ui/index.html      optional; without it you get the standard window
+  tests/states/      songs of each released version, and fingerprints of their sound (chapter 15)
+  AGENTS.md          rules and commands for AI agents
+  CLAUDE.md          one line, "@AGENTS.md"
   .gitignore
 ```
 
-`--template` で、どんな製品から始めるかを選べる。どれも、そのままビルドでき、全部の検査に通る。
+`--template` picks the kind of product to start from. Every one of them builds and passes all the checks as it is.
 
-| 種類 | 中身 |
+| Kind | What it is |
 | --- | --- |
-| `drive` | 入力を持ち上げて歪ませ、高い音を丸める。書かないときはこれ |
-| `eq` | 低い音を切り、4 か所を上げ下げする |
-| `compressor` | 大きい音を下げて、音をそろえる。サイドチェーン付き |
-| `limiter` | 決めた大きさを 1 サンプルも超えさせない |
-| `gate` | 鳴っていない間の雑音を消す。サイドチェーン付き |
-| `deesser` | 声の「サ行」の刺さりだけを下げる |
-| `multiband` | 低・中・高に分けて、別々に音をそろえる |
-| `delay` | 曲の速さに合う、暗くなっていくこだま |
-| `reverb` | 小さな部屋から大聖堂までの響き |
-| `chorus` | 何人かで鳴らしているように広げる |
-| `phaser` | 打ち消す場所を動かして、うねらせる |
-| `pitch` | 音の高さだけを変える |
-| `crusher` | 音の細かさを落とす |
-| `stereo` | 左右の広がりと、低い音の置き場所を決める |
-| `synth` | 鍵盤で弾くシンセ。和音、ペダル、ベンド付き |
+| `drive` | Pushes the input into distortion and rounds off the highs. The one you get by default |
+| `eq` | Cuts the lows and lifts or lowers four places |
+| `compressor` | Turns the loud parts down to even out the sound. With a side-chain |
+| `limiter` | Keeps every sample under the ceiling |
+| `gate` | Silences the noise while nothing is played. With a side-chain |
+| `deesser` | Turns down only the harsh S sounds of a voice |
+| `multiband` | Splits the sound into low, mid and high, and evens out each |
+| `delay` | Echoes that follow the tempo and darken |
+| `reverb` | From a small room to a cathedral |
+| `chorus` | Spreads the sound as if several people were playing |
+| `phaser` | Moves the notches so that the sound swirls |
+| `pitch` | Changes only the pitch |
+| `crusher` | Lowers the resolution of the sound |
+| `stereo` | Sets the width, and where the lows sit |
+| `synth` | A synth played from a keyboard, with chords, pedal and pitch bend |
 
-表示を英語にして作る（`--lang en`）と、中身の説明の文も英語になる。説明のほかは同じ。
+With `--lang ja`, the comments and help texts in these files are in Japanese. Everything else is the same.
 
-番号の記録（`volund.lock`、4 章）は、最初の `volund check` か `volund forge` が作る。ひな形のつまみを書き換えてから番号が付くように、`new` では作らない。
+The record of the numbers (`volund.lock`, chapter 4) is made by the first `volund check` or `volund forge`. `new` does not make it, so that the numbers are assigned after you have rewritten the parameters of the template.
 
-`build/` は道具が作る場所で、コミットしない。VOLUND の本体も、`forge` が道具の中から `build/volund/` に書き出す。製品に入る VOLUND は、いつも道具と同じバージョンになる。
+`build/` is where the tool puts what it makes. Do not commit it. VOLUND itself also comes from inside the tool: `forge` writes it to `build/volund/`. The VOLUND in a product is always the same version as the tool.
 
 ## 3. volund.toml
 
-### 3.1 例
+### 3.1 Example
 
 ```toml
 #:schema https://raw.githubusercontent.com/kajisho5/volund/main/schema/volund.schema.json
@@ -68,7 +68,7 @@ first-blade/
 id       = "com.example.first-blade"
 name     = "First Blade"
 version  = "0.1.0"
-summary  = "入力を持ち上げて歪ませ、高い音を丸める"
+summary  = "Pushes the input into distortion and rounds off the highs"
 features = ["distortion"]
 
 [maker]
@@ -90,7 +90,7 @@ output = true
 [[param]]
 id      = "drive"
 name    = "Drive"
-help    = "歪みの量。上げるほど倍音が増え、音が前に出る"
+help    = "Amount of distortion. More of it adds harmonics and brings the sound forward"
 unit    = "dB"
 min     = 0.0
 max     = 24.0
@@ -99,7 +99,7 @@ default = 6.0
 [[param]]
 id      = "tone"
 name    = "Tone"
-help    = "高い音の丸め方。下げるほど暗く、耳に痛くない音になる"
+help    = "Rounds off the highs. Lower is darker and easier on the ears"
 unit    = "Hz"
 min     = 500.0
 max     = 20000.0
@@ -109,7 +109,7 @@ curve   = "log"
 [[param]]
 id      = "shape"
 name    = "Shape"
-help    = "歪み方。Soft はなだらか、Hard は角が立つ"
+help    = "Kind of distortion. Soft is gentle, Hard has sharp corners"
 steps   = ["Soft", "Hard"]
 default = "Soft"
 look    = "waveform"
@@ -122,79 +122,79 @@ params = ["drive", "tone", "shape", "volund.mix", "volund.output"]
 size = [560, 320]
 ```
 
-### 3.2 項目
+### 3.2 Items
 
-知らない項目があればエラーにする（書き間違いを見逃さないため）。
+An unknown item is an error, so that a typo is never missed.
 
-| 項目 | 必須 | 既定 | 決まり |
+| Item | Required | Default | Rules |
 | --- | --- | --- | --- |
-| `plugin.id` | ○ | | 逆ドメイン。小文字・数字・`-`・`.`、128 文字まで。公開後は変えない |
-| `plugin.name` | ○ | | 1〜64 文字。ファイルの名前にも使う |
-| `plugin.version` | ○ | | `1.2.3` の形 |
-| `plugin.kind` | | `effect` | 今は `effect` だけ |
-| `plugin.summary` | ○ | | 1 文、200 文字まで |
-| `plugin.features` | ○ | | CLAP の分類を 1 つ以上。ほかの形式の分類はここから決める |
-| `maker.name` | ○ | | 1〜64 文字 |
-| `maker.code` | ○ | | 英数字 4 文字、大文字を 1 つ以上。AU と AAX で使う |
-| `maker.url` | | | `https://` で始まる |
-| `formats.build` | | `clap`・`vst3`・`au` | `aax` を足すと AAX も作る。その OS で作れない形式は理由を出して飛ばす |
-| `build.linker` | | `volund` | `volund` は、Rust に付いてくる道具でつなぐ。`system` は、この PC の道具でつなぐ。C や C++ の部品を使う製品のため（13 章） |
-| `audio.layouts` | | `mono`・`stereo` | 入力と出力は同じ数 |
-| `audio.sidechain` | | `false` | `true` で 2 つ目の入力を付ける |
-| `audio.midi_in` | | `false` | `true` で、エフェクトも音符を受け取る。楽器は、書かなくても受け取る（5.6） |
-| `audio.live` | | `process` | 録音スイッチを入れたときの動き。`process` は遅延 0 で処理する。`bypass` は素通し（8.2） |
-| `audio.replay` | | `true` | `false` で、記憶を使わない（8.3） |
-| `frame.mix` など | | `false` | 8 章。Bypass は必ず付く。`mix` には、`true` の代わりに初めの値（0〜100）も書ける |
-| `param.id` | ○ | | 小文字・数字・`_`・`.`、64 文字まで。公開後は変えない |
-| `param.name`・`param.help` | ○ | | 名前は 32 文字、説明は 200 文字まで |
-| `param.min`・`max`・`default` | 連続なら ○ | | 有限の数。`min < max`、既定値は範囲の中 |
-| `param.steps` | 段階なら ○ | | 2〜128 個。名前が重ならない |
-| `param.curve`・`k` | | `lin` | 5.1 |
-| `param.unit` | | なし | 表示に使う |
-| `param.min_label`・`max_label` | | なし | 端の表示（`Off`、`∞` など） |
-| `param.look` | | 標準の形 | 窓での見た目と動き。使えるものは、つまみの種類で違う（11.1 の表） |
-| `param.short` | | 自動 | 操作卓の短い表示。長い順に並べる |
-| `param.smooth_ms` | | `20` | 0〜1000 |
-| `param.automate` | | `true` | `false` は、試し聴きなどの監視用。`restart = true` のものは、いつも `false` |
-| `param.restart` | | `false` | 遅延が変わる設定に付ける（7.3）。自動化はできなくなる |
-| `page` | | 自動 | 1 ページ 8 個まで |
-| `readout` | | なし | 窓に出すメーター。8 個まで（5.4） |
-| `readout.id` | ○ | | `param.id` と同じ決まり。Rust での名前は、つまみとも重ならない |
-| `readout.name` | ○ | | 1〜32 文字 |
-| `readout.kind` | | `value` | `input`（入る音）、`output`（出る音）、`change`（その 2 つの違い）、`gain-reduction`（下げた dB）、`value`（製品が決めた値） |
-| `readout.look` | | 標準の形 | 見せ方。使えるものは、`kind` で違う（11.1 の表） |
-| `readout.unit` | | なし | `value` だけに書ける。16 文字まで |
-| `readout.min`・`max` | | `0`・`1` | 目盛りの端。`value` だけに書ける。`gain-reduction` は `max` だけで、既定は `18` |
-| `action` | | なし | 窓に出すボタン。8 個まで（5.5） |
-| `action.id` | ○ | | `param.id` と同じ決まり。Rust での名前は、つまみとも重ならない |
-| `action.name` | ○ | | 1〜32 文字 |
-| `action.help` | ○ | | 1〜500 文字。押すと何が起きるか |
-| `action.look` | | `lap` | 見た目と動き（11.1 の表） |
-| `action.hold` | | `false` | `false` なら、押して離すと決まる。`true` なら、0.9 秒押し続けると決まる |
-| `ui.size` | | 自動 | 幅と高さ。200〜4000 |
-| `ui.engine` | | `auto` | `light` は軽い窓、`web` は WebView。`auto` は自動で選ぶ（11.4） |
-| `ui.zoom` | | `[75, 200]` | 拡大率の下限と上限（%） |
-| `temper.allow` | | なし | 検査の基準をゆるめる。`check`・`value`・`reason` が必須 |
-| `ai.connect` | | `true` | `false` で、利用者の AI とのつなぎ口を外す（17.3） |
-| `sign`・`ship`・`license` | | なし | 19 章、20 章 |
+| `plugin.id` | ○ | | Reverse domain. Lower-case letters, digits, `-` and `.`, up to 128 characters. Never changes after release |
+| `plugin.name` | ○ | | 1 to 64 characters. Also used as a file name |
+| `plugin.version` | ○ | | In the form `1.2.3` |
+| `plugin.kind` | | `effect` | Only `effect` for now |
+| `plugin.summary` | ○ | | One sentence, up to 200 characters |
+| `plugin.features` | ○ | | One or more CLAP features. The categories of the other formats are derived from them |
+| `maker.name` | ○ | | 1 to 64 characters |
+| `maker.code` | ○ | | 4 letters or digits, at least one capital. Used by AU and AAX |
+| `maker.url` | | | Starts with `https://` |
+| `formats.build` | | `clap`, `vst3`, `au` | Add `aax` to make AAX as well. Formats that cannot be built for the OS are skipped, with the reason |
+| `build.linker` | | `volund` | `volund` links with the tools that come with Rust. `system` links with the tools of this computer, for products that use C or C++ code (chapter 13) |
+| `audio.layouts` | | `mono`, `stereo` | Input and output have the same count |
+| `audio.sidechain` | | `false` | `true` adds a second input |
+| `audio.midi_in` | | `false` | `true` lets an effect receive notes too. An instrument receives them without it (5.6) |
+| `audio.live` | | `process` | What happens when the recording switch is on. `process` processes with a latency of 0. `bypass` passes the sound through (8.2) |
+| `audio.replay` | | `true` | `false` does not use the replay memory (8.3) |
+| `frame.mix` and the like | | `false` | Chapter 8. Bypass is always there. For `mix`, the initial value (0 to 100) can be given instead of `true` |
+| `param.id` | ○ | | Lower-case letters, digits, `_` and `.`, up to 64 characters. Never changes after release |
+| `param.name`, `param.help` | ○ | | Up to 32 characters for the name, 200 for the help text |
+| `param.min`, `max`, `default` | ○ if continuous | | Finite numbers. `min < max`, with the default within the range |
+| `param.steps` | ○ if stepped | | 2 to 128 of them, with no repeated names |
+| `param.curve`, `k` | | `lin` | 5.1 |
+| `param.unit` | | none | Used for display |
+| `param.min_label`, `max_label` | | none | What to show at the ends (`Off`, `∞` and so on) |
+| `param.look` | | the standard form | The look and movement in the window. What can be used depends on the kind of parameter (tables in 11.1) |
+| `param.short` | | automatic | Short names for control surfaces, longest first |
+| `param.smooth_ms` | | `20` | 0 to 1000 |
+| `param.automate` | | `true` | `false` is for monitoring, such as a listen switch. It is always `false` for parameters with `restart = true` |
+| `param.restart` | | `false` | For settings that change the latency (7.3). They can no longer be automated |
+| `page` | | automatic | Up to 8 per page |
+| `readout` | | none | A meter in the window. Up to 8 (5.4) |
+| `readout.id` | ○ | | Same rules as `param.id`. The Rust name must not clash with a parameter either |
+| `readout.name` | ○ | | 1 to 32 characters |
+| `readout.kind` | | `value` | `input` (the sound coming in), `output` (the sound going out), `change` (what differs between the two), `gain-reduction` (dB turned down), `value` (a value the product decides) |
+| `readout.look` | | standard | How it is shown. What can be used depends on `kind` (tables in 11.1) |
+| `readout.unit` | | none | Only for `value`. Up to 16 characters |
+| `readout.min`, `max` | | `0`, `1` | Ends of the scale. Only for `value`. `gain-reduction` takes only `max`, `18` by default |
+| `action` | | none | A button in the window. Up to 8 (5.5) |
+| `action.id` | yes | | Same rules as `param.id`. Its name in Rust must not repeat that of a parameter either |
+| `action.name` | yes | | 1 to 32 characters |
+| `action.help` | yes | | 1 to 500 characters. What happens when it is pressed |
+| `action.look` | | `lap` | Look and movement (table in 11.1) |
+| `action.hold` | | `false` | `false` counts when you press and let go. `true` counts when you keep pressing for 0.9 seconds |
+| `ui.size` | | automatic | Width and height, 200 to 4000 |
+| `ui.engine` | | `auto` | `light` is the light window, `web` the WebView. `auto` chooses (11.4) |
+| `ui.zoom` | | `[75, 200]` | Lowest and highest scale (%) |
+| `temper.allow` | | none | Relaxes the limit of a check. `check`, `value` and `reason` are required |
+| `ai.connect` | | `true` | `false` removes the connection to the user's AI (17.3) |
+| `sign`, `ship`, `license` | | none | Chapters 19 and 20 |
 
-### 3.3 細かい決まり
+### 3.3 Details
 
-- 製品の名前には、ファイルの名前にできない文字（`/` や `:` など）、先頭と末尾の「.」、`con` のような Windows の機器の名前を使えない。
-- `param.id` は英字で始める。`volund.` で始まるものは、共通の枠が使う。Rust では「.」を「_」に変えた名前になるので、予約語や、変えると重なるものは断る。
-- 段階は、Rust の enum になる。型の名前は id から（`filter.type` → `FilterType`）、段階の名前は文字から作る（Soft Clip → `SoftClip`、1/4 → `_1_4`、-6 dB → `Minus6DB`、C# → `CSharp`）。使う文字は、数字、ラテン・ギリシャ・キリルの文字、かな、漢字、ハングル。ほかは空白と同じに扱い、何も残らなければ `Step2` のように、0 から数えた順番で呼ぶ。作った名前が重なるものと、`Params`・`Block`・`Option` など、製品のコードが使う名前になるものは断る。
-- 数は、0 か、大きさが 1.2e-38〜3.4e38 のもの。音の処理に `f32` で渡すため。
-- `unit` は 16 文字、段階・ページ・端の表示は 32 文字まで。`steps` を書いたら、`min`・`max`・`curve`・`unit`・`smooth_ms` などは書けない。
-- 連続する値に、段階から選ぶ見た目の `look` を書くと、エラーになる。段階のある値に、そこでは使えない `look` を書いても何も起きないので、`check` が注意を出す。どちらも、使えるものを並べて見せる。
-- `skew` には `k` が要る。`fader` の範囲は −100〜10 dB に決まっている。
-- `page` を書かなければ、製品のもの、共通の枠のもの（Bypass を除く）の順に 8 個ずつ並べる。
-- `audio-effect`・`instrument`・`mono`・`stereo` の分類は、自動で足す。
-- `synthesizer`・`sampler`・`drum`・`drum-machine` のどれかを書くと、楽器になる（5.6）。エフェクトの分類とは一緒に書けない。
-- まだ動かない項目を書くと、`check` が注意を出す。
+- A product name cannot contain characters that file names cannot have (such as `/` and `:`), start or end with a dot, or be the name of a Windows device such as `con`.
+- `param.id` starts with a letter. Ids that start with `volund.` belong to the frame. In Rust the dots become `_`, so keywords and ids that would become the same name are refused.
+- Steps become a Rust enum. The name of the type comes from the id (`filter.type` → `FilterType`), the names of the steps from their text (Soft Clip → `SoftClip`, 1/4 → `_1_4`, -6 dB → `Minus6DB`, C# → `CSharp`). Digits, Latin, Greek and Cyrillic letters, kana, kanji and hangul are used. Everything else is treated as a space, and if nothing remains the step is called by its position counted from 0, as in `Step2`. Steps whose names would be the same, and names that product code uses, such as `Params`, `Block` and `Option`, are refused.
+- Numbers are 0, or between 1.2e-38 and 3.4e38 in size, because they are given to the DSP as `f32`.
+- `unit` is up to 16 characters; steps, pages and end labels are up to 32. With `steps`, items such as `min`, `max`, `curve`, `unit` and `smooth_ms` cannot be used.
+- Writing a `look` that draws a choice between steps for a continuous value is an error. Writing one that cannot be used for the given steps has no effect, and `check` warns about it. Both messages list the ones you can use.
+- `skew` needs `k`. The range of `fader` is fixed at −100 to 10 dB.
+- Without `page`, the product's parameters come first and the frame's after them (without Bypass), 8 to a page.
+- The features `audio-effect`, `instrument`, `mono` and `stereo` are added automatically.
+- Any of `synthesizer`, `sampler`, `drum` and `drum-machine` makes the product an instrument (5.6). They cannot be mixed with the features of an effect.
+- For an item that does not work yet, `check` shows a warning.
 
 ## 4. volund.lock
 
-道具が作り、人は直さない。コミットしないと `check` が止める。
+The tool makes it, and people do not edit it. `check` stops you if it is not committed.
 
 ```toml
 format = 1
@@ -227,145 +227,145 @@ max   = 24.0
 curve = "lin"
 ```
 
-- `n` は初めて現れた順に 1 から振る。最初は「Bypass、枠で選んだもの、製品のパラメータ」の順。
-- 製品から消したパラメータは `retired = true` にして残す。番号は使い回さない。
-- VST3 の ID は `plugin.id` の UUID（v5）、4 文字のコードは SHA-256 から作る。AU の種類は `aufx`。出した製品の番号が変わるので、この作り方は変えない。
-- **コミットした記録を守る。** コミットする前は、自由に変えられる。git を使っていないフォルダでは、手元の記録を全部守る。
-- 守っている記録と、`plugin.id`・`maker.code`・`kind`・`min`・`max`・`curve`・`k`・段階の順番が変わると、`check` が C03 で止める。段階は、末尾に足すことと、名前を直すことだけ認める。
-- 記録が手で直されたり、消されたりしたら、コミットしてある番号に戻して知らせる。
-- マージの衝突が残っていたら止めて、公開しているほうの記録を残すように案内する。足りない番号は、次の `check` が付ける。
-- どうしても変えるときは `volund check --break`。対話できる端末で、製品名を打ち込んだときだけ通る。
+- `n` is assigned from 1, in the order in which parameters first appear. The first order is: Bypass, what you chose in the frame, the product's parameters.
+- A parameter that is removed from the product stays with `retired = true`. Its number is never used again.
+- The VST3 id is a UUID (v5) of `plugin.id`, and the 4-character codes come from SHA-256. The AU type is `aufx`. This recipe never changes, because it would change the ids of released products.
+- **Committed records are protected.** Before the commit you can change anything. In a folder without git, everything in the record at hand is protected.
+- If `plugin.id`, `maker.code`, `kind`, `min`, `max`, `curve`, `k` or the order of steps differs from a protected record, `check` stops with C03. For steps, only adding at the end and renaming are accepted.
+- If the record has been edited by hand or deleted, it is put back to the committed numbers, and you are told.
+- If a merge conflict is left in it, the tool stops and advises you to keep the record of the side that has been released. The next `check` assigns the missing numbers.
+- When there is no other way, use `volund check --break`. It works only at an interactive terminal, after you type the name of the product.
 
-## 5. パラメータ
+## 5. Parameters
 
-### 5.1 曲線
+### 5.1 Curves
 
-x はホスト値（0〜1）、v は値。
+x is the host value (0 to 1), v the value.
 
-| 名前 | 式 | 条件 |
+| Name | Formula | Condition |
 | --- | --- | --- |
 | `lin` | v = min + x (max − min) | |
 | `log` | v = min (max / min)^x | min > 0 |
 | `skew` | v = min + (max − min) x^k | k > 0 |
-| `symlog` | u = 2x − 1、v = sign(u) · max · ((1 + K)^\|u\| − 1) / K | min = −max。K の既定は 2000 |
-| `fader` | x = 0 は Off。0 のすぐ右が −100 dB、x が 0.25・0.5・0.75・1 のとき −50・−20・0・+10 dB。間は直線 | dB だけ |
+| `symlog` | u = 2x − 1, v = sign(u) · max · ((1 + K)^\|u\| − 1) / K | min = −max. K is 2000 by default |
+| `fader` | x = 0 is Off. Just to the right of 0 it is −100 dB, and at x = 0.25, 0.5, 0.75 and 1 it is −50, −20, 0 and +10 dB, with straight lines in between | dB only |
 
-### 5.2 値の扱い
+### 5.2 Handling of values
 
-- 有限でない数を受け取ったら既定値、範囲の外なら端の値にする。
-- 値を文字にし、その文字を値に戻したとき、表示が同じになる（検査 P06）。
-- 小数点は、OS の言語に関係なく「.」。
+- A number that is not finite becomes the default. One outside the range becomes the nearest end.
+- When a value is turned into text and that text back into a value, the display stays the same (check P06).
+- The decimal point is always ".", whatever the language of the OS.
 
-### 5.3 共通のパラメータ
+### 5.3 Parameters of the frame
 
-| ID | 範囲 | 既定 | 付く条件 |
+| ID | Range | Default | Present when |
 | --- | --- | --- | --- |
-| `volund.bypass` | Off・On | Off | 必ず |
-| `volund.mix` | 0〜100 % | 100（`mix = 35` のように書けば、その値） | `frame.mix` |
-| `volund.output` | −24〜+24 dB | 0 | `frame.output` |
-| `volund.autogain` | Off・On | Off | `frame.autogain` |
-| `volund.delta` | Off・On | Off | `frame.delta` |
+| `volund.bypass` | Off, On | Off | always |
+| `volund.mix` | 0 to 100 % | 100 (or the value given, as in `mix = 35`) | `frame.mix` |
+| `volund.output` | −24 to +24 dB | 0 | `frame.output` |
+| `volund.autogain` | Off, On | Off | `frame.autogain` |
+| `volund.delta` | Off, On | Off | `frame.delta` |
 
-### 5.4 測った値（`[[readout]]`）
+### 5.4 Measured values (`[[readout]]`)
 
-窓の上に並ぶメーターになる。ホストが見せるつまみの一覧には出ない。保存もされない。
+They become meters at the top of the window. They are not in the host's parameter list, and they are not saved.
 
-| `kind` | 中身 | 製品がすること |
+| `kind` | What it is | What the product does |
 | --- | --- | --- |
-| `input`・`output` | プラグインに入る音と、出る音（共通の枠をかけたあと） | なし。書くだけで動く |
-| `change` | 入る音と、出る音の両方。前と後を比べる | なし。書くだけで動く |
-| `gain-reduction` | 今、何 dB 下げているか。下げていれば、プラスの数 | `b.show(&p.gr, db)`。32 サンプルの格子の中で、いちばん大きい値が残る |
-| `value` | 製品が決めた値 | `b.show(&p.name, v)`。格子の中で、最後の値が残る |
+| `input`, `output` | The sound entering and leaving the plugin (after the frame) | Nothing. Writing it down is enough |
+| `change` | Both the sound entering and the sound leaving, to compare before and after | Nothing. Writing it down is enough |
+| `gain-reduction` | How many dB are being turned down now, as a positive number | `b.show(&p.gr, db)`. The largest value within a grid of 32 samples is kept |
+| `value` | A value the product decides | `b.show(&p.name, v)`. The last value within a grid is kept |
 
-- 渡した音と値は、1 つも間引かずに窓へ届く。ピークや周波数の計算は窓の側でするので、音の処理は重くならない。窓を開いていない間は、何も写さない。
-- 音声スレッドは、待つことも、メモリを確保することもない。窓が止まって読めない間に 16,384 サンプル（48 kHz で約 0.3 秒）より溜まったら、古い分から消える。
-- `change` は、入る音を製品の遅れ（`latency()`）と同じサンプル数だけ待たせてから比べる。遅れるだけの製品なら、違いは 0 になる。
-- 記憶（8.3）から音を返すときは、その音を計算したときの値を見せる。
-- 休み（7.4）と Bypass の間、`gain-reduction` は 0、`value` は前のままになる。ホストが音を止めたら、0.1 秒で無音とみなす。
-- 有限でない数を渡すと、その値は捨てる。
-- `gain-reduction` があれば、CLAP のホストにも下げた量を知らせる（下書きの拡張 `clap.gain-adjustment-metering/0`）。2 つ以上あれば、いちばん初めのもの。
+- Sound and values reach the window without any being skipped. Peaks and spectra are worked out on the window's side, so the DSP does not get heavier. While no window is open, nothing is copied.
+- The audio thread never waits and never allocates memory. If the window stalls until more than 16,384 samples pile up (about 0.3 seconds at 48 kHz), the oldest part is lost.
+- For `change`, the input waits for as many samples as the product is late (`latency()`) before the two are compared. A product that only delays shows no change.
+- When sound comes from replay memory (8.3), the values shown are those from when that sound was computed.
+- During rest (7.4) and Bypass, `gain-reduction` is 0 and `value` stays as it was. When the host stops the sound, it counts as silence after 0.1 seconds.
+- A number that is not finite is thrown away.
+- With a `gain-reduction`, CLAP hosts are told the amount too (draft extension `clap.gain-adjustment-metering/0`). If there are two or more, the first one is used.
 
-### 5.5 ボタン（`[[action]]`）
+### 5.5 Buttons (`[[action]]`)
 
-「聴いて決める」「消す」のように、押したときに 1 度だけ起きることに使う。Off と On のように状態が残るものは、つまみ（`steps`）にする。
+For something that happens once per press, such as "listen and decide" or "clear". Anything with a state that stays, such as Off and On, is a parameter (`steps`).
 
 ```toml
 [[action]]
 id   = "learn"
 name = "Learn"
-help = "2 秒聴いて、Threshold を決める"
+help = "Listens for 2 seconds and sets Threshold"
 ```
 
-製品は、`control()` で押されたかを聞く。`cx.show()` に 0〜1 の進み具合を渡すと、ボタンの枠の上を線が回る。
+The product asks about presses in `control()`. Hand a progress of 0 to 1 to `cx.show()`, and a line runs around the frame of the button.
 
 ```rust
 if cx.pressed(&p.learn) {
-    self.left = self.listen; // 聴く長さ（サンプル）
+    self.left = self.listen; // how long to listen, in samples
 }
 if self.left > 0 {
     cx.show(&p.learn, 1.0 - self.left as f32 / self.listen as f32);
 }
 ```
 
-- 1 回押すと、次の格子の頭の `control()` で、1 度だけ `true` になる。続けて押した分は、1 格子に 1 回ずつ、全部届く。
-- 押す前に窓で動かしたつまみは、必ず一緒に届く。
-- 休み（7.4）や Bypass の間と、音が始まる前に押した分は、次に計算するときに届く。
-- 進み具合を渡さなければ 0 になり、線は出ない。1 まで進めてから渡すのをやめると、終わったことが見える。
-- 押したことは、保存も自動化もされず、ホストにも知らせない。残したい結果は、`cx.write()`・`b.write()` でつまみに入れる（7.5）。
-- 押されたら、記憶（8.3）から音を返すのをやめて、計算に戻る。製品が覚えたことで音が変わるため。
-- 音声スレッドで動くので、6.5 の決まりを守る。押したときにメモリを確保しない。
-- DAW が書き出しのために別の 1 個を作るときは、押したことはそちらに伝わらない。
+- One press makes it `true` once, in `control()` at the start of the next grid cell. Presses in quick succession all arrive, one per grid cell.
+- Parameters moved in the window before the press always arrive with it.
+- Presses during rest (7.4), during Bypass and before the sound starts arrive when the product computes next.
+- Without a progress it counts as 0 and there is no line. Run it up to 1 before you stop handing it over, and the user sees that it is done.
+- A press is not saved, not automated and not reported to the host. Put results that should stay into a parameter with `cx.write()` or `b.write()` (7.5).
+- After a press, the product stops returning sound from replay memory (8.3) and computes again, because what it learned may change the sound.
+- It runs on the audio thread, so the rules in 6.5 apply. Do not allocate memory on a press.
+- If the DAW makes a separate instance for an export, that one does not hear about presses.
 
-### 5.6 楽器と音符
+### 5.6 Instruments and notes
 
-`plugin.features` に `synthesizer`・`sampler`・`drum`・`drum-machine` のどれかを書くと、楽器になる。音の入力はなく、音符を受け取って鳴らす。
+With `synthesizer`, `sampler`, `drum` or `drum-machine` in `plugin.features`, the product is an instrument. It has no audio input; it receives notes and plays them.
 
 ```toml
 [plugin]
 features = ["synthesizer"]
 ```
 
-製品は、`note()` で音符を受け取る（6.3）。和音、声の譲り合い、ペダルは、部品の `Voices` と VOLUND が受け持つ。
+The product receives notes in `note()` (6.3). Chords, handing over voices and the pedal are taken care of by the part `Voices` and by VOLUND.
 
 ```rust
 fn note(&mut self, p: &Params, _: &Context, note: &Note) {
     if let Some(voice) = self.voices.play(note) {
-        voice.set(p); // 鳴り始めた声に、つまみの値を渡す
+        voice.set(p); // hand the settings to the voice that just started
     }
 }
 ```
 
-| `Note` | 中身 |
+| `Note` | What it is |
 | --- | --- |
-| `key` | 鍵の番号。60 がまん中のド |
-| `on` | 押されたら `true`、離されたら `false` |
-| `force` | 押した強さ、離した速さ（0〜1） |
-| `channel` | MIDI のチャンネル（0〜15） |
-| `hz()` | 音の高さ。まん中のラ（69）が 440 Hz |
+| `key` | Number of the key. 60 is middle C |
+| `on` | `true` when pressed, `false` when released |
+| `force` | How hard it was pressed, or how fast it was released (0 to 1) |
+| `channel` | MIDI channel (0 to 15) |
+| `hz()` | The pitch. The A above middle C (69) is 440 Hz |
 
-- `process()` は、音符の時刻でちょうど区切られ、`note()` はその間に呼ばれる。製品は、音符が何サンプル目かを気にしなくてよい。格子の頭と重なるときは、`control()` のあとに呼ぶ。
-- 離した知らせは、押した鍵の分だけが 1 度ずつ届く。サスティンペダルを踏んでいる間に離した鍵は、ペダルを上げたときに離れたことになる。押したままの鍵がもう 1 度押されたら、先に離れたことにする。
-- ピッチベンドとモジュレーションは `b.bend(i)`・`b.wheel(i)` で読む（6.2）。
-- 鍵がどれか押されている間は、休み（7.4）に入らない。`tail()` は、全部の鍵を離してから 80 dB 下がるまでの長さを返す。
-- 再生を止めた、曲の位置が飛んだ、Bypass を切ったときは `reset()` が呼ばれ、押していた鍵は忘れる。
-- 共通の枠は Bypass と Output だけ。`frame.mix`・`frame.autogain`・`frame.delta` と `audio.sidechain` は、楽器には書けない。Bypass の間は無音になる。
-- `audio.midi_in = true` のエフェクトは、音の入力と音符の両方を受け取る。音符が来ている間は、入力が無音でも休まない。
-- 音符を受け取る製品では、記憶（8.3）をまだ使わない。
-- 音符ごとの高さや強さの変化（MPE など）は、まだない。
+- `process()` is split exactly at the time of each note, and `note()` is called in between. The product need not care at which sample a note falls. At the start of a grid cell, it comes after `control()`.
+- A release arrives once for each pressed key, and only for those. A key released while the sustain pedal is down counts as released when the pedal goes up. If a key is pressed again while it is held, it is released first.
+- Read pitch bend and modulation with `b.bend(i)` and `b.wheel(i)` (6.2).
+- While any key is held, there is no rest (7.4). `tail()` returns the time from releasing every key until the sound has fallen by 80 dB.
+- When playback stops, the position in the song jumps or Bypass goes off, `reset()` is called and held keys are forgotten.
+- The frame has only Bypass and Output. `frame.mix`, `frame.autogain`, `frame.delta` and `audio.sidechain` cannot be written for an instrument. During Bypass it is silent.
+- An effect with `audio.midi_in = true` receives both audio and notes. While notes are held it does not rest, even if the input is silent.
+- Products that receive notes do not use replay memory (8.3) yet.
+- Changes of pitch or level per note (such as MPE) are not there yet.
 
-## 6. Rust の API
+## 6. The Rust API
 
-### 6.1 見本（音の処理の全部）
+### 6.1 Example (all of the DSP)
 
 ```rust
-//! 入力を持ち上げて歪ませ、高い音を丸める。Mix・Output・Bypass は共通の枠が受け持つ
+//! Pushes the input into distortion and rounds off the highs. The frame takes care of Mix, Output and Bypass
 
 #![forbid(unsafe_code)]
 
 use std::f32::consts::TAU;
 use volund::prelude::*;
 
-volund::params!(); // volund.toml から作られる。Params と、段階の型（Shape）が入っている
+volund::params!(); // generated from volund.toml: Params, and the type of the steps (Shape)
 
 #[derive(Default)]
 struct FirstBlade {
@@ -380,7 +380,7 @@ impl Effect for FirstBlade {
         self.z = [0.0; 2];
     }
 
-    /// 32 サンプルごとに 1 回。係数の計算はここ
+    /// Once every 32 samples. Coefficients are computed here
     fn control(&mut self, p: &Params, cx: &Context) {
         self.a = 1.0 - (-TAU * p.tone.now() / cx.rate()).exp();
     }
@@ -402,11 +402,11 @@ impl Effect for FirstBlade {
 volund::plugin!(FirstBlade);
 ```
 
-製品のコードに `unsafe` は要らない。ひな形は `#![forbid(unsafe_code)]` で始まる。
+Product code needs no `unsafe`. The template starts with `#![forbid(unsafe_code)]`.
 
-### 6.2 道具が作るコード
+### 6.2 Code made by the tool
 
-`forge` が、`build/volund.rs` につまみの型を作り、`volund::params!()` が取り込む。人は直さない。
+`forge` makes the parameter types in `build/volund.rs`, and `volund::params!()` brings them in. People do not edit that file.
 
 ```rust
 pub struct Params {
@@ -421,270 +421,270 @@ pub enum Shape {
 }
 ```
 
-単位が dB のものは `Level`、それ以外の連続する値は `Range`、段階のあるものは `Choice` になる。このあとに、番号・範囲・名前などの表が続く。`volund.toml` を変えたのに `forge` を動かしていなければ、コンパイルで止まる。
+Parameters in dB become `Level`, other continuous ones `Range`, and stepped ones `Choice`. A table with numbers, ranges, names and so on follows. If you change `volund.toml` and do not run `forge`, compilation stops.
 
-| 書き方 | 返すもの |
+| You write | You get |
 | --- | --- |
-| `p.drive.at(i)` | この区切りの i 番目の値。なめらかにつないだ途中の値。`i` は 0 から `frames() - 1` まで |
-| `p.drive.gain(i)` | 同じ値をゲインに直したもの。`gain(p.drive.at(i))` より速い。`unit = "dB"` のパラメータだけにある（ほかで使うとコンパイルエラー） |
-| `p.tone.now()` | この格子の頭での値（途中の値） |
-| `p.tone.target()` | つまみが指している値 |
-| `p.shape == Shape::Hard`、`p.shape.now()` | 今の段階。格子の途中では変わらない |
-| `p.drive.changed()` | 前の `control()` から変わったか |
+| `p.drive.at(i)` | The value at sample i of this call, on its smooth way to the target. `i` runs from 0 to `frames() - 1` |
+| `p.drive.gain(i)` | The same value as a gain. Faster than `gain(p.drive.at(i))`. Only for parameters with `unit = "dB"` (elsewhere it is a compile error) |
+| `p.tone.now()` | The value at the start of this grid cell (on its way) |
+| `p.tone.target()` | The value the knob points to |
+| `p.shape == Shape::Hard`, `p.shape.now()` | The current step. It does not change in the middle of a grid cell |
+| `p.drive.changed()` | Whether it changed since the last `control()` |
 
-ほかに、製品の中で使えるもの（`cx` は `control()`、`b` は `process()` が受け取る）：
+Also available inside a product (`control()` receives `cx`, `process()` receives `b`):
 
-| 書き方 | すること |
+| You write | What it does |
 | --- | --- |
-| `cx.rate()`・`b.rate()` | サンプルレート（`f32`） |
-| `cx.transport()`・`b.transport()` | 曲の速さと位置。格子の頭での値。ホストが教えないものは 0（拍子は 4/4） |
-| `cx.grid()` | 今の格子の番号。再生中は曲の頭から数え、止まっている間は、音を流し始めてから数える。揺れや乱数をここから決めると、同じ所は、どこから再生しても同じ音になる |
-| `cx.write(&p.drive, v)`・`b.write(…)` | 製品が自分で値を決め、ホストに記録させる（学習ボタンなど。7.5） |
-| `b.show(&p.gr, v)`・`cx.show(…)` | 測った値を、窓のメーターへ渡す（5.4）。ボタンなら、進み具合を 0〜1 で渡す |
-| `cx.pressed(&p.learn)` | 窓のボタンが押されたか（5.5） |
-| `b.bend(i)`・`cx.bend()` | ピッチベンド。半音で −2〜+2（5.6） |
-| `b.wheel(i)`・`cx.wheel()` | モジュレーションホイール。0〜1 |
-| `gain(dB)` | dB をゲインにする。−120〜+60 dB で誤差は 1/100 万未満（実測） |
+| `cx.rate()`, `b.rate()` | Sample rate (`f32`) |
+| `cx.transport()`, `b.transport()` | Tempo and position of the song, as of the start of the grid cell. What the host does not tell is 0 (4/4 for the time signature) |
+| `cx.grid()` | The number of the current grid cell. During playback it is counted from the start of the song; while stopped, from when the audio started to run. If movement and random numbers depend on it, the same place sounds the same wherever playback starts |
+| `cx.write(&p.drive, v)`, `b.write(…)` | The product decides a value itself and has the host record it (for learn buttons and the like; 7.5) |
+| `b.show(&p.gr, v)`, `cx.show(…)` | Hands a measured value to a meter in the window (5.4). For a button, hands over a progress of 0 to 1 |
+| `cx.pressed(&p.learn)` | Whether a button in the window was pressed (5.5) |
+| `b.bend(i)`, `cx.bend()` | Pitch bend, −2 to +2 semitones (5.6) |
+| `b.wheel(i)`, `cx.wheel()` | Modulation wheel, 0 to 1 |
+| `gain(dB)` | Turns dB into a gain. From −120 to +60 dB the error is below one part in a million (measured) |
 
-### 6.3 製品が書く関数
+### 6.3 Functions you write
 
-`type Params = Params;` と `process()` だけが必須。`p` は、どれも `&Params`。
+Only `type Params = Params;` and `process()` are required. `p` is always `&Params`.
 
-| 関数 | 呼ばれるとき | スレッド |
+| Function | When it is called | Thread |
 | --- | --- | --- |
-| `prepare(&mut self, p, s: &Setup)` | 音が始まる前。サンプルレートなどが決まったとき。音の記憶の置き場もここで受け取る。このあと、必ず `reset()` が呼ばれる | メイン |
-| `reset(&mut self)` | `prepare()` のあと、止めたとき、飛んだとき、休み（7.4）や記憶（8.3）から戻るとき。音の記憶を全部消し、新しく作ったときと同じにする | 音声。`prepare()` のあとはメイン |
-| `control(&mut self, p, cx: &Context)` | 格子の頭で 1 回。ほかに、`reset()` のすぐ前にも 1 回呼ぶ（壊れた値のあとと、記憶から戻るときは、呼ばないことがある）。`tail()` と `memory()` が、初めから今の設定で答えられるようにするため | 音声。`prepare()` のあとはメイン |
-| `note(&mut self, p, cx: &Context, note: &Note)` | 音符が届いた時刻（5.6）。既定では何もしない | 音声 |
-| `process(&mut self, p, b: &mut Block)` | 格子の中を 1 回以上。`frames()` は 1〜32 | 音声 |
-| `latency(&self, p) -> usize` | `prepare()` のあと。サンプル数を返す。既定は 0 | メイン |
-| `tail(&self, p) -> f64` | 入力が止まってから（楽器では、全部の鍵を離してから）80 dB 下がるまでの秒数を返す。既定は 0.1。ずっと続くなら `f64::INFINITY` | 音声。`prepare()` のあとはメイン |
-| `memory(&self, p) -> f64` | 何秒前までの音が、今の音に影響するか（−120 dB まで）。既定は `tail()` の 1.5 倍。つまみで変わってもよい | 音声 |
+| `prepare(&mut self, p, s: &Setup)` | Before the sound starts, when the sample rate and so on are known. Storage for audio state is handed out here as well. `reset()` always follows | main |
+| `reset(&mut self)` | After `prepare()`, on stop, on a jump, and when returning from rest (7.4) or replay (8.3). Clears all audio state, so that it is the same as a new instance | audio; main after `prepare()` |
+| `control(&mut self, p, cx: &Context)` | Once at the start of a grid cell, and once more right before `reset()` (not always when returning from a fault or from replay), so that `tail()` and `memory()` answer for the current settings from the beginning | audio; main after `prepare()` |
+| `note(&mut self, p, cx: &Context, note: &Note)` | At the time of a note (5.6). Does nothing by default | audio |
+| `process(&mut self, p, b: &mut Block)` | One or more times within a grid cell. `frames()` is 1 to 32 | audio |
+| `latency(&self, p) -> usize` | After `prepare()`. Returns the number of samples. Default 0 | main |
+| `tail(&self, p) -> f64` | Returns the seconds until the sound falls by 80 dB after the input stops. Default 0.1. If it never ends, `f64::INFINITY` | audio; main after `prepare()` |
+| `memory(&self, p) -> f64` | How many seconds back the sound still affects the sound now (down to −120 dB). Default 1.5 times `tail()`. It may change with the parameters | audio |
 
-`Setup` の中身：
+What `Setup` contains:
 
-| 名前 | 意味 |
+| Name | Meaning |
 | --- | --- |
-| `rate`・`channels` | サンプルレートとチャンネル数 |
-| `offline` | 書き出し中か |
-| `live` | 録音スイッチが入っているか。`true` のとき、`latency()` は 0 を返す |
-| `buffer::<T>(n)` | 音の記憶の置き場（`Buffer<T>`。スライスとして使う）。0 で始まる。触るまでメモリを使わない。足りなければ `prepare()` はそこで終わり、ホストには「始められない」と伝わる |
+| `rate`, `channels` | Sample rate and number of channels |
+| `offline` | Whether this is an offline export |
+| `live` | Whether the recording switch is on. While it is `true`, `latency()` returns 0 |
+| `buffer::<T>(n)` | Storage for audio state (`Buffer<T>`, used as a slice). It starts at 0. It uses no memory until it is touched. If there is not enough, `prepare()` ends there and the host is told that the product cannot start |
 
-`Block` の中身：
+What `Block` contains:
 
-| 名前 | 意味 |
+| Name | Meaning |
 | --- | --- |
-| `frames()`・`channels()` | 長さ（1〜32）とチャンネル数（1 か 2） |
-| `io(c)` | チャンネル `c` の入力と出力。長さはどちらも `frames()` で、必ず別の場所。片方だけなら `input(c)`・`output(c)` |
-| `both(i)`・`put(i, [l, r])` | `i` 番目の左右を、まとめて読む・書く。左右を一緒に渡す音の部品のために。モノなら、読むときは同じ音が両方に入り、書くときは左だけを使う |
-| `stereo()` | 左右の入力と出力をまとめて。モノなら `None` |
-| `side(c)` | サイドチェーン。付けていない、またはホストが切っていれば `None`。数は `channels()` にそろえて渡す：主がステレオで鍵がモノなら同じ音を両方に、主がモノで鍵がステレオなら左右の平均 |
-| `side_both(i)` | サイドチェーンの `i` 番目の左右。つながっていなければ `None` |
-| `offset()` | 格子の何番目から始まるか（0〜31）。1 つの格子は、ホストのブロックの切れ目で分かれて届く。`control()` で決めた値を格子の中で直線につなぐなら、`(offset() + i) / 32` の位置を使う |
+| `frames()`, `channels()` | Length (1 to 32) and number of channels (1 or 2) |
+| `io(c)` | Input and output of channel `c`. Both are `frames()` long and never the same memory. For only one of them, `input(c)` or `output(c)` |
+| `both(i)`, `put(i, [l, r])` | Read and write left and right of sample `i` together, for the DSP parts that take both at once. In mono, reading gives the same sound twice and writing uses only the left |
+| `stereo()` | Input and output of left and right together. `None` in mono |
+| `side(c)` | The side-chain. `None` if the product has none or the host has switched it off. It always comes with `channels()` channels: with a stereo main signal and a mono key, both get the same sound; with a mono main signal and a stereo key, you get the average of left and right |
+| `side_both(i)` | Left and right of sample `i` of the side-chain. `None` if nothing is connected |
+| `offset()` | Where in the grid cell this call starts (0 to 31). One cell arrives in pieces, split where the host's blocks end. To move in a straight line within the cell to a value set in `control()`, use the position `(offset() + i) / 32` |
 
-- 何もつないでいなくても、`None` でなく無音を渡すホストがある。外の鍵を使う製品には、使うかどうかのつまみを付ける。`None` なら自分の音に切り替える、という作りは、そういうホストでは何も効かない（検査 S12 が見つける）。
-- 入力がなくても鳴る製品は、`tail()` で `f64::INFINITY` を返す。返さないと、無音のときに休む（7.4）。
-- `tail()` は、`prepare()`・`reset()` のあとと、つまみかテンポが変わった格子の頭で読む。
-- `latency()` が 10 秒を超える製品は、始めない。
+- Some hosts pass silence rather than `None` when nothing is connected. Give a product with an external key a parameter that says whether to use it. A product that falls back to its own input on `None` does nothing in those hosts (check S12 finds this).
+- A product that sounds without any input returns `f64::INFINITY` from `tail()`. Otherwise it rests during silence (7.4).
+- `tail()` is read after `prepare()` and `reset()`, and at the start of a grid cell in which a parameter or the tempo changed.
+- A product whose `latency()` is longer than 10 seconds does not start.
 
-### 6.4 panic とコンパイラの指定
+### 6.4 Panics and compiler settings
 
-配列の外を読むような間違いは、Rust では panic になる。
+In Rust, mistakes such as reading past the end of an array become panics.
 
-| 起きたこと | VOLUND がすること |
+| What happened | What VOLUND does |
 | --- | --- |
-| 作るとき・`prepare()` の panic、メモリ不足 | 受け止めて、ホストに「作れない」「始められない」と伝える。理由を残す |
-| 音の計算の途中の panic | 受け止めて無音にし、止める。ホストで入れ直すと、また鳴る。DAW は落とさない。`temper` は、起きた行と理由を出す |
-| `panic = "abort"` と書いた | コンパイルエラーにする。受け止められず、DAW ごと落ちるため |
+| A panic during creation or `prepare()`, or not enough memory | Catches it and tells the host "cannot create" or "cannot start". The reason is recorded |
+| A panic in the middle of the DSP | Catches it, goes silent and stops. It sounds again when the host starts it again. The DAW does not crash. `temper` shows the line and the reason |
+| `panic = "abort"` is set | A compile error, because such a panic cannot be caught and takes the DAW down with it |
 
-### 6.5 スレッドの決まり
+### 6.5 Thread rules
 
-- 音声スレッドの関数では、メモリの確保・解放、ロック、ファイル、文字の出力をしない。検査 R01・R02 が見る。
-- `prepare()` は音声スレッドの関数と同時には呼ばれない。
-- 音の記憶は、`buffer` で受け取った場所か、構造体の中の数と配列に置く。`Vec` を使うなら、大きさは `prepare()` で決める。
-- `reset()` のあとに、過ぎた音をもう一度渡されることがある（8.3）。時計や、ほかの 1 個と分け合う変数で音を決めない。
-- 保存と読み込みは、音を止めずにメインスレッドで行う。だから、音の処理が持つデータは次の部品で受け渡す。
+- Functions on the audio thread do not allocate or free memory, take locks, touch files or print. Checks R01 and R02 watch for this.
+- `prepare()` is never called at the same time as the functions of the audio thread.
+- Audio state lives in the storage handed out by `buffer`, or in numbers and arrays in the struct. If you use a `Vec`, decide its size in `prepare()`.
+- After `reset()`, sound from the past may be passed in again (8.3). Do not let the sound depend on a clock or on variables shared with another instance.
+- Saving and loading happen on the main thread without stopping the sound. Data held by the DSP is therefore passed with the parts below.
 
-### 6.6 受け渡しの部品
+### 6.6 Parts for passing data
 
-まだない。Rust での書き方は、作るときに決める。
+They do not exist yet. How they look in Rust will be decided when they are made.
 
-| 部品 | 使いどころ |
+| Part | Use |
 | --- | --- |
-| `Saved<T>` | 製品と一緒に保存したい小さな値。音声スレッドが書き、保存は壊れていない写しを読む |
-| `Handoff<T>` | 読み込んだ IR や学習済みモデルのような大きなもの。メインから音声へ渡し、古いものはメインで捨てる |
-| `Job<In, Out>` | 重い計算を裏で行う。書き出し中は終わるまで待つので、結果が毎回同じになる |
+| `Saved<T>` | Small values to save with the product. The audio thread writes them, and saving reads a copy that is never half-written |
+| `Handoff<T>` | Large things such as a loaded impulse response or a trained model. They go from main to audio, and the old one is discarded on the main thread |
+| `Job<In, Out>` | Heavy computation in the background. During an export it is waited for, so the result is the same every time |
 
-`Saved`・`Handoff`・`Job` の中身が変わると番号が 1 つ増え、記憶の指紋（8.3）に入る。
+When the contents of `Saved`, `Handoff` or `Job` change, a counter goes up by 1 and becomes part of the replay fingerprint (8.3).
 
-### 6.7 計算の関数
+### 6.7 Math functions
 
-`sin`・`exp`・`powf` など、f32 と f64 の関数は、標準ライブラリのものをふつうに使う。中では、OS のものではなく、VOLUND のものが動く。どの OS・CPU でも、答えは 1 ビットも違わない。
+Use the f32 and f64 functions of the standard library, such as `sin`, `exp` and `powf`, as usual. What runs underneath is not the OS's version but VOLUND's. The answers are bit-identical on every OS and CPU.
 
-| 関数 | 答え |
+| Function | Answer |
 | --- | --- |
-| f32 の `sin`・`cos`・`tan`・`asin`・`acos`・`atan`・`sinh`・`cosh`・`tanh`・`exp`・`exp2`・`exp_m1`・`ln`・`log2`・`log10`・`ln_1p`・`cbrt`・`hypot`・`mul_add`、10 の x 乗 | 数学の答えに、いちばん近い値 |
-| f32 の `powf`・`atan2` | 同じ。ただし、入力の組が多すぎて、全部は確かめていない（乱数の 1 億組で、違いは 0） |
-| f64 の、同じ名前の関数 | いちばん近い値か、その隣 |
-| `powi` と、−64〜64 の整数の `powf` | かけ算の繰り返し。`x * x * x`・`x.powi(3)`・`x.powf(3.0)` は、どれも同じ答え |
-| `asinh`・`acosh`・`atanh`・`log`（底を選ぶもの） | Rust のバージョンによっては、標準ライブラリの式で計算した値になる。最後の桁は、数学の答えと違うことがある |
+| `sin`, `cos`, `tan`, `asin`, `acos`, `atan`, `sinh`, `cosh`, `tanh`, `exp`, `exp2`, `exp_m1`, `ln`, `log2`, `log10`, `ln_1p`, `cbrt`, `hypot`, `mul_add` in f32, and 10 to the power of x | The value closest to the mathematical answer |
+| `powf` and `atan2` in f32 | The same, but there are too many pairs of inputs to test them all (0 differences in 100 million random pairs) |
+| Functions of the same names in f64 | The closest value or the one next to it |
+| `powi`, and `powf` with whole numbers from −64 to 64 | Repeated multiplication. `x * x * x`, `x.powi(3)` and `x.powf(3.0)` all give the same answer |
+| `asinh`, `acosh`, `atanh`, `log` (with a chosen base) | Depending on the Rust version, the value comes from a formula in the standard library. The last digit can differ from the mathematical answer |
 
-- 違いが残るのは、0 の符号、NaN の中身、f32 のふつうの数の最小（約 1.2 × 10 の −38 乗）より小さい数だけ。どれも音には出ない。
-- Rust のバージョンを変えると、標準ライブラリの式が変わって、最後の桁が変わることがある。
-- 製品のコードがこれを壊すのは、CPU ごとの近似の命令（`std::arch`）、`HashMap` を回る順番、OS や CPU での場合分け、時刻などで音を決めたとき。
-- `forge` は、VOLUND にない計算の関数を C の名前で直接呼ぶ製品を、つながずに止める。`build.linker = "system"` のときは止まらず、OS のものが使われる。
+- The only differences left are the sign of 0, the contents of NaN, and numbers smaller than the smallest normal f32 (about 1.2 × 10 to the power of −38). None of them reach the sound.
+- With another version of Rust, formulas in the standard library may change, and with them the last digit.
+- Product code breaks this if the sound depends on approximate CPU instructions (`std::arch`), the iteration order of a `HashMap`, branches on the OS or CPU, the time of day and so on.
+- If a product directly calls, by its C name, a math function that VOLUND does not have, `forge` stops instead of linking it. With `build.linker = "system"` it does not stop, and the OS's version is used.
 
-### 6.8 音の部品
+### 6.8 DSP parts
 
-`volund::dsp`。フィルター、歪み、音量、残響、揺れ、測定の部品。一覧と使い方と、確かめた数字は、[音の部品](parts.md)にある。使うかどうかは自由で、使わないものはプラグインに入らない。
+`volund::dsp`: parts for filters, distortion, level, reverb, modulation and measurement. The list, how to use them and what has been verified are in [DSP parts](parts.md). You are free to use them or not; what you do not use is not in the plugin.
 
-| 約束 | 中身 |
+| Promise | Content |
 | --- | --- |
-| 形 | 製品の構造体に置き、`prepare()`・`reset()`・設定・`next()` で使う。1 つが左右 2 チャンネル分を持つ |
-| `trait Part` | どの部品も、`reset()`・`latency()`・`tail()`・`memory()` を持つ。後の 3 つは、今の設定から計算した答えで、6.3 の関数からそのまま返せる |
-| 確保 | メモリは `prepare()` で受け取り、ほかでは確保しない |
-| 位置 | 揺れと乱数は `cx.grid()` から決める。同じ所は、いつも同じ音になる |
-| 録音スイッチ | `Setup::live` のとき、`latency()` は 0 になる（8.2） |
-| 端の値 | 設定は範囲に入れてから使う。NaN は、いちばん小さい値とみなす |
+| Shape | They live in the product's struct and are used through `prepare()`, `reset()`, their settings and `next()`. One part holds both left and right |
+| `trait Part` | Every part has `reset()`, `latency()`, `tail()` and `memory()`. The last 3 are worked out from the current settings and can be returned as they are from the functions in 6.3 |
+| Allocation | They take their memory in `prepare()` and allocate nowhere else |
+| Position | Movement and random numbers depend on `cx.grid()`. The same place always sounds the same |
+| Recording switch | With `Setup::live`, `latency()` is 0 (8.2) |
+| Extreme values | Settings are brought into their range before use. NaN counts as the lowest value |
 
-## 7. 処理の順番
+## 7. Order of processing
 
-### 7.1 1 ブロックの流れ
+### 7.1 One block, step by step
 
-1. 入力の NaN と ∞ を 0 にする。
-2. つまみの変化を受け取る。その時刻以降の、最初の格子で効かせる。
-3. 記憶に同じものがあれば、4 と 5 の代わりにそれを返す（8.3）。
-4. 格子の頭なら `control()` を呼ぶ。
-5. 格子かブロックの終わりまで `process()` を呼ぶ。
-6. 共通の枠をかける（8.1）。
-7. 出力に NaN か ∞ があれば、その格子の残りを無音にし、`reset()` を呼び、記録に残す。次の格子の頭で全部のつまみを「変わった」と知らせ、空の状態からやり直す。
+1. NaN and ∞ in the input become 0.
+2. Parameter changes are received. Each takes effect at the first grid cell at or after its time.
+3. If the replay memory has the same thing, it is returned instead of doing 4 and 5 (8.3).
+4. At the start of a grid cell, `control()` is called.
+5. `process()` is called up to the end of the grid cell or the block.
+6. The frame is applied (8.1).
+7. If the output contains NaN or ∞, the rest of that grid cell is made silent, `reset()` is called and it is recorded. At the start of the next cell all parameters are reported as changed, and the product starts again from an empty state.
 
-格子は、曲の頭から 32 サンプルごとに区切る。同じ所を何度再生しても、同じ区切りで計算するため。
+The grid is counted every 32 samples from the start of the song, so that the same place is computed with the same division however often it is played.
 
-| 場面 | 格子の始まり |
+| Situation | Where the grid starts |
 | --- | --- |
-| 再生中で、ホストが位置をサンプル数で教える（VST3、CLAP、AU、AAX） | 曲の頭から数えた 32 の倍数。飛んだときは、飛んだ所でも 1 回始める |
-| 止まっている、または位置を教えないホスト | 音を流し始めた所から 32 サンプルごと |
-| ホストの位置が、1 格子より小さくずれている | 計算の端数とみなし、そのまま数え続ける |
-| 位置が 2 回続けて飛ぶ | 信用せず、普通に進むまで数え続ける |
+| Playing, and the host gives the position in samples (VST3, CLAP, AU, AAX) | At multiples of 32 counted from the start of the song. On a jump, one cell also starts where the jump lands |
+| Stopped, or a host that gives no position | Every 32 samples from where the sound began |
+| The host's position is off by less than one grid cell | Taken as a rounding error. The count simply goes on |
+| The position jumps twice in a row | Not trusted. The count goes on until the position moves normally |
 
-### 7.2 なめらかさ
+### 7.2 Smoothing
 
-| つまみの動き | つなぎ方 |
+| How the parameter moves | How it is joined |
 | --- | --- |
-| 急に変わった（画面で動かした、点が 1 つだけ届いた） | 過ぎた `smooth_ms` の間の目標を、平均した値にする。1 回だけの変化なら、`smooth_ms` で目標に着く直線になる。遅れは平均で `smooth_ms` の半分 |
-| ホストが線で送ってきた（VST3 の、点と点のあいだ。AU の、線の予定） | そのまま付いていく。遅れは格子 1 つ（48 kHz で 0.7 ms） |
-| 線だが、全範囲を `smooth_ms` で動くより速い | 急に変わったものとして扱う |
-| 急な変化が、`smooth_ms` の間来なかった | 平均する長さを少しずつ縮めて、線に付いていく動きに戻る |
-| 読み込みと `reset()` のあと | すぐ目標の値にする |
+| A sudden change (moved in the window, or a single point arrived) | The value is the average of the targets over the past `smooth_ms`. For a single change, that is a straight line that reaches the target in `smooth_ms`. The delay is half of `smooth_ms` on average |
+| The host sent a line (between points in VST3, a scheduled ramp in AU) | It is followed as it is. The delay is one grid cell (0.7 ms at 48 kHz) |
+| A line, but faster than crossing the full range in `smooth_ms` | Treated as a sudden change |
+| No sudden change has come for `smooth_ms` | The length of the average shrinks step by step, until it is following lines again |
+| After loading and after `reset()` | The value is the target at once |
 
-- 格子の中は直線でつなぐ。線かどうかは、同じ傾きが格子の半分より長く続いたかで決める。
-- ブロックの区切り方が違っても同じ音になり、つまみの値は、それまでに指された値の範囲から出ない。
-- `smooth_ms` の 3 倍より前の動きは、今の値に少しも残らない。記憶（8.3）が、これを当てにしている。
+- Within a grid cell the value moves in a straight line. It counts as a line when the same slope has lasted longer than half a grid cell.
+- The sound is the same however the blocks are divided, and the value never leaves the range of the values it has been given so far.
+- Movement further back than 3 times `smooth_ms` leaves no trace in the current value. Replay (8.3) relies on this.
 
-VST3 では、1 ブロックに届いた点と点のあいだを、VST3 の決まりどおり直線でつないでから、格子の頭の値を読む。決まりを守るホストは、動きが続いている間、ブロックの最後のサンプルにも点を置く。前のブロックの最後にも、このブロックの最後にも点がなく、最初の点でもう値が違うときは、どう動いてきたのかが分からない。そのときは、点の時刻で急に変わったものとして扱う（MIDI のつまみから来た点など）。
+In VST3, the points that arrive in one block are joined with straight lines, as VST3 prescribes, and the value at the start of each grid cell is read from them. A host that keeps to the rules also puts a point at the last sample of the block for as long as the movement lasts. When there is no point at the end of the previous block, none at the end of this one, and the value already differs at the first point, there is no telling how it got there. It is then treated as a sudden change at the time of the point (points that come from a MIDI controller, for example).
 
-### 7.3 遅延が変わる設定
+### 7.3 Settings that change the latency
 
-`restart = true` のパラメータが変わると、ホストに「止めて、もう一度始めてほしい」と頼む。それまでは前の設定で鳴らす。
+When a parameter with `restart = true` changes, the host is asked to stop and start again. Until then, the product plays with the previous setting.
 
-| 形式 | 頼み方 |
+| Format | How it asks |
 | --- | --- |
 | CLAP | `request_restart()` |
-| VST3 | `restartComponent(kLatencyChanged)`。遅延を聞き直すだけで始め直さないホストには、続けて `kReloadComponent` も付けて頼む（Linux の Ardour 8.4 と Carla 2.5 は、これで始め直す） |
-| AU | 頼む仕組みがないので、中で始め直す。つまみで変わったときは、メインスレッドの手が空いたとき。保存の読み込みと書き出しの印で変わったときは、その場で。その間のブロックは無音になる。終わったら、新しい遅延を伝える |
-| AAX | VOLUND の追加分が作り直しを行う（段階 3） |
+| VST3 | `restartComponent(kLatencyChanged)`. Hosts that only read the latency again without restarting are then asked once more with `kReloadComponent` added (Ardour 8.4 and Carla 2.5 on Linux restart with this) |
+| AU | There is no way to ask, so it restarts itself inside. If a parameter changed it, this happens when the main thread is free. If loading saved data or the mark for an offline render changed it, it happens on the spot. The blocks in between are silent. When done, it reports the new latency |
+| AAX | VOLUND's additions do the restart (stage 3) |
 
-- 応じないホストには、次に変わったときにまた頼む。
-- VST3 で頼めるのはメインスレッドだけで、いつ呼ばれるかはホスト次第。自動化で変わると、いつまでも頼めないことがあるので、`restart = true` のつまみは自動化できない。
-- 段階 5 の「差し替え」ができたら、ホストに頼まず、中で作り直して移る形に変える。
+- A host that does not respond is asked again at the next change.
+- In VST3, only the main thread can ask, and when it is called is up to the host. If automation changed such a parameter, there might never be a chance to ask, so parameters with `restart = true` cannot be automated.
+- Once swapping (stage 5) works, this will change to rebuilding inside and moving over, without asking the host.
 
-### 7.4 休み
+### 7.4 Resting
 
-| 場面 | すること |
+| Situation | What happens |
 | --- | --- |
-| 入力とサイドチェーンが、`memory()` 秒と遅延のぶんだけ続けて無音 | 製品の処理を呼ばず、無音を出す。CLAP・VST3・AU のホストには、出力が無音だと伝える |
-| 休んでいる間に動いたつまみ | いつもと同じ速さで進める。休まなかったときと同じ音になる |
-| 音が戻った | `reset()` を呼び、`control()` から始める。格子の途中で戻ったら、格子の頭までさかのぼる |
-| Bypass が効いている | 製品の処理を呼ばず、遅延をそろえた原音を出す。戻すときは `reset()` を呼び、遅延のぶんがそろうまで原音を出す |
-| `memory()` が 3,600 秒以上 | 休まない |
+| The input and the side-chain have been silent for `memory()` seconds plus the latency | The product is not called and silence is output. CLAP, VST3 and AU hosts are told that the output is silent |
+| A parameter moved while resting | It moves on at the usual speed. The sound is the same as if there had been no rest |
+| Sound returns | `reset()` is called and processing starts from `control()`. If it returns in the middle of a grid cell, processing goes back to the start of that cell |
+| Bypass is on | The product is not called, and the dry signal with the latency compensated is output. On return, `reset()` is called and the dry signal is output until enough samples to cover the latency have gathered |
+| `memory()` is 3,600 seconds or more | There is no rest |
 
-### 7.5 製品が決めた値
+### 7.5 Values the product decides
 
-`cx.write(&p.drive, v)` で書いた値は、次の格子の頭から効く。ホストには、効く時刻で「動かし始め・値・動かし終わり」を伝えるので、記録された自動化で鳴らし直しても、同じ所で変わる。
+A value written with `cx.write(&p.drive, v)` takes effect at the start of the next grid cell. The host is told "movement starts, value, movement ends" with the time at which it takes effect, so when the recorded automation is played back, the change happens at the same place.
 
-- もうその値なら、何も伝えない。
-- ホストの置き場が足りなければ、残りを次のブロックで続きから送る。
-- VST3 では、自動化として記録されるように、メインスレッドからも同じことを伝える。
-- 利用者がボタンなどで頼んだときにだけ書く。何もしていないのに書く製品は、CLAP の公式検査に落ちる。
+- If the parameter already has that value, nothing is sent.
+- If the host has no room for all of it, the rest is sent in the next block.
+- In VST3 the main thread sends the same thing as well, so that it is recorded as automation.
+- Write only when the user has asked for it, with a button for example. A product that writes without being asked fails the official CLAP validator.
 
-## 8. 共通の枠
+## 8. The frame
 
-### 8.1 順番
+### 8.1 Order
 
-順番：入力 → 製品の処理 → Auto gain → Mix → Output → Delta → Bypass
+The order is: input → the product → Auto gain → Mix → Output → Delta → Bypass
 
-- Mix、Delta、Bypass の原音は、製品の遅延と同じだけ遅らせてそろえる。
-- Auto gain は、直前の 3 秒のラウドネスを比べ、±18 dB まで、2 秒で追いかける。−60 LUFS 以下では動かさない（土台と同じ値）。
-- Bypass は 10 ms で切り替える。遅延は変えない。
+- The dry signal for Mix, Delta and Bypass is delayed by the product's latency so that both line up.
+- Auto gain compares the loudness of the last 3 seconds and follows within ±18 dB, taking 2 seconds. Below −60 LUFS it does not move (the same values as in the code base VOLUND grew out of).
+- Bypass switches over in 10 ms. It does not change the latency.
 
-### 8.2 録音スイッチ
+### 8.2 The recording switch
 
-| 項目 | 決まり |
+| Item | Rules |
 | --- | --- |
-| 届く範囲 | 同じ DAW のプロセスにある、すべての VOLUND 製プラグイン。作者が違っても届く |
-| 切り替える時 | 再生が止まっているとき。再生中に押したら、止まってから切り替える |
-| すること | `Setup.live = true` で `prepare()` をやり直し、遅延 0 をホストに知らせる |
-| `bypass` の製品 | 原音をそのまま通し、窓に「録音中は素通し」と出す |
-| 保存 | しない。開いたときは必ず切れている |
-| 連絡の形 | バージョン番号を付ける。知らないバージョンの相手は無視する |
-| 標準の音の部品 | どれも、`live` のとき遅延 0 で動く |
+| Reach | Every plugin made with VOLUND in the same DAW process, even from different makers |
+| When it switches | While playback is stopped. If pressed during playback, it switches after the stop |
+| What it does | Runs `prepare()` again with `Setup.live = true` and reports a latency of 0 to the host |
+| Products with `bypass` | Pass the dry signal through, and show "passing through while recording" in the window |
+| Saving | Not saved. It is always off when a project is opened |
+| Message format | Carries a version number. A plugin with an unknown version is ignored |
+| The standard DSP parts | All of them work with a latency of 0 while `live` |
 
-### 8.3 記憶
+### 8.3 Replay memory
 
-| 項目 | 決まり |
+| Item | Rules |
 | --- | --- |
-| 単位 | 格子（32 サンプル） |
-| 覚えるもの | 製品の処理の結果だけ。共通の枠（8.1）は毎回計算する |
-| 指紋 | 128 ビット。入力とサイドチェーンの音、製品のパラメータの値と動き、`Saved` などの番号から作る。製品が `transport()` を読むなら曲の位置・テンポ・拍子も、`grid()` を読むなら格子の番号も入れる |
-| 同じとみなす条件 | `reset()` からの指紋が全部同じ。または、直前の `memory()` 秒と遅延のぶんの指紋が全部同じ。設定で `memory()` が短くなっても、10 秒の間は長いほうで比べる |
-| 合わなくなったとき | 製品を停めた所が近ければ、その続きを計算して追いつく。遠ければ、直前の `memory()` 秒と遅延のぶんを、`reset()` した状態から計算し直す（それより前の、つまみの動きが残っている `smooth_ms` の 3 倍の間は、つまみだけを進める）。その間は覚えた音を鳴らし、追いついたら 5 ms かけて移る。合わせて 20 ms 以内、`memory()` が 1 秒を超える製品は 200 ms 以内 |
-| 追いついたあとの音 | 停めた所の続きなら、ずっと計算していたときと同じ音。計算し直したときは、差が −120 dBFS 未満で、`memory()` を過ぎると音が少しも残らない製品なら同じ音 |
-| 途中で追いつけたとき | 同じ格子のうちに追いつけば、つながずに、計算した音をそのまま出す |
-| 覚えた音が、この先で終わるとき | 終わる前に追いついておき、つながずに計算へ移る |
-| 置き場所 | メモリに 256 MB まで、あふれた分は SSD に 4 GB まで（全プラグインの合計）。古い順に消す。今できているのは、1 つのプラグインのファイルごとに 256 MB まで。合計での管理と SSD は、これから作る |
-| 覚えない製品 | 1 格子の計算が 0.8 µs より軽い製品（覚えても得が少ない）、追いつく計算が上の時間に収まらない製品、`memory()` が 30 秒以上の製品、`write()` を使う製品、`audio.replay = false` の製品 |
-| 使わない場面 | 書き出し中、録音スイッチが入っているとき、曲が止まっているとき、ホストが曲の位置を教えないとき |
-| 後片付け | 本人だけが読めるファイルにする。DAW を閉じたら消す。落ちて残った分は、次の起動で消す |
+| Unit | Grid cells (32 samples) |
+| What is remembered | Only the result of the product. The frame (8.1) is computed every time |
+| Fingerprint | 128 bits, made from the sound of the input and the side-chain, the values and movements of the product's parameters, and the counters of `Saved` and the like. If the product reads `transport()`, the position, the tempo and the time signature are included; if it reads `grid()`, the number of the grid cell is |
+| When things count as the same | All fingerprints since `reset()` are the same, or all fingerprints of the last `memory()` seconds plus the latency are the same. If a setting makes `memory()` shorter, the longer one is used for 10 more seconds |
+| When they stop matching | If the place where the product was paused is close, it is computed onward from there until it catches up. If it is far, the last `memory()` seconds plus the latency are computed again from the state after `reset()` (before that, only the parameters are run through the 3 times `smooth_ms` in which their movement still counts). Meanwhile the remembered sound plays, and once caught up it moves over in 5 ms. Altogether this takes at most 20 ms, or 200 ms for products whose `memory()` is longer than 1 second |
+| The sound after catching up | If it went on from the paused place, it is the same as if it had been computed all along. If it was computed again, the difference is below −120 dBFS, and there is none at all in products that keep nothing beyond `memory()` |
+| When it catches up in time | If it catches up within the same grid cell, the computed sound is output as it is, without a crossfade |
+| When the remembered sound is about to end | It catches up before the end and moves to computing without a crossfade |
+| Where it is kept | Up to 256 MB in memory, and up to 4 GB on the SSD for what does not fit (totals for all plugins). The oldest goes first. What works today is up to 256 MB for each plugin file. The management of the total and the SSD are still to come |
+| Products that are not remembered | Those that need less than 0.8 µs per grid cell (there is little to gain), those that cannot catch up within the times above, those with a `memory()` of 30 seconds or more, those that use `write()`, and those with `audio.replay = false` |
+| When it is not used | During an export, while the recording switch is on, while the song is stopped, and when the host does not give the position |
+| Cleaning up | The file can be read only by its owner. It is deleted when the DAW closes. What a crash leaves behind is deleted at the next start |
 
-## 9. 保存の形式
+## 9. The saved format
 
-数はすべてリトルエンディアン。
+All numbers are little-endian.
 
-| 位置 | 大きさ | 中身 |
+| Position | Size | Contents |
 | --- | --- | --- |
 | 0 | 6 | `VOLUND` |
-| 6 | 2 | 形式のバージョン（1） |
-| 8 | 4 | ここから後ろの長さ |
-| 12 | | 塊の並び：種類 4 文字、長さ 4、CRC-32 4、中身。CRC は、種類・長さ・中身から計算する |
+| 6 | 2 | Version of the format (1) |
+| 8 | 4 | Length of everything after this |
+| 12 | | A row of chunks: 4 characters for the kind, 4 bytes for the length, 4 for the CRC-32, then the contents. The CRC covers the kind, the length and the contents |
 
-| 種類 | 中身 |
+| Kind | Contents |
 | --- | --- |
-| `INFO` | 製品の ID とバージョン（UTF-8） |
-| `PARM` | 個数 4、続けて番号 4 と値 8（ホスト値ではなく、人が読む単位の値）の組。値は、読み込むと同じ設定に戻る数のうち、端数のないものを選ぶ |
-| `SAVE` | `Saved<T>` の中身。型ごとのバージョン番号を付ける |
+| `INFO` | Id and version of the product (UTF-8) |
+| `PARM` | The count in 4 bytes, then pairs of a number in 4 bytes and a value in 8 (not the host value but the value in the unit people read). Of all the numbers that load back to the same setting, the roundest one is chosen |
+| `SAVE` | The contents of `Saved<T>`, with a version number for each type |
 
-読み込みの決まり：
+Rules for loading:
 
-- 長さか CRC が合わなければ、何も変えずに失敗を返す。一部だけ反映しない。
-- `INFO` の製品 ID が違えば断る。ほかの製品の設定を、番号だけ合わせて読まない。
-- 知らない種類の塊と、知らない番号は読み飛ばす。足りないパラメータは既定値。
-- 新しい形式のバージョンは断る。推測で読まない。
-- 先頭が違うときは、製品が用意した読み替え（`legacy()`）を 1 回だけ試す。前からある製品を移すときに使う。
+- If the length or the CRC does not match, loading fails and nothing changes. Nothing is applied in part.
+- If the product id in `INFO` differs, it is refused. Settings of another product are never read just because the numbers match.
+- Chunks of an unknown kind and unknown numbers are skipped. Missing parameters get their default.
+- A newer version of the format is refused, not guessed at.
+- If the beginning differs, the conversion provided by the product (`legacy()`) is tried once. This is for moving existing products over.
 
-## 10. プリセット
+## 10. Presets
 
-拡張子は `.vpreset`。UTF-8 の文字ファイルで、置き場所は `書類/<作者>/<製品>/Presets`。
+The extension is `.vpreset`. A preset is a UTF-8 text file, kept in `Documents/<maker>/<product>/Presets`.
 
 ```text
 VOLUND-PRESET 1
@@ -695,13 +695,13 @@ tone=8000
 shape=Soft
 ```
 
-- 256 KB、8,192 行、1 行 1,024 バイトまで（土台と同じ値）。他人からもらうファイルとして扱い、信用しない。
-- 書いていないパラメータは既定値。知らない ID と、正しくない値は読み飛ばし、数を知らせる。
-- 一時ファイルに書いてから置き換える。
+- Up to 256 KB, 8,192 lines, and 1,024 bytes per line (the same values as in the code base VOLUND grew out of). It is treated as a file received from someone else and is not trusted.
+- Parameters that are not in it get their default. Unknown ids and invalid values are skipped, and you are told how many.
+- It is written to a temporary file first, which then replaces the old one.
 
-## 11. 画面
+## 11. The window
 
-### 11.1 部品
+### 11.1 Parts
 
 ```html
 <v-panel>
@@ -714,551 +714,551 @@ shape=Soft
 </v-panel>
 ```
 
-| 部品 | 使いどころ |
+| Part | Use |
 | --- | --- |
-| `v-knob`・`v-slider`・`v-number` | 連続する値 |
-| `v-switch`・`v-select` | 段階 |
-| `v-meter` | `[[readout]]`（5.4） |
-| `v-graph` | 曲線（値の並び） |
-| `v-button` | `[[action]]`（5.5） |
-| `v-panel`・`v-label` | 並べ方と文字 |
+| `v-knob`, `v-slider`, `v-number` | Continuous values |
+| `v-switch`, `v-select` | Steps |
+| `v-meter` | `[[readout]]` (5.4) |
+| `v-graph` | Curves (rows of values) |
+| `v-button` | `[[action]]` (5.5) |
+| `v-panel`, `v-label` | Layout and text |
 
-どの値の部品も、ドラッグ、ホイール、ダブルクリックで既定値、数値の直接入力、矢印キーで動く。`help` の文を説明として出し、読み上げ用の名前にも使う。
+Every part with a value can be dragged, turned with the wheel, set to its default with a double click, typed into, and moved with the arrow keys. The `help` text is shown as an explanation and also serves as the name for screen readers.
 
-| 操作 | つまみ | 段階のもの |
+| Action | Knobs | Steps |
 | --- | --- | --- |
-| 引く | 上か右へ 200 画素（等倍）で、端から端まで | 名前を押して選ぶ |
-| ホイール | 1 刻みで 1 % | 1 つ隣へ |
-| Shift を押しながら | 引くのは 8 分の 1、ホイールと矢印は 10 分の 1 の細かさ | 同じ |
-| 2 回続けて押す、Delete | 既定値に戻る | 既定値に戻る |
-| 名前を押す、数字を打つ | 数と単位を打てる。Enter で決まり、Escape でやめる | なし |
-| Tab、矢印、Home、End | 次の部品へ、少し動かす、端まで | 同じ |
+| Drag | 200 pixels (at 100 %) up or to the right go from end to end | Press a name to choose it |
+| Wheel | 1 % per notch | To the next one |
+| While holding Shift | An eighth of the movement when dragging, a tenth with the wheel and the arrow keys | The same |
+| Double click, Delete | Back to the default | Back to the default |
+| Press the name, type a digit | Type a number and a unit. Enter accepts, Escape cancels | None |
+| Tab, arrows, Home, End | Next part, move a little, to the end | The same |
 
-`[[action]]` は、いちばん下に、つまみと同じ列にそろえて、書いた順に並ぶ。選ぶものの右に全部が入るなら、その行に並ぶ。どのページでも見える。離したときに決まる。`hold = true` のものは、0.9 秒押し続けたときに決まり、それまでの長さが絵で見える。取りやめるには、押したまま外へ動かす。Tab で選んで Enter でも押せる（長押しは Enter で始まり、Escape で取りやめ）。
+Each `[[action]]` sits at the bottom, lined up with the columns of the parameters, in the order written. If they all fit to the right of the choices, they share that row. They show on every page. A button counts when you let go. With `hold = true` it counts after 0.9 seconds of pressing, and shows how far along you are. To call it off, move outside before you let go. Tab and Enter work too (Enter starts a hold, Escape calls it off).
 
-見た目は `action.look` で選ぶ。どれも、押した所を中心に動き、進み具合（`cx.show`）と長押しの長さも、その形のまま見せる：
+`action.look` chooses the look. Each one moves from where you press, and shows the progress (`cx.show`) and the length of a hold in its own shape:
 
-| `look` | 見た目と動き |
+| `look` | Look and movement |
 | --- | --- |
-| `lap`（既定） | 太い線が指の下へ集まり、離すと枠を 1 周する |
-| `ink` | 指の所から墨が広がり、離すと落ちる |
-| `cut` | 斜めに切れて、ずれて、また合わさる |
-| `strike` | 鎚で打ったようにつぶれて、火花が飛ぶ |
-| `stack` | 5 本の細い線が、1 本の太い線に集まる |
-| `curl` | 下の線が曲がりながら伸びて、文字を囲む |
-| `twang` | 上下の弦を、指の所ではじく |
-| `keys` | 1 文字ずつが鍵。指の所から波が渡る |
-| `eclipse` | 影が丸を横切る。重なったとき、光が漏れる |
-| `ripple` | 線の野原が指をよけ、離すと波が広がる |
-| `shut` | 上下の太い線が、文字の所で閉じる |
-| `halftone` | 点がふくらみ、波になって渡る |
-| `well` | 枠の中の枠が、指と反対へ沈む |
+| `lap` (default) | The bold line gathers under your finger, then runs around the rim |
+| `ink` | Ink opens from your finger, then falls away |
+| `cut` | One blade, two halves. They slip, then meet again |
+| `strike` | Struck flat like hot metal. Sparks fly |
+| `stack` | Five thin lines gather into one bold line |
+| `curl` | The line under the word bends up and closes around it |
+| `twang` | Two strings, plucked where you press |
+| `keys` | Every letter is a key. The wave runs out from your finger |
+| `eclipse` | A shadow crosses the disc. Light leaks where they meet |
+| `ripple` | A field of lines makes way for your finger, then the wave spreads |
+| `shut` | Two bold bars meet on the word |
+| `halftone` | The dots swell, and the swell travels |
+| `well` | Frame inside frame. It sinks away from your finger |
 
-キーは、窓の中を押したあとの、要る間だけ預かる。空白キーは使わない（DAW の再生に残す）。
+The window takes the keyboard only after a press inside it, and only while it needs it. It does not use the space bar, which stays with the DAW for playback.
 
-`[[page]]` を 2 つ以上書くと、窓もそのページに分かれ、上に並んだ名前を押してめくる。Bypass はどのページでも見える。ページに入れなかったつまみは、窓に出ない。`page` を書かなければ、高さ 660（等倍の画素）に入るうちは 1 枚に全部を並べ、入らなければ自動の 8 個ずつに分ける。Tab で次の部品へ進むと、ページも付いてくる。
+With two or more `[[page]]`, the window is split into those pages too, and you turn them by pressing the names along the top. Bypass shows on every page. A parameter that is on no page does not appear in the window. Without `page`, everything stays on one sheet as long as it fits in a height of 660 (pixels at 100 %); beyond that, the automatic pages of 8 are used. Moving on with Tab turns the page as well.
 
-段階のものは、名前が横に並べば全部見せて、選んだものの下を太い線にする。Off と On だけなら切り替え、入りきらなければ開いて選ぶ形になる。値はどれも、押した瞬間に変わる。
+If the names of the steps fit side by side, all of them are shown, with a thick line under the chosen one. Off and On alone become a switch, and names that do not fit become a list that opens. The value always changes the moment you press.
 
-見た目は、つまみごとに `param.look` で選べる。書かなければ標準の形。連続する値で使えるもの：
+`param.look` chooses the look of each parameter. Leave it out for the standard form. For a continuous value:
 
-| `look` | 見た目と動き |
+| `look` | Look and movement |
 | --- | --- |
-| `uncurl` | つかむと、輪がほどけて物差しになる |
-| `swell` | 押すと太り、行き過ぎて戻る |
-| `centre` | 0 の所に目盛りがあり、少し引っかかる |
-| `hand` | 時計の針。先の目盛りが大きくなる |
-| `coil` | うずまき。中心のまわりを 3 周で、端から端まで |
-| `vernier` | 中心から離して引くほど、10 倍まで細かくなる |
-| `line` | まっすぐな線。押した所へ飛び、動いている間は先が尖る |
-| `string` | まっすぐな弦。0 で少し引っかかり、離すと揺れる |
+| `uncurl` | Hold it and the ring uncurls into a ruler |
+| `swell` | Swells when you press, overshoots a little and settles |
+| `centre` | A mark at zero, where it catches slightly |
+| `hand` | A clock hand. The marks grow where it points |
+| `coil` | A spiral. Three turns around the centre cover the whole range |
+| `vernier` | Pull away from the centre for a scale up to 10 times finer |
+| `line` | A straight line. It jumps to where you press, and its end sharpens while it moves |
+| `string` | A straight string. It catches slightly at zero, and rings when you let go |
 
-段階のある値を、つまみの場所で回して選ぶもの。名前が長くても、開かずに選べる：
+For steps that are turned in the place of a knob. Long names can be chosen without opening a list:
 
-| `look` | 見た目と動き |
+| `look` | Look and movement |
 | --- | --- |
-| `notch` | 輪を段で分ける。選んだ段がふくらむ |
-| `dock` | 段が横に並び、指のまわりがせり上がる |
+| `notch` | The ring is cut into steps, and the chosen one grows |
+| `dock` | The steps stand in a row and rise around your finger |
 
-Off と On だけの切り替えで使えるもの：
+For a switch, when the steps are just Off and On:
 
-| `look` | 見た目と動き |
+| `look` | Look and movement |
 | --- | --- |
-| `slide` | 太い所が、線の上を滑る |
-| `check` | ひと筆で書いて、ひと筆で消える |
-| `power` | 入ると、輪が閉じる |
-| `lever` | 山を越えて、倒れる |
-| `polarity` | 波が、ひっくり返る |
+| `slide` | The weight slides across the line |
+| `check` | Drawn in one stroke, wiped in one |
+| `power` | The ring closes when it is on |
+| `lever` | Tips over the top |
+| `polarity` | The wave turns itself over |
 
-名前が横に並ぶものの、下の線の動き：
+For the line under names that stand side by side:
 
-| `look` | 動き |
+| `look` | Movement |
 | --- | --- |
-| `gather`（既定） | 押した瞬間に太くなり、ためてから出る |
-| `waveform` | 線が、選んだ音の波形になる |
-| `chase` | 先が先に伸びて、後ろが追いつく |
-| `swim` | 波になって泳ぐ |
-| `drop` | 細い線の中を、太さだけが流れる |
-| `pluck` | 細い線が、弦になって揺れる |
-| `bounce` | 玉になって、となりへ跳ぶ |
-| `roll` | 巻いて輪になり、転がる |
-| `surge` | ためた太さが、波の高さに変わる |
-| `inchworm` | 山になって、前へ伸びる |
-| `grains` | 粒に割れて飛び、また 1 本になる |
-| `dent` | 選んだ所が沈み、滑り落ちてくる |
+| `gather` (default) | Swells the moment you press, holds, then goes |
+| `waveform` | The line takes the shape of the chosen sound |
+| `chase` | The front leaves first, the back catches up |
+| `swim` | Swims across as a wave |
+| `drop` | Only the weight flows, through the thin line |
+| `pluck` | The thin line shakes like a string |
+| `bounce` | Balls up and hops over |
+| `roll` | Curls into a wheel and rolls |
+| `surge` | The gathered weight turns into the height of a wave |
+| `inchworm` | Arches, then reaches forward |
+| `grains` | Breaks into grains, flies, and joins again |
+| `dent` | The chosen spot sinks, and the line slides into it |
 
-`waveform` の形は、決まった絵ではない。鳴らしているものとは別に製品を 1 つ作り、750 Hz・0 dBFS の正弦波を 0.1 秒ほど通して、出てきた 1 周期を線にする。ほかのつまみは今の値、共通の枠（Mix・Output など）はかけない。大きさは、いちばん高い所でそろえる。つまみを動かし続けている間は、1 秒に 15 回まで聞き直す。
+The shape of `waveform` is not a fixed picture. VOLUND makes one more instance of the product, apart from the one you hear, runs a 750 Hz sine at 0 dBFS through it for about 0.1 seconds, and draws one cycle of what comes out. The other parameters keep their current values, and the frame (Mix, Output and so on) is left out. The highest point is always drawn at the same height. While you keep moving a knob, it listens again up to 15 times a second.
 
-`[[readout]]` は、製品の名前の下に、つまみと同じ列にそろえて、書いた順に並ぶ。どのページでも見える。見せ方は `readout.look` で選ぶ。どれも、続けて 2 回押すと初めの様子に戻る。音（`input`・`output`）で使えるもの：
+Each `[[readout]]` sits below the product's name, lined up with the columns of the parameters, in the order written. It shows on every page. `readout.look` picks how it is shown. Pressing any of them twice in a row puts it back to how it began. For sound (`input`, `output`):
 
-| `look` | 見せ方 |
+| `look` | How it is shown |
 | --- | --- |
-| `peak`（既定） | 左右の棒。いちばん高かった所にしるしが残り、0 dB を超えると、消すまで色が付く |
-| `swell` | 大きいほど太る、1 つの形 |
-| `needle` | 針 |
-| `ladder` | 段の並び |
-| `loudness` | 聞こえる大きさ（LUFS）。目標を選べる |
-| `spectrum` | 高さごとの大きさ。上にマウスを置くと、その高さを読める |
-| `spectrogram` | 横が時間、縦が高さ。押している間は止まる |
-| `history` | 直前の 6 秒の波形。押している間は止まる |
-| `scope` | 左右の広がり |
-| `correlation` | 左右がどれだけ同じか。−1〜+1 |
-| `stage` | 音が、左右のどこから聞こえるか |
-| `notes` | 12 の音の、どれが強いか |
+| `peak` (default) | Bars for left and right. A mark stays at the highest point, and going over 0 dB colors it until you clear it |
+| `swell` | One shape that grows fatter with the level |
+| `needle` | A needle |
+| `ladder` | A row of steps |
+| `loudness` | Perceived loudness (LUFS). You can pick a target |
+| `spectrum` | Level by pitch. Rest the mouse on it to read that pitch |
+| `spectrogram` | Time across, pitch up. It holds still while pressed |
+| `history` | The waveform of the last 6 seconds. It holds still while pressed |
+| `scope` | The spread between left and right |
+| `correlation` | How alike left and right are, −1 to +1 |
+| `stage` | Where between left and right the sound comes from |
+| `notes` | Which of the 12 notes are strong |
 
-グラフ。押している間は止まり、2 回押すと元に戻る：
+Graphs. They hold still while pressed, and pressing twice puts them back:
 
-| `look` | 見せ方 |
+| `look` | How it is shown |
 | --- | --- |
-| `bars` | 棒。31 本。3 分の 1 オクターブずつ。上は少し前の頂点 |
-| `mirror` | 鏡。周波数の形を、上下に開く |
-| `wave` | 止まる波形。立ち上がりにそろえるので、止まって見える |
-| `roll` | 流れる波形。直前の 4.6 秒 |
-| `rain` | 点の写真。横が時間、縦が高さ、丸の大きさが音の大きさ |
-| `contours` | 等高線。直前の 2.4 秒の地図 |
-| `rivers` | 三本の川。高い音・中・低い音。大きいほど太い |
-| `sides` | まんなかと広がり。上がまんなかの音、下が広がりの音 |
-| `phase` | 位相。高さごとに、上なら安全、下だと打ち消し合う |
-| `habits` | くせ。高さごとに、長くいた大きさほど太い |
-| `score` | 譜面。4 オクターブの、鳴った音の名前 |
-| `chord` | 和音。5 度の順に並べた 12 の音。形が和音になる |
-| `strings` | 弦の列。鳴った高さの弦が震える |
-| `corona` | 光の輪。輪のまわりの周波数 |
-| `bloom` | 種。まんなかが低い音、外が高い音 |
-| `matrix` | 明かり。8 × 8 の明かりが落ちていく |
-| `flow` | 風見。針の野原 |
-| `air` | 空気。波の圧力で、粒が寄ったり離れたりする |
-| `beats` | 干渉。2 つの音が、水の上で重なる |
-| `moire` | 縞。2 組の輪が、低い音でずれる |
-| `swing` | 振り子。そろっては、また崩れる |
-| `drift` | 歯車。8 周する 1 本の線 |
-| `moon` | 月。明るい側が回る |
+| `bars` | Bars. 31 bands, a third of an octave each, with peaks |
+| `mirror` | Mirror. The spectrum, opened both ways |
+| `wave` | Wave. Locks to the rise, so it stands still |
+| `roll` | Stream. The last 4.6 seconds |
+| `rain` | Dots. Time across, pitch up, loudness as size |
+| `contours` | Contours. A map of the last 2.4 seconds |
+| `rivers` | Rivers. High, middle and low, as wide as they are loud |
+| `sides` | Mid and side. Up is the middle, down is the width |
+| `phase` | Phase. Up is mono safe, down will cancel, band by band |
+| `habits` | Habits. Thick where each band spends its time |
+| `score` | Score. Which notes rang, over four octaves |
+| `chord` | Chord. Twelve notes in fifths. The outline is the chord |
+| `strings` | Strings. The string that matches starts to shake |
+| `corona` | Corona. The spectrum around a circle |
+| `bloom` | Bloom. Bass in the middle, treble at the rim |
+| `matrix` | Matrix. Eight by eight, falling |
+| `flow` | Flow. A field of needles |
+| `air` | Air. Grains pushed by the pressure of the wave |
+| `beats` | Beats. Two sources meeting in water |
+| `moire` | Moire. Two sets of rings, pulled apart by the bass |
+| `swing` | Swing. They fall in step, and out again |
+| `drift` | Drift. One line, eight turns |
+| `moon` | Moon. The bright side turns |
 
-立体。引くと回り、2 回押すと元の向きに戻る：
+Solids. Drag to turn them, and press twice to face the way they started:
 
-| `look` | 見せ方 |
+| `look` | How it is shown |
 | --- | --- |
-| `waterfall` | 滝。直前の 2.4 秒が山の列になる。手前がいま |
-| `terrain` | 地形。音の大きい所が盛り上がる土地 |
-| `sphere` | 玉。低い音でふくらむ玉 |
-| `torus` | 太い輪。切り口の 1 つが 1 つの帯。大きいほど太い |
-| `blocks` | 街。奥行きが音の高さ、横が時間 |
-| `tunnel` | トンネル。低い音の輪が、奥から飛んでくる |
-| `helix` | らせん。1 周が 1 オクターブ。同じ名前の音が縦に並ぶ |
-| `spikes` | とげ。まんなかが低い音、先が高い音 |
-| `ripple` | 広がる輪。低い音のたびに、輪が広がる |
-| `speaker` | スピーカー。低い音で、まんなかが前後に動く |
-| `ribbon` | 帯。ねじれた帯。大きいほど広くなる |
-| `vortex` | 渦。上がいま。過去が吸い込まれていく |
-| `shell` | 巻き貝。内側が低い音、口が高い音 |
-| `lathe` | ろくろ。周波数の形を、土のように回す |
-| `carousel` | 回る帯。直前の 4 秒が、1 周の帯になる |
-| `groove` | 溝。外側がいま、内側が 5 秒前 |
-| `lattice` | 格子。まんなかが低い音、角が高い音 |
-| `strands` | 二重らせん。段の 1 つが 1 つの帯 |
-| `spring` | ばね。上から、高い音・中・低い音のばね |
-| `gyro` | こま。外から、低い音・中・高い音の輪 |
-| `cube` | 箱。どの面も、直前の 1 秒を見せる |
-| `room` | 部屋。音が壁で跳ね返る |
-| `dome` | 天井。6 つの音が頭の上を回る |
-| `orbit` | 軌道。大きかった所が太く残る道 |
-| `tie` | 結び目。終わりのない 1 本の線 |
-| `faders` | 卓。ひとりでに動くフェーダー |
+| `waterfall` | Waterfall. The last 2.4 seconds as a range of hills. The front is now |
+| `terrain` | Terrain. Land that rises where the sound is loud |
+| `sphere` | Sphere. A ball that swells with the bass |
+| `torus` | Torus. Each slice is one band, as thick as it is loud |
+| `blocks` | Blocks. Pitch runs deep, time runs across |
+| `tunnel` | Tunnel. Rings of bass flying toward you |
+| `helix` | Helix. One turn is an octave, so the same notes line up |
+| `spikes` | Spikes. Low in the middle, high at the tips |
+| `ripple` | Rings. Every low hit spreads as a ring |
+| `speaker` | Speaker. The cone moves with the bass |
+| `ribbon` | Ribbon. A twisted band that widens as it gets louder |
+| `vortex` | Vortex. Now is on top, and the past is drawn down |
+| `shell` | Shell. Low notes inside, high notes at the mouth |
+| `lathe` | Lathe. The spectrum, turned like clay |
+| `carousel` | Carousel. The last four seconds, wrapped into a ring |
+| `groove` | Groove. The outside is now, the inside is five seconds ago |
+| `lattice` | Lattice. Bass in the middle, treble at the corners |
+| `strands` | Strands. Each rung is one band |
+| `spring` | Springs. Three springs: high, middle and low |
+| `gyro` | Gyro. Three hoops: low, middle and high |
+| `cube` | Cube. Every face shows the last second |
+| `room` | Room. Rays bouncing off the walls |
+| `dome` | Dome. Six voices circling overhead |
+| `orbit` | Orbit. A path that thickens where it was loud |
+| `tie` | Knot. One line that never ends |
+| `faders` | Faders. A desk that rides itself |
 
-水・火・光。触ると動き、音でも動く。2 回押すと初めに戻る：
+Water, fire and light. They move when touched and when sound arrives. Press twice to start over:
 
-| `look` | 見せ方 |
+| `look` | How it is shown |
 | --- | --- |
-| `marble` | 墨流し。押すと墨が落ちる。押し続けると墨と水が交互に。なぞると混ざる |
-| `plume` | 水に落ちたインク。2 万粒のインクが、沈みながら広がる。押すと落ちる |
-| `swarm` | 群れ。1 万の粒。低い音で散り、次の形に集まる |
-| `caustics` | 水の底の光。波で曲がった日の光。水面に触れられる |
-| `aurora` | オーロラ。音の大きさだけ伸びるカーテン。引くと寄る |
-| `beams` | 光の筋。1 つの明かりから 25 本。左が低い音。明かりは動かせる |
-| `beads` | 水滴。引っぱる、くっつける、何もない所を押すと増える |
-| `pool` | 水面。触ると波が立つ。音が来ると雨粒が落ちる |
-| `fire` | 火。左が低い音、右が高い音。指は火種になる |
-| `bolt` | 雷。触った所に落ちる |
-| `smoke` | 煙。ほどけていく糸。手で払える |
-| `sand` | 砂。板の動かない所に、砂が集まる |
-| `grass` | 草。指で分けられる |
-| `glass` | カットガラス。面ごとに、後ろの波が違う向きに見える。強い音でひびが入り、ひとりでにふさがる |
-| `anvil` | 金床。音が鳴るたびに槌が打ち、火花が跳ねる。押しても打てる |
-| `breath` | 息。音でふくらむ見えない玉を、流れがよけていく |
-| `tide` | 潮。音が大きいほど満ちる。月を引くと、潮がついてくる |
-| `wire` | 1 本の弦。鳴っている倍音の形に震える。つまんで離すと、はじける |
-| `ember` | 熾火（おきび）。炭が音で芯から熱くなる。なぞると、息を吹きかけたように燃える |
+| `marble` | Marbling. Tap to drop ink. Hold for ink and water in turn. Drag to stir |
+| `plume` | Ink in water. Twenty thousand grains of ink, sinking and unfolding. Tap to drop more |
+| `swarm` | Swarm. Ten thousand grains. They scatter on the bass and gather into a new shape |
+| `caustics` | Light in water. Sunlight bent by the waves. Touch the surface |
+| `aurora` | Aurora. A curtain as tall as the sound. Pull it aside |
+| `beams` | Beams. One lamp, 25 beams, low to high. Drag the lamp |
+| `beads` | Droplets. Pull them, join them, or tap to add one |
+| `pool` | Pool. Touch the water. Hits fall as rain |
+| `fire` | Fire. Low notes burn left, high notes right. Your finger is a match |
+| `bolt` | Lightning. It strikes where you touch |
+| `smoke` | Smoke. Threads that come apart. Wave them away |
+| `sand` | Sand. Sand gathers where the plate stands still |
+| `grass` | Grass. Part it with your finger |
+| `glass` | Cut glass. Each facet shows the wave behind it from another side. Loud notes crack it, and it heals |
+| `anvil` | An anvil. The hammer lands on every note and sparks fly. Tap to strike |
+| `breath` | Breath. Air parts around something unseen that swells with the sound |
+| `tide` | The tide. Louder is higher water. Drag the moon and the tide follows |
+| `wire` | One string, shaking in the shape of the harmonics that sound. Pull it and let go |
+| `ember` | Embers. Coals that heat from the core. Drag to blow on them |
 
-グラフ・立体・水・火・光は、画像を使わず、毎回計算して描く。どれも高さは 246 で、横いっぱいに広がる。音が止まり、動きが収まると、描くのをやめる。
+Graphs, solids, water, fire and light use no images: every frame is computed. They are all 246 high and fill the width. Once the sound stops and the motion settles, drawing stops too.
 
-`change` で使えるもの。どれも、前と後の 2 つの音から窓の側で測る：
+For `change`. All of them are measured on the window's side, from the sound before and after:
 
-| `look` | 見せ方 |
+| `look` | How it is shown |
 | --- | --- |
-| `overlay`（既定） | 前と後の周波数を重ねる。細い線が前、太い線が後。右上は、大きさが何 dB 変わったか |
-| `difference` | 効き方の曲線。帯ごとに何 dB 変わったかを、鳴っている音から測る。まんなかの線が 0 dB。目盛りは ±6・12・24・48 dB から、収まるものに変わる |
-| `transfer` | 横が入る大きさ、縦が出る大きさ。ななめの線の上なら、変わっていない |
-| `ghost` | 直前の 3 秒の波形。輪郭が前、塗った所が後。押している間は止まる |
-| `residue` | 変わった分だけの周波数と、元の音との比。細い線は元の音 |
+| `overlay` (default) | The spectrum before and after, on top of each other. Thin line before, thick line after. The top right says by how many dB the level changed |
+| `difference` | What the product does, band by band in dB, measured from the sound that is playing. The middle line is 0 dB. The scale switches between ±6, 12, 24 and 48 dB so that the curve fits |
+| `transfer` | Level in across, level out up. On the diagonal, nothing changed |
+| `ghost` | The waveform of the last 3 seconds. The outline is before, the solid part after. It holds still while pressed |
+| `residue` | The spectrum of only what changed, and how large it is next to the sound that came in. The thin line is the sound that came in |
 
-`overlay`・`difference` は、上にマウスを置くと、その高さで何 dB 変わったかを読める。
+With `overlay` and `difference`, rest the mouse on a pitch to read the change there in dB.
 
-`gain-reduction` で使えるもの：
+For `gain-reduction`:
 
-| `look` | 見せ方 |
+| `look` | How it is shown |
 | --- | --- |
-| `reduction`（既定） | 上から下がる棒と、これまでの跡 |
+| `reduction` (default) | A bar that comes down from the top, and its trail |
 
-`value` で使えるもの：
+For `value`:
 
-| `look` | 見せ方 |
+| `look` | How it is shown |
 | --- | --- |
-| `trace`（既定） | 直前の 6 秒の線。押している間は止まる |
-| `level` | 今の値だけ。0 をまたぐ目盛りなら、0 から左右へ伸びる |
+| `trace` (default) | A line of the last 6 seconds. It holds still while pressed |
+| `level` | Only the value now. If the scale crosses 0, it grows left or right from 0 |
 
-ほかに、[もっとある窓の部品](looks.md) の表の名前も書ける。
+The names in [More window parts](looks.md) work too.
 
-`loudness`・`spectrum`・`spectrogram`・`history`・`overlay`・`difference`・`ghost`・`residue`・`trace` は横に広く、行の空いた所まで広がる。
+`loudness`, `spectrum`, `spectrogram`, `history`, `overlay`, `difference`, `ghost`, `residue` and `trace` are wide, and spread into what is free in their row.
 
 ### 11.2 JavaScript
 
 ```js
 const drive = volund.param("drive");
-drive.value;                       // 人が読む単位の値
+drive.value;                       // the value in the unit people read
 drive.text;                        // "6.0 dB"
-drive.set(9.5);                    // ホストの自動化にも記録される
+drive.set(9.5);                    // also recorded in the host's automation
 drive.onChange(v => { /* … */ });
-volund.readout("gr");              // [[readout]] の値
-volund.action("learn", "start");   // [[action]] を呼ぶ
+volund.readout("gr");              // the value of a [[readout]]
+volund.action("learn", "start");   // calls an [[action]]
 ```
 
-約束するのはこの API だけ。ページと VOLUND の間でやり取りする文字の形は約束しない。
+Only this API is promised. The text that the page and VOLUND exchange is not.
 
-### 11.3 決まり
+### 11.3 Rules
 
-- 値を見に行くのは 1 秒に約 60 回。描くのは、変わった所だけ。窓を閉じている間は 0 回。
-- 描くのに使う時間は、全体の 4 割まで。1 回に 6.4 ミリ秒より長くかかる窓は、描く回数のほうが減る（10 ミリ秒なら 1 秒に約 30 回）。動く速さと、触ってから値が変わるまでの速さは変わらない。
-- 外への通信は、ページの設定（Content-Security-Policy の `default-src 'none'`）で止める。
-- ページから届いたものは、長さ・番号・範囲を確かめてから使う。1 回 1 MB まで。
-- 画面の試し見は `volund live --ui`。ブラウザで開き、擬似の値で動かす。
+- It looks at the values about 60 times a second and draws only what changed. While the window is closed, 0 times.
+- Drawing takes at most 40 % of the time. A window that needs more than 6.4 ms per frame is drawn less often instead (about 30 times a second at 10 ms). Its motion keeps the same speed, and a touch changes the value just as fast.
+- Traffic to the outside is stopped by the settings of the page (`default-src 'none'` in the Content-Security-Policy).
+- Whatever comes from the page is checked for length, number and range before it is used. Up to 1 MB at a time.
+- To try out a window, use `volund live --ui`. It opens in a browser and runs with made-up values.
 
-### 11.4 2 つの描き方
+### 11.4 Two ways of drawing
 
-| | 軽い窓（`light`） | 自由な窓（`web`） |
+| | Light window (`light`) | Free window (`web`) |
 | --- | --- | --- |
-| 選ばれる条件 | `ui/index.html` に `v-` の部品と、色などの変数だけがある。またはファイルがない | それ以外 |
-| 描くもの | VOLUND（CPU で描く） | OS の WebView |
-| 日本語の入力 | OS の入力欄を重ねる | そのまま |
-| 読み上げ | 部品を OS の仕組みに登録する | WebView に任せる |
-| ブラウザの共有 | 使わない | Windows は同じ作者のプラグインで 1 つ、Linux は同じ DAW で 1 つ。macOS は未確認 |
+| Chosen when | `ui/index.html` contains only `v-` parts and variables such as colors, or there is no file | Everything else |
+| Drawn by | VOLUND (on the CPU) | The OS's WebView |
+| Japanese text input | The OS's input field is laid on top | As is |
+| Screen readers | The parts are registered with the OS | Left to the WebView |
+| Sharing the browser | Not used | One for all plugins of the same maker on Windows, one per DAW on Linux. macOS has not been checked |
 
-- どちらも、窓を閉じたらメモリを返す。
-- `forge` は、どちらを選んだかを出す。`web` になったときは、その理由になった行も出す。
-- `ui.engine = "light"` と書いてあるのに軽い窓で描けない書き方があれば、エラーにする。
-- 今あるのは、標準の画面を描く軽い窓だけ。`ui/index.html`、`[ui]` の設定、日本語の入力、読み上げ、`help` の表示はまだ。
+- Both return their memory when the window closes.
+- `forge` tells you which one it chose. When it chose `web`, it also shows the line that was the reason.
+- If `ui.engine = "light"` is set but something cannot be drawn in the light window, it is an error.
+- What exists now is the light window with the standard layout. `ui/index.html`, the settings in `[ui]`, Japanese text input, screen readers and showing `help` are still to come.
 
-### 11.5 窓の口
+### 11.5 How hosts open the window
 
-| 形式 | 窓の種類 | 大きさの数え方 | 時計 |
+| Format | Kind of window | Unit of size | Clock |
 | --- | --- | --- | --- |
-| CLAP | `x11`・`win32`・`cocoa` | Linux と Windows は画素、macOS はポイント | Linux ではホストの `clap.timer-support`、なければ自分のスレッドから呼んでもらう。Windows と macOS では窓が持つ |
-| VST3 | `X11EmbedWindowID`・`HWND`・`NSView` | 同じ | Linux ではホストの `IRunLoop`。持たないホストでは開かない。Windows と macOS では窓が持つ |
-| AU | `kAudioUnitProperty_CocoaUI` | ポイント | 窓が持つ |
+| CLAP | `x11`, `win32`, `cocoa` | Pixels on Linux and Windows, points on macOS | On Linux the host's `clap.timer-support`, or else calls requested from a thread of its own. On Windows and macOS the window has one |
+| VST3 | `X11EmbedWindowID`, `HWND`, `NSView` | The same | On Linux the host's `IRunLoop`. It does not open in hosts without one. On Windows and macOS the window has one |
+| AU | `kAudioUnitProperty_CocoaUI` | Points | The window has one |
 
-- ホストの窓の中に開く。浮かぶ窓（floating）は作らない。
-- 75〜300 % の間で大きさを変えられる。縦横の比は変わらない。比の合わない大きさにされたら、入る大きさで、まんなかに描く。
-- 窓で動かした値は、つかんだ、動いた、離した、の順でホストに届き、自動化として記録される。つかんだまま窓が隠れても、消えても、離したことにする。
-- Linux では X11 のサーバーと直接話す。部品のライブラリは要らない。Wayland のデスクトップでは、XWayland を通す。
+- It opens inside the host's window. Floating windows are not made.
+- It can be resized from 75 to 300 %, always in the same proportions. If a host sets other proportions, it is drawn in the middle at the size that fits.
+- Values moved in the window reach the host as grabbed, moved and released, in that order, and are recorded as automation. If the window is hidden or disappears while something is held, it counts as released.
+- On Linux it talks to the X11 server directly and needs no toolkit. On Wayland desktops it goes through XWayland.
 
-## 12. 形式ごとの対応
+## 12. Support by format
 
-「直接」は VOLUND の口が受け持つもの、「変換」は clap-wrapper v0.16.0 が受け持つもの、「追加」は変換に VOLUND が足すもの。
+"Direct" is handled by VOLUND's own interfaces, "converted" by clap-wrapper v0.16.0, and "added" is what VOLUND adds to the conversion.
 
-| 機能 | CLAP | VST3 | AU | AAX |
+| Feature | CLAP | VST3 | AU | AAX |
 | --- | --- | --- | --- | --- |
-| パラメータと自動化 | 直接 | 直接 | 直接 | 変換 |
-| Bypass | 直接 | 直接 | 直接 | 追加 |
-| サイドチェーン | 直接 | 直接 | 直接 | 追加 |
-| 遅延 | 直接 | 直接 | 直接 | 変換 |
-| 残響の長さ | 直接 | 直接 | 直接 | 対応する仕組みがない |
-| 作り直しの依頼（7.3） | 直接 | 直接 | 直接 | 追加 |
-| 製品が決めた値の記録（7.5） | 直接 | 直接 | 直接 | 変換 |
-| 書き出し中の知らせ | 直接 | 直接 | 直接 | 追加 |
-| 操作卓のページ | 直接 | なし | つまみのまとまりとして見せる | 追加 |
-| ゲインリダクション | 下書き段階の拡張 | なし | なし | 追加 |
+| Parameters and automation | direct | direct | direct | converted |
+| Bypass | direct | direct | direct | added |
+| Side-chain | direct | direct | direct | added |
+| Latency | direct | direct | direct | converted |
+| Tail | direct | direct | direct | no such mechanism |
+| Asking for a restart (7.3) | direct | direct | direct | added |
+| Recording values the product decides (7.5) | direct | direct | direct | converted |
+| Notice of an offline export | direct | direct | direct | added |
+| Pages for control surfaces | direct | none | shown as groups of parameters | added |
+| Gain reduction | an extension still in draft | none | none | added |
 
-AU（バージョン 2、種類は `aufx`）の決まり：
+Rules for AU (version 2, type `aufx`):
 
-| 場面 | すること |
+| Situation | What happens |
 | --- | --- |
-| 音の形 | 32 ビット、チャンネルごとに別の場所。入力と出力のチャンネル数が違えば、始めない |
-| つまみの値 | CLAP と同じ（段階のないものは 0〜1、段階のあるものは番号）。一覧は番号の順 |
-| 描画の直前の知らせの中で動かしたつまみ、時刻を決めて予定した変化と線 | そのブロックの、決められた時刻の次の格子から効く（7.2） |
-| 32 ビットの値を、読んだまま書き戻された | もとの細かい値のままにする |
-| 保存 | macOS の決まりの表の `data` に、CLAP や VST3 と同じ中身（9 章）を入れる。ほかの製品のもの、壊れたものは読まず、今の設定を変えない |
-| 残響がずっと続く | 3600 秒と答える（無限大は、整数に直すホストで壊れるため） |
-| 途中で失敗した（panic） | そのブロックから無音にし、エラーを返す。止めて始め直すと、また鳴る |
-| 出荷時のプリセット、1 つの場所での処理 | まだない |
+| Audio format | 32-bit, with separate memory for each channel. If input and output have different channel counts, it does not start |
+| Parameter values | The same as in CLAP (0 to 1 for continuous ones, the number of the step for stepped ones). They are listed in the order of their numbers |
+| Parameters moved in the notice just before rendering, and changes and ramps scheduled for a time | Take effect from the grid cell after the given time in that block (7.2) |
+| A 32-bit value is written back exactly as it was read | The original, finer value stays |
+| Saving | `data` in the property list macOS prescribes holds the same contents as in CLAP and VST3 (chapter 9). Data of another product or broken data is not read, and the current settings do not change |
+| A tail that never ends | It answers 3600 seconds, because infinity breaks hosts that turn it into a whole number |
+| Failure in the middle (panic) | It goes silent from that block and returns an error. It sounds again after a stop and a start |
+| Factory presets, and processing in place | Not yet |
 
-## 13. コマンド
+## 13. Commands
 
-どのコマンドにも `--help`・`--json`・`--quiet`・`--lang ja|en`・`-C <フォルダ>` がある。`volund --version` でバージョンを出す。
+Every command has `--help`, `--json`, `--quiet`, `--lang en|ja` and `-C <folder>`. `volund --version` shows the version. Messages are in English unless you add `--lang ja`.
 
-| コマンド | 主な指定 | すること |
+| Command | Main options | What it does |
 | --- | --- | --- |
-| `new <名前>` | `--template`・`--id`・`--maker` | ひな形を作る。種類は 2 章。空でないフォルダには作らない。名前は英小文字で始まる小文字・数字・`-`、64 文字まで |
-| `check` | `--all <フォルダ>`・`--break` | 検査 C だけ。10 秒以内 |
-| `forge` | `--target`・`--format`・`--debug`・`--clean` | cargo でビルドして `build/` に置く（`--debug` は `build/debug/`）。`check` に落ちたら始めない |
-| `live` | `--isolate process\|off`・`--ui`・`--remove` | 差し替えながら開発する |
-| `temper` | `--quick`・`--only S01,R03`・`--record` | 検査する。`--quick` は 60 秒以内。`--record` は、今のバージョンの曲と音を残す（15 章） |
-| `listen` | `--set drive=12`・`--input a.wav`・`--compare <前のビルド>` | 音を測る（16 章） |
-| `look` | `--set drive=12`・`--theme light\|dark`・`--zoom 2`・`--page 2`・`--out <フォルダ>` | 画面を画像にする（16 章） |
-| `explain <番号>` | | 原因、直し方、直した例を出す |
-| `docs [<言葉>...]` | | 道具に入っている説明書を引く（17.1） |
-| `mcp` | `--root` | AI アプリとつなぐ（17 章） |
-| `seal` | `--target macos\|windows\|aax`・`--dry-run` | 署名し、確かめる |
-| `ship` | `--dry-run`・`--publish` | 配布物を作る |
-| `doctor` | | 足りない道具と、入れるコマンドか URL を出す。勝手に入れない |
+| `new <name>` | `--template`, `--id`, `--maker` | Creates a project from the template. The kinds are in chapter 2. Not in a folder that is not empty. The name consists of lower-case letters, digits and `-`, starts with a letter and has up to 64 characters |
+| `check` | `--all <folder>`, `--break` | Only the C checks. Within 10 seconds |
+| `forge` | `--target`, `--format`, `--debug`, `--clean` | Builds with cargo and puts the result in `build/` (`build/debug/` with `--debug`). Does not start if `check` fails |
+| `live` | `--isolate process\|off`, `--ui`, `--remove` | Swaps the code while you develop |
+| `temper` | `--quick`, `--only S01,R03`, `--record` | Runs the checks. `--quick` takes at most 60 seconds. `--record` keeps songs of the current version and their sound (chapter 15) |
+| `listen` | `--set drive=12`, `--input a.wav`, `--compare <earlier build>` | Measures the sound (chapter 16) |
+| `look` | `--set drive=12`, `--theme light\|dark`, `--zoom 2`, `--page 2`, `--out <folder>` | Turns the window into an image (chapter 16) |
+| `explain <code>` | | Shows the cause, the fix and a corrected example |
+| `docs [<word>...]` | | Looks things up in the documents inside the tool (17.1) |
+| `mcp` | `--root` | Connects to AI apps (chapter 17) |
+| `seal` | `--target macos\|windows\|aax`, `--dry-run` | Signs and verifies |
+| `ship` | `--dry-run`, `--publish` | Makes what you distribute |
+| `doctor` | | Lists missing tools, each with the command or URL to install it. It never installs anything by itself |
 
-| 終了コード | 意味 |
+| Exit code | Meaning |
 | --- | --- |
-| 0 | 成功 |
-| 1 | 検査に不合格。未実施だけなら 0 |
-| 2 | 使い方か設定の誤り（C01・C02・C07 もここ） |
-| 3 | 道具か SDK が足りない |
-| 4 | ビルドの失敗 |
-| 5 | 人の確認が要る |
-| 130 | 途中で止めた |
+| 0 | Success |
+| 1 | A check failed. 0 if checks were only skipped |
+| 2 | Wrong usage or settings (C01, C02 and C07 as well) |
+| 3 | A tool or an SDK is missing |
+| 4 | The build failed |
+| 5 | A person has to confirm |
+| 130 | Interrupted |
 
-- エラーは標準エラー出力に出す。端末への出力は 60 行まで、続きは `build/log/` に書く。
-- `forge` は、変わった所だけを作り直す。途中のものは `build/cargo` に置く。`--clean` で、全部を作り直す。
-- 1 つのライブラリに、全部の形式の入口を入れ、同じファイルをそれぞれの形で置く。
-- AU（`.component`）は、macOS 用だけにできる。ほかの OS 用しか作らないときは、理由を出して飛ばす。
-- できるものに、作った PC のフォルダの場所は入らない。同じバージョンの Rust で作れば、どのフォルダで作っても同じファイルになる（確かめたのは、Linux の PC で作った場合だけ）。
-- `forge` を 1 度動かせば、`cargo check` や rust-analyzer も、そのまま使える。
-- 検査のホストは、`volund` の中に入っている。プラグインが落ちたり止まったりしても検査が続くように、項目ごとに別のプロセスで動かす。
+- Errors go to standard error. The terminal gets up to 60 lines, and the rest is written to `build/log/`.
+- `forge` rebuilds only what changed. Intermediate files are kept in `build/cargo`. `--clean` rebuilds everything.
+- One library contains the entry points of all formats, and the same file is placed in the shape of each format.
+- AU (`.component`) can only be made for macOS. If you build only for other systems, it is skipped and you are told why.
+- The results do not contain the folders of the computer that made them. With the same version of Rust, the files are the same whichever folder you build in (confirmed only for builds made on a Linux PC).
+- After the first `forge`, `cargo check` and rust-analyzer work as they are.
+- The test host is inside `volund`. Each check runs in a separate process, so that testing goes on even if the plugin crashes or hangs.
 
-### ほかの OS 用を作る（`forge --target`）
+### Building for other systems (`forge --target`)
 
-1 台の PC から、どの OS 用も作れる。Mac も Visual Studio も要らない。
+One computer can build for every OS. You need neither a Mac nor Visual Studio.
 
-| 名前 | できるもの | 動く所 |
+| Name | What you get | Where it runs |
 | --- | --- | --- |
-| `windows` | x64 | Windows 10 から |
-| `windows-arm` | ARM64 | Windows 11 から |
-| `macos` | Apple シリコンと Intel の両方が入った 1 つ | macOS 11 から |
-| `linux` | x64 | glibc 2.17（2012 年）から |
-| `linux-arm` | ARM64 | glibc 2.17 から |
+| `windows` | x64 | Windows 10 and later |
+| `windows-arm` | ARM64 | Windows 11 and later |
+| `macos` | One file for both Apple silicon and Intel | macOS 11 and later |
+| `linux` | x64 | glibc 2.17 (2012) and later |
+| `linux-arm` | ARM64 | glibc 2.17 and later |
 
-- `--target windows macos` のように、いくつでも並べられる。`all` は 5 つ全部。同時に作る。
-- `build/windows/` のように、相手ごとのフォルダに置く。`--target` を付けなければ、この PC 用を `build/` に置く。どちらで作っても、同じ相手なら同じファイルになる。
-- 相手の OS 用の標準ライブラリがなければ、終了コード 3 で、入れるコマンド（`rustup target add …`）を出す。勝手に入れない。
-- つなぐのに使うのは、Rust に付いてくる道具（`rust-lld`）と、VOLUND が持っている「OS の関数の名前と、それが入っているライブラリ」の一覧だけ。OS の開発キットの中身は使わず、含めない。
-- 新しい Rust の標準ライブラリが、一覧にない名前を使うときは、置き場所を推し量って足し、警告で知らせる。製品が使った知らない名前と、計算の関数の名前（6.7）は足さず、エラーにする。
-- C や C++ の部品を使う製品は `build.linker = "system"` にする。そのときは、相手の OS 用につなぐ道具を自分で用意する。
-- macOS 用には、動かすのに要る仮の署名だけが付く。配るための署名と公証は `seal` がする（19 章）。
-- 検査は、相手の OS の上でする。できたフォルダを `build/` ごと持っていけば、`temper` がその OS の分を見つける。
+- You can list as many as you like, as in `--target windows macos`. `all` means all 5. They are built at the same time.
+- Each target goes to its own folder, such as `build/windows/`. Without `--target`, the build for this computer goes to `build/`. For the same target, both ways give the same file.
+- If the standard library for a target is missing, it stops with exit code 3 and shows the command that installs it (`rustup target add …`). It never installs anything by itself.
+- For linking it uses only the tool that comes with Rust (`rust-lld`) and VOLUND's own list of the names of OS functions and the libraries they are in. It neither uses nor contains anything from the OS vendors' development kits.
+- If the standard library of a newer Rust uses a name that is not in the list, its place is inferred, the name is added, and you get a warning. Unknown names used by the product and names of math functions (6.7) are not added but are errors.
+- Products that use C or C++ code set `build.linker = "system"`. You then have to provide the tools that link for the target OS.
+- For macOS, the file only gets the ad-hoc signature it needs to run. The signature and notarization for distribution are the job of `seal` (chapter 19).
+- Testing happens on the target OS. Take the whole `build/` folder there, and `temper` finds the part for that OS.
 
-## 14. 機械向けの出力
+## 14. Output for machines
 
-`--json` の形は全コマンド共通。標準出力には、この JSON だけを出す。
+The shape of `--json` is the same for all commands. Standard output contains this JSON and nothing else.
 
 ```json
 {
   "volund": "0.1.0",
   "command": "temper",
   "ok": false,
-  "summary": "48 項目中 45 合格、1 不合格、2 未実施",
+  "summary": "48 checks: 45 passed, 1 failed, 2 skipped",
   "relaxed": [],
   "problems": [
     {
       "code": "R01",
       "severity": "error",
-      "title": "音声スレッドでメモリを確保した",
+      "title": "Memory was allocated on the audio thread",
       "where": { "file": "src/lib.rs", "line": 19 },
-      "found": "3 回",
-      "expected": "0 回",
-      "why": "process() の中で Vec の大きさを変えている",
-      "fix": "prepare() で必要な大きさを確保しておく",
+      "found": "3 times",
+      "expected": "0 times",
+      "why": "process() resizes a Vec",
+      "fix": "allocate the size you need in prepare()",
       "explain": "volund explain R01"
     }
   ],
   "skipped": [
-    { "code": "F03", "reason": "auval は macOS にしかない" },
-    { "code": "F04", "reason": "VOLUND_AAX_SDK が設定されていない" }
+    { "code": "F03", "reason": "auval exists only on macOS" },
+    { "code": "F04", "reason": "VOLUND_AAX_SDK is not set" }
   ],
   "files": { "report": "build/temper/report.json" }
 }
 ```
 
-- `relaxed` には、基準をゆるめた項目と理由が入る。空でないときは、`summary` にも必ず書く。
-- `where`・`why`・`fix` は、分かるときだけ入れる。推測で埋めない。
-- `code` は検査の番号。番号のないものは `usage`（使い方）・`tool`（道具が足りない）・`compile`・`link`・`cargo`・`file`（読み書き）・`person`（人の確認が要る）・`internal`（VOLUND の不具合）のどれか。
-- `temper` は、項目ごとの結果の全部を `build/temper/report.json` に書く。人が読む形のものは、見た目が決まってから作る。
-- 項目は足すことはあっても、消したり意味を変えたりしない。
+- `relaxed` lists the checks whose limit has been relaxed, with the reasons. When it is not empty, `summary` always says so too.
+- `where`, `why` and `fix` are there only when they are known. They are never filled in by guessing.
+- `code` is the code of a check. Problems without one use `usage`, `tool` (a tool is missing), `compile`, `link`, `cargo`, `file` (reading or writing), `person` (a person has to confirm) or `internal` (a bug in VOLUND).
+- `temper` writes the results of every check to `build/temper/report.json`. The version for people will be made once the look is decided.
+- Items may be added, but they are never removed and never change their meaning.
 
-## 15. 検査項目
+## 15. Checks
 
-### C 設定と番号（7）
+### C Settings and numbers (7)
 
-| 番号 | 見ること | 合格 |
+| Code | What is checked | Passes when |
 | --- | --- | --- |
-| C01 | `volund.toml` の形・型・範囲 | JSON Schema と同じ決まりに合う |
-| C02 | ID と 4 文字コードの形 | 3.2 のとおり |
-| C03 | 番号の互換 | 消えた・変わった番号が 0 |
-| C04 | 製品どうしの重なり（`--all`） | 0 |
-| C05 | AAX の指定もれ | 分類・チャンネル構成・ページがそろい、短い名前が重ならない |
-| C06 | 入れてはいけないもの | AAX の SDK・鍵・`live` で作ったものが 0 |
-| C07 | 説明 | すべてのパラメータとボタンに `help` がある |
+| C01 | Form, types and ranges in `volund.toml` | It follows the same rules as the JSON Schema |
+| C02 | Form of ids and 4-character codes | As in 3.2 |
+| C03 | Compatibility of the numbers | 0 numbers disappeared or changed |
+| C04 | Clashes between products (`--all`) | 0 |
+| C05 | Missing AAX items | Categories, channel layouts and pages are complete, and short names do not clash |
+| C06 | Things that must not be included | 0 traces of the AAX SDK, keys, and builds made with `live` |
+| C07 | Help texts | Every parameter and button has `help` |
 
-### S 音（18）
+### S Sound (18)
 
-| 番号 | 見ること | 合格 |
+| Code | What is checked | Passes when |
 | --- | --- | --- |
-| S01 | ブロックの長さを変えても同じ音（1・7・32・64・480・1024・4096） | 差が −120 dBFS 未満 |
-| S02 | 44.1〜192 kHz の 6 つのレート | 全部で S・P に合格。192 kHz と 96 kHz の音の、大きさの差が 3 dB まで |
-| S03 | 報告した遅延と、測った遅延 | 差が 0 サンプル。楽器では、鍵を押してから 1 ミリ秒までに鳴り始める。音がまったく出なければ不合格 |
-| S04 | 報告した残響の長さ | 測った長さ以上 |
-| S05 | `reset()` のあと | 残る音がない。次の音は、新しく作ったときとビット単位で同じ |
-| S06 | NaN・∞・極端に大きい入力 | 次のブロックまでに有限の値へ戻る |
-| S07 | 無音とごく小さい値での重さ | 普段の 2 倍以内 |
-| S08 | 0・1 フレームと、約束より長いブロック | 落ちない、音が同じ |
-| S09 | レートとブロック長を変えて入れ直す | 新しく作ったときと同じ音 |
-| S10 | 同じ書き出しを 2 回 | ビット単位で同じ |
-| S11 | テンポ・拍子・小節位置の異常な値 | 落ちない、時間が 5 倍を超えない |
-| S12 | モノ・ステレオ・サイドチェーンなし | 落ちない、有限の値。モノのとき、2 つ目のチャンネルを読まない。サイドチェーンの口を切ったときと、無音が来たときで、差が −120 dBFS 未満 |
-| S13 | Mix 0 % と Bypass | 遅延をそろえた原音と −120 dBFS 未満。楽器の Bypass は無音 |
-| S14 | 前のバージョンの曲の音 | 記録した音との差が −120 dBFS 未満。コミットした記録が、そのままある |
-| S15 | 録音スイッチ | 報告した遅延も、測った遅延も 0 サンプル。`bypass` の製品は原音と同じ |
-| S16 | 記憶から返している途中で、つまみと入力を変える | 8.3 の時間のあとは、計算だけで作った音と −120 dBFS 未満 |
-| S17 | 途中から再生する | `memory()` 秒のあと（楽器では、先に押していた鍵が離れてからの `memory()` 秒のあと）、最初から再生した音と −120 dBFS 未満 |
-| S18 | 記憶から返した音 | 始まりから同じならビット単位で同じ、計算し直した所なら −120 dBFS 未満 |
-| S19 | 窓のボタンを押す | 落ちない、有限の値。ブロックの長さを変えても、押したあとの音の差が −120 dBFS 未満。製品が、どのボタンも `cx.pressed()` で聞いている |
+| S01 | The same sound at other block sizes (1, 7, 32, 64, 480, 1024, 4096) | The difference is below −120 dBFS |
+| S02 | 6 sample rates from 44.1 to 192 kHz | S and P pass at all of them. The levels at 192 kHz and 96 kHz differ by at most 3 dB |
+| S03 | The reported latency and the measured one | They differ by 0 samples. An instrument starts within 1 ms of the key. No sound at all is a failure |
+| S04 | The reported tail | It is at least as long as the measured one |
+| S05 | After `reset()` | No sound remains. The next sound is bit-identical to that of a new instance |
+| S06 | NaN, ∞ and extremely large input | Back to finite values by the next block |
+| S07 | The cost of silence and tiny values | At most 2 times the usual |
+| S08 | Blocks of 0 and 1 frames, and longer than announced | No crash, and the same sound |
+| S09 | Restarting with another rate and block size | The same sound as a new instance |
+| S10 | The same export twice | Bit-identical |
+| S11 | Odd values for the tempo, the time signature and the bar position | No crash, and at most 5 times the time |
+| S12 | Mono, stereo, no side-chain | No crash, and finite values. In mono the second channel is not read. With the side-chain switched off and with silence on it, the difference stays below −120 dBFS |
+| S13 | Mix at 0 %, and Bypass | Below −120 dBFS from the dry signal with the latency compensated. Bypass silences an instrument |
+| S14 | The sound of songs from previous versions | The difference from the recorded sound is below −120 dBFS. The committed records are intact |
+| S15 | The recording switch | Both the reported and the measured latency are 0 samples. Products with `bypass` give the dry signal |
+| S16 | Changing parameters and input during replay | After the time given in 8.3, below −120 dBFS from the sound made by computing alone |
+| S17 | Playing from the middle | After `memory()` seconds (for an instrument, counted from when the keys held before are up), below −120 dBFS from the sound played from the start |
+| S18 | Sound returned from the replay memory | Bit-identical if it is the same from the start, below −120 dBFS where it was computed again |
+| S19 | Pressing the buttons in the window | No crash, finite values. The sound after a press differs by less than −120 dBFS between block lengths. The product asks about every button with `cx.pressed()` |
 
-### P パラメータと保存（6）
+### P Parameters and saving (6)
 
-| 番号 | 見ること | 合格 |
+| Code | What is checked | Passes when |
 | --- | --- | --- |
-| P01 | 全部の端の値と、乱数の設定 | 有限の値。+24 dBFS を超えない |
-| P02 | 保存して読み込む | 同じ値、同じ音 |
-| P03 | 途中で切れた・1 バイト壊れた・でたらめな保存 | 落ちない。設定が変わらない |
-| P04 | 前のバージョンで保存した曲 | すべて開ける |
-| P05 | つまみの操作の記録 | 始めと終わりが必ず対になる |
-| P06 | 値 → 文字 → 値 → 文字 | 2 つの文字が同じ |
+| P01 | All extreme values, and random settings | Finite values that never exceed +24 dBFS |
+| P02 | Saving and loading | The same values and the same sound |
+| P03 | Saved data that is cut short, has 1 broken byte, or is nonsense | No crash. The settings do not change |
+| P04 | Songs saved by previous versions | All of them open |
+| P05 | Recording of parameter movements | Every start has an end |
+| P06 | Value → text → value → text | Both texts are the same |
 
-### R 実時間の安全（5）
+### R Real-time safety (5)
 
-| 番号 | 見ること | 合格 |
+| Code | What is checked | Passes when |
 | --- | --- | --- |
-| R01 | 音声スレッドでのメモリの確保と解放 | 0 回 |
-| R02 | 音声スレッドでのロックと待ち（RealtimeSanitizer） | 0 回 |
-| R03 | 音声・画面・メインを同時に動かす（ThreadSanitizer） | 競合 0 |
-| R04 | メモリ破壊と未定義の動作（Address・UndefinedBehavior） | 0 |
-| R05 | 開け閉めを 100 回 | 使うメモリが増え続けない |
+| R01 | Allocating and freeing memory on the audio thread | 0 times |
+| R02 | Locks and waiting on the audio thread (RealtimeSanitizer) | 0 times |
+| R03 | The audio, window and main threads running at the same time (ThreadSanitizer) | 0 races |
+| R04 | Memory errors and undefined behavior (Address, UndefinedBehavior) | 0 |
+| R05 | Opening and closing 100 times | Memory use does not keep growing |
 
-### U 画面（6）
+### U Window (6)
 
-| 番号 | 見ること | 合格 |
+| Code | What is checked | Passes when |
 | --- | --- | --- |
-| U01 | 開く | エラー 0、外への通信 0 |
-| U02 | 部品とパラメータの結び付き | 結び付かない部品 0、画面から動かせないパラメータ 0 |
-| U03 | キーボードだけの操作 | すべての値を動かせる。名前がある |
-| U04 | 窓の文字（75〜200 %） | 途中で切れた文字・書体にない文字・はみ出し・重なり 0 |
-| U05 | 初回・プリセットなし・エラーの画面 | それぞれ表示がある |
-| U06 | 軽い窓と WebView の見た目 | 部品の位置のずれが 1 画素以内 |
+| U01 | Opening | 0 errors, 0 connections to the outside |
+| U02 | The link between parts and parameters | 0 parts without a parameter, 0 parameters that cannot be moved in the window |
+| U03 | Using only the keyboard | Every value can be moved and has a name |
+| U04 | The text in the window (75 to 200 %) | 0 texts cut off, 0 characters the font lacks, 0 that overflow or overlap |
+| U05 | First start, no presets, error screens | Each of them shows something |
+| U06 | The look of the light window and the WebView | Parts are at most 1 pixel apart |
 
-### F 形式（5）
+### F Formats (5)
 
-| 番号 | 見ること | 合格 |
+| Code | What is checked | Passes when |
 | --- | --- | --- |
-| F01 | clap-validator | 不合格 0 |
-| F02 | Steinberg の VST3 validator | 不合格 0 |
-| F03 | auval（macOS） | 成功 |
-| F04 | AAX の記述（SDK があるとき） | 番号・分類・構成が `volund.lock` と同じ |
-| F05 | Pro Tools の確認表 | 人が記録し、全部に結果がある |
+| F01 | clap-validator | 0 failures |
+| F02 | Steinberg's VST3 validator | 0 failures |
+| F03 | auval (macOS) | Success |
+| F04 | The AAX description (when the SDK is there) | Numbers, categories and layouts are the same as in `volund.lock` |
+| F05 | The Pro Tools checklist | A person fills it in, and every item has a result |
 
-`--quick` は C 全部と、S01・S03・S06・S14・S15・S16・S19・P02・P03・P04・R01・U01・U02・F01。
+`--quick` runs all of C, and S01, S03, S06, S14, S15, S16, S19, P02, P03, P04, R01, U01, U02 and F01.
 
-### 測り方
+### How things are measured
 
-結果の読み方に関わるものだけを書く。
+Only what matters for reading the results is written here.
 
-- 検査のホストは、いつも本当の曲の位置と、本物の DAW と同じつまみの送り方で鳴らす。設定は、初めの値と、全部のつまみが動く乱数の設定。
-- 差は、出力どうしの差の最大値を 0 dBFS = 1.0 で表す。
-- S02：48 kHz で落ちた項目は、その番号だけを知らせる。音の比べは、1/3 オクターブごとの大きさと、鳴り始め・止んだあとの 0〜640 ms の区切りごとの大きさで行う。サンプルレートを決め打ちした係数や長さが見つかる。
-- S03：1 サンプルの音を入れたときと、入れないときの差から読む。残響のように広がって読み取れない製品は未実施。
-- S04：止める直前の大きさから 80 dB 下がるまで。最長 120 秒。
-- S06・P01：共通の枠が無音に変えて隠した壊れた値も、不合格にする（ホストに知らせる口があるのは CLAP だけ）。P01 は 1/1000 dB に丸めて比べる。
-- S07・S11：CPU の時間を何度も測り、最小値で比べる。基準を超えたら、20 秒まで測り直す。
-- S14：差は最大値でなく、曲を 32 に分けた区間ごとの平均の大きさ。音そのものは残していないので、およその値になる（区間ごとでは 10 dB ほど外れることがある）。基準に届かなくても、1 ビットでも違えば、結果に大きさを書く。
-- S16〜S18：記憶を必ず使う 1 個と、計算だけの 1 個に、同じ音とつまみを通して比べる。覚えた音に移るのは、その先が `memory()` の 2 倍より長く続いていると分かったときなので、それより長い曲を流す。つまみが動くと `memory()` が曲の途中で伸びる製品では、伸びている間は覚えられないので、2 回目もそこは計算し直した所になる（8.3）。VOLUND で作っていない製品、`write()` でつまみを動かす製品、`memory()` が 30 秒を超える製品は未実施。
-- S19：1 つずつ、全部を 1 度に、同じものを続けて 3 回、休んでいる間に全部、の順に押す。ブロックの長さは 7・480・4096。ボタンのない製品と、VOLUND で作っていない製品は未実施。R01 でも、鳴らしながら 1 つずつ押す。
-- P03：壊れていても、保存した値がそのまま戻ったものは合格とする。
-- R05：50 回目から後で、毎回増え続けたら不合格。
-- U04：窓に描いた文字の全部を、場所と一緒に読み戻す。値は、初めの値・両端・途中の 2 か所・どの段階も。どのページも、開いた一覧も見る。重なりは、違う部品どうしだけ。
-- F01：つまみが Bypass だけの製品では、`param-set-events` と `param-set-no-cookies` を数えない。この 2 つは、いつも今と同じ値を送って「変わらない」と言うので、どんな製品でも通らない。
-- 1 回の呼び出しが 10 秒、1 項目が 600 秒を超えたら、終わらないとみなして打ち切る。
-- `temper.allow` でゆるめられるのは、基準が 1 つの数の項目だけ。
+- The test host always plays with a real song position and sends parameters the way real DAWs do. The settings are the defaults, and random settings in which every parameter moves.
+- A difference is the largest difference between two outputs, with 0 dBFS = 1.0.
+- S02: what already failed at 48 kHz is only reported by its code. Sounds are compared by their level in each third of an octave, and by their level in sections from 0 to 640 ms after they start and after they stop. This finds coefficients and lengths that assume a fixed sample rate.
+- S03: read from the difference between the output with a 1-sample sound and without it. Products that spread it out so far that it cannot be read, such as reverbs, are skipped.
+- S04: until it has fallen by 80 dB from its level just before the stop. Up to 120 seconds.
+- S06, P01: broken values that the frame hid by making them silent also count as failures (only CLAP has a way of telling the host). P01 compares after rounding to 1/1000 dB.
+- S07, S11: the CPU time is measured many times and the smallest values are compared. If the limit is exceeded, it is measured again for up to 20 seconds.
+- S14: the difference is not the largest one but the average level in each of 32 sections of the song. The sound itself is not kept, so this is an estimate (single sections can be off by about 10 dB). Even when it stays within the limit, the result gives the size if as much as 1 bit differs.
+- S16 to S18: the same sound and parameters go through one instance that always uses the replay memory and one that only computes, and the two are compared. Replay starts only once it is known to continue for more than twice `memory()`, so the song is longer than that. In products whose `memory()` grows in the middle of a song when a parameter moves, nothing can be remembered while it grows, so the second pass computes that place again too (8.3). Products not made with VOLUND, products that move parameters with `write()`, and products whose `memory()` is longer than 30 seconds are skipped.
+- S19: presses each one alone, all at once, the same one 3 times in a row, and all of them during rest. Block lengths are 7, 480 and 4096. Products without buttons, and products not made with VOLUND, are skipped. R01 presses each one too, with sound playing.
+- P03: if the saved values come back unchanged even though the data is broken, it passes.
+- R05: it fails if memory keeps growing every time after the 50th.
+- U04: reads back every text the window drew, with its place. Values are the defaults, both ends, two points in between and every step; all pages and the opened lists are included. Overlap is judged only between different parts.
+- F01: for products whose only parameter is Bypass, `param-set-events` and `param-set-no-cookies` are not counted. These two always send the value that is already set and then complain that nothing changed, so no such product can pass them.
+- If a single call takes more than 10 seconds, or one check more than 600, it is taken as never ending and stopped.
+- Only checks whose limit is a single number can be relaxed with `temper.allow`.
 
-### 前のバージョンの曲の記録（S14・P04）
+### Records of songs from previous versions (S14, P04)
 
-直したつもりのない音の変化と、開けなくなった曲を、公開する前に見つける。
+They find changes in the sound that you did not mean to make, and songs that no longer open, before you release.
 
-- 公開するときに `volund temper --record` を実行し、できた `tests/states/0.1.0.toml` をコミットする。1 つのバージョンで 5 KB ほど。
-- 中身は 4 曲。初めの設定、乱数の設定が 2 つ、鳴らしながらつまみを動かすもの。保存データ（9 章）と、つまみの動きと、鳴らした音の指紋が入る。
-- 鳴らすのは、雑音 1 秒と無音 1 秒。44.1・48・96 kHz のどれか。遅延が変わったときは、報告した分をそろえてから比べる（つまみの効く位置が音に対してずれれば、違う音になる）。
-- 指紋は、全部のサンプルから作ったハッシュと、32 の区間ごとの 4 つの数。音そのものは残さないが、1 ビットでも違うかと、違いのおよその大きさと場所が分かる。どの OS と CPU で残しても、同じ指紋になる（6.7）。
-- 次からの `temper` は、残してある全部のバージョンの曲を、今のプラグインで開いて（P04）、鳴らして比べる（S14）。つまみを足した製品では、足したつまみは既定値になる。
-- **コミットした記録を守る。** コミットする前は、何度でも残し直せる。git を使っていないフォルダでは、手元の記録を全部守る。守っている記録が、手で直されたり消されたりしたら、S14 で止める。
-- 音を変えるときは、`version` を上げてから残す。守っているバージョンの音は、そのバージョンのままでは変えられない。
-- 前のバージョンの曲の音まで変わるときは、変わる曲の一覧を出して、終了コード 5 で止まる。対話できる端末で、製品名を打ち込んだときだけ、指紋を新しい音のものに替える。曲はそのまま残る。
-- 基準に届かない小さな違いでは、前の指紋を替えない。少しずつずれていっても、初めの音と比べ続けるため。
-- S10・P01・P04 に落ちる製品は、残さない。
+- When you release, run `volund temper --record` and commit the resulting `tests/states/0.1.0.toml`. It is about 5 KB per version.
+- It contains 4 songs: one with the default settings, two with random settings, and one in which the parameters move while it plays. Each has its saved data (chapter 9), the movements of its parameters, and a fingerprint of the sound it made.
+- What is played is 1 second of noise and 1 second of silence, at 44.1, 48 or 96 kHz. If the latency has changed, the reported amount is compensated before comparing (if parameters now take effect at another place relative to the sound, that is a different sound).
+- The fingerprint is a hash of all samples, plus 4 numbers for each of 32 sections. The sound itself is not kept, but you can tell whether even 1 bit differs, and roughly how large the difference is and where. The fingerprint is the same whichever OS and CPU records it (6.7).
+- From then on, `temper` opens the songs of every version on record with the current plugin (P04), plays them and compares (S14). In a product that has gained parameters, the new ones have their defaults.
+- **Committed records are protected.** Before the commit you can record again as often as you like. In a folder without git, all records at hand are protected. If a protected record has been edited by hand or deleted, S14 stops you.
+- To change the sound, raise `version` first and then record. The sound of a protected version cannot change while the version stays the same.
+- If the sound of songs from previous versions changes as well, it lists the songs that change and stops with exit code 5. Only when you type the name of the product at an interactive terminal are the fingerprints replaced with those of the new sound. The songs themselves stay.
+- For small differences within the limit, the earlier fingerprints are not replaced, so that the sound is always compared with the first one even if it drifts little by little.
+- Products that fail S10, P01 or P04 are not recorded.
 
-## 16. listen と look
+## 16. listen and look
 
 ### 16.1 listen
 
-中に持っている試験音か、渡した WAV を通し、測った結果を返す。
+Passes a built-in test sound or a WAV file you give through the product and returns what it measures.
 
-| 試験音 | 分かること |
+| Test sound | What it shows |
 | --- | --- |
-| 1 kHz の正弦波（−18・−6 dBFS） | 音量、歪み率、倍音 |
-| 20 Hz〜20 kHz の掃引 | 周波数特性 |
-| 高い音 2 つ | 折り返し雑音、混変調 |
-| 1 サンプルのパルス | 遅延、残響 |
-| 急に大きくなり、急に小さくなる音 | 立ち上がりと戻りの時間、ゲインの変化 |
-| ピンクノイズ | ラウドネスの差 |
-| 無音 | 雑音 |
+| 1 kHz sine (−18 and −6 dBFS) | Level, distortion, harmonics |
+| Sweep from 20 Hz to 20 kHz | Frequency response |
+| Two high tones | Aliasing, intermodulation |
+| 1-sample pulse | Latency, reverb |
+| A sound that suddenly gets loud and suddenly quiet | Attack and release times, changes in gain |
+| Pink noise | Difference in loudness |
+| Silence | Noise |
 
-出力（数字は書き方の例）：
+Output (the numbers only show the form):
 
 ```json
 {
   "volund": "0.1.0",
   "command": "listen",
   "ok": true,
-  "summary": "3 次の倍音が主。1 kHz で +9.9 dB。折り返し雑音は −71 dB",
+  "summary": "Mostly the 3rd harmonic. +9.9 dB at 1 kHz. Aliasing at −71 dB",
   "settings": { "drive": 12.0, "tone": 12000.0, "shape": "Soft" },
   "level": { "in_lufs": -18.0, "out_lufs": -10.4, "true_peak_dbtp": -2.1 },
   "sine_1k_-18": { "out_dbfs": -8.1, "thd_percent": 6.2, "harmonics_db": { "2": -80.1, "3": -24.3 } },
@@ -1269,111 +1269,111 @@ AU（バージョン 2、種類は `aufx`）の決まり：
 }
 ```
 
-`--compare` を付けると、前のビルドとの差だけを大きい順に返す。良し悪しは判断しない。測った事実だけを返す。
+With `--compare` it returns only the differences from an earlier build, largest first. It does not judge whether they are good or bad. It only returns what it measured.
 
 ### 16.2 look
 
-できたプラグインに自分の画面を描かせて PNG にし、部品の一覧を返す。DAW も画面のある PC も要らない。先に `volund forge` しておく。
+Has the finished plugin draw its own window into a PNG, and returns a list of its parts. It needs neither a DAW nor a computer with a screen. Run `volund forge` first.
 
-| 指定 | 内容 |
+| Option | Meaning |
 | --- | --- |
-| `--set drive=12 shape=Hard` | つまみの値。書かなければ既定値 |
-| `--theme light\|dark` | 地の色。書かなければ両方 |
-| `--zoom 2` | 大きさ。0.5〜4 |
-| `--page 2` | 何ページ目か。`[[page]]` の名前でもよい。書かなければ 1 |
-| `--out <フォルダ>` | 置く場所。書かなければ `build/look` |
+| `--set drive=12 shape=Hard` | Parameter values. Defaults if left out |
+| `--theme light\|dark` | Background. Both if left out |
+| `--zoom 2` | Size, 0.5 to 4 |
+| `--page 2` | Which page. The name in `[[page]]` works too. 1 if left out |
+| `--out <folder>` | Where to put the images. `build/look` if left out |
 
-`--json` の `parts` は、部品ごとの `kind`（11.1 の名前）・`param`（ID。メーターなら `readout`、ボタンなら `action`）・`page`（何ページ目か。どのページでも見えるものは `null`）・`name`・`text`（今の文字。メーターとボタンにはない）・`x`・`y`・`width`・`height`（等倍での画素）。絵の大きさは `width`・`height`。
+In `--json`, each of the `parts` has `kind` (the names in 11.1), `param` (id; a meter has `readout` and a button has `action` instead), `page` (which page it is on; `null` if it shows on every page), `name`, `text` (what it shows now; not for meters and buttons), `x`, `y`, `width` and `height` (pixels at 100 %). The size of the image is in `width` and `height`.
 
-`words` は、描いた文字の全部。絵を見なくても、何がどこに読めるかが分かる。1 つごとに `text`（描いたとおりの文字）・`of`（部品の ID。製品の名前とページの名前では `null`）・`x`・`y`・`width`・`height`（大文字の上から、文字の下の線まで。等倍での画素）・`cut`（入りきらずに切れていれば `true`）・`missing`（窓の書体になく、□ になった文字の数）。切れた文字と □ は、U04 の警告としても知らせる。
+`words` is all the text that was drawn, so you know what can be read and where without looking at the image. Each has `text` (exactly as drawn), `of` (the id of the part; `null` for the names of the product and the pages), `x`, `y`, `width` and `height` (from the top of the capitals to the baseline, pixels at 100 %), `cut` (`true` if it did not fit and was cut off) and `missing` (how many characters the font lacks, shown as □). Text that is cut off or shown as □ is also reported as a U04 warning.
 
-メーターがあれば、見本の音（太鼓と 3 つの高さの音を 3 秒）を製品に通して、その終わりの様子を描く。何度描いても同じ絵になる。
+If there are meters, a sample sound (3 seconds of a drum and three notes) is run through the product, and the image shows how it looks at the end. It is the same image every time.
 
-## 17. AI とのつなぎ口
+## 17. Connecting AI
 
-### 17.1 AI 用の説明書
+### 17.1 The guide for AI agents
 
-`docs/ai.md`。300 行以内、1 ファイルで完結させる。`volund new` が作る `AGENTS.md` から案内する。
+`docs/ai.md` (Japanese: `docs/ja/ai.md`). Up to 300 lines and complete in a single file. The `AGENTS.md` that `volund new` creates points to it.
 
-自動テスト（`tests/guide.rs` と `tool/tests/guide.rs`）が毎回、次を確かめる。古くなった説明書は、AI にない機能を使わせてしまうため。
+Automatic tests (`tests/guide.rs` and `tool/tests/guide.rs`) check the following every time, because an outdated guide would have an AI use features that are not there.
 
-- 載せた例を、書いてある手順のとおりに作ると、検査に全部通る。
-- 設定の項目、コマンド、検査の番号の一覧が、今の道具と同じ。
+- The example passes every check when it is made by following the steps in the guide.
+- The lists of settings, commands and check codes are the same as in the current tool.
 
-説明書は `volund` の中にも入っている。使っている道具と同じバージョンの文を、通信なしで引ける。
+The documents are inside `volund` as well. You always read the text for the version you are using, and nothing goes over the network.
 
-| 書き方 | 出すもの |
+| Command | What it prints |
 | --- | --- |
-| `volund docs` | 5 冊の章の一覧 |
-| `volund docs guide` | 1 冊の全部。`guide` は AI 用の説明書、`parts` は音の部品、`window` は窓の部品、`looks` は look に書ける名前の続き、`spec` はこの仕様書 |
-| `volund docs spec 5.5` | その章だけ。`5` と書けば、5.1 から後ろも一緒に出す |
-| `volund docs hold` | その言葉がある所 |
-| `volund docs spec tail` | その 1 冊の中だけで探す |
+| `volund docs` | The chapters of the five books |
+| `volund docs guide` | A whole book. `guide` is the guide for AI agents, `parts` the DSP parts, `window` the window parts, `looks` more names for look, `spec` this specification |
+| `volund docs spec 5.5` | Only that chapter. With `5`, 5.1 and the rest come along |
+| `volund docs hold` | The places with that word |
+| `volund docs spec tail` | Searches inside one book |
 
-- 言葉で探すと、章ごとに、その言葉がある表の行・箇条書き・段落・例だけを出す。先に出すのは、設定の項目や検査の番号の説明、次が見出し、最後が文の中。8 つの章まで出し、残りは数と、絞り方を言う。
-- 言葉をいくつか書くと、全部がある所だけを出す。英数字は、語の切れ目で比べる（`hold` で `threshold` は出ない）。
-- 見つからなければ、終了コード 2 で終わり、近い綴りがあれば教える。
-- `--json` の `docs` は、一覧なら `books`（`name`・`title`・`chapters`）、章なら `id`・`title`・`text`、探したときは `count` と `found`（`id`・`title`・`text`）。
+- A search prints, chapter by chapter, only the table rows, list items, paragraphs and examples that have the word. The description of a setting or a check comes first, then headings, then the running text. It prints up to 8 chapters, then says how many are left and how to narrow them down.
+- With several words, it prints only the places that have all of them. Letters and digits are matched as whole words (`hold` does not find `threshold`).
+- If nothing is found, it ends with exit code 2 and suggests a similar spelling if there is one.
+- In `--json`, `docs` has `books` (`name`, `title`, `chapters`) for the list, `id`, `title` and `text` for a chapter, and `count` and `found` (`id`, `title`, `text`) for a search.
 
 ### 17.2 volund mcp
 
-- MCP の標準入出力で動く。道具は `check`・`forge`・`temper`・`listen`・`look` の 5 つ。返すものは `--json` と同じ。
-- 触れるのは `--root` で渡した製品のフォルダの中だけ。外を指すパスは断る。
-- エラーは「種類、もう一度試してよいか、説明」を返す。
-- `seal`・`ship`・`check --break`・`temper --record` は出さない。
+- It runs over the standard input and output of MCP. It offers 5 tools: `check`, `forge`, `temper`, `listen` and `look`. They return the same thing as `--json`.
+- It touches only the product folder given with `--root`. Paths that point outside are refused.
+- Errors return the kind, whether it is worth trying again, and an explanation.
+- `seal`, `ship`, `check --break` and `temper --record` are not offered.
 
-### 17.3 利用者の AI とのつなぎ口
+### 17.3 The connection to the user's AI
 
-| 決まり | 内容 |
+| Rule | Details |
 | --- | --- |
-| 始め方 | 利用者が窓のスイッチを入れる。初期設定はオフ。DAW を閉じるとオフに戻る |
-| つなぎ方 | 同じ PC の同じ利用者だけが開ける口（Windows は名前付きパイプ、ほかは UNIX ソケット）。ネットワークの口は開けない |
-| 読めるもの | パラメータの名前・説明・範囲・今の値、測った数字 |
-| 読めないもの | 音そのもの、トラック名、ファイルの場所、ライセンス |
-| できること | 値の組を「提案」する。1 回に 1 つ、10 分で消える |
-| 決めるのは | 利用者。元の音と切り替えて聴き、「採用」か「取り消し」を押す。採用も 1 回で元に戻せる |
-| 本番中 | 「固定」を押すと、提案も受け付けない |
+| How it starts | The user turns on a switch in the window. It is off by default and goes back to off when the DAW closes |
+| How it connects | Through an endpoint that only the same user on the same computer can open (a named pipe on Windows, a UNIX socket elsewhere). No network port is opened |
+| What can be read | Names, help texts, ranges and current values of the parameters, and measured numbers |
+| What cannot be read | The sound itself, track names, file locations, licenses |
+| What it can do | "Suggest" a set of values. One at a time, gone after 10 minutes |
+| Who decides | The user, who switches between the original and the suggestion while listening, and then presses "Keep" or "Discard". Even after "Keep", one step takes it back |
+| On stage | With "Lock" pressed, no suggestions are accepted either |
 
-つなぐ相手の AI アプリ用に、小さな中継の実行ファイルを `ship` が同梱する。
+For the AI app on the other side, `ship` includes a small relay program.
 
-### 17.4 人だけの操作
+### 17.4 Only for people
 
-`ship --publish`・`check --break`・基準をゆるめたままの `ship` と、前のバージョンの曲の音を変える `temper --record` は、対話できる端末で決まった文字を打ち込んだときだけ進む。端末でなければ終了コード 5 で止まる。自動ビルドから公開したいときは、そのサービスの承認の仕組みを使い、承認済みの印を環境変数で渡す。
+`ship --publish`, `check --break`, `ship` with relaxed limits, and a `temper --record` that changes the sound of songs from previous versions go ahead only when someone types the given text at an interactive terminal. If there is no terminal, they stop with exit code 5. To release from an automatic build, use the approval feature of that service and pass the mark of approval in an environment variable.
 
-## 18. 鞘
+## 18. The sheath
 
-### 18.1 差し替え
+### 18.1 Swapping
 
-1. `volund live` が、鞘を今の利用者のプラグインのフォルダに入れる。
-2. ファイルが変わると、変わった分だけビルドし、違う名前のファイルに書く。
-3. 鞘が新しい中身を読み込み、設定を写し、次の格子から 20 ms で移る。
-4. 古い中身を片づける。ライブラリは降ろさない（後始末が残っていると落ちるため）。
+1. `volund live` puts the sheath into the plugin folder of the current user.
+2. When a file changes, only what changed is built, and written to a file with a different name.
+3. The sheath loads the new inner plugin, copies the settings and moves over in 20 ms from the next grid cell.
+4. The old inner plugin is put away. Its library is not unloaded (leftover cleanup code would crash).
 
-パラメータが増減したら、ホストに作り直しを頼む。AAX は動作中の増減ができないので、入れ直すように窓に出す。
+If parameters were added or removed, the host is asked to restart. AAX cannot add or remove parameters while running, so the window asks the user to insert the plugin again.
 
-### 18.2 隔離
+### 18.2 Isolation
 
-| 項目 | 値 |
+| Item | Value |
 | --- | --- |
-| 子プロセスの単位 | 1 製品に 1 つ。`--isolate process` で使う |
-| その場で待つ方式の上限 | ブロックの長さの半分、最長 2 ms。過ぎたら遅延をそろえた原音を出し、回数を窓に出す |
-| 1 ブロック遅らせる方式 | 最大ブロック長を遅延に足して報告する |
-| 固まったとみなす | 1 秒返事がないとき |
-| 作り直し | 自動で行う。60 秒に 3 回落ちたら止め、窓にボタンを出す |
-| 戻す設定 | 鞘が持つ最新のパラメータと、最後に保存したデータ |
-| 記録 | 落ちた場所と製品のバージョン。PC の中にだけ置き、送らない |
+| Unit of a child process | One per product. Used with `--isolate process` |
+| Limit when waiting on the spot | Half the block length, at most 2 ms. After that the dry signal with the latency compensated is output, and the window shows how often it happened |
+| When running one block late | The largest block length is added to the reported latency |
+| When it counts as frozen | After 1 second without an answer |
+| Restarting | Automatic. After 3 crashes in 60 seconds it stops and shows a button in the window |
+| Settings that are restored | The latest parameters, which the sheath holds, and the data saved last |
+| Record | The place of the crash and the version of the product. It stays on the computer and is not sent anywhere |
 
-## 19. 署名と出荷
+## 19. Signing and shipping
 
-### 19.1 環境変数
+### 19.1 Environment variables
 
-| 名前 | 使うもの |
+| Name | Used for |
 | --- | --- |
-| `VOLUND_AAX_SDK` | AAX の SDK の場所 |
-| `VOLUND_MAC_CERT_P12`・`VOLUND_MAC_CERT_PASSWORD` | Developer ID の証明書（Base64）とパスワード |
-| `VOLUND_ASC_KEY_ID`・`VOLUND_ASC_ISSUER_ID`・`VOLUND_ASC_KEY_P8` | 公証用の App Store Connect の API キー |
+| `VOLUND_AAX_SDK` | Location of the AAX SDK |
+| `VOLUND_MAC_CERT_P12`, `VOLUND_MAC_CERT_PASSWORD` | Developer ID certificate (Base64) and its password |
+| `VOLUND_ASC_KEY_ID`, `VOLUND_ASC_ISSUER_ID`, `VOLUND_ASC_KEY_P8` | App Store Connect API key for notarization |
 
-Windows と AAX は、署名と確認のコマンドを設定に書く。`{file}` が置き換わる。秘密は環境変数の名前で書く。
+For Windows and AAX, you write the commands that sign and verify in the settings. `{file}` is replaced. Write secrets as the names of environment variables.
 
 ```toml
 [sign.windows]
@@ -1381,72 +1381,72 @@ command = "signtool sign /fd SHA256 /tr https://timestamp.example.com /td SHA256
 verify  = "signtool verify /pa {file}"
 ```
 
-### 19.2 できるもの
+### 19.2 What you get
 
 ```text
 dist/1.2.0/
   First-Blade-1.2.0-macOS.pkg
   First-Blade-1.2.0-Windows.exe
   First-Blade-1.2.0-Linux.tar.gz
-  latest.json                  バージョン、日付、ファイルごとの大きさと SHA-256
-  THIRD-PARTY-NOTICES.txt      使った部品のライセンス全文
+  latest.json                  version, date, and size and SHA-256 of each file
+  THIRD-PARTY-NOTICES.txt      full license texts of everything used
   CHANGES.md
-  seal.json                    署名と確認の結果
-  temper.json                  検査の結果
+  seal.json                    results of signing and verifying
+  temper.json                  results of the checks
 ```
 
-`temper` の全項目に通っていないもの、署名の確認がないもの、`live` で作ったものは出荷しない。
+Nothing ships that has not passed every check of `temper`, whose signature has not been verified, or that was made with `live`.
 
-## 20. ライセンス認証と更新（任意）
+## 20. License activation and updates (optional)
 
-`[license]` を書いたときだけ入る。
+Included only when you write `[license]`.
 
-| 項目 | 意味 |
+| Item | Meaning |
 | --- | --- |
-| `tag` | ライセンスファイルの 1 行目。既定は `VOLUND-LICENSE 1`。発行済みのものがあれば、その文字にする |
-| `folder` | 置き場所 |
-| `keys` | 公開鍵。番号付きで複数持てる（鍵を替えるため） |
-| `server` | 有効化と更新確認のサーバー |
-| `products` | この製品を開ける名前 |
+| `tag` | The first line of a license file. `VOLUND-LICENSE 1` by default. If you have already issued licenses, use their text |
+| `folder` | Where it is kept |
+| `keys` | Public keys. They are numbered and there can be several (so that keys can be replaced) |
+| `server` | The server for activation and update checks |
+| `products` | The names that unlock this product |
 
-- 署名は Ed25519。確かめるのに通信は要らない。
-- PC を見分ける値は、元の番号を送らず、塩を加えたハッシュにする。
-- 更新の情報も署名する。確かめられた、今より新しいバージョンだけを知らせる。
+- The signature is Ed25519. Verifying it needs no network.
+- The value that identifies a computer is a salted hash. The original number is not sent.
+- Information about updates is signed too. Only a version that has been verified and is newer than the current one is announced.
 
-## 21. 互換の約束
+## 21. Compatibility promises
 
-| もの | 0.x の間 | 1.0 から |
+| What | During 0.x | From 1.0 |
 | --- | --- | --- |
-| 保存の形式、プリセット、`volund.lock`、曲の記録（`tests/states/`） | 0.1 で作ったものを、ずっと読める | 同じ |
-| 番号 | 変わらない | 同じ |
-| 録音スイッチの連絡の形 | 足すだけ | 同じ |
-| `volund` クレートの API（`glue` を除く）、JavaScript の API、`volund.toml` | 変わることがある。変更点と直し方を書く | 大きいバージョンを上げるときだけ変える |
-| `--json` の項目 | 足すだけ | 同じ |
-| それ以外（`src/`、ページとのやり取りの文字） | 約束しない | 約束しない |
+| The saved format, presets, `volund.lock`, records of songs (`tests/states/`) | What 0.1 made can always be read | the same |
+| Numbers | Never change | the same |
+| The message format of the recording switch | Only grows | the same |
+| The API of the `volund` crate (except `glue`), the JavaScript API, `volund.toml` | May change. The changes and how to adapt are written down | Changes only with a new major version |
+| Items of `--json` | Only grow | the same |
+| Everything else (`src/`, the text exchanged with the page) | No promise | No promise |
 
-## 22. 対応環境
+## 22. Supported systems
 
-| OS | できたプラグインが動く所 |
+| OS | Where the plugins run |
 | --- | --- |
-| Windows | 10 から（x64）、11 から（ARM64） |
-| macOS | 11 から。Apple シリコンと Intel の両対応 |
-| Linux | glibc 2.17 から（x64・ARM64）。軽い窓は X11。AAX と AU はない |
+| Windows | 10 and later (x64), 11 and later (ARM64) |
+| macOS | 11 and later, on both Apple silicon and Intel |
+| Linux | glibc 2.17 and later (x64, ARM64). The light window uses X11. There is no AAX or AU |
 
-- 自由な窓（11.4）には、Windows は WebView2、macOS は WKWebView、Linux は GTK 3 と WebKitGTK を使う。
-- 作るのに要るのは Rust 1.91 以上だけ。どの OS でも、どの OS 用も作れる（13 章）。
-- `volund` は、`cargo install --git https://github.com/kajisho5/volund` で入れる。`volund` 自身を組み立てるこのときだけは、Rust がふつうに使うつなぐ道具（Linux は gcc、macOS は Xcode のコマンドラインツール、Windows は Visual Studio の C++ の部品）が要る。
-- AAX は、Windows の ARM では対象外（今の clap-wrapper が作れない）。
-- 確かめたのは、Windows・macOS・Linux の、x64 と ARM64 の PC（GitHub のもの）で、その OS 用を作って検査に通すこと。DAW で動かしたのは Linux だけ。ほかの OS 用を作ったのも Linux の PC だけで、Windows の x64 用は Wine、Linux の ARM 用は CPU の真似をする道具（QEMU）の上で検査した。それを本物の Windows と macOS で動かすのは、まだ試していない。
+- The free window (11.4) uses WebView2 on Windows, WKWebView on macOS, and GTK 3 with WebKitGTK on Linux.
+- To make products you only need Rust 1.91 or later. On any OS you can build for any OS (chapter 13).
+- Install `volund` with `cargo install --git https://github.com/kajisho5/volund`. Only for this step, building `volund` itself, you need the linker Rust normally uses (gcc on Linux, the Xcode command line tools on macOS, the C++ components of Visual Studio on Windows).
+- AAX is not available on Windows on ARM (the current clap-wrapper cannot build it).
+- What has been confirmed is building for the system itself and passing the checks, on Windows, macOS and Linux PCs, x64 and ARM64 (machines from GitHub). Only Linux has been tried in a DAW. Building for the other systems has only been tried on a Linux PC: Windows x64 was tested on Wine, and Linux ARM on a CPU emulator (QEMU). Those files have not been run on real Windows or macOS yet.
 
-## 23. 上限
+## 23. Limits
 
-| もの | 上限 |
+| What | Limit |
 | --- | --- |
-| パラメータ | 1,024 個 |
-| 保存データ | 64 MB |
-| プリセット | 256 KB |
-| 記憶 | メモリ 256 MB、SSD 4 GB（全プラグインの合計。今できている範囲は 8.3） |
-| 画面からの 1 回の知らせ | 1 MB |
-| 画面のファイル全体 | 16 MB |
-| 端末への出力 | 60 行 |
-| AI からの提案 | 同時に 1 つ、10 分 |
+| Parameters | 1,024 |
+| Saved data | 64 MB |
+| Presets | 256 KB |
+| Replay memory | 256 MB in memory, 4 GB on the SSD (totals for all plugins; 8.3 says what works today) |
+| One message from the window | 1 MB |
+| All files of the window | 16 MB |
+| Terminal output | 60 lines |
+| Suggestions from an AI | One at a time, for 10 minutes |

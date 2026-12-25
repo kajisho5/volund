@@ -1,17 +1,17 @@
-//! PNG を書く。画面の絵は同じ色が続くので、左の画素と上の行の繰り返しを探すだけで、十分に小さくなる
+//! Writes PNG. An image of the window has long runs of the same color, so looking only for repeats of the pixel on the left and of the row above makes it small enough
 
-/// `pixels` は、左上から右へ、0x00RRGGBB の並び
+/// `pixels` is a row of 0x00RRGGBB, from the top left to the right
 pub fn write(width: usize, pixels: &[u32]) -> Vec<u8> {
     let height = pixels.len() / width.max(1);
     let mut raw = Vec::with_capacity((width * 3 + 1) * height);
     for row in pixels.chunks_exact(width.max(1)) {
-        raw.push(0); // 行の変え方：そのまま
+        raw.push(0); // how the row is changed: not at all
         raw.extend(row.iter().flat_map(|p| [(p >> 16) as u8, (p >> 8) as u8, *p as u8]));
     }
     let mut head = Vec::new();
     head.extend((width as u32).to_be_bytes());
     head.extend((height as u32).to_be_bytes());
-    head.extend([8, 2, 0, 0, 0]); // 8 ビット、RGB
+    head.extend([8, 2, 0, 0, 0]); // 8 bits, RGB
     let mut out = b"\x89PNG\r\n\x1a\n".to_vec();
     chunk(&mut out, b"IHDR", &head);
     chunk(&mut out, b"IDAT", &squeezed(&raw, width * 3 + 1));
@@ -41,7 +41,7 @@ struct Bits {
 }
 
 impl Bits {
-    /// 下の桁から
+    /// The lowest bit first
     fn put(&mut self, value: u32, count: u32) {
         self.hold |= u64::from(value) << self.count;
         self.count += count;
@@ -51,11 +51,11 @@ impl Bits {
             self.count -= 8;
         }
     }
-    /// 上の桁から（符号は、こちらの向き）
+    /// The highest bit first (codes go this way)
     fn code(&mut self, value: u32, count: u32) {
         self.put(value.reverse_bits() >> (32 - count), count);
     }
-    /// 決まった符号（RFC 1951 の 3.2.6）
+    /// The fixed codes (3.2.6 of RFC 1951)
     fn symbol(&mut self, n: u32) {
         match n {
             0..=143 => self.code(0x30 + n, 8),
@@ -64,7 +64,7 @@ impl Bits {
             _ => self.code(0xC0 + n - 280, 8),
         }
     }
-    /// `length`（3〜258）個を、`back` 個前から写す
+    /// Copies `length` (3 to 258) bytes from `back` bytes earlier
     fn copy(&mut self, length: usize, back: usize) {
         if length == 258 {
             self.symbol(285);
@@ -79,7 +79,7 @@ impl Bits {
     }
 }
 
-/// 長さと距離の、符号の番号と、続けて書く桁の数。`fine` は、2 倍ごとの分け方の細かさ
+/// The number of the code for a length or a distance, and how many bits follow it. `fine` is how finely each doubling is divided
 fn split(x: u32, fine: u32) -> (u32, u32) {
     let extra = (31 - (x | 1).leading_zeros()).saturating_sub(fine);
     ((extra << fine) + (x >> extra), extra)
@@ -87,7 +87,7 @@ fn split(x: u32, fine: u32) -> (u32, u32) {
 
 fn squeezed(raw: &[u8], stride: usize) -> Vec<u8> {
     let mut bits = Bits { out: vec![0x78, 0x01], hold: 0, count: 0 };
-    bits.put(0b011, 3); // これで最後、決まった符号
+    bits.put(0b011, 3); // this is the last block, fixed codes
     let mut at = 0;
     while at < raw.len() {
         let same = |back: usize| {
@@ -106,7 +106,7 @@ fn squeezed(raw: &[u8], stride: usize) -> Vec<u8> {
         }
     }
     bits.symbol(256);
-    bits.put(0, 7); // 残りを出しきる
+    bits.put(0, 7); // pushes out what is left
     let (mut a, mut b) = (1_u32, 0_u32);
     for &byte in raw {
         a = (a + u32::from(byte)) % 65521;

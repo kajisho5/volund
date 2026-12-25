@@ -1,10 +1,10 @@
-//! Audio Unit（バージョン 2）の決まりのうち、使う部分だけ：番号と、構造体の並び
+//! Only the parts of the Audio Unit (version 2) rules that are used: numbers, and the layout of structs
 
 #![allow(missing_docs)]
 
 use std::ffi::{c_char, c_void};
 
-/// 答え。0 なら成功
+/// An answer. 0 is success
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Answer(pub i32);
@@ -30,14 +30,14 @@ impl Answer {
     pub const INVALID_NUMBER: Self = Self(-66743);
 }
 
-/// 途中で panic したときの答え
+/// The answer after a panic halfway
 impl Default for Answer {
     fn default() -> Self {
         Self::BROKEN
     }
 }
 
-/// 4 文字を、1 つの数にする
+/// Turns 4 characters into one number
 pub const fn four(text: &[u8]) -> u32 {
     let (mut all, mut i) = (0, 0);
     while i < 4 {
@@ -47,9 +47,9 @@ pub const fn four(text: &[u8]) -> u32 {
     all
 }
 
-// ---- 入口 ----
+// ---- Entry ----
 
-/// AU 1 個の頭。ホストは、これを指すポインターで AU を呼ぶ
+/// The head of one AU. The host calls the AU with a pointer to this
 #[repr(C)]
 pub struct Interface {
     pub open: unsafe extern "C" fn(this: *mut c_void, instance: *mut c_void) -> Answer,
@@ -58,7 +58,7 @@ pub struct Interface {
     pub reserved: *mut c_void,
 }
 
-// 関数の番号。lookup() で聞かれる
+// The numbers of the functions. lookup() is asked with these
 pub const INITIALIZE: i16 = 1;
 pub const UNINITIALIZE: i16 = 2;
 pub const GET_PROPERTY_INFO: i16 = 3;
@@ -74,7 +74,7 @@ pub const ADD_NOTIFY: i16 = 0xF;
 pub const REMOVE_NOTIFY: i16 = 0x10;
 pub const SCHEDULE: i16 = 0x11;
 pub const REMOVE_LISTENER_WITH_USER: i16 = 0x12;
-// 楽器と、音符を受け取るエフェクトだけにある
+// Only in instruments and in effects that receive notes
 pub const MIDI: i16 = 0x101;
 pub const MIDI_LONG: i16 = 0x102;
 
@@ -93,7 +93,7 @@ pub type Midi = unsafe extern "C" fn(this: *mut c_void, status: u32, a: u32, b: 
 pub type MidiLong = unsafe extern "C" fn(this: *mut c_void, bytes: *const u8, count: u32) -> Answer;
 pub type Render = unsafe extern "C" fn(this: *mut c_void, flags: *mut u32, time: *const Time, bus: u32, frames: u32, to: *mut Buffers) -> Answer;
 
-// ---- 性質 ----
+// ---- Properties ----
 
 pub const GLOBAL: u32 = 0;
 pub const INPUT: u32 = 1;
@@ -124,16 +124,16 @@ pub const PRESENT_PRESET: u32 = 36;
 pub const OFFLINE_RENDER: u32 = 37;
 pub const VALUE_FROM_STRING: u32 = 38;
 pub const INSTRUMENT_COUNT: u32 = 1000;
-/// 検査の道具だけが使う。64000 からは、作り手が自由に使ってよい番号
+/// Only the tool for the checks uses it. From 64000 on, makers may use the numbers freely
 pub const INSPECTOR: u32 = 64_118;
-/// 窓を作る組（クラス）の名前と、それが入っている場所
+/// The name of the class that makes the window, and the place that holds it
 #[cfg(target_os = "macos")]
 pub const COCOA_UI: u32 = 31;
-/// 窓を作る組だけが使う。答えは、この AU の場所
+/// Only the class that makes the window uses it. The answer is the place of this AU
 #[cfg(target_os = "macos")]
 pub const SELF: u32 = 64_119;
 
-/// `COCOA_UI` の答え。受け取った側が、両方を放す
+/// The answer to `COCOA_UI`. The receiver releases both
 #[cfg(target_os = "macos")]
 #[repr(C)]
 #[derive(Clone, Copy, Debug)]
@@ -142,7 +142,7 @@ pub struct CocoaUi {
     pub class: *const c_void,
 }
 
-/// 音の形式
+/// The format of the sound
 #[repr(C)]
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Format {
@@ -160,10 +160,10 @@ pub const PCM: u32 = four(b"lpcm");
 pub const IS_FLOAT: u32 = 1;
 pub const IS_BIG_ENDIAN: u32 = 1 << 1;
 pub const IS_PACKED: u32 = 1 << 3;
-pub const IS_SEPARATE: u32 = 1 << 5; // チャンネルごとに、別の場所にある
+pub const IS_SEPARATE: u32 = 1 << 5; // each channel is in a separate place
 
 impl Format {
-    /// 32 ビットの小数で、チャンネルごとに別の場所にあるもの。AU のふつうの形
+    /// 32-bit floating point, with each channel in a separate place. The usual form in AU
     pub const fn usual(rate: f64, channels: u32) -> Self {
         Format {
             rate, kind: PCM, flags: IS_FLOAT | IS_PACKED | IS_SEPARATE, packet_bytes: 4, packet_frames: 1, frame_bytes: 4, channels, bits: 32, reserved: 0,
@@ -188,14 +188,14 @@ pub struct Buffer {
     pub data: *mut c_void,
 }
 
-/// 音の場所。`list` は、本当は `count` 個並んでいる
+/// The buffers of the sound. `list` really holds `count` of them
 #[repr(C)]
 pub struct Buffers<const N: usize = 1> {
     pub count: u32,
     pub list: [Buffer; N],
 }
 
-/// つながっている、別の AU
+/// Another AU that is connected
 #[repr(C)]
 #[derive(Clone, Copy, Debug)]
 pub struct Connection {
@@ -204,7 +204,7 @@ pub struct Connection {
     pub to_bus: u32,
 }
 
-/// 入力の音を取る関数。描画の前後の知らせも、同じ形
+/// A function that gets the input sound. The notices before and after a render have the same form
 pub type Pull = unsafe extern "C" fn(user: *mut c_void, flags: *mut u32, time: *const Time, bus: u32, frames: u32, to: *mut Buffers) -> Answer;
 #[repr(C)]
 #[derive(Clone, Copy, Debug)]
@@ -231,7 +231,7 @@ pub struct Preset {
     pub name: *const c_void,
 }
 
-/// 曲の位置を聞く関数。聞けるのは、描画の間だけ
+/// The functions that ask for the position in the song. They can be asked only during a render
 #[repr(C)]
 #[derive(Clone, Copy, Debug)]
 pub struct HostCallbacks {
@@ -248,10 +248,10 @@ pub type Recording = unsafe extern "C" fn(
     user: *mut c_void, playing: *mut u8, recording: *mut u8, changed: *mut u8, sample: *mut f64, cycling: *mut u8, cycle_start: *mut f64, cycle_end: *mut f64,
 ) -> Answer;
 
-/// 性質が変わったときに呼ぶ関数
+/// The function called when a property changes
 pub type Listener = unsafe extern "C" fn(user: *mut c_void, instance: *mut c_void, id: u32, scope: u32, element: u32);
 
-// ---- つまみ ----
+// ---- Knobs ----
 
 pub const NAME: usize = 52;
 #[repr(C)]
@@ -270,7 +270,7 @@ pub struct ParamInfo {
 pub const GENERIC: u32 = 0;
 pub const INDEXED: u32 = 1;
 pub const BOOLEAN: u32 = 2;
-pub const NAME_IS_YOURS: u32 = 1 << 4; // long_name は、受け取ったほうが放す
+pub const NAME_IS_YOURS: u32 = 1 << 4; // the receiver releases long_name
 pub const HAS_CLUMP: u32 = 1 << 20;
 pub const HAS_STRINGS: u32 = 1 << 21;
 pub const HIGH_RESOLUTION: u32 = 1 << 23;
@@ -280,7 +280,7 @@ pub const HAS_LONG_NAME: u32 = 1 << 27;
 pub const READABLE: u32 = 1 << 30;
 pub const WRITABLE: u32 = 1 << 31;
 
-/// 値から文字へ。`value` が null なら、今の値
+/// From a value to text. If `value` is null, the current value
 #[repr(C)]
 #[derive(Clone, Copy, Debug)]
 pub struct StringFromValue {
@@ -299,11 +299,11 @@ pub struct ValueFromString {
 #[derive(Clone, Copy, Debug)]
 pub struct NameOf {
     pub id: u32,
-    pub length: i32, // このくらいの長さがよい、という希望。−1 なら、いくらでも
+    pub length: i32, // a wish for about this length. With −1, any length will do
     pub name: *const c_void,
 }
 
-/// 決めた時刻に動かす、つまみの変化。`a`〜`d` の中身は、種類で変わる
+/// A change of a knob at a set time. What `a` to `d` hold depends on the kind
 #[repr(C)]
 #[derive(Clone, Copy, Debug)]
 pub struct ParamEvent {
@@ -326,7 +326,7 @@ impl std::fmt::Debug for EventValues {
         f.write_str("EventValues")
     }
 }
-/// `start` は、前のブロックから続く線なら負
+/// `start` is negative for a line that goes on from the previous block
 #[repr(C)]
 #[derive(Clone, Copy, Debug)]
 pub struct Ramp {
@@ -342,7 +342,7 @@ pub struct Jump {
     pub value: f32,
 }
 
-/// ホストの画面と自動化に伝える出来事
+/// An event told to the host's screen and automation
 #[repr(C)]
 #[derive(Clone, Copy, Debug)]
 pub struct Event {
@@ -356,7 +356,7 @@ pub const VALUE_CHANGE: u32 = 0;
 pub const BEGIN_GESTURE: u32 = 1;
 pub const END_GESTURE: u32 = 2;
 
-/// 描画の時刻。中の SMPTE の時刻（24 バイト）は使わない
+/// The time of a render. The SMPTE time in it (24 bytes) is not used
 #[repr(C)]
 #[derive(Clone, Copy, Debug)]
 pub struct Time {
@@ -373,7 +373,7 @@ pub const HAS_SAMPLE: u32 = 1;
 
 #[cfg(test)]
 #[test]
-fn au_構造体の並びは決まりのとおり() {
+fn au_structs_are_laid_out_as_prescribed() {
     use crate::formats::layout;
     layout! {
         Interface { 32, open 0, close 8, lookup 16, reserved 24 }

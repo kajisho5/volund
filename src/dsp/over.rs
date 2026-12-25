@@ -1,14 +1,14 @@
-//! 高い細かさで計算する部品
+//! A part that computes at a higher rate
 
 use super::{FIRST_RATE, MEMORY, Part, TAIL, decay};
 use crate::effect::{MAX_CHANNELS, Setup};
 use crate::memory::Buffer;
 use std::f64::consts::PI;
 
-/// 2・4・8 倍の細かさで計算する。強く曲げるときの折り返し（にごり）を減らす。20 kHz までの音は変わらない。
+/// Computes at 2, 4 or 8 times the rate. Reduces the aliasing of strong bending. Sound up to 20 kHz does not change.
 ///
-/// ふだんは、どの高さも同じだけ遅れるので、音の形が崩れない。その遅れは `latency()` で答える。
-/// 録音スイッチが入っているときは、遅延が 0 の別の作り方に替わる（高い音ほど、ごくわずかに遅れる）
+/// Normally every frequency is delayed by the same amount, so the shape of the sound stays intact. That delay is what `latency()` answers.
+/// While the recording switch is on, it changes to another design with latency 0 (the higher the sound, the slightly later it is)
 ///
 /// ```ignore
 /// y[i] = self.over.next(c, x[i], |v| (v * drive).clamp(-1.0, 1.0));
@@ -16,16 +16,16 @@ use std::f64::consts::PI;
 #[derive(Default)]
 pub struct Oversample {
     rate: f64,
-    count: usize, // 段の数。1 段で 2 倍
+    count: usize, // the number of stages. One stage doubles the rate
     quick: bool,
     even: [Even; 3],
     swift: [Swift; 3],
-    pad: [[f32; 8]; MAX_CHANNELS], // 遅延を、もとの細かさで割り切れる長さにする
+    pad: [[f32; 8]; MAX_CHANNELS], // makes the latency a length that is a whole number of samples at the original rate
     gap: usize,
     late: usize,
 }
 impl Oversample {
-    /// 音を始める前に呼ぶ。`times` は 1・2・4・8。1 なら、そのまま計算する
+    /// Call before the sound starts. `times` is 1, 2, 4 or 8. With 1, it computes as is
     pub fn prepare(&mut self, s: &Setup, times: usize) {
         self.rate = s.rate;
         self.count = times.clamp(1, 8).ilog2() as usize;
@@ -34,7 +34,7 @@ impl Oversample {
         let pass = 20000.0_f64.min(0.45 * s.rate);
         for i in 0..self.count {
             let high = s.rate * f64::from(2 << i);
-            let gap = 0.5 - 2.0 * pass / high; // 通す所と止める所の間。1 が high
+            let gap = 0.5 - 2.0 * pass / high; // the gap between what passes and what is stopped. 1 is high
             if self.quick {
                 self.swift[i] = Swift::new(gap);
             } else {
@@ -42,13 +42,13 @@ impl Oversample {
                 self.late += (2 * self.even[i].half - 1) << (self.count - i);
             }
         }
-        // ここまでは、いちばん細かい細かさで数えた遅れ
+        // Up to here, the delay is counted at the finest rate
         let times = 1 << self.count;
         self.gap = self.late.wrapping_neg() % times;
         self.late = (self.late + self.gap) / times;
         self.pad = Default::default();
     }
-    /// 1 サンプル進める。`each` は、細かくした 1 点ごとに呼ばれる
+    /// Advances by 1 sample. `each` is called for every point at the higher rate
     #[inline]
     pub fn next(&mut self, c: usize, x: f32, mut each: impl FnMut(f32) -> f32) -> f32 {
         let mut v = [0.0_f32; 8];
@@ -105,26 +105,26 @@ impl Oversample {
     }
 }
 
-/// どの高さも同じだけ遅れる、2 倍の段。長さ 4 × half − 1 の、左右対称の窓
+/// A stage of 2 times that delays every frequency by the same amount. A symmetric window of length 4 × half − 1
 #[derive(Default)]
 struct Even {
     half: usize,
-    side: usize, // まん中を除いた点の数（2 × half）を、8 の倍数に切り上げたもの
+    side: usize, // the number of points without the middle one (2 × half), rounded up to a multiple of 8
     taps: Buffer<f32>,
     lines: [Line; MAX_CHANNELS],
 }
 #[derive(Default)]
 struct Line {
-    up: usize, // 次に書いた所。新しいものほど前にあるように、1 つずつ戻す
+    up: usize, // where it wrote last. It goes back one at a time, so that newer ones come first
     down: usize,
-    ups: Buffer<f32>, // 同じものを 2 回並べて、いつも続きで読めるようにする
+    ups: Buffer<f32>, // holds the same thing twice in a row, so that it can always be read without a break
     first: Buffer<f32>,
     second: Buffer<f32>,
 }
 const STOP: f64 = 100.0; // dB
 const LANES: usize = 8;
 
-/// 第 1 種の変形ベッセル関数（0 次）
+/// The modified Bessel function of the first kind (order 0)
 fn bessel(x: f64) -> f64 {
     let (mut sum, mut term, mut k) = (1.0, 1.0, 1.0);
     while term > sum * 1e-17 {
@@ -134,7 +134,7 @@ fn bessel(x: f64) -> f64 {
     }
     sum
 }
-/// カイザーの窓。x は −1〜1
+/// The Kaiser window. x is −1 to 1
 pub(super) fn kaiser(x: f64, stop: f64) -> f64 {
     let beta = 0.1102 * (stop - 8.7);
     bessel(beta * (1.0 - x * x).max(0.0).sqrt()) / bessel(beta)
@@ -158,7 +158,7 @@ impl Even {
         let half = self.half as f64;
         self.side = (2 * self.half).next_multiple_of(LANES);
         self.taps = s.buffer(self.side);
-        // まん中の点は、ちょうど半分。ほかは、1 つおきに 0
+        // The middle point is exactly half. Of the others, every second one is 0
         let raw = |j: usize| {
             let x = 2.0 * j as f64 - (2.0 * half - 1.0);
             (0.5 * PI * x).sin() / (PI * x) * kaiser(x / (2.0 * half), STOP)
@@ -198,7 +198,7 @@ impl Even {
     }
 }
 
-/// 楕円の母数 k と、そのノーム q
+/// The elliptic modulus k, and its nome q
 fn nome(gap: f64) -> (f64, f64) {
     let k = ((1.0 - 2.0 * gap) * PI / 4.0).tan().powi(2);
     let root = (1.0 - k * k).sqrt().sqrt();
@@ -206,11 +206,11 @@ fn nome(gap: f64) -> (f64, f64) {
     let e4 = e.powi(4);
     (k, e * (1.0 + e4 * (2.0 + e4 * (15.0 + 150.0 * e4))))
 }
-/// 止める所が、何 dB 小さくなるか
+/// By how many dB the stopped part gets quieter
 fn edge(count: usize, gap: f64) -> f64 {
     -10.0 * (4.0 * nome(gap).1.powf(count as f64 + 0.5)).log10()
 }
-/// 2 列の全域通過で、半分の高さで切るときの係数（楕円フィルターの、級数による計算）。`gap` は、通す所と止める所の間
+/// The coefficients for cutting at half the frequency range with two rows of all-pass filters (an elliptic filter, computed by series). `gap` is the gap between what passes and what is stopped
 pub(super) fn ellipse<const N: usize>(count: usize, gap: f64) -> [f64; N] {
     let (k, q) = nome(gap);
     let order = (2 * count + 1) as f64;
@@ -228,20 +228,20 @@ pub(super) fn ellipse<const N: usize>(count: usize, gap: f64) -> [f64; N] {
     })
 }
 
-/// 遅延が 0 の、2 倍の段。全域通過を 2 列に並べた、楕円の半帯域
+/// A stage of 2 times with latency 0. An elliptic half-band filter made of two rows of all-pass filters
 #[derive(Clone, Copy, Debug, Default)]
 struct Swift {
-    count: usize,         // 1 列の段の数
-    a: [[f64; 2]; MOST],  // 2 列を並べて、一度に計算する
+    count: usize,         // the number of stages in one row
+    a: [[f64; 2]; MOST],  // the two rows side by side, computed at once
     ups: [Rows; MAX_CHANNELS],
     downs: [Rows; MAX_CHANNELS],
 }
-/// 段に入った 1 つ前の値。i + 1 番は、i 番の段から出た 1 つ前の値でもある
+/// The value that went into each stage one sample ago. Number i + 1 is also the value that came out of stage i one sample ago
 type Rows = [[f64; 2]; MOST + 1];
 const MOST: usize = 5;
 impl Swift {
     fn new(gap: f64) -> Self {
-        // 止める所が、ふつうの段と同じくらい（100 dB）小さくなる、いちばん少ない段
+        // The fewest stages for which the stopped part gets about as quiet as in the normal stage (100 dB)
         let count = (1..MOST).find(|count| edge(2 * count, gap) > STOP - 4.0).unwrap_or(MOST);
         let a: [f64; 2 * MOST] = ellipse(2 * count, gap);
         Swift { count, a: std::array::from_fn(|i| [a[2 * i], a[2 * i + 1]]), ..Swift::default() }

@@ -1,6 +1,6 @@
-//! 窓を触る人とホストの、macOS での動き。
-//! 本物の NSWindow はメインスレッドでしか作れないので、ふつうの試験では、窓に載せていない NSView の中に開く。
-//! `cargo test --lib -- --test-threads=1` なら、試験がメインスレッドで動くので、本物の窓に載せる
+//! What the person touching the window and the host do on macOS.
+//! A real NSWindow can only be made on the main thread, so ordinary tests open it inside an NSView that is not in a window.
+//! With `cargo test --lib -- --test-threads=1` the tests run on the main thread, so it is put in a real window
 
 use super::super::{LEVEL, Rig, Scope, product_of};
 use super::{INFO, check, fresh_of, middle};
@@ -38,39 +38,39 @@ fn more() -> More {
         fn dlsym(library: *mut c_void, name: *const c_char) -> *mut c_void;
     }
     Cocoa::here().unwrap();
-    // SAFETY: 読み込み済みのもの全部から、名前で探す
-    unsafe { More::new(|name| dlsym(std::ptr::without_provenance_mut(usize::MAX - 1), name.as_ptr())) }.expect("macOS の関数が見つからない")
+    // SAFETY: searches by name in everything that is already loaded
+    unsafe { More::new(|name| dlsym(std::ptr::without_provenance_mut(usize::MAX - 1), name.as_ptr())) }.expect("a function of macOS was not found")
 }
 
-/// 途中でできた物を、終わりにまとめて放す
+/// Releases the objects made along the way all together at the end
 pub struct Server(*mut c_void);
 impl Server {
     pub fn start() -> Self {
-        // SAFETY: いつ呼んでもよい
+        // SAFETY: it may be called at any time
         Server(unsafe { (more().objc_autoreleasePoolPush)() })
     }
 }
 impl Drop for Server {
     fn drop(&mut self) {
-        // SAFETY: start() で作ったもの。同じスレッドで 1 度だけ
+        // SAFETY: made by start(). Once only, on the same thread
         unsafe { (more().objc_autoreleasePoolPop)(self.0) };
     }
 }
 
-/// ホストと利用者の側
+/// The side of the host and the user
 pub struct Peer {
     mac: &'static Cocoa,
     more: More,
-    window: Id, // メインスレッドのときだけ
+    window: Id, // only on the main thread
     pub parent: usize,
 }
 
-// SAFETY（ここから下）：呼び名と形は、AppKit の決まりのとおり。物は、Peer が消えるまで生きている
+// SAFETY (from here down): the selectors and their shapes are as the rules of AppKit say. The objects live until Peer is gone
 impl Peer {
     pub fn new() -> Self {
         let (mac, more) = (Cocoa::here().unwrap(), more());
         let area = Area { at: Spot { x: 20.0, y: 20.0 }, width: 1300.0, height: 900.0 };
-        // SAFETY: 上に書いたとおり
+        // SAFETY: as written above
         unsafe {
             let mut window = null_mut();
             let parent = if (more.pthread_main_np)() == 1 {
@@ -91,25 +91,25 @@ impl Peer {
     fn view(at: usize) -> Id {
         std::ptr::with_exposed_provenance_mut(at)
     }
-    /// 本物の窓に載っていて、キーの行き先があるか
+    /// Whether it is in a real window and the keys have somewhere to go
     pub fn has_focus(&self) -> bool {
         !self.window.is_null()
     }
-    /// 親の中の窓
+    /// The windows inside the parent
     pub fn children(&mut self) -> Vec<usize> {
         let mac = self.mac;
-        // SAFETY: 上に書いたとおり
+        // SAFETY: as written above
         unsafe {
             let all = send!(mac, Self::view(self.parent), c"subviews"; Id);
             (0..send!(mac, all, c"count"; usize)).map(|i| send!(mac, all, c"objectAtIndex:", i => usize; Id).expose_provenance()).collect()
         }
     }
-    /// 見えるとおりの絵を、覚えさせて読む。`width` と `height` は、ポイント
+    /// Has it draw the picture just as it looks into memory, and reads it. `width` and `height` are in points
     pub fn picture(&mut self, window: usize, width: u32, height: u32) -> Vec<u32> {
         let mac = self.mac;
         let mut pixels = vec![0_u32; (width * height) as usize];
         let area = Area { at: Spot::default(), width: width.into(), height: height.into() };
-        // SAFETY: 上に書いたとおり。pixels は、描き終わるまで生きている
+        // SAFETY: as written above. pixels lives until the drawing is done
         unsafe {
             let colors = (mac.CGColorSpaceCreateDeviceRGB)();
             let to = (self.more.CGBitmapContextCreate)(pixels.as_mut_ptr().cast(), width as usize, height as usize, 8, width as usize * 4, colors, 6 | 2 << 12);
@@ -125,10 +125,10 @@ impl Peer {
         }
         pixels.iter().map(|x| x & 0xff_ffff).collect()
     }
-    /// 窓の左上からの場所を、NSWindow の場所にする
+    /// Turns a place counted from the top left of the window into a place in the NSWindow
     fn spot(&self, window: usize, x: f32, y: f32) -> Spot {
         let mac = self.mac;
-        // SAFETY: 上に書いたとおり
+        // SAFETY: as written above
         unsafe {
             let view = Self::view(window);
             let mut frame = Area::default();
@@ -139,14 +139,14 @@ impl Peer {
     }
     fn text(&self, text: &str) -> Id {
         let text = CString::new(text).unwrap();
-        // SAFETY: 上に書いたとおり
+        // SAFETY: as written above
         unsafe { send!(self.mac, self.mac.class(c"NSString"), c"stringWithUTF8String:", text.as_ptr() => *const c_char; Id) }
     }
     fn mouse(&self, window: usize, kind: usize, call: &std::ffi::CStr, x: f32, y: f32) {
         static START: OnceLock<Instant> = OnceLock::new();
         let now = START.get_or_init(Instant::now).elapsed().as_secs_f64();
         let (mac, at) = (self.mac, self.spot(window, x, y));
-        // SAFETY: 上に書いたとおり
+        // SAFETY: as written above
         unsafe {
             let e = send!(
                 mac, mac.class(c"NSEvent"),
@@ -169,12 +169,12 @@ impl Peer {
     pub fn wheel(&mut self, window: usize, x: f32, y: f32, up: bool, fine: bool) {
         const LINES: u32 = 1;
         let (mac, more, at) = (self.mac, &self.more, self.spot(window, x, y));
-        // SAFETY: 上に書いたとおり
+        // SAFETY: as written above
         unsafe {
             let e = (more.CGEventCreateScrollWheelEvent2)(null(), LINES, 1, if up { 1 } else { -1 }, 0, 0);
             assert!(!e.is_null());
             (more.CGEventSetFlags)(e, if fine { 1 << 17 } else { 0 });
-            // 窓のない知らせの場所は、画面の左下から。CoreGraphics の場所は、画面の左上から
+            // The place in an event without a window counts from the bottom left of the screen. Places in CoreGraphics count from the top left
             let screen = (more.CGDisplayBounds)((more.CGMainDisplayID)());
             (more.CGEventSetLocation)(e, Spot { x: at.x, y: screen.height - at.y });
             let event = send!(mac, mac.class(c"NSEvent"), c"eventWithCGEvent:", e => Id; Id);
@@ -182,12 +182,12 @@ impl Peer {
             (more.CFRelease)(e);
         }
     }
-    /// 改行は Enter
+    /// A line break is Enter
     pub fn type_in(&mut self, window: usize, text: &str) {
         let mac = self.mac;
         for c in text.chars() {
             let (code, text) = if c == '\n' { (36_u16, self.text("\r")) } else { (0, self.text(&c.to_string())) };
-            // SAFETY: 上に書いたとおり
+            // SAFETY: as written above
             unsafe {
                 let e = send!(
                     mac, mac.class(c"NSEvent"),
@@ -200,14 +200,14 @@ impl Peer {
             }
         }
     }
-    /// キーの行き先
+    /// Where the keys go
     pub fn focus(&mut self) -> usize {
-        // SAFETY: 上に書いたとおり。null に頼むと、答えは 0
+        // SAFETY: as written above. Asked of null, the answer is 0
         unsafe { send!(self.mac, self.window, c"firstResponder"; Id) }.addr()
     }
-    /// 描き直しを頼む
+    /// Asks for it to be drawn again
     pub fn cover(&mut self, window: usize) {
-        // SAFETY: 上に書いたとおり
+        // SAFETY: as written above
         unsafe { send!(self.mac, Self::view(window), c"setNeedsDisplay:", true => bool; ()) };
     }
     pub fn close_parent(&mut self) {
@@ -215,7 +215,7 @@ impl Peer {
             return;
         }
         let parent = Self::view(std::mem::take(&mut self.parent));
-        // SAFETY: 上に書いたとおり。1 度だけ放す
+        // SAFETY: as written above. Released once only
         unsafe {
             if self.window.is_null() {
                 send!(self.mac, parent, c"release"; ());
@@ -225,7 +225,7 @@ impl Peer {
             }
         }
     }
-    /// 窓の時計が、1 回動くまで
+    /// Until the clock of the window has moved once
     pub(in crate::tests) fn turn_clock(_rig: &Rig) {
         wait_for_clock();
     }
@@ -236,15 +236,15 @@ impl Drop for Peer {
     }
 }
 
-/// OS の知らせを配る。窓の時計が 1 回動いたら、戻る
+/// Hands out the events of the OS. Returns once the clock of the window has moved
 pub fn wait_for_clock() {
     let before = TICKS.get();
-    assert!(run_until(Duration::from_secs(5), || TICKS.get() != before), "時計が動かない");
+    assert!(run_until(Duration::from_secs(5), || TICKS.get() != before), "the clock does not move");
 }
-/// OS の知らせを、`done` になるまで配る。なったかどうかを返す
+/// Hands out the events of the OS until `done`. Returns whether it got there
 fn run_until(long: Duration, done: impl Fn() -> bool) -> bool {
     let (mac, more, start) = (Cocoa::here().unwrap(), more(), Instant::now());
-    // SAFETY: 上に書いたとおり
+    // SAFETY: as written above
     unsafe {
         let clock = send!(mac, mac.class(c"NSRunLoop"), c"currentRunLoop"; Id);
         while !done() && start.elapsed() < long {
@@ -255,10 +255,10 @@ fn run_until(long: Duration, done: impl Fn() -> bool) -> bool {
     done()
 }
 
-/// macOS では、断られるようにする手立てがない
+/// On macOS there is no way to make it refuse
 pub fn break_system() {}
 
-// ---- AU の窓。macOS の本物の Audio Unit の仕組みに登録して、ホストと同じ手順で開く ----
+// ---- The window of the AU. Registered with the real Audio Unit system of macOS, and opened with the same steps as a host ----
 
 unsafe extern "C" fn one_more(_: *const [u32; 5]) -> *mut c_void {
     make(product_of::<Scope>(&INFO), Mac::here())
@@ -272,7 +272,7 @@ impl Unit {
         static KIND: OnceLock<usize> = OnceLock::new();
         let peer = Peer::new();
         let mut instance = null_mut();
-        // SAFETY: 渡すものは、呼び終わるまで生きている。one_more は、いつまでもある
+        // SAFETY: what is passed lives until the call is over. one_more is always there
         unsafe {
             let kind = *KIND.get_or_init(|| {
                 let codes = [b"aufx", b"Unit", b"Exmp"].map(|code| u32::from_be_bytes(*code));
@@ -284,20 +284,20 @@ impl Unit {
         }
         Unit { peer, instance }
     }
-    /// ホストが窓を開く手順。戻り値は、入れ物の NSView（数えを 1 つ持つ）と、その中の窓
+    /// The steps with which a host opens the window. Returns the NSView that holds it (with one count) and the window inside
     fn open(&mut self) -> (Id, usize) {
         let (mac, more) = (self.peer.mac, &self.peer.more);
         let mut ui = abi::CocoaUi { bundle: null(), class: null() };
         let mut size = size_of_val(&ui) as u32;
-        // SAFETY: 呼び名と形は、macOS の決まりのとおり
+        // SAFETY: the selectors and their shapes are as the rules of macOS say
         unsafe {
             assert_eq!((more.AudioUnitGetProperty)(self.instance, abi::COCOA_UI, abi::GLOBAL, 0, (&raw mut ui).cast(), &raw mut size), 0);
             assert_eq!(size, 16);
-            // ホストは、場所からファイルを開いて、名前で組を探す。試験では、このファイルから探す
+            // A host opens the file from its location and looks for the class by name. The test looks in this file
             assert!(!send!(mac, ui.bundle.cast_mut(), c"path"; Id).is_null());
             let bundle = send!(mac, mac.class(c"NSBundle"), c"mainBundle"; Id);
             let class = send!(mac, bundle, c"classNamed:", ui.class.cast_mut() => Id; Id);
-            assert!(!class.is_null(), "名前で組を見つけられない");
+            assert!(!class.is_null(), "the class cannot be found by its name");
             (more.CFRelease)(ui.bundle);
             (more.CFRelease)(ui.class);
             let maker = send!(mac, send!(mac, class, c"alloc"; Id), c"init"; Id);
@@ -315,7 +315,7 @@ impl Unit {
         }
     }
     fn close(&self, holder: Id) {
-        // SAFETY: open() が返したもの。1 度だけ放す
+        // SAFETY: returned by open(). Released once only
         unsafe {
             send!(self.peer.mac, holder, c"removeFromSuperview"; ());
             send!(self.peer.mac, holder, c"release"; ());
@@ -323,14 +323,14 @@ impl Unit {
     }
     fn level(&self) -> f32 {
         let mut x = f32::NAN;
-        // SAFETY: x には書ける
+        // SAFETY: x can be written to
         assert_eq!(unsafe { (self.peer.more.AudioUnitGetParameter)(self.instance, LEVEL, abi::GLOBAL, 0, &raw mut x) }, 0);
         x
     }
 }
 
 #[test]
-fn 窓_au_ホストと同じ手順で開いて引くと値が動き_どちらを先に捨てても落ちない() {
+fn window_au_drag_moves_the_value_and_either_may_be_dropped_first() {
     let (width, height) = {
         let face = crate::view::parts::Face::standard(&INFO);
         (face.width.ceil() as u32, face.height.ceil() as u32)
@@ -341,7 +341,7 @@ fn 窓_au_ホストと同じ手順で開いて引くと値が動き_どちらを
         let mut unit = Unit::new();
         let (holder, window) = unit.open();
         let first: Vec<f64> = INFO.params.iter().map(crate::glue::ParamInfo::default_host).collect();
-        check(&unit.peer.picture(window, width, height), &fresh_of(&first, width, height), width, "初めの絵");
+        check(&unit.peer.picture(window, width, height), &fresh_of(&first, width, height), width, "the first picture");
         unit.peer.press(window, x, y);
         wait_for_clock();
         for i in 1..=10 {
@@ -352,21 +352,21 @@ fn 窓_au_ホストと同じ手順で開いて引くと値が動き_どちらを
         unit.peer.release(window, x, y - 40.0);
         wait_for_clock();
         let instance = unit.instance;
-        // SAFETY: Unit::new() で作ったもの。1 度だけ捨てる
+        // SAFETY: made by Unit::new(). Disposed of once only
         let dispose = |unit: &Unit| assert_eq!(unsafe { (unit.peer.more.AudioComponentInstanceDispose)(instance) }, 0);
         if window_first {
             unit.close(holder);
             run_until(Duration::from_millis(100), || false);
             assert!((unit.level() - 0.2).abs() < 1e-6);
-            let (again, _) = unit.open(); // もう 1 度開ける
+            let (again, _) = unit.open(); // it can be opened once more
             unit.close(again);
             dispose(&unit);
         } else {
             dispose(&unit);
-            run_until(Duration::from_millis(100), || false); // 時計が残っていれば、ここで落ちる
+            run_until(Duration::from_millis(100), || false); // if the clock were still there, it would crash here
             unit.close(holder);
         }
         run_until(Duration::from_millis(100), || false);
-        drop(pool); // 覚えられていた NSView が、ここで消える
+        drop(pool); // the NSView that was still remembered goes away here
     }
 }

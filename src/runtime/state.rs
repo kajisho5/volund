@@ -1,4 +1,4 @@
-//! 保存の形式（docs/spec.md 9 章）
+//! The saved format (docs/spec.md, chapter 9)
 
 use crate::glue::{ParamInfo, PluginInfo};
 
@@ -31,19 +31,19 @@ fn chunk(out: &mut Vec<u8>, kind: &[u8; 4], body: &[u8]) {
     let len = (body.len() as u32).to_le_bytes();
     out.extend_from_slice(kind);
     out.extend_from_slice(&len);
-    out.extend_from_slice(&crc32(&[kind, &len, body]).to_le_bytes()); // 種類と長さも確かめる
+    out.extend_from_slice(&crc32(&[kind, &len, body]).to_le_bytes()); // the kind and the length are checked too
     out.extend_from_slice(body);
 }
 
-/// 頭の 12 バイトから、全部の長さを返す。VOLUND の保存でなければ None
+/// Returns the whole length from the first 12 bytes. None if it was not saved by VOLUND
 fn size_of_state(head: &[u8; HEAD]) -> Option<usize> {
     let rest = head.strip_prefix(MARK)?;
     let (format, len) = rest.split_first_chunk()?;
     (u16::from_le_bytes(*format) == FORMAT).then(|| HEAD + u32::from_le_bytes(len.try_into().unwrap_or_default()) as usize)
 }
 
-/// `read(場所)` は、読めた長さを返す。終わりなら Some(0)、失敗なら None。
-/// 自分の分だけを読むので、ホストが後ろに別のデータを続けていてもよい
+/// `read(place)` returns the length it could read. Some(0) at the end, None on failure.
+/// Reads only its own part, so the host may have other data after it
 pub(crate) fn read_state(mut read: impl FnMut(&mut [u8]) -> Option<usize>) -> Option<Vec<u8>> {
     let mut fill = |data: &mut [u8]| {
         let mut have = 0;
@@ -62,14 +62,14 @@ pub(crate) fn read_state(mut read: impl FnMut(&mut [u8]) -> Option<usize>) -> Op
     Some(data)
 }
 
-/// 保存する、人が読む値。読み込むと同じホスト値に戻る数のうち、端数のないものを選ぶ（-12.500000000016 でなく -12.5）
+/// The value to save, as people read it. Of the numbers that load back to the same host value, picks one without a long fraction (-12.5, not -12.500000000016)
 fn saved_plain(info: &ParamInfo, host_value: f64) -> f64 {
     let x = info.tidy_host(host_value);
     let plain = info.to_plain(x);
     if plain == 0.0 {
         return plain;
     }
-    let scale = 10_f64.powf(12.0 - plain.abs().log10().ceil()); // 12 桁
+    let scale = 10_f64.powf(12.0 - plain.abs().log10().ceil()); // 12 digits
     let round = (plain * scale).round() / scale;
     if info.to_host(round) == x { round } else { plain }
 }
@@ -86,7 +86,7 @@ pub(crate) fn save_state(info: &PluginInfo, host_values: impl Fn(usize) -> f64) 
     [&MARK[..], &FORMAT.to_le_bytes(), &(chunks.len() as u32).to_le_bytes(), &chunks].concat()
 }
 
-/// 全部を確かめて、ホスト値の並びを返す。だめなら None
+/// Checks everything and returns the row of host values. None if anything is wrong
 pub(crate) fn load_state(info: &PluginInfo, data: &[u8]) -> Option<Vec<f64>> {
     let (head, mut rest) = data.split_first_chunk()?;
     if size_of_state(head)? != data.len() {
@@ -102,7 +102,7 @@ pub(crate) fn load_state(info: &PluginInfo, data: &[u8]) -> Option<Vec<f64>> {
             return None;
         }
         match kind {
-            // ほかの製品の保存データは読まない
+            // does not read data saved by other products
             b"INFO" if !body.starts_with(info.id.to_bytes_with_nul()) => return None,
             b"PARM" => {
                 let (count, body) = body.split_first_chunk()?;

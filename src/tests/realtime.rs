@@ -1,4 +1,4 @@
-//! 音声スレッド：ほかのスレッドと同時に動いても壊れず、メモリを確保しない（docs/spec.md 6.5）
+//! The audio thread: it does not break while other threads run at the same time, and allocates no memory (docs/spec.md 6.5)
 
 use super::*;
 use crate::effect::GRID;
@@ -7,7 +7,7 @@ use std::hint::black_box;
 use std::sync::atomic::AtomicBool;
 use std::time::{Duration, Instant};
 
-/// mode が C の間は壊れた値を出し、level を自分で動かす。ホストへの知らせを全部使う
+/// Gives broken values while mode is C, and moves level by itself. Uses every notice to the host
 #[derive(Default)]
 struct Busy(Late);
 impl Effect for Busy {
@@ -32,10 +32,10 @@ impl Effect for Busy {
     }
 }
 
-/// mode が C なら level は 1、そうでなければ 0。どちらでもない格子を数える
+/// If mode is C, level is 1; if not, 0. Counts the cells that are neither
 #[derive(Default)]
 struct Paired;
-static TAKEN: AtomicUsize = AtomicUsize::new(0); // 読み込みを受け取った回数
+static TAKEN: AtomicUsize = AtomicUsize::new(0); // how many times a load was received
 static MIXED: AtomicUsize = AtomicUsize::new(0);
 impl Effect for Paired {
     type Params = Params;
@@ -49,7 +49,7 @@ impl Effect for Paired {
     }
 }
 
-/// 1e-40。普通の計算では 0 にならない、極端に小さい数
+/// 1e-40. An extremely small number that does not become 0 in ordinary computing
 fn tiny() -> f32 {
     black_box(1e-20_f32) * black_box(1e-20_f32)
 }
@@ -65,7 +65,7 @@ impl Effect for Tiny {
 }
 
 #[test]
-fn スレッド_音を処理しながら保存と読み込みと表示を続けても食い違わない() {
+fn thread_save_load_and_display_during_sound_all_agree() {
     let states = [rig::<Busy>(&[(GAIN, 0.2), (MIX, 0.5), (SIZE, 1.0)]).save(), rig::<Busy>(&[(OUTPUT, 0.2), (MODE, 1.0)]).save()];
     let mut busy = rig::<Busy>(&[]);
     let (front, stop, rounds) = (busy.front, AtomicBool::new(false), AtomicUsize::new(0));
@@ -95,19 +95,19 @@ fn スレッド_音を処理しながら保存と読み込みと表示を続け�
         }
         stop.store(true, Ordering::Relaxed);
     });
-    busy.on_main_thread(); // 最後に起きた不具合も、受け取っておく
+    busy.on_main_thread(); // receives the trouble that happened last too
     assert!(busy.callbacks() > 0);
     assert!(busy.restarts() > 0);
     assert_ne!(busy.take_log(), "");
 
-    // 読み込みとつまみの変化が重なっても、表示されている値のとおりの音になる
+    // Even when loading and knob changes overlap, the sound is what the shown values say
     let (input, mut now) = (Audio::noise(96000), busy.settings());
-    now[SIZE as usize - 1].1 = 0.0; // 作り直していないので、音は前の size のまま
+    now[SIZE as usize - 1].1 = 0.0; // it was not restarted, so the sound keeps the size from before
     assert_eq!(busy.run(&input).part(72000..).differs_at(&rig::<Busy>(&now).run(&input).part(72000..)), None);
 }
 
 #[test]
-fn スレッド_部屋には_1_人しか入れず入れなかった人が空けることもない() {
+fn thread_room_holds_only_one_and_the_refused_do_not_empty_it() {
     let room = Room::new(0_u64);
     let first = room.try_enter();
     assert!(first.is_some());
@@ -115,7 +115,7 @@ fn スレッド_部屋には_1_人しか入れず入れなかった人が空け�
         assert!(room.try_enter().is_none());
     }
     drop(first);
-    // 4 本のスレッドが、入れるまで何度でも試しながら、中の数を 1 つずつ増やす
+    // 4 threads add 1 at a time to the number inside, trying as often as it takes to get in
     std::thread::scope(|scope| {
         for _ in 0..4 {
             scope.spawn(|| {
@@ -133,7 +133,7 @@ fn スレッド_部屋には_1_人しか入れず入れなかった人が空け�
 }
 
 #[test]
-fn スレッド_続けて読み込んでも_2_つの設定が混ざった音にならない() {
+fn thread_loading_again_and_again_never_mixes_2_settings() {
     let states = [rig::<Paired>(&[]).save(), rig::<Paired>(&[(MODE, 2.0), (LEVEL, 1.0)]).save()];
     let mut paired = rig::<Paired>(&[]);
     let (front, stop) = (paired.front, AtomicBool::new(false));
@@ -145,7 +145,7 @@ fn スレッド_続けて読み込んでも_2_つの設定が混ざった音に�
                 paired.parts.clear();
             }
         });
-        let start = Instant::now(); // 1 コアの PC では、なかなか重ならない
+        let start = Instant::now(); // on a PC with 1 core, they seldom overlap
         for k in 0.. {
             if TAKEN.load(Ordering::Relaxed) >= 200_000 || start.elapsed() > Duration::from_secs(10) {
                 break;
@@ -158,20 +158,20 @@ fn スレッド_続けて読み込んでも_2_つの設定が混ざった音に�
 }
 
 #[test]
-fn 音声スレッドの間だけ極端に小さい数が_0_になりホストの設定は元に戻る() {
+fn audio_thread_makes_tiny_numbers_0_then_restores_the_host() {
     rig::<Tiny>(&[]).run(&Audio::new(64));
     assert_eq!(SEEN.get(), 0.0);
     assert_ne!(tiny(), 0.0);
 }
 
 #[test]
-fn 音声スレッドでメモリを確保も解放もしない() {
+fn audio_thread_neither_allocates_nor_frees_memory() {
     let before = alloc::calls();
     {
         let _guard = NoMemory::new();
         drop(black_box(Box::new(1)));
     }
-    assert_eq!(alloc::calls(), before + 2, "数えられていない");
+    assert_eq!(alloc::calls(), before + 2, "it is not counting");
 
     fn check<E: Effect>(input: &Audio) {
         for channels in [1, 2] {

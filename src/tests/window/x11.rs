@@ -1,4 +1,4 @@
-//! 窓を触る人とホストの、X11 での動き
+//! What the person touching the window and the host do on X11
 
 use super::super::Rig;
 use crate::window::x11::{Pipe, Setup, connect, pair, u32_at};
@@ -15,7 +15,7 @@ const KEY: u8 = 2;
 thread_local! {
     static DISPLAY: RefCell<String> = const { RefCell::new(String::new()) };
 }
-/// 試験ごとに、別のサーバーを使う
+/// Each test uses a server of its own
 pub fn display() -> String {
     DISPLAY.with_borrow(String::clone)
 }
@@ -28,7 +28,7 @@ impl Server {
             .stdout(Stdio::piped())
             .stderr(Stdio::null())
             .spawn()
-            .expect("窓の試験には Xvfb が要る（Ubuntu なら sudo apt install xvfb）");
+            .expect("the window tests need Xvfb (on Ubuntu: sudo apt install xvfb)");
         let mut number = String::new();
         BufReader::new(child.stdout.take().unwrap()).read_line(&mut number).unwrap();
         DISPLAY.set(format!(":{}", number.trim()));
@@ -42,14 +42,14 @@ impl Drop for Server {
     }
 }
 
-/// ホストと利用者の側
+/// The side of the host and the user
 pub struct Peer {
     pipe: Pipe,
     setup: Setup,
     pub parent: usize,
 }
 impl Peer {
-    /// 親の窓を作って、見せる
+    /// Makes the parent window and shows it
     pub fn new() -> Self {
         let (mut pipe, setup) = connect().unwrap();
         let parent = setup.base;
@@ -59,12 +59,12 @@ impl Peer {
         peer.sync();
         peer
     }
-    /// ここまでに頼んだことが、全部終わるのを待つ
+    /// Waits until everything asked for so far is done
     fn sync(&mut self) {
         self.pipe.ask(43, 0, &[], &[]);
         self.pipe.reply().unwrap();
     }
-    /// 親の中の窓
+    /// The windows inside the parent
     pub fn children(&mut self) -> Vec<usize> {
         self.pipe.ask(15, 0, &[self.parent as u32], &[]);
         let reply = self.pipe.reply().unwrap();
@@ -75,7 +75,7 @@ impl Peer {
         let reply = self.pipe.reply().unwrap();
         reply[32..].as_chunks::<4>().0.iter().take((width * height) as usize).map(|x| u32_at(x, 0) & 0xff_ffff).collect()
     }
-    /// 窓の持ち主に、知らせを送る
+    /// Sends an event to the owner of the window
     fn tell(&mut self, window: usize, code: u8, detail: u8, x: f32, y: f32, state: u16) {
         let mut e = vec![code, detail, 0, 0];
         for word in [1000, self.setup.root, window as u32, 0, 0, pair(x as u32, y as u32), pair(state.into(), 1)] {
@@ -98,9 +98,9 @@ impl Peer {
     pub fn wheel(&mut self, window: usize, x: f32, y: f32, up: bool, fine: bool) {
         self.tell(window, DOWN, if up { 4 } else { 5 }, x, y, fine.into());
     }
-    /// 改行は Enter
+    /// A line break is Enter
     pub fn type_in(&mut self, window: usize, text: &str) {
-        // キーの番号は、サーバーの割り当てから探す
+        // The number of a key is looked up in the mapping of the server
         self.pipe.ask(101, 0, &[u32::from_ne_bytes([8, 248, 0, 0])], &[]);
         let reply = self.pipe.reply().unwrap();
         let wide = usize::from(reply[1]);
@@ -110,16 +110,16 @@ impl Peer {
             self.tell(window, KEY, code as u8, 0.0, 0.0, 0);
         }
     }
-    /// キーの行き先があるか
+    /// Whether the keys have somewhere to go
     pub fn has_focus(&self) -> bool {
         true
     }
-    /// キーの行き先
+    /// Where the keys go
     pub fn focus(&mut self) -> usize {
         self.pipe.ask(43, 0, &[], &[]);
         u32_at(&self.pipe.reply().unwrap(), 8) as usize
     }
-    /// 上に別の窓を乗せて、なくす
+    /// Puts another window on top and takes it away
     pub fn cover(&mut self, window: usize) {
         let over = self.setup.base + 9;
         self.pipe.ask(1, 0, &[over, window as u32, pair(20, 20), pair(200, 90), pair(0, 1), 0, 1 << 1, 0], &[]);
@@ -131,17 +131,17 @@ impl Peer {
         self.pipe.ask(4, 0, &[self.parent as u32], &[]);
         self.sync();
     }
-    /// 時計の頼みが来るのを待って、1 回動かす
+    /// Waits until the clock is asked for, and moves it once
     pub(in crate::tests) fn turn_clock(rig: &Rig) {
         let (before, start) = (rig.callbacks(), Instant::now());
         while rig.callbacks() == before {
-            assert!(start.elapsed() < Duration::from_secs(5), "時計が動かない");
+            assert!(start.elapsed() < Duration::from_secs(5), "the clock does not move");
             std::thread::sleep(Duration::from_millis(1));
         }
         rig.on_main_thread();
     }
 }
-/// 次に開くとき、OS に断られるようにする
+/// Makes the OS refuse the next time a window is opened
 pub fn break_system() {
     DISPLAY.set(":987".into());
 }

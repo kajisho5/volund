@@ -1,36 +1,36 @@
-//! 部品 1 つの約束。値と動きを自分で持ち、描くものを並べる。OS の窓とは関係なく、触れたことと時間だけで決まる
+//! The contract of one part. It holds its own value and movement, and lists what to draw. Independent of the OS window: only touches and time decide
 
 use crate::view::canvas::{Canvas, TILE};
 use crate::view::line::{Point, at};
 use crate::view::sheet::{Sheet, Theme};
 
-/// 指やマウスの動き
+/// What the finger or the mouse does
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Phase {
-    /// 押さずに上を通っている（マウスだけ）
+    /// Passing over it without pressing (mouse only)
     Over,
     Down,
-    /// 押したまま動いている
+    /// Moving while pressed
     Move,
     Up,
-    /// 上から離れた。押している途中で取り上げられたときも来る
+    /// Went away from it. Also comes when it is taken away in the middle of a press
     Leave,
-    /// ホイール。動いた量は `turn`
+    /// The wheel. How far it moved is in `turn`
     Wheel,
 }
 
-/// 触れたこと 1 つ。場所は等倍での画素
+/// One touch. Places are in pixels at 100 %
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Touch {
     pub phase: Phase,
     pub at: Point,
-    /// 押し始めた場所
+    /// Where the press began
     pub from: Point,
-    /// ホイールの量。1 刻みが 1
+    /// How far the wheel moved. One notch is 1
     pub turn: Point,
-    /// 続けて押した回数。2 なら 2 回目
+    /// How many presses in a row. 2 on the second one
     pub taps: u32,
-    /// 細かく動かす（Shift）
+    /// Move finely (Shift)
     pub fine: bool,
 }
 
@@ -42,17 +42,17 @@ pub enum Key {
     Down,
     Home,
     End,
-    /// 次へ。細かく（Shift）なら前へ
+    /// To the next. Finely (Shift) means to the previous
     Tab,
     Enter,
     Escape,
     Backspace,
     Delete,
-    /// 文字。空白も含む
+    /// A character. Includes the space
     Char(char),
 }
 
-/// メーターなどに届く音。前に届いた分の続き
+/// The sound that reaches meters and the like. It continues from what came before
 #[derive(Clone, Copy, Debug)]
 pub struct Sound<'a> {
     pub left: &'a [f32],
@@ -60,25 +60,25 @@ pub struct Sound<'a> {
     pub rate: f32,
 }
 
-/// 入る音と、出る音。同じ数だけ届く
+/// The sound going in and the sound coming out. The same amount of each arrives
 #[derive(Clone, Copy, Debug)]
 pub struct Change<'a> {
     pub before: Sound<'a>,
     pub after: Sound<'a>,
-    /// 出る音が、入る音から遅れるサンプル数
+    /// How many samples the sound coming out lags behind the sound going in
     pub late: usize,
 }
 
 pub trait Piece: Send {
-    /// 等倍での幅と高さ
+    /// Width and height at 100 %
     fn size(&self) -> (f32, f32);
     fn draw(&self, to: &mut Sheet);
-    /// 時間を進める。まだ動いていれば true
+    /// Moves time on. true if it is still moving
     fn step(&mut self, seconds: f32) -> bool {
         let _ = seconds;
         false
     }
-    /// ここを押したら、指を離すまで自分のものにするか。false なら、画面を送る指として扱ってよい
+    /// When pressed here, does it keep the finger until the release? If false, the finger may be used to scroll the screen
     fn grabs(&self, at: Point) -> bool {
         let _ = at;
         false
@@ -86,35 +86,35 @@ pub trait Piece: Send {
     fn touch(&mut self, touch: &Touch) {
         let _ = touch;
     }
-    /// キーを受け取ったら true。使わないキーは false にして、ほかへ回す
+    /// true if it took the key. For keys it does not use, returns false and leaves them to others
     fn key(&mut self, key: Key, fine: bool) -> bool {
         let _ = (key, fine);
         false
     }
-    /// 文字を打つ部品で、いま打てる状態か
+    /// For parts that take typing: can it be typed into now?
     fn writes(&self) -> bool {
         false
     }
     fn hear(&mut self, sound: &Sound) {
         let _ = sound;
     }
-    /// 製品の前と後を比べるものにだけ届く
+    /// Reaches only what compares before and after the product
     fn weigh(&mut self, change: &Change) {
         let _ = change;
     }
-    /// 既定から変わっているか
+    /// Has it changed from the default?
     fn changed(&self) -> bool {
         false
     }
-    /// 既定に戻す。動きながら戻る
+    /// Goes back to the default. It moves on the way back
     fn reset(&mut self) {}
-    /// 今の値を言葉にする。読み上げと、説明に使う
+    /// Puts the current value into words. Used for reading aloud and for explanations
     fn says(&self) -> String {
         String::new()
     }
 }
 
-/// 部品 1 つを、画素にする所
+/// Where one part is turned into pixels
 pub struct Stage {
     piece: Box<dyn Piece>,
     canvas: Canvas,
@@ -124,7 +124,7 @@ pub struct Stage {
     pub height: usize,
     pressed: Option<Point>,
     stale: bool,
-    /// 使えない状態。薄くして、触れても動かさない
+    /// The disabled state. Drawn faint, and touching it moves nothing
     off: bool,
 }
 
@@ -137,7 +137,7 @@ impl Stage {
     pub fn piece(&self) -> &dyn Piece {
         &*self.piece
     }
-    /// 色や大きさを変えて、全部を塗り直す
+    /// Changes the colors or the size and paints everything again
     pub fn look(&mut self, theme: Theme, zoom: f32) {
         let (w, h) = self.piece.size();
         (self.width, self.height) = ((w * zoom).round() as usize, (h * zoom).round() as usize);
@@ -180,13 +180,13 @@ impl Stage {
         self.piece.reset();
         self.stale = true;
     }
-    /// 時間を進める。まだ動いていれば true
+    /// Moves time on. true if it is still moving
     pub fn step(&mut self, seconds: f32) -> bool {
         let moving = self.piece.step(seconds);
         self.stale |= moving;
         moving
     }
-    /// 変わった所だけを塗って、`to`（1 行 `width` 個、0xffBBGGRR）に置く。戻り値は、塗った範囲の左上と右下と、枚数
+    /// Paints only what changed into `to` (`width` per row, 0xffBBGGRR). Returns the top left and bottom right of what was painted, and the number of tiles
     pub fn paint(&mut self, to: &mut [u32]) -> (usize, usize, usize, usize, usize) {
         if std::mem::take(&mut self.stale) {
             let mut sheet = Sheet::new(&self.theme, self.zoom);
@@ -209,17 +209,17 @@ impl Stage {
     }
 }
 
-/// 2 つの場所の間の長さ
+/// The distance between two places
 pub fn far(a: Point, b: Point) -> f32 {
     (a.x - b.x).hypot(a.y - b.y)
 }
 
-/// `mid` から見た `p` の向き。真上が 0、時計回りに 1 周で 1
+/// The direction of `p` seen from `mid`. Straight up is 0, and one full turn clockwise is 1
 pub fn turn_of(mid: Point, p: Point) -> f32 {
     ((p.x - mid.x).atan2(mid.y - p.y) / std::f32::consts::TAU).rem_euclid(1.0)
 }
 
-/// `mid` のまわりの、向き `turn`（真上が 0）で `r` 離れた場所
+/// The place `r` away from `mid` in the direction `turn` (straight up is 0)
 pub fn around(mid: Point, r: f32, turn: f32) -> Point {
     let (sin, cos) = (turn * std::f32::consts::TAU).sin_cos();
     at(mid.x + sin * r, mid.y - cos * r)

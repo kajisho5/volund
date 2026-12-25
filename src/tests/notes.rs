@@ -1,4 +1,4 @@
-//! 音符が製品に届くまで（docs/spec.md 5.6）：時刻、離した知らせ、ペダル、休み、ブロックの長さ
+//! How a note reaches the product (docs/spec.md 5.6): the time, the release, the pedal, resting, the block length
 
 use super::*;
 use crate::effect::Note;
@@ -6,20 +6,20 @@ use crate::runtime::core::make;
 use crate::runtime::engine::{Engine, Io, Place};
 use crate::runtime::keys::{Event, Key, Keys, Message, Now, Tell, next};
 
-/// 楽器の枠は、Bypass と Output だけ
+/// The frame of an instrument has only Bypass and Output
 const fn synth_params() -> [ParamInfo; 6] {
     let [bypass, _, output, _, _, gain, level, mode, size] = params();
     [bypass, output, gain, level, mode, size]
 }
 pub(super) static SYNTH: PluginInfo = PluginInfo { notes: true, instrument: true, params: &const { synth_params() }, ..info(false) };
-/// 音と音符の両方を受け取るエフェクト
+/// An effect that receives both sound and notes
 static BOTH: PluginInfo = PluginInfo { notes: true, params: &const { synth_params() }, ..info(false) };
 
-/// 押している鍵ごとに、高さの違う波を足す。離すと、10 ms で消える
+/// Adds a wave of a different pitch for each key held. When released, it dies away in 10 ms
 #[derive(Default)]
 pub(super) struct Chimes {
     rate: f32,
-    voices: Vec<(u8, bool, f32, f32)>, // 鍵、押している、位置、大きさ
+    voices: Vec<(u8, bool, f32, f32)>, // key, held, position, size
 }
 impl Effect for Chimes {
     type Params = Params;
@@ -67,13 +67,13 @@ const fn off(key: u8) -> Message {
     Message::Off { channel: Some(0), key: Some(key), force: 0.5 }
 }
 
-/// 値は、どの形式でもちょうど表せるもの
+/// Only values that every format can express exactly
 pub(super) const SONG: &[(usize, Message)] = &[
     (5, on(60)), (5, on(64)), (700, Message::Bend(-0.5)), (803, off(60)), (1500, Message::Wheel(1.0)), (1601, Message::Pedal { channel: 0, down: true }),
     (1700, off(64)), (1800, on(67)), (2400, off(67)), (3001, Message::Pedal { channel: 0, down: false }), (3100, Message::Bend(0.0)),
     (30011, on(72)), (30640, off(72)), (60000, on(48)), (60000, off(48)), (60000, on(50)),
 ];
-/// 形式を通さずに鳴らした音
+/// The sound played without going through a format
 pub(super) fn plain_song() -> Vec<f32> {
     Deck::new().play(64000, SONG, 64000)
 }
@@ -91,21 +91,21 @@ impl Deck {
         engine.prepare(48000.0, 2, false, &SYNTH.params.iter().map(|p| p.default_host()).collect::<Vec<_>>()).unwrap();
         Deck { engine, at: 0 }
     }
-    /// 出る音を見ないで、`frames` 進める。`x` は、入れ続ける音の大きさ
+    /// Moves on by `frames` without looking at the sound that comes out. `x` is the level of the sound that keeps going in
     fn go(&mut self, frames: usize, x: f32) {
         let (mut out, input) = ([[0.0_f32; 1024]; 2], [[x; 1024]; 2]);
         let to = out.each_mut().map(|x| x.as_mut_ptr());
         let from = input.each_ref().map(|x| x.as_ptr());
-        // SAFETY: 1024 までで、この関数が終わるまで動かない
+        // SAFETY: up to 1024 samples, and it does not move until this function ends
         let io = unsafe { Io::new(if x == 0.0 { &[] } else { &from }, &[], &to) };
         self.engine.begin_block(frames);
         self.run(&io, 0, frames);
     }
-    /// `frames` 進める。`notes` は、頭からの時刻と知らせ。ブロックは `length` ずつ
+    /// Moves on by `frames`. `notes` has the time from the start and the message. Blocks are `length` long
     fn play(&mut self, frames: usize, notes: &[(usize, Message)], length: usize) -> Vec<f32> {
         let mut out = [vec![9.0; frames], vec![9.0; frames]];
         let to = out.each_mut().map(|x| x.as_mut_ptr());
-        // SAFETY: どちらも同じ長さで、この関数が終わるまで動かない
+        // SAFETY: both have the same length and do not move until this function ends
         let io = unsafe { Io::new(&[], &[], &to) };
         let _watching = NoMemory::new();
         let mut from = 0;
@@ -138,50 +138,50 @@ fn told(messages: &[Message]) -> Vec<(u8, bool)> {
     out
 }
 
-// ---- 設計の表 ----
+// ---- The table in the design ----
 
 pub(super) const EVENTS: [Event; 8] = [Event::Press, Event::Lift, Event::PedalDown, Event::PedalUp, Event::Cut, Event::Stop, Event::Bypass, Event::Return];
 
-/// ありうる様子の全部。ペダルで伸びているのはペダルを踏んでいる間だけで、Bypass の間は何も鳴っていない
+/// All the situations there can be. A key is held by the pedal only while the pedal is down, and nothing sounds during Bypass
 pub(super) fn situations() -> Vec<Now> {
     let all = [false, true].into_iter().flat_map(|bypass| [Key::Free, Key::Held, Key::Kept].into_iter().flat_map(move |key| [false, true].map(|pedal| Now { key, pedal, bypass })));
     all.filter(|now| (now.key != Key::Kept || now.pedal) && (!now.bypass || now.key == Key::Free)).collect()
 }
 
-/// どのマスも、約束を守っているか。表そのものの書き間違いを見つける
+/// Does every cell keep the promises? Finds mistakes made in writing the table itself
 #[test]
-fn 音符_表の約束() {
+fn note_promises_of_the_table() {
     let all = situations();
     assert_eq!(all.len(), 7);
     for now in all.iter().copied() {
         for event in EVENTS {
             let (to, tell) = next(now, event);
-            let what = format!("{now:?} で {event:?} → {to:?} {tell:?}");
-            assert!(all.contains(&to), "ありえない様子になる：{what}");
+            let what = format!("{now:?} and {event:?} → {to:?} {tell:?}");
+            assert!(all.contains(&to), "leads to an impossible situation: {what}");
             let (was, is) = (now.key != Key::Free, to.key != Key::Free);
-            // 製品が覚えている鍵と、いつも合っている。Stop と Bypass では、製品も忘れる
+            // It always agrees with the keys the product remembers. On Stop and Bypass the product forgets too
             let told = match tell {
                 Tell::Nothing => was == is || (!is && matches!(event, Event::Stop | Event::Bypass)),
                 Tell::On => !was && is,
                 Tell::Off => was && !is,
                 Tell::Again => was && is,
             };
-            assert!(told, "製品の思っている鍵とずれる：{what}");
-            assert!(!now.bypass || tell == Tell::Nothing, "Bypass の間に知らせる：{what}");
-            // 指もペダルも離れていれば、必ず静か。どちらかが残っていれば、勝手に切らない
+            assert!(told, "differs from the keys the product thinks are held: {what}");
+            assert!(!now.bypass || tell == Tell::Nothing, "tells something during Bypass: {what}");
+            // With finger and pedal both up, it is always quiet. While either is left, nothing is cut without being asked
             let pedal = match event {
                 Event::PedalDown => true,
                 Event::PedalUp | Event::Stop => false,
                 _ => now.pedal,
             };
-            assert_eq!(to.pedal, pedal, "ペダルを見失う：{what}");
+            assert_eq!(to.pedal, pedal, "loses track of the pedal: {what}");
             let keeps = matches!(event, Event::PedalDown | Event::Return) || (event == Event::PedalUp && now.key == Key::Held) || (event == Event::Lift && now.pedal);
-            assert!(!keeps || was == is, "勝手に切れる：{what}");
+            assert!(!keeps || was == is, "is cut without being asked: {what}");
         }
     }
 }
 
-/// 押していると思っている鍵の数と、届いた知らせを覚えるだけの製品
+/// A product that only remembers how many keys it thinks are held, and the messages that arrived
 #[derive(Default)]
 struct Listener;
 thread_local! {
@@ -203,10 +203,10 @@ impl Effect for Listener {
     }
 }
 
-/// 5 つの出来事の、全部の順番（32,768 通り）を本物に通して、どの一歩でも表のとおりか
+/// Runs every order of five events (32,768 of them) through the real code: is each step as the table says?
 #[test]
-fn 音符_全部の順番で_表のとおり() {
-    // 音が入り続けると、Bypass の間も休まない。休むときとは、通る道が違う
+fn note_every_order_goes_as_the_table_says() {
+    // If sound keeps coming in, there is no rest during Bypass either. That takes another path than when it rests
     std::thread::scope(|s| {
         s.spawn(|| every_order(&SYNTH, 0.0));
         s.spawn(|| every_order(&BOTH, 0.1));
@@ -234,7 +234,7 @@ fn every_order(info: &'static PluginInfo, x: f32) {
                 Event::Stop => deck.engine.reset(),
                 Event::Bypass | Event::Return => deck.engine.set(bypass, f64::from(u8::from(event == Event::Bypass))),
             }
-            deck.go(if event == Event::Bypass { 1024 } else { 32 }, x); // Bypass は、なめらかに入りきってから
+            deck.go(if event == Event::Bypass { 1024 } else { 32 }, x); // for Bypass, only once it has gone in smoothly
             let (to, tell) = next(now, event);
             let told: &[bool] = match tell {
                 Tell::Nothing => &[],
@@ -243,11 +243,11 @@ fn every_order(info: &'static PluginInfo, x: f32) {
                 Tell::Again => &[false, true],
             };
             HEARD.with_borrow(|heard| {
-                let what = || format!("{:?} の {} つ目、{now:?}", events.clone().collect::<Vec<_>>(), i + 1);
-                assert_eq!(heard.1, told, "知らせが違う：{}", what());
-                // 計算を休んでいる間（Bypass と、音がないとき）は、製品は前のまま。計算に戻るときに、忘れさせる
+                let what = || format!("{:?}, number {}, {now:?}", events.clone().collect::<Vec<_>>(), i + 1);
+                assert_eq!(heard.1, told, "different messages: {}", what());
+                // While the computation rests (Bypass, or no sound), the product stays as it was. It is made to forget on the way back to computing
                 let asleep = to.bypass || deck.engine.is_resting();
-                assert!(asleep || heard.0 == i32::from(to.key != Key::Free), "製品の鍵が、押したまま残るか、勝手に切れた：{}", what());
+                assert!(asleep || heard.0 == i32::from(to.key != Key::Free), "a key in the product is left held, or was cut without being asked: {}", what());
             });
             now = to;
         }
@@ -255,7 +255,7 @@ fn every_order(info: &'static PluginInfo, x: f32) {
 }
 
 #[test]
-fn 音符_離した知らせは_押した分だけ() {
+fn note_a_release_comes_only_for_a_press() {
     assert_eq!(told(&[off(60), on(60), off(60), off(60)]), [(60, true), (60, false)]);
     assert_eq!(told(&[on(60), on(60), off(60)]), [(60, true), (60, false), (60, true), (60, false)]);
     let all = Message::Off { channel: None, key: None, force: 0.0 };
@@ -263,10 +263,10 @@ fn 音符_離した知らせは_押した分だけ() {
 }
 
 #[test]
-fn 音符_ペダル() {
+fn note_pedal() {
     let pedal = |down| Message::Pedal { channel: 0, down };
     assert_eq!(told(&[pedal(true), on(60), on(62), off(60), pedal(false), off(62)]), [(60, true), (62, true), (60, false), (62, false)]);
-    // 踏んだまま押し直す。ほかのチャンネルのペダルは、関係ない
+    // Pressed again with the pedal down. The pedal of another channel has nothing to do with it
     assert_eq!(told(&[pedal(true), on(60), off(60), on(60), pedal(false)]), [(60, true), (60, false), (60, true)]);
     assert_eq!(told(&[Message::Pedal { channel: 1, down: true }, on(60), off(60)]), [(60, true), (60, false)]);
     let cut = Message::Cut { channel: Some(0), key: None };
@@ -275,13 +275,13 @@ fn 音符_ペダル() {
 }
 
 #[test]
-fn 音符_midi_から読む() {
+fn note_read_from_midi() {
     assert_eq!(Message::from_midi([0x93, 60, 127]), Some(Message::On { channel: 3, key: 60, force: 1.0 }));
     assert_eq!(Message::from_midi([0x90, 60, 0]), Some(Message::Off { channel: Some(0), key: Some(60), force: 0.0 }));
     assert_eq!([[0xe0, 0, 64], [0xe0, 0, 0], [0xe0, 127, 127]].map(Message::from_midi), [0.0, -1.0, 1.0].map(|x| Some(Message::Bend(x))));
     assert_eq!(Message::from_midi([0xb0, 64, 63]), Some(Message::Pedal { channel: 0, down: false }));
     assert_eq!([[0xf8, 0, 0], [0xa0, 60, 1], [0xc0, 1, 0], [0xb0, 7, 100], [0, 0, 0]].map(Message::from_midi), [None; 5]);
-    // どんな 3 バイトでも落ちない。鳴っている数は、いつも 0 以上
+    // No 3 bytes whatever make it crash. The number of sounding notes is always 0 or more
     let mut keys = Keys::new();
     for i in 0..1_u32 << 20 {
         let x = i.wrapping_mul(0x9e37_79b1).rotate_left(9);
@@ -293,18 +293,18 @@ fn 音符_midi_から読む() {
     assert_eq!(keys.sounding(), 0);
 }
 
-/// 音は、音符の時刻ちょうどから始まる
+/// The sound starts exactly at the time of the note
 #[test]
-fn 音符_時刻ちょうど() {
+fn note_exactly_on_time() {
     for time in [0, 1, 31, 32, 33, 500, 1023] {
         let y = Deck::new().play(2048, &[(time, on(69))], 512);
         assert_eq!(y.iter().position(|x| *x != 0.0), Some(time), "{time}");
     }
 }
 
-/// ブロックの長さが違っても、1 ビットも違わない。長く休んだあとに押しても同じ
+/// Not a single bit differs when the block length does. The same goes for a press after a long rest
 #[test]
-fn 音符_ブロックの長さで変わらない() {
+fn note_the_block_length_changes_nothing() {
     let whole = Deck::new().play(64000, SONG, 64000);
     assert!(whole[40000..60000].iter().all(|x| *x == 0.0) && whole[60000..].iter().any(|x| *x != 0.0));
     for length in [1, 7, 32, 480, 511, 4096] {
@@ -314,9 +314,9 @@ fn 音符_ブロックの長さで変わらない() {
     }
 }
 
-/// 鍵を押している間は休まず、離して鳴り終わったら休む
+/// There is no rest while a key is held, and there is once it is released and has died away
 #[test]
-fn 音符_休み() {
+fn note_resting() {
     let mut deck = Deck::new();
     deck.play(9600, &[], 480);
     assert!(deck.engine.is_resting());
@@ -324,28 +324,28 @@ fn 音符_休み() {
     assert!(!deck.engine.is_resting());
     deck.play(4800, &[(100, off(60))], 480);
     assert!(deck.engine.is_resting());
-    // 消したあとは、離した知らせが来なくても休める
+    // After clearing, it can rest even if no release comes
     deck.play(480, &[(0, on(60))], 480);
     deck.engine.reset();
     deck.play(9600, &[], 480);
     assert!(deck.engine.is_resting());
 }
 
-/// 1 サンプルに何千個来ても、メモリを確保せず、なくさない
+/// Even if thousands come on one sample, it allocates no memory and loses none
 #[test]
-fn 音符_一度にたくさん() {
+fn note_many_at_once() {
     let many: Vec<(usize, Message)> = (0..16).flat_map(|channel| (0..128).map(move |key| (40, Message::On { channel, key, force: 0.5 }))).collect();
     let mut deck = Deck::new();
-    deck.play(9600, &[], 480); // 休んでいるところから
+    deck.play(9600, &[], 480); // from a state of rest
     let y = deck.play(480, &many, 480);
     assert!(y[..40].iter().all(|x| *x == 0.0) && y[40..].iter().all(|x| x.is_finite()) && y[40] != 0.0);
     deck.play(9600, &[(3, Message::Off { channel: None, key: None, force: 0.0 })], 480);
     assert!(deck.engine.is_resting());
 }
 
-/// ベンドは、5 ms かけてなめらかに動く。幅は 2 半音
+/// Pitch bend moves smoothly over 5 ms. Its range is 2 semitones
 #[test]
-fn 音符_ベンドの動き() {
+fn note_movement_of_the_pitch_bend() {
     let mut wheels = crate::runtime::keys::Wheels::default();
     wheels.take(Message::Bend(1.0), 48000.0);
     let all: Vec<f32> = (0..300).map(|i| wheels.bend.at(i)).collect();
@@ -356,14 +356,14 @@ fn 音符_ベンドの動き() {
 
 // ---- CLAP -------------------------------------------------------------------
 
-/// どの種類の知らせでも入る箱
+/// A box that any kind of event fits in
 #[repr(C, align(8))]
 struct Slot([u8; 64]);
 impl Slot {
     fn of<T>(event: T) -> Self {
         let mut slot = Slot([0; 64]);
         assert!(size_of::<T>() <= 64);
-        // SAFETY: 入る大きさで、並びも合っている
+        // SAFETY: it is of a size that fits, and the alignment is right too
         unsafe { slot.0.as_mut_ptr().cast::<T>().write(event) };
         slot
     }
@@ -388,14 +388,14 @@ impl Slot {
     }
 }
 
-/// 入力のない製品として、`events` を鳴らす
+/// Plays `events` as a product without input
 fn play_clap(rig: &mut Rig, frames: usize, events: &[(usize, &dyn Fn(usize) -> Slot)], length: usize) -> Vec<f32> {
     unsafe extern "C" fn size(list: *const abi::InputEvents) -> u32 {
-        // SAFETY: ctx は、下で渡した slots
+        // SAFETY: ctx is the slots passed below
         unsafe { (&(*(*list).ctx.cast::<Vec<Slot>>())).len() as u32 }
     }
     unsafe extern "C" fn get(list: *const abi::InputEvents, i: u32) -> *const abi::Header {
-        // SAFETY: 同じ
+        // SAFETY: the same
         unsafe { (&(*(*list).ctx.cast::<Vec<Slot>>()))[i as usize].0.as_ptr().cast() }
     }
     unsafe extern "C" fn push(_: *const abi::OutputEvents, _: *const abi::Header) -> bool {
@@ -413,7 +413,7 @@ fn play_clap(rig: &mut Rig, frames: usize, events: &[(usize, &dyn Fn(usize) -> S
             out_events: &abi::OutputEvents { ctx: null_mut(), try_push: Some(push) },
         };
         let _guard = NoMemory::new();
-        // SAFETY: どれも、呼び終わるまで生きている
+        // SAFETY: all of them live until the call ends
         let status = unsafe { ((*rig.plugin).process)(rig.plugin, &process) };
         rig.failures += usize::from(status == abi::PROCESS_ERROR);
     }
@@ -427,9 +427,9 @@ pub(super) fn first_difference(a: &[f32], b: &[f32]) -> Option<usize> {
     a.iter().zip(b).position(|(a, b)| a.to_bits() != b.to_bits())
 }
 
-/// 間につまみの動きが挟まっても、音符は遅れない
+/// Notes are not late even when movements of knobs come in between
 #[test]
-fn 音符_clap_で届く() {
+fn note_arrives_through_clap() {
     let turned = |time| Slot::of(super::turn((time, GAIN, 0.3), 0));
     let turned: &dyn Fn(usize) -> Slot = &turned;
     let notes: Vec<_> = SONG.iter().map(|&(at, message)| (at, move |time| Slot::message(time, message))).collect();
@@ -443,10 +443,10 @@ fn 音符_clap_で届く() {
 }
 
 #[test]
-fn 音符_clap_の口() {
+fn note_ports_of_clap() {
     let rig = synth();
     let (sound, notes): (&abi::AudioPorts, &abi::NotePorts) = (rig.find(abi::AUDIO_PORTS), rig.find(abi::NOTE_PORTS));
-    // SAFETY: plugin は生きている。info は、true のときだけ読む
+    // SAFETY: plugin is alive. info is read only when the answer is true
     unsafe {
         assert_eq!([(sound.count)(rig.plugin, true), (sound.count)(rig.plugin, false), (notes.count)(rig.plugin, true), (notes.count)(rig.plugin, false)], [0, 1, 1, 0]);
         let mut port = std::mem::zeroed::<abi::NotePortInfo>();
@@ -455,15 +455,15 @@ fn 音符_clap_の口() {
         let mut info = std::mem::zeroed::<abi::PortInfo>();
         assert!(!(sound.get)(rig.plugin, 0, true, &mut info) && (sound.get)(rig.plugin, 0, false, &mut info));
         assert_eq!((info.channels, info.in_place_pair), (2, abi::NOTHING));
-        // 音符を受け取らない製品には、音符の口がない
+        // a product that takes no notes has no port for notes
         let plain = self::rig::<Gain>(&[]);
         assert!(((*plain.plugin).get_extension)(plain.plugin, abi::NOTE_PORTS.as_ptr()).is_null());
     }
 }
 
-/// −1 は「全部」。ない鍵や、頭より短い知らせは無視する
+/// −1 means "all". Keys that do not exist and events shorter than their header are ignored
 #[test]
-fn 音符_clap_のおかしな知らせ() {
+fn note_strange_events_of_clap() {
     let mut rig = synth();
     let short = |time| Slot::of(abi::NoteEvent { header: abi::Header { size: 20, ..Slot::head::<abi::NoteEvent>(time, abi::NOTE_ON) }, note: -1, port: 0, channel: 0, key: 60, velocity: 1.0 });
     let events: [(usize, &dyn Fn(usize) -> Slot); 5] = [

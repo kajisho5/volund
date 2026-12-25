@@ -1,4 +1,4 @@
-//! 増やしていく部品。1 つ 1 ファイルで、list.rs に名前を足すと、製品の `look`、部品の一覧、道具が製品に書き出すファイルの全部に入る（docs/window.md 3 章）
+//! Parts that keep being added, one file each. A name in list.rs puts it in a product's `look`, the list of parts, and the files the tool writes into products (docs/window.md, chapter 3)
 
 use super::Entry;
 use crate::view::gauge::Gauge;
@@ -6,15 +6,15 @@ use crate::view::gauge::Gauge;
 macro_rules! more {
     ($($file:ident)*) => {
         $(mod $file;)*
-        /// 製品の窓で使うもの
+        /// For use in product windows
         pub const GAUGES: &[&Gauge] = &[$(&$file::GAUGE),*];
-        /// 作ったコード（build/volund.rs）が、1 つだけを名前で選ぶ所。一覧から選ぶと、全部が製品に入ってしまう
+        /// Where the generated code (build/volund.rs) picks just one by name. Picking from the list would put all of them into the product
         pub mod one {
             $(pub use super::$file::GAUGE as $file;)*
         }
-        /// 部品の一覧に並べるもの
+        /// What goes on the list of parts
         pub const ENTRIES: &[Entry] = &[$($file::ENTRY),*];
-        /// ファイルの名前
+        /// Names of the files
         #[cfg(test)]
         pub(crate) const FILES: &[&str] = &[$(stringify!($file)),*];
     };

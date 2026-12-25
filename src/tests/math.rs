@@ -1,14 +1,14 @@
-//! 計算の関数（src/math/）。答えが正しいことと、どの CPU でも 1 ビットも違わないこと
+//! Math functions (src/math/). That the answers are right, and that they do not differ by one bit on any CPU
 
 use super::*;
 use crate::math::hold::{Hold, is_best};
 use crate::runtime::denormals::NoDenormals;
 use std::hint::black_box;
 
-/// 名前で直接呼ぶもの。`x.asinh()` と書くと、標準ライブラリが、Rust のバージョンごとに違う式で計算することがある
+/// Called directly by name. With `x.asinh()`, the standard library may compute it with a formula that differs between versions of Rust
 macro_rules! by_name {
     ($($method:ident $single:ident $double:ident;)*) => {
-        // SAFETY: src/math/names.rs にある、同じ形の関数
+        // SAFETY: functions of the same form, in src/math/names.rs
         unsafe extern "C" {
             $(safe fn $single(x: f32) -> f32;
             safe fn $double(x: f64) -> f64;)*
@@ -30,7 +30,7 @@ by_name! {
     own_atanh atanhf atanh;
 }
 
-/// f32 と f64 の、どちらにもある関数の全部。`PRINTS` の順番と同じ
+/// All the functions that both f32 and f64 have. In the same order as `PRINTS`
 macro_rules! every_function {
     ($float:ident) => {
         [
@@ -74,7 +74,7 @@ macro_rules! every_function {
 const SINGLE: [fn(f32, f32, f32) -> f32; 34] = every_function!(f32);
 const DOUBLE: [fn(f64, f64, f64) -> f64; 34] = every_function!(f64);
 
-/// 答えの指紋。Linux の x86-64、Windows の x86-64、Linux の ARM64 で同じだった
+/// The fingerprints of the answers. They were the same on Linux x86-64, Windows x86-64 and Linux ARM64
 const PRINTS: [(&str, u32, u32); 34] = [
     ("sin", 0x7a3dfb11, 0x32608d84),
     ("cos", 0xcc63a4eb, 0xaa396218),
@@ -98,7 +98,7 @@ const PRINTS: [(&str, u32, u32); 34] = [
     ("ln_1p", 0x132ac607, 0x0f163121),
     ("log", 0xe973dba8, 0xa48c44fe),
     ("powf", 0xba6230ce, 0xd014c285),
-    ("powf(整数)", 0xbaaaa115, 0x5618117a),
+    ("powf(integer)", 0xbaaaa115, 0x5618117a),
     ("10^x", 0x9c2942a7, 0x453200fb),
     ("2^x", 0x654dd863, 0x77a83871),
     ("x^0.5", 0x31e9cec9, 0x75c37cea),
@@ -109,10 +109,10 @@ const PRINTS: [(&str, u32, u32); 34] = [
     ("mul_add", 0x83ee4f53, 0xb70d8bad),
     ("sin_cos", 0x3fddcf4d, 0xd6025a7c),
     ("%", 0x1b4fa753, 0x5b97a9c4),
-    ("整数にする", 0x903d35e9, 0x3da4db5c),
+    ("to an integer", 0x903d35e9, 0x3da4db5c),
 ];
 
-/// 半分は音に出てくる大きさ、半分はどんな数でも
+/// Half are of sizes found in sound, half are any number at all
 fn single(dice: &mut Dice, is_any: bool) -> f32 {
     let bits = dice.next();
     if is_any { f32::from_bits(bits as u32) } else { ((bits >> 40) as f32 / 1_048_576.0 - 8.0) * [0.1, 1.0, 1.0, 10.0][(bits & 3) as usize] }
@@ -122,7 +122,7 @@ fn double(dice: &mut Dice, is_any: bool) -> f64 {
     if is_any { f64::from_bits(bits) } else { ((bits >> 11) as f64 / 562_949_953_421_312.0 - 8.0) * [0.1, 1.0, 1.0, 10.0][(bits & 3) as usize] }
 }
 
-/// 2 万通りの答えを混ぜる。数でない（NaN）ときの中身は、CPU ごとに違うので、そろえる
+/// Mixes 20,000 answers. What is inside a value that is not a number (NaN) differs from CPU to CPU, so it is made the same
 macro_rules! print_of {
     ($function:expr, $input:ident, $float:ident) => {{
         let (mut dice, mut print) = (Dice(5), 7_u64);
@@ -138,7 +138,7 @@ macro_rules! print_of {
 }
 
 #[test]
-fn 計算_どの_cpu_でも同じ答え() {
+fn math_same_answers_on_every_cpu() {
     for is_best in [false, true] {
         let _hold = Hold::new(is_best);
         let found: Vec<_> = (0..PRINTS.len()).map(|i| (PRINTS[i].0, print_of!(SINGLE[i], single, f32), print_of!(DOUBLE[i], double, f64))).collect();
@@ -147,9 +147,9 @@ fn 計算_どの_cpu_でも同じ答え() {
     }
 }
 
-/// 音声スレッドでは、極端に小さい数を 0 として扱う。ふつうの大きさの答えは、それでも変わらない
+/// The audio thread treats extremely small numbers as 0. Even so, answers of ordinary size do not change
 #[test]
-fn 計算_音声スレッドでも同じ答え() {
+fn math_same_answers_on_the_audio_thread() {
     let mut dice = Dice(9);
     for i in 0..PRINTS.len() {
         for _ in 0..2000 {
@@ -165,10 +165,10 @@ fn 計算_音声スレッドでも同じ答え() {
     }
 }
 
-/// f32 はいちばん近い値、f64 はその隣まで。答えは、240 桁（2 進）の計算で出した
+/// f32 is the nearest value, f64 at most the one next to it. The answers were worked out with 240 (binary) digits
 #[test]
-#[allow(clippy::approx_constant)] // 答えの表なので、数のまま書く
-fn 計算_正しい答え() {
+#[allow(clippy::approx_constant)] // a table of answers, so the numbers are written as they are
+fn math_right_answers() {
     macro_rules! answers {
         ($($name:ident: $($x:literal $(, $y:literal)* => $answer:literal),*;)*) => {$($(
             let (x, answer) = (black_box($x as f32), $answer as f64);
@@ -205,7 +205,7 @@ fn 計算_正しい答え() {
 }
 
 #[test]
-fn 計算_端の値() {
+fn math_values_at_the_edges() {
     const BIG: f32 = f32::INFINITY;
     macro_rules! ends {
         ($($name:ident: $($x:expr $(, $y:expr)* => $answer:expr),*;)*) => {$($(
@@ -251,7 +251,7 @@ fn 計算_端の値() {
     }
 }
 
-/// 揺れるフィルターと歪みを、出した音を戻しながら使う製品。答えの最後の桁が違うと、違いが積み重なる
+/// A product with a swaying filter and distortion that feeds its own output back. If the last digit of an answer differs, the differences pile up
 #[derive(Default)]
 struct Sway {
     low: [f64; 2],
@@ -291,9 +291,9 @@ impl Effect for Sway {
     }
 }
 
-/// つまみを動かしながら 2 秒鳴らした音の指紋。Linux の x86-64、Windows の x86-64、Linux の ARM64 で同じだった
+/// The fingerprint of 2 seconds of sound with moving knobs. It was the same on Linux x86-64, Windows x86-64 and Linux ARM64
 #[test]
-fn 計算_製品の音もどの_cpu_でも同じ() {
+fn math_sound_of_a_product_is_the_same_on_every_cpu() {
     let input = Audio::noise(96_000);
     let events = moves(input.len(), 900, &[MIX, OUTPUT, AUTO, DELTA, GAIN, LEVEL], 21);
     for is_best in [false, true] {
@@ -302,7 +302,7 @@ fn 計算_製品の音もどの_cpu_でも同じ() {
         let output = rig.play(&input, &events, 480);
         let mut print = 7_u64;
         for x in output.0.iter().flatten() {
-            // 0 の符号と、極端に小さい数（どちらも音には出ない）は、CPU で違うことがある
+            // the sign of 0, and extremely small numbers (neither shows in the sound), may differ between CPUs
             let x = if x.abs() < 1e-30 { 0.0 } else { *x };
             print = (print ^ u64::from(x.to_bits())).wrapping_mul(0x0000_0100_0000_01B3);
             print ^= print >> 29;
@@ -312,18 +312,18 @@ fn 計算_製品の音もどの_cpu_でも同じ() {
     }
 }
 
-/// 音を出す準備のときに、この CPU に合う仕方が選ばれるか
+/// Whether the way that suits this CPU is chosen when it gets ready to make sound
 #[test]
-fn 計算_準備で仕方を選ぶ() {
+fn math_way_is_chosen_when_getting_ready() {
     let hold = Hold::new(false);
     hold.let_go();
     rig::<Sway>(&[]);
     assert!(is_best());
 }
 
-/// x の 3 乗を、x * x * x と書いても、powi(3)、powf(3.0) と書いても、数が決まっていても、変わるものでも
+/// x cubed, whether written x * x * x, powi(3) or powf(3.0), and whether the power is fixed or can change
 #[test]
-fn 計算_整数乗は書き方によらない() {
+fn math_integer_powers_do_not_depend_on_how_they_are_written() {
     let mut dice = Dice(3);
     for _ in 0..5000 {
         let (x, y) = (black_box(single(&mut dice, false)), black_box(double(&mut dice, false)));
@@ -334,11 +334,11 @@ fn 計算_整数乗は書き方によらない() {
     }
 }
 
-/// f32 の入力の全部（43 億通り）で、2 つの仕方の答えと、f64 の詳しい式の答えを比べる。src/math/ を変えたら：
-/// cargo test --release --lib 全部の入力 -- --ignored --nocapture
+/// For every f32 input (4.3 billion), compares the answers of the 2 ways with that of the finer formula in f64. After changing src/math/:
+/// cargo test --release --lib every_input -- --ignored --nocapture
 #[test]
-#[ignore = "30 分ほどかかる"]
-fn 計算_全部の入力() {
+#[ignore = "takes about 30 minutes"]
+fn math_over_every_input() {
     let wrong: u64 = (0..PRINTS.len()).filter(|i| ONE_INPUT.contains(&PRINTS[*i].0)).map(every_input).sum();
     assert_eq!(wrong, 0);
 }
@@ -356,10 +356,10 @@ fn every_input(i: usize) -> u64 {
             while at < 1 << 32 {
                 let x = black_box(f32::from_bits(at as u32));
                 let (answer, exact) = (SINGLE[i](x, 0.0, 0.0), DOUBLE[i](x.into(), 0.0, 0.0));
-                // f64 の答えが、f32 と f32 の真ん中のすぐそばなら、どちらが近いか、これだけでは決まらない
+                // if the f64 answer is right next to the middle of two f32 values, this alone does not tell which one is nearer
                 let is_middle = (exact.to_bits() as u32 & 0x1FFF_FFFF).abs_diff(0x1000_0000) <= 2;
                 let is_same = answer.to_bits() == (exact as f32).to_bits() || answer.is_nan() && exact.is_nan();
-                // 整数乗は、かけ算の繰り返しと同じ答えにする決まり（「計算_整数乗は書き方によらない」で確かめる）
+                // by rule an integer power gives the same as repeated multiplying (see math_integer_powers_do_not_depend_on_how_they_are_written)
                 let is_power = PRINTS[i].0 == "10^x" && x.fract() == 0.0 && x.abs() <= 64.0;
                 if !(is_same || is_middle || is_power || exact.abs() < f32::MIN_POSITIVE.into()) {
                     wrong += 1;

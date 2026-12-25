@@ -1,4 +1,4 @@
-//! 音の高さで分ける部品
+//! Parts that split sound by frequency
 
 use super::{FIRST_RATE, MEMORY, Part, TAIL, decay, within};
 use super::motion::Turn;
@@ -6,7 +6,7 @@ use super::over::ellipse;
 use crate::effect::{Context, MAX_CHANNELS, Setup};
 use std::f64::consts::PI;
 
-/// 2 次のフィルター。設定を動かしても、音が跳ねない形（TPT）で計算する
+/// A second-order filter. Computed in a form (TPT) that does not make the sound jump when the settings move
 #[derive(Clone, Debug)]
 pub struct Filter {
     rate: f64,
@@ -15,7 +15,7 @@ pub struct Filter {
     a: [f64; 3],
     m: [f64; 3],
     z: [[f64; 2]; MAX_CHANNELS],
-    now: (Shape, [f32; 3]), // 今の係数を、何から計算したか。同じなら、計算し直さない
+    now: (Shape, [f32; 3]), // what the current coefficients were computed from. If it is the same, they are not computed again
 }
 #[derive(Clone, Copy, Debug, PartialEq)]
 enum Shape {
@@ -32,13 +32,13 @@ enum Shape {
 }
 
 impl Default for Filter {
-    /// 何もしない
+    /// Does nothing
     fn default() -> Self {
         Filter { rate: FIRST_RATE, g: 0.0, k: 1.0, a: [1.0, 0.0, 0.0], m: [1.0, 0.0, 0.0], z: [[0.0; 2]; MAX_CHANNELS], now: (Shape::Through, [0.0; 3]) }
     }
 }
 
-/// 動かせる高さの上限。サンプルレートの半分の、少し手前
+/// The highest frequency it can be set to: a little below half the sample rate
 fn warp(hz: f32, rate: f64) -> f64 {
     (PI * within(hz, 1.0, f32::MAX).min(rate * 0.49) / rate).tan()
 }
@@ -47,13 +47,13 @@ fn sharpness(q: f32) -> f64 {
 }
 
 impl Filter {
-    /// 音を始める前に呼ぶ
+    /// Call before the sound starts
     pub fn prepare(&mut self, s: &Setup) {
         self.rate = s.rate;
         self.now.0 = Shape::Through;
     }
 
-    /// 設定が変わったか
+    /// Whether the settings changed
     #[inline]
     fn turns(&mut self, shape: Shape, hz: f32, q: f32, db: f32) -> bool {
         let next = (shape, [hz, q, db]);
@@ -63,41 +63,41 @@ impl Filter {
         let a = 1.0 / (1.0 + g * (g + k));
         (self.g, self.k, self.a, self.m) = (g, k, [a, g * a, g * g * a], m);
     }
-    /// `hz` より低い音を通す。`q` は 0.7 で平ら、上げると `hz` のところが盛り上がる
+    /// Lets sound below `hz` through. `q` of 0.7 is flat; higher values raise the area around `hz`
     pub fn low_pass(&mut self, hz: f32, q: f32) {
         if self.turns(Shape::Low, hz, q, 0.0) {
             self.set(warp(hz, self.rate), 1.0 / sharpness(q), [0.0, 0.0, 1.0]);
         }
     }
-    /// `hz` より高い音を通す
+    /// Lets sound above `hz` through
     pub fn high_pass(&mut self, hz: f32, q: f32) {
         if self.turns(Shape::High, hz, q, 0.0) {
             let k = 1.0 / sharpness(q);
             self.set(warp(hz, self.rate), k, [1.0, -k, -1.0]);
         }
     }
-    /// `hz` のまわりだけを通す。`hz` の音の大きさは変わらない
+    /// Lets only the area around `hz` through. The level at `hz` does not change
     pub fn band_pass(&mut self, hz: f32, q: f32) {
         if self.turns(Shape::Band, hz, q, 0.0) {
             let k = 1.0 / sharpness(q);
             self.set(warp(hz, self.rate), k, [0.0, k, 0.0]);
         }
     }
-    /// `hz` の音だけを消す
+    /// Removes only the sound at `hz`
     pub fn notch(&mut self, hz: f32, q: f32) {
         if self.turns(Shape::Notch, hz, q, 0.0) {
             let k = 1.0 / sharpness(q);
             self.set(warp(hz, self.rate), k, [1.0, -k, 0.0]);
         }
     }
-    /// 大きさは変えず、`hz` を境に、波のずれ方だけを変える
+    /// Leaves the level alone and changes only how the wave is shifted, with `hz` as the border
     pub fn all_pass(&mut self, hz: f32, q: f32) {
         if self.turns(Shape::Turn, hz, q, 0.0) {
             let k = 1.0 / sharpness(q);
             self.set(warp(hz, self.rate), k, [1.0, -2.0 * k, 0.0]);
         }
     }
-    /// `hz` のまわりを `db` だけ上げ下げする
+    /// Raises or lowers the area around `hz` by `db`
     pub fn bell(&mut self, hz: f32, q: f32, db: f32) {
         if self.turns(Shape::Bell, hz, q, db) {
             let a = lift(db);
@@ -105,21 +105,21 @@ impl Filter {
             self.set(warp(hz, self.rate), k, [1.0, k * (a * a - 1.0), 0.0]);
         }
     }
-    /// `hz` より低い音を `db` だけ上げ下げする
+    /// Raises or lowers sound below `hz` by `db`
     pub fn low_shelf(&mut self, hz: f32, q: f32, db: f32) {
         if self.turns(Shape::LowShelf, hz, q, db) {
             let (a, k) = (lift(db), 1.0 / sharpness(q));
             self.set(warp(hz, self.rate) / a.sqrt(), k, [1.0, k * (a - 1.0), a * a - 1.0]);
         }
     }
-    /// `hz` より高い音を `db` だけ上げ下げする
+    /// Raises or lowers sound above `hz` by `db`
     pub fn high_shelf(&mut self, hz: f32, q: f32, db: f32) {
         if self.turns(Shape::HighShelf, hz, q, db) {
             let (a, k) = (lift(db), 1.0 / sharpness(q));
             self.set(warp(hz, self.rate) * a.sqrt(), k, [a * a, k * (1.0 - a) * a, 1.0 - a * a]);
         }
     }
-    /// `hz` を支点に、高い音を `db` 上げて、低い音を同じだけ下げる
+    /// With `hz` as the pivot, raises high sound by `db` and lowers low sound by the same amount
     pub fn tilt(&mut self, hz: f32, db: f32) {
         if self.turns(Shape::Tilt, hz, 0.0, db) {
             self.high_shelf(hz, 0.5, 2.0 * db);
@@ -129,14 +129,14 @@ impl Filter {
         }
     }
 
-    /// 1 サンプル進める。`c` はチャンネルの番号
+    /// Advances by 1 sample. `c` is the channel number
     #[inline]
     pub fn next(&mut self, c: usize, x: f32) -> f32 {
         let ([m0, m1, m2], x) = (self.m, f64::from(x));
         let (v1, v2) = self.step(c, x);
         (m0 * x + m1 * v1 + m2 * v2) as f32
     }
-    /// 帯を通したもの（k 分の 1 の大きさ）と、低い音を通したもの
+    /// The band-passed sound (at 1/k of its level) and the low-passed sound
     #[inline]
     fn step(&mut self, c: usize, x: f64) -> (f64, f64) {
         let [a1, a2, a3] = self.a;
@@ -149,19 +149,19 @@ impl Filter {
         (v1, v2)
     }
 
-    /// `hz` の音が何倍になるか。画面に曲線を描くときに使う
+    /// The gain at `hz`. Use it to draw the curve on screen
     pub fn response(&self, hz: f32) -> f32 {
         let w = (PI * within(hz, 0.0, f32::MAX).min(self.rate * 0.5) / self.rate).tan() / self.g.max(1e-12);
         if !w.is_finite() || w > 1e12 {
             return self.m[0].abs() as f32;
         }
-        // (m1 s + m2) / (s² + k s + 1) + m0、s = jw
+        // (m1 s + m2) / (s² + k s + 1) + m0, s = jw
         let ([m0, m1, m2], below) = (self.m, (1.0 - w * w, self.k * w));
         let up = (m0 * below.0 + m2, m0 * below.1 + m1 * w);
         (up.0.hypot(up.1) / below.0.hypot(below.1)) as f32
     }
 
-    /// 1 サンプルで何倍に減るか
+    /// By what factor it shrinks in 1 sample
     fn pole(&self) -> f64 {
         let (g, half) = (self.g, self.k * 0.5);
         if g == 0.0 {
@@ -190,7 +190,7 @@ impl Part for Filter {
     }
 }
 
-/// いちばん軽い、1 次のフィルター（1 オクターブで 6 dB）
+/// The lightest one, a first-order filter (6 dB per octave)
 #[derive(Clone, Debug)]
 pub struct Pole {
     rate: f64,
@@ -201,14 +201,14 @@ pub struct Pole {
 }
 
 impl Default for Pole {
-    /// 何もしない
+    /// Does nothing
     fn default() -> Self {
         Pole { rate: FIRST_RATE, g: 0.0, a: 0.0, m: [1.0, 0.0], z: [0.0; MAX_CHANNELS] }
     }
 }
 
 impl Pole {
-    /// 音を始める前に呼ぶ
+    /// Call before the sound starts
     pub fn prepare(&mut self, s: &Setup) {
         self.rate = s.rate;
     }
@@ -216,19 +216,19 @@ impl Pole {
         self.g = warp(hz, self.rate);
         (self.a, self.m) = (self.g / (1.0 + self.g), m);
     }
-    /// `hz` より低い音を通す
+    /// Lets sound below `hz` through
     pub fn low_pass(&mut self, hz: f32) {
         self.set(hz, [0.0, 1.0]);
     }
-    /// `hz` より高い音を通す
+    /// Lets sound above `hz` through
     pub fn high_pass(&mut self, hz: f32) {
         self.set(hz, [1.0, -1.0]);
     }
-    /// 大きさは変えず、`hz` を境に、波のずれ方だけを変える
+    /// Leaves the level alone and changes only how the wave is shifted, with `hz` as the border
     pub fn all_pass(&mut self, hz: f32) {
         self.set(hz, [-1.0, 2.0]);
     }
-    /// 1 サンプル進める
+    /// Advances by 1 sample
     #[inline]
     pub fn next(&mut self, c: usize, x: f32) -> f32 {
         let x = f64::from(x);
@@ -253,7 +253,7 @@ impl Part for Pole {
     }
 }
 
-/// 直流（波の、上下への片寄り）を取り除く。5 Hz より下を切る
+/// Removes the offset of the waveform (when it leans up or down). Cuts below 5 Hz
 #[derive(Clone, Debug)]
 pub struct Dc(Pole);
 impl Default for Dc {
@@ -264,12 +264,12 @@ impl Default for Dc {
     }
 }
 impl Dc {
-    /// 音を始める前に呼ぶ
+    /// Call before the sound starts
     pub fn prepare(&mut self, s: &Setup) {
         self.0.prepare(s);
         self.0.high_pass(5.0);
     }
-    /// 1 サンプル進める
+    /// Advances by 1 sample
     #[inline]
     pub fn next(&mut self, c: usize, x: f32) -> f32 {
         self.0.next(c, x)
@@ -287,7 +287,7 @@ impl Part for Dc {
     }
 }
 
-/// 急な傾きのフィルター。1 オクターブで 6〜96 dB。通す側は平ら（バターワース）
+/// A steep filter. 6 to 96 dB per octave. The side that passes is flat (Butterworth)
 #[derive(Clone, Debug, Default)]
 pub struct Slope {
     one: Pole,
@@ -296,7 +296,7 @@ pub struct Slope {
     odd: bool,
 }
 impl Slope {
-    /// 音を始める前に呼ぶ
+    /// Call before the sound starts
     pub fn prepare(&mut self, s: &Setup) {
         self.one.prepare(s);
         self.two.iter_mut().for_each(|part| part.prepare(s));
@@ -310,15 +310,15 @@ impl Slope {
             two(part, (0.5 / (PI * turn / order as f64).cos()) as f32);
         }
     }
-    /// `hz` より低い音を通す。`hz` のところで −3 dB
+    /// Lets sound below `hz` through. −3 dB at `hz`
     pub fn low_pass(&mut self, hz: f32, db_per_octave: u32) {
         self.set(db_per_octave, |part| part.low_pass(hz), |part, q| part.low_pass(hz, q));
     }
-    /// `hz` より高い音を通す
+    /// Lets sound above `hz` through
     pub fn high_pass(&mut self, hz: f32, db_per_octave: u32) {
         self.set(db_per_octave, |part| part.high_pass(hz), |part, q| part.high_pass(hz, q));
     }
-    /// 1 サンプル進める
+    /// Advances by 1 sample
     #[inline]
     pub fn next(&mut self, c: usize, x: f32) -> f32 {
         let x = if self.odd { self.one.next(c, x) } else { x };
@@ -326,7 +326,7 @@ impl Slope {
     }
     fn sum(&self, of: impl Fn(&dyn Part) -> f64) -> f64 {
         let slowest = self.two[..self.count].iter().map(|part| of(part)).fold(if self.odd { of(&self.one) } else { 0.0 }, f64::max);
-        slowest * 1.5 // 段が重なると、いちばん長いものより少し延びる
+        slowest * 1.5 // with stages in a row, it lasts a little longer than the longest of them
     }
 }
 impl Part for Slope {
@@ -342,15 +342,15 @@ impl Part for Slope {
     }
 }
 
-/// 音を、高さで `N` 個の帯に分ける（2〜6）。全部を足すと、どの高さでも元の大きさに戻る（リンクウィッツ・ライリー、24 dB）
+/// Splits sound into `N` bands by frequency (2 to 6). Added together, every frequency is back at its original level (Linkwitz-Riley, 24 dB)
 #[derive(Clone, Debug)]
 pub struct Split<const N: usize> {
-    low: [[Filter; 2]; N],   // 1 つめは、低い音と、同じ分け目の波のずれの、両方を作る
-    align: [[Filter; N]; N], // 低いほうの帯にも、上の分け目のずれを付ける
+    low: [[Filter; 2]; N],   // the first makes both the low sound and the wave shift of the same split
+    align: [[Filter; N]; N], // gives the lower bands the shift of the splits above them as well
 }
 impl<const N: usize> Default for Split<N> {
     fn default() -> Self {
-        const { assert!(N >= 2 && N <= 6, "Split の帯は 2〜6") };
+        const { assert!(N >= 2 && N <= 6, "Split takes 2 to 6 bands") };
         let two = |_| [Filter::default(), Filter::default()];
         let mut split = Split { low: std::array::from_fn(two), align: std::array::from_fn(|_| std::array::from_fn(|_| Filter::default())) };
         split.set(&std::array::from_fn::<f32, N, _>(|i| 200.0 * 4.0_f32.powi(i as i32)));
@@ -358,11 +358,11 @@ impl<const N: usize> Default for Split<N> {
     }
 }
 impl<const N: usize> Split<N> {
-    /// 音を始める前に呼ぶ
+    /// Call before the sound starts
     pub fn prepare(&mut self, s: &Setup) {
         self.low.iter_mut().flatten().chain(self.align.iter_mut().flatten()).for_each(|part| part.prepare(s));
     }
-    /// 分け目の高さ（Hz）を、低い順に N − 1 個。足りなければ、前のまま。並びが逆なら、前の分け目と同じ高さにする
+    /// The split frequencies (Hz), N − 1 of them from low to high. Missing ones stay as they were. One that is out of order becomes the same as the split before it
     pub fn set(&mut self, hz: &[f32]) {
         const FLAT: f32 = std::f32::consts::FRAC_1_SQRT_2;
         let mut before = 0.0_f32;
@@ -372,7 +372,7 @@ impl<const N: usize> Split<N> {
             self.align[..i].iter_mut().for_each(|row| row[i].all_pass(before, FLAT));
         }
     }
-    /// 1 サンプル進める。低い帯から順に返る
+    /// Advances by 1 sample. Returns the bands from the lowest up
     #[inline]
     pub fn next(&mut self, c: usize, x: f32) -> [f32; N] {
         let mut out = [0.0; N];
@@ -381,7 +381,7 @@ impl<const N: usize> Split<N> {
             let [one, two] = &mut self.low[i];
             let (band, low) = one.step(c, rest);
             let low = two.step(c, low).1;
-            rest -= 2.0 * one.k * band + low; // 全域通過から、低い音を引いたもの
+            rest -= 2.0 * one.k * band + low; // the all-passed sound minus the low sound
             let aligned = self.align[i][i + 1..N - 1].iter_mut().fold(low, |x, part| x - 2.0 * part.k * part.step(c, x).0);
             out[i] = aligned as f32;
         }
@@ -404,7 +404,7 @@ impl<const N: usize> Part for Split<N> {
     }
 }
 
-/// 1 オクターブで 24 dB 下がる、つまみを回して歌わせるフィルター。戻る音を丸めるので、上げきっても割れない
+/// A filter that falls 24 dB per octave, made to sing as you turn the knob. The sound that is fed back is rounded off, so it does not break up even when turned all the way
 #[derive(Clone, Debug)]
 pub struct Ladder {
     rate: f64,
@@ -422,24 +422,24 @@ impl Default for Ladder {
     }
 }
 impl Ladder {
-    /// 音を始める前に呼ぶ
+    /// Call before the sound starts
     pub fn prepare(&mut self, s: &Setup) {
         self.rate = s.rate;
     }
-    /// `hz` より低い音を通す。`resonance` は 0〜1。0.91 から上では、`hz` の高さの音が鳴り続ける（`tail()` は無限になる）
+    /// Lets sound below `hz` through. `resonance` is 0 to 1. From 0.91 up, it keeps sounding at `hz` by itself (`tail()` becomes infinite)
     pub fn set(&mut self, hz: f32, resonance: f32) {
         self.g = warp(hz, self.rate);
         self.k = 4.4 * within(resonance, 0.0, 1.0);
         self.a = self.g / (1.0 + self.g);
         self.solve = 1.0 / (1.0 + self.k * self.a * self.a * self.a * self.a);
     }
-    /// 1 サンプル進める
+    /// Advances by 1 sample
     #[inline]
     pub fn next(&mut self, c: usize, x: f32) -> f32 {
         let z = &mut self.z[c];
         let a = self.a;
         let b = 1.0 - a;
-        // 戻る音を、1 サンプル遅らせずに求める：y = a⁴ u + s、u = x − k y
+        // Solves for the fed-back sound without delaying it by 1 sample: y = a⁴ u + s, u = x − k y
         let s = b * (z[3] + a * (z[2] + a * (z[1] + a * z[0])));
         let y = (a * a * a * a * f64::from(x) + s) * self.solve;
         let mut v = soft(f64::from(x) - self.k * y);
@@ -451,13 +451,13 @@ impl Ladder {
         (v * (1.0 + self.k * 0.5)) as f32
     }
     fn pole(&self) -> f64 {
-        // 戻す前の 4 つの重なった極 −1 が、k の 4 乗根だけ、斜めに開く
+        // The 4 poles that lie on top of each other at −1 before the feedback open diagonally by the fourth root of k
         let open = self.k.sqrt().sqrt() * std::f64::consts::FRAC_1_SQRT_2;
         let (re, im, g) = (open - 1.0, open, self.g);
         ((1.0 + g * re).hypot(g * im)) / ((1.0 - g * re).hypot(g * im))
     }
 }
-/// なめらかに −1〜1 に収める
+/// Smoothly brings it into −1 to 1
 #[inline]
 fn soft(x: f64) -> f64 {
     let x = x.clamp(-3.0, 3.0);
@@ -475,23 +475,23 @@ impl Part for Ladder {
     }
 }
 
-/// どの高さの音も、ちょうど 90 度ずれた 2 本の波にする。20 Hz より上で、ずれの誤りは 0.3 度まで
+/// Turns sound into two waves exactly 90 degrees apart at every frequency. Above 20 Hz the error is at most 0.3 degrees
 #[derive(Clone, Debug, Default)]
 pub struct Quadrature {
     a: [f64; QUARTERS],
-    z: [[[f64; 4]; QUARTERS]; MAX_CHANNELS], // 段ごとに、x の 1 つ前と 2 つ前、y の 1 つ前と 2 つ前
+    z: [[[f64; 4]; QUARTERS]; MAX_CHANNELS], // per stage: x one back and two back, y one back and two back
     late: [f64; MAX_CHANNELS],
     rate: f64,
 }
 const QUARTERS: usize = 12;
 impl Quadrature {
-    /// 音を始める前に呼ぶ
+    /// Call before the sound starts
     pub fn prepare(&mut self, s: &Setup) {
         self.rate = s.rate;
-        // 半分の高さで切る形を、4 分の 1 周まわしたもの。切り替わる所が、0 Hz といちばん上に来る
+        // The shape that cuts at half the frequency range, turned by a quarter. The places where it switches come to 0 Hz and to the very top
         self.a = ellipse(QUARTERS, 40.0 / s.rate);
     }
-    /// 1 サンプル進める。返すのは（波、それより 90 度進んだ波）。どちらも、入力とは少しずれている
+    /// Advances by 1 sample. Returns (the wave, the wave 90 degrees ahead of it). Both are shifted a little from the input
     #[inline]
     pub fn next(&mut self, c: usize, x: f32) -> (f32, f32) {
         let mut v = [f64::from(x); 2];
@@ -516,20 +516,20 @@ impl Part for Quadrature {
     }
 }
 
-/// 全部の高さを、同じ Hz だけずらす。倍音の並びが崩れて、金属のような音になる。小さくずらすと、ゆっくり回る
+/// Moves every frequency by the same number of Hz. The harmonics fall out of line and it sounds like metal. With a small shift it turns slowly
 #[derive(Clone, Debug, Default)]
 pub struct Shift {
     pair: Quadrature,
     turn: Turn,
-    now: [[[f64; 2]; 2]; MAX_CHANNELS], // 今の向きと、移る先の向き。(cos, sin) で持って、1 サンプルごとに少し回す
+    now: [[[f64; 2]; 2]; MAX_CHANNELS], // the current direction and the one it moves to. Held as (cos, sin) and turned a little every sample
     step: [f64; 2],
 }
 impl Shift {
-    /// 音を始める前に呼ぶ
+    /// Call before the sound starts
     pub fn prepare(&mut self, s: &Setup) {
         self.pair.prepare(s);
     }
-    /// 上げる Hz。マイナスなら下げる。`control()` で毎回呼ぶ
+    /// How many Hz to go up. Negative values go down. Call it in `control()` every time
     pub fn set(&mut self, cx: &Context, hz: f32) {
         self.turn.run(cx, within(hz, -20000.0, 20000.0), self.pair.rate);
         let point = |turn: f64| {
@@ -541,7 +541,7 @@ impl Shift {
         self.now = [[point(now), point(goal)]; MAX_CHANNELS];
         self.step = point(self.turn.step());
     }
-    /// 1 サンプル進める
+    /// Advances by 1 sample
     #[inline]
     pub fn next(&mut self, c: usize, x: f32) -> f32 {
         let (re, im) = self.pair.next(c, x);

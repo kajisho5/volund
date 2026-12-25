@@ -1,9 +1,9 @@
-//! 声の部品：和音、押し直し、席が足りないとき、忘れたあと
+//! Voice parts: chords, pressing again, when there are not enough seats, after a reset
 
 use super::*;
 use crate::effect::Note;
 
-/// 押している間だけ、鍵ごとに違う高さで鳴る。離すと 10 ms で消える
+/// Sounds only while pressed, at a pitch of its own for each key. After the release it is gone in 10 ms
 #[derive(Clone, Copy, Default)]
 struct Tone {
     rate: f32,
@@ -20,7 +20,7 @@ impl Voice for Tone {
     fn start(&mut self, note: &Note) {
         self.step = note.hz() / self.rate;
         self.wave = Osc::default();
-        self.size.reset(); // 席は使い回すので、前の音を残さない
+        self.size.reset(); // seats are used again, so nothing of the sound before is left
         self.size.start();
     }
     fn release(&mut self) {
@@ -41,7 +41,7 @@ fn choir<const N: usize>() -> Voices<Tone, N> {
     voices.prepare(&setup(FS));
     voices
 }
-/// 鍵の順に押し、`hold` サンプルずつ置いて、また離す
+/// Presses the keys in order, `hold` samples apart, then releases them the same way
 fn arpeggio<const N: usize>(voices: &mut Voices<Tone, N>, keys: &[u8], hold: usize) -> Vec<f32> {
     let mut out = Vec::new();
     for on in [true, false] {
@@ -60,7 +60,7 @@ fn the_same_after_a_reset() {
     let first = arpeggio(&mut voices, &keys, 700);
     voices.reset();
     assert_eq!(voices.next(), [0.0; 2]);
-    // 席の選び方まで同じでないと、足す順番が変わって、最後の桁が違ってくる
+    // unless even the choice of seats is the same, the order of adding changes and the last digit comes out different
     assert!(arpeggio(&mut voices, &keys, 700).iter().zip(&first).all(|(a, b)| a.to_bits() == b.to_bits()));
 }
 
@@ -74,13 +74,13 @@ fn silent_after_every_key_is_up() {
     assert_eq!((busy, voices.next()), (0, [0.0; 2]));
 }
 
-/// 席が足りないときは、いちばん古い声を譲る。そのつなぎ目で、跳ばない
+/// When there are not enough seats, the oldest voice gives way. There is no jump where one takes over from the other
 #[test]
 fn stealing_a_seat_does_not_click() {
     let mut voices = choir::<2>();
     let out = arpeggio(&mut voices, &[45, 57, 69, 60, 45], 911);
     let jump = out.windows(2).map(|x| (x[1] - x[0]).abs()).fold(0.0, f32::max);
-    // 3 つ重なったときの、普通の波のいちばん急な所
+    // the steepest place of an ordinary wave when 3 of them overlap
     let steepest = 0.1 * std::f32::consts::TAU * (440.0 + 261.7 + 220.0) / 48000.0;
     assert!(jump < 2.5 * steepest, "{jump} {steepest}");
 }
@@ -97,7 +97,7 @@ fn a_key_struck_twice_rings_once() {
     assert_eq!(busy, 1);
 }
 
-/// 音の高さは、鍵のとおり
+/// The pitch is what the key says
 #[test]
 fn pitch_follows_the_key() {
     for (key, hz) in [(69, 440.0), (57, 220.0), (72, 523.25)] {
@@ -109,7 +109,7 @@ fn pitch_follows_the_key() {
     }
 }
 
-/// 立ち上がり、落ち着く高さ、消えるまでの長さ
+/// The rise, the level it settles at, and the time until it is gone
 #[test]
 fn an_envelope_takes_the_time_it_is_given() {
     let mut size = Envelope::default();
@@ -122,7 +122,7 @@ fn an_envelope_takes_the_time_it_is_given() {
     assert!((size.next() - 0.5).abs() < 1e-3);
     size.release();
     let level = (0..9600).map(|_| size.next()).last().unwrap();
-    assert!((0.003..0.007).contains(&level), "{level}"); // 0.5 の 100 分の 1
+    assert!((0.003..0.007).contains(&level), "{level}"); // one hundredth of 0.5
     assert!(!size.done());
     (0..48000).for_each(|_| _ = size.next());
     assert!(size.done());

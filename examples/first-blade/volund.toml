@@ -2,7 +2,7 @@
 id       = "com.example.first-blade"
 name     = "First Blade"
 version  = "0.1.0"
-summary  = "入力を持ち上げて歪ませ、高い音を丸める"
+summary  = "Pushes the input into distortion and rounds off the highs"
 features = ["distortion"]
 
 [maker]
@@ -17,7 +17,7 @@ output = true
 [[param]]
 id      = "drive"
 name    = "Drive"
-help    = "歪みの量。上げるほど倍音が増え、音が前に出る"
+help    = "Amount of distortion. More of it adds harmonics and brings the sound forward"
 unit    = "dB"
 min     = 0.0
 max     = 24.0
@@ -26,7 +26,7 @@ default = 6.0
 [[param]]
 id      = "tone"
 name    = "Tone"
-help    = "高い音の丸め方。下げるほど暗く、耳に痛くない音になる"
+help    = "Rounds off the highs. Lower is darker and easier on the ears"
 unit    = "Hz"
 min     = 500.0
 max     = 20000.0
@@ -36,7 +36,7 @@ curve   = "log"
 [[param]]
 id      = "shape"
 name    = "Shape"
-help    = "歪み方。Soft はなだらか、Hard は角が立つ"
+help    = "Kind of distortion. Soft is gentle, Hard has sharp corners"
 steps   = ["Soft", "Hard"]
 default = "Soft"
 look    = "waveform"

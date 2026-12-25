@@ -1,4 +1,4 @@
-//! 残響
+//! Reverb
 
 use super::motion::Turn;
 use super::time::Head;
@@ -7,21 +7,21 @@ use crate::effect::{Context, GRID, MAX_CHANNELS, Setup};
 use crate::memory::Buffer;
 use std::f64::consts::PI;
 
-/// 残響。16 本の遅れを互いに混ぜ合わせて、部屋の響きを作る。返るのは、響きだけ。
+/// A reverb. It mixes 16 delays with each other to make the sound of a room. It returns only the reverb.
 ///
-/// 長さを変えても、響きの大きさはほとんど変わらない。だから、長さと量を別々に決められる
+/// Changing the length hardly changes the level, so the length and the amount can be set separately
 pub struct Reverb {
     rate: f64,
-    // 入口
-    wait: Buffer<[f32; MAX_CHANNELS]>, // 始まりまでの間
+    // The entrance
+    wait: Buffer<[f32; MAX_CHANNELS]>, // the wait before it begins
     wait_at: usize,
     wait_head: Head,
     smear: Buffer<[f32; SMEARS]>,
     smear_long: [usize; SMEARS],
-    // 部屋
+    // The room
     lines: Buffer<[f32; LINES]>,
     at: usize,
-    long: [f32; LINES], // 今の長さと、移る先の長さ（サンプル）
+    long: [f32; LINES], // the length now, and the length it moves to (samples)
     next: [f32; LINES],
     mix: f32,
     size: f32,
@@ -31,30 +31,30 @@ pub struct Reverb {
     sway: [f32; MOVING],
     sway_step: [f32; MOVING],
     depth: f64,
-    // 1 周ごとに減らす量
-    seconds: [f64; 3], // 低い・まん中・高い
+    // How much is taken away on every round
+    seconds: [f64; 3], // low, middle, high
     goal: Fades,
     now: Fades,
     now_step: Fades,
-    then: Fades, // 格子の終わりでの now
+    then: Fades, // now at the end of the cell
     pull: [f32; 2],
     corner: [f64; 2],
     low_z: [f32; LINES],
     high_z: [f32; LINES],
     cut: Pole,
     fresh: bool,
-    old: (f32, [f64; 2], [f64; 3]), // 減らす量を、いつの設定から計算したか
+    old: (f32, [f64; 2], [f64; 3]), // which settings the reduction was computed from
 }
-/// 1 本ごとの倍率。まん中、低い所を足す量、高い所に残す量、出口
+/// The gains for each delay: middle, what is added in the lows, what is left in the highs, the exit
 type Fades = [[f32; LINES]; 4];
 const LINES: usize = 16;
-const MOVING: usize = 4; // 長さをゆっくり揺らす遅れの数。初めの 4 本
-const SMEARS: usize = 8; // 左右で 4 段ずつ
-const SHORTEST: f64 = 0.021; // 秒。size が 1 のとき
+const MOVING: usize = 4; // the number of delays whose length sways slowly. The first 4
+const SMEARS: usize = 8; // 4 stages each for left and right
+const SHORTEST: f64 = 0.021; // seconds. With a size of 1
 const LONGEST: f64 = 0.083;
-const MOST: f64 = 2.0; // size の上限
-const WAIT: f64 = 0.5; // 秒
-const SWAY: f64 = 0.0012; // 秒。揺れの幅の上限
+const MOST: f64 = 2.0; // the upper limit of size
+const WAIT: f64 = 0.5; // seconds
+const SWAY: f64 = 0.0012; // seconds. The upper limit of how far it sways
 const SMEAR: [f64; SMEARS] = [0.0047, 0.0036, 0.0127, 0.0093, 0.0043, 0.0039, 0.0115, 0.0101];
 const HOLD: f32 = 0.62;
 
@@ -70,12 +70,12 @@ impl Default for Reverb {
     }
 }
 
-/// n 以上の、いちばん小さい素数。長さどうしに約数がないと、響きが固まらない
+/// The smallest prime number that is n or more. When the lengths have no common divisor, the reverb does not clump
 fn prime(n: usize) -> usize {
     let is = |n: usize| n > 1 && (2..).take_while(|k| k * k <= n).all(|k| !n.is_multiple_of(k));
     (n.max(2)..).find(|n| is(*n)).unwrap_or(n)
 }
-/// 16 個を、互いに全部混ぜる。強さの合計は変わらない（アダマール行列）
+/// Mixes all 16 with each other. The total strength does not change (Hadamard matrix)
 #[inline]
 fn blend(v: &mut [f32; LINES]) {
     for half in [1, 2, 4, 8] {
@@ -88,7 +88,7 @@ fn blend(v: &mut [f32; LINES]) {
 }
 
 impl Reverb {
-    /// 音を始める前に呼ぶ
+    /// Call before the sound starts
     pub fn prepare(&mut self, s: &Setup) {
         let count = |seconds: f64| (seconds * s.rate).ceil() as usize;
         self.rate = s.rate;
@@ -106,19 +106,19 @@ impl Reverb {
         self.tone(1.0, 250.0, 0.5, 5000.0);
         self.reset();
     }
-    /// 始まりまでの間（ミリ秒）。0〜500
+    /// The wait before it begins (milliseconds). 0 to 500
     pub fn wait(&mut self, milliseconds: f32) {
         self.wait_head.to((within(milliseconds, 0.0, 500.0) * 0.001 * self.rate).round().min(WAIT * self.rate));
     }
-    /// 低い音と高い音の長さ。`low` は、`low_hz` より下の長さがまん中の何倍か。`high` は、`high_hz` より上。0.1〜2
+    /// The length of low and high sound. `low` is how many times the middle length it lasts below `low_hz`. `high` is the same above `high_hz`. 0.1 to 2
     pub fn tone(&mut self, low: f32, low_hz: f32, high: f32, high_hz: f32) {
         (self.seconds[0], self.seconds[2]) = (within(low, 0.1, 2.0), within(high, 0.1, 2.0));
         self.corner = [within(low_hz, 20.0, 20000.0), within(high_hz, 20.0, 20000.0)];
     }
-    /// `control()` で毎回呼ぶ。60 dB 下がるまでの長さ（秒。0.1〜60）、部屋の大きさ（0.2〜2）、揺れ（0〜1。響きの金属っぽさが消える）
+    /// Call it in `control()` every time. The length until it falls by 60 dB (seconds, 0.1 to 60), the size of the room (0.2 to 2), the motion (0 to 1; takes away the metallic ring)
     pub fn set(&mut self, cx: &Context, seconds: f32, size: f32, motion: f32) {
         if self.lines.is_empty() {
-            return; // prepare() の前
+            return; // before prepare()
         }
         self.seconds[1] = within(seconds, 0.1, 60.0);
         let size = within(size, 0.2, MOST as f32) as f32;
@@ -126,7 +126,7 @@ impl Reverb {
         if self.mix == 0.0 && size != self.size {
             self.size = size;
             self.next = std::array::from_fn(|i| {
-                // 並びを散らして、どの本数を取っても、長さが偏らないようにする
+                // Scatter the order, so that the lengths are balanced however many of them are taken
                 let place = (i * 7 % LINES) as f64 / (LINES - 1) as f64;
                 prime((SHORTEST * (LONGEST / SHORTEST).powf(place) * f64::from(size) * self.rate) as usize) as f32
             });
@@ -138,14 +138,14 @@ impl Reverb {
         let ends = self.turn.ends();
         for i in 0..MOVING {
             let [from, to] = ends.map(|look| {
-                // 1 本ごとに、速さの比を変える。どれも整数の比なので、曲の位置だけで決まる
+                // A different ratio of speed for each one. All are whole-number ratios, so the song position alone decides them
                 let speed = (i + 2) as f64;
                 look.of(|turn| (0.5 - 0.5 * ((turn * speed + 0.25 * i as f64) * 2.0 * PI).cos()) * self.depth) as f32
             });
             (self.sway[i], self.sway_step[i]) = (from, (to - from) / GRID as f32);
         }
         self.fade();
-        // 倍率は、0.02 秒の時定数で近づける。格子の間は、直線でつなぐ
+        // The gains approach with a time constant of 0.02 seconds. Within a cell they are joined with straight lines
         let near = (1.0 - (-(GRID as f64) / (0.02 * self.rate)).exp()) as f32;
         self.now = if fresh { self.goal } else { self.then };
         for (kind, goal) in self.goal.iter().enumerate() {
@@ -156,7 +156,7 @@ impl Reverb {
             }
         }
     }
-    /// 1 周ごとに減らす量を、長さから決める
+    /// Works out how much is taken away on every round from the length
     fn fade(&mut self) {
         let now = (self.size, self.corner, self.seconds);
         if now == self.old {
@@ -174,18 +174,18 @@ impl Reverb {
             kept += gain(even) * gain(even);
         }
         self.pull = self.corner.map(|hz| (1.0 - (-2.0 * PI * (hz / self.rate).min(0.45)).exp()) as f32);
-        // 響きの強さの合計が、長さで変わらないように
+        // So that the total strength of the reverb does not change with the length
         self.goal[3] = [0.35 * (1.0 - kept / LINES as f64).max(1e-6).sqrt() as f32; LINES];
     }
-    /// 1 サンプル進める
+    /// Advances by 1 sample
     #[inline]
     pub fn next(&mut self, x: [f32; MAX_CHANNELS]) -> [f32; MAX_CHANNELS] {
         if self.lines.is_empty() {
-            return [0.0; MAX_CHANNELS]; // prepare() の前
+            return [0.0; MAX_CHANNELS]; // before prepare()
         }
         let at = self.at.wrapping_add(1);
         self.at = at;
-        // 始まりまでの間
+        // The wait before it begins
         let count = self.wait.len();
         self.wait_at = if self.wait_at + 1 == count { 0 } else { self.wait_at + 1 };
         let (wait, wait_at) = (&mut self.wait, self.wait_at);
@@ -199,7 +199,7 @@ impl Reverb {
             })
         });
         self.wait_head = heads[0];
-        // ぼかす。左右で 4 段ずつの全域通過
+        // Smear it. 4 all-pass stages each for left and right
         let mask = self.smear.len() - 1;
         let mut put = [0.0; SMEARS];
         for (i, put) in put.iter_mut().enumerate() {
@@ -209,7 +209,7 @@ impl Reverb {
             *v = old - *put * HOLD;
         }
         self.smear[at & mask] = put;
-        // 部屋を 1 周してきた音
+        // The sound that has gone once round the room
         let mask = self.lines.len() - 1;
         let lines = &self.lines;
         let read = |i: usize, long: f32| -> f32 {
@@ -233,18 +233,18 @@ impl Reverb {
                 (self.long, self.mix) = (self.next, 0.0);
             }
         }
-        let _ = self.turn.next(0); // 使うのは頭と終わりだけ。進めておく
+        let _ = self.turn.next(0); // only the start and the end are used. Just advance it
         for (sway, step) in self.sway.iter_mut().zip(self.sway_step) {
             *sway += step;
         }
         let mut out = [0.0_f32; MAX_CHANNELS];
         for i in 0..LINES {
-            // 左右で符号の並びを変えると、広がる
+            // Different patterns of signs for left and right make it wide
             let v = room[i] * self.now[3][i];
             out[0] += if i & 1 == 0 { v } else { -v };
             out[1] += if i & 2 == 0 { v } else { -v };
         }
-        // 高さごとに減らす
+        // Reduce it by frequency
         let [even, low, high, _] = &self.now;
         for i in 0..LINES {
             self.low_z[i] += (room[i] - self.low_z[i]) * self.pull[0];
@@ -259,7 +259,7 @@ impl Reverb {
         }
         blend(&mut room);
         for i in 0..LINES {
-            // 左を偶数の列へ、右を奇数の列へ。符号は、行列の列と重ならない並び
+            // Left goes into the even delays, right into the odd ones. The signs are a pattern that matches no column of the matrix
             let sign = if (0b0110_1001_1100_0011 >> i) & 1 == 0 { 1.0 } else { -1.0 };
             room[i] += v[i & 1] * sign;
         }

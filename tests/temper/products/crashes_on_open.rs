@@ -1,4 +1,4 @@
-//! 開いただけで落ちる
+//! Crashes just by being opened
 
 use volund::prelude::*;
 

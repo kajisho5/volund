@@ -1,4 +1,4 @@
-//! 落ちるリンゴ。床がしきい値。コンプレッサーが下げた分だけ跳ね上がり、落ちて、弾んで、止まる。跡は、連続写真のように残る
+//! A falling apple. The floor is the threshold. It jumps by as much as the compressor turned down, falls, bounces and stops. The trail stays like a strobe photograph
 
 use crate::view::gauge::{Gauge, Reads};
 use crate::view::kit::show::{HIGH, plot};
@@ -19,25 +19,25 @@ pub const ENTRY: Entry = Entry {
 };
 
 const TICK: f32 = 1.0 / 120.0;
-const PAST: usize = 420; // 跡を残す数。3.5 秒
-const STROBE: usize = 12; // 連続写真の間隔。10 分の 1 秒
-const BOUNCE: f32 = 0.5; // 床で跳ね返る速さの割合
+const PAST: usize = 420; // how much of the trail to keep. 3.5 seconds
+const STROBE: usize = 12; // time between the shots of the strobe photograph. A tenth of a second
+const BOUNCE: f32 = 0.5; // share of the speed that is left after bouncing off the floor
 const FLOOR: f32 = HIGH - 30.0;
 const ROOF: f32 = 26.0;
 
 struct Apple {
     wide: f32,
     max: f32,
-    /// 一覧では、届いた音から作る：しきい値 −20 dB、4:1。製品では、下げた分がそのまま届く
+    /// On the list, made from the sound that arrives: threshold −20 dB, 4:1. In a product, the amount turned down arrives as it is
     sample: bool,
-    cut: f32, // いま下げている分（dB）
-    tall: f32, // 床からの高さ（dB）
+    cut: f32, // by how much it is turned down now (dB)
+    tall: f32, // height above the floor (dB)
     speed: f32,
-    aim: f32, // いまの勢いで届く高さ
-    past: Vec<f32>, // 高さの跡
+    aim: f32, // how high it gets with the speed it has now
+    past: Vec<f32>, // the trail of heights
     place: usize,
     rest: f32,
-    most: f32, // いちばん下げた所
+    most: f32, // the most it was turned down
     mark: Spring,
     since: f32,
     held: bool,
@@ -50,13 +50,13 @@ impl Apple {
             since: 9.0, held: false,
         }
     }
-    /// 重力（dB/秒²）。目盛りの半分まで上がって落ちるのに、1.1 秒
+    /// Gravity (dB/second²). Going up to half the scale and falling again takes 1.1 seconds
     fn pull(&self) -> f32 {
         self.max * 0.5 * 8.0 / (1.1 * 1.1)
     }
     fn tick(&mut self) {
         let pull = self.pull();
-        // いまの勢いで届く高さより、下げた分が大きければ、そこまで届くように投げ直す
+        // If it is turned down by more than the height it gets to with the speed it has, throw it again so that it gets there
         if self.cut > self.aim + 0.02 {
             self.speed = (2.0 * pull * (self.cut - self.tall)).sqrt();
             self.aim = self.cut;
@@ -65,7 +65,7 @@ impl Apple {
             self.tall += self.speed * TICK - 0.5 * pull * TICK * TICK;
             self.speed -= pull * TICK;
             if self.tall <= 0.0 {
-                // 床に着いた。まだ下げていれば、その高さまでまた上がる。小さく弾むだけになったら、止まる
+                // It reached the floor. If the level is still turned down, it goes up to that height again. Once it only hops a little, it stops
                 self.aim = self.cut.max(self.aim * BOUNCE * BOUNCE);
                 if self.aim < self.max * 0.004 {
                     self.aim = 0.0;
@@ -80,7 +80,7 @@ impl Apple {
     fn y(&self, tall: f32) -> f32 {
         FLOOR - (FLOOR - ROOF) * (tall / self.max).min(1.0)
     }
-    /// いまのリンゴの、横の場所。左から右へ進み、跡は左へ流れる
+    /// Where the apple is now, across. It moves from left to right, and the trail flows to the left
     fn right(&self) -> f32 {
         self.wide - 74.0
     }
@@ -94,7 +94,7 @@ impl Apple {
             let left = 1.0 - ago as f32 / PAST as f32;
             (place(ago), 1.2, if flies(ago) { 0.5 * left } else { 0.0 })
         }));
-        // 連続写真。写した時刻は動かないので、玉は跡に付いて流れる
+        // The strobe photograph. The times of the shots do not move, so the balls flow along with the trail
         for ago in (self.place % STROBE..PAST).step_by(STROBE) {
             let left = 1.0 - ago as f32 / PAST as f32;
             if flies(ago) {
@@ -102,7 +102,7 @@ impl Apple {
             }
         }
         let now = at(self.right(), self.y(self.tall) - r);
-        // 実と、軸
+        // The fruit, and the stalk
         to.dot(at(now.x - 2.3, now.y), r, 1.0);
         to.dot(at(now.x + 2.3, now.y), r, 1.0);
         to.run([(at(now.x, now.y - r + 1.0), 1.8, 1.0), (at(now.x + 1.0, now.y - r - 3.5), 1.8, 1.0), (at(now.x + 3.5, now.y - r - 6.5), 1.8, 1.0)]);
@@ -186,7 +186,7 @@ mod tests {
     use crate::tests::play;
     use std::f32::consts::TAU;
 
-    /// しきい値 −20 dB・4:1 に −8 dBFS を入れると、9.0 dB の高さまで跳ねる
+    /// With −8 dBFS into a threshold of −20 dB and 4:1, it jumps 9.0 dB high
     #[test]
     fn it_is_thrown_as_high_as_the_cut() {
         let mut apple = Apple::new(LARGE, 18.0, true);
@@ -196,7 +196,7 @@ mod tests {
         assert_eq!(apple.says(), "Most reduction 9.0 dB");
     }
 
-    /// 製品から届いた値は、そのまま使う。床で、半分の速さに落ちながら弾む
+    /// A value that comes from a product is used as it is. It bounces on the floor, dropping to half the speed
     #[test]
     fn it_falls_and_bounces_to_rest() {
         let mut apple = Apple::new(LARGE, 24.0, false);
@@ -216,13 +216,13 @@ mod tests {
             }
         }
         assert!((peaks[0] - 12.0).abs() < 0.1, "{peaks:?}");
-        assert!((peaks[1] - 3.0).abs() < 0.3, "{peaks:?}"); // 速さが半分なら、高さは 4 分の 1
+        assert!((peaks[1] - 3.0).abs() < 0.3, "{peaks:?}"); // at half the speed, a quarter of the height
         give(&mut apple, 0.0, 6.0);
         assert_eq!((apple.tall, apple.speed), (0.0, 0.0));
         assert!(!apple.step(0.02));
     }
 
-    /// しきい値より下の音では、動かない
+    /// A sound below the threshold does not move it
     #[test]
     fn quiet_sound_leaves_it_on_the_floor() {
         let mut apple = Apple::new(LARGE, 18.0, true);

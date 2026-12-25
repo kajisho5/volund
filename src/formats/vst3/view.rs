@@ -1,4 +1,4 @@
-//! VST3 の、窓の口
+//! The window interface of VST3
 
 use super::{Component, Handler, abi, complain, lock, release, to_normal};
 use crate::runtime::instance::shielded;
@@ -13,7 +13,7 @@ use std::mem::offset_of;
 use std::ptr::{NonNull, null_mut};
 use std::sync::atomic::{AtomicU32, Ordering};
 
-/// 頭に、部品ごとの関数の表が並ぶ
+/// The tables of functions, one per interface, are lined up at the head
 #[repr(C)]
 pub(super) struct View {
     view: *const abi::View,
@@ -21,15 +21,15 @@ pub(super) struct View {
     #[cfg(target_os = "linux")]
     timer: *const abi::Timer,
     references: AtomicU32,
-    owner: *const Component, // 参照の数を 1 つ増やしてある
-    inside: Room<Inside>,    // メインスレッドだけが使う
+    owner: *const Component, // its reference count has been raised by one
+    inside: Room<Inside>,    // only the main thread uses it
 }
 
 struct Inside {
     window: Window,
     frame: Option<Held<abi::Frame>>,
     #[cfg(target_os = "linux")]
-    clock: Option<Held<abi::RunLoop>>, // Linux では、時計はホストから借りる
+    clock: Option<Held<abi::RunLoop>>, // on Linux, the clock is borrowed from the host
 }
 
 const VIEW: usize = offset_of!(View, view);
@@ -37,42 +37,42 @@ const SCALING: usize = offset_of!(View, scaling);
 #[cfg(target_os = "linux")]
 const TIMER: usize = offset_of!(View, timer);
 
-/// ホストの部品。参照の数は、作るときに増やし、消えるときに減らす
+/// An object of the host. The reference count goes up when this is made and down when it goes away
 struct Held<T>(NonNull<Object<T>>);
 
 impl<T> Held<T> {
     /// # Safety
-    /// `raw` は、null か、ホストが用意した正しいもの
+    /// `raw` is null or a correct one that the host prepared
     unsafe fn new(raw: *mut Object<T>) -> Option<Self> {
         let raw = NonNull::new(raw)?;
-        // SAFETY: どの表も、頭は Unknown
+        // SAFETY: every table has Unknown at its head
         unsafe { ((*raw.cast::<Object<abi::Unknown>>().as_ref().table).add_ref)(raw.as_ptr().cast()) };
         Some(Held(raw))
     }
     fn table(&self) -> &T {
-        // SAFETY: 参照の数を増やしてあるので、生きている
+        // SAFETY: the reference count was raised, so it is alive
         unsafe { &*self.0.as_ref().table }
     }
     fn this(&self) -> *mut c_void {
         self.0.as_ptr().cast()
     }
-    /// 同じものの、別の口
+    /// Another interface of the same object
     fn query<U>(&self, id: &abi::Id) -> Option<Held<U>> {
         let mut to = null_mut();
-        // SAFETY: table() と同じ。もらった口は、もう参照の数が増えている
+        // SAFETY: the same as table(). The interface received already has its reference count raised
         let answer = unsafe { ((*self.0.cast::<Object<abi::Unknown>>().as_ref().table).query)(self.this(), id, &raw mut to) };
         NonNull::new(to.cast()).filter(|_| answer == Answer::OK).map(Held)
     }
 }
 impl<T> Drop for Held<T> {
     fn drop(&mut self) {
-        // SAFETY: 作ったときに増やした分を返す
+        // SAFETY: gives back what was added when it was made
         unsafe { ((*self.0.cast::<Object<abi::Unknown>>().as_ref().table).release)(self.this()) };
     }
 }
 
 impl View {
-    /// 参照の数は 1
+    /// The reference count is 1
     pub(super) fn make(owner: &Component) -> *mut View {
         owner.references.fetch_add(1, Ordering::Relaxed);
         let inside = Inside {
@@ -93,7 +93,7 @@ impl View {
     }
 
     fn owner(&self) -> &Component {
-        // SAFETY: make() で参照の数を増やしてあるので、生きている
+        // SAFETY: make() raised the reference count, so it is alive
         unsafe { &*self.owner }
     }
     fn with<R>(&self, f: impl FnOnce(&mut Inside) -> R) -> Option<R> {
@@ -105,19 +105,19 @@ impl View {
         let Some(mut inside) = self.inside.try_enter() else { return Answer::NO };
         #[cfg(target_os = "linux")]
         let Some(clock) = inside.frame.as_ref().and_then(|frame| frame.query::<abi::RunLoop>(&abi::RUN_LOOP)) else {
-            complain(&format!("{}: 窓を開けなかった（ホストが IRunLoop を持っていない）", owner.unit.it.info().name.to_string_lossy()));
+            complain(&format!("{}: the window could not be opened (the host has no IRunLoop)", owner.unit.it.info().name.to_string_lossy()));
             return Answer::NO;
         };
-        // SAFETY: 窓は、View が消える前に閉じる
+        // SAFETY: the window closes before View goes away
         let beat = Beat { call: |to| unsafe { &*to.cast::<View>() }.beat(), to: std::ptr::from_ref(self).cast() };
         if let Err(why) = inside.window.attach(parent.addr(), beat) {
-            complain(&format!("{}: 窓を開けなかった（{why}）", owner.unit.it.info().name.to_string_lossy()));
+            complain(&format!("{}: the window could not be opened ({why})", owner.unit.it.info().name.to_string_lossy()));
             return Answer::NO;
         }
         inside.window.show();
         #[cfg(target_os = "linux")]
         {
-            // SAFETY: 時計は生きている。自分は、removed() で外すまで生きている
+            // SAFETY: the clock is alive. This lives until removed() takes it off
             let answer = unsafe { (clock.table().register_timer)(clock.this(), self.as_timer(), BEAT.into()) };
             inside.clock = Some(clock);
             if answer != Answer::OK {
@@ -134,7 +134,7 @@ impl View {
     fn detach(&self) {
         #[cfg(target_os = "linux")]
         if let Some(clock) = self.with(|inside| inside.clock.take()).flatten() {
-            // SAFETY: attach() と同じ
+            // SAFETY: the same as attach()
             unsafe { (clock.table().unregister_timer)(clock.this(), self.as_timer()) };
         }
         let acts = self.with(|inside| {
@@ -145,7 +145,7 @@ impl View {
         self.act(&acts.unwrap_or_default());
     }
 
-    /// 窓を 1 回分動かす
+    /// Moves the window on by one frame
     fn beat(&self) {
         let owner = self.owner();
         let acts = self.with(|inside| inside.window.tick(&owner.unit.it)).unwrap_or_default();
@@ -153,7 +153,7 @@ impl View {
         owner.serve();
     }
 
-    /// 利用者がしたことを、ホストに伝える。音には、ホストから process() で届く
+    /// Tells the host what the user did. It reaches the sound from the host, through process()
     fn act(&self, acts: &[Act]) {
         if acts.is_empty() {
             return;
@@ -168,13 +168,13 @@ impl View {
                 Act::Grab(_) | Act::Free(_) => {}
             }
             let Some(handler) = &handler else { continue };
-            // SAFETY: 参照の数を増やしてあるので、生きている
+            // SAFETY: the reference count was raised, so it is alive
             unsafe {
                 match *act {
                     Act::Grab(i) => (handler.table().begin_edit)(handler.this(), it.param(i).n),
                     Act::Turn(i, x) => (handler.table().perform_edit)(handler.this(), it.param(i).n, to_normal(it.param(i), x)),
                     Act::Free(i) => (handler.table().end_edit)(handler.this(), it.param(i).n),
-                    Act::Press(_) => continue, // つまみではないので、ホストには知らせない
+                    Act::Press(_) => continue, // it is not a knob, so the host is not told
                 }
             };
         }
@@ -184,7 +184,7 @@ impl View {
 impl Drop for View {
     fn drop(&mut self) {
         self.detach();
-        // SAFETY: make() で増やした分を返す
+        // SAFETY: gives back what make() added
         unsafe { release::<{ super::COMPONENT }>(self.owner.cast_mut().cast()) };
     }
 }
@@ -197,11 +197,11 @@ fn size_of(rect: &Rect) -> (u32, u32) {
     (long(rect.left, rect.right), long(rect.top, rect.bottom))
 }
 
-/// `this` は、View の頭から FACE バイトの所を指している。途中で panic しても、ホストへ漏らさない
+/// `this` points FACE bytes from the head of View. Even if it panics halfway, nothing leaks to the host
 macro_rules! methods {
     ($(fn $name:ident($me:ident $(, $arg:ident: $t:ty)*) -> $r:ty $body:block)*) => { $(
         unsafe extern "system" fn $name<const FACE: usize>(this: *mut c_void $(, $arg: $t)*) -> $r {
-            // SAFETY: ホストは、create_view() か query() が返したものを、最後の release() までの間だけ渡す
+            // SAFETY: the host passes what create_view() or query() returned, and only until the last release()
             let $me = unsafe { &*this.byte_sub(FACE).cast::<View>() };
             shielded(|| $body).unwrap_or_default()
         }
@@ -209,7 +209,7 @@ macro_rules! methods {
 }
 
 unsafe extern "system" fn query<const FACE: usize>(this: *mut c_void, id: *const abi::Id, to: *mut *mut c_void) -> Answer {
-    // SAFETY: methods! と同じ。id と to は、ホストが用意した正しいもの
+    // SAFETY: the same as in methods!. id and to are correct ones that the host prepared
     unsafe {
         let face = match id.read_unaligned() {
             abi::UNKNOWN | abi::VIEW => VIEW,
@@ -228,12 +228,12 @@ unsafe extern "system" fn query<const FACE: usize>(this: *mut c_void, id: *const
     Answer::OK
 }
 unsafe extern "system" fn let_go<const FACE: usize>(this: *mut c_void) -> u32 {
-    // SAFETY: methods! と同じ
+    // SAFETY: the same as in methods!
     unsafe {
         let me = this.byte_sub(FACE).cast::<View>();
         let left = (*me).references.fetch_sub(1, Ordering::AcqRel) - 1;
         if left == 0 {
-            // make() の Box を元に戻す。もう、だれも使っていない
+            // Turns it back into the Box from make(). Nobody uses it any more
             let _ = shielded(|| drop(Box::from_raw(me)));
         }
         left
@@ -241,51 +241,51 @@ unsafe extern "system" fn let_go<const FACE: usize>(this: *mut c_void) -> u32 {
 }
 
 /// # Safety
-/// `kind` は、null か、終わりに 0 のある文字
+/// `kind` is null or text that ends in 0
 unsafe fn suits(kind: *const c_char) -> bool {
-    // SAFETY: 呼ぶ側の約束どおり
+    // SAFETY: as the caller promised
     !kind.is_null() && unsafe { CStr::from_ptr(kind) } == KIND.1
 }
 
-// SAFETY（ここから下の methods! の中）：渡されるポインターは、VST3 の決まりのとおり、ホストが用意した正しいもの
+// SAFETY (inside every methods! from here down): the pointers passed in are correct ones that the host prepared as VST3 prescribes
 methods! {
     fn add_ref(me) -> u32 { me.references.fetch_add(1, Ordering::Relaxed) + 1 }
 
-    // SAFETY: 上に書いたとおり
+    // SAFETY: as written above
     fn is_supported(_me, kind: *const c_char) -> Answer { unsafe { suits(kind) }.into() }
     fn attached(me, parent: *mut c_void, kind: *const c_char) -> Answer {
-        // SAFETY: 上に書いたとおり
+        // SAFETY: as written above
         if unsafe { suits(kind) } { me.attach(parent) } else { Answer::INVALID }
     }
     fn removed(me) -> Answer {
         me.detach();
         Answer::OK
     }
-    // 窓は、マウスもキーも OS から直接受け取る
+    // The window receives both the mouse and the keys directly from the OS
     fn on_wheel(_me, _distance: f32) -> Answer { Answer::NO }
     fn on_key(_me, _key: u16, _code: i16, _modifiers: i16) -> Answer { Answer::NO }
     fn on_focus(_me, _on: u8) -> Answer { Answer::NO }
     fn size(me, to: *mut Rect) -> Answer {
         let size = me.with(|inside| rect(inside.window.size()));
-        // SAFETY: 上に書いたとおり
+        // SAFETY: as written above
         unsafe { super::give(to, size) }
     }
     fn on_size(me, new: *mut Rect) -> Answer {
-        // SAFETY: 上に書いたとおり
+        // SAFETY: as written above
         let Some(new) = (unsafe { new.as_ref() }) else { return Answer::INVALID };
         let (width, height) = size_of(new);
         me.with(|inside| inside.window.resize(width, height)).is_some().into()
     }
     fn set_frame(me, frame: *mut Object<abi::Frame>) -> Answer {
-        // SAFETY: 上に書いたとおり
+        // SAFETY: as written above
         let frame = unsafe { Held::new(frame) };
-        // 前のものは、部屋を出てから放す。ホストが、この中でまた呼ぶことがある
+        // The previous one is released after leaving the room. The host may call again inside this
         let before = me.with(|inside| std::mem::replace(&mut inside.frame, frame));
         before.is_some().into()
     }
     fn can_resize(_me) -> Answer { Answer::OK }
     fn check_size(me, wanted: *mut Rect) -> Answer {
-        // SAFETY: 上に書いたとおり
+        // SAFETY: as written above
         let Some(wanted) = (unsafe { wanted.as_mut() }) else { return Answer::INVALID };
         let (width, height) = size_of(wanted);
         let Some((width, height)) = me.with(|inside| inside.window.fit(width, height)) else { return Answer::NO };
@@ -295,7 +295,7 @@ methods! {
 
     fn set_scale(me, factor: f32) -> Answer {
         let Some((true, open, frame)) = me.with(|inside| {
-            // 開いたあとの大きさは、ホストの枠が決める
+            // Once open, the host's frame decides the size
             let frame = inside.frame.as_ref().and_then(|frame| frame.query::<abi::Frame>(&abi::FRAME));
             (inside.window.scale(factor), inside.window.is_open(), frame)
         }) else {
@@ -303,7 +303,7 @@ methods! {
         };
         if let Some(frame) = frame.filter(|_| open) {
             let mut wanted = me.with(|inside| rect(inside.window.size())).unwrap_or_default();
-            // SAFETY: 枠は生きている。自分の頭は、窓の表
+            // SAFETY: the frame is alive. At the head of this is the table of the window
             unsafe { (frame.table().resize)(frame.this(), std::ptr::from_ref(me).cast_mut().cast(), &raw mut wanted) };
         }
         Answer::OK

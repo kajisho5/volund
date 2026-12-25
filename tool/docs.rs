@@ -1,4 +1,4 @@
-//! volund docs：道具の中に入れた説明書を、章か言葉で引く（docs/spec.md 17.1）
+//! volund docs: looks things up in the guides kept inside the tool, by chapter or by word (docs/spec.md 17.1)
 
 use crate::cli::{Args, Opt};
 use crate::report::{Done, Problem, Report, USAGE};
@@ -6,29 +6,29 @@ use crate::text::{half, nearest, pick, say};
 use crate::value::{Value, table};
 use std::collections::BTreeSet;
 
-/// 名前、日本語、英語
+/// Name, Japanese, English
 const BOOKS: [(&str, &str, &str); 5] = [
-    ("guide", include_str!("../docs/ai.md"), include_str!("../docs/en/ai.md")),
-    ("parts", include_str!("../docs/parts.md"), include_str!("../docs/en/parts.md")),
-    ("window", include_str!("../docs/window.md"), include_str!("../docs/en/window.md")),
-    ("looks", include_str!("../docs/looks.md"), include_str!("../docs/en/looks.md")),
-    ("spec", include_str!("../docs/spec.md"), include_str!("../docs/en/spec.md")),
+    ("guide", include_str!("../docs/ja/ai.md"), include_str!("../docs/ai.md")),
+    ("parts", include_str!("../docs/ja/parts.md"), include_str!("../docs/parts.md")),
+    ("window", include_str!("../docs/ja/window.md"), include_str!("../docs/window.md")),
+    ("looks", include_str!("../docs/ja/looks.md"), include_str!("../docs/looks.md")),
+    ("spec", include_str!("../docs/ja/spec.md"), include_str!("../docs/spec.md")),
 ];
-/// 探したときに出す章の数
+/// The number of chapters shown by a search
 const SHOWN: usize = 8;
-/// これより長い例からは、その言葉の前後だけを出す
+/// From an example longer than this, only the part around the word is shown
 const LONG: usize = 12;
 
 pub fn options() -> Vec<Opt> {
     vec![Opt::flag("WORD", pick("guide・parts・window・looks・spec と章の番号か、探す言葉", "guide, parts, window, looks or spec and a chapter, or words to look for")).many()]
 }
 
-/// 番号のある見出しから始まる、ひと続き。はじめの章より前は、番号が空
+/// A stretch that begins at a heading with a number. For the part before the first chapter, the number is empty
 struct Chapter<'a> {
     number: &'a str,
     title: &'a str,
-    text: &'a str, // 下の章も含めた全部
-    own: &'a str,  // 次の番号の前まで
+    text: &'a str, // all of it, including the chapters below
+    own: &'a str,  // up to the next number
 }
 
 impl Chapter<'_> {
@@ -53,14 +53,14 @@ fn chapters(book: &str) -> Vec<Chapter<'_>> {
     all.map(|(i, &(start, level, number, title))| Chapter { number, title, text: &book[start..next(i, level)], own: &book[start..next(i, 3)] }).collect()
 }
 
-// ---- 探す ----
+// ---- Searching ----
 
-/// 探すときのひとまとまり。表は 1 行ずつ、箇条書きは 1 つずつ
+/// One unit of a search. In a table each row, in a list each item
 #[derive(Clone, Copy, PartialEq)]
 enum Kind<'a> {
     Heading,
     Code,
-    Row(&'a str), // 表の見出しの 2 行
+    Row(&'a str), // the 2 lines of the table heading
     Item,
     Text,
 }
@@ -114,7 +114,7 @@ fn blocks(text: &str) -> Vec<Block<'_>> {
     found
 }
 
-/// text の中の word。英数字で始まる・終わる側は、語の切れ目だけ。どちらも小文字にしてある
+/// word inside text. Where it begins or ends with a letter or digit, only at a word boundary. Both are already in lower case
 fn has(text: &str, word: &str, whole: bool) -> bool {
     let is_part = |c: Option<char>| c.is_some_and(|c| c.is_ascii_alphanumeric());
     text.match_indices(word).any(|(at, _)| {
@@ -123,7 +123,7 @@ fn has(text: &str, word: &str, whole: bool) -> bool {
     })
 }
 
-/// 0 なら、ない。大きいほど、その言葉そのものの説明
+/// 0 if it is not there. The larger, the more it is the description of the word itself
 fn score(block: &Block, words: &[String], whole: bool) -> usize {
     let text = block.1.to_lowercase();
     if !words.iter().all(|word| has(&text, word, whole)) {
@@ -132,7 +132,7 @@ fn score(block: &Block, words: &[String], whole: bool) -> usize {
     let ticked = |text: &str, fits: &dyn Fn(&str) -> bool| text.split('`').skip(1).step_by(2).any(fits);
     let cell = text.split('|').nth(1).unwrap_or_default().trim();
     let one = |word: &String| match block.0 {
-        Kind::Row(_) if cell.trim_matches('`').split(' ').next() == Some(word) => 6, // その行が、その言葉の説明
+        Kind::Row(_) if cell.trim_matches('`').split(' ').next() == Some(word) => 6, // this row is the description of the word
         Kind::Row(_) if ticked(cell, &|one| one == word) => 5,
         Kind::Row(_) if ticked(cell, &|one| one.strip_suffix(word.as_str()).is_some_and(|left| left.ends_with('.'))) => 4,
         Kind::Heading => 3,
@@ -143,7 +143,7 @@ fn score(block: &Block, words: &[String], whole: bool) -> usize {
     words.iter().map(one).max().unwrap_or_default()
 }
 
-/// 長い例の、その言葉がある行と、前後の 2 行
+/// In a long example, the lines with the word and the 2 lines before and after
 fn around(code: &str, words: &[String]) -> String {
     let lines: Vec<_> = code.lines().collect();
     if lines.len() <= LONG {
@@ -160,7 +160,7 @@ fn around(code: &str, words: &[String]) -> String {
     format!("{}\n{}\n```", lines[0], out.join("\n"))
 }
 
-/// 1 つの章の、当たったまとまりをつなぐ。見出しだけが当たったら、すぐ下のまとまりも見せる
+/// Joins the units that matched in one chapter. If only a heading matched, the unit right below it is shown too
 fn joined(blocks: &[Block], words: &[String], whole: bool) -> String {
     let mut out = String::new();
     let mut last = None;
@@ -169,7 +169,7 @@ fn joined(blocks: &[Block], words: &[String], whole: bool) -> String {
         if score(block, words, whole) == 0 && !under || block.0 == Kind::Heading {
             continue;
         }
-        let near = last == Some(block.0) && block.0 != Kind::Text && block.0 != Kind::Code; // 同じ表の行と、続いた箇条書き
+        let near = last == Some(block.0) && block.0 != Kind::Text && block.0 != Kind::Code; // rows of the same table, and list items in a row
         if last.is_some() {
             out += if near { "\n" } else { "\n\n" };
         }
@@ -185,7 +185,7 @@ fn joined(blocks: &[Block], words: &[String], whole: bool) -> String {
     out
 }
 
-/// 番号、題、文、点。言葉そのものの説明に近いほうから
+/// Number, title, text, score. The closest to a description of the word itself comes first
 type Found = Vec<(String, String, String, usize)>;
 
 fn search(books: &[(&str, &str)], words: &[String], whole: bool) -> Found {
@@ -199,15 +199,15 @@ fn search(books: &[(&str, &str)], words: &[String], whole: bool) -> Found {
             }
         }
     }
-    found.sort_by_key(|one| std::cmp::Reverse(one.3)); // 同じ点なら、本の順
+    found.sort_by_key(|one| std::cmp::Reverse(one.3)); // with the same score, in the order of the books
     found
 }
 
-// ---- 動かす ----
+// ---- Running ----
 
 pub fn run(args: &Args, report: &mut Report) -> Done<()> {
     let books = BOOKS.map(|(name, ja, en)| (name, pick(ja, en)));
-    let more = pick("", " --lang en"); // 出したコマンドを、そのまま打てるように
+    let more = pick(" --lang ja", ""); // so that the command shown can be typed as it is
     let words: Vec<_> = args.texts("WORD").iter().map(|word| half(word).trim().to_lowercase()).filter(|word| !word.is_empty()).collect();
     let Some(first) = words.first() else {
         list(&books, more, report);
@@ -257,7 +257,7 @@ fn list(books: &[(&str, &str)], more: &str, report: &mut Report) {
 fn find(books: &[(&str, &str)], words: &[String], more: &str, report: &mut Report) -> Done<()> {
     let mut found = search(books, words, true);
     if found.is_empty() {
-        found = search(books, words, false); // 語の途中でも
+        found = search(books, words, false); // even in the middle of a word
     }
     let asked = words.join(" ");
     if found.is_empty() {

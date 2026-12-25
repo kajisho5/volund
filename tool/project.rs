@@ -1,4 +1,4 @@
-//! 製品の設定（volund.toml）。書き方の決まりは docs/spec.md 3 章
+//! The settings of a product (volund.toml). The rules for writing it are in docs/spec.md, chapter 3
 
 use crate::names::{self, TAKEN};
 use crate::report::{Done, Problem, Report, Stop, USAGE};
@@ -25,22 +25,22 @@ pub struct Param {
     pub unit: String,
     pub min: f64,
     pub max: f64,
-    pub default: f64,       // 段階のあるものは、何番目か
-    pub steps: Vec<String>, // 空なら連続する値
+    pub default: f64,       // for a knob with steps, which one it is
+    pub steps: Vec<String>, // if empty, a continuous value
     pub curve: String,
     pub k: f64,
     pub min_label: Option<String>,
     pub max_label: Option<String>,
-    pub look: Option<String>, // 窓での見た目
-    pub short: Vec<String>, // 操作卓に出す名前。長い順
+    pub look: Option<String>, // how it looks in the window
+    pub short: Vec<String>, // the names shown on a control surface, longest first
     pub smooth_ms: f64,
     pub automate: bool,
     pub restart: bool,
-    pub frame: bool,         // 共通の枠が受け持つもの（volund.bypass など）
-    pub line: Option<usize>, // id が書いてある行
+    pub frame: bool,         // handled by the common frame (such as volund.bypass)
+    pub line: Option<usize>, // the line on which the id is written
 }
 
-/// 窓に出す、測った値
+/// A measured value shown in the window
 #[derive(Clone, Debug)]
 pub struct Readout {
     pub id: String,
@@ -53,20 +53,20 @@ pub struct Readout {
 }
 
 impl Readout {
-    /// 製品が show() で渡すものか。ほかは、土台が測る
+    /// Is it one the product hands over with show()? The others are measured by the core
     pub fn is_given(&self) -> bool {
         !self.look.reads.is_heard()
     }
 }
 
-/// 窓のボタン
+/// A button in the window
 #[derive(Clone, Debug)]
 pub struct Action {
     pub id: String,
     pub name: String,
     pub help: String,
     pub look: &'static beat::Look,
-    pub hold: bool, // 最後まで押し続けると決まる
+    pub hold: bool, // takes effect when held down to the end
 }
 
 #[derive(Clone, Debug)]
@@ -75,7 +75,7 @@ pub struct Page {
     pub params: Vec<String>,
 }
 
-/// ゆるめた基準（temper.allow）
+/// A relaxed limit (temper.allow)
 #[derive(Clone, Debug)]
 pub struct Allow {
     pub check: String,
@@ -85,7 +85,7 @@ pub struct Allow {
 
 #[derive(Debug)]
 pub struct Project {
-    pub root: PathBuf, // 製品のフォルダ
+    pub root: PathBuf, // the folder of the product
     pub id: String,
     pub name: String,
     pub version: String,
@@ -95,24 +95,24 @@ pub struct Project {
     pub maker_code: String,
     pub maker_url: String,
     pub formats: Vec<String>,
-    pub system_linker: bool, // つなぐのに、この PC の道具を使うか
+    pub system_linker: bool, // are the tools of this computer used for linking?
     pub mono: bool,
     pub stereo: bool,
     pub sidechain: bool,
-    pub notes: bool,      // 音符を受け取る
-    pub instrument: bool, // 楽器。音の入力がない
+    pub notes: bool,      // receives notes
+    pub instrument: bool, // an instrument. It has no audio input
     pub live_bypass: bool,
-    pub replay: bool,        // 覚えた音を返す仕組みを使うか
-    pub params: Vec<Param>,  // Bypass、枠で選んだもの、製品のもの、の順
+    pub replay: bool,        // does it use the system that gives back remembered sound?
+    pub params: Vec<Param>,  // in this order: Bypass, those chosen in the frame, those of the product
     pub readouts: Vec<Readout>,
     pub actions: Vec<Action>,
     pub pages: Vec<Page>,
-    pub auto_pages: bool, // [[page]] を書かずに、自動で分けた
+    pub auto_pages: bool, // divided automatically, without writing [[page]]
     pub allows: Vec<Allow>,
-    pub data: Vec<u8>, // 読んだままの中身
+    pub data: Vec<u8>, // the contents exactly as read
 }
 
-/// 共通の枠のつまみ（5.3）。bypass は必ず付く
+/// The knobs of the common frame (5.3). bypass is always there
 fn frame_params() -> [(&'static str, Param); 5] {
     let param = |id: &str, name: &str, help: &str| Param {
         id: format!("volund.{id}"),
@@ -127,33 +127,33 @@ fn frame_params() -> [(&'static str, Param); 5] {
         ..Param::default()
     };
     let switch = |id, name, help| Param { steps: vec!["Off".to_string(), "On".to_string()], ..param(id, name, help) };
-    let mix = param("mix", "Mix", "元の音と、処理した音の混ぜ方");
-    let output = param("output", "Output", "最後にかける音量");
+    let mix = param("mix", "Mix", "How much of the processed sound is mixed with the original");
+    let output = param("output", "Output", "The volume at the very end");
     [
-        ("bypass", switch("bypass", "Bypass", "処理を止めて、元の音をそのまま通す")),
+        ("bypass", switch("bypass", "Bypass", "Stops the processing and lets the original sound through")),
         ("mix", Param { unit: "%".to_string(), max: 100.0, default: 100.0, ..mix }),
         ("output", Param { unit: "dB".to_string(), min: -24.0, max: 24.0, ..output }),
-        ("autogain", switch("autogain", "Auto Gain", "処理の前と後で、聞こえる大きさをそろえる")),
-        ("delta", switch("delta", "Delta", "処理で変わった分だけを聴く")),
+        ("autogain", switch("autogain", "Auto Gain", "Keeps the loudness the same before and after the processing")),
+        ("delta", switch("delta", "Delta", "Lets you hear only what the processing changed")),
     ]
 }
 
-/// effect が名乗れる CLAP の分類
+/// The CLAP features that an effect can give for itself
 pub const FEATURES: &str = "audio-effect analyzer filter phaser equalizer de-esser phase-vocoder granular frequency-shifter pitch-shifter \
     distortion transient-shaper compressor expander gate limiter flanger chorus delay reverb tremolo glitch utility pitch-correction \
     restoration multi-effects mixing mastering mono stereo synthesizer sampler drum drum-machine";
 
-/// 楽器になる分類か。どれか 1 つでもあれば、音の入力はなく、音符を受け取って鳴らす
+/// A feature that makes it an instrument? With even one of them it has no audio input, and it receives notes and plays them
 pub fn is_instrument(feature: &str) -> bool {
     matches!(feature, "synthesizer" | "sampler" | "drum" | "drum-machine")
 }
 
-/// 何をするものかを表す分類か
+/// A feature that says what kind of thing it is?
 pub fn is_kind(feature: &str) -> bool {
     FEATURES.split(' ').any(|known| known == feature) && !matches!(feature, "audio-effect" | "mono" | "stereo")
 }
 
-/// 書き方は決まっているが、まだ動かないもの。動くようになったら、ここから消す
+/// How to write these is decided, but they do not work yet. When one starts to work, remove it from here
 pub const NOT_YET: [Later; 7] = [
     ("audio.live", "録音スイッチ", "the recording switch"),
     ("param.short", "操作卓の短い表示", "short names on control surfaces"),
@@ -164,9 +164,9 @@ pub const NOT_YET: [Later; 7] = [
     ("license", "ライセンス認証", "licensing"),
 ];
 
-// ---- 項目の決まり（3.2） ----
+// ---- The rules for the items (3.2) ----
 
-/// 有限で、f32 にしても 0 や ∞ にならない数か。音の処理には f32 で渡す
+/// A finite number that does not become 0 or ∞ as an f32? It is passed to the audio processing as an f32
 fn is_finite(value: &Value) -> bool {
     value.number().is_some_and(|x| x == 0.0 || (f64::from(f32::MIN_POSITIVE)..=f64::from(f32::MAX)).contains(&x.abs()))
 }
@@ -177,7 +177,7 @@ fn is_number_or_text(value: &Value) -> bool {
     value.text().is_some() || is_finite(value)
 }
 
-/// 重ならない文字の並びか
+/// A list of texts without repeats?
 fn is_set(value: &Value) -> bool {
     let list = value.list();
     list.iter().enumerate().all(|(i, one)| is_text(one, 64) && !list[..i].contains(one))
@@ -195,7 +195,7 @@ fn pair(key: &'static str, low: f64, high: f64, expected: &str, example: &str) -
     Rule::new(key, expected, example, move |value| value.list().len() == 2 && value.list().iter().all(inside))
 }
 
-/// ファイルの名前にできるか。先頭の「.」は隠しファイルになる。Windows は、末尾の「.」を落とし、con や nul.x を機器の名前として読む
+/// Can it be the name of a file? A "." at the start makes a hidden file. Windows drops a "." at the end, and reads con or nul.x as the name of a device
 fn is_file_name(name: &str) -> bool {
     let stem = name.split('.').next().unwrap_or_default().to_ascii_lowercase();
     let port = stem.strip_prefix("com").or(stem.strip_prefix("lpt"));
@@ -203,20 +203,20 @@ fn is_file_name(name: &str) -> bool {
     !name.contains(['<', '>', ':', '"', '/', '\\', '|', '?', '*']) && !name.starts_with('.') && !name.ends_with('.') && !device
 }
 
-/// 「.」でつないだ、小文字・数字と more の文字だけの名前か
+/// A name of only small letters, digits and the character more, joined with "."?
 fn is_dotted(text: &str, limit: usize, more: char) -> bool {
     let part = |part: &str| !part.is_empty() && part.chars().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == more);
     text.len() <= limit && text.split('.').all(part)
 }
 
-/// 半角の小文字にして、空白・_・- を joint に変える
+/// Makes it half-width and lower case, and turns spaces, _ and - into joint
 fn slug(text: &str, joint: &str) -> String {
     let text = half(text).to_lowercase();
     let words = text.split(|c: char| c.is_whitespace() || matches!(c, '_' | '-')).filter(|word| !word.is_empty());
     words.collect::<Vec<_>>().join(joint)
 }
 
-/// 決まりに合う文字か
+/// A text that fits the rule?
 fn fits(test: impl Fn(&str) -> bool + 'static) -> impl Fn(&Value) -> bool {
     move |value| value.text().is_some_and(&test)
 }
@@ -368,14 +368,14 @@ fn allow() -> Vec<Rule> {
     ]
 }
 
-/// 1 つずつしか書けない表と、その項目
+/// The tables that can be written only once each, and their items
 pub fn tables() -> [(&'static str, Vec<Rule>); 8] {
     [("plugin", plugin()), ("maker", maker()), ("formats", formats()), ("build", build()), ("audio", audio()), ("frame", frame()), ("ui", ui()), ("ai", ai())]
 }
 
-// ---- 項目どうしの決まり ----
+// ---- The rules between items ----
 
-/// 道具が作る Rust の名前と、その持ち主。予約語と重なりを見つける
+/// The Rust names that the tool makes, and their owners. Finds reserved words and clashes
 type Owners = HashMap<String, String>;
 
 fn take(source: &mut Source, at: &Section, name: String, owners: &mut Owners) {
@@ -408,7 +408,7 @@ fn check_features(source: &mut Source, plugin: &Section, found: &Value, layouts:
         } else if name == "audio-effect" && found.list().iter().filter_map(Value::text).any(is_instrument) {
             (say!("楽器に audio-effect は付けられない", "an instrument cannot be an audio-effect"), say!("audio-effect を消す", "remove audio-effect"))
         } else if known().any(|known| known == name) || private(name) {
-            continue; // 「名前空間:分類」は、CLAP が自由に認めている
+            continue; // CLAP freely allows "namespace:feature"
         } else {
             let fix = near.map_or_else(|| say!("使える分類から選ぶ", "pick a known feature"), |near| say!("{near} の書き間違いなら直す", "did you mean {near}?"));
             (say!("使えない分類：{name}", "not a known feature: {name}"), fix)
@@ -419,7 +419,7 @@ fn check_features(source: &mut Source, plugin: &Section, found: &Value, layouts:
 }
 
 fn check_steps(source: &mut Source, at: &Section, steps: &[String]) {
-    // 打ち込まれた文字を段階に戻すときの見分け方（src/runtime/values.rs の normalized）
+    // how typed text is told apart when it is turned back into a step (normalized in src/runtime/values.rs)
     let typed = |step: &str| half(step).trim().to_lowercase();
     let mut seen: Vec<(&str, String, String)> = Vec::new();
     for (i, step) in steps.iter().enumerate() {
@@ -444,10 +444,10 @@ fn check_steps(source: &mut Source, at: &Section, steps: &[String]) {
     }
 }
 
-/// 線の動きが見えるのは、窓で名前が横に並ぶつまみだけ。ほかでは何も起きないので、知らせておく
+/// The movement of the line can be seen only on a knob whose names are side by side in the window. On others nothing happens, so it is reported
 fn check_look(source: &mut Source, at: &Section, steps: &[String]) {
     let Some(found) = at.data.get("look") else { return };
-    let Some(look) = found.text().and_then(look::find) else { return }; // ない名前。もう知らせてある
+    let Some(look) = found.text().and_then(look::find) else { return }; // no such name. Already reported
     let steps: Vec<&str> = steps.iter().map(String::as_str).collect();
     if look.suits(&steps) {
         return;
@@ -460,7 +460,7 @@ fn check_look(source: &mut Source, at: &Section, steps: &[String]) {
         let fix = pick("使えるものにするか、look を消す。段階のある値なら steps を書く", "use one of these, remove look, or add steps for a stepped value");
         return source.bad(at, "look", Problem::new("", title).found(shown(found)).expected(expected).why(why).fix(fix));
     }
-    // 段階を足したり、名前を変えたりしただけで止まると困るので、段階のあるものは注意だけ
+    // it would be a nuisance if just adding a step or renaming one stopped the build, so for a knob with steps it is only a warning
     let why = if look::is_switch(&steps) {
         pick("Off と On だけのつまみは、切り替えになる", "Off and On become a switch")
     } else if matches!(look, Look::Gait(_)) {
@@ -473,7 +473,7 @@ fn check_look(source: &mut Source, at: &Section, steps: &[String]) {
     source.bad(at, "look", Problem::new("", title).warning().found(shown(found)).expected(expected).why(why).fix(fix));
 }
 
-/// 段階のあるつまみの、値の決まり
+/// The rules for the values of a knob with steps
 fn stepped(source: &mut Source, at: &Section, v: &Value, param: &mut Param) {
     for key in ["min", "max", "curve", "k", "unit", "min_label", "max_label", "smooth_ms"] {
         if let Some(found) = at.data.get(key) {
@@ -485,7 +485,7 @@ fn stepped(source: &mut Source, at: &Section, v: &Value, param: &mut Param) {
     }
     let steps = v.at("steps");
     if *steps == Value::Null {
-        return; // 書き方が違う。もう知らせてある
+        return; // written the wrong way. Already reported
     }
     param.steps = strings(steps);
     check_steps(source, at, &param.steps);
@@ -502,7 +502,7 @@ fn stepped(source: &mut Source, at: &Section, v: &Value, param: &mut Param) {
     }
 }
 
-/// 連続するつまみの、値の決まり（5.1）
+/// The rules for the values of a continuous knob (5.1)
 fn continuous(source: &mut Source, at: &Section, v: &Value, param: &mut Param) {
     check_look(source, at, &[]);
     let rules = self::param();
@@ -559,7 +559,7 @@ fn continuous(source: &mut Source, at: &Section, v: &Value, param: &mut Param) {
     }
     (param.min, param.max, param.default) = (low, high, default.number().unwrap_or(low));
     if curve == "fader" && param.min_label.is_none() {
-        param.min_label = Some("Off".to_string()); // fader の左端は無音
+        param.min_label = Some("Off".to_string()); // the left end of a fader is silence
     }
 }
 
@@ -573,7 +573,7 @@ fn is_on(value: &Value) -> bool {
     value.flag() == Some(true)
 }
 
-/// つまみ 1 つ。id が使えなければ None
+/// One knob. None if its id cannot be used
 fn read_param(source: &mut Source, at: &Section, before: &[Param], members: &mut Owners, types: &mut Owners) -> Option<Param> {
     let v = source.read(at, &param());
     let curve = string(v.at("curve"));
@@ -629,7 +629,7 @@ fn read_param(source: &mut Source, at: &Section, before: &[Param], members: &mut
 
 fn read_pages(source: &mut Source, tables: &[Section], params: &[Param]) -> Vec<Page> {
     if tables.is_empty() {
-        // 自動。製品のものを先に並べ、ホストが別に出す Bypass は外す
+        // automatic. Those of the product come first, and Bypass, which the host shows separately, is left out
         let (frame, own): (Vec<_>, Vec<_>) = params[1..].iter().map(|p| (p.frame, p.id.clone())).partition(|p| p.0);
         let ids: Vec<String> = own.into_iter().chain(frame).map(|p| p.1).collect();
         let name = |i| if i == 0 { "Main".to_string() } else { format!("Main {}", i + 1) };
@@ -657,7 +657,7 @@ fn read_pages(source: &mut Source, tables: &[Section], params: &[Param]) -> Vec<
     pages
 }
 
-/// 窓に出せる、測った値の数。ボタンも同じ数まで
+/// The number of measured values that can be shown in the window. The same number for buttons
 const MAX_READOUTS: usize = 8;
 
 fn count_up(source: &mut Source, tables: &[Section], name: &str) {
@@ -689,9 +689,9 @@ fn read_readouts(source: &mut Source, tables: &[Section], members: &mut Owners) 
             continue;
         }
         if !reads.is_heard() {
-            take(source, at, names::member(id), members); // Params に入る
+            take(source, at, names::member(id), members); // goes into Params
         }
-        // 使わない項目を黙って捨てると、効いていると思わせてしまう
+        // silently dropping an item that is not used would make people think that it works
         let unused: &[&str] = match reads {
             Reads::Value => &[],
             Reads::Drop => &["unit", "min"],
@@ -711,7 +711,7 @@ fn read_readouts(source: &mut Source, tables: &[Section], members: &mut Owners) 
             source.bad(at, if at.data.has("max") { "max" } else { "min" }, problem.fix(pick("正しい範囲に直す", "correct the range")));
         }
         let usable = || gauge::ALL.iter().filter(|gauge| gauge.reads == reads);
-        let usual = usable().next().expect("どの種類にも、見せ方がある");
+        let usual = usable().next().expect("every kind has a way to be shown");
         let look = v.at("look").text().and_then(gauge::find).unwrap_or(usual);
         if look.reads != reads {
             let title = say!("kind が {kind} のとき、この {0} は使えない", "this {0} cannot be used when kind is {kind}", at.label("look"));
@@ -735,14 +735,14 @@ fn read_actions(source: &mut Source, tables: &[Section], members: &mut Owners) -
             repeated(source, at, id);
             continue;
         }
-        take(source, at, names::member(id), members); // Params に入る
+        take(source, at, names::member(id), members); // goes into Params
         let look = v.at("look").text().and_then(beat::find).unwrap_or(beat::ALL[0]);
         actions.push(Action { id: id.into(), name: string(v.at("name")), help: string(v.at("help")), look, hold: v.at("hold").flag() == Some(true) });
     }
     actions
 }
 
-/// volund.toml を読んで確かめる。問題は全部集めて report に入れ、エラーが 1 つでもあれば止まる
+/// Reads volund.toml and checks it. All problems are collected into report, and with even one error it stops
 pub fn load(root: &Path, report: &mut Report) -> Done<Project> {
     let before = report.problems.len();
     let raw = match fs::read(root.join(FILE)) {
@@ -776,7 +776,7 @@ pub fn load(root: &Path, report: &mut Report) -> Done<Project> {
 
     let instrument = p.at("features").list().iter().filter_map(Value::text).any(is_instrument);
     if instrument {
-        // 音の入力がないので、入力と混ぜる・比べるものは働かない
+        // there is no audio input, so what mixes with the input or compares with it does not work
         for (at, read, key) in [(5, &chosen, "mix"), (5, &chosen, "autogain"), (5, &chosen, "delta"), (4, &a, "sidechain")] {
             if is_on(read.at(key)) || read.at(key).number().is_some() {
                 let label = tables[at].label(key);
@@ -797,7 +797,7 @@ pub fn load(root: &Path, report: &mut Report) -> Done<Project> {
     }
     let mut params: Vec<Param> = Vec::new();
     for (key, mut param) in frame_params() {
-        let first = chosen.at(key).number(); // mix = 35 のように、初めの値を書いたとき
+        let first = chosen.at(key).number(); // when an initial value is written, as in mix = 35
         param.default = first.unwrap_or(param.default);
         if key == "bypass" || is_on(chosen.at(key)) || first.is_some() {
             params.push(param);

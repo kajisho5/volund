@@ -1,7 +1,7 @@
-//! 逆三角関数。
+//! Inverse trigonometric functions.
 //!
-//! x にいちばん近い、1/64 おきの点 c を選び、そこからのずれ d の足し算の列で計算する。列の係数は、点ごとに表にある。
-//! 表の外は、atan(x) = π/2 - atan(1/x) と、asin(x) = π/2 - 2 asin(√((1 - x)/2)) で、表の中に移す
+//! Picks the point c nearest to x, at steps of 1/64, and computes a series in the offset d from it. The coefficients of the series are in a table for each point.
+//! Outside the table, atan(x) = π/2 - atan(1/x) and asin(x) = π/2 - 2 asin(√((1 - x)/2)) move it inside
 
 use super::Way;
 use super::exp::SHIFT;
@@ -15,7 +15,7 @@ pub(super) struct Row {
 }
 const EMPTY: Row = Row { rise: Pair::exact(0.0), slope: Pair::exact(0.0), more: [0.0; 9] };
 
-/// atan。0 から 1 まで
+/// atan, from 0 to 1
 pub(super) static ATAN: [Row; 65] = {
     let mut table = [EMPTY; 65];
     let mut i = 0;
@@ -24,7 +24,7 @@ pub(super) static ATAN: [Row; 65] = {
         let slope = fraction(4096.0, (4096 + i * i) as f64);
         table[i].slope = slope;
         if i > 0 {
-            // 1 つ前の角度との差。1/64 までなので、足し算の列がすぐ終わる
+            // The difference from the angle before. It is at most 1/64, so the series ends quickly
             let t = fraction(64.0, (64 * 64 + i * (i - 1)) as f64);
             let t2 = t.slow_mul(t).negative();
             let (mut total, mut n) = (Pair::exact(0.0), 19);
@@ -34,7 +34,7 @@ pub(super) static ATAN: [Row; 65] = {
             }
             table[i].rise = table[i - 1].rise.plus(total.slow_mul(t));
         }
-        // 傾き 1/(1 + x^2) の列は、前の 2 つから次が決まる
+        // In the series of the slope 1/(1 + x^2), the two terms before decide the next one
         let (mut before, mut now, mut n) = (0.0, slope.hi, 0);
         while n < 9 {
             (before, now) = (now, -(2.0 * c * now + before) * slope.hi);
@@ -46,13 +46,13 @@ pub(super) static ATAN: [Row; 65] = {
     table
 };
 
-/// asin。0 から 0.5 まで
+/// asin, from 0 to 0.5
 static ASIN: [Row; 33] = {
     let mut table = [EMPTY; 33];
     let mut i = 0;
     while i < 33 {
         let c = i as f64 / 64.0;
-        // 0 からの足し算の列。次の項は、前の項の c^2 (2n + 1)^2 / ((2n + 2) (2n + 3)) 倍。傾きは c^2 (2n + 1) / (2n + 2) 倍
+        // The series from 0. The next term is c^2 (2n + 1)^2 / ((2n + 2) (2n + 3)) times the one before; for the slope, c^2 (2n + 1) / (2n + 2) times
         let (mut rise, mut slope, mut n) = (Pair::exact(1.0), Pair::exact(1.0), 55);
         while n > 0 {
             n -= 1;
@@ -62,7 +62,7 @@ static ASIN: [Row; 33] = {
         }
         table[i].rise = rise.slow_mul(Pair::exact(c));
         table[i].slope = slope;
-        // 傾き 1/√(1 - x^2) の列も、前の 2 つから次が決まる
+        // In the series of the slope 1/√(1 - x^2) too, the two terms before decide the next one
         let (mut before, mut now, mut n) = (0.0, slope.hi, 0);
         while n < 9 {
             (before, now) = (now, (c * (2 * n + 1) as f64 * now + n as f64 * before) / ((1.0 - c * c) * (n + 1) as f64));
@@ -74,16 +74,16 @@ static ASIN: [Row; 33] = {
     table
 };
 
-/// start + factor * f(x)。factor は ±1 か ±2。答えの lo は、hi の最後の桁より大きいことがある
+/// start + factor * f(x). factor is ±1 or ±2. lo of the answer can be larger than the last digit of hi
 #[inline(always)]
 fn read<W: Way>(table: &[Row], x: Pair, start: Pair, factor: f64) -> Pair {
     let at = x.hi * 64.0 + SHIFT;
-    let d = x.hi - (at - SHIFT) * (1.0 / 64.0); // 誤差なし
+    let d = x.hi - (at - SHIFT) * (1.0 / 64.0); // no error
     let Row { rise, slope, more: [a, b, c, e, f, g, h, i, j] } = &table[(at.to_bits() as usize & 127).min(table.len() - 1)];
     let main = W::product(slope.hi, d);
     let (d2, d4) = (d * d, d * d * (d * d));
     let curve = d2 * (((a + d * b) + d2 * (c + d * e)) + d4 * (((f + d * g) + d2 * (h + d * i)) + d4 * j));
-    // 大きい順に、start、点での値、そこからの傾きの分。ここまでは誤差なしで足す
+    // From the largest down: start, the value at the point, the part of the slope from there. Up to here they are added without error
     let first = near(start.hi, factor * rise.hi);
     let second = near(first.hi, factor * main.hi);
     let small = curve + (rise.lo + (main.lo + (slope.lo * d + slope.hi * x.lo)));
@@ -107,7 +107,7 @@ pub(super) fn atan<W: Way>(x: f64) -> Pair {
     with_sign(y, x)
 }
 
-/// over / under と、その端数
+/// over / under and what is left over
 #[inline(always)]
 fn divide<W: Way>(over: f64, under: f64) -> Pair {
     let inverse = 1.0 / under;
@@ -116,14 +116,14 @@ fn divide<W: Way>(over: f64, under: f64) -> Pair {
     Pair::new(t, ((over - back.hi) - back.lo) * inverse)
 }
 
-/// 急（y > |x|）なら 1、左（x < 0）なら 2 を足した番号ごとの、角度の始まりと向き
+/// Where the angle starts and which way it goes, by number: 1 if steep (y > |x|), plus 2 if on the left (x < 0)
 static TURNS: [(Pair, f64); 4] = [(Pair::exact(0.0), 1.0), (HALF_PI, -1.0), (PI, -1.0), (HALF_PI, 1.0)];
 
-/// 原点から (x, y) への向き
+/// The direction from the origin to (x, y)
 #[inline(always)]
 pub(super) fn atan2<W: Way>(y: f64, x: f64) -> Pair {
     let (a, b) = (y.abs(), x.abs());
-    // 途中の掛け算で、表せる範囲を出ない数
+    // Numbers that do not leave the range during the multiplications
     let is_middle = |v: f64| v > 1e-120 && v < 1e120;
     if is_middle(a) && is_middle(b) {
         let (start, factor) = TURNS[usize::from(a > b) | usize::from(x < 0.0) << 1];
@@ -139,11 +139,11 @@ fn atan2_of_special<W: Way>(y: f64, x: f64) -> Pair {
     }
     let (a, b) = (y.abs(), x.abs());
     let (least, most) = (a.min(b), a.max(b));
-    // 軸からの角度
+    // The angle from the axis
     let small = if least == f64::INFINITY {
         HALF_PI.times(0.5)
     } else if least < most * (1.0 / 1_099_511_627_776.0) || most == 0.0 {
-        Pair::exact(if least == 0.0 { 0.0 } else { least / most }) // 2^-40 より小さければ、傾きそのものが角度
+        Pair::exact(if least == 0.0 { 0.0 } else { least / most }) // below 2^-40, the slope itself is the angle
     } else {
         let lift = f64::from_bits(if most > 1.0 { 1023 - 600 } else { 1023 + 600 } << 52);
         read::<W>(&ATAN, divide::<W>(least * lift, most * lift), Pair::exact(0.0), 1.0)
@@ -152,10 +152,10 @@ fn atan2_of_special<W: Way>(y: f64, x: f64) -> Pair {
     with_sign(start.plus(small.times(factor)), y)
 }
 
-/// √((1 - x)/2)。0.5 <= x <= 1
+/// √((1 - x)/2), for 0.5 <= x <= 1
 #[inline(always)]
 fn half_way<W: Way>(x: f64) -> Pair {
-    Pair::exact((1.0 - x) * 0.5).sqrt::<W>() // 引き算に誤差は出ない。x > 1 なら NaN
+    Pair::exact((1.0 - x) * 0.5).sqrt::<W>() // the subtraction has no error. NaN if x > 1
 }
 pub(super) fn asin<W: Way>(x: f64) -> Pair {
     let a = x.abs();

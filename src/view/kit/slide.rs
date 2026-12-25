@@ -1,4 +1,4 @@
-//! スライダー。まっすぐな線の上を、2 つの端が動く
+//! Sliders. Two ends move along a straight line
 
 use super::knob::Dialed;
 use super::{Entry, Grip, LARGE, digits, hertz, hertz_text};
@@ -57,7 +57,7 @@ macro_rules! one_grip {
     };
 }
 
-// ---- 製品の窓でも使える見た目（`view::dial`）
+// ---- Looks that also work in the window of a product (`view::dial`)
 
 fn line() -> Dialed {
     Dialed::new(dial::LINE, (0.45, 0.0), 0, "Tone", |v| (format!("{:.0}%", v * 100.0), ""))
@@ -73,7 +73,7 @@ fn dock() -> Dialed {
     Dialed::new(dial::DOCK, (0.5, 0.0), 9, "Rate", |i| (NOTES[i as usize].into(), ""))
 }
 
-// ---- フェーダー
+// ---- Fader
 
 struct Fader {
     grip: Grip,
@@ -84,7 +84,7 @@ struct Fader {
 const TOP: f32 = 24.0;
 const TALL: f32 = 124.0;
 
-/// 上ほど細かい、フェーダーの目盛り
+/// The scale of a fader, finer toward the top
 fn fader_db(v: f32) -> f32 {
     if v <= 0.0 { f32::NEG_INFINITY } else if v > 0.7 { (v - 0.7) / 0.3 * 12.0 } else { -60.0 * (1.0 - v / 0.7).powf(1.5) }
 }
@@ -131,7 +131,7 @@ impl Piece for Fader {
     }
 }
 
-// ---- はんい
+// ---- Range
 
 struct Range {
     ends: [Grip; 2],
@@ -221,7 +221,7 @@ impl Piece for Range {
     }
 }
 
-// ---- まぜる
+// ---- Crossfade
 
 struct Cross {
     grip: Grip,
@@ -244,7 +244,7 @@ impl Piece for Cross {
         let (sin, cos) = (v * PI * 0.5).sin_cos();
         to.text("Dry", at(LEFT, 28.0), NAME, INK.times(0.45 + 0.55 * cos), Side::Left);
         to.text("Wet", at(RIGHT, 28.0), NAME, INK.times(0.45 + 0.55 * sin), Side::Right);
-        // 2 つの音の大きさを、線の両端の太さで見せる。足した力はいつも同じ
+        // The thickness at the two ends of the line shows how loud the two sounds are. The sum of their power is always the same
         to.taper((0..=48).map(|i| i as f32 / 48.0).map(|x| (at(x_of(x), Y), 1.2 + 15.0 * (cos * cos * (1.0 - x).powi(2) + sin * sin * x * x))), INK);
         let x = x_of(v);
         to.line(at(x, Y - 13.0), at(x, Y + 13.0), 2.4, INK);
@@ -260,7 +260,7 @@ impl Piece for Cross {
     }
 }
 
-// ---- 物差し
+// ---- Ruler
 
 struct Ruler {
     at: Spring, // ms
@@ -275,7 +275,7 @@ impl Ruler {
     }
 }
 
-const PER: f32 = 2.8; // 1 ms の幅
+const PER: f32 = 2.8; // width of 1 ms
 
 impl Piece for Ruler {
     fn size(&self) -> (f32, f32) {
@@ -314,7 +314,7 @@ impl Piece for Ruler {
             return true;
         }
         if self.at.speed.abs() < 3.0 {
-            // 止まるときは、いちばん近い目盛りに落ち着く
+            // When it stops, it settles on the nearest mark
             let goal = self.at.at.round();
             return self.at.go(goal, 0.06, 0.005, seconds);
         }
@@ -365,7 +365,7 @@ impl Piece for Ruler {
     }
 }
 
-// ---- ホイール
+// ---- Wheel
 
 struct Bend {
     grip: Grip,
@@ -388,7 +388,7 @@ impl Piece for Bend {
     fn draw(&self, to: &mut Sheet) {
         let turn = (self.end.at - 0.5) * 1.9;
         let mid = TOP + TALL * 0.5;
-        // 円筒の横の筋。端ほど詰まって薄い
+        // The lines across the drum. Toward the ends, they are closer together and lighter
         for i in -14..=14 {
             let a = i as f32 * 0.17 + turn;
             if a.abs() < 1.45 {
@@ -436,7 +436,7 @@ impl Piece for Bend {
     }
 }
 
-// ---- 生きたフェーダー
+// ---- Live fader
 
 struct Live {
     grip: Grip,
@@ -463,11 +463,11 @@ impl Piece for Live {
         title(to, "Input", &format!("{} dB", digits(self.grip.value * 60.0 - 48.0)).replace('-', "−"));
         let end = x_of(self.end.at);
         to.line(at(LEFT, Y), at(RIGHT, Y), THIN, FAINT);
-        // 線は 2 本の音の通り道。届いた所までが濃い
+        // The line is the path of two sounds. It is dark as far as they reach
         for (i, level) in self.level.into_iter().enumerate() {
             let y = Y - 4.5 + 9.0 * i as f32;
             to.line(at(LEFT, y), at(end, y), 6.0, INK.times(0.18));
-            // 入ってきた音の 0 dB が、ちょうど線の先になる
+            // 0 dB of the sound coming in is exactly at the tip of the line
             let place = |v: f32| mix(LEFT, end, ((20.0 * v.max(1.0e-5).log10() + 54.0) / 54.0).clamp(0.0, 1.0));
             let hot = level * self.gain() > 1.0;
             to.line(at(LEFT, y), at(place(level), y), 6.0, if hot { ALARM } else { INK });
@@ -501,7 +501,7 @@ impl Piece for Live {
     }
 }
 
-// ---- 針金
+// ---- Wire
 
 struct Wire {
     x: Grip,
@@ -561,7 +561,7 @@ impl Piece for Wire {
     }
 }
 
-// ---- 反り
+// ---- Curve
 
 struct Curve {
     grip: Grip,
@@ -600,12 +600,12 @@ impl Piece for Curve {
     }
 }
 
-// ---- 16 本
+// ---- Bank
 
 struct Bank {
     bars: [f32; 16],
     shown: [Spring; 16],
-    pull: [f32; 16], // となりに引かれる分
+    pull: [f32; 16], // how far it is pulled by its neighbours
     last: Option<Point>,
     here: usize,
 }
@@ -658,7 +658,7 @@ impl Piece for Bank {
                 }
                 let (a, b) = (Self::place(self.last.unwrap_or(touch.at)), Self::place(touch.at));
                 self.last = Some(touch.at);
-                // 速くなでても、間の棒を飛ばさない
+                // Even when stroked fast, the bars in between are not skipped
                 let (i0, i1) = (a.0.min(b.0).max(0.0) as usize, (a.0.max(b.0).max(0.0) as usize).min(15));
                 for i in i0..=i1 {
                     let t = span(i as f32 + 0.5, a.0.min(b.0), a.0.max(b.0));

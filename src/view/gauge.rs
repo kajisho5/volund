@@ -1,4 +1,4 @@
-//! 測った値の見せ方。`volund.toml` の `[[readout]]` に `look = "peak"` のように書いて選ぶ。使ったものだけが、製品に入る
+//! How measured values are shown. Chosen by writing something like `look = "peak"` in a `[[readout]]` of `volund.toml`. Only those used go into the product
 
 pub use crate::view::kit::change::{DIFFERENCE, GHOST, OVERLAY, RESIDUE, TRANSFER};
 pub use crate::view::kit::meter::{CORRELATION, HISTORY, LADDER, LEVEL, LOUDNESS, NEEDLE, NOTES, PEAK, REDUCTION, SCOPE, SPECTROGRAM, SPECTRUM, STAGE, SWELL, TRACE};
@@ -14,44 +14,44 @@ pub use crate::view::kit::more::one;
 use crate::view::piece::Piece;
 use std::fmt;
 
-/// 何を見せられるか
+/// What it can show
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Reads {
-    /// 音
+    /// Sound
     Sound,
-    /// 入る音と、出る音
+    /// The sound going in and the sound coming out
     Change,
-    /// 音量を下げた分
+    /// How far the level was turned down
     Drop,
-    /// 製品が決めた値
+    /// A value set by the product
     Value,
 }
 
 impl Reads {
-    /// 土台が音から測るもの。製品は何も渡さない
+    /// What the base measures from the sound. The product hands over nothing
     pub const fn is_heard(self) -> bool {
         matches!(self, Reads::Sound | Reads::Change)
     }
 }
 
-/// 値の単位と、目盛りの端、描く幅
+/// The unit of the value, the ends of the scale, and the width to draw in
 #[derive(Clone, Copy, Debug)]
 pub struct Scale {
     pub unit: &'static str,
     pub min: f32,
     pub max: f32,
-    /// 左右の空きも入れた幅。横に広いものだけが使う
+    /// The width including the space on the left and right. Only the broad ones use it
     pub wide: f32,
 }
 
-/// 見せ方 1 つ
+/// One way of showing
 #[derive(Clone, Copy)]
 pub struct Gauge {
     pub name: &'static str,
     pub reads: Reads,
-    /// 描いてある所の、左と右の端
+    /// The left and right ends of what is drawn
     pub area: (f32, f32),
-    /// 作る。音のほかは、左の音の所に、1 格子ごとの値が届く
+    /// Makes it. For anything but sound, one value per grid cell arrives in place of the left sound
     pub make: fn(&Scale) -> Box<dyn Piece>,
 }
 
@@ -62,11 +62,11 @@ impl fmt::Debug for Gauge {
 }
 
 impl Gauge {
-    /// 横に広く、空いた列まで広げられるか
+    /// Is it broad enough to spread into the empty columns?
     pub fn is_broad(&self) -> bool {
         self.area.1 - self.area.0 > 300.0
     }
-    /// 部品を作る。`room` は、描いてある所に使える幅
+    /// Makes the part. `room` is the width available for what is drawn
     pub fn gauge(&self, readout: &ReadoutInfo, room: f32) -> Box<dyn Piece> {
         let (min, max) = match readout.reading {
             Reading::Input | Reading::Output | Reading::Change => (0.0, 0.0),
@@ -75,7 +75,7 @@ impl Gauge {
         };
         (self.make)(&Scale { unit: readout.unit, min, max, wide: room + self.area.0 * 2.0 })
     }
-    /// これを見せられるか
+    /// Can it show this?
     pub fn suits(&self, reading: Reading) -> bool {
         self.reads == match reading {
             Reading::Input | Reading::Output => Reads::Sound,
@@ -86,24 +86,24 @@ impl Gauge {
     }
 }
 
-/// 仕様書の表に載せるもの。それぞれの種類の、初めのものが標準
+/// What goes into the tables of the spec. The first of each kind is the standard one
 pub const BASE: &[&Gauge] = &[
-    &PEAK, &SWELL, &NEEDLE, &LADDER, &LOUDNESS, &SPECTRUM, &SPECTROGRAM, &HISTORY, &SCOPE, &CORRELATION, &STAGE, &NOTES, // 音
-    // グラフ
+    &PEAK, &SWELL, &NEEDLE, &LADDER, &LOUDNESS, &SPECTRUM, &SPECTROGRAM, &HISTORY, &SCOPE, &CORRELATION, &STAGE, &NOTES, // sound
+    // Graphs
     &BARS, &MIRROR, &WAVE, &ROLL, &RAIN, &CONTOURS, &RIVERS, &SIDES, &PHASE, &HABITS, &SCORE, &CHORD, &STRINGS, &CORONA, &BLOOM, &MATRIX, &FLOW, &AIR,
     &BEATS, &MOIRE, &SWING, &DRIFT, &MOON,
-    // 立体
+    // Solids
     &WATERFALL, &TERRAIN, &SPHERE, &TORUS, &BLOCKS, &TUNNEL, &HELIX, &SPIKES, &RIPPLE, &SPEAKER, &RIBBON, &VORTEX, &SHELL, &LATHE, &CAROUSEL, &GROOVE,
     &LATTICE, &STRANDS, &SPRING, &GYRO, &CUBE, &ROOM, &DOME, &ORBIT, &TIE, &FADERS,
-    // 水・火・空気
+    // Water, fire and air
     &MARBLE, &PLUME, &SWARM, &CAUSTICS, &AURORA, &BEAMS, &BEADS, &POOL, &FIRE, &BOLT, &SMOKE, &SAND, &GRASS,
-    &GLASS, &ANVIL, &BREATH, &TIDE, &WIRE, &EMBER, // 1 台のための絵
-    &OVERLAY, &DIFFERENCE, &TRANSFER, &GHOST, &RESIDUE, // 前と後
-    &REDUCTION, // 下げた分
-    &TRACE, &LEVEL, // 値
+    &GLASS, &ANVIL, &BREATH, &TIDE, &WIRE, &EMBER, // pictures made for one synth
+    &OVERLAY, &DIFFERENCE, &TRANSFER, &GHOST, &RESIDUE, // before and after
+    &REDUCTION, // how far it was turned down
+    &TRACE, &LEVEL, // value
 ];
 
-/// 全部
+/// All of them
 pub const ALL: &[&Gauge] = &{
     let mut all = [BASE[0]; BASE.len() + more::GAUGES.len()];
     let mut i = 0;
@@ -114,7 +114,7 @@ pub const ALL: &[&Gauge] = &{
     all
 };
 
-/// 全部の名前
+/// All the names
 pub const NAMES: &[&str] = &{
     let mut names = [""; ALL.len()];
     let mut i = 0;
@@ -125,7 +125,7 @@ pub const NAMES: &[&str] = &{
     names
 };
 
-/// 名前から
+/// From the name
 pub fn find(name: &str) -> Option<&'static Gauge> {
     ALL.iter().find(|gauge| gauge.name == name).copied()
 }

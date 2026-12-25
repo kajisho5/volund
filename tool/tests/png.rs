@@ -1,8 +1,8 @@
-//! PNG の書き出し。読み戻して、同じ絵になるか
+//! Writing PNG. Read back, is it the same image?
 
 use crate::png;
 
-/// 決まった符号だけの、圧縮のほどき方（RFC 1951）
+/// How to unpack compression that uses only the fixed codes (RFC 1951)
 fn inflate(data: &[u8]) -> Vec<u8> {
     let mut at = 0;
     let mut bit = || {
@@ -61,8 +61,8 @@ fn png_round_trip() {
         assert_eq!(file[37..41], *b"IDAT");
         let raw = inflate(&file[43..41 + size]);
         let read: Vec<u32> = raw.chunks(width * 3 + 1).flat_map(|row| row[1..].chunks(3).map(|p| u32::from_be_bytes([0, p[0], p[1], p[2]]))).collect();
-        assert!(read == pixels, "幅 {width}");
-        assert_eq!(file[file.len() - 12..], *b"\0\0\0\0IEND\xae\x42\x60\x82"); // 決まった値
+        assert!(read == pixels, "width {width}");
+        assert_eq!(file[file.len() - 12..], *b"\0\0\0\0IEND\xae\x42\x60\x82"); // fixed values
     }
     assert!(png::write(700, &vec![0x00ff_ffff; 700 * 400]).len() < 10_000);
 }

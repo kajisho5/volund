@@ -1,4 +1,4 @@
-//! CLAP の、窓の口
+//! The window interface of CLAP
 
 use super::{Plugin, abi};
 use crate::runtime::instance::shielded;
@@ -6,7 +6,7 @@ use crate::view::screen::Act;
 use crate::window::{Beat, KIND, Window};
 use std::ffi::{CStr, c_char, c_void};
 
-/// 開いている窓と、それを動かす時計
+/// The open window, and the clock that moves it
 pub(super) struct Opened {
     window: Window,
     #[cfg(target_os = "linux")]
@@ -24,24 +24,24 @@ mod clock {
 
     pub enum Clock {
         None,
-        /// ホストの時計の番号
+        /// The id of the host's timer
         Host(u32),
-        /// 時計を持たないホストでは、自分のスレッドから、メインスレッドで呼んでもらう
+        /// In hosts without a timer, our own thread asks for a call on the main thread
         Own(Arc<AtomicBool>, Option<JoinHandle<()>>),
     }
 
-    /// 別のスレッドへ渡す、ホストの場所
+    /// The place of the host, to hand to another thread
     struct Caller(*const abi::Host);
-    // SAFETY: 呼ぶのは request_callback() だけで、CLAP の決まりで、どのスレッドから呼んでもよい。Clock::Own は、プラグインが消える前に終わる
+    // SAFETY: only request_callback() is called, and by the CLAP rules any thread may call it. Clock::Own ends before the plugin goes away
     unsafe impl Send for Caller {}
 
     impl Plugin {
         pub(super) fn start_clock(&self) -> Clock {
-            // SAFETY: init() でホストからもらったもの
+            // SAFETY: received from the host in init()
             let timer = unsafe { self.known().timer.as_ref() };
             let mut id = abi::NOTHING;
             if let Some(register) = timer.and_then(|timer| timer.register)
-                // SAFETY: 同じく。id には書ける
+                // SAFETY: the same. id can be written
                 && unsafe { register(self.host, BEAT, &raw mut id) }
             {
                 return Clock::Host(id);
@@ -51,10 +51,10 @@ mod clock {
                 let on = on.clone();
                 move || {
                     let caller = caller;
-                    // SAFETY: Caller に書いたとおり
+                    // SAFETY: as written at Caller
                     let Some(call) = (unsafe { (*caller.0).request_callback }) else { return };
                     while on.load(Ordering::Relaxed) {
-                        // SAFETY: 同じく
+                        // SAFETY: the same
                         unsafe { call(caller.0) };
                         std::thread::sleep(Duration::from_millis(BEAT.into()));
                     }
@@ -67,9 +67,9 @@ mod clock {
             match std::mem::replace(clock, Clock::None) {
                 Clock::None => {}
                 Clock::Host(id) => {
-                    // SAFETY: init() でホストからもらったもの
+                    // SAFETY: received from the host in init()
                     if let Some(unregister) = unsafe { self.known().timer.as_ref() }.and_then(|timer| timer.unregister) {
-                        // SAFETY: 同じく
+                        // SAFETY: the same
                         unsafe { unregister(self.host, id) };
                     }
                 }
@@ -83,16 +83,16 @@ mod clock {
 }
 
 impl Plugin {
-    /// 窓を 1 回分動かす
+    /// Moves the window on by one frame
     pub(super) fn beat(&self) {
         let acts = match self.window.try_enter() {
             Some(mut opened) => opened.as_mut().map_or(Vec::new(), |opened| opened.window.tick(&self.unit.it)),
-            None => return, // 窓を動かしている途中で、ホストがまた呼んだ
+            None => return, // the host called again while the window was being moved on
         };
         self.act(&acts);
     }
 
-    /// 利用者がしたことを、音とホストに届ける
+    /// Delivers what the user did to the sound and to the host
     fn act(&self, acts: &[Act]) {
         if acts.is_empty() {
             return;
@@ -107,9 +107,9 @@ impl Plugin {
             }
         }
         self.serve();
-        // SAFETY: init() でホストからもらったもの
+        // SAFETY: received from the host in init()
         if let Some(flush) = unsafe { self.known().params.as_ref() }.and_then(|x| x.request_flush) {
-            // SAFETY: 同じく
+            // SAFETY: the same
             unsafe { flush(self.host) };
         }
     }
@@ -123,37 +123,37 @@ impl Plugin {
         self.act(&opened.window.lost());
     }
 
-    /// 開いている窓に、何かをする
+    /// Does something to the open window
     fn with<R>(&self, f: impl FnOnce(&mut Opened) -> R) -> Option<R> {
         self.window.enter()?.as_mut().map(f)
     }
 }
 
 impl Drop for Plugin {
-    /// 窓を閉じずに捨てるホストでも、時計を残さない
+    /// Even in a host that drops the plugin without closing the window, no clock is left behind
     fn drop(&mut self) {
         let _ = shielded(|| self.close());
     }
 }
 
-/// 使える種類の窓か。浮かぶ窓は作らない
+/// Whether it is a kind of window that can be used. No floating windows are made
 ///
 /// # Safety
-/// `kind` は、null か、終わりに 0 のある文字
+/// `kind` is null or text that ends in 0
 unsafe fn suits(kind: *const c_char, floating: bool) -> bool {
-    // SAFETY: 呼ぶ側の約束どおり
+    // SAFETY: as the caller promised
     !floating && !kind.is_null() && unsafe { CStr::from_ptr(kind) } == KIND.0
 }
 
-// SAFETY（ここから下の answer! の中）：渡されるポインターは、CLAP の決まりのとおり、ホストが用意した正しいもの
+// SAFETY (inside every answer! from here down): the pointers passed in are correct ones that the host prepared as CLAP prescribes
 
 static GUI: abi::Gui = abi::Gui {
     is_supported: answer!(|_me, kind: *const c_char, floating: bool| -> bool {
-        // SAFETY: 上に書いたとおり
+        // SAFETY: as written above
         unsafe { suits(kind, floating) }
     }),
     preferred: answer!(|_me, kind: *mut *const c_char, floating: *mut bool| -> bool {
-        // SAFETY: 上に書いたとおり
+        // SAFETY: as written above
         unsafe {
             kind.write(KIND.0.as_ptr());
             floating.write(false);
@@ -161,7 +161,7 @@ static GUI: abi::Gui = abi::Gui {
         true
     }),
     create: answer!(|me, kind: *const c_char, floating: bool| -> bool {
-        // SAFETY: 上に書いたとおり
+        // SAFETY: as written above
         if !unsafe { suits(kind, floating) } {
             return false;
         }
@@ -179,7 +179,7 @@ static GUI: abi::Gui = abi::Gui {
     set_scale: answer!(|me, scale: f64| -> bool { me.with(|opened| opened.window.scale(scale as f32)).unwrap_or(false) }),
     size: answer!(|me, width: *mut u32, height: *mut u32| -> bool {
         let Some(size) = me.with(|opened| opened.window.size()) else { return false };
-        // SAFETY: 上に書いたとおり
+        // SAFETY: as written above
         unsafe {
             width.write(size.0);
             height.write(size.1);
@@ -189,11 +189,11 @@ static GUI: abi::Gui = abi::Gui {
     can_resize: answer!(|_me| -> bool { true }),
     resize_hints: answer!(|me, to: *mut abi::ResizeHints| -> bool {
         let hints = me.with(|opened| opened.window.shape()).map(|(width, height)| abi::ResizeHints { across: true, down: true, keep_shape: true, width, height });
-        // SAFETY: 上に書いたとおり
+        // SAFETY: as written above
         unsafe { super::give(to, hints) }
     }),
     adjust_size: answer!(|me, width: *mut u32, height: *mut u32| -> bool {
-        // SAFETY: 上に書いたとおり。width と height は、読み書きできる
+        // SAFETY: as written above. width and height can be read and written
         unsafe {
             let Some(size) = me.with(|opened| opened.window.fit(width.read(), height.read())) else { return false };
             width.write(size.0);
@@ -203,21 +203,21 @@ static GUI: abi::Gui = abi::Gui {
     }),
     set_size: answer!(|me, width: u32, height: u32| -> bool { me.with(|opened| opened.window.resize(width, height)).is_some() }),
     set_parent: answer!(|me, parent: *const abi::Window| -> bool {
-        // SAFETY: 上に書いたとおり
+        // SAFETY: as written above
         let parent = unsafe { parent.read() };
-        // SAFETY: 同じく
+        // SAFETY: the same
         if !unsafe { suits(parent.kind, false) } {
             return false;
         }
-        // 前の親の中で、つかんでいたつまみを離す
+        // Lets go of the knob that was held inside the previous parent
         let Some(acts) = me.with(|opened| opened.window.lost()) else { return false };
         me.act(&acts);
         let Some(mut room) = me.window.enter() else { return false };
         let Some(opened) = room.as_mut() else { return false };
-        // SAFETY: 窓は、プラグインが消える前に閉じる
+        // SAFETY: the window closes before the plugin goes away
         let beat = Beat { call: |to| unsafe { &*to.cast::<Plugin>() }.beat(), to: std::ptr::from_ref(me).cast() };
         if let Err(why) = opened.window.attach(parent.handle.addr(), beat) {
-            super::complain(&format!("{}: 窓を開けなかった（{why}）", me.unit.it.info().name.to_string_lossy()));
+            super::complain(&format!("{}: the window could not be opened ({why})", me.unit.it.info().name.to_string_lossy()));
             return false;
         }
         #[cfg(target_os = "linux")]

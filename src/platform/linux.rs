@@ -1,12 +1,12 @@
-//! Linux：gcc が、共有ライブラリの頭と終わりに足す物を、ここで持つ。
-//! どれも、このライブラリの中だけの名前（.hidden）で、外からは見えない
+//! Linux: what gcc adds at the start and the end of a shared library is kept here instead.
+//! All of the names exist only inside this library (.hidden) and cannot be seen from outside
 
 use std::arch::global_asm;
 
-// スレッドの終わりの片付けを頼むときに、どのライブラリの物かを、この番地で伝える
+// When cleaning up at the end of a thread is requested, this address tells which library it belongs to
 global_asm!(".data", ".globl __dso_handle", ".hidden __dso_handle", ".p2align 3", "__dso_handle: .quad 0", ".text");
 
-// ファイルの情報。glibc 2.32 まで、これはライブラリの中になく、つなぐときに足す物だった。番号付きの名前なら、どの glibc にもある
+// Information about files. Up to glibc 2.32 this was not in the library but added when linking. The names that take a number are in every glibc
 macro_rules! numbered {
     ($($name:literal and $same:literal: $order:ident $real:literal;)*) => {
         $(global_asm!(
@@ -18,7 +18,7 @@ macro_rules! numbered {
     };
 }
 
-// 引数を後ろへずらして、1 つ目に番号を入れる
+// Shifts the arguments back by one and puts the number in the first
 #[cfg(target_arch = "x86_64")]
 mod order {
     macro_rules! two { () => { "mov rdx, rsi\nmov rsi, rdi\nmov edi, 1" }; }

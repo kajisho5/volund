@@ -1,4 +1,4 @@
-//! 標準の画面。つまみの一覧から、部品の並びと、その描き方を決める。寸法は等倍での画素
+//! The standard screen. From the list of knobs, decides how the parts are lined up and how they are drawn. Sizes are in pixels at 100 %
 
 use crate::glue::{Curve, ParamInfo, PluginInfo};
 use crate::runtime::inspect::Place;
@@ -16,98 +16,98 @@ use crate::view::piece::Piece;
 use crate::view::sheet::{ALARM, BOLD, FAINT, INK, MARKS, NAME, PLAIN, SOFT, Shade, Sheet, Side, THIN, TITLE, Theme, UNIT, VALUE, between};
 
 pub(crate) const MARGIN: f32 = 28.0;
-const WIDE: f32 = 98.0; // 部品 1 つの幅
-const STEP: f32 = 126.0; // 次の部品までの幅
-pub(crate) const HEAD: f32 = 58.0; // 製品の名前の行
-const TABS: f32 = 54.0; // ページの名前の行。ページが 1 つなら、ない
-const TALL: f32 = 660.0; // 自動で並べるとき、1 枚で見せる高さの上限
-const KNOB: f32 = 142.0; // つまみの行の高さ
-const ROW: f32 = 58.0; // 選ぶものの行の高さ
-const PRESS: (f32, f32) = (36.0, 48.0); // ボタンの高さと、次の行まで
+const WIDE: f32 = 98.0; // the width of one part
+const STEP: f32 = 126.0; // the width up to the next part
+pub(crate) const HEAD: f32 = 58.0; // the row of the product's name
+const TABS: f32 = 54.0; // the row of the page names. Not there if there is only one page
+const TALL: f32 = 660.0; // the height up to which everything is shown on one sheet when lined up automatically
+const KNOB: f32 = 142.0; // the height of a row of knobs
+const ROW: f32 = 58.0; // the height of a row of choices
+const PRESS: (f32, f32) = (36.0, 48.0); // the height of a button, and how far to the next row
 const FOOT: f32 = 8.0;
-const CAPTION: f32 = 20.0; // メーターの名前の行
+const CAPTION: f32 = 20.0; // the row of a meter's name
 const COLUMNS: usize = 6;
 const RING: f32 = 46.0;
 
-const REACH: f32 = 1.5 * std::f32::consts::PI * RING; // つまみの輪の長さ
-const SLOT: f32 = 26.0; // 切り替えの線の長さ
-const UNDER: f32 = 4.0; // 選んだものの下の線の太さ
-const LABEL: f32 = 92.0; // つまみの、名前の行の頭
-const FLAT: f32 = 76.0; // つまみの場所に置く、まっすぐな線の高さ
+const REACH: f32 = 1.5 * std::f32::consts::PI * RING; // the length of a knob's ring
+const SLOT: f32 = 26.0; // the length of a switch's line
+const UNDER: f32 = 4.0; // the thickness of the line under what is chosen
+const LABEL: f32 = 92.0; // where the row of a knob's name begins
+const FLAT: f32 = 76.0; // the height of a straight line put in the place of a knob
 
-/// 描くときの、紙の側の決まり
+/// What is set on the side of the paper when drawing
 #[derive(Clone, Copy)]
 pub(crate) struct Paper {
     pub theme: Theme,
     pub zoom: f32,
-    pub shift: Point, // 窓の形が合わないときに、まんなかへ寄せる分（等倍での画素）
+    pub shift: Point, // how far to move towards the middle when the shape of the window does not match (pixels at 100 %)
 }
 
-/// 打っている途中の数
+/// A number in the middle of being typed
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct Typing {
     pub part: usize,
     pub text: String,
-    pub wrong: bool, // 読めない書き方だった
+    pub wrong: bool, // it was written in a way that cannot be read
 }
 
-/// 値のほかに、部品の見た目を決めるもの
+/// What decides the look of a part besides its value
 #[derive(Clone, Copy)]
 pub(crate) struct Mood<'a> {
-    pub focus: bool, // キーで動かす部品
+    pub focus: bool, // the part that the keys move
     pub typing: Option<&'a Typing>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Kind {
     Knob,
-    /// 段階を、つまみのように回して選ぶ
+    /// Choosing among steps by turning, like a knob
     Turn,
-    /// 段階が 2 つで、Off と On
+    /// Two steps, Off and On
     Switch,
-    /// 名前を並べて選ぶ
+    /// Choosing from names side by side
     Pick,
-    /// 今のものだけを見せて、開いて選ぶ
+    /// Showing only the current one, and opening it to choose
     List,
 }
 
-/// 部品 1 つ
+/// One part
 #[derive(Clone, Debug)]
 pub(crate) struct Part {
     pub kind: Kind,
-    pub param: usize, // `PluginInfo::params` の何番目か
-    pub page: Option<usize>, // どのページでも見えるなら None
+    pub param: usize, // the index in `PluginInfo::params`
+    pub page: Option<usize>, // None if it can be seen on every page
     pub area: Area,
 }
 
-/// 測った値を見せる所
+/// Where a measured value is shown
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct Meter {
-    pub readout: usize, // `PluginInfo::readouts` の何番目か
-    pub area: Area,     // 名前の行の下
+    pub readout: usize, // the index in `PluginInfo::readouts`
+    pub area: Area,     // below the row of the name
 }
 
-/// 部品 1 つの、動いている様子
+/// How one part is moving
 pub(crate) enum Pose {
-    /// 標準の線
+    /// The standard line
     Leap(Leap),
-    /// 設定で選んだ見た目
+    /// The look chosen in the settings
     Walk { walk: Walk, wave: Box<Heard> },
     Dial { dial: Dial, turn: Box<Turn> },
     Latch { latch: Latch, flip: Box<Flip> },
 }
 
-/// 選んだ音の波形。つまみが動くと、今の形から新しい形へ、なめらかに移る
+/// The waveform of the chosen sound. When a knob moves, it goes smoothly from the current shape to the new one
 pub(crate) struct Heard {
     now: Wave,
     goal: Wave,
-    pub due: bool, // 音の形が変わったかもしれない
-    pub wait: f32, // 次に聞くまでの秒数
+    pub due: bool, // the shape of the sound may have changed
+    pub wait: f32, // seconds until it listens next
 }
 
 impl Heard {
     const PACE: f32 = 0.05;
-    const EVERY: f32 = 1.0 / 15.0; // つまみを動かし続けている間、聞き直す間
+    const EVERY: f32 = 1.0 / 15.0; // the gap between listening again while a knob keeps moving
 
     pub(crate) fn new(wave: Wave) -> Self {
         Heard { now: wave, goal: wave, due: false, wait: 0.0 }
@@ -121,7 +121,7 @@ impl Heard {
     pub(crate) fn is_moving(&self) -> bool {
         self.now != self.goal
     }
-    /// 絵が変わるなら true
+    /// true if the picture changes
     pub(crate) fn step(&mut self, seconds: f32) -> bool {
         self.wait = (self.wait - seconds).max(0.0);
         if !self.is_moving() {
@@ -144,25 +144,25 @@ impl Heard {
     }
 }
 
-/// 画面 1 つの中身
+/// What is in one screen
 pub(crate) struct Face {
     info: &'static PluginInfo,
     pub width: f32,
     pub height: f32,
     pub parts: Vec<Part>,
-    /// どのページでも見える
+    /// Can be seen on every page
     pub meters: Vec<Meter>,
-    /// ボタンの場所。`PluginInfo::actions` と同じ並び。どのページでも見える
+    /// The places of the buttons. In the same order as `PluginInfo::actions`. They can be seen on every page
     pub buttons: Vec<Area>,
-    top: f32, // つまみか、ページの名前の行が始まる所
-    /// ページの名前と、その左の端、幅。1 つだけなら空
+    top: f32, // where the knobs, or the row of the page names, begin
+    /// The names of the pages, with their left ends and widths. Empty if there is only one
     pub tabs: Vec<Word>,
 }
 
-/// 横に並べる名前と、その左の端、幅
+/// A name put side by side with others, with its left end and width
 type Word = (&'static str, f32, f32);
 
-/// 段階のあるつまみの部品と、使う列の数。1 列に入らない選択肢は、2 列ぶんまで使い、それでも入らなければ開いて選ぶ形にする
+/// The part for a knob with steps, and how many columns it uses. Choices too wide for one use up to two; if still too wide, they open as a list
 pub(crate) fn stepped(steps: &[&str]) -> (Kind, usize) {
     let need = steps.iter().map(|step| font::width(step, NAME)).sum::<f32>() + 14.0 * (steps.len() as f32 - 1.0);
     match need {
@@ -173,20 +173,20 @@ pub(crate) fn stepped(steps: &[&str]) -> (Kind, usize) {
     }
 }
 
-/// 幅 `most` に入る大きさ。NAME より小さくはしない
+/// The size that fits in the width `most`. Never smaller than NAME
 fn smaller(text: &str, how: Type, most: f32) -> Type {
     Type { size: (how.size * most / font::width(text, how)).clamp(NAME.size, how.size), ..how }
 }
 
-/// 段階を、つまみの場所で回して選ぶか
+/// Are the steps chosen by turning, in the place of a knob?
 fn turns(info: &ParamInfo) -> bool {
     info.curve == Curve::Step && matches!(look_of(info), Some(Look::Dial(_)))
 }
-/// つまみの場所に置くものと、その下に並べるもの
+/// What goes in the place of knobs, and what is lined up below them
 fn sorted(info: &PluginInfo, shown: &[usize]) -> (Vec<usize>, Vec<usize>) {
     shown.iter().partition(|&&i| info.params[i].curve != Curve::Step || turns(&info.params[i]))
 }
-/// 列の数。何行かになるなら、どの行も同じくらいの数にそろえる
+/// How many columns. If there are several rows, all of them get about the same number
 fn columns(info: &PluginInfo, shown: &[usize]) -> usize {
     let (knobs, picks) = sorted(info, shown);
     let even = knobs.len().div_ceil(knobs.len().div_ceil(COLUMNS).max(1));
@@ -196,10 +196,10 @@ fn across(columns: usize) -> f32 {
     MARGIN * 2.0 + STEP * columns as f32 - (STEP - WIDE)
 }
 
-/// 最後の、選ぶものの行：次に空いている列と、行の頭
+/// The last row of choices: the next free column, and where the row begins
 type Room = Option<(usize, f32)>;
 
-/// `top` から下へ、部品を並べる。戻り値は、部品と、下の端と、最後の行の空き
+/// Lines up the parts from `top` down. Returns the parts, the bottom edge, and the space left in the last row
 fn rows(info: &PluginInfo, shown: &[usize], columns: usize, page: Option<usize>, top: f32) -> (Vec<Part>, f32, Room) {
     let (knobs, picks) = sorted(info, shown);
     let (mut parts, mut y) = (Vec::new(), top);
@@ -222,26 +222,26 @@ fn rows(info: &PluginInfo, shown: &[usize], columns: usize, page: Option<usize>,
     if picks.is_empty() { (parts, y, None) } else { (parts, y + ROW, Some((column, y))) }
 }
 
-/// メーターが使う列の数
+/// How many columns a meter uses
 fn span_of(gauge: &Gauge) -> usize {
     ((gauge.area.1 - gauge.area.0 + STEP - WIDE) / STEP).ceil() as usize
 }
-/// メーターを 1 行に並べるのに要る列の数。入りきらなければ、窓のいちばん広い幅
+/// How many columns it takes to put the meters in one row. If they do not fit, the widest the window can be
 fn spread(info: &PluginInfo) -> usize {
     info.readouts.iter().map(|r| span_of(r.look)).sum::<usize>().min(COLUMNS)
 }
-/// メーターを、製品の名前の下に、つまみと同じ列にそろえて並べる。戻り値は、メーターと、下の端
+/// Puts the meters below the product's name, lined up with the columns of the knobs. Returns the meters and the bottom edge
 fn shelf(info: &PluginInfo, columns: usize) -> (Vec<Meter>, f32) {
     let (mut meters, mut y, mut readout) = (Vec::new(), HEAD - 6.0, 0);
     let all = info.readouts;
     while readout < all.len() {
-        // この行に入る分
+        // What goes in this row
         let (from, mut used) = (readout, 0);
         while readout < all.len() && (used == 0 || used + span_of(all[readout].look) <= columns) {
             used += span_of(all[readout].look);
             readout += 1;
         }
-        // 空いた列は、いちばん右の、横に広いものが使う
+        // The free columns go to the rightmost broad one
         let broad = (from..readout).rev().find(|&i| all[i].look.is_broad());
         let (mut column, mut high) = (0, 0.0_f32);
         for (i, it) in all.iter().enumerate().take(readout).skip(from) {
@@ -256,8 +256,8 @@ fn shelf(info: &PluginInfo, columns: usize) -> (Vec<Meter>, f32) {
     (meters, if all.is_empty() { HEAD } else { y + 6.0 })
 }
 
-/// ボタンを、つまみと同じ列にそろえて並べる。長い名前は 2 列ぶん使う。戻り値は、場所と、下の端。
-/// 選ぶものの右に全部が入るなら、そこに置く（文字の高さと、下の線がそろう）。入らなければ、いちばん下の行
+/// Puts the buttons in line with the columns of the knobs. Long names use two columns. Returns the places and the bottom edge.
+/// If they all fit to the right of the choices, they go there (the text and the line below it line up). If not, they go in the bottom row
 fn bottom(info: &PluginInfo, columns: usize, top: f32, room: Room) -> (Vec<Area>, f32) {
     let span_of = |name| if font::width(name, NAME) + 20.0 > WIDE { 2 } else { 1 };
     let need: usize = info.actions.iter().map(|action| span_of(action.name)).sum();
@@ -274,7 +274,7 @@ fn bottom(info: &PluginInfo, columns: usize, top: f32, room: Room) -> (Vec<Area>
     (areas, if info.actions.is_empty() || room.is_some() { top } else { y + PRESS.1 + 2.0 })
 }
 
-/// 名前を左から並べる。入りきらなければ、同じ幅ずつ分ける
+/// Puts names side by side from the left. If they do not fit, each gets the same width
 fn side_by_side(names: impl Iterator<Item = &'static str> + Clone, room: f32) -> Vec<Word> {
     let count = names.clone().count() as f32;
     let widths = names.clone().map(|name| font::width(name, NAME)).collect::<Vec<_>>();
@@ -293,7 +293,7 @@ fn side_by_side(names: impl Iterator<Item = &'static str> + Clone, room: f32) ->
 }
 
 impl Face {
-    /// 標準の画面。つまみは上、選ぶものは下に並べ、Bypass は名前の行の右に置く
+    /// The standard screen. Knobs go at the top and choices below, and Bypass goes on the right of the row of the name
     pub(crate) fn standard(info: &'static PluginInfo) -> Self {
         let find = |&n: &u32| info.params.iter().position(|p| p.n == n && !p.is_bypass());
         let pages: Vec<Vec<usize>> = info.pages.iter().map(|page| page.params.iter().filter_map(find).collect()).collect();
@@ -308,7 +308,7 @@ impl Face {
         let (mut parts, mut height, room) = rows(info, &every, own, None, top);
         let (mut buttons, mut end) = bottom(info, count, height, room);
         let mut tabs = Vec::new();
-        // 自動で分けただけのページは、入るかぎり 1 枚で見せる
+        // If the pages were only split automatically, everything is shown on one sheet as long as it fits
         if pages.len() > 1 && !(info.auto_pages && end <= TALL) {
             count = pages.iter().map(|page| columns(info, page)).max().unwrap_or(own).max(spread(info));
             (meters, top) = shelf(info, count);
@@ -319,7 +319,7 @@ impl Face {
                 parts.extend(more);
                 height = bottom.max(height);
             }
-            (buttons, end) = self::bottom(info, count, height, None); // どのページでも同じ場所に見えるように、下の行へ
+            (buttons, end) = self::bottom(info, count, height, None); // into the row below, so that they are seen in the same place on every page
         }
         let width = across(count);
         if let Some(param) = info.params.iter().position(ParamInfo::is_bypass) {
@@ -348,14 +348,14 @@ impl Face {
         Some(Place { kind, param: self.info.params[part.param].n, page, x: a.x0, y: a.y0, width: a.x1 - a.x0, height: a.y1 - a.y0 })
     }
 
-    /// 太い線の、行き先（始まりと終わり）
+    /// Where the thick line is going (start and end)
     pub(crate) fn goal(&self, part: &Part, values: &[f64]) -> (f32, f32) {
         let (info, value) = (&self.info.params[part.param], values[part.param]);
         match part.kind {
             Kind::Knob => {
                 let (zero, value) = (zero_of(info), value.clamp(0.0, 1.0));
                 let (from, to) = (value.min(zero) as f32, value.max(zero) as f32);
-                // 0 の所でも、どこにあるかが見えるように、4 度ぶんは塗る
+                // 4 degrees are always painted, so that you can see where it is even at 0
                 let least = 4.0 / 270.0;
                 let middle = ((from + to) * 0.5).clamp(least * 0.5, 1.0 - least * 0.5);
                 let half = ((to - from) * 0.5).max(least * 0.5);
@@ -367,7 +367,7 @@ impl Face {
         }
     }
 
-    /// 動き終わった様子。`wave` は、音を聞くまでの波形
+    /// How it is once it has stopped moving. `wave` is the waveform until the sound has been heard
     pub(crate) fn pose(&self, part: &Part, values: &[f64], wave: impl Fn() -> Wave) -> Pose {
         let (info, value) = (&self.info.params[part.param], values[part.param]);
         match look_of(info) {
@@ -381,7 +381,7 @@ impl Face {
         }
     }
 
-    /// 選んだつまみの見た目の、大きさと、(0, 0) の場所
+    /// For the chosen look of a knob, its size and the place of (0, 0)
     pub(crate) fn fit(&self, index: usize, dial: &Dial) -> (Fit, Point) {
         let area = self.parts[index].area;
         match dial.form {
@@ -390,13 +390,13 @@ impl Face {
         }
     }
 
-    /// 製品の名前
+    /// The name of the product
     pub(crate) fn title(&self, paper: &Paper) -> Vec<Mark> {
-        let most = self.width - MARGIN * 3.0 - WIDE; // 右には Bypass がある
+        let most = self.width - MARGIN * 3.0 - WIDE; // Bypass is on the right
         paper.draw(|to| to.fitted(self.info.name.to_str().unwrap_or_default(), at(MARGIN, 36.0), TITLE, INK, Side::Left, most))
     }
 
-    /// メーター 1 つと、その名前
+    /// One meter, and its name
     pub(crate) fn meter(&self, index: usize, paper: &Paper, piece: &dyn Piece) -> Vec<Mark> {
         let Meter { readout, area } = self.meters[index];
         paper.draw(|to| {
@@ -405,21 +405,21 @@ impl Face {
             to.shifted(from.x, from.y, |to| piece.draw(to));
         })
     }
-    /// メーターの、自分の中での (0, 0) の場所
+    /// The place of (0, 0) as the meter itself counts
     pub(crate) fn meter_from(&self, index: usize) -> Point {
         let Meter { readout, area } = self.meters[index];
         at(area.x0 - self.info.readouts[readout].look.area.0, area.y0)
     }
-    /// その場所にあるボタン。少し外れていてもよい
+    /// The button at that place. It may be off by a little
     pub(crate) fn button(&self, p: Point) -> Option<usize> {
         self.buttons.iter().position(|area| area.grown(6.0).has(p))
     }
-    /// その場所にあるメーター
+    /// The meter at that place
     pub(crate) fn over(&self, p: Point) -> Option<usize> {
         self.meters.iter().position(|meter| meter.area.has(p))
     }
 
-    /// 部品 1 つの、描くものの並び。`values` はホスト値で、`params` と同じ並び
+    /// The list of what to draw for one part. `values` are host values, in the same order as `params`
     pub(crate) fn shapes(&self, index: usize, paper: &Paper, values: &[f64], pose: &Pose, mood: Mood) -> Vec<Mark> {
         let part = &self.parts[index];
         let (info, value) = (&self.info.params[part.param], values[part.param]);
@@ -462,11 +462,11 @@ impl Face {
         &self.info.params[self.parts[index].param]
     }
 
-    /// そのページの、その場所にある部品。少し外れていてもよい
+    /// The part at that place on that page. It may be off by a little
     pub(crate) fn hit(&self, page: usize, p: Point) -> Option<usize> {
         self.parts.iter().position(|part| part.page.is_none_or(|own| own == page) && part.area.grown(8.0).has(p))
     }
-    /// ページの名前の行。太い線は、今のページの下
+    /// The row of the page names. The thick line is under the current page
     pub(crate) fn tabs(&self, paper: &Paper, line: &Leap) -> Vec<Mark> {
         paper.draw(|to| to.names(self.tab_area(), &self.tabs, line.ends(), line.thick()))
     }
@@ -476,7 +476,7 @@ impl Face {
     pub(crate) fn tab_line(&self, page: usize) -> (f32, f32) {
         self.tabs.get(page).map_or((0.0, 0.0), |(_, x, wide)| (*x, x + wide))
     }
-    /// その場所にある、ページの名前
+    /// The name of the page at that place
     pub(crate) fn tab(&self, p: Point) -> Option<usize> {
         let area = self.tab_area();
         if self.tabs.is_empty() || !(area.y0..area.y1).contains(&p.y) {
@@ -484,11 +484,11 @@ impl Face {
         }
         self.tabs.iter().position(|(_, x, wide)| (area.x0 + x - 8.0..area.x0 + x + wide + 8.0).contains(&p.x))
     }
-    /// つまみの、名前の行か。押すと、数を打てる
+    /// Is it the row of a knob's name? Pressing it lets you type a number
     pub(crate) fn is_label(&self, index: usize, p: Point) -> bool {
         self.parts[index].kind == Kind::Knob && p.y > self.parts[index].area.y0 + LABEL
     }
-    /// 並べた名前のうち、いちばん近いもの
+    /// The nearest of the names side by side
     pub(crate) fn word(&self, index: usize, p: Point) -> usize {
         let area = self.parts[index].area;
         let away = |(_, x, wide): (&str, f32, f32)| (p.x - area.x0 - x - wide * 0.5).abs() - wide * 0.5;
@@ -504,21 +504,21 @@ impl Paper {
     }
 }
 
-/// 設定で選んだ見た目。このつまみで使えないものなら None
+/// The look chosen in the settings. None if it cannot be used for this knob
 fn look_of(info: &ParamInfo) -> Option<Look> {
     info.look.copied().filter(|look| look.suits(info.steps))
 }
-/// 太い線が伸び始める所。マイナスとプラスのあるものは、0 の所から伸びる
+/// Where the thick line starts to grow. With both minus and plus, it grows from 0
 fn zero_of(info: &ParamInfo) -> f64 {
     let both = info.min < 0.0 && info.max > 0.0 && !matches!(info.curve, Curve::Fader | Curve::Step);
     if both { info.to_host(0.0) } else { 0.0 }
 }
-/// つまみの輪の中心
+/// The center of a knob's ring
 fn middle(area: Area) -> Point {
     at((area.x0 + area.x1) * 0.5, area.y0 + 49.0)
 }
 
-/// 並べて見せる段階
+/// The steps shown side by side
 fn words(info: &ParamInfo, area: Area) -> impl Iterator<Item = Word> {
     let widths: Vec<f32> = info.steps.iter().map(|step| font::width(step, NAME)).collect();
     let room = (area.x1 - area.x0 - widths.iter().sum::<f32>()) / (widths.len() as f32 - 1.0).max(1.0);
@@ -530,9 +530,9 @@ fn words(info: &ParamInfo, area: Area) -> impl Iterator<Item = Word> {
     })
 }
 
-/// 標準の画面だけで使う描き方
+/// Ways of drawing used only on the standard screen
 impl Sheet<'_> {
-    /// キーで動かす部品の左に、短い線を立てる
+    /// Puts up a short line beside the part that the keys move. On the left, and on the right for Bypass
     fn focus(&mut self, part: &Part, info: &ParamInfo) {
         let y = match part.kind {
             Kind::Knob | Kind::Turn => part.area.y0 + 99.0,
@@ -543,18 +543,18 @@ impl Sheet<'_> {
         self.line(at(x, y - 7.0), at(x, y + 7.0), 3.0, INK);
     }
 
-    /// つまみの、数と名前
+    /// The number and the name of a knob
     fn figure(&mut self, area: Area, info: &ParamInfo, value: f64, form: Form, typing: Option<&Typing>) {
         let mid = middle(area);
         self.fitted(info.name, at(mid.x, mid.y + RING + 9.0), NAME, INK, Side::Middle, STEP - 14.0);
-        // 数の大きさ、入る幅、線のずれ
+        // The size of the number, the width it may take, and how far the line reaches
         let (how, room, most) = match form {
             Form::Round => (VALUE, 70.0, 74.0),
             Form::Tight => (Type { size: 18.0, ..VALUE }, 36.0, 38.0),
             Form::Flat => (VALUE, 70.0, WIDE),
         };
         if let Some(typing) = typing {
-            // 打っている間は、数の下に線を引き、終わりに縦の線を立てる。読めなければ、線を知らせの色にする
+            // While typing, a line is drawn under the number and an upright line at its end. If it cannot be read, the lines take the alarm color
             let shade = if typing.wrong { ALARM } else { INK };
             let wide = font::width(&typing.text, how).min(room);
             let q = how.size / VALUE.size;
@@ -571,12 +571,12 @@ impl Sheet<'_> {
                 _ => self.inside(&shown, mid, how, most),
             };
         }
-        // 数と単位を分けて、単位は小さく下に置く。% は数のすぐ下
+        // The number and the unit are split, and the unit goes below in small type. % goes right under the number
         let split = shown.find(|c: char| !(c.is_ascii_digit() || "+-.".contains(c))).filter(|&i| i > 0);
         let (number, unit) = split.map_or((shown.as_str(), ""), |i| shown.split_at(i));
         let unit = unit.trim();
         if form == Form::Flat {
-            // 線の上に、数と単位を 1 行で
+            // Above the line, with the number and the unit in one row
             let gap = if unit.is_empty() { 0.0 } else { 4.0 + font::width(unit, UNIT) };
             let wide = font::width(number, how).min(most - gap);
             let x = mid.x - (wide + gap) * 0.5;
@@ -589,9 +589,9 @@ impl Sheet<'_> {
         self.text(unit, at(mid.x, mid.y + under), small, SOFT, Side::Middle);
     }
 
-    /// 段階の名前を、輪の中に。1 行では小さくなりすぎるなら、言葉の間で 2 段に分ける
+    /// The name of a step, inside the ring. If one row would be too small, it is split between words into two
     fn inside(&mut self, name: &str, mid: Point, how: Type, most: f32) {
-        let low = most * 0.9; // 2 段のときに、上と下で使える幅
+        let low = most * 0.9; // the width that can be used above and below when there are two rows
         let broad = |(a, b): (&str, &str)| font::width(a, how).max(font::width(b, how));
         let halves = name.match_indices(' ').map(|(i, _)| (&name[..i], &name[i + 1..])).min_by(|a, b| broad(*a).total_cmp(&broad(*b)));
         if font::width(name, how) * 0.78 > most
@@ -605,12 +605,12 @@ impl Sheet<'_> {
         self.fitted(name, at(mid.x, mid.y + how.size * 0.35), how, INK, Side::Middle, most);
     }
 
-    /// 名前を並べ、選んだものの下を太くする。`thick` は、太さが何倍か
+    /// Puts names side by side and makes the line under the chosen one thick. `thick` is how many times as thick
     fn names(&mut self, area: Area, words: &[Word], (from, to): (f32, f32), thick: f32) {
         let y = area.y0 + 19.0;
         self.line(at(area.x0, y + 13.0), at(area.x1, y + 13.0), THIN, FAINT);
         for &(step, x, wide) in words {
-            // 線が下にある分だけ、濃く、太くなる
+            // The more of the line is under it, the darker and bolder it gets
             let on = ((to.min(x + wide) - from.max(x)) / wide).clamp(0.0, 1.0);
             self.fitted(step, at(area.x0 + x, y), between(PLAIN, NAME, on), INK.times(0.6 + 0.4 * on), Side::Left, wide + 0.5);
         }
@@ -629,12 +629,12 @@ impl Sheet<'_> {
         self.slot(at(area.x0, area.y0 + 14.5), to, INK);
         self.beside(area, info, to / SLOT);
     }
-    /// 切り替えの右の名前。入っているほど、濃く、太い
+    /// The name on the right of a switch. The more it is on, the darker and bolder
     fn beside(&mut self, area: Area, info: &ParamInfo, on: f32) {
         self.fitted(info.name, at(area.x0 + SLOT + 8.0, area.y0 + 19.0), between(PLAIN, NAME, on), INK.times(0.6 + 0.4 * on), Side::Left, WIDE - SLOT - 8.0);
     }
 
-    /// 切り替えの線。入れると、左から太い線が伸びる
+    /// The line of a switch. When turned on, a thick line grows from the left
     fn slot(&mut self, from: Point, to: f32, shade: Shade) {
         self.line(from, at(from.x + SLOT, from.y), THIN, FAINT);
         if to > 0.0 {
@@ -642,7 +642,7 @@ impl Sheet<'_> {
         }
     }
 
-    /// 名前の行の右。入っている間は、音が素通しなので、知らせの色にする
+    /// On the right of the row of the name. While it is on, the sound passes straight through, so it takes the alarm color
     fn bypass(&mut self, area: Area, info: &ParamInfo, (_, to): (f32, f32)) {
         let (y, on) = (area.y0 + 22.0, to / SLOT);
         self.text(info.name, at(area.x1, y), between(PLAIN, NAME, on), INK.times(0.6 + 0.4 * on), Side::Right);

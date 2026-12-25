@@ -1,4 +1,4 @@
-//! 全コマンド共通の結果。人向けの表示と、--json の形（docs/spec.md 13・14 章）
+//! The result, the same for all commands: what people see, and the form of --json (docs/spec.md, chapters 13 and 14)
 
 use crate::files::from;
 use crate::text::{pick, say};
@@ -7,7 +7,7 @@ use std::fs;
 use std::io::{self, Write};
 use std::path::Path;
 
-// 終了コード（docs/spec.md 13 章）
+// The exit codes (docs/spec.md, chapter 13)
 pub const OK: u8 = 0;
 pub const FAILED: u8 = 1;
 pub const USAGE: u8 = 2;
@@ -16,18 +16,18 @@ pub const BUILD: u8 = 4;
 pub const PERSON: u8 = 5;
 pub const STOPPED: u8 = 130;
 
-const MAX_LINES: usize = 60; // 端末に出す行数の上限
+const MAX_LINES: usize = 60; // the most lines printed to the terminal
 
-/// ここで終わる。中身は終了コード。理由は、返す前に Report へ入れておく
+/// Ends here. It holds the exit code. Put the reason into the Report before returning
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Stop(pub u8);
 pub type Done<T> = Result<T, Stop>;
 
-/// 見つけた問題。分からないものは None のままにする。推測で埋めない
+/// A problem that was found. What is not known stays None. It is never filled in by guessing
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Problem {
     pub code: &'static str,
-    pub warning: bool, // 直さなくても、合格にする
+    pub warning: bool, // passes even if it is not fixed
     pub title: String,
     pub file: Option<String>,
     pub line: Option<usize>,
@@ -104,12 +104,12 @@ impl Problem {
     }
 }
 
-/// 検査の番号か。番号でないもの（使い方の誤りなど）には、説明がない
+/// Is it the code of a check? Others (such as wrong usage) have no explanation
 fn is_check(code: &str) -> bool {
     code.starts_with(|c: char| c.is_ascii_uppercase())
 }
 
-/// None でないものだけの表
+/// A table of only those that are not None
 fn present<'a>(items: impl IntoIterator<Item = (&'a str, Option<Value>)>) -> Value {
     let mut out = table([]);
     if let Value::Table(table) = &mut out {
@@ -123,14 +123,14 @@ fn present<'a>(items: impl IntoIterator<Item = (&'a str, Option<Value>)>) -> Val
 #[derive(Default)]
 pub struct Report {
     pub command: String,
-    pub code: u8, // 終了コード
+    pub code: u8, // the exit code
     pub summary: String,
-    pub text: String,                       // 頼まれた本文（使い方、番号の説明）。端末にだけ出す
-    pub extra: Vec<(&'static str, Value)>,  // そのコマンドだけの項目。--json にだけ出す
+    pub text: String,                       // the text that was asked for (usage, the explanation of a code). Only for the terminal
+    pub extra: Vec<(&'static str, Value)>,  // items of this command only. Only for --json
     pub problems: Vec<Problem>,
-    pub skipped: Vec<(&'static str, String)>, // 見ていないものと、その理由
-    pub relaxed: Vec<(&'static str, Value, String)>, // 基準をゆるめた番号、基準、理由
-    pub files: Vec<(String, String)>, // 名前と、製品のフォルダからの場所
+    pub skipped: Vec<(&'static str, String)>, // what was not looked at, and why
+    pub relaxed: Vec<(&'static str, Value, String)>, // the code whose limit was relaxed, the limit, the reason
+    pub files: Vec<(String, String)>, // the name, and the path from the product folder
 }
 
 impl Report {
@@ -140,7 +140,7 @@ impl Report {
     pub fn problem(&mut self, problem: Problem) {
         self.problems.push(problem);
     }
-    /// 問題を入れて、ここで終わる。まとめには、同じ文を使う
+    /// Puts in a problem and ends here. The summary uses the same text
     pub fn stop<T>(&mut self, code: u8, problem: Problem) -> Done<T> {
         self.summary.clone_from(&problem.title);
         self.problem(problem);
@@ -149,7 +149,7 @@ impl Report {
     pub fn skip(&mut self, code: &'static str, reason: impl Into<String>) {
         self.skipped.push((code, reason.into()));
     }
-    /// 直さないと合格しない問題の数
+    /// The number of problems that have to be fixed to pass
     pub fn errors(&self) -> usize {
         self.problems.iter().filter(|problem| !problem.warning).count()
     }
@@ -178,7 +178,7 @@ impl Report {
         present(items.into_iter().chain(self.extra.clone()).map(|(key, value)| (key, Some(value))))
     }
 
-    /// 端末に出す行
+    /// The lines printed to the terminal
     pub fn lines(&self) -> Vec<String> {
         let relaxed = self.relaxed.iter().map(|(code, value, reason)| {
             let value = value.text().map_or(value.to_string(), str::to_string);
@@ -189,7 +189,7 @@ impl Report {
         relaxed.chain(problems).chain(skipped).collect()
     }
 
-    /// 結果を出す。quiet なら、まとめと、直さなくてよいことは出さない。log は、端末に出しきれない分を書くファイル
+    /// Shows the result. With quiet, the summary and what need not be fixed are not shown. log is the file for what does not fit in the terminal
     pub fn show(&self, json: bool, quiet: bool, log: &Path) -> io::Result<()> {
         let mut out = io::stdout().lock();
         if json {
@@ -198,7 +198,7 @@ impl Report {
         }
         let text = if quiet && self.ok() { String::new() } else { self.lines().join("\n") };
         let mut lines: Vec<&str> = text.lines().collect();
-        let room = MAX_LINES - 2; // 「ほか N 行」と、まとめの分
+        let room = MAX_LINES - 2; // for "N more lines" and the summary
         let more;
         if lines.len() > room {
             let rest = lines.len() - room;
@@ -215,7 +215,7 @@ impl Report {
             writeln!(io::stderr(), "{}", lines.join("\n"))?;
         }
         if !self.summary.is_empty() && !quiet && !self.problems.iter().any(|problem| problem.title == self.summary) {
-            writeln!(out, "{}", self.summary)?; // 問題と同じ文は、2 回出さない
+            writeln!(out, "{}", self.summary)?; // the same text as in a problem is not printed twice
         }
         if !self.text.is_empty() {
             writeln!(out, "{}", self.text)?;

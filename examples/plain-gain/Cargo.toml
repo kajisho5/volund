@@ -7,10 +7,10 @@ publish = false
 crate-type = ["cdylib"]
 
 [dependencies]
-volund = { path = "build/volund" } # volund forge が作る
+volund = { path = "build/volund" } # made by volund forge
 
 [profile.release]
 codegen-units = 1
 strip = "symbols"
 
-[workspace] # ほかの Cargo.toml があるフォルダの中に置いても、ここだけでビルドできるように
+[workspace] # lets this folder build on its own, even inside another folder that has a Cargo.toml

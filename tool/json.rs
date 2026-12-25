@@ -1,10 +1,10 @@
-//! JSON の読み取り。cargo と、検査の道具の答えに使う
+//! Reading JSON. Used for the answers of cargo and of the checkers
 
 use crate::value::{Item, Table, Value};
 
 const DEEP: usize = 200;
 
-/// JSON を 1 つ読む。正しくなければ None
+/// Reads one JSON value. None if it is not correct
 pub fn read(text: &str) -> Option<Value> {
     let mut reader = Reader(text);
     let value = reader.value(0)?;
@@ -94,7 +94,7 @@ impl Reader<'_> {
         }
     }
 
-    /// \u のあと。2 つで 1 文字になるものもある
+    /// After \u. Some characters take 2 of them
     fn numbered(&mut self) -> Option<char> {
         let first = self.four()?;
         if !(0xd800..0xdc00).contains(&first) {

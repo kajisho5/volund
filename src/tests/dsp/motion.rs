@@ -1,4 +1,4 @@
-//! 揺れと乱数
+//! Movement and random numbers
 
 use super::*;
 use crate::effect::Transport;
@@ -16,7 +16,7 @@ fn sway(part: &mut Lfo, cx: &mut Context, from: i64, count: i64, hz: impl Fn(i64
 }
 
 #[test]
-fn lfo_は_曲の同じ所では_どこから始めても同じ() {
+fn lfo_is_the_same_at_the_same_place_in_the_song_from_any_start() {
     for wave in WAVES {
         let mut cx = context(FS);
         let [mut a, mut b] = [0, 1].map(|_| {
@@ -24,7 +24,7 @@ fn lfo_は_曲の同じ所では_どこから始めても同じ() {
             part.prepare(&setup(FS));
             part
         });
-        let from = 40_000_000; // 7 時間あたり
+        let from = 40_000_000; // about 7 hours in
         let far = sway(&mut a, &mut cx, from, 400, |_| 1.7);
         let near = sway(&mut b, &mut cx, from + 100, 300, |_| 1.7);
         assert!(far[100 * GRID..] == near[..], "{wave:?}");
@@ -33,15 +33,15 @@ fn lfo_は_曲の同じ所では_どこから始めても同じ() {
 }
 
 #[test]
-fn lfo_は_速さを動かしても跳ばず_落ち着けば曲の位置に戻る() {
+fn lfo_does_not_jump_with_its_speed_and_settles_on_the_song_position() {
     let mut cx = context(FS);
     let mut part = Lfo::default();
     part.prepare(&setup(FS));
     let hz = |n: i64| if n < 1500 { 1.0 + 5.0 * ((n as f32) * 0.02).sin().abs() } else { 3.0 };
     let y = sway(&mut part, &mut cx, 0, 2000, hz);
-    // 6 Hz までの揺れと、50 ミリ秒の移り
+    // Movement at up to 6 Hz, and the 50 milliseconds of moving over
     let place = (1..y.len()).max_by(|a, b| (y[*a] - y[a - 1]).abs().total_cmp(&(y[*b] - y[b - 1]).abs())).unwrap();
-    println!("いちばん跳ぶ所：格子 {} の {} 番、{} から {}", place / GRID, place % GRID, y[place - 1], y[place]);
+    println!("the largest jump: cell {}, number {}, from {} to {}", place / GRID, place % GRID, y[place - 1], y[place]);
     let jump = y.windows(2).map(|w| (w[1] - w[0]).abs()).fold(0.0, f32::max);
     assert!(jump < 2.0 * std::f32::consts::PI * 6.0 / 48000.0 + 2.0 / 2400.0 + 1e-4, "{jump}");
     let mut new = Lfo::default();
@@ -51,7 +51,7 @@ fn lfo_は_速さを動かしても跳ばず_落ち着けば曲の位置に戻�
 }
 
 #[test]
-fn lfo_は_拍に合う() {
+fn lfo_keeps_to_the_beat() {
     let mut cx = context(FS);
     let mut part = Lfo::new(Wave::Rise);
     part.prepare(&setup(FS));
@@ -69,17 +69,17 @@ fn lfo_は_拍に合う() {
 }
 
 #[test]
-fn 乱数と雑音は_曲の位置で決まり_偏りがない() {
+fn random_numbers_and_noise_follow_the_song_position_without_bias() {
     let x = noise(11, 480_000);
     for c in 0..2 {
         let mean = x.iter().map(|x| f64::from(x[c])).sum::<f64>() / x.len() as f64;
         assert!(mean.abs() < 0.005 && (rms(x.iter().map(|x| x[c])) - 1.0 / 3.0_f64.sqrt()).abs() < 0.003, "{mean}");
     }
     let both = x.iter().map(|x| f64::from(x[0]) * f64::from(x[1])).sum::<f64>() / x.len() as f64 * 3.0;
-    assert!(both.abs() < 0.01, "左右は別の並び：{both}");
+    assert!(both.abs() < 0.01, "left and right are different sequences: {both}");
     assert!(noise(12, 64) != noise(11, 64));
 
-    // ピンクは、1 オクターブごとに 3 dB 下がる
+    // Pink noise falls by 3 dB per octave
     for rate in [44100.0, 96000.0] {
         const N: usize = 1 << 16;
         let (mut part, mut cx, mut fft) = (Noise::new(3), context(rate), Fft::default());
@@ -107,7 +107,7 @@ fn 乱数と雑音は_曲の位置で決まり_偏りがない() {
         };
         let bands: Vec<f64> = (0..9).map(|i| band(40.0 * 2.0_f64.powi(i))).collect();
         let mean = bands.iter().sum::<f64>() / 9.0;
-        println!("ピンク {rate} Hz：{:?} 大きさ {level:.1} dB", bands.iter().map(|x| ((x - mean) * 10.0).round() / 10.0).collect::<Vec<_>>());
+        println!("pink {rate} Hz: {:?} level {level:.1} dB", bands.iter().map(|x| ((x - mean) * 10.0).round() / 10.0).collect::<Vec<_>>());
         assert!(bands.iter().all(|x| (x - mean).abs() < 1.0));
         assert!((-20.0..-6.0).contains(&level), "{level}");
     }

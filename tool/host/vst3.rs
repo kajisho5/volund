@@ -1,4 +1,4 @@
-//! .vst3 を開いて動かす。音の側とつまみの側が 1 個になったものだけを見る
+//! Opens a .vst3 and runs it. Looks only at those in which the audio side and the parameter side are one object
 
 use super::clap::places;
 use super::library::Library;
@@ -13,26 +13,26 @@ use std::ptr::{NonNull, null_mut};
 use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
 use volund::glue::abi::{INSPECTOR, vst3 as abi};
 
-/// 部品の関数を呼ぶ。初めの 1 つは、呼んでいる間の見張り
+/// Calls a function of an object. The very first argument watches while the call runs
 macro_rules! call {
     ($guard:expr, $object:expr => $($name:ident).+($($arg:expr),*)) => {{
         let object = $object;
         let _call = $guard;
-        // SAFETY: 部品は、release() を呼ぶまである。渡すものは、呼び終わるまである
+        // SAFETY: the object exists until release() is called. What is passed exists until the call is over
         unsafe { ((*(*object).table).$($name).+)(object.cast(), $($arg),*) }
     }};
     ($object:expr => $($name:ident).+($($arg:expr),*)) => { call!(Call::new(), $object => $($name).+($($arg),*)) };
 }
-/// 答えを書いてもらう。断られたら None。どの形も、全部 0 なら正しい値
+/// Has an answer written. None if it was refused. For every type, all 0 is a valid value
 fn ask<T>(get: impl FnOnce(*mut T) -> Answer) -> Option<T> {
     let mut to = MaybeUninit::zeroed();
-    // SAFETY: 書いてある。書き残しがあっても、もとは全部 0
+    // SAFETY: it has been written. Even if something was left out, it was all 0 before
     (get(to.as_mut_ptr()) == Answer::OK).then(|| unsafe { to.assume_init() })
 }
 
-// ---- ホストの部品 -----------------------------------------------------------
+// ---- The parts of the host ---------------------------------------------------
 
-/// どれもプラグインより長く残るので、参照は数えない
+/// All of them outlive the plug-in, so references are not counted
 #[repr(C)]
 struct Piece<T: 'static, D> {
     table: &'static T,
@@ -46,13 +46,13 @@ impl<T, D> Piece<T, D> {
         Fixed::new(Piece { table, id, data })
     }
     /// # Safety
-    /// `this` は、`object()` が返したもの
+    /// `this` is one that `object()` returned
     unsafe fn at<'a>(this: *mut c_void) -> &'a Self {
-        // SAFETY: 呼ぶ側の約束どおり
+        // SAFETY: as the caller promised
         unsafe { &*this.cast() }
     }
     unsafe extern "system" fn query(this: *mut c_void, id: *const abi::Id, to: *mut *mut c_void) -> Answer {
-        // SAFETY: プラグインが渡す、正しいもの
+        // SAFETY: correct ones passed by the plug-in
         unsafe {
             let known = [abi::UNKNOWN, Self::at(this).id].contains(&*id);
             to.write(if known { this } else { null_mut() });
@@ -69,12 +69,12 @@ impl<T, D> Fixed<Piece<T, D>> {
     }
 }
 
-/// ホストそのもの
+/// The host itself
 type Host = Piece<abi::Application, ()>;
 fn host() -> Fixed<Host> {
-    // SAFETY（ここから下の extern の全部）：this は、同じ関数が作ったもの。ほかは、プラグインが渡す正しいもの
+    // SAFETY (every extern from here down): this was made by the same function. The others are correct ones passed by the plug-in
     unsafe extern "system" fn name(_: *mut c_void, to: *mut [u16; 128]) -> Answer {
-        // SAFETY: 上に書いたとおり
+        // SAFETY: as written above
         unsafe { to.write(wide("volund-temper")) };
         Answer::OK
     }
@@ -85,7 +85,7 @@ fn host() -> Fixed<Host> {
     Host::of(&TABLE, abi::APPLICATION, ())
 }
 
-/// 作り直しを頼まれたら true になる
+/// Becomes true when a restart is asked for
 type Handler = Piece<abi::Handler, AtomicBool>;
 fn handler() -> Fixed<Handler> {
     unsafe extern "system" fn edit(_: *mut c_void, _: u32) -> Answer {
@@ -96,7 +96,7 @@ fn handler() -> Fixed<Handler> {
     }
     unsafe extern "system" fn restart(this: *mut c_void, flags: i32) -> Answer {
         if flags & (abi::LATENCY_CHANGED | abi::RELOAD_COMPONENT | abi::IO_CHANGED) != 0 {
-            // SAFETY: 上に書いたとおり
+            // SAFETY: as written above
             unsafe { Handler::at(this) }.data.store(true, Relaxed);
         }
         Answer::OK
@@ -105,16 +105,16 @@ fn handler() -> Fixed<Handler> {
     Handler::of(&TABLE, abi::HANDLER, AtomicBool::new(false))
 }
 
-/// 保存の読み書き
+/// Reading and writing saved data
 struct Bytes {
     data: RefCell<Vec<u8>>,
-    piece: usize, // 1 回に渡す長さの上限
+    piece: usize, // the most that is passed at one time
     at: Cell<usize>,
 }
 type Stream = Piece<abi::Stream, Bytes>;
 fn stream(data: Vec<u8>, piece: usize) -> Fixed<Stream> {
     unsafe extern "system" fn read(this: *mut c_void, to: *mut c_void, size: i32, done: *mut i32) -> Answer {
-        // SAFETY: 上に書いたとおり。to には size バイト書ける
+        // SAFETY: as written above. size bytes can be written to to
         unsafe {
             let Bytes { data, piece, at } = &Stream::at(this).data;
             let data = data.borrow();
@@ -129,7 +129,7 @@ fn stream(data: Vec<u8>, piece: usize) -> Fixed<Stream> {
         Answer::OK
     }
     unsafe extern "system" fn write(this: *mut c_void, from: *mut c_void, size: i32, done: *mut i32) -> Answer {
-        // SAFETY: 上に書いたとおり。from からは size バイト読める
+        // SAFETY: as written above. size bytes can be read from from
         unsafe {
             let Bytes { data, at, .. } = &Stream::at(this).data;
             let mut data = data.borrow_mut();
@@ -144,7 +144,7 @@ fn stream(data: Vec<u8>, piece: usize) -> Fixed<Stream> {
         Answer::OK
     }
     unsafe extern "system" fn seek(this: *mut c_void, to: i64, mode: i32, result: *mut i64) -> Answer {
-        // SAFETY: 上に書いたとおり
+        // SAFETY: as written above
         unsafe {
             let Bytes { data, at, .. } = &Stream::at(this).data;
             let end = data.borrow().len() as i64;
@@ -158,7 +158,7 @@ fn stream(data: Vec<u8>, piece: usize) -> Fixed<Stream> {
         }
     }
     unsafe extern "system" fn tell(this: *mut c_void, to: *mut i64) -> Answer {
-        // SAFETY: 上に書いたとおり
+        // SAFETY: as written above
         unsafe {
             if let Some(to) = to.as_mut() {
                 *to = Stream::at(this).data.at.get() as i64;
@@ -170,7 +170,7 @@ fn stream(data: Vec<u8>, piece: usize) -> Fixed<Stream> {
     Stream::of(&TABLE, abi::STREAM, Bytes { data: data.into(), piece, at: Cell::new(0) })
 }
 
-/// つまみ 1 つの点の並び
+/// The list of points of one knob
 struct Line {
     param: u32,
     points: RefCell<Vec<Point>>,
@@ -178,15 +178,15 @@ struct Line {
 type Queue = Piece<abi::Queue, Line>;
 fn queue(param: u32) -> Fixed<Queue> {
     unsafe extern "system" fn param_of(this: *mut c_void) -> u32 {
-        // SAFETY: 上に書いたとおり
+        // SAFETY: as written above
         unsafe { Queue::at(this) }.data.param
     }
     unsafe extern "system" fn count(this: *mut c_void) -> i32 {
-        // SAFETY: 上に書いたとおり
+        // SAFETY: as written above
         unsafe { Queue::at(this) }.data.points.borrow().len() as i32
     }
     unsafe extern "system" fn get(this: *mut c_void, i: i32, time: *mut i32, value: *mut f64) -> Answer {
-        // SAFETY: 上に書いたとおり
+        // SAFETY: as written above
         unsafe {
             let points = Queue::at(this).data.points.borrow();
             let Some(point) = usize::try_from(i).ok().and_then(|i| points.get(i)) else { return Answer::INVALID };
@@ -195,9 +195,9 @@ fn queue(param: u32) -> Fixed<Queue> {
         }
         Answer::OK
     }
-    /// プラグインから届く値。検査では使わない
+    /// A value that comes from the plug-in. The checks do not use it
     unsafe extern "system" fn add(_: *mut c_void, _: i32, _: f64, index: *mut i32) -> Answer {
-        // SAFETY: 上に書いたとおり
+        // SAFETY: as written above
         if let Some(index) = unsafe { index.as_mut() } {
             *index = 0;
         }
@@ -207,11 +207,11 @@ fn queue(param: u32) -> Fixed<Queue> {
     Queue::of(&TABLE, abi::QUEUE, Line { param, points: RefCell::default() })
 }
 
-/// 1 ブロックの、つまみの変化の全部。届けるのと受け取るのを、1 つで済ませる
+/// All the changes of the knobs in one block. One object does both the delivering and the receiving
 struct Moved {
-    queues: Vec<Fixed<Queue>>, // つまみと同じ並び
-    used: RefCell<Vec<usize>>, // そのうち、点のあるもの
-    sink: Fixed<Queue>,        // プラグインから届く値の行き先
+    queues: Vec<Fixed<Queue>>, // in the same order as the knobs
+    used: RefCell<Vec<usize>>, // those of them that have points
+    sink: Fixed<Queue>,        // where values from the plug-in go
     heard: Heard,
 }
 impl Moved {
@@ -229,16 +229,16 @@ impl Moved {
 type Changes = Piece<abi::Changes, Moved>;
 fn changes(params: &[Param]) -> Fixed<Changes> {
     unsafe extern "system" fn count(this: *mut c_void) -> i32 {
-        // SAFETY: 上に書いたとおり
+        // SAFETY: as written above
         unsafe { Changes::at(this) }.data.used.borrow().len() as i32
     }
     unsafe extern "system" fn get(this: *mut c_void, i: i32) -> *mut Object<abi::Queue> {
-        // SAFETY: 上に書いたとおり
+        // SAFETY: as written above
         let Moved { queues, used, .. } = &unsafe { Changes::at(this) }.data;
         usize::try_from(i).ok().and_then(|i| used.borrow().get(i).copied()).map_or(null_mut(), |param| queues[param].object())
     }
     unsafe extern "system" fn add(this: *mut c_void, param: *const u32, index: *mut i32) -> *mut Object<abi::Queue> {
-        // SAFETY: 上に書いたとおり
+        // SAFETY: as written above
         unsafe {
             let Moved { heard, sink, .. } = &Changes::at(this).data;
             heard.note(*param);
@@ -253,15 +253,15 @@ fn changes(params: &[Param]) -> Fixed<Changes> {
     Changes::of(&TABLE, abi::CHANGES, Moved { queues, used: RefCell::default(), sink: queue(0), heard: Heard::new(params) })
 }
 
-/// 1 ブロックに届ける音符
+/// The notes to deliver in one block
 type Events = Piece<abi::Events, RefCell<Vec<Key>>>;
 fn events() -> Fixed<Events> {
     unsafe extern "system" fn count(this: *mut c_void) -> i32 {
-        // SAFETY: 上に書いたとおり
+        // SAFETY: as written above
         unsafe { Events::at(this) }.data.borrow().len() as i32
     }
     unsafe extern "system" fn get(this: *mut c_void, i: i32, to: *mut abi::Event) -> Answer {
-        // SAFETY: 上に書いたとおり
+        // SAFETY: as written above
         unsafe {
             let Some(key) = usize::try_from(i).ok().and_then(|i| Events::at(this).data.borrow().get(i).copied()) else { return Answer::INVALID };
             let kind = if key.force > 0.0 { abi::NOTE_ON } else { abi::NOTE_OFF };
@@ -276,7 +276,7 @@ fn events() -> Fixed<Events> {
     Events::of(&TABLE, abi::EVENTS, RefCell::default())
 }
 
-/// 終わりに 0 のある文字。入らない分は切る
+/// Text with a 0 at the end. What does not fit is cut off
 fn wide(text: &str) -> [u16; 128] {
     let mut to = [0; 128];
     to[..127].iter_mut().zip(text.encode_utf16()).for_each(|(to, x)| *to = x);
@@ -286,14 +286,14 @@ fn read_wide(from: &[u16]) -> String {
     String::from_utf16_lossy(from.split(|x| *x == 0).next().unwrap_or_default())
 }
 
-// ---- プラグイン -------------------------------------------------------------
+// ---- The plug-in -------------------------------------------------------------
 
 struct Vst3Plugin {
     component: *mut Object<abi::Component>,
     processor: *mut Object<abi::Processor>,
     controller: *mut Object<abi::Controller>,
     face: Face,
-    waiting: Vec<Point>, // set() で入れた値。音の側には、次の process() で届ける
+    waiting: Vec<Point>, // the values put in with set(). They reach the audio side in the next process()
     mode: i32,
     rate: f64,
     active: bool,
@@ -303,9 +303,9 @@ struct Vst3Plugin {
     _host: Fixed<Host>,
 }
 
-/// 同じ部品の、別の形
+/// Another interface of the same object
 fn query<T, U>(from: *mut Object<T>, id: &abi::Id) -> Option<*mut Object<U>> {
-    let from = from.cast::<Object<abi::Unknown>>(); // どの部品も、表の初めに Unknown の 3 つがある
+    let from = from.cast::<Object<abi::Unknown>>(); // every object has the 3 of Unknown at the start of its table
     ask(|to| call!(from => query(id, to))).filter(|to: &*mut c_void| !to.is_null()).map(<*mut c_void>::cast)
 }
 
@@ -322,7 +322,7 @@ impl Vst3Plugin {
         };
         let inspector = query::<_, abi::Inspect>(component, INSPECTOR).and_then(|ours| {
             let inspector = call!(ours => inspector());
-            call!(ours => unknown.release()); // component がある間は使える
+            call!(ours => unknown.release()); // can be used as long as component exists
             NonNull::new(inspector.cast_mut())
         });
         let handler = handler();
@@ -375,7 +375,7 @@ impl Vst3Plugin {
         for i in 0..call!(self.controller => param_count()) {
             let Some(info) = ask::<abi::ParamInfo>(|to| call!(self.controller => param_info(i, to))) else { return refused("getParameterInfo") };
             if info.flags & abi::IS_HIDDEN != 0 {
-                continue; // 人に見せないもの。MIDI のコントローラーの行き先など
+                continue; // something not shown to people, such as where a MIDI controller goes
             }
             self.face.params.push(Param {
                 id: info.id,
@@ -439,7 +439,7 @@ impl Plugin for Vst3Plugin {
             call!(self.component => set_active(0));
         }
     }
-    /// VST3 では、止めて、もう一度始めることが「前の音を忘れる」の合図
+    /// In VST3, stopping and starting again is the sign for "forget the earlier sound"
     fn reset(&mut self) {
         for on in [0, 1] {
             call!(Call::audio(), self.processor => set_processing(on));
@@ -476,7 +476,7 @@ impl Plugin for Vst3Plugin {
 
         let Face { channels, inputs: own, side_channels, notes, .. } = self.face;
         let bus = |to: &mut [*mut f32; CHANNELS], channels: usize| abi::BusBuffers { channels: channels as i32, silence: 0, buffers: to.as_mut_ptr() };
-        // つながっていない口には、場所のない並びを渡す決まり
+        // by the rules, an input that is not connected gets a list without places
         let mut key = side.map_or([null_mut(); CHANNELS], |side| places(side, side_channels));
         let (mut main, mut out) = (places(input, channels), output.map(<[f32]>::as_mut_ptr));
         let (mut inputs, mut outputs) = ([bus(&mut main, channels), bus(&mut key, side_channels)], bus(&mut out, channels));
@@ -531,7 +531,7 @@ impl Plugin for Vst3Plugin {
 
     fn take_restart(&self) -> bool {
         if !self.face.params.is_empty() {
-            self.value(0); // 音声スレッドで決まったことは、メインスレッドで次に呼ばれたときに頼んでくる
+            self.value(0); // what was decided on the audio thread is asked for at the next call on the main thread
         }
         self.handler.data.swap(false, Relaxed)
     }
@@ -553,7 +553,7 @@ impl Drop for Vst3Plugin {
     }
 }
 
-// ---- ファイル ---------------------------------------------------------------
+// ---- The file ----------------------------------------------------------------
 
 struct Vst3Module {
     factory: *mut Object<abi::Factory>,
@@ -575,17 +575,17 @@ impl Drop for Vst3Module {
         } else {
             c"ModuleExit"
         };
-        // SAFETY: VST3 の決まりで、この名前は、この形の関数を指す。ファイルは、まだ開いている
+        // SAFETY: by the rules of VST3, this name points to a function of this type. The file is still open
         if let Some(exit) = unsafe { self.library.find::<unsafe extern "system" fn() -> bool>(NAME) } {
-            // SAFETY: 同じ
+            // SAFETY: the same
             unsafe { exit() };
         }
     }
 }
 
-/// ファイルを開いたあと、初めに呼ぶもの
+/// What is called first after the file is opened
 fn enter(library: &Library) -> bool {
-    // SAFETY: VST3 の決まりで、これらの名前は、この形の関数を指す。ファイルは、まだ開いている
+    // SAFETY: by the rules of VST3, these names point to functions of this type. The file is still open
     unsafe {
         if cfg!(windows) {
             return library.find::<unsafe extern "system" fn() -> bool>(c"InitDll").is_none_or(|enter| enter());
@@ -600,9 +600,9 @@ pub fn open(path: &Path) -> Done<Box<dyn Module>> {
     if !enter(&library) {
         return refused("ModuleEntry");
     }
-    // SAFETY: VST3 の決まりで、この名前は、この形の関数を指す
+    // SAFETY: by the rules of VST3, this name points to a function of this type
     let get = unsafe { library.find::<unsafe extern "system" fn() -> *mut Object<abi::Factory>>(c"GetPluginFactory") };
-    // SAFETY: 同じ
+    // SAFETY: the same
     let factory = get.map_or(null_mut(), |get| unsafe { get() });
     if factory.is_null() {
         return refused("GetPluginFactory");

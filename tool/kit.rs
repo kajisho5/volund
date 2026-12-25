@@ -1,16 +1,16 @@
-//! どの OS のプラグインも、どの PC からでも、Rust だけで作るための部品（docs/spec.md 13 章）。
+//! The parts for building the plug-ins of every system, from any computer, with Rust alone (docs/spec.md, chapter 13).
 //!
-//! 機械語をつないで 1 つのファイルにする道具（rust-lld）は、Rust に付いてくる。ほかに要るのは「OS の関数の名前と、置き場所」
-//! だけなので、その一覧を自分で持ち（tool/kit/）、リンカーが読む形に書き出す。
-//! だから、gcc も Xcode も Visual Studio も、相手の OS の PC も要らない。入っている道具の違いで、できるものが変わることもない。
-//! 中身のある部品（DLL の始まりなど）は、製品に入れる src/platform/ にある
+//! The tool that joins machine code into one file (rust-lld) comes with Rust. All that is needed besides it is "the names of the functions of the system,
+//! and where they are", so VOLUND keeps that list itself (tool/kit/) and writes it out in the form the linker reads.
+//! So neither gcc nor Xcode nor Visual Studio is needed, nor a computer with that system. The result does not change with the tools that are installed either.
+//! The parts with contents (such as the start of a DLL) are in src/platform/, which goes into the product
 
 use crate::files::{self, Trouble};
 use std::env::consts;
 use std::fs;
 use std::path::Path;
 
-/// --target で選べる名前
+/// The names that can be chosen with --target
 pub const NAMES: [&str; TARGETS.len() + 1] = {
     let mut names = ["all"; TARGETS.len() + 1];
     let mut i = 0;
@@ -21,12 +21,12 @@ pub const NAMES: [&str; TARGETS.len() + 1] = {
     names
 };
 
-/// 作る相手
+/// A system to build for
 #[derive(Debug, PartialEq)]
 pub struct Target {
     pub name: &'static str,
     pub os: &'static str,
-    /// CPU ごとの、Rust での名前。macOS は、2 つを 1 つのファイルにまとめる
+    /// The name in Rust for each CPU. For macOS, the 2 are put together into one file
     pub triples: &'static [&'static str],
 }
 
@@ -39,12 +39,12 @@ pub const TARGETS: [Target; 5] = [
 ];
 
 impl Target {
-    /// この PC
+    /// This computer
     pub fn here() -> Option<&'static Target> {
         TARGETS.iter().find(|target| target.os == consts::OS && target.triples.iter().any(|triple| cpu(triple) == consts::ARCH))
     }
 
-    /// できるライブラリの、名前の終わり
+    /// The end of the name of the library that is made
     pub fn suffix(&self) -> &'static str {
         match self.os {
             "windows" => ".dll",
@@ -53,7 +53,7 @@ impl Target {
         }
     }
 
-    /// ほかの OS か CPU 用のファイルか。head は、ファイルの先頭。プラグインのファイルに見えなければ false
+    /// Is the file for another system or CPU? head is the start of the file. false if it does not look like the file of a plug-in
     pub fn is_foreign(&self, head: &[u8]) -> bool {
         let number = |at: usize| head.get(at..at + 2).map_or(0, |two| u16::from_le_bytes([two[0], two[1]]));
         let (os, found) = match head {
@@ -66,7 +66,7 @@ impl Target {
     }
 }
 
-/// ファイルの先頭に書く、CPU の番号
+/// The number of the CPU, written at the start of the file
 fn machine(os: &str, cpu: &str) -> u16 {
     match (os, cpu) {
         ("windows", "x86_64") => 0x8664,
@@ -80,14 +80,14 @@ pub fn cpu(triple: &str) -> &str {
     triple.split('-').next().unwrap_or_default()
 }
 
-// ---- 名前の一覧 ----
+// ---- The list of names ----
 
 const WINDOWS: &str = include_str!("kit/windows.txt");
 const MACOS: &str = include_str!("kit/macos.txt");
 const LINUX: &str = include_str!("kit/linux.txt");
 
-/// 一覧に入れない名前。どれも計算の関数で、OS ごとに答えの端数が違う。VOLUND が自分で持つもの（src/math/）が使われる。
-/// だから、この名前が残っていたら、つなげずに止まるのが正しい。f32 用には、終わりに f が付く
+/// Names that do not go into the list. All of them are math functions, and the last digits of their answers differ between systems. The ones VOLUND has itself (src/math/) are used.
+/// So if one of these names is left over, stopping without linking is right. The ones for f32 have an f at the end
 const MATH: [&str; 38] = [
     "acos", "acosh", "asin", "asinh", "atan", "atan2", "atanh", "cbrt", "ceil", "cos", "cosh", "erf", "erfc", "exp", "exp10", "exp2", "expm1",
     "floor", "fma", "hypot", "lgamma", "lgamma_r", "log", "log10", "log1p", "log2", "nearbyint", "pow", "rint", "round", "roundeven", "sin",
@@ -98,11 +98,11 @@ pub fn is_math(name: &str) -> bool {
     MATH.contains(&plain) || plain.strip_suffix('f').is_some_and(|name| MATH.contains(&name)) || plain == "lgammaf_r"
 }
 
-/// 標準ライブラリと VOLUND が、ファイルとして探すもの。中身は kernel32 に全部入れるので、あとは空でよい
+/// What the standard library and VOLUND look for as files. Everything goes into kernel32, so the others can be empty
 const WINDOWS_FILES: [&str; 8] = ["kernel32", "ntdll", "userenv", "ws2_32", "synchronization", "dbghelp", "user32", "gdi32"];
-const MACOS_LIBRARY: &str = "/usr/lib/libSystem.B.dylib"; // macOS の関数は、全部ここにある
+const MACOS_LIBRARY: &str = "/usr/lib/libSystem.B.dylib"; // all the functions of macOS are here
 
-/// 見出しと、その下の名前
+/// A heading, and the names below it
 fn sections(list: &'static str) -> Vec<(&'static str, Vec<&'static str>)> {
     let mut all: Vec<(&str, Vec<&str>)> = Vec::new();
     for line in list.lines().filter(|line| !line.starts_with('#')) {
@@ -115,13 +115,13 @@ fn sections(list: &'static str) -> Vec<(&'static str, Vec<&'static str>)> {
     all
 }
 
-const MORE: &str = "more.txt"; // 前に learn が覚えた名前
+const MORE: &str = "more.txt"; // the names learned earlier by learn
 
 fn learned(folder: &Path) -> Vec<String> {
     fs::read_to_string(folder.join(MORE)).unwrap_or_default().lines().map(str::to_string).collect()
 }
 
-/// 一覧にない名前がありそうな DLL。Windows の関数は大文字、C の関数は小文字か _ で始まる
+/// The DLL likely to have a name that is not in the list. Functions of Windows begin with a capital, functions of C with a small letter or _
 fn likely_dll(name: &str) -> &'static str {
     match name.as_bytes() {
         [b'N', b't', ..] | [b'R', b't', b'l', ..] => "ntdll.dll",
@@ -130,15 +130,15 @@ fn likely_dll(name: &str) -> &'static str {
     }
 }
 
-/// リンカーが読む部品
+/// The parts that the linker reads
 #[derive(Debug, Default, PartialEq)]
 pub struct Kit {
-    pub flags: Vec<String>,   // rustc への指定
-    pub is_new: bool,         // 前と変わったか
-    pub guessed: Vec<String>, // 一覧になく、置き場所を推し量った名前
+    pub flags: Vec<String>,   // what to tell rustc
+    pub is_new: bool,         // did it change since last time?
+    pub guessed: Vec<String>, // names that are not in the list, whose place was guessed
 }
 
-/// リンカーが読む部品を、folder に書く
+/// Writes the parts that the linker reads into folder
 pub fn prepare(folder: &Path, triple: &str) -> Result<Kit, Trouble> {
     let mut more = learned(folder);
     let mut wanted: Vec<(String, Vec<u8>)> = Vec::new();
@@ -151,7 +151,7 @@ pub fn prepare(folder: &Path, triple: &str) -> Result<Kit, Trouble> {
         names.extend(more.iter().map(|name| (name.as_str(), likely_dll(name))));
         let full = import_library(machine("windows", cpu(triple)), &names);
         wanted.extend(WINDOWS_FILES.map(|name| (format!("{name}.lib"), if name == "kernel32" { full.clone() } else { ARCHIVE.to_vec() })));
-        flags.push("-Ctarget-feature=+crt-static".to_string()); // Visual C++ のランタイムを、DLL として探さない
+        flags.push("-Ctarget-feature=+crt-static".to_string()); // do not look for the Visual C++ runtime as a DLL
         flags.extend([format!("/LIBPATH:{place}"), "/NODEFAULTLIB".to_string(), "/ERRORLIMIT:0".to_string()].map(|word| format!("-Clink-arg={word}")));
     } else if triple.contains("apple") {
         let mine = |title: &str| title == "both" || title == cpu(triple);
@@ -179,14 +179,14 @@ pub fn prepare(folder: &Path, triple: &str) -> Result<Kit, Trouble> {
         }
         more.retain(|name| !files.iter().any(|(_, names)| names.iter().any(|one| one.0 == name)));
         if let Some((_, names)) = files.iter_mut().find(|one| one.0 == "libc.so.6") {
-            names.extend(more.iter().map(|name| (name.as_str(), ""))); // バージョンを書かなければ、動かすときに、いちばん古いものにつながる
+            names.extend(more.iter().map(|name| (name.as_str(), ""))); // without a version, it is bound to the oldest one when it runs
         }
         for (file, names) in &files {
             let short = file.split('.').next().unwrap_or_default();
             let short = if short.starts_with("ld-linux") { "libld-linux" } else { short };
             wanted.push((format!("{short}.so"), shared_library(machine("linux", cpu(triple)), file, names)));
         }
-        // 中身のない関数を、DAW が開くときでなく、ここで見つける
+        // finds functions without a body here, not when the DAW opens it
         flags.extend([format!("-L{place}"), "-lld-linux".to_string(), "-zdefs".to_string(), "--error-limit=0".to_string()].map(|word| format!("-Clink-arg={word}")));
     }
     let mut is_new = false;
@@ -196,7 +196,7 @@ pub fn prepare(folder: &Path, triple: &str) -> Result<Kit, Trouble> {
     Ok(Kit { flags, is_new, guessed: more })
 }
 
-/// つなげなかった理由が、一覧にない名前だけなら、覚えておく。増えたか
+/// If linking failed only because of names that are not in the list, remembers them. Are there more now?
 pub fn learn(folder: &Path, text: &str) -> Result<bool, Trouble> {
     let mut known = learned(folder);
     let new: Vec<String> = unlisted(text).into_iter().filter(|name| !known.contains(name)).collect();
@@ -207,8 +207,8 @@ pub fn learn(folder: &Path, text: &str) -> Result<bool, Trouble> {
     files::put(&folder.join(MORE), known.join("\n").as_bytes(), false)
 }
 
-/// つなげなかった理由のうち、標準ライブラリが使うのに、一覧にない名前。新しい Rust では、増えることがある。
-/// 製品が使う名前は、書き間違いかもしれないので、足さない
+/// Of the reasons why linking failed, the names that the standard library uses but that are not in the list. A new Rust can bring more of them.
+/// Names used by the product are not added, because they may be typos
 fn unlisted(text: &str) -> Vec<String> {
     const STANDARD: [&str; 5] = ["libstd-", "libcore-", "liballoc-", "libpanic_unwind-", "libcompiler_builtins-"];
     let mut found = Vec::new();
@@ -223,11 +223,11 @@ fn unlisted(text: &str) -> Vec<String> {
     found
 }
 
-// ---- リンカーが読む形 ----
+// ---- The forms the linker reads ----
 
 const ARCHIVE: &[u8] = b"!<arch>\n";
 
-/// Windows の、「この名前は、この DLL にある」とだけ書いた部品（import library）
+/// The part for Windows that only says "this name is in this DLL" (import library)
 fn import_library(machine: u16, names: &[(&str, &str)]) -> Vec<u8> {
     let member = |data: &[u8]| {
         let mut all = format!("{:<16}{:<12}{:<6}{:<6}{:<8}{:<10}`\n", "/", 0, 0, 0, 0, data.len()).into_bytes();
@@ -239,14 +239,14 @@ fn import_library(machine: u16, names: &[(&str, &str)]) -> Vec<u8> {
         .iter()
         .map(|(name, dll)| {
             let text = format!("{name}\0{dll}\0");
-            // 印、CPU、日付、文字の長さ、何番目か、「名前のとおりの、関数」
+            // mark, CPU, date, length of the text, which number, "a function, under exactly this name"
             let head: Vec<u8> = [0, 0xffff, 0, machine, 0, 0, text.len() as u16, 0, 0, 1 << 2].into_iter().flat_map(u16::to_le_bytes).collect();
             let mut part = member(&[&head, text.as_bytes()].concat());
             part[..16].copy_from_slice(format!("{:<16}", "import/").as_bytes());
             part
         })
         .collect();
-    // いちばん前に、名前から部品を引く表。1 つの関数を、直接呼ぶ名前と、番地の入った場所の名前の、2 つで引ける
+    // at the very front, a table for finding a part by name. One function is found under 2 names: the one to call directly, and the one of the place that holds the address
     let index: String = names.iter().map(|(name, _)| format!("{name}\0__imp_{name}\0")).collect();
     let start = ARCHIVE.len() + member(&vec![0; 4 + 8 * names.len() + index.len()]).len();
     let places = parts.iter().scan(start, |at, part| Some(std::mem::replace(at, *at + part.len()) as u32));
@@ -255,7 +255,7 @@ fn import_library(machine: u16, names: &[(&str, &str)]) -> Vec<u8> {
     [ARCHIVE.to_vec(), member(&table)].into_iter().chain(parts).collect::<Vec<_>>().concat()
 }
 
-/// macOS の、名前だけを書いた部品（tbd）
+/// The part for macOS that only lists names (tbd)
 fn tbd(cpu: &str, names: &[&str]) -> String {
     let names: Vec<String> = names.iter().map(|name| format!("'{name}'")).collect();
     format!(
@@ -264,7 +264,7 @@ fn tbd(cpu: &str, names: &[&str]) -> String {
     )
 }
 
-/// Linux の、名前とバージョンだけの共有ライブラリ（ELF）。中身の代わりに、表だけがある
+/// A shared library for Linux with only names and versions (ELF). Instead of contents, there are only tables
 fn shared_library(machine: u16, file: &str, names: &[(&str, &str)]) -> Vec<u8> {
     let mut texts = vec![0u8];
     let mut text = |text: &str| {
@@ -272,7 +272,7 @@ fn shared_library(machine: u16, file: &str, names: &[(&str, &str)]) -> Vec<u8> {
         texts.extend(text.bytes().chain([0]));
         at
     };
-    let mut versions = vec![file]; // 1 番目は、ライブラリ自身
+    let mut versions = vec![file]; // the first is the library itself
     for (_, version) in names.iter().filter(|(_, version)| !version.is_empty()) {
         if !versions.contains(version) {
             versions.push(version);
@@ -283,7 +283,7 @@ fn shared_library(machine: u16, file: &str, names: &[(&str, &str)]) -> Vec<u8> {
     let mut numbers = vec![0u8; 2];
     for (name, version) in names {
         symbols.extend(text(name).to_le_bytes());
-        symbols.extend([1 << 4, 0, 1, 0]); // 外から見える。どこかにある
+        symbols.extend([1 << 4, 0, 1, 0]); // visible from outside. It exists somewhere
         symbols.extend([0; 16]);
         let number = versions.iter().position(|one| one == version).unwrap_or(0) as u16 + 1;
         numbers.extend(number.to_le_bytes());
@@ -294,8 +294,8 @@ fn shared_library(machine: u16, file: &str, names: &[(&str, &str)]) -> Vec<u8> {
         table.extend([1, u16::from(i == 0), i as u16 + 1, 1].into_iter().flat_map(u16::to_le_bytes));
         table.extend([hash(version), 20, if is_last { 0 } else { 28 }, text(version), 0].into_iter().flat_map(u32::to_le_bytes));
     }
-    let dynamic: Vec<u8> = [14, u64::from(itself), 0, 0].into_iter().flat_map(u64::to_le_bytes).collect(); // 自分の名前
-    // 種類、中身、使う表、数、1 つの大きさ
+    let dynamic: Vec<u8> = [14, u64::from(itself), 0, 0].into_iter().flat_map(u64::to_le_bytes).collect(); // its own name
+    // kind, contents, the table it uses, count, size of each
     let sections: [(u32, &[u8], u32, u32, u64); 6] = [
         (0, &[], 0, 0, 0),
         (3, &texts, 0, 0, 0),
@@ -321,7 +321,7 @@ fn shared_library(machine: u16, file: &str, names: &[(&str, &str)]) -> Vec<u8> {
     [all, body, heads].concat()
 }
 
-/// ELF の、バージョンの名前から作る番号
+/// The number ELF makes from the name of a version
 fn hash(text: &str) -> u32 {
     text.bytes().fold(0, |now, byte| {
         let next = (now << 4) + u32::from(byte);
@@ -330,14 +330,14 @@ fn hash(text: &str) -> u32 {
     })
 }
 
-/// macOS の、2 種類の CPU 用を 1 つにまとめたファイル
+/// The file of macOS that puts together the ones for the 2 kinds of CPU
 pub fn universal(parts: &[Vec<u8>]) -> Vec<u8> {
     const PAGE: usize = 1 << 14;
     let mut all: Vec<u8> = [0xcafe_babe, parts.len() as u32].into_iter().flat_map(u32::to_be_bytes).collect();
     let mut at = PAGE;
     for part in parts {
         let number = |from: usize| part.get(from..from + 4).map_or(0, |four| u32::from_le_bytes([four[0], four[1], four[2], four[3]]));
-        // CPU の種類が 2 つ、場所、大きさ、そろえ方
+        // the 2 numbers of the CPU kind, place, size, alignment
         all.extend([number(4), number(8), at as u32, part.len() as u32, PAGE.trailing_zeros()].into_iter().flat_map(u32::to_be_bytes));
         at = (at + part.len()).next_multiple_of(PAGE);
     }

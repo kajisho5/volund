@@ -1,4 +1,4 @@
-//! S03：遅延を変えるつまみがあるのに、初期設定での遅延をいつも報告する
+//! S03: has a knob that changes the latency, but always reports the latency of the default settings
 
 mod delay;
 

@@ -1,4 +1,4 @@
-//! volund forge（docs/spec.md 13 章）。本物の cargo で作る
+//! volund forge (docs/spec.md, chapter 13). Builds with the real cargo
 
 mod systems;
 
@@ -15,18 +15,18 @@ use std::time::{Duration, SystemTime};
 
 const NAME: &str = "鍛造 & Gain's (50%) #1; $HOME";
 const SOURCE: &str = "src/lib.rs";
-const BENT: &str = "x.tanh()"; // ひな形の中で、音を変えるために書き換える所
+const BENT: &str = "x.tanh()"; // the place in the template that is rewritten to change the sound
 
-/// rustc の前と後に、試験が決めたことをする
+/// Does what the test decided before and after rustc
 const WRAPPER: &str = "#!/bin/sh\neval \"$BEFORE\"\n\"$@\" || exit\neval \"$AFTER\"\n";
 
-/// 作りたての製品。cargo の置き場だけは前の試験から引き継いで、VOLUND を何度もコンパイルしない
+/// A freshly made product. Only cargo's folder is handed on from the previous test, so that VOLUND is not compiled again and again
 struct Shop {
     place: PathBuf,
     root: PathBuf,
     parent: Scene,
     product: Scene,
-    _key: File, // 閉じると、ほかの試験がこの場所を使える
+    _key: File, // once this is closed, another test can use the place
 }
 
 impl Deref for Shop {
@@ -41,7 +41,7 @@ impl Drop for Shop {
     }
 }
 
-/// 空いている場所を 1 つ借りる
+/// Borrows one free place
 fn borrow() -> (PathBuf, File) {
     loop {
         for i in 1..=4 {
@@ -56,7 +56,7 @@ fn borrow() -> (PathBuf, File) {
     }
 }
 
-/// volund new で作り、名前だけ変えた製品
+/// A product made with volund new, with only the name changed
 fn product(parent: &Scene) -> Scene {
     parent.json(&["new", "first-blade"], 0);
     let product = Scene { root: parent.path("first-blade") };
@@ -64,7 +64,7 @@ fn product(parent: &Scene) -> Scene {
     product
 }
 
-type Made = [Option<Vec<u8>>; 2]; // CLAP と VST3
+type Made = [Option<Vec<u8>>; 2]; // CLAP and VST3
 
 impl Shop {
     fn new() -> Shop {
@@ -75,20 +75,20 @@ impl Shop {
         let product = product(&parent);
         let root = product.root.clone();
         fs::create_dir(root.join("build")).unwrap();
-        let _ = fs::rename(place.join("cargo"), root.join("build/cargo")); // 初めてなら、まだない
+        let _ = fs::rename(place.join("cargo"), root.join("build/cargo")); // the first time, it is not there yet
         let wrapper = place.join("wrapped rustc");
         fs::write(&wrapper, WRAPPER).unwrap();
         fs::set_permissions(&wrapper, PermissionsExt::from_mode(0o755)).unwrap();
         Shop { place, root, parent, product, _key }
     }
-    /// WRAPPER を通して rustc を動かす forge
+    /// A forge that runs rustc through WRAPPER
     fn wrapped(&self, words: &[&str]) -> Command {
         let mut command = self.volund(&[&["forge", "--json"], words].concat());
         command.env("RUSTC_WRAPPER", self.place.join("wrapped rustc"));
         command
     }
 
-    /// できたファイルの中身
+    /// The contents of the files that were made
     fn made(&self, folder: &str) -> Made {
         let inside = format!("{folder}/{NAME}.vst3/Contents/{}-linux/{NAME}.so", std::env::consts::ARCH);
         [format!("{folder}/{NAME}.clap"), inside].map(|name| fs::read(self.path(&name)).ok())
@@ -101,7 +101,7 @@ impl Shop {
         told(&mut self.wrapped(&[]), 0);
         self.made("build")
     }
-    /// source でビルドに失敗した結果
+    /// The result of a failed build with source
     fn wrong(&self, source: &str) -> Value {
         let good = self.text(SOURCE);
         self.put(SOURCE, source);
@@ -110,7 +110,7 @@ impl Shop {
         data
     }
 
-    /// 最後の forge がコンパイルしたもの
+    /// What the last forge compiled
     fn compiled(&self) -> Vec<String> {
         let log = self.text("build/log/forge.log");
         log.lines().filter_map(|line| line.trim().strip_prefix("Compiling ")?.split(' ').next()).map(str::to_string).collect()
@@ -120,7 +120,7 @@ impl Shop {
     }
 }
 
-/// 番号、ファイル、行
+/// Code, file, line
 fn places(data: &Value) -> Vec<(&str, &str, usize)> {
     let place = |one| {
         let at = Value::at(one, "where");
@@ -128,7 +128,7 @@ fn places(data: &Value) -> Vec<(&str, &str, usize)> {
     };
     data.at("problems").list().iter().map(place).collect()
 }
-/// part を含む、ただ 1 つの行の番号
+/// The number of the only line that contains part
 fn line(source: &str, part: &str) -> usize {
     let lines: Vec<_> = source.lines().enumerate().filter(|(_, line)| line.contains(part)).collect();
     assert_eq!(lines.len(), 1, "{part}");
@@ -141,7 +141,7 @@ fn set_date(path: &Path, date: SystemTime) {
     File::options().append(true).open(path).unwrap().set_times(FileTimes::new().set_modified(date)).unwrap();
 }
 
-// ---- 何を作り直し、何を作り直さないか ----
+// ---- What is rebuilt and what is not ----
 
 #[test]
 fn only_what_changed_is_rebuilt() {
@@ -158,7 +158,7 @@ fn only_what_changed_is_rebuilt() {
     assert!(shop.ok(&[]) != first);
     assert_eq!(shop.compiled(), ["first-blade"]);
     shop.put(SOURCE, &good);
-    set_date(&source, before); // 日付の古いファイルに戻す
+    set_date(&source, before); // go back to a file with an old date
     assert!(shop.ok(&[]) == first);
 
     shop.put("src/level.rs", "pub const LEVEL: f32 = 1.0;\n");
@@ -173,7 +173,7 @@ fn only_what_changed_is_rebuilt() {
     assert!(made[0].as_ref().unwrap().windows(5).any(|part| part == b"0.2.0"));
 }
 
-/// 製品どうしで分け合うコードを、リンクで src/ に入れる
+/// Code shared between products is put into src/ through a link
 #[test]
 fn a_linked_folder() {
     let shop = Shop::new();
@@ -182,11 +182,11 @@ fn a_linked_folder() {
     shop.put(SOURCE, replaced(&shop.text(SOURCE), BENT, "half::half(x)") + "\n#[path = \"shared/half.rs\"]\nmod half;\n");
     let first = shop.ok(&[]);
     shop.put("shared/half.rs", "pub fn half(x: f32) -> f32 {\n    x * 0.25\n}\n");
-    set_date(&half, SystemTime::UNIX_EPOCH); // 日付の古いファイルに差し替えたとき
+    set_date(&half, SystemTime::UNIX_EPOCH); // when a file with an old date takes its place
     assert!(shop.ok(&[]) != first);
 }
 
-/// Cargo.toml を、日付の古いものに戻す
+/// Puts back a Cargo.toml with an old date
 #[test]
 fn an_older_manifest() {
     let shop = Shop::new();
@@ -215,7 +215,7 @@ fn saving_during_the_build() {
     assert!(shop.made("build") == fresh);
 }
 
-/// 作った VOLUND の写しに手を入れても、次の forge が元に戻す。前のバージョンにだけあったファイルも消す
+/// If you edit the copy of VOLUND it made, the next forge puts it back. Files that only the previous version had are deleted too
 #[test]
 fn the_copy_of_volund() {
     let shop = Shop::new();
@@ -240,13 +240,13 @@ fn options() {
     assert_eq!(text(data.at("files"), "clap"), format!("build/debug/{NAME}.clap"));
     assert!(shop.made("build/debug")[1].is_some() && shop.made("build/debug") != both && shop.made("build") == both);
 
-    let other = shop.put("build/temper/report.html", ""); // ほかのコマンドが作ったもの
-    assert!(shop.ok(&["--clean"]) == both); // 作り直しても、1 バイトも違わない
+    let other = shop.put("build/temper/report.html", ""); // made by another command
+    assert!(shop.ok(&["--clean"]) == both); // even when rebuilt, not one byte differs
     assert_eq!(shop.compiled(), ["volund", "first-blade"]);
     assert_eq!((shop.path("build/debug").exists(), other.exists()), (false, true));
 }
 
-/// まだ作れない AAX と、macOS 用だけの AU
+/// AAX, which cannot be made yet, and AU, which is only for macOS
 #[test]
 fn formats_that_are_skipped() {
     let shop = Shop::new();
@@ -261,7 +261,7 @@ fn formats_that_are_skipped() {
     }
 }
 
-/// forge を 1 度動かしたら、あとは cargo を直接使える。設定を変えたのに forge を忘れると、止まる
+/// After forge has run once, cargo can be used directly. If you change the settings and forget forge, it stops
 #[test]
 fn cargo_and_the_editor() {
     let shop = Shop::new();
@@ -275,14 +275,14 @@ fn cargo_and_the_editor() {
 
     shop.edit("0.1.0", "0.2.0");
     let said = check();
-    assert!(said.code != Some(0) && said.err.contains("volund forge で build/volund.rs を作り直す"), "{}", said.err);
+    assert!(said.code != Some(0) && said.err.contains("run volund forge to make build/volund.rs again"), "{}", said.err);
     shop.ok(&[]);
     assert_eq!(check().code, Some(0));
 }
 
-// ---- できたファイルの中身 ----
+// ---- The contents of the files that were made ----
 
-/// 作った人の名前や、フォルダの場所が、配るものに残らない
+/// Neither the name of the person who built it nor the place of the folder stays in what is distributed
 #[test]
 fn nothing_about_this_computer() {
     let shop = Shop::new();
@@ -320,7 +320,7 @@ fn only_the_entries_are_visible() {
     }
 }
 
-// ---- 失敗したときの、理由と場所 ----
+// ---- Reason and place of a failure ----
 
 #[test]
 fn compile_errors() {
@@ -331,7 +331,7 @@ fn compile_errors() {
         ("        self.z = nothing;", "cannot find value `nothing` in this scope [E0425]"),
         ("        self.z = [0.0; 3];", "mismatched types [E0308]"),
         ("        self.z = = [0.0; 2];", "expected expression, found `=`"),
-        ("        let _ = |s: &Setup| drop(s.buffer::<String>(4));", "`String` は、`buffer` に入れられない [E0277]"), // VOLUND の中の決まり
+        ("        let _ = |s: &Setup| drop(s.buffer::<String>(4));", "`String` cannot go into a `buffer` [E0277]"), // a rule inside VOLUND
     ] {
         let data = shop.wrong(&replaced(&good, old, new));
         assert_eq!(places(&data), [("compile", SOURCE, line(&good, old))], "{}", data.pretty());
@@ -340,7 +340,7 @@ fn compile_errors() {
     shop.ok(&[]);
 }
 
-/// コンパイラが勧める直し方も伝える。ただの説明は、直し方として出さない
+/// The fix the compiler suggests is passed on too. A mere explanation is not presented as a fix
 #[test]
 fn advice_from_the_compiler() {
     let shop = Shop::new();
@@ -348,7 +348,7 @@ fn advice_from_the_compiler() {
     let data = shop.wrong(&good.replace("TAU", "TAUX"));
     assert_eq!(text(only(&data), "fix"), "a similar name exists in the module: TAU");
     let data = shop.wrong(&replaced(&good, "volund::plugin!(FirstBlade)", "volund::plugin!(u8)"));
-    assert_eq!((text(only(&data), "title"), only(&data).at("fix")), ("`u8` に、音の処理がない [E0277]", &Value::Null));
+    assert_eq!((text(only(&data), "title"), only(&data).at("fix")), ("`u8` has no audio processing [E0277]", &Value::Null));
 }
 
 #[test]
@@ -356,11 +356,11 @@ fn the_macro() {
     let shop = Shop::new();
     let (good, call) = (shop.text(SOURCE), "volund::plugin!(FirstBlade);");
     let data = shop.wrong(&replaced(&good, call, ""));
-    assert_eq!((places(&data), text(only(&data), "title")), (vec![("link", SOURCE, 0)], "volund::plugin! がない"));
+    assert_eq!((places(&data), text(only(&data), "title")), (vec![("link", SOURCE, 0)], "volund::plugin! is missing"));
     let twice = format!("{good}{call}\n");
     let data = shop.wrong(&twice);
     let last = twice.lines().count();
-    assert!([last - 1, last].map(|line| ("compile", SOURCE, line)).contains(&places(&data)[0]) && places(&data).len() == 1); // どちらを指すかは、コンパイラ次第
+    assert!([last - 1, last].map(|line| ("compile", SOURCE, line)).contains(&places(&data)[0]) && places(&data).len() == 1); // which of the two it points to is up to the compiler
     assert!(text(only(&data), "title").contains("already defined"));
 }
 
@@ -388,7 +388,7 @@ fn missing_tools() {
         told(&mut command, 3)
     };
     let data = forge();
-    assert_eq!(text(only(&data), "title"), "Rust がない");
+    assert_eq!(text(only(&data), "title"), "Rust is not installed");
     assert!(text(only(&data), "fix").contains("rustup.rs"));
     told(shop.volund(&["forge", "--json"]).env("CARGO", "no-such-cargo"), 3);
 
@@ -396,22 +396,22 @@ fn missing_tools() {
     for name in ["cargo", "rustc"] {
         symlink(format!("{real}/bin/{name}"), tools.join(name)).unwrap();
     }
-    told(shop.volund(&["forge", "--json"]).env("PATH", &tools).env("CARGO_HOME", &tools), 0); // Rust のほかには、何も要らない
+    told(shop.volund(&["forge", "--json"]).env("PATH", &tools).env("CARGO_HOME", &tools), 0); // nothing but Rust is needed
     let good = shop.text("volund.toml");
     shop.put("volund.toml", format!("{good}\n[build]\nlinker = \"system\"\n"));
     let data = forge();
     assert_eq!(text(only(&data), "found"), "linker `cc` not found");
     assert!(text(only(&data), "fix").contains("apt install gcc"));
-    shop.json(&["forge"], 0); // cc があれば、この PC の道具でも作れる
+    shop.json(&["forge"], 0); // with cc, the tools of this computer can build it too
     shop.put("volund.toml", good);
 
     let old = "#!/bin/sh\n[ \"$1\" = --version ] && echo \"cargo 1.88.0 (873a06493 2025-05-10)\" && exit\necho \"error: feature edition2024 is required\" >&2; exit 101\n";
     let old = shop.put("tools/old cargo", old);
     fs::set_permissions(&old, PermissionsExt::from_mode(0o755)).unwrap();
     let data = told(shop.volund(&["forge", "--json"]).env("CARGO", old), 3);
-    assert_eq!((text(only(&data), "found"), text(only(&data), "expected")), ("cargo 1.88.0 (873a06493 2025-05-10)", "1.91 以上"));
+    assert_eq!((text(only(&data), "found"), text(only(&data), "expected")), ("cargo 1.88.0 (873a06493 2025-05-10)", "1.91 or newer"));
 
-    told(shop.volund(&["forge", "--json"]).env_remove("PATH"), 0); // 環境変数がないときは、ふつうの場所を見る
+    told(shop.volund(&["forge", "--json"]).env_remove("PATH"), 0); // without the environment variable, the usual place is searched
 }
 
 #[test]
@@ -440,7 +440,7 @@ fn a_wrong_manifest() {
     shop.ok(&[]);
 }
 
-/// 上のフォルダに Cargo.toml があっても、ビルドできる
+/// It builds even if a folder above has a Cargo.toml
 #[test]
 fn inside_another_project() {
     let shop = Shop::new();
@@ -460,7 +460,7 @@ fn dates_in_the_future() {
     assert!(shop.ok(&[]) != good);
 }
 
-/// 置き場所の名前は、できるものに影響しない
+/// The name of the place does not affect what is made
 #[test]
 fn hard_names() {
     let mut shop = Shop::new();
@@ -470,7 +470,7 @@ fn hard_names() {
         fs::rename(&shop.product.root, &next).unwrap();
         shop.product.root = next;
         if name.contains('%') && shop.run(&["forge", "--quiet"]).code == Some(4) {
-            assert!(text(only(&shop.json(&["forge"], 4)), "fix").contains('%')); // lld は、% の入った場所に書けない
+            assert!(text(only(&shop.json(&["forge"], 4)), "fix").contains('%')); // lld cannot write to a place with % in it
             continue;
         }
         assert!(shop.ok(&[]) == first, "{name}");
@@ -496,16 +496,16 @@ fn a_failed_check_stops_everything() {
     assert!(!shop.path("build/volund.rs").exists());
 }
 
-// ---- 途中で止めても、次に壊れない ----
+// ---- Stopping halfway does not break the next run ----
 
-/// できあがるはずのファイルを、書きかけのまま残す
+/// Leaves the file that should have been finished half-written
 const HALF: &str =
     "for o; do case \"$o\" in --out-dir) next=1;; *) [ -n \"$next\" ] && echo half > \"$o/libfirst_blade.so\"; next=;; esac; done";
 
 fn start(command: &mut Command) -> Child {
     command.stdout(Stdio::null()).stderr(Stdio::null()).spawn().unwrap()
 }
-/// during を含むコンパイルの途中で、forge に合図を送る。戻り値は終了コード
+/// Sends forge a signal in the middle of the compilation that contains during. Returns the exit code
 fn stop(shop: &Shop, signal: &str, during: &str) -> Option<i32> {
     let begun = shop.path("begun");
     let _ = fs::remove_file(&begun);
@@ -525,7 +525,7 @@ fn stopped_while_compiling() {
     for (signal, code) in [("-INT", Some(130)), ("-TERM", Some(130)), ("-KILL", None)] {
         shop.put(SOURCE, format!("{source}\n"));
         assert_eq!(stop(&shop, signal, SOURCE), code, "{signal}");
-        // 置き換える直前に止められたときの残り
+        // what is left when it was stopped just before the replacement
         let left = [format!("build/{NAME}.clap.1.tmp"), format!("build/{NAME}.vst3/Contents/{NAME}.so.1.tmp")];
         left.iter().for_each(|name| drop(shop.put(name, "half")));
         assert!(shop.ok_wrapped() == good, "{signal}");
@@ -533,7 +533,7 @@ fn stopped_while_compiling() {
     }
 }
 
-/// VOLUND を作っている途中
+/// While VOLUND is being built
 #[test]
 fn stopped_in_the_first_build() {
     let shop = Shop::new();
@@ -542,7 +542,7 @@ fn stopped_in_the_first_build() {
     shop.ok_wrapped();
 }
 
-/// メモリが足りないときなどに、OS が 1 つだけを止める
+/// When memory runs short, for example, the OS stops only one of them
 #[test]
 fn only_cargo_or_rustc_is_killed() {
     let shop = Shop::new();

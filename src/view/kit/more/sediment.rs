@@ -1,4 +1,4 @@
-//! 音の地層。鳴った分だけ上に積もり、古い層ほど薄く縮む。黒い厚みが、低い音の割合
+//! Layers of sound. What played piles up on top, and older layers shrink thinner. How thick the black is shows the share of low notes
 
 use crate::dsp::{Filter, Loudness, Part};
 use crate::effect::Setup;
@@ -18,19 +18,19 @@ pub const ENTRY: Entry = Entry {
     make: || Box::new(Ground::new(LARGE)),
 };
 
-const QUIET: f32 = -50.0; // これより小さい音は積もらない
-const HALF: f32 = 12.0; // 縮み方。この秒数で、積もった厚みが 0.35 倍になる
-const KEEP: usize = 12; // 同じ長さの層を残す数。越えたら、古い 2 つを 1 つにまとめる
-const CUTS: usize = 64; // 横に分ける数
+const QUIET: f32 = -50.0; // sound quieter than this does not pile up
+const HALF: f32 = 12.0; // how it shrinks. After this many seconds, what piled up is 0.35 times as thick
+const KEEP: usize = 12; // how many layers of the same length to keep. Past that, the 2 oldest are merged into one
+const CUTS: usize = 64; // parts across
 
-/// 層 1 つ
+/// One layer
 #[derive(Clone, Copy, Debug)]
 struct Layer {
-    from: f32, // 初めからの秒数
-    long: f32, // 何秒分か
-    power: f32, // K 特性を通した強さの平均
-    low: f32,  // 低い音の割合
-    /// まとめたばかりの 2 つの間の、白い所。下の黒の割合と、白の割合。すぐに閉じる
+    from: f32, // seconds from the beginning
+    long: f32, // how many seconds it covers
+    power: f32, // mean power after K-weighting
+    low: f32,  // share of low notes
+    /// The white gap between two that were just merged. The share of black below it, and the share of white. It soon closes
     seam: (f32, f32),
 }
 
@@ -38,7 +38,7 @@ impl Layer {
     fn lufs(&self) -> f32 {
         10.0 * self.power.max(1.0e-12).log10() - 0.691
     }
-    /// 黒い所の割合。高い音だけでも、層と分かる線は残す
+    /// The share of black. Even with high notes alone, a line stays to show that it is a layer
     fn black(&self) -> f32 {
         mix(0.14, 0.86, self.low)
     }
@@ -55,14 +55,14 @@ struct Ground {
     rate: f32,
     measure: Loudness,
     bass: Filter,
-    power: [f32; 2], // 250 Hz より下と、全体
-    layers: Vec<Layer>, // 古い順。いちばん後ろは、積もっている途中
-    time: f32,          // 鳴っていた秒数
+    power: [f32; 2], // below 250 Hz, and everything
+    layers: Vec<Layer>, // oldest first. The last one is still piling up
+    time: f32,          // seconds in which sound played
     since: f32,
     finger: Option<Point>,
 }
 
-/// `age` 秒前までに積もった厚みの、縮んだあとの合計（1 秒の厚みが 1）
+/// How thick all that piled up since `age` seconds ago is after shrinking (one second is 1 thick)
 fn deep(age: f32) -> f32 {
     2.0 * HALF * (1.0 - (1.0 + age / HALF).powf(-0.5))
 }
@@ -73,13 +73,13 @@ impl Ground {
             wide, rate: 0.0, measure: Loudness::default(), bass: Filter::default(), power: [0.0; 2], layers: Vec::new(), time: 0.0, since: 9.0, finger: None,
         }
     }
-    /// 層の厚み（画素）
+    /// Thickness of a layer (pixels)
     fn thick(&self, layer: &Layer) -> f32 {
         let whole = deep(self.time - layer.from) - deep((self.time - layer.from - layer.long).max(0.0));
-        // 積もった高さは、これまでの大きさの平均になる（近いものほど重く数える）。初めの 1、2 秒で、床から立ち上がる
+        // The height of the pile is the average of the level so far (the more recent, the more it counts). In the first second or two, it rises from the floor
         whole * span(layer.lufs(), QUIET, -6.0) * (HIGH - 40.0) / (deep(self.time) + 1.2)
     }
-    /// 横の場所ごとの、厚みの違い。同じ頃の層は、同じようにうねる
+    /// How the thickness differs from place to place, across. Layers from about the same time wave in the same way
     fn swell(layer: &Layer, x: f32) -> f32 {
         let t = layer.from + layer.long * 0.5;
         1.0 + 0.2 * (x / 71.0 + t * 0.31).sin() + 0.13 * (x / 33.0 - t * 0.47).sin()
@@ -114,7 +114,7 @@ impl Ground {
         to.line(at(16.0, floor + 0.6), at(self.wide - 16.0, floor + 0.6), 1.2, 0.5);
         to.run((0..=CUTS).map(|j| (at(self.x(j), foot[j]), 1.2, if foot[j] < floor - 0.5 { 1.0 } else { 0.0 })));
         if let Some((_, p)) = self.pointed() {
-            // 黒い所でも白い所でも見えるように、丸くくり抜いてから、点を置く
+            // To be seen on black and on white alike, cut out a disc first, then put the dot
             to.face(&(0..32).map(|i| {
                 let (s, c) = (i as f32 / 32.0 * std::f32::consts::TAU).sin_cos();
                 at(p.x + 10.0 * c, p.y + 10.0 * s)
@@ -122,7 +122,7 @@ impl Ground {
             to.dot(p, 6.5, 1.0);
         }
     }
-    /// 指の所にある層と、その場所
+    /// The layer under the finger, and where it is
     fn pointed(&self) -> Option<(&Layer, Point)> {
         let finger = self.finger?;
         let x = finger.x.clamp(20.0, self.wide - 20.0);
@@ -140,9 +140,9 @@ impl Ground {
         }
         found
     }
-    /// 新しい層が始まったあとで、多すぎる分をまとめる
+    /// After a new layer has started, merges the ones that are too many
     fn press(&mut self) {
-        let mut end = self.layers.len() - 1; // 途中の層は、まだまとめない
+        let mut end = self.layers.len() - 1; // the layer still in progress is not merged yet
         while end > 0 {
             let long = self.layers[end - 1].long;
             let start = self.layers[..end].partition_point(|layer| layer.long > long * 1.5);
@@ -251,7 +251,7 @@ mod tests {
         (TAU * (hertz * time).fract()).sin()
     }
 
-    /// 5 分の曲で、初めの 1 分だけ大きい。覚える数は増えすぎず、いちばん下の層だけが厚い
+    /// A song of 5 minutes, loud only in the first minute. The number remembered does not grow too large, and only the bottom layer is thick
     #[test]
     fn the_first_minute_stays_at_the_bottom() {
         let mut ground = Ground::new(LARGE);
@@ -263,12 +263,12 @@ mod tests {
             let want = if layer.from + layer.long < 59.0 { -7.0 } else { -35.0 };
             assert!((layer.lufs() - want).abs() < 1.0 || (40.0..80.0).contains(&layer.from), "{layer:?}");
         }
-        // 1 秒あたりの厚みは、ずっと縮んだあとでも、いちばん下がその上より厚い
+        // Thickness per second: even after shrinking for so long, the bottom is thicker than what is above it
         let per = |i: usize| ground.thick(&ground.layers[i]) / ground.layers[i].long;
         assert!(per(0) > 1.5 * per(4), "{} {}", per(0), per(4));
     }
 
-    /// 黒い厚みは、低い音の割合
+    /// How thick the black is shows the share of low notes
     #[test]
     fn bass_is_black() {
         let mut ground = Ground::new(LARGE);
@@ -278,7 +278,7 @@ mod tests {
         assert!(ground.layers[3].low < 0.1, "{:?}", ground.layers);
     }
 
-    /// 音のない間は、積もらずに止まる
+    /// While there is no sound, nothing piles up and it stops
     #[test]
     fn nothing_falls_in_silence() {
         let mut ground = Ground::new(LARGE);

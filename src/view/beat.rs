@@ -1,5 +1,5 @@
-//! ボタンの見た目。どれも絵や途中の形を持たず、押してからの秒数・離してからの秒数・進み具合だけで決まる式。
-//! 押した所を中心に動くので、同じボタンでも、押す場所で違う動きになる
+//! The looks of buttons. None holds pictures or in-between shapes: each is a formula of the seconds since press and release, and the progress.
+//! They move around the place that was pressed, so even the same button moves differently depending on where you press it
 
 use crate::view::font::Type;
 use crate::view::line::{Area, Point, at};
@@ -7,47 +7,47 @@ use crate::view::motion::{ease, mix, span};
 use crate::view::sheet::{self, FAINT, GROUND, NAME, Shade, Sheet, Side, THIN, fit, wide};
 use std::f32::consts::{PI, TAU};
 
-/// 見た目。`volund.toml` の `[[action]]` に `look = "lap"` のように書いて選ぶ。製品に入るのは、使ったものだけ
+/// A look. Chosen by writing something like `look = "lap"` in an `[[action]]` of `volund.toml`. Only the ones used go into the product
 #[derive(Clone, Copy, Debug)]
 pub struct Look {
-    /// `look` に書く名前
+    /// The name to write in `look`
     pub name: &'static str,
-    /// 離してから止まるまでの秒数
+    /// The seconds from the release until it is still
     pub life: f32,
     pub(crate) draw: fn(&Beat, &str, &mut Sheet),
 }
 
-/// 枠に乗った太い線が、指の下へ集まり、離すと 1 周して戻る
+/// The thick line on the frame gathers under the finger, and goes around once and back on release
 pub const LAP: Look = Look { name: "lap", life: 0.7, draw: lap };
-/// 指の所から墨が広がり、離すと落ちる
+/// Ink spreads from the finger, and falls on release
 pub const INK: Look = Look { name: "ink", life: 0.4, draw: ink };
-/// 斜めに切れて、ずれて、また合わさる
+/// Cut at a slant, it slips and meets again
 pub const CUT: Look = Look { name: "cut", life: 0.8, draw: cut };
-/// 鎚で打ったようにつぶれて、火花が出る
+/// Flattened as if struck with a hammer, and sparks fly
 pub const STRIKE: Look = Look { name: "strike", life: 0.6, draw: strike };
-/// 重なった線が、1 本の太い線に集まる
+/// Stacked lines gather into one thick line
 pub const STACK: Look = Look { name: "stack", life: 0.8, draw: stack };
-/// 下の線が曲がりながら伸びて、文字を囲む
+/// The line below bends as it grows and closes around the word
 pub const CURL: Look = Look { name: "curl", life: 0.7, draw: curl };
-/// 上下の弦を、指ではじく
+/// The strings above and below are plucked with the finger
 pub const TWANG: Look = Look { name: "twang", life: 1.0, draw: twang };
-/// 1 文字ずつが鍵。指の所から波が渡る
+/// Every letter is a key. A wave passes along from the finger
 pub const KEYS: Look = Look { name: "keys", life: 0.7, draw: keys };
-/// 影が横切る。重なったとき、光が漏れる
+/// A shadow crosses. When they meet, light leaks
 pub const ECLIPSE: Look = Look { name: "eclipse", life: 0.7, draw: eclipse };
-/// 線の野原が、指をよけて、離すと波が広がる
+/// A field of lines makes way for the finger, and a wave spreads on release
 pub const RIPPLE: Look = Look { name: "ripple", life: 1.4, draw: ripple };
-/// 上下の太い線が、文字の所で閉じる
+/// The thick lines above and below close on the word
 pub const SHUT: Look = Look { name: "shut", life: 0.6, draw: shut };
-/// 点の大きさが、波になって渡る
+/// The size of the dots passes along as a wave
 pub const HALFTONE: Look = Look { name: "halftone", life: 1.0, draw: halftone };
-/// 枠の中の枠が、奥へ沈む
+/// The frames inside the frame sink away
 pub const WELL: Look = Look { name: "well", life: 0.8, draw: well };
 
-/// 全部。はじめが既定
+/// All of them. The first is the default
 pub const ALL: &[&Look] = &[&LAP, &INK, &CUT, &STRIKE, &STACK, &CURL, &TWANG, &KEYS, &ECLIPSE, &RIPPLE, &SHUT, &HALFTONE, &WELL];
 
-/// 名前だけ。はじめが既定
+/// Only the names. The first is the default
 pub const NAMES: &[&str] = &{
     let (mut names, mut i) = ([""; ALL.len()], 0);
     while i < names.len() {
@@ -57,34 +57,34 @@ pub const NAMES: &[&str] = &{
     names
 };
 
-/// 名前から
+/// From the name
 pub fn find(name: &str) -> Option<&'static Look> {
     ALL.iter().find(|look| look.name == name).copied()
 }
 
-/// ある時刻のボタン。描くのに要る数は、これで全部
+/// A button at one moment. These are all the numbers needed to draw it
 #[derive(Clone, Copy, Debug)]
 pub struct Beat {
     pub area: Area,
-    /// 押した所。ボタンの中に収めてある
+    /// Where it was pressed. Kept inside the button
     pub from: Point,
-    /// 押していた秒数。0 なら、押していない
+    /// The seconds it was pressed. 0 if it is not pressed
     pub held: f32,
-    /// 押し始めたときに、まだ残っていた沈み具合
+    /// How far it was still sunk when the press began
     pub start: f32,
-    /// 離してからの秒数。押している間は負
+    /// The seconds since the release. Negative while pressed
     pub gone: f32,
-    /// 決まって離したか。取りやめたなら false
+    /// Did it count on release? false if it was called off
     pub fired: bool,
-    /// 進み具合（0〜1）
+    /// The progress (0 to 1)
     pub way: f32,
-    /// 進み具合は、指が押し続けている長さか。false なら、製品が見せたもの
+    /// Is the progress how long the finger has held? If false, it is what the product showed
     pub hold: bool,
-    /// 進み具合が終わりまで来てからの秒数。来ていなければ負
+    /// The seconds since the progress reached the end. Negative if it has not
     pub full: f32,
 }
 
-/// 押す速さ（秒）
+/// How fast it is pressed (seconds)
 const PACE: f32 = 0.016;
 
 impl Beat {
@@ -97,16 +97,16 @@ impl Beat {
     fn size(&self) -> (f32, f32) {
         (self.area.x1 - self.area.x0, self.area.y1 - self.area.y0)
     }
-    /// 押し始めて `t` 秒の沈み具合
+    /// How far it is sunk `t` seconds after the press began
     fn sunk(&self, t: f32) -> f32 {
         let x = t.max(0.0) / PACE;
         if self.held <= 0.0 { 0.0 } else { mix(self.start, 1.0, 1.0 - (-x).exp() * (1.0 + x)) }
     }
-    /// 離したときの沈み具合
+    /// How far it was sunk at the release
     fn top(&self) -> f32 {
         self.sunk(self.held)
     }
-    /// 沈み具合。0 が元、1 が底。離すと `hertz` で揺れて、`fade` 秒で 1/e になる。`late` 秒おくれて動く
+    /// How far it is sunk. 0 is up, 1 is the bottom. On release it swings at `hertz` and falls to 1/e in `fade` seconds. Moves `late` seconds later
     pub fn push(&self, late: f32, hertz: f32, fade: f32) -> f32 {
         if self.gone < 0.0 {
             return self.sunk(self.held - late);
@@ -120,33 +120,33 @@ impl Beat {
             self.top() * (-t / 0.04).exp() * (1.0 + t / 0.04)
         }
     }
-    /// 決まって離してからの秒数
+    /// The seconds since a release that counted
     fn run(&self) -> Option<f32> {
         (self.fired && self.gone >= 0.0).then_some(self.gone)
     }
-    /// 終わったあとの山。すぐ立ち上がり、少し止まって、戻る
+    /// The hump after the end. Rises at once, stays a little, and goes back
     fn flash(&self) -> f32 {
         if self.full < 0.0 { 0.0 } else { ease(span(self.full, 0.0, 0.11)) * (1.0 - ease(span(self.full, 0.3, 0.52))) }
     }
-    /// 終わったときの、沈んだ所から戻る揺れ
+    /// At the end, the swing back from where it was sunk
     fn after(&self, late: f32, hertz: f32, fade: f32) -> f32 {
         let t = (self.full - late).max(0.0);
         if self.full < 0.0 { 0.0 } else { (-t / fade).exp() * (TAU * hertz * t).cos() }
     }
-    /// 進んでいる間だけの絵へ、なめらかに移る割合
+    /// How far it has smoothly gone over to the picture shown only while there is progress
     fn busy(&self) -> f32 {
         ease(self.way * 14.0)
     }
 }
 
-/// 0〜1 の間だけの、1 つの山
+/// One hump, only between 0 and 1
 fn bump(x: f32) -> f32 {
     if (0.0..=1.0).contains(&x) { (PI * x).sin().powi(2) } else { 0.0 }
 }
 fn bell(x: f32, wide: f32) -> f32 {
     (-(x / wide).powi(2)).exp()
 }
-/// 速く出て、静かに着く
+/// Leaves fast and arrives gently
 fn land(x: f32) -> f32 {
     let x = x.clamp(0.0, 1.0);
     let y = 1.0 - (1.0 - x).powi(3);
@@ -158,11 +158,11 @@ fn word(to: &mut Sheet, b: &Beat, name: &str, dy: f32, shade: Shade) {
     to.fitted(name, at(mid.x, mid.y + 5.0 + dy), NAME, shade, Side::Middle, b.size().0 - 14.0);
 }
 
-/// 四角。`block` と違って、境目を画素にそろえない。動いている辺が、1 画素ずつ跳ばない
+/// A rectangle. Unlike `block`, its edges are not aligned to pixels. A moving side does not jump pixel by pixel
 fn slab(to: &mut Sheet, a: Area, shade: Shade) {
     to.fill([at(a.x0, a.y0), at(a.x1, a.y0), at(a.x1, a.y1), at(a.x0, a.y1)], shade);
 }
-/// 墨の四角と、その中だけ地の色になる文字
+/// A rectangle of ink, and text in the color of the ground only inside it
 fn flood(to: &mut Sheet, b: &Beat, name: &str, ink: Area) {
     if ink.x1 > ink.x0 && ink.y1 > ink.y0 {
         slab(to, ink, sheet::INK);
@@ -170,11 +170,11 @@ fn flood(to: &mut Sheet, b: &Beat, name: &str, ink: Area) {
     }
 }
 
-/// 枠の内側に沿う帯。上のまんなかから時計回りに、1 周を 1 として `from`〜`end`。1 辺ずつ四角で塗るので、角が欠けない
+/// A band along the inside of the frame, clockwise from the top middle, `from` to `end`, one lap being 1. Each side is a rectangle, so no corner is missing
 fn along(to: &mut Sheet, area: Area, from: f32, end: f32, thick: f32, shade: Shade) {
     let (w, h) = (area.x1 - area.x0, area.y1 - area.y0);
     let long = 2.0 * (w + h);
-    let (from, end) = (from * long + w * 0.5, end.min(from + 1.0) * long + w * 0.5); // 左上の角から測った長さ
+    let (from, end) = (from * long + w * 0.5, end.min(from + 1.0) * long + w * 0.5); // lengths measured from the top left corner
     if end - from < 0.01 {
         return;
     }
@@ -217,7 +217,7 @@ fn lap(b: &Beat, name: &str, to: &mut Sheet) {
     word(to, b, name, 0.0, sheet::INK);
     const HOME: f32 = 0.5;
     const HALF: f32 = 0.1;
-    // 指にいちばん近い、下の辺の場所
+    // The place on the bottom side that is nearest to the finger
     let under = (w * 0.5 + h + (area.x1 - b.from.x)) / (2.0 * (w + h));
     let place = |p: f32| (mix(HOME, under, p), mix(HALF, 0.045, p), mix(5.0, 10.0, p));
     if b.full >= 0.0 {
@@ -237,7 +237,7 @@ fn lap(b: &Beat, name: &str, to: &mut Sheet) {
 }
 
 fn cut(b: &Beat, name: &str, to: &mut Sheet) {
-    const LEAN: f32 = 0.6; // 1 下がると、これだけ左へ寄る
+    const LEAN: f32 = 0.6; // for each 1 down, it moves this far to the left
     let area = b.area;
     let mid = b.mid();
     let (w, _) = b.size();
@@ -246,7 +246,7 @@ fn cut(b: &Beat, name: &str, to: &mut Sheet) {
     let apart = |t: f32| if t < 0.0 { 0.0 } else { let x = t / 0.075; x * (1.0 - x).exp() };
     let open = b.run().map_or(0.0, apart).max(apart(b.full));
     let busy = b.busy();
-    // 進み具合は、刃が左から右へ通り抜ける場所
+    // The progress is where the blade is as it passes through from left to right
     let seam = if b.way > 0.0 { mix(mix(near, area.x0 - 14.0, busy), area.x1 + 14.0, b.way) } else { near };
     let x_at = |y: f32| (seam + (mid.y - y) * LEAN).clamp(area.x0, area.x1);
     let (slip, gap) = (open * 6.5 + busy * 2.0, open * 2.2 + push * 0.9 + busy * 0.6);
@@ -257,11 +257,11 @@ fn cut(b: &Beat, name: &str, to: &mut Sheet) {
     let step = 2.0;
     let word_at = (mid.y - 9.0, mid.y + 10.0);
     for side in [-1.0_f32, 1.0] {
-        // 左は下へ、右は上へ。切り口に沿ってすべり、少し離れる
+        // The left goes down, the right goes up. They slide along the cut and part a little
         let (dx, dy) = ((slip * LEAN + gap) * side / long, (gap * LEAN - slip) * side / long);
         let edge = if side < 0.0 { area.x0 } else { area.x1 };
         to.shifted(dx, dy, |to| {
-            // 切り口が角を通るときも形が崩れないように、縦に細かく分けた帯で塗る
+            // Painted as a band in fine vertical pieces, so that the shape holds even when the cut passes through a corner
             to.band((0..=22).map(|i| mix(area.y0, area.y1, i as f32 / 22.0)).map(|y| [at(edge, y), at(x_at(y), y)]), sheet::INK);
             let mut y = word_at.0;
             while y < word_at.1 {
@@ -272,7 +272,7 @@ fn cut(b: &Beat, name: &str, to: &mut Sheet) {
             }
         });
     }
-    // 刃の通った跡
+    // The trail of the blade
     let sharp = push * (1.0 - busy);
     if sharp > 0.0 && open <= 0.0 {
         let (y0, y1) = (area.y0 - 8.0, area.y1 + 8.0);
@@ -289,7 +289,7 @@ fn strike(b: &Beat, name: &str, to: &mut Sheet) {
     let floor = area.y1 - 6.0;
     let tall = floor - area.y0;
     let push = b.push(0.0, 6.0, 0.085) + b.after(0.0, 6.0, 0.085);
-    // 高さが減った分だけ、横へ広がる。面積はほとんど変わらない
+    // It spreads sideways by as much as the height shrinks. The area hardly changes
     let now = tall * (1.0 - 0.32 * push);
     let half = ((w - 14.0) * 0.5 * (tall / now).powf(0.42)).min(w * 0.5 + 4.0);
     let top = floor - now;
@@ -307,7 +307,7 @@ fn strike(b: &Beat, name: &str, to: &mut Sheet) {
     }
     let since = b.run().or((b.full >= 0.0).then_some(b.full));
     if let Some(t) = since {
-        // 床との角から、放射に飛ぶ。根元があとから追いつき、消える
+        // They fly out from the corners at the floor. The roots catch up later, and they disappear
         let (head, tail) = (land(t / 0.24), land((t - 0.07) / 0.25));
         if tail < 0.98 {
             for i in 0..8 {
@@ -332,7 +332,7 @@ fn stack(b: &Beat, name: &str, to: &mut Sheet) {
     };
     let drop = pushed(mid.x, 0);
     to.fitted(name, at(mid.x, area.y0 + 14.0 + 5.0 * drop), NAME, sheet::INK, Side::Middle, b.size().0 - 6.0);
-    // 下の線より下には行かない。隣と、これだけは空ける
+    // Never goes below the line under it. At least this much is left between neighbors
     let height = |x: f32, i: usize| {
         (i..LINES).rev().fold(area.y1 + 0.65, |below, k| {
             let (rest, down) = (mix(first, area.y1 - 0.6, k as f32 / (LINES - 1) as f32), area.y1 - 0.6 - (LINES - 1 - k) as f32 * 1.25);
@@ -341,7 +341,7 @@ fn stack(b: &Beat, name: &str, to: &mut Sheet) {
     };
     for i in 0..LINES {
         let path: Vec<_> = (0..=20).map(|k| mix(area.x0, area.x1, k as f32 / 20.0)).map(|x| at(x, height(x, i))).collect();
-        // 下の線ほど濃い。奥へ重なって見える
+        // The lower the line, the darker. They look stacked into the distance
         let shade = Shade(sheet::INK.0, mix(mix(0.34, 1.0, i as f32 / (LINES - 1) as f32), 1.0, drop.clamp(0.0, 1.0)));
         to.path(path.iter().copied(), 1.5, shade);
         let part = (b.way * LINES as f32 - (LINES - 1 - i) as f32).clamp(0.0, 1.0);
@@ -363,7 +363,7 @@ fn curl(b: &Beat, name: &str, to: &mut Sheet) {
     let busy = b.busy();
     let bend = if b.full >= 0.0 { 1.0 - land(span(b.full, 0.3, 0.6)) } else { (b.push(0.0, 3.6, 0.1) * 1.03).min(1.0) };
     let bend = mix(bend, mix(bend.min(0.32), 1.0, b.way), busy);
-    // 曲がり具合は長さより先に立ち上がる。伸びきる前から、もう巻き始めている
+    // The bend rises ahead of the length. It is already curling before it is fully stretched
     let turn = if bend > 0.0 { bend.min(1.0).powf(0.55) } else { bend * 0.4 } / r;
     let long = mix(rest, whole, bend).max(rest * 0.4);
     let fly = (4.0 * bend * (1.0 - bend)).clamp(0.0, 1.0);
@@ -376,7 +376,7 @@ fn curl(b: &Beat, name: &str, to: &mut Sheet) {
             .map(|i| {
                 let here = p;
                 let s = (i as f32 + 0.5) * ds;
-                // 曲がるのは、下の平らな所を過ぎて、上の平らな所に着くまで
+                // It bends only from the end of the flat part below until it reaches the flat part above
                 let on = ((s - flat) / ds + 0.5).clamp(0.0, 1.0) - ((s - flat - PI * r) / ds + 0.5).clamp(0.0, 1.0);
                 let next = way + on * turn * ds;
                 let half = (way + next) * 0.5;
@@ -402,10 +402,10 @@ fn curl(b: &Beat, name: &str, to: &mut Sheet) {
 fn twang(b: &Beat, name: &str, to: &mut Sheet) {
     let area = b.area;
     let (w, h) = b.size();
-    let deep = h * 0.18; // 太い線になっても、文字に触れない
+    let deep = h * 0.18; // does not touch the text even when the line gets thick
     let near = ((b.from.x - area.x0) / w).clamp(0.12, 0.88);
     let tent = |s: f32| if s < near { s / near } else { (1.0 - s) / (1.0 - near) };
-    // はじいた弦。三角の形を、倍音に分けて、高いものほど早く消す。倍音ごとの今の大きさは、先に 1 度だけ計算する
+    // A plucked string. The triangle is split into harmonics, and higher ones fade sooner. The current size of each harmonic is worked out once beforehand
     let rings = |near: f32, t: f32, size: f32| {
         [0.0; 24].iter().enumerate().map(|(i, _)| {
             let n = (i + 1) as f32;
@@ -431,9 +431,9 @@ fn twang(b: &Beat, name: &str, to: &mut Sheet) {
 }
 
 fn keys(b: &Beat, name: &str, to: &mut Sheet) {
-    const SPACE: f32 = 2.4; // 鍵と鍵の間
+    const SPACE: f32 = 2.4; // between one key and the next
     let mid = b.mid();
-    // どの鍵も同じ幅。隣の字とぶつからない、いちばん狭い間隔にそろえる。入らなければ字ごと小さくし、それでも入らなければ … で切る
+    // All keys are equally wide, at the tightest spacing where letters do not collide. If they do not fit, the letters shrink too; if still not, cut with …
     let mut name: Vec<char> = name.chars().collect();
     let (count, need, pitch) = loop {
         let sizes: Vec<f32> = name.iter().map(|letter| wide(letter.encode_utf8(&mut [0; 4]), NAME)).collect();
@@ -471,7 +471,7 @@ fn keys(b: &Beat, name: &str, to: &mut Sheet) {
         let bar = |x1: f32, thick: f32, shade: Shade, to: &mut Sheet| to.fill([at(x0, y + 7.0), at(x1, y + 7.0), at(x1, y + 7.0 + thick), at(x0, y + 7.0 + thick)], shade);
         bar(x1, mix(4.5, 1.2, busy), Shade(sheet::INK.0, mix(1.0, FAINT.1, busy)), to);
         if on > 0.0 {
-            // 進んだ所は、もとより太くなる
+            // Where the progress has passed, it is thicker than before
             bar(mix(x0, x1, on), mix(4.5, 7.0, busy), sheet::INK, to);
         }
     }
@@ -488,7 +488,7 @@ fn eclipse(b: &Beat, name: &str, to: &mut Sheet) {
     let glow = if b.full >= 0.0 { bump(b.full / 0.45) } else { b.run().map_or(push.powi(3), |t| (-t / 0.09).exp()) * (1.0 - b.busy()) };
     let size = r * (1.0 + if b.full >= 0.0 { 0.12 * bump(b.full / 0.3) } else { 0.0 });
     to.dot(sun, size, sheet::INK);
-    // 影は指の側から入り、離すと、そのまま反対へ抜ける
+    // The shadow comes in from the side of the finger, and on release goes straight out on the other side
     let off = match b.run() {
         Some(t) => -side * land(t / 0.34) * mix(1.0, b.way, b.busy()),
         None if b.way > 0.0 && !b.hold => -side * mix(1.0, b.way, b.busy()),
@@ -497,7 +497,7 @@ fn eclipse(b: &Beat, name: &str, to: &mut Sheet) {
     if off.abs() < 1.99 && b.full < 0.0 {
         to.dot(at(sun.x + off * r, sun.y - off * r * 0.18), r * 0.9, GROUND);
     }
-    // 進んだ分だけ、光の輪がまわりに伸びる。影が抜けたあとも、どこまで来たかが分かる
+    // A ring of light grows around it by as much as the progress. Even after the shadow has gone, you can see how far it got
     if b.way > 0.0 {
         to.arc(sun, r + 4.0, 0.0, b.way, 2.0 * ease(b.way / 0.06), sheet::INK);
     }
@@ -536,7 +536,7 @@ fn ripple(b: &Beat, name: &str, to: &mut Sheet) {
     };
     for i in 0..=lines {
         let y = mix(area.y0, area.y1, i as f32 / lines as f32);
-        // 文字の高さにある線は、文字をよけて 2 つに分かれる
+        // Lines at the height of the text split in two to make way for it
         let cuts = if (y - mid.y).abs() < 9.5 { vec![(area.x0, mid.x - half), (mid.x + half, area.x1)] } else { vec![(area.x0, area.x1)] };
         for (x0, x1) in cuts {
             if x1 - x0 < 2.0 {
@@ -562,7 +562,7 @@ fn shut(b: &Beat, name: &str, to: &mut Sheet) {
     let busy = b.busy();
     let ring = b.run().map_or(b.push(0.0, 0.0, 1.0), |_| b.push(0.0, 3.4, 0.085));
     let push = ring * (1.0 - busy) + b.flash();
-    let shut = h * 0.5 + 0.6; // 閉じたとき、合わせ目に地の色が見えないように、少し重ねる
+    let shut = h * 0.5 + 0.6; // overlapped a little, so that the color of the ground does not show at the seam when it is shut
     let thick = mix(5.0, shut, push).clamp(1.5, shut);
     word(to, b, name, 0.0, sheet::INK);
     let bars = [Area { y1: area.y0 + thick, ..area }, Area { y0: area.y1 - thick, ..area }];
@@ -571,7 +571,7 @@ fn shut(b: &Beat, name: &str, to: &mut Sheet) {
             flood(to, b, name, bar);
             continue;
         }
-        // 上は左から、下は右から進む
+        // The top moves on from the left, the bottom from the right
         let edge = if i == 0 { Area { y1: bar.y0 + 1.2, ..bar } } else { Area { y0: bar.y1 - 1.2, ..bar } };
         slab(to, edge, FAINT);
         to.faded(1.0 - busy, |to| flood(to, b, name, bar));
@@ -614,7 +614,7 @@ fn well(b: &Beat, name: &str, to: &mut Sheet) {
     let mid = b.mid();
     let (w, h) = b.size();
     let gap = h * 0.052;
-    // 奥の枠ほど遅れて沈む。見ている向きは、指と反対へずれる
+    // The deeper the frame, the later it sinks. The direction of view shifts away from the finger
     let lean = at((mid.x - b.from.x) / w, (mid.y - b.from.y) / h);
     let sink = |i: f32| {
         let late = i * 0.017;

@@ -1,4 +1,4 @@
-//! 光：水の底の光の網、オーロラ、光の筋
+//! Light: the net of light under water, the aurora, and beams
 
 use super::field::Part;
 use super::form::smooth;
@@ -8,17 +8,17 @@ use crate::view::motion::mix;
 use crate::view::plate::Plate;
 use std::f32::consts::PI;
 
-// ---- 水の底の光
+// ---- Light under water
 
-/// 光の束を縦横に分ける数
+/// Into how many parts the light is split, across and down
 const NET: (usize, usize) = (132, 88);
 
-/// プールの底の光。水面の傾きで光が曲がり、集まった所が明るい線になる
+/// Light at the bottom of a pool. The slope of the surface bends the light, and where it gathers there is a bright line
 pub struct Caustics {
     size: (f32, f32),
     clock: f32,
     lift: f32,
-    /// 触った所と、低い音で広がる輪。場所、経った秒数、強さ
+    /// Rings that spread where it was touched and on low notes. Place, seconds passed, strength
     rings: Vec<(Point, f32, f32)>,
     dice: Dice,
 }
@@ -27,13 +27,13 @@ impl Caustics {
     pub fn new(wide: f32, high: f32) -> Self {
         Caustics { size: (wide, high), clock: 3.0, lift: 0.0, rings: vec![], dice: Dice(3) }
     }
-    /// その場所の、水面の傾き
+    /// The slope of the surface at that place
     fn slope(&self, p: Point) -> (f32, f32) {
         const WAVES: [(f32, f32, f32, f32); 9] = [(0.034, 0.3, 0.9, 1.0), (0.041, 2.2, -1.1, 0.9), (0.057, 1.1, 1.4, 0.62), (0.066, 3.6, 1.2, 0.5), (0.083, 5.1, -1.8, 0.36), (0.098, 0.8, 2.1, 0.27), (0.121, 4.3, 2.4, 0.2), (0.149, 2.8, -2.9, 0.15), (0.185, 5.8, 3.3, 0.11)];
         let mut sum = (0.0, 0.0);
         for (n, (k, way, speed, by)) in WAVES.into_iter().enumerate() {
             let (s, c) = way.sin_cos();
-            // 高い音ほど、細かい波を立てる
+            // The higher the sound, the finer the waves it makes
             let by = by * (0.62 + 0.5 * self.lift * (0.5 + n as f32 * 0.16));
             let turn = (k * (c * p.x + s * p.y) + speed * self.clock).cos() * by;
             sum = (sum.0 + c * turn, sum.1 + s * turn);
@@ -85,7 +85,7 @@ impl Life for Caustics {
     fn draw(&self, to: &mut Plate) {
         let (w, h) = self.size;
         let (nx, ny) = NET;
-        // 窓の外からも光が入る
+        // Light comes in from outside the window too
         let edge = 26.0;
         let place = |i: usize, j: usize| at(mix(-edge, w + edge, i as f32 / nx as f32), mix(-edge, h + edge, j as f32 / ny as f32));
         let whole = (w + 2.0 * edge) / nx as f32 * (h + 2.0 * edge) / ny as f32;
@@ -98,20 +98,20 @@ impl Life for Caustics {
             let below: Vec<Point> = (0..=nx).map(|i| bend(place(i, j))).collect();
             for i in 0..nx {
                 let q = [above[i], above[i + 1], below[i + 1], below[i]];
-                // 同じ量の光が、狭い所に集まるほど明るい
+                // The same amount of light is brighter the smaller the place it gathers in
                 let area = 0.5 * ((q[2].x - q[0].x) * (q[3].y - q[1].y) - (q[3].x - q[1].x) * (q[2].y - q[0].y)).abs();
                 to.light(&q, 0.13 * whole / area.max(whole * 0.075));
             }
             above = below;
         }
-        // 何も曲がらないときの明るさは、地の色にする
+        // The brightness where nothing bends is the ground color
         to.lower(0.17, 1.5);
     }
 }
 
-// ---- オーロラ
+// ---- Aurora
 
-/// 空のカーテン。ひだの重なった所が明るい。高さは、その高さの音の大きさ
+/// A curtain in the sky. Bright where the folds overlap. Its height is the level at that pitch
 pub struct Aurora {
     size: (f32, f32),
     clock: f32,
@@ -139,7 +139,7 @@ impl Life for Aurora {
             }
             moving |= *high > 0.0;
         }
-        // 指で引くと、カーテンが寄る。離すと、ゆれて戻る
+        // Pulled by a finger, the curtain comes along. Let go, and it sways back
         let goal = if cue.finger.down { ((cue.finger.at.x / self.size.0) - 0.5) * 2.6 } else { 0.0 };
         self.pull += ((goal - self.sway) * 34.0 - self.pull * 3.4) * dt;
         self.sway += self.pull * dt;
@@ -157,7 +157,7 @@ impl Life for Aurora {
         let t = self.clock;
         let n = 1500;
         for (k, deep) in [(0.0_f32, 0.62), (1.0, 0.8), (2.0, 1.0)] {
-            // 上から見たカーテンの形。奥行きの分だけ、すそが上下する。折り返しでは筋が重なって明るい
+            // The curtain seen from above. The hem goes up and down with the depth. Where it turns back, the streaks overlap and are bright
             let fold = |u: f32| {
                 let (a, b, c) = (u * 11.0 + t * 0.27 + k * 2.1, u * 23.0 - t * 0.41 + k * 1.3, u * 47.0 + t * 0.66 + k * 4.0);
                 let (x, y) = (0.072 * a.sin() + 0.022 * b.sin() + 0.006 * c.sin(), 0.075 * a.cos() + 0.03 * b.cos() + 0.008 * c.cos());
@@ -170,7 +170,7 @@ impl Life for Aurora {
                 let row = u * 46.0;
                 let (j, s) = (row as usize, row.fract());
                 let loud = mix(self.high[j], self.high[j + 1], s);
-                // 筋のむら。ゆっくり横へ走る
+                // Unevenness of the streaks. It runs sideways, slowly
                 let grain = 0.7 + 0.3 * (u * 121.0 + 2.0 * (u * 31.0 + t * 0.9).sin() + k * 5.0).sin();
                 let foot = h * (0.6 + 0.13 * k + down);
                 let long = h * (0.12 + 0.72 * loud.powf(1.2)) * (0.75 + 0.25 * grain) * deep;
@@ -180,11 +180,11 @@ impl Life for Aurora {
     }
 }
 
-// ---- 光の筋
+// ---- Beams
 
 const BEAMS: usize = 25;
 
-/// 天井の明かりから伸びる光の筋。左が低い音、右が高い音。重なるほど明るい
+/// Beams from a lamp on the ceiling. Low notes on the left, high notes on the right. The more they overlap, the brighter
 pub struct Beams {
     size: (f32, f32),
     clock: f32,
@@ -233,7 +233,7 @@ impl Life for Beams {
             }
             let u = (i as f32 + 0.5) / BEAMS as f32 - 0.5;
             let turn = u * 2.35 + 0.13 * (self.clock * (0.5 + (i % 5) as f32 * 0.13) + i as f32 * 1.9).sin();
-            // 筋の端をぼかすため、細いものから順に重ねる
+            // To blur the edges of a beam, lay several on top of each other, the thin ones first
             for soft in 0..5 {
                 let half = (0.011 + 0.03 * lit) * (0.28 + 0.18 * soft as f32);
                 let edge = |by: f32, far: f32| {

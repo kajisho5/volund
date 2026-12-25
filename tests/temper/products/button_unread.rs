@@ -1,4 +1,4 @@
-//! S19：Learn を、一度も読んでいない
+//! S19: never reads Learn
 
 use volund::prelude::*;
 

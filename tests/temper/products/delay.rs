@@ -1,4 +1,4 @@
-//! 音を決まったサンプル数だけ遅らせる、見本用の部品
+//! A part for the samples that delays the sound by a fixed number of samples
 
 use volund::prelude::*;
 
@@ -31,7 +31,7 @@ impl Delay {
     pub fn echo(&mut self, b: &mut Block) {
         self.run(b, |x, old| (x + 0.5 * old, x + 0.5 * old));
     }
-    /// `f(入力, 前の値)` は、（しまう値, 出す値）
+    /// `f(input, previous value)` is (value to store, value to output)
     fn run(&mut self, b: &mut Block, f: impl Fn(f32, f32) -> (f32, f32)) {
         for i in 0..b.frames() {
             for c in 0..b.channels() {

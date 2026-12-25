@@ -1,5 +1,5 @@
-//! プラグインの窓。OS の窓を開いて、触れたことを中身（view/screen.rs）に渡し、変わった所だけを描く。
-//! どの形式の口からも、メインスレッドだけが使う
+//! The plugin window. Opens a window of the OS, passes what was touched to the contents (view/screen.rs), and draws only what changed.
+//! Whichever format's interface it is used from, only the main thread uses it
 
 #[cfg(target_os = "macos")]
 pub(crate) mod cocoa;
@@ -25,24 +25,24 @@ use x11::Surface;
 
 #[cfg(test)]
 thread_local! {
-    /// 窓が動いた回数。試験が、時計を待つのに使う
+    /// How many times the window has moved on. The tests use it to wait for the clock
     pub(crate) static TICKS: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
-    /// 重い絵を描いたあとと同じように、描くのを休ませる
+    /// Pauses the drawing, just as after drawing a heavy picture
     pub(crate) static RESTING: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
 }
 
-/// 1 秒に 60 回、様子を見る。描くのは、変わった所だけ
-pub(crate) const BEAT: u32 = 16; // ミリ秒
+/// Looks at how things stand 60 times a second. Only what changed is drawn
+pub(crate) const BEAT: u32 = 16; // milliseconds
 
-/// 描くのに使う時間を、全体の 4 割までに抑える。窓はホストの画面と同じスレッドで動くので、残りはホストのためにあける。
-/// 1 回に 6.4 ミリ秒までなら毎回描き、それより重い窓は、1 秒に描く回数が自然に減る。動く速さは変わらない
+/// Keeps the time spent drawing within 40 % of the whole. The window runs on the same thread as the host's screen, so the rest is left for the host.
+/// Up to 6.4 ms at a time, every frame is drawn. A window heavier than that is drawn fewer times a second. The speed of movement does not change
 #[derive(Default)]
 pub(crate) struct Pace(Option<Instant>);
 
 impl Pace {
-    /// 描き終わったあと、描くのにかかった時間の何倍休むか
+    /// After drawing, how many times as long as the drawing took it pauses
     const REST: f32 = 1.5;
-    /// どんなに重くても、これより長くは休まない
+    /// However heavy it is, it never pauses longer than this
     const MOST: Duration = Duration::from_millis(50);
 
     pub(crate) fn is_resting(&self, now: Instant) -> bool {
@@ -53,7 +53,7 @@ impl Pace {
     }
 }
 
-/// OS の窓の種類の名前。CLAP と、VST3
+/// The names of the kind of OS window. For CLAP and VST3
 #[cfg(target_os = "linux")]
 pub(crate) const KIND: (&CStr, &CStr) = (c"x11", c"X11EmbedWindowID");
 #[cfg(windows)]
@@ -61,78 +61,78 @@ pub(crate) const KIND: (&CStr, &CStr) = (c"win32", c"HWND");
 #[cfg(target_os = "macos")]
 pub(crate) const KIND: (&CStr, &CStr) = (c"cocoa", c"NSView");
 
-/// 1 回分動かすときに呼ぶもの。Linux のほかでは、OS の窓が時計を持つ。Linux では、ホストの時計を借りる
+/// What to call to move on by one frame. Except on Linux, the OS window has the clock. On Linux, the host's clock is borrowed
 #[derive(Clone, Copy)]
-#[cfg_attr(target_os = "linux", expect(dead_code, reason = "Linux では使わない"))]
+#[cfg_attr(target_os = "linux", expect(dead_code, reason = "not used on Linux"))]
 pub(crate) struct Beat {
     pub call: unsafe fn(*const c_void),
-    pub to: *const c_void, // 窓より長く生きる
+    pub to: *const c_void, // lives longer than the window
 }
 
-/// OS の窓に届いたこと。場所は、窓の左上からの画素
+/// What arrived at the OS window. Places are pixels from the top left of the window
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) enum Event {
     Down { x: f32, y: f32, fine: bool, time: u32 },
     Move { x: f32, y: f32, fine: bool },
     Up { x: f32, y: f32, fine: bool },
-    /// 1 刻みが 1。下と右がプラス
+    /// One notch is 1. Down and right are positive
     Wheel { x: f32, y: f32, right: f32, down: f32, fine: bool },
     Key { key: Key, fine: bool },
-    /// 押している途中で、マウスの行き先が、ほかの窓に移った
-    #[cfg_attr(not(windows), expect(dead_code, reason = "ほかの OS では、離すまで必ず届く"))]
+    /// While pressing, the mouse was handed over to another window
+    #[cfg_attr(not(windows), expect(dead_code, reason = "on other systems the release always arrives"))]
     Taken,
-    /// キーの行き先が、ほかの窓に移った
+    /// The keyboard focus moved to another window
     KeysGone,
-    /// 隠れていた所が見えた。絵は OS が持っていないので、描き直す
-    #[cfg_attr(target_os = "macos", expect(dead_code, reason = "macOS では、絵を覚えておいて、頼まれるたびに渡す"))]
+    /// A hidden place came into view. The OS does not keep the picture, so it is drawn again
+    #[cfg_attr(target_os = "macos", expect(dead_code, reason = "on macOS the picture is remembered and handed over whenever asked for"))]
     Expose,
 }
 
-/// 続けて押したことにする、間の長さ（ミリ秒）と、場所のずれ（画素）
+/// How long apart (ms) and how far apart (pixels) two presses may be to count as one after the other
 const AGAIN: (u32, f32) = (400, 5.0);
 
-/// 窓 1 枚
+/// One window
 pub(crate) struct Window {
     screen: Screen,
     zoom: f32,
-    size: (u32, u32), // ホストの数え方で。macOS ではポイント、ほかでは画素
-    dots: f32,        // その 1 つの中の画素の数。macOS のほかでは、いつも 1
+    size: (u32, u32), // as the host counts it. Points on macOS, pixels elsewhere
+    dots: f32,        // the number of pixels in one of those. Always 1 except on macOS
     surface: Option<Surface>,
     values: Vec<f64>,
-    watch: Option<Watch>, // 開いている間だけ、音と値を受け取る
+    watch: Option<Watch>, // receives sound and values only while open
     last: Option<Instant>,
     pace: Pace,
-    pressed: Option<Event>, // 前に押したとき
+    pressed: Option<Event>, // the previous press
     taps: u32,
-    whole: bool, // 全部を描き直す
-    keys: bool,  // キーを預かっている
+    whole: bool, // draw everything again
+    keys: bool,  // holds the keyboard focus
 }
 
 impl Window {
-    /// まだ、OS の窓は開かない
+    /// Does not open the OS window yet
     pub(crate) fn new(it: &Instance, dark: bool) -> Self {
         let values = values_of(it);
         let mut screen = Screen::new(it.info(), if dark { DARK } else { LIGHT }, 1.0, &values);
         screen.listen(|| it.taste());
         let size = (screen.width as u32, screen.height as u32);
         let mut window = Window { screen, zoom: 1.0, size, dots: 1.0, surface: None, values, watch: None, last: None, pace: Pace::default(), pressed: None, taps: 0, whole: true, keys: false };
-        // ホストが教えてくれるまでは、利用者が OS に決めた細かさ
+        // Until the host tells it, the scale the user chose in the OS
         window.scale(Surface::scale().unwrap_or(1.0));
         window
     }
 
-    // ---- 大きさ ----
+    // ---- Size ----
 
     pub(crate) fn size(&self) -> (u32, u32) {
         self.size
     }
-    /// 等倍での、縦横の比
+    /// The ratio of width to height at 100 %
     pub(crate) fn shape(&self) -> (u32, u32) {
         (self.screen.face.width.ceil() as u32, self.screen.face.height.ceil() as u32)
     }
-    /// 画面の細かさ。1 が等倍
+    /// The scale of the screen. 1 is 100 %
     pub(crate) fn scale(&mut self, zoom: f32) -> bool {
-        // macOS では、細かさは OS が受け持つ
+        // On macOS, the OS takes care of the scale
         if cfg!(target_os = "macos") || !zoom.is_finite() || !(0.5..=8.0).contains(&zoom) {
             return false;
         }
@@ -141,14 +141,14 @@ impl Window {
         self.resize((width * zoom).ceil() as u32, (height * zoom).ceil() as u32);
         true
     }
-    /// 望まれた大きさに入る、比の合った大きさ
+    /// The size with the right proportions that fits in the wanted size
     pub(crate) fn fit(&self, width: u32, height: u32) -> (u32, u32) {
         let (own, high) = (self.screen.face.width, self.screen.face.height);
         let (low, top) = LIMITS;
         let zoom = (width as f32 / own).min(height as f32 / high).clamp(low * self.zoom, top * self.zoom);
         ((own * zoom).round() as u32, (high * zoom).round() as u32)
     }
-    /// 比が合わない大きさでも、入る大きさで、まんなかに描く
+    /// Even if the proportions do not match, it is drawn in the middle at a size that fits
     pub(crate) fn resize(&mut self, width: u32, height: u32) {
         let (width, height) = (width.clamp(1, 16384), height.clamp(1, 16384));
         if (width, height) == self.size {
@@ -161,16 +161,16 @@ impl Window {
         }
     }
 
-    /// 今の大きさの全部を、描き直す
+    /// Draws everything at the current size again
     fn fill(&mut self) {
         let (width, height) = pixels(self.size, self.dots);
         self.screen.resize(width, height);
         self.whole = true;
     }
 
-    // ---- 開く、閉じる ----
+    // ---- Opening and closing ----
 
-    /// ホストの窓 `parent` の中に開く。まだ見えない
+    /// Opens inside the host's window `parent`. Not visible yet
     pub(crate) fn attach(&mut self, parent: usize, beat: Beat) -> Result<(), String> {
         let surface = Surface::open(parent, self.size.0, self.size.1, beat).map_err(|why| why.to_string())?;
         self.surface = Some(surface);
@@ -183,7 +183,7 @@ impl Window {
         self.reveal(true);
         self.whole = true;
     }
-    /// 隠す。戻り値は、ホストに伝えること
+    /// Hides it. Returns what to tell the host
     pub(crate) fn hide(&mut self) -> Vec<Act> {
         self.reveal(false);
         self.lost()
@@ -195,15 +195,15 @@ impl Window {
         }
         self.last = None;
     }
-    /// OS の窓だけを閉じる
+    /// Closes only the OS window
     pub(crate) fn detach(&mut self) {
         self.surface = None;
         self.watch = None;
     }
 
-    // ---- 動かす ----
+    // ---- Moving on ----
 
-    /// 届いたことを受け取り、時間を進めて、変わった所を描く。戻り値は、ホストに伝えること
+    /// Receives what arrived, moves time on, and draws what changed. Returns what to tell the host
     pub(crate) fn tick(&mut self, it: &Instance) -> Vec<Act> {
         #[cfg(test)]
         TICKS.set(TICKS.get() + 1);
@@ -220,7 +220,7 @@ impl Window {
         }
         let mut acts = Vec::new();
         for (i, e) in events.iter().enumerate() {
-            // 続けて動いた分は、最後だけを見る
+            // Of movements in a row, only the last one is looked at
             if !matches!((e, events.get(i + 1)), (Event::Move { .. }, Some(Event::Move { .. }))) {
                 self.receive(*e, &mut acts);
             }
@@ -228,13 +228,13 @@ impl Window {
         if self.keys != self.screen.writes() {
             self.keys = !self.keys;
             surface.take_keys(self.keys);
-            // 描くのを休む回でも、次に打つキーから届くように
+            // Even in a frame that skips drawing, so that keys arrive from the next one typed
             if surface.flush().is_err() {
                 acts.extend(self.lost());
                 return acts;
             }
         }
-        // 触ったことは、休んでいる間もすぐ伝える。描くのは次の回
+        // Touches are told at once even while pausing. The drawing is left to the next frame
         let resting = self.pace.is_resting(now);
         #[cfg(test)]
         let resting = resting || RESTING.get();
@@ -242,12 +242,12 @@ impl Window {
             self.surface = Some(surface);
             return acts;
         }
-        // 止まっていた間の時間を、1 度に進めない
+        // Time spent stopped is not made up all at once
         let seconds = self.last.replace(now).map_or(0.0, |last| (now - last).as_secs_f32().min(0.1));
         for (i, to) in self.values.iter_mut().enumerate() {
             *to = it.value(i);
         }
-        // 今の回に動かした分は、まだホストの値になっていない
+        // What was moved in this frame is not in the host's values yet
         for act in &acts {
             if let Act::Turn(i, x) = act {
                 self.values[*i] = *x;
@@ -273,7 +273,7 @@ impl Window {
         acts
     }
 
-    /// 窓がなくなった。つかんでいたつまみを離す
+    /// The window is gone. Lets go of the knob that was held
     pub(crate) fn lost(&mut self) -> Vec<Act> {
         self.watch = None;
         let mut acts = Vec::new();
@@ -315,10 +315,10 @@ impl Window {
     }
 }
 
-/// 引いて変えられる大きさの、下限と上限（画面の細かさに掛ける）
+/// The lower and upper limit of the size it can be dragged to (multiplied by the scale of the screen)
 const LIMITS: (f32, f32) = (0.75, 3.0);
 
-/// 画素で数えた大きさ
+/// The size counted in pixels
 fn pixels((width, height): (u32, u32), dots: f32) -> (usize, usize) {
     let of = |x: u32| (x as f32 * dots).round() as usize;
     (of(width), of(height))

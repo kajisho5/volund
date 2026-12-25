@@ -1,4 +1,4 @@
-//! 描くものを並べる紙。長さは等倍での画素で書き、拡大・置き場所・切り抜きは、ここでまとめてかける
+//! The sheet on which what to draw is listed. Lengths are written in pixels at 100 %; zoom, position and clipping are all applied here
 
 use crate::view::canvas::{Ink, Mark, Outline, Rgb, Shape};
 use crate::view::font::{self, Type};
@@ -6,13 +6,13 @@ use crate::view::line::{Area, Line, Point, at};
 use crate::view::plate::Plate;
 use std::f32::consts::TAU;
 
-/// 色。地と墨と、手を出す必要がある所だけに使う色
+/// The colors. The ground, the ink, and a color used only where a person has to act
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Theme {
     pub ground: Rgb,
     pub ink: Rgb,
     pub alarm: Rgb,
-    /// 太い線の太さに掛ける数。黒い地の白い線は、同じ太さでも太く見える
+    /// The number the thickness of thick lines is multiplied by. A white line on a black ground looks thicker at the same thickness
     pub thick: f32,
 }
 
@@ -26,21 +26,21 @@ pub enum Tone {
     Alarm,
 }
 
-/// 色と濃さ（0〜1）
+/// A color and how dense it is (0 to 1)
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Shade(pub Tone, pub f32);
 
-/// 主役。太い線と、読ませる文字
+/// The main thing. Thick lines, and text meant to be read
 pub const INK: Shade = Shade(Tone::Ink, 1.0);
-/// 単位や、選んでいないもの
+/// Units, and what is not chosen
 pub const SOFT: Shade = Shade(Tone::Ink, 0.6);
-/// 動ける範囲を表す細い線
+/// Thin lines that show how far something can move
 pub const FAINT: Shade = Shade(Tone::Ink, 0.5);
-/// 目盛り
+/// Marks on a scale
 pub const HINT: Shade = Shade(Tone::Ink, 0.16);
-/// 地の色。墨で塗った所の上に置く
+/// The color of the ground. Placed on top of what is painted with ink
 pub const GROUND: Shade = Shade(Tone::Ground, 1.0);
-/// 手を出す必要がある所
+/// Where a person has to act
 pub const ALARM: Shade = Shade(Tone::Alarm, 1.0);
 
 impl Shade {
@@ -99,19 +99,19 @@ impl<'a> Sheet<'a> {
             self.out.push(Mark { shape, ink, clip: self.clip });
         }
     }
-    /// 太い線は、黒い地では少し細くする。どんなに縮めても、1 画素より細くしない
+    /// Thick lines are made a little thinner on a black ground. However much it is shrunk, never thinner than one pixel
     fn thick(&self, thick: f32) -> f32 {
         (if thick > 2.0 { thick * self.theme.thick } else { thick } * self.zoom).max(1.0)
     }
 
-    /// ずらして描く
+    /// Draws with an offset
     pub fn shifted(&mut self, x: f32, y: f32, draw: impl FnOnce(&mut Self)) {
         let before = self.origin;
         self.origin = at(before.x + x, before.y + y);
         draw(self);
         self.origin = before;
     }
-    /// `area` の外に出る分を切って描く
+    /// Draws with whatever falls outside `area` cut off
     pub fn within(&mut self, area: Area, draw: impl FnOnce(&mut Self)) {
         let before = self.clip;
         let (a, b) = (self.put(at(area.x0, area.y0)), self.put(at(area.x1, area.y1)));
@@ -121,7 +121,7 @@ impl<'a> Sheet<'a> {
         }
         self.clip = before;
     }
-    /// 全体を薄くして描く
+    /// Draws with everything made fainter
     pub fn faded(&mut self, by: f32, draw: impl FnOnce(&mut Self)) {
         let before = self.fade;
         self.fade *= by.clamp(0.0, 1.0);
@@ -131,9 +131,9 @@ impl<'a> Sheet<'a> {
         self.fade = before;
     }
 
-    /// まっすぐな線。端は平らに切る
+    /// A straight line. The ends are cut flat
     pub fn line(&mut self, a: Point, b: Point, thick: f32, shade: Shade) {
-        // 横と縦の線は、細くてもぼけないように、画素の境目にそろえる
+        // Horizontal and vertical lines are aligned to the pixel edges, so that they are not blurred even when thin
         let (mut a, mut b, thick) = (self.put(a), self.put(b), self.thick(thick));
         let snap = |v: f32| (v - thick * 0.5).round() + thick * 0.5;
         if a.y == b.y {
@@ -146,16 +146,16 @@ impl<'a> Sheet<'a> {
         }
     }
 
-    /// つまみの輪。左下から時計回りに 270 度のうち、`from`〜`to`（0〜1）
+    /// The ring of a knob. `from` to `to` (0 to 1) of the 270 degrees clockwise from the bottom left
     pub fn ring(&mut self, mid: Point, r: f32, from: f32, to: f32, thick: f32, shade: Shade) {
         let line = Line::ring(self.put(mid), r * self.zoom, from, to, self.thick(thick));
         self.push(Shape::Line(line), shade);
     }
 
-    /// 円の一部。真上を 0 として、時計回りに何周か
+    /// Part of a circle. In turns clockwise, with straight up as 0
     pub fn arc(&mut self, mid: Point, r: f32, from: f32, to: f32, thick: f32, shade: Shade) {
         if to - from >= 1.0 {
-            // 1 周するときは、つなぎ目が出ないように 2 つに分ける
+            // A full circle is split in two so that no seam shows
             self.arc(mid, r, from, from + 0.5, thick, shade);
             return self.arc(mid, r, from + 0.5, from + 1.0, thick, shade);
         }
@@ -167,26 +167,26 @@ impl<'a> Sheet<'a> {
         self.push(Shape::Line(line), shade);
     }
 
-    /// 点をつないだ、同じ太さの線
+    /// A line of even thickness through the points
     pub fn path(&mut self, points: impl IntoIterator<Item = Point>, thick: f32, shade: Shade) {
         let thick = if thick > 2.0 { thick * self.theme.thick } else { thick };
         self.taper(points.into_iter().map(|p| (p, thick)), shade);
     }
 
-    /// 点をつないだ、場所ごとに太さが違う線
+    /// A line through the points whose thickness differs from place to place
     pub fn taper(&mut self, points: impl IntoIterator<Item = (Point, f32)>, shade: Shade) {
         let points: Vec<_> = points.into_iter().map(|(p, thick)| (self.put(p), thick * self.zoom * 0.5)).collect();
         self.outline(Outline::stroke(&points), shade);
     }
 
-    /// 点で囲んだ形を塗る
+    /// Fills the shape enclosed by the points
     pub fn fill(&mut self, points: impl IntoIterator<Item = Point>, shade: Shade) {
         let mut outline = Outline::default();
         outline.add(points.into_iter().map(|p| self.put(p)));
         self.outline(outline, shade);
     }
 
-    /// 横へ続く帯を塗る。場所ごとの、上の端と下の端
+    /// Fills a band that runs sideways. The top edge and the bottom edge at each place
     pub fn band(&mut self, ends: impl IntoIterator<Item = [Point; 2]>, shade: Shade) {
         let mut outline = Outline::default();
         let mut last: Option<[Point; 2]> = None;
@@ -205,7 +205,7 @@ impl<'a> Sheet<'a> {
         }
     }
 
-    /// 四角を塗る。画素の境目にそろえる
+    /// Fills a rectangle. Aligned to the pixel edges
     pub fn block(&mut self, area: Area, shade: Shade) {
         let (a, b) = (self.put(at(area.x0, area.y0)), self.put(at(area.x1, area.y1)));
         let (y0, y1) = (a.y.round(), b.y.round());
@@ -215,7 +215,7 @@ impl<'a> Sheet<'a> {
         }
     }
 
-    /// 升目を塗る。`dense` は左上から 1 行ずつ、升ごとの濃さ（0〜255）
+    /// Fills a grid of squares. `dense` holds how dense each square is (0 to 255), row by row from the top left
     pub fn cells(&mut self, area: Area, columns: usize, dense: Vec<u8>, shade: Shade) {
         let (a, b) = (self.put(at(area.x0, area.y0)), self.put(at(area.x1, area.y1)));
         let area = Area { x0: a.x.round(), y0: a.y.round(), x1: b.x.round(), y1: b.y.round() };
@@ -224,7 +224,7 @@ impl<'a> Sheet<'a> {
         }
     }
 
-    /// 何千本もの細い線でできた絵を、1 枚の板に描いてから置く。`area` の外は切れる
+    /// A picture made of thousands of thin lines is drawn on one plate and then placed. Whatever is outside `area` is cut off
     pub fn plate(&mut self, area: Area, shade: Shade, draw: impl FnOnce(&mut Plate)) {
         let (a, b) = (self.put(at(area.x0, area.y0)), self.put(at(area.x1, area.y1)));
         let area = Area { x0: a.x.round(), y0: a.y.round(), x1: b.x.round(), y1: b.y.round() };
@@ -236,7 +236,7 @@ impl<'a> Sheet<'a> {
         }
     }
 
-    /// 細い枠。`thick` は内側へ伸びる
+    /// A thin frame. `thick` grows inwards
     pub fn frame(&mut self, area: Area, thick: f32, shade: Shade) {
         let (a, b) = (self.put(at(area.x0, area.y0)), self.put(at(area.x1, area.y1)));
         let (x0, y0, x1, y1) = (a.x.round(), a.y.round(), b.x.round(), b.y.round());
@@ -250,7 +250,7 @@ impl<'a> Sheet<'a> {
         self.outline(outline, shade);
     }
 
-    /// 塗った丸
+    /// A filled circle
     pub fn dot(&mut self, mid: Point, r: f32, shade: Shade) {
         if r > 0.05 {
             let n = ((r * self.zoom).sqrt() * 7.0).ceil().clamp(10.0, 64.0);
@@ -264,7 +264,7 @@ impl<'a> Sheet<'a> {
         }
         let how = Type { size: how.size * self.zoom, gap: how.gap * self.zoom, ..how };
         let p = self.put(p);
-        // 文字の間に足す長さは、最後の文字のあとにも付いているので、その分を戻す
+        // The length added between characters also follows the last character, so that much is taken back
         let wide = font::width(text, how) - how.gap;
         let x = match side {
             Side::Left => p.x,
@@ -274,13 +274,13 @@ impl<'a> Sheet<'a> {
         self.push(Shape::Text { text: text.into(), from: at(x, p.y.round()), how }, shade);
     }
 
-    /// `wide` に収まるまで小さくし、それでも入らなければ、終わりを … にする
+    /// Made smaller until it fits in `wide`; if it still does not fit, the end becomes …
     pub fn fitted(&mut self, text: &str, p: Point, how: Type, shade: Shade, side: Side, wide: f32) {
         let (text, how) = fit(text, how, wide);
         self.text(&text, p, how, shade, side);
     }
 
-    /// 塗った丸をたくさん。中心と半径
+    /// Many filled circles. Centers and radii
     pub fn dots(&mut self, dots: impl IntoIterator<Item = (Point, f32)>, shade: Shade) {
         let mut outline = Outline::default();
         for (mid, r) in dots {
@@ -293,7 +293,7 @@ impl<'a> Sheet<'a> {
     }
 }
 
-/// `wide` に収まるまで小さくし、それでも入らなければ、終わりを … にした文字と書き方
+/// The text and type, made smaller until it fits in `wide`; if it still does not fit, the end becomes …
 pub fn fit(text: &str, how: Type, wide: f32) -> (String, Type) {
     let full = font::width(text, how);
     if full <= wide {
@@ -310,12 +310,12 @@ pub fn fit(text: &str, how: Type, wide: f32) -> (String, Type) {
     (short, how)
 }
 
-/// 文字の並びの幅（等倍）
+/// The width of a run of characters (at 100 %)
 pub fn wide(text: &str, how: Type) -> f32 {
     font::width(text, how) - how.gap
 }
 
-/// 2 つの書き方の間
+/// Between two types
 pub fn between(a: Type, b: Type, t: f32) -> Type {
     Type { weight: a.weight + (b.weight - a.weight) * t, ..a }
 }

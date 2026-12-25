@@ -1,4 +1,4 @@
-//! P01：Drive がいちばん上のときだけ、0 で割る（枠が無音にする）
+//! P01: divides by 0 only when Drive is at the very top (the frame makes it silent)
 
 use volund::prelude::*;
 

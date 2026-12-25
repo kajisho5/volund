@@ -1,4 +1,4 @@
-//! 公開したバージョンで保存した曲と、その音の指紋（tests/states/<バージョン>.toml）。決まりは docs/spec.md 15 章
+//! The songs saved with released versions, and the fingerprints of their sound (tests/states/<version>.toml). The rules are in docs/spec.md, chapter 15
 
 use crate::files;
 use crate::hash::sha256;
@@ -12,7 +12,7 @@ use std::path::Path;
 pub const FOLDER: &str = "tests/states";
 const FORMAT: i64 = 1;
 
-/// 1 つのバージョンの記録
+/// The record of one version
 pub struct Record {
     pub version: String,
     pub songs: Vec<Song>,
@@ -21,35 +21,35 @@ pub struct Record {
 pub struct Song {
     pub name: String,
     pub rate: u32,
-    pub sidechain: bool,  // サイドチェーンをつないで鳴らすか
-    pub state: Vec<u8>,   // そのバージョンが保存したデータ
-    pub moves: Vec<Move>, // 時刻の順
+    pub sidechain: bool,  // is it played with a sidechain connected?
+    pub state: Vec<u8>,   // the data that version saved
+    pub moves: Vec<Move>, // in the order of time
     pub print: Print,
 }
 
-/// time サンプル目で、番号 n のつまみを value に変える
+/// At sample time, changes the knob with number n to value
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Move {
     pub time: usize,
     pub n: u32,
-    pub value: f64, // 段階のあるつまみは何番目か、ほかは 0〜1 の位置
+    pub value: f64, // for a knob with steps, which one it is; for others, the position from 0 to 1
 }
 
-// ---- 音の指紋 ----
+// ---- The fingerprint of sound ----
 
-pub const PARTS: usize = 32; // 曲を、同じ長さの区間に分ける
-const SUMS: usize = 4; // 1 区間に残す数
+pub const PARTS: usize = 32; // divides a song into parts of the same length
+const SUMS: usize = 4; // how many numbers are kept for each part
 
-/// 音の指紋。音そのものは残さないが、1 ビットでも違うかと、違いのおよその大きさと場所が分かる。
+/// The fingerprint of sound. The sound itself is not kept, but it shows whether even one bit differs, and roughly how large the difference is and where.
 ///
-/// 区間ごとに、音に決まった ±1 をかけて足す。2 つの音で同じことをすると、和の差の 2 乗は、平均すると、音の差の 2 乗の合計になる
+/// In each part, the sound is multiplied by a fixed row of ±1 and added up. Done the same way for 2 sounds, the square of the difference of the sums is, on average, the sum of the squares of the difference in sound
 #[derive(Clone, Debug, PartialEq)]
 pub struct Print {
-    bits: String,   // 全部のサンプルの SHA-256 の、先頭 8 バイト
-    sums: Vec<f32>, // 和を、区間のサンプル数の平方根で割ったもの
+    bits: String,   // the first 8 bytes of the SHA-256 of all samples
+    sums: Vec<f32>, // the sums, divided by the square root of the number of samples in the part
 }
 
-/// 決まった順番の数。変えると、残してある指紋と比べられなくなる（splitmix64）
+/// Numbers in a fixed order. If this changes, the fingerprints that were kept can no longer be compared (splitmix64)
 struct Dice(u64);
 impl Dice {
     fn roll(&mut self) -> u64 {
@@ -66,7 +66,7 @@ impl Print {
         let (mut data, mut dice) = (Vec::new(), Dice(0));
         for channel in sound {
             for (i, x) in channel.iter().enumerate() {
-                let x = if x.abs() < 1e-30 { 0.0 } else { *x }; // 0 の符号と、ごく小さい数は、CPU によって違う
+                let x = if x.abs() < 1e-30 { 0.0 } else { *x }; // the sign of 0 and very small numbers differ between CPUs
                 let (part, roll) = (i * PARTS / channel.len(), dice.roll());
                 for (k, sum) in sums[part].iter_mut().enumerate() {
                     *sum += if roll >> k & 1 == 0 { f64::from(x) } else { -f64::from(x) };
@@ -79,7 +79,7 @@ impl Print {
         Print { bits: sha256(&data)[..8].iter().map(|byte| format!("{byte:02x}")).collect(), sums: sums.collect() }
     }
 
-    /// 区間ごとの、差の平均の大きさの見積もり（0 dBFS = 1.0）
+    /// An estimate of the average size of the difference in each part (0 dBFS = 1.0)
     pub fn gaps(&self, other: &Print) -> Vec<f64> {
         let one = |(a, b): (&[f32], &[f32])| {
             let sum: f64 = a.iter().zip(b).map(|(a, b)| f64::from(*a) - f64::from(*b)).map(|gap| gap * gap).sum();
@@ -89,11 +89,11 @@ impl Print {
     }
 }
 
-// ---- ファイル ----
+// ---- The files ----
 
 impl Record {
     pub fn content(&self) -> String {
-        let mut out = format!("# volund temper --record が書く。人は直さず、コミットする\nformat = {FORMAT}\n");
+        let mut out = format!("# Written by volund temper --record. Do not edit it; commit it\nformat = {FORMAT}\n");
         for Song { name, rate, sidechain, state, moves, print } in &self.songs {
             out += &format!("\n[[song]]\nname  = {}\nrate  = {rate}\n", Value::from(name.as_str()));
             if *sidechain {
@@ -111,12 +111,12 @@ impl Record {
     }
 }
 
-/// 1.2.3 の順番
+/// The order of 1.2.3
 fn order(version: &str) -> Vec<u64> {
     version.split('.').map(|part| part.parse().unwrap_or(0)).collect()
 }
 
-/// folder の記録の全部を、古いバージョンから順に。読めなければ、ファイルの場所と理由
+/// All the records in folder, from the oldest version on. If one cannot be read, the place of the file and the reason
 pub fn read(folder: &Path) -> Result<Vec<Record>, String> {
     let mut records = Vec::new();
     let all = match files::list(folder) {
@@ -134,7 +134,7 @@ pub fn read(folder: &Path) -> Result<Vec<Record>, String> {
     Ok(records)
 }
 
-/// だめなら、行と理由
+/// If it is no good, the line and the reason
 fn songs(text: &str) -> Result<Vec<Song>, (usize, String)> {
     let top = toml::read(&text.replace("\r\n", "\n")).map_err(|wrong| (wrong.line, pick(wrong.why.0, wrong.why.1).to_string()))?;
     if top.get("format").and_then(Value::whole).is_some_and(|format| format > FORMAT) {
@@ -168,7 +168,7 @@ fn song(from: &Value) -> Option<Song> {
     })
 }
 
-/// 保存データを書いた製品のバージョン。VOLUND の形でなければ None（docs/spec.md 9 章）
+/// The version of the product that wrote the saved data. None if it is not in the form of VOLUND (docs/spec.md, chapter 9)
 pub fn made_by(state: &[u8]) -> Option<String> {
     let info = state.strip_prefix(b"VOLUND")?.get(6..)?.strip_prefix(b"INFO")?;
     let size = u32::from_le_bytes(*info.first_chunk()?) as usize;
@@ -176,7 +176,7 @@ pub fn made_by(state: &[u8]) -> Option<String> {
     String::from_utf8(version.to_vec()).ok()
 }
 
-// ---- Base64（RFC 4648） ----
+// ---- Base64 (RFC 4648) ----
 
 const LETTERS: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
 

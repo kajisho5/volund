@@ -1,4 +1,4 @@
-//! Windows の窓。OS からの知らせは窓が持つ時計で受け取り、溜めておいて、`poll()` で渡す
+//! The window on Windows. Messages from the OS are received with the clock the window has, collected, and handed over in `poll()`
 
 use super::{BEAT, Beat, Event};
 use crate::runtime::instance::shielded;
@@ -73,7 +73,7 @@ struct Class {
 struct Shape {
     size: u32,
     width: i32,
-    height: i32, // 負なら、上の行から並ぶ
+    height: i32, // if negative, the rows run from the top
     planes: u16,
     bits: u16,
     compression: u32,
@@ -90,41 +90,41 @@ const USER_DATA: i32 = -21;
 pub(crate) struct Surface {
     window: Handle,
     inside: Box<Inside>,
-    dc: Handle,     // 描いている間だけ
-    before: Handle, // キーの、前の行き先
+    dc: Handle,     // only while drawing
+    before: Handle, // the previous keyboard focus
     class: Vec<u16>,
     module: Handle,
 }
-// SAFETY: 窓を開いたスレッド（ホストのメインスレッド）だけが使う。どの形式も、窓の口はメインスレッドから呼ぶと決めている
+// SAFETY: only the thread that opened the window (the host's main thread) uses it. Every format has the window interface called on the main thread
 unsafe impl Send for Surface {}
 
-/// 窓の関数（receive）が使うもの。窓が消えるまで、場所は変わらない
+/// What the window procedure (receive) uses. Its place does not change until the window goes away
 struct Inside {
     events: RefCell<Vec<Event>>,
-    held: Cell<bool>, // ボタンが押されている
-    gone: Cell<bool>, // 窓が消えた
+    held: Cell<bool>, // the button is pressed
+    gone: Cell<bool>, // the window is gone
     beat: Beat,
 }
 
 impl Surface {
-    /// 親の窓の中に作る。まだ見えない
+    /// Makes it inside the parent window. Not visible yet
     pub(crate) fn open(parent: usize, width: u32, height: u32, beat: Beat) -> Result<Self> {
-        const CHILD: u32 = 0x4000_0000 | 0x0400_0000 | 0x0200_0000; // 親の中に置く。ほかの窓に重ねて描かない
+        const CHILD: u32 = 0x4000_0000 | 0x0400_0000 | 0x0200_0000; // placed inside the parent. Does not draw over other windows
         const ARROW: *const u16 = std::ptr::without_provenance(32512);
-        const BY_ADDRESS: u32 = 4 | 2; // 番地で探す。数は増やさない
+        const BY_ADDRESS: u32 = 4 | 2; // looks it up by address. Does not raise the count
         let parent: Handle = std::ptr::without_provenance_mut(parent);
-        // SAFETY: どんな値を渡してもよい
+        // SAFETY: any value may be passed
         if unsafe { IsWindow(parent) } == 0 {
-            return Err(Error::other("親の窓がない"));
+            return Err(Error::other("there is no parent window"));
         }
-        // 名前は、同じ DAW の中のどのファイルとも重ならない
+        // The name does not clash with any other file in the same DAW
         let class: Vec<u16> = format!("volund {:x}", receive as *const () as usize).encode_utf16().chain([0]).collect();
         let mut module = null_mut();
         let inside = Box::new(Inside { events: RefCell::default(), held: Cell::new(false), gone: Cell::new(false), beat });
-        // SAFETY: 渡すものは、どれも呼び終わるまで生きている。inside は、窓より長く生きる
+        // SAFETY: everything that is passed lives until the call ends. inside lives longer than the window
         unsafe {
             GetModuleHandleExW(BY_ADDRESS, receive as *const c_void, &raw mut module);
-            // 2 枚目からは「もうある」と断られる。それでよい
+            // From the second window on, this is refused with "already exists". That is fine
             RegisterClassExW(&Class {
                 size: size_of::<Class>() as u32, style: 0, receive, class_extra: 0, window_extra: 0, module, icon: null_mut(),
                 cursor: LoadCursorW(null_mut(), ARROW), ground: null_mut(), menu: null(), name: class.as_ptr(), small_icon: null_mut(),
@@ -143,10 +143,10 @@ impl Surface {
         }
     }
 
-    /// 利用者が決めた、画面の細かさ。1 が 96 dpi。細かさを知らないと言っているホストでは、OS が引き伸ばすので 1
+    /// The scale of the screen the user chose. 1 is 96 dpi. In hosts that say they do not know about the scale, the OS stretches the picture, so it is 1
     pub(crate) fn scale() -> Option<f32> {
-        const DOTS: i32 = 88; // 1 インチの画素の数
-        // SAFETY: null は、画面全体。借りたものは返す
+        const DOTS: i32 = 88; // the number of pixels per inch
+        // SAFETY: null is the whole screen. What was borrowed is given back
         let dots = unsafe {
             let dc = GetDC(null_mut());
             let dots = GetDeviceCaps(dc, DOTS);
@@ -157,18 +157,18 @@ impl Surface {
     }
 
     pub(crate) fn show(&mut self, on: bool) {
-        const SHOW: i32 = 8; // 前の窓から、キーの行き先を取らない
-        // SAFETY: 消えた窓でも、断られるだけ。この下も同じ
+        const SHOW: i32 = 8; // does not take the keyboard focus from the previous window
+        // SAFETY: even for a window that is gone, it is just refused. The same below
         unsafe { ShowWindow(self.window, if on { SHOW } else { 0 }) };
     }
     pub(crate) fn resize(&mut self, width: u32, height: u32) {
         const SIZE_ONLY: u32 = 2 | 4 | 0x10;
-        // SAFETY: 同じ
+        // SAFETY: the same
         unsafe { SetWindowPos(self.window, null_mut(), 0, 0, width as i32, height as i32, SIZE_ONLY) };
     }
-    /// キーを、この窓へ。終わったら、前の行き先（DAW の窓）へ返す
+    /// Brings the keys to this window. When done, gives them back to where they went before (a window of the DAW)
     pub(crate) fn take_keys(&mut self, on: bool) {
-        // SAFETY: 同じ
+        // SAFETY: the same
         unsafe {
             if on {
                 self.before = GetFocus();
@@ -181,7 +181,7 @@ impl Surface {
 
     pub(crate) fn put(&mut self, tile: &Tile) {
         if self.dc.is_null() {
-            // SAFETY: 同じ。flush() で返す
+            // SAFETY: the same. Given back in flush()
             self.dc = unsafe { GetDC(self.window) };
         }
         let (width, height) = (tile.width as u32, tile.height as u32);
@@ -189,21 +189,21 @@ impl Surface {
             size: size_of::<Shape>() as u32, width: TILE as i32, height: -(height as i32), planes: 1, bits: 32, compression: 0, bytes: 0, across: 0,
             down: 0, used: 0, important: 0,
         };
-        // SAFETY: pixels は、shape に書いた大きさより短くない
+        // SAFETY: pixels is not shorter than the size written in shape
         unsafe { SetDIBitsToDevice(self.dc, tile.x as i32, tile.y as i32, width, height, 0, 0, 0, height, tile.pixels.as_ptr(), &raw const shape, 0) };
     }
     pub(crate) fn flush(&mut self) -> Result<()> {
         if !self.dc.is_null() {
-            // SAFETY: put() で借りたもの
+            // SAFETY: borrowed in put()
             unsafe { ReleaseDC(self.window, std::mem::replace(&mut self.dc, null_mut())) };
         }
         Ok(())
     }
 
-    /// 届いたことを渡す。窓が消えていたら Err
+    /// Hands over what arrived. Err if the window is gone
     pub(crate) fn poll(&mut self, give: impl FnMut(Event)) -> Result<()> {
         if self.inside.gone.get() {
-            return Err(Error::other("窓が、ホストに消された"));
+            return Err(Error::other("the host destroyed the window"));
         }
         self.inside.events.take().into_iter().for_each(give);
         Ok(())
@@ -213,28 +213,28 @@ impl Surface {
 impl Drop for Surface {
     fn drop(&mut self) {
         let _ = self.flush();
-        // SAFETY: 窓の関数が inside を見ないようにしてから、窓を消す。もう消えていれば、断られるだけ
+        // SAFETY: the window procedure is first kept from looking at inside, then the window is destroyed. If it is already gone, it is just refused
         unsafe {
             if !self.inside.gone.get() {
                 SetWindowLongPtrW(self.window, USER_DATA, 0);
                 DestroyWindow(self.window);
             }
-            // ほかにも窓があれば、断られる。最後の 1 枚で消える
+            // Refused while there are other windows. It goes away with the last one
             UnregisterClassW(self.class.as_ptr(), self.module);
         }
     }
 }
 
-/// 窓の関数。ホストのメインスレッドで、OS が呼ぶ
+/// The window procedure. The OS calls it on the host's main thread
 unsafe extern "system" fn receive(window: Handle, message: u32, a: usize, b: isize) -> isize {
-    // SAFETY: open() が置いた、生きている Inside か、0
+    // SAFETY: an Inside that open() put there and is alive, or 0
     let inside = unsafe { std::ptr::with_exposed_provenance::<Inside>(GetWindowLongPtrW(window, USER_DATA) as usize).as_ref() };
     let answer = inside.and_then(|inside| shielded(|| tell(inside, window, message, a, b)).unwrap_or_default());
-    // SAFETY: 受け取ったものを、そのまま渡す
+    // SAFETY: what was received is passed on as it is
     answer.unwrap_or_else(|| unsafe { DefWindowProcW(window, message, a, b) })
 }
 
-/// 戻り値は、OS への答え。None なら、OS の決まった動きに任せる
+/// Returns the answer to the OS. With None, it is left to the default behavior of the OS
 fn tell(inside: &Inside, window: Handle, message: u32, a: usize, b: isize) -> Option<isize> {
     const SHIFT: usize = 4;
     const ALL_KEYS: isize = 4 | 0x80;
@@ -244,34 +244,34 @@ fn tell(inside: &Inside, window: Handle, message: u32, a: usize, b: isize) -> Op
     };
     let (x, y, fine) = (f32::from(b as i16), f32::from((b >> 16) as i16), a & SHIFT != 0);
     match message {
-        // このあと inside を使わない。呼んだ先で、窓が閉じるかもしれない
+        // inside is not used after this. The window may close in what is called
         0x113 => {
-            // SAFETY: 窓を開いた人が、窓より長く生きるものを渡している
+            // SAFETY: whoever opened the window passed something that lives longer than the window
             unsafe { (inside.beat.call)(inside.beat.to) };
             Some(0)
         }
         0x200 => give(Event::Move { x, y, fine }),
         0x201 => {
             inside.held.set(true);
-            // SAFETY: 窓は生きている。この下も同じ
+            // SAFETY: the window is alive. The same below
             let time = unsafe {
-                SetCapture(window); // 窓の外まで引いても、届くように
+                SetCapture(window); // so that it arrives even when dragged outside the window
                 GetMessageTime()
             };
             give(Event::Down { x, y, fine, time: time as u32 })
         }
         0x202 => {
             if inside.held.replace(false) {
-                // SAFETY: 同じ
+                // SAFETY: the same
                 unsafe { ReleaseCapture() };
             }
             give(Event::Up { x, y, fine })
         }
-        // ボタンを押している途中で、ほかの窓に取り上げられた
+        // Another window took the mouse away while the button was pressed
         0x215 if inside.held.replace(false) => give(Event::Taken),
         0x20a | 0x20e => {
-            let mut place = [x as i32, y as i32]; // 画面の左上から
-            // SAFETY: place には書ける
+            let mut place = [x as i32, y as i32]; // from the top left of the screen
+            // SAFETY: place can be written
             unsafe { ScreenToClient(window, &raw mut place) };
             let turn = f32::from((a >> 16) as i16) / 120.0;
             let (right, down) = if message == 0x20a { (0.0, -turn) } else { (turn, 0.0) };
@@ -279,25 +279,25 @@ fn tell(inside: &Inside, window: Handle, message: u32, a: usize, b: isize) -> Op
         }
         0x87 => Some(ALL_KEYS),
         0x100 => {
-            // SAFETY: いつ呼んでもよい
+            // SAFETY: it may be called at any time
             let fine = unsafe { GetKeyState(0x10) } < 0;
             give(Event::Key { key: key_of(a)?, fine })
         }
-        // 1 つの文字が 2 つに分かれる絵文字などは、つまみの値には出てこない
+        // Emoji and others that split one character into two do not appear in the values of knobs
         0x102 => match char::from_u32(a as u32).filter(|c| !c.is_control()) {
             Some(c) => give(Event::Key { key: Key::Char(c), fine: false }),
             None => Some(0),
         },
         0x08 => give(Event::KeysGone),
         0x0f => {
-            // SAFETY: 窓は生きている。null は、窓の全部
+            // SAFETY: the window is alive. null is the whole window
             unsafe { ValidateRect(window, null()) };
             give(Event::Expose)
         }
-        0x14 => Some(1), // 地は、自分で塗る
+        0x14 => Some(1), // the background is painted by ourselves
         0x02 => {
             inside.gone.set(true);
-            // SAFETY: このあと、inside を見ない
+            // SAFETY: inside is not looked at after this
             unsafe { SetWindowLongPtrW(window, USER_DATA, 0) };
             Some(0)
         }
@@ -305,7 +305,7 @@ fn tell(inside: &Inside, window: Handle, message: u32, a: usize, b: isize) -> Op
     }
 }
 
-/// 文字でないキー
+/// The keys that are not characters
 fn key_of(code: usize) -> Option<Key> {
     Some(match code {
         0x08 => Key::Backspace,

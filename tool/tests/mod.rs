@@ -1,4 +1,4 @@
-//! 中の部品の試験。コマンドとして動かす試験は tests/ にある
+//! Tests of the parts inside. The tests that run it as a command are in tests/
 
 mod guide;
 mod kit;
@@ -15,7 +15,7 @@ use crate::project::{Project, load};
 use crate::report::{Problem, Report, Stop, USAGE};
 use scene::Scene;
 
-/// volund.toml を読む。だめなら None
+/// Reads volund.toml. None if that fails
 fn read(scene: &Scene) -> (Option<Project>, Report) {
     let mut report = Report::new("check");
     match load(&scene.root, &mut report) {
@@ -26,7 +26,7 @@ fn read(scene: &Scene) -> (Option<Project>, Report) {
         }
     }
 }
-/// 正しいはずの text を読む
+/// Reads text, which should be correct
 fn good(text: &str) -> Project {
     let (project, report) = read(&Scene::with(text));
     project.unwrap_or_else(|| panic!("{}", report.lines().join("\n")))

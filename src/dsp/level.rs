@@ -1,11 +1,11 @@
-//! 音量で動く部品。時間（ミリ秒）は、どれも時定数：変わる分の 63 % まで進む時間
+//! Parts that work by level. Every time (in milliseconds) is a time constant: the time it takes to cover 63 % of a change
 
 use super::{FIRST_RATE, MEMORY, Part, pull, within};
 use crate::effect::{MAX_CHANNELS, Setup};
 use crate::memory::Buffer;
 use crate::params::gain;
 
-/// 音の大きさを追いかける。上がるときと下がるときで、速さを変えられる
+/// Follows the level of a sound. The speed can differ between going up and going down
 #[derive(Clone, Debug)]
 pub struct Follower {
     rate: f64,
@@ -22,16 +22,16 @@ impl Default for Follower {
     }
 }
 impl Follower {
-    /// 音を始める前に呼ぶ
+    /// Call before the sound starts
     pub fn prepare(&mut self, s: &Setup) {
         self.rate = s.rate;
     }
-    /// 上がる速さと、下がる速さ（ミリ秒）
+    /// The speed going up and the speed going down (milliseconds)
     pub fn set(&mut self, attack: f32, release: f32) {
         let [attack, release] = [attack, release].map(|ms| within(ms, 0.0, 60_000.0));
         (self.up, self.down, self.fall) = (pull(attack, self.rate), pull(release, self.rate), attack.max(release) * 0.001);
     }
-    /// 1 サンプル進める。音の大きさ（0 から）が返る
+    /// Advances by 1 sample. Returns the level of the sound (from 0)
     #[inline]
     pub fn next(&mut self, c: usize, x: f32) -> f32 {
         let (x, level) = (f64::from(x.abs()), &mut self.level[c]);
@@ -51,12 +51,12 @@ impl Part for Follower {
     }
 }
 
-/// 大きい音を下げて、音量の差を縮める。左右に同じ量をかけるので、定位が動かない
+/// Turns down loud sound and narrows the differences in level. Left and right are multiplied by the same amount, so the position does not move
 ///
 /// ```ignore
-/// self.comp.set(-24.0, 4.0, 6.0);  // control() で
+/// self.comp.set(-24.0, 4.0, 6.0);  // in control()
 /// self.comp.speed(10.0, 120.0);
-/// let down = self.comp.next(l.abs().max(r.abs())); // process() で、1 サンプルごと
+/// let down = self.comp.next(l.abs().max(r.abs())); // in process(), once per sample
 /// ```
 #[derive(Clone, Debug)]
 pub struct Compressor {
@@ -64,11 +64,11 @@ pub struct Compressor {
     threshold: f32,
     slope: f32,
     knee: f32,
-    floor: f32, // これより小さい音には、何もしない
+    floor: f32, // does nothing to sound quieter than this
     up: f64,
     down: f64,
     fall: f64,
-    drop: f64, // 今下げている量（dB）
+    drop: f64, // the reduction now (dB)
 }
 impl Default for Compressor {
     fn default() -> Self {
@@ -80,37 +80,37 @@ impl Default for Compressor {
 }
 const DB: f32 = 8.685_89; // 20 / ln 10
 impl Compressor {
-    /// 音を始める前に呼ぶ
+    /// Call before the sound starts
     pub fn prepare(&mut self, s: &Setup) {
         self.rate = s.rate;
     }
-    /// `threshold`（dB）を超えた分を `ratio` 分の 1 にする。`knee`（dB）は、効き始めをなだらかにする幅
+    /// Divides what goes over `threshold` (dB) by `ratio`. `knee` (dB) is the width over which it sets in gently
     pub fn set(&mut self, threshold: f32, ratio: f32, knee: f32) {
         self.threshold = within(threshold, -120.0, 60.0) as f32;
         self.slope = 1.0 - 1.0 / within(ratio, 1.0, f32::MAX) as f32;
         self.knee = within(knee, 0.0, 60.0) as f32;
         self.floor = gain(self.threshold - 0.5 * self.knee);
     }
-    /// 効き始める速さと、戻る速さ（ミリ秒）
+    /// How fast it sets in and how fast it goes back (milliseconds)
     pub fn speed(&mut self, attack: f32, release: f32) {
         let [attack, release] = [attack, release].map(|ms| within(ms, 0.0, 60_000.0));
         (self.up, self.down, self.fall) = (pull(attack, self.rate), pull(release, self.rate), attack.max(release) * 0.001);
     }
-    /// 落ち着いたときに、大きさ `level`（dB）の音を何 dB 下げるか。画面に曲線を描くときにも使う
+    /// By how many dB it lowers a sound at `level` (dB) once settled. Use it to draw the curve on screen, too
     #[inline]
     pub fn curve(&self, level: f32) -> f32 {
         let over = level - self.threshold;
         let half = 0.5 * self.knee;
         self.slope * if over <= -half { 0.0 } else if over < half { (over + half) * (over + half) / (2.0 * self.knee) } else { over }
     }
-    /// 1 サンプル進める。`key` は、鍵にする音の大きさ。音に掛ける倍率が返る
+    /// Advances by 1 sample. `key` is the level of the sound to react to. Returns the gain to multiply the sound by
     #[inline]
     pub fn next(&mut self, key: f32) -> f32 {
         let goal = if key > self.floor { f64::from(self.curve(key.ln() * DB)) } else { 0.0 };
         self.drop += (goal - self.drop) * if goal > self.drop { self.up } else { self.down };
         if self.drop < 1e-5 { 1.0 } else { (self.drop as f32 * (-1.0 / DB)).exp() }
     }
-    /// 今、何 dB 下げているか。針を描くときに使う
+    /// By how many dB it is lowering now. Use it to draw a needle
     pub fn reduction(&self) -> f32 {
         self.drop as f32
     }
@@ -123,18 +123,18 @@ impl Part for Compressor {
         0.0
     }
     fn memory(&self) -> f64 {
-        // 60 dB 下げた所から、0.000 01 dB まで戻る
+        // From 60 dB down, back to 0.000 01 dB
         16.0 * self.fall + 0.001
     }
 }
 
-/// 小さい音を消す。開く大きさより、閉じる大きさを低くできるので、境目でばたつかない
+/// Removes quiet sound. The level at which it closes can be set lower than the one at which it opens, so it does not flutter at the border
 #[derive(Clone, Debug)]
 pub struct Gate {
     rate: f64,
     open_at: f32,
     close_at: f32,
-    shut: f64, // 閉じたときの倍率
+    shut: f64, // the gain when closed
     hold: u32,
     up: f64,
     down: f64,
@@ -142,7 +142,7 @@ pub struct Gate {
     left: u32,
     open: bool,
     now: f64,
-    fresh: bool, // まだ音を通していない
+    fresh: bool, // no sound has gone through yet
 }
 impl Default for Gate {
     fn default() -> Self {
@@ -154,28 +154,28 @@ impl Default for Gate {
     }
 }
 impl Gate {
-    /// 音を始める前に呼ぶ
+    /// Call before the sound starts
     pub fn prepare(&mut self, s: &Setup) {
         self.rate = s.rate;
     }
-    /// `threshold`（dB）を超えたら開き、それより `margin`（dB）下がったら閉じる。閉じたときは `floor`（dB）まで下げる
+    /// Opens above `threshold` (dB) and closes once the level is `margin` (dB) below that. When closed, it lowers the sound to `floor` (dB)
     pub fn set(&mut self, threshold: f32, margin: f32, floor: f32) {
         let threshold = within(threshold, -120.0, 60.0) as f32;
         self.open_at = gain(threshold);
         self.close_at = gain(threshold - within(margin, 0.0, 60.0) as f32);
         self.shut = gain(within(floor, -120.0, 0.0) as f32).into();
         if self.fresh {
-            self.now = self.shut; // 閉じた所から始める
+            self.now = self.shut; // start from closed
         }
     }
-    /// 開く速さ、小さくなってから待つ長さ、閉じる速さ（ミリ秒）
+    /// How fast it opens, how long it waits after the sound gets quiet, and how fast it closes (milliseconds)
     pub fn speed(&mut self, attack: f32, hold: f32, release: f32) {
         let [attack, hold, release] = [attack, hold, release].map(|ms| within(ms, 0.0, 60_000.0));
         (self.up, self.down) = (pull(attack, self.rate), pull(release, self.rate));
         self.hold = (hold * 0.001 * self.rate) as u32;
         self.long = (hold + MEMORY * attack.max(release)) * 0.001;
     }
-    /// 1 サンプル進める。`key` は、鍵にする音の大きさ。音に掛ける倍率が返る
+    /// Advances by 1 sample. `key` is the level of the sound to react to. Returns the gain to multiply the sound by
     #[inline]
     pub fn next(&mut self, key: f32) -> f32 {
         if key >= if self.open { self.close_at } else { self.open_at } {
@@ -190,11 +190,11 @@ impl Gate {
         self.now += (goal - self.now) * if goal > self.now { self.up } else { self.down };
         self.now as f32
     }
-    /// 開いているか
+    /// Whether it is open
     pub fn is_open(&self) -> bool {
         self.open
     }
-    /// 今、何 dB 下げているか
+    /// By how many dB it is lowering now
     pub fn reduction(&self) -> f32 {
         -(self.now.max(1e-6) as f32).ln() * DB
     }
@@ -211,7 +211,7 @@ impl Part for Gate {
     }
 }
 
-/// 音の頭と、伸びている所を、別々に上げ下げする
+/// Raises or lowers the start of a sound and what follows it separately
 #[derive(Clone, Debug)]
 pub struct Transient {
     fast: Follower,
@@ -227,7 +227,7 @@ impl Default for Transient {
     }
 }
 impl Transient {
-    /// 音を始める前に呼ぶ
+    /// Call before the sound starts
     pub fn prepare(&mut self, s: &Setup) {
         self.fast.prepare(s);
         self.slow.prepare(s);
@@ -237,15 +237,15 @@ impl Transient {
         self.fast.set(0.5, 60.0);
         self.slow.set(20.0, 60.0);
     }
-    /// 音の頭を `attack`（dB）、伸びている所を `sustain`（dB）まで動かす
+    /// Moves the start of a sound by up to `attack` (dB) and what follows it by up to `sustain` (dB)
     pub fn set(&mut self, attack: f32, sustain: f32) {
         [self.head, self.body] = [attack, sustain].map(|db| within(db, -48.0, 48.0) as f32);
     }
-    /// 1 サンプル進める。`key` は、鍵にする音の大きさ。音に掛ける倍率が返る
+    /// Advances by 1 sample. `key` is the level of the sound to react to. Returns the gain to multiply the sound by
     #[inline]
     pub fn next(&mut self, key: f32) -> f32 {
         let (fast, slow) = (self.fast.next(0, key), self.slow.next(0, key));
-        // 速いほうが大きい間が、音の頭
+        // While the fast one is larger, it is the start of a sound
         let head = if fast > slow { 1.0 - slow / fast } else { 0.0 };
         let body = if fast > 1e-5 { 1.0 - head } else { 0.0 };
         gain(self.head * head + self.body * body * body)
@@ -264,7 +264,7 @@ impl Part for Transient {
     }
 }
 
-/// 値を、少しずつ近づける。つまみは、もうなめらかなので要らない。計算で出した値が跳ぶときに使う
+/// Moves a value towards its goal little by little. Knobs are smooth already and do not need it. For when a value you computed jumps
 #[derive(Clone, Debug)]
 pub struct Smooth {
     rate: f64,
@@ -282,17 +282,17 @@ impl Default for Smooth {
     }
 }
 impl Smooth {
-    /// 音を始める前に呼ぶ
+    /// Call before the sound starts
     pub fn prepare(&mut self, s: &Setup) {
         self.rate = s.rate;
         self.set((self.fall * 1000.0) as f32);
     }
-    /// 近づく速さ（ミリ秒）
+    /// How fast it gets there (milliseconds)
     pub fn set(&mut self, milliseconds: f32) {
         let ms = within(milliseconds, 0.0, 60_000.0);
         (self.pull, self.fall) = (pull(ms, self.rate), ms * 0.001);
     }
-    /// 行き先を決める。`reset()` のあとの初めの 1 回は、すぐそこへ着く
+    /// Sets the goal. The first call after `reset()` arrives there at once
     pub fn to(&mut self, goal: f32) {
         let goal = f64::from(goal);
         self.goal = goal;
@@ -300,9 +300,9 @@ impl Smooth {
             (self.now, self.fresh) = (goal, false);
         }
     }
-    /// 1 サンプル進めて、今の値を返す
+    /// Advances by 1 sample and returns the value now
     #[inline]
-    #[expect(clippy::should_implement_trait, reason = "ほかの部品と同じ呼び方にそろえる。終わりはない")]
+    #[expect(clippy::should_implement_trait, reason = "called the same way as the other parts. It has no end")]
     pub fn next(&mut self) -> f32 {
         self.now += (self.goal - self.now) * self.pull;
         self.now as f32
@@ -320,16 +320,16 @@ impl Part for Smooth {
     }
 }
 
-/// 決めた大きさを、1 サンプルも超えさせない。先に音を見て、超える前からなめらかに下げる
+/// Never lets a single sample past the level you set. It looks at the sound ahead and lowers it smoothly before it would go over
 #[derive(Default)]
 pub struct Limiter {
     rate: f64,
     ceiling: f32,
     down: f64,
     fall: f64,
-    ahead: usize, // 先に見るサンプル数。遅延と同じ
+    ahead: usize, // samples to look ahead. The same as the latency
     line: Buffer<[f32; MAX_CHANNELS]>,
-    lows: Buffer<[u64; 2]>, // 見ている範囲の、低いほうから順の候補（時刻、倍率）
+    lows: Buffer<[u64; 2]>, // the candidates in the range it looks at, from the lowest up (time, gain)
     first: usize,
     count: usize,
     box_line: Buffer<u32>,
@@ -340,7 +340,7 @@ pub struct Limiter {
 }
 const ONE: f64 = (1_u32 << 30) as f64;
 impl Limiter {
-    /// 音を始める前に呼ぶ。`look_ahead`（ミリ秒）だけ先を見る。その分が遅延になる。録音スイッチが入っているときは 0 にする
+    /// Call before the sound starts. Looks ahead by `look_ahead` (milliseconds). That much becomes latency. While the recording switch is on, it is 0
     pub fn prepare(&mut self, s: &Setup, look_ahead: f32) {
         let ahead = if s.live { 0.0 } else { within(look_ahead, 0.0, 100.0) };
         self.rate = s.rate;
@@ -351,22 +351,22 @@ impl Limiter {
         self.set(-0.3, 100.0);
         self.reset();
     }
-    /// 超えさせない大きさ（dB）と、戻る速さ（ミリ秒）
+    /// The level never to pass (dB), and how fast it goes back (milliseconds)
     pub fn set(&mut self, ceiling: f32, release: f32) {
         self.ceiling = gain(within(ceiling, -60.0, 24.0) as f32);
         let release = within(release, 0.1, 60_000.0);
         (self.down, self.fall) = (pull(release, self.rate), release * 0.001);
     }
-    /// 1 サンプル進める。左右に同じ倍率をかける。返るのは `latency()` 前の音
+    /// Advances by 1 sample. Left and right are multiplied by the same gain. Returns the sound of `latency()` samples ago
     #[inline]
     pub fn next(&mut self, x: [f32; MAX_CHANNELS]) -> [f32; MAX_CHANNELS] {
         let long = self.ahead + 1;
         if self.line.len() != long {
-            return x; // prepare() の前
+            return x; // before prepare()
         }
         let peak = x[0].abs().max(x[1].abs());
         let need = if peak > self.ceiling { f64::from(self.ceiling) / f64::from(peak) } else { 1.0 };
-        // 見ている範囲で、いちばん低い倍率
+        // The lowest gain in the range it looks at
         let (now, need) = (self.at, (need * ONE) as u64);
         while self.count > 0 && self.lows[(self.first + self.count - 1) % long][1] >= need {
             self.count -= 1;
@@ -377,7 +377,7 @@ impl Limiter {
         self.lows[(self.first + self.count) % long] = [now, need];
         self.count += 1;
         let low = f64::from(self.lows[self.first][1] as u32);
-        // 下がるのはすぐ、戻るのはゆっくり。そのあと、同じ長さの平均で角を取る。平均の中身は、どれも超えない倍率
+        // It goes down at once and comes back slowly. Then an average of the same length rounds the corners. Everything in the average is a gain that does not go over
         self.eased = if low < self.eased { low } else { self.eased + (low - self.eased) * self.down };
         let place = (now % long as u64) as usize;
         let eased = self.eased as u32;
@@ -387,9 +387,9 @@ impl Limiter {
         self.line[place] = x;
         self.at = now + 1;
         let old = self.line[(place + 1) % long];
-        old.map(|x| (x * self.now).clamp(-self.ceiling, self.ceiling)) // 掛け算の丸めの分だけ
+        old.map(|x| (x * self.now).clamp(-self.ceiling, self.ceiling)) // only for the rounding of the multiplication
     }
-    /// 今、何 dB 下げているか
+    /// By how many dB it is lowering now
     pub fn reduction(&self) -> f32 {
         -self.now.max(1e-6).ln() * DB
     }

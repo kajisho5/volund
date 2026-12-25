@@ -1,9 +1,9 @@
-//! 音を測る部品
+//! Parts that measure sound
 
 use super::*;
 
 #[test]
-fn fft_は_定義どおりの計算と同じで_元に戻せる() {
+fn fft_is_the_same_as_the_definition_and_can_be_turned_back() {
     for size in [2, 4, 64, 1024] {
         let mut fft = Fft::default();
         fft.prepare(&setup(FS), size);
@@ -32,9 +32,9 @@ fn play(part: &mut Loudness, rate: f64, level: f64, seconds: f64) {
     sine(1000.0, rate, (seconds * rate) as usize).into_iter().for_each(|x| part.next([x * gain; 2]));
 }
 
-/// 規格の試験の音（EBU Tech 3341 の 1〜5）。答えは、どれも −23 か −33 から 0.1 以内
+/// The sounds for the tests of the standard (1 to 5 of EBU Tech 3341). Every answer is within 0.1 of −23 or −33
 #[test]
-fn loudness_は_規格の試験に合う() {
+fn loudness_passes_the_tests_of_the_standard() {
     type Case = (&'static str, &'static [(f64, f64)], f64);
     let cases: [Case; 5] = [
         ("1", &[(-23.0, 20.0)], -23.0),
@@ -48,7 +48,7 @@ fn loudness_は_規格の試験に合う() {
             let mut part = Loudness::default();
             part.prepare(&setup(rate));
             sounds.iter().for_each(|(level, seconds)| play(&mut part, rate, *level, *seconds));
-            assert!((f64::from(part.integrated()) - *want).abs() <= 0.1, "{rate} Hz 試験 {name}：{}", part.integrated());
+            assert!((f64::from(part.integrated()) - *want).abs() <= 0.1, "{rate} Hz test {name}: {}", part.integrated());
             if sounds.len() == 1 {
                 assert!((f64::from(part.momentary()) - *want).abs() <= 0.1 && (f64::from(part.short_term()) - *want).abs() <= 0.1);
             }
@@ -61,9 +61,9 @@ fn loudness_は_規格の試験に合う() {
     assert_eq!(part.integrated(), f32::NEG_INFINITY);
 }
 
-/// サンプルの間に頂点が来る音（EBU Tech 3341 の 15〜18 と同じ考え方）
+/// Sounds whose peaks fall between the samples (the same idea as 15 to 18 of EBU Tech 3341)
 #[test]
-fn true_peak_は_サンプルの間の頂点を測る() {
+fn true_peak_measures_peaks_between_the_samples() {
     let mut part = TruePeak::default();
     part.prepare(&setup(FS));
     for (hz, turn) in [(12000.0, 45.0_f64), (8000.0, 60.0), (6000.0, 22.5), (997.0, 0.0), (18000.0, 10.0), (20000.0, 0.0)] {
@@ -72,20 +72,20 @@ fn true_peak_は_サンプルの間の頂点を測る() {
         let most = x.iter().map(|x| part.next(0, *x)).skip(64).fold(0.0, f32::max);
         let plain = x.iter().fold(0.0_f32, |most, x| most.max(x.abs()));
         let off = db(f64::from(most) / 0.5);
-        println!("{hz} Hz：サンプルだけ {:.2} dB、部品 {off:.2} dB", db(f64::from(plain) / 0.5));
+        println!("{hz} Hz: samples alone {:.2} dB, the part {off:.2} dB", db(f64::from(plain) / 0.5));
         assert!((-0.4..0.2).contains(&off), "{hz} Hz {off}");
     }
 }
 
 #[test]
-fn together_は_そろい方を答える() {
+fn together_answers_how_alike_left_and_right_are() {
     let mut part = Together::default();
     part.prepare(&setup(FS));
     for (name, make, want) in [
-        ("同じ", (|x| [x[0], x[0]]) as fn([f32; 2]) -> [f32; 2], 1.0),
-        ("逆", |x| [x[0], -x[0]], -1.0),
-        ("別", |x| x, 0.0),
-        ("片方だけ", |x| [x[0], 0.0], 0.0),
+        ("same", (|x| [x[0], x[0]]) as fn([f32; 2]) -> [f32; 2], 1.0),
+        ("opposite", |x| [x[0], -x[0]], -1.0),
+        ("unrelated", |x| x, 0.0),
+        ("one side only", |x| [x[0], 0.0], 0.0),
     ] {
         part.reset();
         noise(5, 96000).into_iter().for_each(|x| part.next(make(x)));

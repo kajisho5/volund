@@ -1,4 +1,4 @@
-//! .clap を開いて動かす
+//! Opens a .clap and runs it
 
 use super::library::Library;
 use super::plugin::{Block, CHANNELS, Done, ENDLESS, Face, Fixed, Heard, Key, Module, Param, Plugin, Point, read_text, refused};
@@ -10,20 +10,20 @@ use std::ptr::{NonNull, from_ref, null, null_mut};
 use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
 use volund::glue::abi::{INSPECTOR, Inspector, clap as abi};
 
-/// 表の関数を、プラグインを 1 つ目に渡して呼ぶ。初めの 1 つは、呼んでいる間の見張り
+/// Calls a function of a table, passing the plug-in first. The very first argument watches while the call runs
 macro_rules! call {
     ($guard:expr, $plugin:expr, $table:expr => $name:ident($($arg:expr),*)) => {{
         let (plugin, table): (*const abi::Plugin, _) = ($plugin.as_ptr(), $table);
         let _call = $guard;
-        // SAFETY: プラグインも表も、destroy() を呼ぶまである。渡すものは、呼び終わるまである
+        // SAFETY: the plug-in and the table exist until destroy() is called. What is passed exists until the call is over
         unsafe { (table.$name)(plugin, $($arg),*) }
     }};
     ($plugin:expr, $table:expr => $name:ident($($arg:expr),*)) => { call!(Call::new(), $plugin, $table => $name($($arg),*)) };
 }
 
-// ---- ホストの部品 -----------------------------------------------------------
+// ---- The parts of the host ---------------------------------------------------
 
-/// プラグインから頼まれたこと。どのスレッドからも届く
+/// What the plug-in has asked for. It can come from any thread
 #[derive(Default)]
 struct Asked {
     restart: AtomicBool,
@@ -31,24 +31,24 @@ struct Asked {
     complaint: AtomicBool,
 }
 /// # Safety
-/// `host` は、`ClapPlugin::new()` が作ったもの
+/// `host` is one that `ClapPlugin::new()` made
 unsafe fn asked<'a>(host: *const abi::Host) -> &'a Asked {
-    // SAFETY: 呼ぶ側の約束どおり
+    // SAFETY: as the caller promised
     unsafe { &*(*host).data.cast() }
 }
 
-// SAFETY（ここから下の extern の全部）：host と list は、こちらが渡したもの。ほかは、プラグインが渡す正しいもの
+// SAFETY (every extern from here down): host and list are the ones we passed. The others are correct ones passed by the plug-in
 unsafe extern "C" fn request_restart(host: *const abi::Host) {
-    // SAFETY: 上に書いたとおり
+    // SAFETY: as written above
     unsafe { asked(host) }.restart.store(true, Relaxed);
 }
 unsafe extern "C" fn request_callback(host: *const abi::Host) {
-    // SAFETY: 上に書いたとおり
+    // SAFETY: as written above
     unsafe { asked(host) }.callback.store(true, Relaxed);
 }
 unsafe extern "C" fn log(host: *const abi::Host, severity: i32, _: *const c_char) {
     if severity == abi::LOG_ERROR || severity == abi::LOG_FATAL {
-        // SAFETY: 上に書いたとおり
+        // SAFETY: as written above
         unsafe { asked(host) }.complaint.store(true, Relaxed);
     }
 }
@@ -60,7 +60,7 @@ unsafe extern "C" fn extension(_: *const abi::Host, id: *const c_char) -> *const
     static SAMPLES: abi::HostSamples = abi::HostSamples { changed: Some(ignore) };
     static PARAMS: abi::HostParams = abi::HostParams { rescan: Some(ignore_rescan), clear: Some(ignore_clear), request_flush: Some(ignore) };
     static LOG: abi::HostLog = abi::HostLog { log: Some(log) };
-    // SAFETY: 上に書いたとおり
+    // SAFETY: as written above
     match unsafe { CStr::from_ptr(id) } {
         id if id == abi::LATENCY || id == abi::TAIL => from_ref(&SAMPLES).cast(),
         id if id == abi::PARAMS => from_ref(&PARAMS).cast(),
@@ -69,7 +69,7 @@ unsafe extern "C" fn extension(_: *const abi::Host, id: *const c_char) -> *const
     }
 }
 
-/// 数でない値と、広すぎる値も、そのまま端の値として送る（S11）
+/// Sends a value that is not a number, or one that is too large, as the value at the end of the range (S11)
 fn fixed_point(x: f64) -> i64 {
     if x.is_nan() { i64::MIN } else { (x * abi::FRACTION).clamp(-9.2e18, 9.2e18) as i64 }
 }
@@ -78,7 +78,7 @@ fn header<T>(time: usize, kind: u16) -> abi::Header {
     abi::Header { size: size_of::<T>() as u32, time: time as u32, space: abi::CORE_SPACE, kind, flags: 0 }
 }
 
-/// 届ける知らせ
+/// An event to deliver
 enum Event {
     Param(abi::ParamValue),
     Note(abi::NoteEvent),
@@ -92,16 +92,16 @@ impl Event {
     }
 }
 
-/// 呼んでいる間だけ使う、届ける知らせの並び
+/// The list of events to deliver, used only during the call
 fn sender(events: &Vec<Event>) -> abi::InputEvents {
     unsafe extern "C" fn size(list: *const abi::InputEvents) -> u32 {
-        // SAFETY: 上に書いたとおり
+        // SAFETY: as written above
         unsafe { &*(*list).ctx.cast::<Vec<Event>>() }.len() as u32
     }
     unsafe extern "C" fn get(list: *const abi::InputEvents, i: u32) -> *const abi::Header {
-        // SAFETY: 上に書いたとおり
+        // SAFETY: as written above
         let events = unsafe { &*(*list).ctx.cast::<Vec<Event>>() };
-        // 形ごとの全部を読めるように、頭だけでなく、中身そのものの場所を渡す
+        // passes the place of the contents themselves, not only of the header, so that all of each form can be read
         events.get(i as usize).map_or(null(), |event| match event {
             Event::Param(it) => from_ref(it).cast(),
             Event::Note(it) => from_ref(it).cast(),
@@ -109,10 +109,10 @@ fn sender(events: &Vec<Event>) -> abi::InputEvents {
     }
     abi::InputEvents { ctx: from_ref(events).cast_mut().cast(), size: Some(size), get: Some(get) }
 }
-/// 呼んでいる間だけ使う、受け取る口
+/// The interface that receives, used only during the call
 fn receiver(heard: &Heard) -> abi::OutputEvents {
     unsafe extern "C" fn push(list: *const abi::OutputEvents, event: *const abi::Header) -> bool {
-        // SAFETY: 上に書いたとおり。PARAM_VALUE なら、全体は ParamValue の形
+        // SAFETY: as written above. If it is PARAM_VALUE, the whole has the form of ParamValue
         unsafe {
             if (*event).space == abi::CORE_SPACE && (*event).kind == abi::PARAM_VALUE {
                 (*(*list).ctx.cast::<Heard>()).note((*event.cast::<abi::ParamValue>()).param);
@@ -123,9 +123,9 @@ fn receiver(heard: &Heard) -> abi::OutputEvents {
     abi::OutputEvents { ctx: from_ref(heard).cast_mut().cast(), try_push: Some(push) }
 }
 
-// ---- プラグイン -------------------------------------------------------------
+// ---- The plug-in -------------------------------------------------------------
 
-/// つまみの、ホストから見た範囲
+/// The range of a knob as the host sees it
 struct Range {
     min: f64,
     max: f64,
@@ -168,20 +168,20 @@ impl<'a> ClapPlugin<'a> {
         });
         let made = {
             let _call = Call::new();
-            // SAFETY: 表は、プラグインのファイルを閉じるまである。host は、プラグインより長く残る
+            // SAFETY: the table exists until the file of the plug-in is closed. host outlives the plug-in
             unsafe {
                 let about = (factory.descriptor)(factory, 0);
                 if about.is_null() { null() } else { (factory.create)(factory, host.as_ptr(), (*about).id) }
             }
         };
         let Some(plugin) = NonNull::new(made.cast_mut()) else { return refused("create_plugin") };
-        // SAFETY: 作ったばかりで、まだ消していない
+        // SAFETY: just made, and not destroyed yet
         let own = unsafe { plugin.as_ref() };
         if !call!(plugin, own => init()) {
             call!(plugin, own => destroy());
             return refused("init");
         }
-        let inspector = CString::new(INSPECTOR).expect("途中に 0 はない");
+        let inspector = CString::new(INSPECTOR).expect("there is no 0 inside");
         let mut it = ClapPlugin {
             ports: find(plugin, abi::AUDIO_PORTS),
             layouts: find(plugin, abi::CONFIGURABLE_PORTS),
@@ -206,7 +206,7 @@ impl<'a> ClapPlugin<'a> {
     }
 
     fn own(&self) -> &abi::Plugin {
-        // SAFETY: 消すのは drop() だけ
+        // SAFETY: only drop() destroys it
         unsafe { self.plugin.as_ref() }
     }
 
@@ -214,7 +214,7 @@ impl<'a> ClapPlugin<'a> {
         let channels = |index: u32, input: bool| {
             let ports = self.ports.filter(|ports| index < call!(self.plugin, ports => count(input)))?;
             let mut info = MaybeUninit::<abi::PortInfo>::zeroed();
-            // SAFETY: true なら、書いてある。もとは全部 0 なので、書き残しがあっても正しい値
+            // SAFETY: if it is true, it has been written. It was all 0 before, so the value is valid even if something was left out
             call!(self.plugin, ports => get(index, input, info.as_mut_ptr())).then(|| unsafe { info.assume_init() }.channels as usize)
         };
         let [main, back, side] = [(0, false), (0, true), (1, true)].map(|(index, input)| channels(index, input).unwrap_or(0));
@@ -232,7 +232,7 @@ impl<'a> ClapPlugin<'a> {
             if !call!(self.plugin, params => info(i, info.as_mut_ptr())) {
                 return refused("params.get_info");
             }
-            // SAFETY: 書いてある。もとは全部 0 なので、書き残しがあっても正しい値
+            // SAFETY: it has been written. It was all 0 before, so the value is valid even if something was left out
             let info = unsafe { info.assume_init() };
             let has = |flag| info.flags & flag != 0;
             self.face.params.push(Param {
@@ -288,13 +288,13 @@ impl<'a> ClapPlugin<'a> {
                 velocity: key.force.into(),
             }));
         }
-        self.events.sort_by_key(|event| event.header().time); // 同じ時刻なら、つまみが先
+        self.events.sort_by_key(|event| event.header().time); // at the same time, knobs come first
     }
 }
 
-/// 拡張の表。なければ None
+/// The table of an extension. None if there is none
 fn find<'a, T>(plugin: NonNull<abi::Plugin>, id: &CStr) -> Option<&'a T> {
-    // SAFETY: プラグインは、まだ消していない。表は、プラグインが消えるまで変わらない決まり
+    // SAFETY: the plug-in has not been destroyed yet. By the rules, the table does not change until the plug-in is gone
     unsafe {
         let _call = Call::new();
         (plugin.as_ref().get_extension)(plugin.as_ptr(), id.as_ptr()).cast::<T>().as_ref()
@@ -430,7 +430,7 @@ impl Plugin for ClapPlugin<'_> {
     fn save(&self) -> Option<Vec<u8>> {
         unsafe extern "C" fn write(stream: *const abi::OutStream, from: *const c_void, size: u64) -> i64 {
             if size > 0 {
-                // SAFETY: 上に書いたとおり。from からは size バイト読める
+                // SAFETY: as written above. size bytes can be read from from
                 unsafe { (*(*stream).ctx.cast::<Vec<u8>>()).extend_from_slice(std::slice::from_raw_parts(from.cast(), size as usize)) };
             }
             size as i64
@@ -445,7 +445,7 @@ impl Plugin for ClapPlugin<'_> {
             piece: usize,
         }
         unsafe extern "C" fn read(stream: *const abi::InStream, to: *mut c_void, size: u64) -> i64 {
-            // SAFETY: 上に書いたとおり。to には size バイト書ける
+            // SAFETY: as written above. size bytes can be written to to
             unsafe {
                 let reader = &mut *(*stream).ctx.cast::<Reader>();
                 let (now, left) = reader.left.split_at(reader.left.len().min(reader.piece).min(size as usize));
@@ -479,37 +479,37 @@ impl Drop for ClapPlugin<'_> {
     }
 }
 
-/// チャンネルごとの場所。ないチャンネルは null
+/// The place of each channel. null for a channel that does not exist
 pub fn places(from: [&[f32]; CHANNELS], channels: usize) -> [*mut f32; CHANNELS] {
     std::array::from_fn(|c| if c < channels { from[c].as_ptr().cast_mut() } else { null_mut() })
 }
 
-// ---- ファイル ---------------------------------------------------------------
+// ---- The file ----------------------------------------------------------------
 
 struct ClapModule {
     entry: NonNull<abi::Entry>,
     factory: NonNull<abi::PluginFactory>,
-    _library: Library, // 最後に閉じる
+    _library: Library, // closed last
 }
 impl Module for ClapModule {
     fn create(&self) -> Done<Box<dyn Plugin + '_>> {
-        // SAFETY: ファイルを閉じるまである
+        // SAFETY: it exists until the file is closed
         Ok(Box::new(ClapPlugin::new(unsafe { self.factory.as_ref() })?))
     }
 }
 impl Drop for ClapModule {
     fn drop(&mut self) {
-        // SAFETY: init() のあと、1 度だけ呼ぶ
+        // SAFETY: called only once, after init()
         unsafe { (self.entry.as_ref().deinit)() };
     }
 }
 
 pub fn open(path: &Path) -> Done<Box<dyn Module>> {
     let library = Library::open(path)?;
-    // SAFETY: CLAP の決まりで、この名前は Entry を指す
+    // SAFETY: by the rules of CLAP, this name points to an Entry
     let entry = unsafe { library.find::<*mut abi::Entry>(c"clap_entry") }.and_then(NonNull::new);
     let (Some(entry), Ok(path)) = (entry, CString::new(path.as_os_str().as_encoded_bytes())) else { return refused("clap_entry") };
-    // SAFETY: ファイルは、まだ開いている。文字の終わりには 0 がある
+    // SAFETY: the file is still open. The text ends with a 0
     let factory = unsafe {
         if !(entry.as_ref().init)(path.as_ptr()) {
             return refused("clap_entry");
@@ -519,7 +519,7 @@ pub fn open(path: &Path) -> Done<Box<dyn Module>> {
     match NonNull::new(factory.cast_mut().cast()) {
         Some(factory) => Ok(Box::new(ClapModule { entry, factory, _library: library })),
         None => {
-            // SAFETY: init() のあと、1 度だけ呼ぶ
+            // SAFETY: called only once, after init()
             unsafe { (entry.as_ref().deinit)() };
             refused("get_factory")
         }

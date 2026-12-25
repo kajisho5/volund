@@ -1,4 +1,4 @@
-//! 格子とつまみ（docs/spec.md 7 章）
+//! The grid and the knobs (docs/spec.md, chapter 7)
 
 use super::*;
 use crate::effect::GRID;
@@ -8,18 +8,18 @@ use std::cell::RefCell;
 
 const ALL: &[u32] = &[BYPASS, MIX, OUTPUT, AUTO, DELTA, GAIN, LEVEL, MODE];
 
-/// ブロックの切り方を変えても、全部を 1024 ずつ通したときとビット単位で同じか
+/// However the blocks are cut, is it bit-identical to passing everything 1024 at a time?
 fn same_for_any_cut<E: Effect>(input: &Audio, events: &[Event], settings: &[(u32, f64)], channels: usize) {
     let run = |cut| Rig::new(Product::of::<E>(), settings, 48000.0, channels).play(input, events, cut);
     let whole = run(1024);
     for cut in [1, 7, 32, 37, 64, 5000, -1, -2, -3] {
-        // 5000 は、始めに約束した長さより長い
+        // 5000 is longer than the length promised at the start
         let other = run(cut);
-        assert_eq!(other.differs_at(&whole), None, "{cut} ずつ。差は {} dB", other.worst_db(&whole));
+        assert_eq!(other.differs_at(&whole), None, "{cut} at a time. The difference is {} dB", other.worst_db(&whole));
     }
 }
 
-/// 呼ばれ方の決まりを、自分で確かめる製品
+/// A product that checks for itself the rules of how it is called
 #[derive(Default)]
 struct Strict {
     left: usize,
@@ -27,27 +27,27 @@ struct Strict {
     level: f32,
     gain: (f32, f32),
 }
-thread_local! { static TOLD: Cell<usize> = const { Cell::new(0) }; } // gain が「変わった」と知らされた回数
+thread_local! { static TOLD: Cell<usize> = const { Cell::new(0) }; } // how many times it was told that gain "changed"
 impl Effect for Strict {
     type Params = Params;
     fn reset(&mut self) {
         self.left = 0;
     }
     fn control(&mut self, p: &Params, _: &Context) {
-        assert_eq!(self.left, 0, "格子の途中で control() が呼ばれた");
+        assert_eq!(self.left, 0, "control() was called in the middle of a grid cell");
         self.left = GRID;
         let gain = (p.gain.now(), p.gain.target());
-        assert!(p.gain.changed() || gain == self.gain, "gain が、知らされずに変わった");
-        assert!(p.mode.changed() || Some(p.mode.now()) == self.mode, "mode が、知らされずに変わった");
+        assert!(p.gain.changed() || gain == self.gain, "gain changed without being told");
+        assert!(p.mode.changed() || Some(p.mode.now()) == self.mode, "mode changed without being told");
         TOLD.set(TOLD.get() + usize::from(p.gain.changed()));
         (self.gain, self.mode, self.level) = (gain, Some(p.mode.now()), p.level.now());
     }
     fn process(&mut self, p: &Params, b: &mut Block) {
         let n = b.frames();
-        assert!((1..=self.left).contains(&n), "格子をまたいだ");
+        assert!((1..=self.left).contains(&n), "it crossed into the next grid cell");
         assert_eq!(b.offset(), GRID - self.left);
         self.left -= n;
-        assert!(Some(p.mode.now()) == self.mode && p.level.at(0) == self.level && p.level.at(n - 1) == self.level, "格子の途中で値が変わった");
+        assert!(Some(p.mode.now()) == self.mode && p.level.at(0) == self.level && p.level.at(n - 1) == self.level, "a value changed in the middle of a grid cell");
         for c in 0..b.channels() {
             let (x, y) = b.io(c);
             assert_eq!((x.len(), y.len()), (n, n));
@@ -59,12 +59,12 @@ impl Effect for Strict {
     }
 }
 
-/// 決まった格子で、自分で level を決める
+/// Sets level by itself, in the cells decided beforehand
 #[derive(Default)]
 struct Writer {
     grid: usize,
 }
-thread_local! { static PLAN: RefCell<Vec<(usize, f32)>> = const { RefCell::new(Vec::new()) }; } // 何番目の格子で、いくつにするか
+thread_local! { static PLAN: RefCell<Vec<(usize, f32)>> = const { RefCell::new(Vec::new()) }; } // in which cell, and to what
 impl Effect for Writer {
     type Params = Params;
     fn reset(&mut self) {
@@ -84,7 +84,7 @@ impl Effect for Writer {
     }
 }
 
-/// 今の size をそのまま音にする。WRITES なら、4 番目の格子で自分で Large に変える
+/// Turns the current size into the sound as it is. With WRITES, it changes itself to Large in the 4th cell
 #[derive(Default)]
 struct Sizes {
     grid: usize,
@@ -108,7 +108,7 @@ impl Effect for Sizes {
     }
 }
 
-/// gain(i) と、at(i) をゲインに直した値
+/// gain(i), and at(i) turned into a gain
 #[derive(Default)]
 struct Both;
 impl Effect for Both {
@@ -124,7 +124,7 @@ impl Effect for Both {
     }
 }
 
-/// 曲の位置が、格子の頭の本当の位置からどれだけずれているか（サンプル数）
+/// How far the position in the song is off from the real position of the start of the cell (in samples)
 #[derive(Default)]
 struct Beat {
     at: usize,
@@ -150,7 +150,7 @@ impl Effect for Beat {
     }
 }
 
-/// ずっと聞いている
+/// Listens all the time
 #[derive(Default)]
 struct Listener;
 impl Effect for Listener {
@@ -164,9 +164,9 @@ impl Effect for Listener {
     }
 }
 
-/// 音の場所を渡さずに動かす
+/// Runs without being given places for the sound
 fn empty<'a>() -> Io<'a> {
-    // SAFETY: ポインターが 1 つもない
+    // SAFETY: there is not a single pointer
     unsafe { Io::new(&[], &[], &[]) }
 }
 fn engine_of<E: Effect>() -> Engine {
@@ -176,7 +176,7 @@ fn engine_of<E: Effect>() -> Engine {
 }
 
 #[test]
-fn 格子_ブロックの切り方を変えてもビット単位で同じ音() {
+fn grid_same_sound_bit_for_bit_however_the_blocks_are_cut() {
     let sound = Audio::noise(20000);
     same_for_any_cut::<Gain>(&sound, &moves(20000, 300, &[GAIN, MODE, MIX, OUTPUT, DELTA], 1), &[], 2);
     same_for_any_cut::<Gain>(&sound, &moves(20000, 400, &[BYPASS, GAIN], 2), &[(MODE, 1.0)], 2);
@@ -187,7 +187,7 @@ fn 格子_ブロックの切り方を変えてもビット単位で同じ音() {
 }
 
 #[test]
-fn 格子_休みと休みからの復帰もブロックの切り方で変わらない() {
+fn grid_rest_and_return_do_not_depend_on_the_cut() {
     let input = Audio::bursts(60000, 900, 4000, 7);
     same_for_any_cut::<Gain>(&input, &[], &[], 2);
     same_for_any_cut::<Late>(&input, &[], &[(GAIN, 0.5)], 2);
@@ -196,35 +196,35 @@ fn 格子_休みと休みからの復帰もブロックの切り方で変わら�
 }
 
 #[test]
-fn 格子_休みとつまみが重なっても切り方で音が変わらない() {
+fn grid_rest_and_knobs_together_do_not_depend_on_the_cut() {
     let input = Audio::bursts(60000, 900, 900, 8);
     same_for_any_cut::<Gain>(&input, &moves(60000, 100, &[GAIN, MODE, BYPASS, MIX], 9), &[], 2);
     same_for_any_cut::<Echo>(&input, &moves(60000, 100, &[GAIN, LEVEL, BYPASS], 10), &[], 2);
-    // Auto gain を切ると休めるようになり、休んでいる間に入れ直すこともある
+    // Switching Auto gain off allows it to rest, and it may be switched on again while resting
     let input = Audio::bursts(120_000, 5000, 9000, 9);
     same_for_any_cut::<Gain>(&input, &moves(120_000, 7000, &[AUTO, GAIN], 11), &[], 2);
     same_for_any_cut::<Gain>(&input, &moves(120_000, 2500, &[BYPASS, GAIN], 12), &[(AUTO, 1.0)], 2);
 }
 
 #[test]
-fn 格子_auto_gain_が入っていても休みからの復帰が切り方で変わらない() {
+fn grid_return_from_rest_with_auto_gain_does_not_depend_on_the_cut() {
     same_for_any_cut::<Echo>(&Audio::bursts(60000, 3000, 4000, 11), &[], &[(AUTO, 1.0)], 2);
-    // 大きさを測る 3 秒より長い無音のあと、格子の途中で戻る
+    // After a silence longer than the 3 seconds over which loudness is measured, sound returns in the middle of a cell
     same_for_any_cut::<Echo>(&Audio::gapped(5000, 180011, 12000), &[], &[(AUTO, 1.0)], 2);
 }
 
 #[test]
-fn 格子_control_は格子の頭で_1_回_process_は格子の中だけで値は途中で変わらない() {
+fn grid_control_once_per_cell_and_process_inside_with_steady_values() {
     for cut in [1, 7, 32, 37, 1024, -1] {
         rig::<Strict>(&[]).play(&Audio::bursts(30000, 500, 500, 12), &moves(30000, 60, ALL, 13), cut);
     }
     TOLD.set(0);
     rig::<Strict>(&[]).play(&Audio::noise(48000), &[(32, GAIN, 0.0)], 64);
-    assert!((1..500).contains(&TOLD.get())); // 着いたあとは false（1500 格子のうち、20 ms で近づく間だけ true）
+    assert!((1..500).contains(&TOLD.get())); // false once it has arrived (of 1500 cells, true only for the 20 ms of the approach)
 }
 
 #[test]
-fn 格子_再生中に設定を読み込んでも値は格子の途中で変わらない() {
+fn grid_loading_settings_in_playback_changes_no_value_inside_a_cell() {
     let other = rig::<Strict>(&[(MODE, 2.0), (LEVEL, 1.0)]).save();
     let mut rig = rig::<Strict>(&[]);
     rig.run(&Audio::noise(40));
@@ -234,13 +234,13 @@ fn 格子_再生中に設定を読み込んでも値は格子の途中で変わ�
 }
 
 #[test]
-fn 格子_next_head_はその時刻以降の最初の格子の頭() {
+fn grid_next_head_is_the_first_start_of_a_cell_from_that_time_on() {
     let mut engine = engine_of::<Gain>();
     for phase in 0..GRID {
         for at in [0, 5] {
             for time in 0..100 {
                 let head = (at..).find(|&head| head >= time && (phase + head - at).is_multiple_of(GRID)).unwrap();
-                assert_eq!(engine.next_head(at, time), head, "格子の {phase} 番目で、{at} から {time}");
+                assert_eq!(engine.next_head(at, time), head, "at {phase} in the cell, from {at} to {time}");
             }
         }
         engine.run(&empty(), 0, 1);
@@ -248,36 +248,36 @@ fn 格子_next_head_はその時刻以降の最初の格子の頭() {
 }
 
 #[test]
-fn つまみ_その時刻以降の最初の格子で効く() {
+fn knob_takes_effect_at_the_first_cell_from_that_time_on() {
     for cut in [1, 7, 32, 64, 1024, -4] {
         for at in [0, 1, 31, 32, 33, 63, 64, 100, 991] {
             let out = rig::<Digits>(&[]).play(&Audio::new(1100), &[(at, MODE, 2.0)], cut);
             let head = at.next_multiple_of(GRID);
             let expected = Audio::make(1100, |c, i| {
-                let on = if c == 0 { i >= head } else { i / GRID == 0 || i / GRID == head / GRID }; // 始まりと、変わった格子だけ changed()
+                let on = if c == 0 { i >= head } else { i / GRID == 0 || i / GRID == head / GRID }; // changed() only at the beginning and in the cell where it changed
                 f64::from(u8::from(on)) * if c == 0 { 2.0 } else { 1.0 }
             });
-            assert_eq!(out.differs_at(&expected), None, "{cut} ずつ、{at} で");
+            assert_eq!(out.differs_at(&expected), None, "{cut} at a time, at {at}");
         }
     }
 }
 
 #[test]
-fn つまみ_急に変わったら決めた長さちょうどで着く直線でつなぐ() {
+fn knob_sudden_change_is_a_straight_line_of_exactly_the_set_length() {
     for ms in [20.0, 100.0] {
         let info = other_gain(|p| p.smooth_ms = ms);
         for rate in [44100.0, 48000.0, 96000.0, 192000.0] {
-            let length = rate * 0.001 * f64::from(ms); // サンプル
+            let length = rate * 0.001 * f64::from(ms); // samples
             let frames = (length * 1.5) as usize;
             // +12 → -60 dB
             let out = Rig::new(product_of::<Scope>(info), &[(GAIN, 1.0)], rate, 2).play(&Audio::new(frames), &[(GRID, GAIN, 0.0)], 64);
             let x = &out.0[0];
-            // 格子の頭の値を結ぶ。最後の格子だけは、途中で着く分をならす
+            // Joins the values at the start of each cell. Only the last cell spreads out the part that arrives before its end
             let at = |grid: f64| 12.0 - 72.0 * (grid * GRID as f64 / length).clamp(0.0, 1.0);
             for (i, x) in x.iter().enumerate() {
                 let (grid, inside) = ((i / GRID) as f64 - 1.0, (i % GRID) as f64 / GRID as f64);
                 let wanted = at(grid) + (at(grid + 1.0) - at(grid)) * inside;
-                assert!((f64::from(*x) - wanted).abs() < 1e-3, "{rate} Hz、{ms} ms の {i} 番目が {x}（{wanted} のはず）");
+                assert!((f64::from(*x) - wanted).abs() < 1e-3, "{rate} Hz, {ms} ms: number {i} is {x} (should be {wanted})");
             }
             assert_eq!(x[length as usize + 2 * GRID], -60.0);
             assert!(x[length as usize - GRID] > -60.0);
@@ -286,17 +286,17 @@ fn つまみ_急に変わったら決めた長さちょうどで着く直線で�
 }
 
 #[test]
-fn つまみ_gain_は_at_をゲインに直した値() {
+fn knob_gain_is_at_turned_into_a_gain() {
     let out = rig::<Both>(&[]).play(&Audio::new(48000), &moves(48000, 2000, &[GAIN], 14), 64);
     for i in 0..48000 {
         let off = (f64::from(out.0[0][i]) / f64::from(out.0[1][i]) - 1.0).abs();
-        // 格子の中は、dB ではなくゲインの直線なので、少し違う
-        assert!(off < if i % GRID == 0 { 1e-5 } else { 0.02 }, "{i} 番目で {off}");
+        // Inside a cell it is a straight line of the gain, not of dB, so it differs a little
+        assert!(off < if i % GRID == 0 { 1e-5 } else { 0.02 }, "number {i}: {off}");
     }
 }
 
 #[test]
-fn つまみ_読み込みと_reset_のあとはすぐ目標の値になる() {
+fn knob_is_at_its_target_right_after_a_load_and_after_reset() {
     let low = rig::<Scope>(&[(GAIN, 0.0)]).save();
     let mut rig = rig::<Scope>(&[(GAIN, 1.0)]);
     assert_eq!(rig.run(&Audio::new(64)).0[0][63], 12.0);
@@ -308,14 +308,14 @@ fn つまみ_読み込みと_reset_のあとはすぐ目標の値になる() {
 }
 
 #[test]
-fn つまみ_write_は次の格子から効きホストには効く時刻で_1_回ずつ届く() {
+fn knob_write_works_from_the_next_cell_and_reaches_the_host_once() {
     PLAN.set(vec![(3, 0.25), (10, 0.5), (11, 0.75)]);
     for cut in [1, 7, 32, 37, 64, 1024, -5] {
         let mut rig = rig::<Writer>(&[]);
-        // ほかのつまみが動くと、ブロックの途中でも届く
+        // When another knob moves, it arrives in the middle of a block too
         let out = rig.play(&Audio::new(640), &[(70, MODE, 1.0), (330, MODE, 2.0), (370, MODE, 0.0)], cut);
         let steps = |i: usize| [0.0, 0.25, 0.5, 0.75][[4, 11, 12].iter().filter(|x| i / GRID >= **x).count()];
-        assert_eq!(out.differs_at(&Audio::make(640, |_, i| steps(i))), None, "{cut} ずつ");
+        assert_eq!(out.differs_at(&Audio::make(640, |_, i| steps(i))), None, "{cut} at a time");
         assert_eq!(rig.value(LEVEL), 0.75);
 
         assert_eq!(rig.told.len(), 9);
@@ -323,8 +323,8 @@ fn つまみ_write_は次の格子から効きホストには効く時刻で_1_�
             assert_eq!([told[0].kind, told[1].kind, told[2].kind], [abi::GESTURE_BEGIN, abi::PARAM_VALUE, abi::GESTURE_END]);
             assert!(told.iter().all(|x| x.param == LEVEL));
             assert_eq!(told[1].value, value);
-            // その時刻以降の、最初の格子。記録された自動化で鳴らし直しても、同じ格子で効く
-            assert_eq!(told[1].at.div_ceil(GRID), grid, "{cut} ずつ");
+            // The first cell from that time on. Played again with the recorded automation, it takes effect in the same cell
+            assert_eq!(told[1].at.div_ceil(GRID), grid, "{cut} at a time");
         }
         assert!(rig.told.is_sorted_by_key(|x| x.at));
     }
@@ -332,12 +332,12 @@ fn つまみ_write_は次の格子から効きホストには効く時刻で_1_�
     PLAN.set((0..100).map(|grid| (grid, grid as f32 / 128.0)).collect());
     let mut rig = rig::<Writer>(&[]);
     rig.play(&Audio::new(3200), &[], 3200);
-    assert_eq!(rig.told.len(), 3 * 99); // 最初の 0 は、もうその値なので伝えない
+    assert_eq!(rig.told.len(), 3 * 99); // the first 0 is already the value, so it is not told
     assert_eq!(rig.value(LEVEL), 99.0 / 128.0);
 }
 
 #[test]
-fn つまみ_作り直しが要るものは作り直すまで前の設定で鳴る() {
+fn knob_needing_a_restart_plays_with_the_old_setting_until_then() {
     let (mut one, input) = (rig::<Late>(&[]), Audio::noise(4000));
     let before = one.play(&input, &[(100, SIZE, 1.0), (500, SIZE, 0.0), (900, SIZE, 1.0)], 64);
     assert_eq!(one.restarts(), 1);
@@ -351,20 +351,20 @@ fn つまみ_作り直しが要るものは作り直すまで前の設定で鳴�
 }
 
 #[test]
-fn つまみ_再生中の読み込みでも作り直しが要るものだけは前のまま鳴る() {
+fn knob_load_in_playback_keeps_only_what_needs_a_restart() {
     let large = rig::<Sizes>(&[(SIZE, 1.0), (MIX, 0.5)]).save();
     let mut rig = rig::<Sizes>(&[]);
     assert!(rig.load(&large));
     assert_eq!(rig.restarts(), 1);
     let (one, half) = (Audio::make(640, |_, _| 1.0), Audio::make(640, |_, _| 0.5));
-    assert_eq!(rig.run(&one).differs_at(&half), None); // size は 0 のまま、Mix は 50 %
+    assert_eq!(rig.run(&one).differs_at(&half), None); // size is still 0, Mix is 50 %
     rig.stop();
     assert!(rig.start(48000.0));
     assert_eq!(rig.run(&one).differs_at(&one), None);
 }
 
 #[test]
-fn つまみ_同じ設定を読み込み直しても作り直しを頼まない() {
+fn knob_loading_the_same_settings_asks_for_no_restart() {
     let (info, mut dice) = (other_gain(|p| p.restart = true), Dice(15));
     for _ in 0..200 {
         let rig = Rig::new(product_of::<Gain>(info), &[(GAIN, dice.unit())], 48000.0, 2);
@@ -374,7 +374,7 @@ fn つまみ_同じ設定を読み込み直しても作り直しを頼まない(
 }
 
 #[test]
-fn つまみ_作り直しの要るものを製品が変えたときも作り直すまで前の設定で鳴る() {
+fn knob_needing_a_restart_keeps_its_setting_when_the_product_writes() {
     WRITES.set(true);
     let mut rig = rig::<Sizes>(&[]);
     assert_eq!(rig.run(&Audio::new(640)).differs_at(&Audio::new(640)), None);
@@ -386,31 +386,31 @@ fn つまみ_作り直しの要るものを製品が変えたときも作り直�
 }
 
 #[test]
-fn 曲の位置_どこで切っても格子の頭での値() {
+fn song_position_is_that_of_the_start_of_the_cell_however_cut() {
     let off = |cut, tempo_at| {
         let mut rig = rig::<Beat>(&[]);
         (rig.tempo, rig.tempo_at) = (120.0, tempo_at);
         rig.play(&Audio::new(4410), &[], cut).worst_db(&Audio::new(4410))
     };
     for cut in [1, 7, 32, 37, 64, 441, -6] {
-        assert!(off(cut, 0) < -60.0, "{cut} ずつ"); // 0.001 サンプル未満
+        assert!(off(cut, 0) < -60.0, "{cut} at a time"); // less than 0.001 samples
     }
     for tempo_at in [1, 31, 32, 50] {
-        assert!(off(441, tempo_at) < -60.0, "ブロックの {tempo_at} 番目で知らせる");
+        assert!(off(441, tempo_at) < -60.0, "told at {tempo_at} in the block");
     }
 }
 
 #[test]
-fn 曲の位置_ホストが変な値を渡しても製品には届かない() {
+fn song_position_strange_values_do_not_reach_the_product() {
     let mut engine = engine_of::<Listener>();
     for odd in [f64::NAN, f64::INFINITY, f64::NEG_INFINITY, 0.0, -120.0, 1e9] {
         HEARD.set(None);
         let transport = Transport { playing: true, tempo: odd, beat: odd, bar: odd, numerator: 0, denominator: 65 };
         engine.place(&Place { transport, sample: Some(0), has_bar: false });
         engine.run(&empty(), 0, GRID);
-        let heard = HEARD.get().expect("control() が呼ばれなかった");
+        let heard = HEARD.get().expect("control() was not called");
         assert!(heard.playing);
-        assert_eq!((heard.tempo, heard.numerator, heard.denominator), (0.0, 4, 4), "{odd} を渡した");
+        assert_eq!((heard.tempo, heard.numerator, heard.denominator), (0.0, 4, 4), "given {odd}");
         assert!(heard.beat.is_finite() && heard.bar.is_finite());
     }
 }

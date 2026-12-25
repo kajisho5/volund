@@ -1,4 +1,4 @@
-//! つまみが Bypass だけの、正しい製品。直流を取り除くフィルターなので、前の音が長く残る
+//! A correct product whose only knob is Bypass. It is a filter that removes DC, so earlier sound stays for a long time
 
 use volund::prelude::*;
 
@@ -21,7 +21,7 @@ impl Effect for Sample {
         (self.x, self.y) = Default::default();
     }
     fn tail(&self, _: &Params) -> f64 {
-        14.0 / 60.0 // −120 dB まで
+        14.0 / 60.0 // down to −120 dB
     }
     fn process(&mut self, _: &Params, b: &mut Block) {
         for c in 0..b.channels() {
