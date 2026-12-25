@@ -78,11 +78,13 @@ The name comes from the legendary smith who made famous swords. The names of the
 
 ## 4. What it does not do
 
-- Audio processing on the GPU, Android, VST2, LV2, and formats for browsers. They take a lot of work and are not needed to sell an ordinary plugin.
+- Audio processing on the GPU. The sound has to be ready within a few milliseconds and to have the same bits on every computer (G17). Neither can be promised there.
+- VST2. Since October 2018, [Steinberg no longer enters into licence agreements for it](https://sdk.steinberg.net/viewtopic.php?p=2616).
 - A new standard between DAWs and plugins. It would mean waiting for the DAWs to support it. For the format, VOLUND builds on CLAP.
 - Putting an AI's API key into a plugin, or sending the user's sound to the outside.
 - Declaring "this is safe". Someone with bad intentions can rewrite VOLUND itself. It shows what it found next to what it could not examine (chapter 14).
-- ARA is not part of the first scope.
+
+Everything else that other frameworks can do and VOLUND cannot is either planned or being made (19.1). Nothing is left out only because it is a lot of work.
 
 ## 5. Major decisions
 
@@ -712,7 +714,7 @@ This work does not change the code of SW AUDIO.
 
 ## 19. The order of work
 
-The next stage does not start until the one before it has passed.
+The next stage does not start until the one before it has passed. Since 2026-12-26, the table in 19.1 says what is made next.
 
 | Stage | What is made | Done when | What a person does |
 | --- | --- | --- | --- |
@@ -737,6 +739,25 @@ As of 2026-12-25:
 G14 is checked at every stage, at every change that affects speed.
 AAX is in stage 3 because the rules for channel layouts and numbers affect the shape of the API. Changing it later would be expensive.
 For the same reason, the promises that replay memory and the recording switch need (where audio state lives, `reset()`, working with a latency of 0) are in the API from stage 1.
+
+### 19.1 The order since 2026-12-26
+
+The stages above say what belongs together. What is made next is decided by this table, from top to bottom. The first row comes before everything else: someone who meets VOLUND for the first time can install it, make a product, see it in the DAW, move its window and keep a sound, without getting stuck. The details are in the issues.
+
+| Order | What | Done when | Issues |
+| --- | --- | --- | --- |
+| 1 Simply usable | A window put together by the product, help and screen readers, auval, real DAWs on Windows and macOS, the first release | The whole way from installing to keeping a sound works on all three systems | [#29](https://github.com/kajisho5/volund/issues/29), [#33](https://github.com/kajisho5/volund/issues/33), [#36](https://github.com/kajisho5/volund/issues/36), [#38](https://github.com/kajisho5/volund/issues/38) |
+| 2 Measuring a finished sound | `listen` for a product, and for a WAV file made by anything: level, peaks, sudden steps, gaps, clipping, DC, spectrum, left and right, and the difference between two files. Every find has its place in seconds and in samples. It measures and does not judge | It finds the faults in samples damaged on purpose, at the right place, except those that the specification says are hidden by the sound around them. It reports nothing in good ones, drums included. 3 minutes in stereo take 5 seconds at most | [#39](https://github.com/kajisho5/volund/issues/39) [#81](https://github.com/kajisho5/volund/issues/81) |
+| 3 Other languages | The sound of a product written in C, C++ or Zig. A library with a C header, static and dynamic, that gives other programs the DSP parts | The same sound as in Rust, down to the bit | [#40](https://github.com/kajisho5/volund/issues/40), [#41](https://github.com/kajisho5/volund/issues/41) |
+| 4 Inside other programs | A build without a window. The host can turn off the replay memory. Several products in one file. A program that runs without a DAW | The sound does not change by a bit | [#47](https://github.com/kajisho5/volund/issues/47), [#49](https://github.com/kajisho5/volund/issues/49), [#50](https://github.com/kajisho5/volund/issues/50) |
+| 5 More kinds of products | Samples, convolution and linear phase, note output and changes for each note (MPE), several outputs and side-chains, curves that can be dragged | One template for each kind, which passes every check | [#42](https://github.com/kajisho5/volund/issues/42), [#43](https://github.com/kajisho5/volund/issues/43), [#44](https://github.com/kajisho5/volund/issues/44), [#45](https://github.com/kajisho5/volund/issues/45), [#46](https://github.com/kajisho5/volund/issues/46) |
+| 6 While making it | `live`, `mcp`, the recording switch | Chapters 7 and 10 | [#48](https://github.com/kajisho5/volund/issues/48), [#51](https://github.com/kajisho5/volund/issues/51), [#52](https://github.com/kajisho5/volund/issues/52) |
+| 7 More places | 3 or more channels and 64 bits, LV2, iPhone and iPad, Android, the web, ARA, systems without the standard library of Rust, and stages 3, 5 and 6 above | Each one is decided when its turn comes | [#54](https://github.com/kajisho5/volund/issues/54), [#55](https://github.com/kajisho5/volund/issues/55), [#56](https://github.com/kajisho5/volund/issues/56), [#57](https://github.com/kajisho5/volund/issues/57), [#58](https://github.com/kajisho5/volund/issues/58), [#59](https://github.com/kajisho5/volund/issues/59), [#60](https://github.com/kajisho5/volund/issues/60), [#61](https://github.com/kajisho5/volund/issues/61), [#79](https://github.com/kajisho5/volund/issues/79) |
+
+Two promises hold for rows 3 and 4, because breaking them later would break the programs of others:
+
+- **VOLUND leaves the program it is linked into alone.** Today `sin`, `pow` and the other math functions of VOLUND (D16) have the names of those of the OS. In a plugin nobody notices, since a plugin shows only its entry points. In a static library they would take the place of the functions of the whole program. So everything a library shows begins with `volund_`, and nothing else is visible.
+- **There is one way to compute the sound.** The library, the other languages and the build without a window go through the same code as the plugin, and the checks compare them down to the bit.
 
 ## 20. Risks and open questions
 
@@ -776,3 +797,4 @@ Not confirmed yet:
 - 2026-12-23: "safety you can check" was added as a pillar (chapter 14). Decided that low sound felt with the body is kept, not stopped.
 - 2026-12-24: out of 3 proposals shown as images, the look "drawn with lines only" was chosen for the standard parts, on both a white and a black background. The light window may use the GPU.
 - 2026-12-25: approved the look of the standard window (11.2) and putting it into main.
+- 2026-12-26: decided that VOLUND being simply usable comes before everything else, that what other programs need from it is added, and that everything other frameworks can do and VOLUND cannot is to be made as well (19.1).

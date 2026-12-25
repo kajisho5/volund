@@ -78,11 +78,13 @@
 
 ## 4. やらないこと
 
-- GPU での音声処理、Android、VST2、LV2、ブラウザ用の形式。手間が大きいわりに、普通のプラグインを売るには要らない。
+- GPU での音声処理。音は数ミリ秒のうちに出せて、どのパソコンでも 1 ビットも違わないことが要る（G17）。GPU では、どちらも約束できない。
+- VST2。Steinberg は 2018 年 10 月から、[使用許諾の契約を結んでいない](https://sdk.steinberg.net/viewtopic.php?p=2616)。
 - DAW とプラグインの間の新しい規格。DAW 側の対応を待つことになる。形式の規格は CLAP に乗る。
 - プラグインに AI の API キーを入れること。利用者の音を外へ送ること。
 - 「安全です」と言い切ること。悪意のある人は、VOLUND ごと書き換えられる。見つけたことと、調べられなかったことを並べて出す（14 章）。
-- ARA は最初の対象に入れない。
+
+ほかのフレームワークにできて VOLUND にできないことは、上のほかは全部、予定に入れたか、作っている（19.1）。手間が大きいというだけの理由では、外さない。
 
 ## 5. 大きな決定
 
@@ -712,7 +714,7 @@ SW AUDIO 側のコードは、この作業では変えない。
 
 ## 19. 作る順番
 
-前の段階が合格するまで、次へ進まない。
+前の段階が合格するまで、次へ進まない。2026-12-26 からは、19.1 の表で、次に作るものを決める。
 
 | 段階 | 作るもの | 終わりの条件 | 人がすること |
 | --- | --- | --- | --- |
@@ -737,6 +739,25 @@ SW AUDIO 側のコードは、この作業では変えない。
 G14 は、どの段階でも、速さに関わる変更のたびに確かめる。
 AAX を段階 3 に置くのは、チャンネル構成と番号の決まりが API の形に影響するから。あとから直すと高くつく。
 記憶と録音スイッチの約束（音の記憶の置き場、`reset()`、遅延 0 の動き）も同じ理由で、段階 1 の API に最初から入れる。
+
+### 19.1 2026-12-26 からの順番
+
+上の段階は、何と何が一緒かを示す。次に何を作るかは、この表の上から順に決める。1 行目が何よりも先に来る。初めて VOLUND を知った人が、入れて、製品を作り、DAW で見つけ、窓を動かし、音色を残すまでを、詰まらずに通せるようにする。細かいことはイシューに書く。
+
+| 順番 | 作るもの | 終わりの条件 | イシュー |
+| --- | --- | --- | --- |
+| 1 普通に使える | 製品が自分で組み立てる窓、説明と読み上げ、auval、Windows と macOS の本物の DAW、最初の公開 | 入れるところから音色を残すところまで、3 つの OS で通る | [#29](https://github.com/kajisho5/volund/issues/29)・[#33](https://github.com/kajisho5/volund/issues/33)・[#36](https://github.com/kajisho5/volund/issues/36)・[#38](https://github.com/kajisho5/volund/issues/38) |
+| 2 できあがった音を測る | 製品と、何で作った WAV ファイルでも測れる `listen`。大きさ、頂点、急な段差、音切れ、振り切れ、直流、高さごとの強さ、左右、2 つのファイルの差。見つけたものには、秒とサンプルで場所を付ける。測るだけで、良し悪しは言わない | わざと傷を入れた見本の傷を、正しい場所で見つける（まわりの音に隠れて見つからないと仕様書に書いたものを除く）。打楽器を含む正常な見本では、何も知らせない。3 分のステレオを 5 秒以内 | [#39](https://github.com/kajisho5/volund/issues/39) [#81](https://github.com/kajisho5/volund/issues/81) |
+| 3 ほかの言語 | 製品の音の処理を C・C++・Zig で書く。音の部品をほかのプログラムに渡す、C のヘッダー付きのライブラリ（静的と動的） | Rust で書いたものと 1 ビットも違わない音 | [#40](https://github.com/kajisho5/volund/issues/40)・[#41](https://github.com/kajisho5/volund/issues/41) |
+| 4 ほかのプログラムの中で | 窓を入れない組み立て。再生の記憶をホストから止める。複数の製品を 1 つのファイルに。DAW なしで動くプログラム | 音が 1 ビットも変わらない | [#47](https://github.com/kajisho5/volund/issues/47)・[#49](https://github.com/kajisho5/volund/issues/49)・[#50](https://github.com/kajisho5/volund/issues/50) |
+| 5 作れる製品を増やす | サンプルの再生、畳み込みと直線位相、音符の出力と音符ごとの変化（MPE）、複数の出力とサイドチェーン、指で動かせる曲線 | 種類ごとにひな形が 1 つあり、全部の検査に合格する | [#42](https://github.com/kajisho5/volund/issues/42)・[#43](https://github.com/kajisho5/volund/issues/43)・[#44](https://github.com/kajisho5/volund/issues/44)・[#45](https://github.com/kajisho5/volund/issues/45)・[#46](https://github.com/kajisho5/volund/issues/46) |
+| 6 作っている間 | `live`、`mcp`、録音スイッチ | 7 章と 10 章 | [#48](https://github.com/kajisho5/volund/issues/48)・[#51](https://github.com/kajisho5/volund/issues/51)・[#52](https://github.com/kajisho5/volund/issues/52) |
+| 7 使える場所を広げる | 3 チャンネル以上と 64 ビット、LV2、iPhone と iPad、Android、ブラウザ、ARA、Rust の標準ライブラリがない機種、上の段階 3・5・6 | 順番が来たときに、1 つずつ決める | [#54](https://github.com/kajisho5/volund/issues/54)・[#55](https://github.com/kajisho5/volund/issues/55)・[#56](https://github.com/kajisho5/volund/issues/56)・[#57](https://github.com/kajisho5/volund/issues/57)・[#58](https://github.com/kajisho5/volund/issues/58)・[#59](https://github.com/kajisho5/volund/issues/59)・[#60](https://github.com/kajisho5/volund/issues/60)・[#61](https://github.com/kajisho5/volund/issues/61)・[#79](https://github.com/kajisho5/volund/issues/79) |
+
+3 行目と 4 行目には、2 つの約束がある。あとで破ると、ほかの人のプログラムを壊すため。
+
+- **組み込まれた先のプログラムに、手を出さない。** 今の VOLUND の `sin`・`pow` などの計算の関数（D16）は、OS のものと同じ名前を持つ。プラグインは入り口しか見せないので、誰も気付かない。静的なライブラリでは、プログラム全体の関数と入れ替わってしまう。だから、ライブラリが見せる名前は全部 `volund_` で始め、ほかは何も見せない。
+- **音を計算する道は 1 つ。** ライブラリも、ほかの言語も、窓を入れない組み立ても、プラグインと同じコードを通る。検査が 1 ビットまで比べる。
 
 ## 20. 危険と未確認
 
@@ -776,3 +797,4 @@ AAX を段階 3 に置くのは、チャンネル構成と番号の決まりが 
 - 2026-12-23：「安全を確かめられる」を柱に加えた（14 章）。体で感じる低い音は、止めずに残すと決めた。
 - 2026-12-24：標準部品の見た目を、3 案の絵から「線だけで描く」案に決めた。白い地と黒い地の両方を作る。軽い窓で GPU を使ってもよいとした。
 - 2026-12-25：標準の窓の見た目（11.2）と、それを main に入れることを承認。
+- 2026-12-26：普通に使えることを何よりも先にすると決めた。ほかのプログラムから使うために要るものを足し、ほかのフレームワークにできて VOLUND にできないことも作ると決めた（19.1）。
