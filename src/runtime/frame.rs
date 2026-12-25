@@ -285,13 +285,21 @@ impl Frame {
     }
     /// Bypass が切れた
     pub(crate) fn woke(&mut self) {
+        self.sleep(); // 切れる前の音は、もう関係ない
         self.warm = self.latency.div_ceil(GRID);
         self.busy = true;
+    }
+    /// 計算を休み始める。大きさを測るフィルターも空にする。
+    /// 途中の値のまま止めると、音が戻る所の区切り方で、測った大きさが変わる
+    pub(crate) fn sleep(&mut self) {
+        self.dry_loud.z = Default::default();
+        self.wet_loud.z = Default::default();
     }
     /// 計算を休み、無音を出した
     #[inline]
     pub(crate) fn rest(&mut self, frames: usize) {
-        if self.has_auto() {
+        if self.has_auto() && !self.resting {
+            // Bypass の間は、休んでいなくても測らない。休んでいるときだけ数えると、音が戻る所の区切り方で変わる
             self.dry_loud.skip(frames);
             self.wet_loud.skip(frames);
         }

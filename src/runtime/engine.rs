@@ -400,6 +400,7 @@ impl Engine {
         let before = self.state;
         if self.quiet != 0 && self.can_rest() {
             self.state = State::Silent;
+            self.frame.sleep();
         }
 
         let turned = self.frame.knobs.take(&mut self.frame.inbox);

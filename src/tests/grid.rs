@@ -200,6 +200,10 @@ fn 格子_休みとつまみが重なっても切り方で音が変わらない(
     let input = Audio::bursts(60000, 900, 900, 8);
     same_for_any_cut::<Gain>(&input, &moves(60000, 100, &[GAIN, MODE, BYPASS, MIX], 9), &[], 2);
     same_for_any_cut::<Echo>(&input, &moves(60000, 100, &[GAIN, LEVEL, BYPASS], 10), &[], 2);
+    // Auto gain を切ると休めるようになり、休んでいる間に入れ直すこともある
+    let input = Audio::bursts(120_000, 5000, 9000, 9);
+    same_for_any_cut::<Gain>(&input, &moves(120_000, 7000, &[AUTO, GAIN], 11), &[], 2);
+    same_for_any_cut::<Gain>(&input, &moves(120_000, 2500, &[BYPASS, GAIN], 12), &[(AUTO, 1.0)], 2);
 }
 
 #[test]
