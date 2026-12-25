@@ -1,0 +1,49 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 330" width="760" height="330" fill="none" color="#eceef1" style="--alarm:#ff522e" font-family="Geist,'Hiragino Sans','Noto Sans JP','Noto Sans CJK JP','Yu Gothic UI',sans-serif" role="img">
+<title>窓は、いま何があるかをコマごとに書き、読み上げソフトはそれを読む。頼みごとは次のコマで、キーと同じに行う。キーの行き先と、そこで変わった値だけを知らせる</title>
+<style>@keyframes go{to{offset-distance:100%}}.go{offset-rotate:0deg;animation:go linear infinite}@media(prefers-reduced-motion:reduce){.go{display:none}}</style>
+<defs>
+<path id="n14" d="m42 0l0-124l126 0l0 124l-126 0"/>
+<path id="n16" d="m305 16q-83 0-143-45q-59-45-91-128q-33-83-33-197q0-114 33-198q32-83 91-129q60-45 143-45q84 0 143 45q60 46 92 129q31 83 31 198q0 114-31 197q-32 83-92 128q-59 45-143 45m0-95q80 0 119-72q40-71 40-203q0-133-40-205q-39-72-119-72q-79 0-119 72q-40 72-40 205q0 132 40 203q40 72 119 72"/>
+<path id="n22" d="m306 16q-83 0-141-37q-57-37-87-109q-30-72-30-173q0-89 15-165q15-77 50-135q33-57 87-90q55-33 134-33q96 0 150 47q55 48 76 126l-104 8q-12-39-39-63q-29-23-84-23q-84 0-131 71q-48 71-51 217l-19-4q11-34 38-63q26-29 66-47q40-18 90-18q71 0 124 30q54 30 83 84q30 54 30 125q0 79-33 135q-32 56-90 87q-58 30-134 30m2-94q65 0 107-42q42-42 42-115q0-46-18-80q-18-34-50-53q-32-18-75-18q-45 0-80 18q-36 19-56 53q-21 34-21 80q0 46 19 81q18 36 52 56q34 20 80 20"/>
+<path id="n34" d="m87 0l0-710l253 0q127 0 193 46q64 46 64 145q0 46-19 81q-20 34-56 53q-37 19-87 21l0-6q90 2 141 49q51 48 51 126q0 97-64 146q-66 49-185 49l-291 0m104-95l185 0q68 0 107-27q37-28 37-82q0-52-37-82q-39-30-107-30l-185 0l0 221m0-311l148 0q72 0 112-28q39-28 39-78q0-52-38-78q-38-25-113-25l-148 0l0 209"/>
+<path id="n36" d="m87 0l0-710l227 0q167 0 256 92q90 93 90 264q0 170-89 262q-87 92-251 92l-233 0m104-95l123 0q119 0 178-65q60-64 60-194q0-132-60-196q-59-65-178-65l-123 0l0 520"/>
+<path id="n68" d="m265 12q-69 0-119-34q-50-34-77-96q-27-62-27-147q0-86 27-148q27-62 77-97q51-34 119-34q54 0 97 23q44 23 66 64l0-253l101 0l0 710l-93 0l-3-80q-22 43-67 68q-45 24-101 24m25-90q45 0 75-22q31-22 47-65q16-42 16-100q0-61-16-103q-16-42-47-64q-30-22-75-22q-65 0-103 50q-39 50-39 139q0 86 39 136q38 51 103 51"/>
+<path id="n69" d="m292 12q-77 0-132-34q-57-34-87-97q-31-62-31-146q0-85 31-147q30-62 86-97q55-35 130-35q72 0 127 34q55 33 85 95q30 63 30 153l0 26l-383 0q5 79 43 119q38 40 102 40q48 0 80-23q31-22 44-60l106 8q-21 73-82 119q-62 45-149 45m-144-327l274 0q-5-72-41-106q-36-34-92-34q-57 0-94 36q-37 35-47 104"/>
+<path id="n73" d="m77 0l0-532l101 0l0 532l-101 0m-2-610l0-104l105 0l0 104l-105 0"/>
+<path id="n82" d="m77 0l0-532l91 0l5 140l-9-3q11-72 44-104q33-33 90-33l51 0l0 92l-50 0q-41 0-68 14q-26 13-40 41q-13 27-13 70l0 315l-101 0"/>
+<path id="n86" d="m215 0l-193-532l109 0l147 429l146-429l110 0l-194 532l-125 0"/>
+</defs>
+<text x="20" y="24" font-size="15" font-weight="600" text-anchor="start" fill="currentColor">窓</text>
+<text x="300" y="24" font-size="15" font-weight="600" text-anchor="start" fill="currentColor">書いたもの</text>
+<text x="566" y="24" font-size="15" font-weight="600" text-anchor="start" fill="currentColor">読み上げソフト</text>
+<path d="M44.0 132.0A34 34 0 1 1 92.0 132.0" stroke="currentColor" stroke-width="1.2" stroke-opacity="0.4"/>
+<path d="M44.0 132.0A34 34 0 0 1 36.6 95.0" stroke="currentColor" stroke-width="6.5"/>
+<g transform="translate(48.85 113)scale(0.013)" fill="currentColor"><use href="#n22" x="0"/><use href="#n14" x="610"/><use href="#n16" x="820"/><use href="#n68" x="1674"/><use href="#n34" x="2260"/></g>
+<g transform="translate(52.35 164)scale(0.013)" fill="currentColor" fill-opacity="0.6"><use href="#n36" x="0"/><use href="#n82" x="700"/><use href="#n73" x="1063"/><use href="#n86" x="1306"/><use href="#n69" x="1836"/></g>
+<text x="300" y="66" font-size="13" font-weight="400" text-anchor="start" fill="currentColor">Drive：6.0 dB</text>
+<path d="M300 74H450" stroke="currentColor" stroke-width="1.2" stroke-opacity="0.3"/>
+<text x="300" y="92" font-size="13" font-weight="400" text-anchor="start" fill="currentColor">Room：Large Hall</text>
+<path d="M300 100H450" stroke="currentColor" stroke-width="1.2" stroke-opacity="0.3"/>
+<text x="300" y="118" font-size="13" font-weight="400" text-anchor="start" fill="currentColor">Bypass：切</text>
+<path d="M300 126H450" stroke="currentColor" stroke-width="1.2" stroke-opacity="0.3"/>
+<text x="300" y="144" font-size="13" font-weight="400" text-anchor="start" fill="currentColor">Learn：ボタン</text>
+<path d="M300 152H450" stroke="currentColor" stroke-width="1.2" stroke-opacity="0.3"/>
+<text x="566" y="102" font-size="13" font-weight="400" text-anchor="start" fill="currentColor">「Drive、スライダー、</text>
+<text x="566" y="120" font-size="13" font-weight="400" text-anchor="start" fill="currentColor">6.0 dB」</text>
+<path d="M132 108H276" stroke="currentColor" stroke-width="1.2"/>
+<circle cx="132" cy="108" r="4" fill="currentColor"/>
+<circle class="go" r="6" fill="currentColor" style="offset-path:path('M132 108H276');animation-duration:1.6s;animation-delay:-0s"/>
+<path d="M474 108H542" stroke="currentColor" stroke-width="1.2"/>
+<circle cx="474" cy="108" r="4" fill="currentColor"/>
+<circle class="go" r="6" fill="currentColor" style="offset-path:path('M474 108H542');animation-duration:1.6s;animation-delay:-0s"/>
+<path d="M716 210H24" stroke="currentColor" stroke-width="1.2"/>
+<circle cx="716" cy="210" r="4" fill="currentColor"/>
+<circle class="go" r="6" fill="currentColor" style="offset-path:path('M716 210H24');animation-duration:4s;animation-delay:-0s"/>
+<path d="M24 284H716" stroke="currentColor" stroke-width="1.2"/>
+<circle cx="24" cy="284" r="4" fill="currentColor"/>
+<circle class="go" r="6" fill="currentColor" style="offset-path:path('M24 284H716');animation-duration:4s;animation-delay:-0s"/>
+<text x="134" y="92" font-size="13" font-weight="400" text-anchor="start" fill="currentColor" fill-opacity="0.6">コマごと</text>
+<text x="474" y="92" font-size="13" font-weight="400" text-anchor="start" fill="currentColor" fill-opacity="0.6">いつでも</text>
+<text x="20" y="196" font-size="13" font-weight="400" text-anchor="start" fill="currentColor" fill-opacity="0.6">頼みごと：動かす、押す、キーを移す。次のコマで、キーで操作したときと同じに行う</text>
+<text x="20" y="270" font-size="13" font-weight="400" text-anchor="start" fill="currentColor" fill-opacity="0.6">知らせ：キーの行き先と、そこで変わった値。オートメーションの動きは知らせない</text>
+</svg>

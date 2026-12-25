@@ -211,6 +211,27 @@ impl Bar {
         }
         self.wrong = false;
     }
+    /// What a screen reader needs to know
+    #[cfg(any(windows, target_os = "macos", test))]
+    pub(crate) fn message(&self) -> Option<&str> {
+        self.message.as_ref().map(|(message, _)| &**message)
+    }
+    #[cfg(any(windows, target_os = "macos", test))]
+    pub(crate) fn name(&self) -> &str {
+        &self.name
+    }
+    #[cfg(any(windows, target_os = "macos", test))]
+    pub(crate) fn is_changed(&self) -> bool {
+        self.changed
+    }
+    #[cfg(any(windows, target_os = "macos", test))]
+    pub(crate) fn text(&self) -> &str {
+        &self.text
+    }
+    #[cfg(any(windows, target_os = "macos", test))]
+    pub(crate) fn is_wrong(&self) -> bool {
+        self.wrong
+    }
     pub(crate) fn refuse(&mut self) {
         self.wrong = true;
     }

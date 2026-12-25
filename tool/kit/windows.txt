@@ -10,9 +10,9 @@ kernel32.dll:
     GetFileType GetFinalPathNameByHandleW GetFullPathNameW GetLastError GetLogicalDrives GetModuleFileNameW GetModuleHandleA
     GetModuleHandleExW GetModuleHandleW GetOverlappedResult GetProcAddress GetProcessHeap GetProcessId GetStdHandle GetSystemDirectoryW
     GetSystemInfo GetSystemTimePreciseAsFileTime GetTempPathW GetWindowsDirectoryW HeapAlloc HeapFree HeapReAlloc
-    InitializeProcThreadAttributeList IsProcessorFeaturePresent IsThreadAFiber LoadLibraryA LockFileEx MoveFileExW MultiByteToWideChar
-    QueryDosDeviceW QueryPerformanceCounter QueryPerformanceFrequency ReadConsoleW ReadFile ReadFileEx ReleaseMutex RemoveDirectoryW
-    RtlCaptureContext RtlLookupFunctionEntry RtlVirtualUnwind SetCurrentDirectoryW SetEnvironmentVariableW SetFileAttributesW
+    InitializeProcThreadAttributeList IsProcessorFeaturePresent IsThreadAFiber LoadLibraryA LoadLibraryExW LockFileEx MoveFileExW
+    MultiByteToWideChar QueryDosDeviceW QueryPerformanceCounter QueryPerformanceFrequency ReadConsoleW ReadFile ReadFileEx ReleaseMutex
+    RemoveDirectoryW RtlCaptureContext RtlLookupFunctionEntry RtlVirtualUnwind SetCurrentDirectoryW SetEnvironmentVariableW SetFileAttributesW
     SetFileInformationByHandle SetFilePointerEx SetFileTime SetHandleInformation SetLastError SetStdHandle SetThreadStackGuarantee
     SetWaitableTimer Sleep SleepEx SwitchToThread TerminateProcess UnlockFile UpdateProcThreadAttribute WaitForMultipleObjects
     WaitForSingleObject WaitForSingleObjectEx WideCharToMultiByte WriteConsoleW WriteFileEx lstrlenW
@@ -39,8 +39,9 @@ ucrtbase.dll:
 # ここから下は、窓（src/window/win32.rs）と、DAW なしで動くプログラム（src/app/）が使う
 
 user32.dll:
-    AdjustWindowRectExForDpi CreateWindowExW DefWindowProcW DestroyWindow DispatchMessageW GetDC GetDpiForWindow GetFocus GetKeyState
-    GetMessageTime GetMessageW GetWindow GetWindowLongPtrW IsWindow LoadCursorW PostQuitMessage RegisterClassExW ReleaseCapture ReleaseDC
+    AdjustWindowRectExForDpi ClientToScreen CreateWindowExW DefWindowProcW DestroyWindow DispatchMessageW GetClientRect GetDC
+    GetDpiForWindow GetFocus GetKeyState GetMessageTime GetMessageW GetWindow GetWindowLongPtrW IsWindow LoadCursorW
+    LogicalToPhysicalPointForPerMonitorDPI PhysicalToLogicalPointForPerMonitorDPI PostQuitMessage RegisterClassExW ReleaseCapture ReleaseDC
     ScreenToClient SetCapture SetFocus SetTimer SetWindowLongPtrW SetWindowPos ShowWindow TranslateMessage UnregisterClassW ValidateRect
 
 gdi32.dll:

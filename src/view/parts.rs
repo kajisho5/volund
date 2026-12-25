@@ -709,6 +709,12 @@ impl Face {
         }
         self.tabs.iter().position(|(_, x, wide)| (area.x0 + x - 8.0..area.x0 + x + wide + 8.0).contains(&p.x))
     }
+    /// Where the name of a page is
+    #[cfg(any(windows, target_os = "macos", test))]
+    pub(crate) fn tab_area(&self, page: usize) -> Option<Area> {
+        let ((area, lens), &(_, x, wide)) = (self.row, self.tabs.get(page)?);
+        Some(lens.real(Area { x0: area.x0 + x - 8.0, x1: area.x0 + x + wide + 8.0, ..area }))
+    }
     /// Is it the row of a knob's name? Pressing it lets you type a number
     pub(crate) fn is_label(&self, index: usize, p: Point) -> bool {
         let part = &self.parts[index];
