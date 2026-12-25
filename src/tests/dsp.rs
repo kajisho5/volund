@@ -9,6 +9,7 @@ mod shape;
 mod speed;
 mod time;
 mod tone;
+mod voice;
 
 use super::alloc;
 use crate::dsp::*;

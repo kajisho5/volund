@@ -1,0 +1,59 @@
+summary  = "{{鍵盤で弾くシンセ。鍵ごとに、少しずらした 2 本ののこぎり波|A synth you play from a keyboard. Two saw waves a key, slightly apart}}"
+features = ["synthesizer"]
+
+[frame]
+output = true
+
+[[param]]
+id      = "cutoff"
+name    = "Cutoff"
+help    = "{{鍵を押し続けたときの、音の明るさ|How bright a held key is}}"
+unit    = "Hz"
+min     = 80.0
+max     = 12000.0
+default = 900.0
+curve   = "log"
+
+[[param]]
+id      = "snap"
+name    = "Snap"
+help    = "{{押した瞬間に、どれだけ明るくなるか。強く押すほど効く|How much brighter the start of a note is. Harder notes get more}}"
+unit    = "%"
+min     = 0.0
+max     = 100.0
+default = 55.0
+
+[[param]]
+id      = "attack"
+name    = "Attack"
+help    = "{{音が立ち上がる時間。短ければ弾いた音、長ければ溶け込む音|How long a note takes to come in. Short is plucked, long is a pad}}"
+unit    = "ms"
+min     = 1.0
+max     = 2000.0
+default = 4.0
+curve   = "log"
+
+[[param]]
+id      = "release"
+name    = "Release"
+help    = "{{鍵を離してから、消えるまでの時間|How long a note takes to go after the key is up}}"
+unit    = "ms"
+min     = 20.0
+max     = 5000.0
+default = 260.0
+curve   = "log"
+
+[[param]]
+id      = "apart"
+name    = "Apart"
+help    = "{{2 本の波の、高さのずれ。広げるほど、うなりが速く厚くなる|How far apart the two waves are tuned. Wider beats faster and sounds thicker}}"
+unit    = "cent"
+min     = 0.0
+max     = 50.0
+default = 9.0
+
+[[readout]]
+id   = "out"
+name = "Out"
+kind = "output"
+look = "scope"

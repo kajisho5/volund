@@ -55,7 +55,7 @@ mod window;
 #[doc(hidden)]
 pub mod glue;
 
-pub use effect::{Block, Context, Effect, GRID, MAX_CHANNELS, Setup, Transport};
+pub use effect::{Block, Context, Effect, GRID, MAX_CHANNELS, Note, Setup, Transport};
 pub use memory::{Buffer, Number};
 pub use params::{Button, Choice, Level, Range, Readout, Shown, Steps, Writable, gain};
 
@@ -123,5 +123,5 @@ macro_rules! plugin {
 
 /// 製品のコードが、まとめて取り込むもの
 pub mod prelude {
-    pub use crate::{Block, Buffer, Choice, Context, Effect, GRID, Level, Range, Setup, Transport, gain};
+    pub use crate::{Block, Buffer, Choice, Context, Effect, GRID, Level, Note, Range, Setup, Transport, gain};
 }

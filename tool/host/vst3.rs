@@ -2,7 +2,7 @@
 
 use super::clap::places;
 use super::library::Library;
-use super::plugin::{Block, CHANNELS, Done, Face, Fixed, Heard, Module, Param, Plugin, Point, read_text, refused};
+use super::plugin::{Block, CHANNELS, Done, Face, Fixed, Heard, Key, Module, Param, Plugin, Point, read_text, refused};
 use super::watch::Call;
 use abi::{Answer, Object};
 use std::cell::{Cell, RefCell};
@@ -253,6 +253,29 @@ fn changes(params: &[Param]) -> Fixed<Changes> {
     Changes::of(&TABLE, abi::CHANGES, Moved { queues, used: RefCell::default(), sink: queue(0), heard: Heard::new(params) })
 }
 
+/// 1 ブロックに届ける音符
+type Events = Piece<abi::Events, RefCell<Vec<Key>>>;
+fn events() -> Fixed<Events> {
+    unsafe extern "system" fn count(this: *mut c_void) -> i32 {
+        // SAFETY: 上に書いたとおり
+        unsafe { Events::at(this) }.data.borrow().len() as i32
+    }
+    unsafe extern "system" fn get(this: *mut c_void, i: i32, to: *mut abi::Event) -> Answer {
+        // SAFETY: 上に書いたとおり
+        unsafe {
+            let Some(key) = usize::try_from(i).ok().and_then(|i| Events::at(this).data.borrow().get(i).copied()) else { return Answer::INVALID };
+            let kind = if key.force > 0.0 { abi::NOTE_ON } else { abi::NOTE_OFF };
+            to.write(abi::Event { time: key.time as i32, kind, key: key.key.into(), b: key.force, ..abi::Event::default() });
+        }
+        Answer::OK
+    }
+    unsafe extern "system" fn add(_: *mut c_void, _: *mut abi::Event) -> Answer {
+        Answer::OK
+    }
+    static TABLE: abi::Events = abi::Events { unknown: Events::UNKNOWN, count, get, add };
+    Events::of(&TABLE, abi::EVENTS, RefCell::default())
+}
+
 /// 終わりに 0 のある文字。入らない分は切る
 fn wide(text: &str) -> [u16; 128] {
     let mut to = [0; 128];
@@ -275,6 +298,7 @@ struct Vst3Plugin {
     rate: f64,
     active: bool,
     changes: Fixed<Changes>,
+    events: Fixed<Events>,
     handler: Fixed<Handler>,
     _host: Fixed<Host>,
 }
@@ -313,6 +337,7 @@ impl Vst3Plugin {
             rate: 48000.0,
             active: false,
             changes: changes(&[]),
+            events: events(),
             handler,
             _host: host,
         };
@@ -326,6 +351,9 @@ impl Vst3Plugin {
         for direction in [abi::INPUT, abi::OUTPUT] {
             call!(self.component => activate_bus(abi::AUDIO, direction, 0, 1));
         }
+        if call!(self.component => bus_count(abi::EVENT, abi::INPUT)) > 0 {
+            call!(self.component => activate_bus(abi::EVENT, abi::INPUT, 0, 1));
+        }
         if call!(self.component => bus_count(abi::AUDIO, abi::INPUT)) > 1 {
             call!(self.component => activate_bus(abi::AUDIO, abi::INPUT, 1, side.into()));
         }
@@ -336,15 +364,19 @@ impl Vst3Plugin {
             let bus = there.then(|| ask::<abi::BusInfo>(|to| call!(self.component => bus_info(abi::AUDIO, direction, i, to)))).flatten();
             bus.map_or(0, |bus| bus.channels.max(0) as usize)
         });
-        if !(1..=CHANNELS).contains(&main) || back != main || side > CHANNELS {
+        let notes = call!(self.component => bus_count(abi::EVENT, abi::INPUT)) > 0;
+        if !(1..=CHANNELS).contains(&main) || !(back == main || back == 0 && notes) || side > CHANNELS {
             return refused("getBusInfo");
         }
-        (self.face.channels, self.face.side_channels) = (main, side);
+        (self.face.channels, self.face.inputs, self.face.notes, self.face.side_channels) = (main, back, notes, side);
         Ok(())
     }
     fn read_params(&mut self) -> Done<()> {
         for i in 0..call!(self.controller => param_count()) {
             let Some(info) = ask::<abi::ParamInfo>(|to| call!(self.controller => param_info(i, to))) else { return refused("getParameterInfo") };
+            if info.flags & abi::IS_HIDDEN != 0 {
+                continue; // 人に見せないもの。MIDI のコントローラーの行き先など
+            }
             self.face.params.push(Param {
                 id: info.id,
                 name: read_wide(&info.title),
@@ -374,7 +406,7 @@ impl Plugin for Vst3Plugin {
     fn layout(&mut self, channels: usize, side_channels: usize, connected: bool) -> Done<bool> {
         let speakers = |n| if n == 2 { abi::STEREO } else { abi::MONO };
         let (mut inputs, mut output) = ([speakers(channels), speakers(side_channels)], speakers(channels));
-        let count = if self.face.side_channels > 0 { 2 } else { 1 };
+        let count = i32::from(self.face.inputs > 0) + i32::from(self.face.side_channels > 0);
         if call!(self.processor => set_bus_arrangements(inputs.as_mut_ptr(), count, &mut output, 1)) != Answer::OK {
             return Ok(false);
         }
@@ -415,7 +447,7 @@ impl Plugin for Vst3Plugin {
     }
 
     fn process(&mut self, block: Block) -> Done<()> {
-        let Block { frames, input, side, output, points, transport: t } = block;
+        let Block { frames, input, side, output, points, keys, transport: t } = block;
         let playing = if t.playing { abi::IS_PLAYING } else { 0 };
         let mut context = abi::Position {
             state: abi::HAS_TEMPO | abi::HAS_BEATS | abi::HAS_BAR | abi::HAS_METER | playing,
@@ -440,8 +472,9 @@ impl Plugin for Vst3Plugin {
         moved.clear();
         self.waiting.drain(..).for_each(|point| moved.push(point));
         points.iter().for_each(|point| moved.push(*point));
+        self.events.data.replace(keys.to_vec());
 
-        let Face { channels, side_channels, .. } = self.face;
+        let Face { channels, inputs: own, side_channels, notes, .. } = self.face;
         let bus = |to: &mut [*mut f32; CHANNELS], channels: usize| abi::BusBuffers { channels: channels as i32, silence: 0, buffers: to.as_mut_ptr() };
         // つながっていない口には、場所のない並びを渡す決まり
         let mut key = side.map_or([null_mut(); CHANNELS], |side| places(side, side_channels));
@@ -451,13 +484,13 @@ impl Plugin for Vst3Plugin {
             mode: self.mode,
             sample_size: abi::SAMPLE_32,
             frames: frames as i32,
-            input_count: if side_channels > 0 { 2 } else { 1 },
+            input_count: i32::from(own > 0) + i32::from(side_channels > 0),
             output_count: 1,
             inputs: inputs.as_mut_ptr(),
             outputs: &mut outputs,
             in_changes: self.changes.object(),
             out_changes: self.changes.object(),
-            in_events: null_mut(),
+            in_events: if notes { self.events.object() } else { null_mut() },
             out_events: null_mut(),
             context: &mut context,
         };

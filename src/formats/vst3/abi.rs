@@ -32,6 +32,8 @@ pub const COMPONENT: Id = id([0xE831_FF31, 0xF2D5_4301, 0x928E_BBEE, 0x2569_7802
 pub const PROCESSOR: Id = id([0x4204_3F99, 0xB7DA_453C, 0xA569_E79D, 0x9AAE_C33D]);
 pub const CONTROLLER: Id = id([0xDCD7_BBE3, 0x7742_448D, 0xA874_AACC, 0x979C_759E]);
 pub const NEEDS: Id = id([0x2A65_4303, 0xEF76_4E3D, 0x95B5_FE83, 0x730E_F6D0]);
+pub const MAPPING: Id = id([0xDF0F_F9F7, 0x49B7_4669, 0xB63A_B732, 0x7ADB_F5E5]);
+pub const EVENTS: Id = id([0x3A2C_4214, 0x3463_49FE, 0xB2C4_F397, 0xB969_5A44]);
 pub const VIEW: Id = id([0x5BC3_2507, 0xD060_49EA, 0xA615_1B52, 0x2B75_5B29]);
 pub const SCALING: Id = id([0x65ED_9690, 0x8AC4_4525, 0x8AAD_EF7A, 0x72EA_703F]);
 pub const TIMER: Id = id([0x10BD_D94F, 0x4142_4774, 0x821F_AD8F, 0xECA7_2CA9]);
@@ -163,6 +165,7 @@ pub struct Component {
     pub get_state: unsafe extern "system" fn(This, *mut Object<Stream>) -> Answer,
 }
 pub const AUDIO: i32 = 0;
+pub const EVENT: i32 = 1;
 pub const INPUT: i32 = 0;
 pub const OUTPUT: i32 = 1;
 pub const IS_DEFAULT_ACTIVE: u32 = 1;
@@ -212,7 +215,7 @@ pub struct ProcessData {
     pub outputs: *mut BusBuffers,
     pub in_changes: *mut Object<Changes>,
     pub out_changes: *mut Object<Changes>,
-    pub in_events: *mut c_void,
+    pub in_events: *mut Object<Events>,
     pub out_events: *mut c_void,
     pub context: *mut Position,
 }
@@ -285,6 +288,7 @@ pub struct Controller {
 pub const CAN_AUTOMATE: i32 = 1;
 pub const IS_READ_ONLY: i32 = 1 << 1;
 pub const IS_LIST: i32 = 1 << 3;
+pub const IS_HIDDEN: i32 = 1 << 4;
 pub const IS_BYPASS: i32 = 1 << 16;
 #[repr(C)]
 pub struct ParamInfo {
@@ -409,6 +413,41 @@ pub struct RunLoop {
     pub register_timer: unsafe extern "system" fn(This, *mut Object<Timer>, period_ms: u64) -> Answer,
     pub unregister_timer: unsafe extern "system" fn(This, *mut Object<Timer>) -> Answer,
 }
+
+/// 1 ブロックに届いた、音符の全部（IEventList）
+#[repr(C)]
+pub struct Events {
+    pub unknown: Unknown,
+    pub count: unsafe extern "system" fn(This) -> i32,
+    pub get: unsafe extern "system" fn(This, index: i32, *mut Event) -> Answer,
+    pub add: unsafe extern "system" fn(This, *mut Event) -> Answer,
+}
+/// 音符のときの形で書いてある。ほかの種類でも、大きさは同じ
+#[repr(C, align(8))]
+#[derive(Clone, Copy, Default)]
+pub struct Event {
+    pub bus: i32,
+    pub time: i32,
+    pub beat: f64,
+    pub flags: u16,
+    pub kind: u16,
+    pub gap: u32,
+    pub channel: i16,
+    pub key: i16,
+    pub a: f32, // 押したときは高さのずれ、離したときは強さ
+    pub b: f32, // 押したときの強さ
+    pub rest: [u32; 3],
+}
+pub const NOTE_ON: u16 = 0;
+pub const NOTE_OFF: u16 = 1;
+
+/// MIDI のコントローラーを、どのつまみで受け取るか（IMidiMapping）
+#[repr(C)]
+pub struct Mapping {
+    pub unknown: Unknown,
+    pub assignment: unsafe extern "system" fn(This, bus: i32, channel: i16, controller: i16, *mut u32) -> Answer,
+}
+pub const PITCH_BEND: i16 = 129;
 
 /// 検査の道具が、`runtime/inspect.rs` の口をもらうときの形
 #[repr(C)]

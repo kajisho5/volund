@@ -63,6 +63,8 @@ const PERIOD: f64 = 0.1; // 入れる音が繰り返す長さと、鳴らす長�
 const SOUNDING: f64 = 0.8;
 const TONES: std::ops::RangeInclusive<usize> = 4..=1000; // 入れる音は、10 Hz の倍数の正弦波を重ねたもの（40 Hz〜10 kHz）
 const LEVEL: f64 = -15.0; // その平均（dBFS）
+/// 楽器は、曲を替えて何度も弾いて平均する。鳴る高さが少ないと、残響の山と谷がどこに来るかだけで、大きさが変わって見える
+const TIMES: usize = 8;
 
 /// 高さごとの大きさと、時間ごとの大きさ（どちらもエネルギー。入れた音を 1 とする）
 struct Portrait {
@@ -110,7 +112,10 @@ fn portrait(b: &Bench, values: &[f64]) -> Done<Portrait> {
     let (period, stop) = (b.samples(PERIOD), b.samples(SOUNDING));
     let mut p = b.ready(values)?;
     let late = p.latency();
-    let input = chord(b, period, stop + edge(8) + late + 1);
+    let (times, once) = (if b.inputs == 0 { TIMES } else { 1 }, stop + edge(8) + late + 1);
+    let one = chord(b, period, once);
+    let mut input = one.clone();
+    (1..times).for_each(|_| input.add(&one));
     let main = input.channels[0].clone();
     let mut take = b.take(input);
     take.side.channels.iter_mut().for_each(|side| side.clone_from(&main));
@@ -120,9 +125,10 @@ fn portrait(b: &Bench, values: &[f64]) -> Done<Portrait> {
     let mut moments = Vec::new();
     for from in [0, stop] {
         for k in 0..8 {
-            let part = late + from + edge(k)..late + from + edge(k + 1);
-            let sum: f64 = sound.channels.iter().flat_map(|x| &x[part.clone()]).map(|x| f64::from(*x) * f64::from(*x)).sum();
-            moments.push(sum / part.len() as f64 / full);
+            let (from, long) = (late + from + edge(k), edge(k + 1) - edge(k));
+            let parts = (0..times).flat_map(|n| sound.channels.iter().map(move |x| &x[n * once + from..][..long]));
+            let sum: f64 = parts.flatten().map(|x| f64::from(*x) * f64::from(*x)).sum();
+            moments.push(sum / (times * long) as f64 / full);
         }
     }
     let (mut sum, mut tones) = ([0.0; PITCHES], [0.0; PITCHES]);
@@ -131,10 +137,10 @@ fn portrait(b: &Bench, values: &[f64]) -> Done<Portrait> {
         let band = (3.0 * (k as f64 * 10.0 / 1000.0).log2()).round() as i32 - LOWEST;
         let Some(band) = usize::try_from(band).ok().filter(|band| *band < PITCHES) else { continue };
         tones[band] += 1.0;
-        for channel in &sound.channels {
+        for (n, channel) in (0..times).flat_map(|n| sound.channels.iter().map(move |x| (n, x))) {
             let mut t = Turning::new(0.0, TAU * k as f64 / period as f64);
             let (mut re, mut im) = (0.0, 0.0);
-            for x in &channel[steady..steady + 2 * period] {
+            for x in &channel[n * once + steady..][..2 * period] {
                 re += f64::from(*x) * t.x;
                 im += f64::from(*x) * t.y;
                 t.turn();
@@ -142,7 +148,7 @@ fn portrait(b: &Bench, values: &[f64]) -> Done<Portrait> {
             sum[band] += (re * re + im * im) / (period as f64).powi(2) * 0.5;
         }
     }
-    let pitches = sum.iter().zip(tones).map(|(sum, tones)| sum / tones * TONES.count() as f64 / full).collect();
+    let pitches = sum.iter().zip(tones).map(|(sum, tones)| sum / tones / times as f64 * TONES.count() as f64 / full).collect();
     Ok(Portrait { pitches, moments })
 }
 
@@ -201,7 +207,9 @@ fn lateness(b: &Bench, values: &[f64], shift: usize) -> Done<Lateness> {
     let due = hit + told;
     let still = Sound::silence(b.channels, due + b.samples(0.5));
     let mut click = still.clone();
-    click.channels.iter_mut().for_each(|x| x[hit] = 0.5);
+    // 楽器の鍵は、1 サンプルで離すと、立ち上がる前に消えてしまう
+    let long = if b.inputs == 0 { b.samples(0.05) } else { 1 };
+    click.channels.iter_mut().for_each(|x| x[hit..hit + long].fill(0.5));
     let (without, with) = (play(&mut *p, &b.take(still))?, play(&mut *b.ready(values)?, &b.take(click))?);
 
     // 雑音を足す製品でも読めるように、1 サンプルの音を入れたときと入れないときの差を見る
@@ -217,6 +225,11 @@ fn offset_of(b: &Bench, energy: &[f64], due: usize) -> Option<i64> {
     }
     let when = |share: f64| sum.partition_point(|x| *x < share * total);
     let after = |at: usize| Some(at as i64 - due as i64);
+    if b.inputs == 0 {
+        // 楽器の音は、0 から立ち上がる。どんなに小さくても、1 ミリ秒までに鳴り始めていれば、遅れていない
+        let first = energy.iter().position(|x| *x > 0.0)?;
+        return if (due..=due + b.samples(0.001)).contains(&first) { Some(0) } else { after(first) };
+    }
 
     let peak = (0..energy.len()).fold(0, |top, i| if energy[i] > energy[top] { i } else { top });
     if energy[peak] >= 0.5 * total {
@@ -285,8 +298,13 @@ fn latency(b: &Bench) -> Done<Verdict> {
     }
     if !heard && play(&mut *b.ready(&settings[0].values)?, &b.take(b.noise(1.0, 1)))?.top() == 0.0 {
         let title = say!("音がまったく出ない", "There is no sound at all");
-        let found = say!("雑音を 1 秒入れても、出力は全部 0（{}）", "one second of noise gives only zeros ({})", settings[0].name);
-        return Ok(failed(title, found, say!("入れた音が、出力に現れる", "the input reaches the output")));
+        let name = &settings[0].name;
+        let (found, expected) = if b.inputs == 0 {
+            (say!("鍵を 1 秒弾いても、出力は全部 0（{name}）", "playing notes for one second gives only zeros ({name})"), say!("弾いた鍵が鳴る", "the notes sound"))
+        } else {
+            (say!("雑音を 1 秒入れても、出力は全部 0（{name}）", "one second of noise gives only zeros ({name})"), say!("入れた音が、出力に現れる", "the input reaches the output"))
+        };
+        return Ok(failed(title, found, expected));
     }
     Ok(note.map_or_else(|| skipped(say!("どの設定でも、遅延を読み取れる音が出なかった", "No setting gave a sound from which the latency can be read")), passed))
 }
@@ -740,13 +758,20 @@ fn untouched(b: &Bench) -> Done<Verdict> {
         let y = play(&mut *p, &Take { curves, ..take.clone() })?;
         let late = p.latency();
         let mut dry = Sound::silence(b.channels, take.input.frames());
-        for (dry, x) in dry.channels.iter_mut().zip(&take.input.channels) {
-            dry.iter_mut().skip(late).zip(x).for_each(|(dry, x)| *dry = *x);
+        if b.inputs > 0 {
+            for (dry, x) in dry.channels.iter_mut().zip(&take.input.channels) {
+                dry.iter_mut().skip(late).zip(x).for_each(|(dry, x)| *dry = *x);
+            }
         }
         let gap = difference_in(&y, &dry, from..y.frames());
         top = top.max(gap.level);
         if !is_quiet(b, gap) {
-            return Ok(failed(say!("原音のままにならない", "The dry sound is not left untouched"), gap_text(b, gap, &name), quiet_text(b)));
+            let title = if b.inputs > 0 {
+                say!("原音のままにならない", "The dry sound is not left untouched")
+            } else {
+                say!("Bypass にしても無音にならない", "Bypass does not silence the instrument")
+            };
+            return Ok(failed(title, gap_text(b, gap, &name), quiet_text(b)));
         }
     }
     Ok(passed(dbfs(top)))

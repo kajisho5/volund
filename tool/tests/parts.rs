@@ -96,7 +96,7 @@ fn words_the_compiler_keeps() {
     }
 }
 
-/// 段階の型に付けると困る名前が、断る一覧に全部ある。下の 4 つは、製品のコードにはまず出てこないので許す
+/// 段階の型に付けると困る名前が、断る一覧に全部ある。`Note` は、こだまの長さ（`note`）によくある名前なので許す。ほかの 4 つは、製品のコードにはまず出てこないので許す
 #[test]
 fn names_of_the_prelude() {
     let library = source::files().find(|(name, _)| *name == "lib.rs").unwrap().1;
@@ -104,7 +104,7 @@ fn names_of_the_prelude() {
     let prelude = library.split_once("pub mod prelude {").unwrap().1;
     let is_type = |word: &&str| word.starts_with(|c: char| c.is_ascii_uppercase()) && word.chars().nth(1).is_some_and(|c| c.is_ascii_lowercase());
     let names: BTreeSet<_> = prelude.split(|c: char| !c.is_ascii_alphanumeric()).filter(is_type).filter(|name| !TAKEN.contains(name)).collect();
-    assert_eq!(names, ["Choice", "Level", "Range", "Transport"].into());
+    assert_eq!(names, ["Choice", "Level", "Note", "Range", "Transport"].into());
 }
 
 // ---- できたもの ----

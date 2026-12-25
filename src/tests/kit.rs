@@ -153,7 +153,7 @@ fn 部品_一覧() {
         same.extend(entry.name.into_iter().filter(|name| !names.insert(*name)));
     }
     assert!(same.is_empty(), "同じ名前がある：{same:?}");
-    assert_eq!(names.len(), (199 + more::GAUGES.len()) * 2);
+    assert_eq!(names.len(), (205 + more::GAUGES.len()) * 2);
 }
 
 /// 増やしていく部品の名前の表。日本語と英語

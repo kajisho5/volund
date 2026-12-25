@@ -4,7 +4,7 @@
 //! 画面を描くとき：<プラグイン> look --out <書くファイル> [--set 番号=値] [--zoom 2] [--dark]
 //! 1 項目だけを検査し、結果を 1 行の JSON で出す。落ちた項目が分かるように、volund temper は項目ごとに別のプロセスで呼ぶ
 
-mod bench;
+pub mod bench;
 mod buttons;
 mod check;
 mod clap;

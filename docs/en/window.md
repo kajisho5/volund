@@ -26,7 +26,7 @@ look = "tilt"
 | Where | What you can pick | Looks |
 | --- | --- | --- |
 | `[[param]]` | Knobs, switches, rows of names | 27 |
-| `[[readout]]` | Meters, graphs, solids, water, fire and light | 82 |
+| `[[readout]]` | Meters, graphs, solids, water, fire and light | 88 |
 | `[[action]]` | Buttons | 13 |
 
 - What each one shows is in 11.1 of the [specification](spec.md). `[[readout]]` also takes the names in [More window parts](looks.md).

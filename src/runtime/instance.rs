@@ -8,6 +8,7 @@ use crate::runtime::board::Socket;
 use crate::runtime::core::{Body, make};
 use crate::runtime::denormals::NoDenormals;
 use crate::runtime::engine::{Engine, Io, Place, Trouble};
+use crate::runtime::keys::Message;
 use crate::runtime::replay::{Plan, Use, WORTH};
 use crate::runtime::state::{load_state, save_state};
 use crate::runtime::taste::{self, Taste};
@@ -553,6 +554,9 @@ impl Stage {
     #[inline]
     pub(crate) fn place(&mut self, p: &Place) {
         self.engine.place(p);
+    }
+    pub(crate) fn note(&mut self, message: Message) {
+        self.engine.note(message);
     }
     pub(crate) fn next_head(&self, at: usize, time: usize) -> usize {
         self.engine.next_head(at, time)

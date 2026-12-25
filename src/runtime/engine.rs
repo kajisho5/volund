@@ -1,11 +1,12 @@
 //! 音声スレッドで動く部分：格子、休み、共通の枠（docs/spec.md 7 章）
 
-use crate::effect::{GRID, MAX_CHANNELS, Transport};
+use crate::effect::{GRID, MAX_CHANNELS, Note, Transport};
 use crate::glue::{PluginInfo, Reading};
 use crate::memory::NoMemory;
 use crate::runtime::board::Socket;
 use crate::runtime::core::{Body, Core, Lanes};
 use crate::runtime::frame::Frame;
+use crate::runtime::keys::{Keys, Message, Wheels};
 use crate::runtime::reels::NOWHERE;
 use crate::runtime::replay::{Plan, Replay, Rest, Rows, Use, WORTH};
 use crate::runtime::samples::{LOUD, average, bits_of, copy_bits, has_broken, read_bits, remove_broken};
@@ -17,6 +18,8 @@ const FOREVER: f64 = 3600.0; // これより長い残響は「ずっと続く」
 const FARTHEST: u64 = 1 << 60; // 曲の位置として、ありえない大きさ
 const FAR_BEAT: f64 = 1.0e9; // 同じく、拍で
 const LONGEST_LATENCY: f64 = 10.0; // 秒
+const NOTES: usize = 512; // 1 サンプルの間に溜められる音符の数
+const MOST: usize = 2048; // 知らせ 1 つから出る音符の、いちばん多い数（全部の鍵を離したとき）
 const NEAR_BAR: f64 = 1.0e-6; // 計算の誤差で、小節の頭のわずかに手前になることがある（拍）
 
 /// ホストから渡された、1 ブロックの音の場所。チャンネルごとのポインターで、ないものは null
@@ -127,6 +130,10 @@ pub(crate) struct Engine {
     presses: Box<[u8]>,          // ボタンごとの、まだ製品に届けていない回数
     pressing: bool,              // それがあるか
     handed: bool,                // この格子で届けた
+    keys: Option<Keys>,          // 音符を受け取る製品だけ
+    notes: Vec<Note>,            // まだ製品に届けていない音符。次の音のすぐ前に届ける。場所は、初めに取ってある
+    noted: bool,                 // それがあるか
+    sounding: u32,               // 離したと製品にまだ伝えていない鍵の数。0 でなければ休まない
     #[cfg(test)]
     pub(crate) short: [u32; 2], // 短い手順で進めた格子と、計算しないで進めた格子の数
 }
@@ -159,12 +166,13 @@ impl Engine {
             });
         }
         Engine {
-            core, frame, homes, params, sidechain: info.sidechain, can_replay: info.replay, plan: Plan::default(),
+            core, frame, homes, params, sidechain: info.sidechain, can_replay: info.replay && !info.notes, plan: Plan::default(),
             rate: 48000.0, beats_per_sample: 0.0, channels: 2, phase: 0, quiet: 0, state: State::Running,
             grid_quiet: true, side_on: false, sounded: false, broken: false, cut: false, placed: false, trusted: true,
             bar: 0.0, song: 0, count: -1, transport: Transport::default(), stale: false, tail: 0.0, tail_tempo: 0.0, faults: 0,
             rows: Rows([[0.0; GRID]; MAX_CHANNELS * 2]), spare: Spare([[0.0; GRID]; MAX_CHANNELS]), replay: None,
             wire: None, watched: false, drop, presses: vec![0; info.actions.len()].into(), pressing: false, handed: false,
+            keys: info.notes.then(Keys::new), notes: Vec::with_capacity(if info.notes { NOTES + 1 + MOST } else { 0 }), noted: false, sounding: 0,
             #[cfg(test)]
             short: [0; 2],
         }
@@ -267,6 +275,45 @@ impl Engine {
         self.handed = true;
     }
 
+    // ---- 音符 ----
+
+    /// 次の音のすぐ前に、製品に届く
+    pub(crate) fn note(&mut self, message: Message) {
+        if self.keys.is_none() {
+            return;
+        }
+        self.core.wheels().take(message, self.rate);
+        if self.state == State::Bypassed {
+            return; // 押したことにしない。離した知らせも、押していない鍵のものとして捨てられる
+        }
+        if self.notes.len() > NOTES {
+            self.tell_notes(); // 1 サンプルの間に、これほどは来ない。それでもなくさないように、先に届ける
+        }
+        let Some(keys) = &mut self.keys else { return };
+        keys.take(message, |note| self.notes.push(note));
+        self.sounding = keys.sounding();
+        self.noted = !self.notes.is_empty();
+    }
+    #[cold]
+    fn tell_notes(&mut self) {
+        if self.state == State::Silent {
+            self.wake();
+        }
+        if self.state != State::Running {
+            return self.forget_notes();
+        }
+        self.notes.drain(..).for_each(|note| self.core.note(&note));
+        self.noted = false;
+    }
+    /// 押していた鍵を忘れる。製品の音も消したとき
+    fn forget_notes(&mut self) {
+        self.notes.clear();
+        (self.noted, self.sounding) = (false, 0);
+        if let Some(keys) = &mut self.keys {
+            keys.forget();
+        }
+    }
+
     // ---- 始まり ----
 
     /// メインスレッド
@@ -323,6 +370,11 @@ impl Engine {
         (self.grid_quiet, self.trusted) = (true, true);
         (self.cut, self.placed, self.broken) = (false, false, false);
         self.state = if self.frame.is_resting() { State::Bypassed } else { State::Running };
+        self.forget_notes();
+        if let Some(keys) = &mut self.keys {
+            keys.reset();
+            *self.core.wheels() = Wheels::default();
+        }
         self.read_tail();
     }
 
@@ -466,6 +518,9 @@ impl Engine {
         if self.state != State::Silent {
             let returns = self.state == State::Bypassed;
             self.state = if self.frame.is_resting() { State::Bypassed } else { State::Running };
+            if self.state == State::Bypassed && self.sounding | u32::from(self.noted) != 0 {
+                self.forget_notes();
+            }
             if returns && self.state == State::Running {
                 self.core.knobs.tell_all(true);
                 self.core.start_over();
@@ -551,7 +606,8 @@ impl Engine {
         {
             replay.turn(&mut self.core);
         }
-        let sound = self.receive(io, at, phase, frames);
+        // 鍵が押されている間は、入力がなくても休まない
+        let sound = self.receive(io, at, phase, frames) | self.sounding | u32::from(self.noted);
         if CALM {
             self.calm_head();
         } else if starts {
@@ -562,6 +618,9 @@ impl Engine {
             if !CALM && self.state == State::Silent {
                 self.wake();
             }
+        }
+        if !CALM && self.noted {
+            self.tell_notes();
         }
         self.piece::<CALM>(io, at, phase, frames);
         if !CALM && self.watched {
@@ -613,6 +672,7 @@ impl Engine {
             let mut done = 0;
             if frames == GRID && self.is_calm() {
                 done = match self.state {
+                    _ if self.noted => 0,
                     State::Silent => self.doze(io, at, to),
                     _ if self.pressing => 0,
                     _ => self.stride(io, at, to),

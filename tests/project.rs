@@ -372,7 +372,7 @@ fn items_to_come() {
     let data = Scene::with(&text).json(&["check"], 0);
     let mut said: Vec<_> = texts(data.at("problems").list(), "title").into_iter().map(|title| title.split(' ').next().unwrap()).collect();
     said.sort_unstable();
-    assert_eq!(said, ["ai.connect", "audio.live", "audio.midi_in", "license", "param.short", "ship", "sign", "ui"]);
+    assert_eq!(said, ["ai.connect", "audio.live", "license", "param.short", "ship", "sign", "ui"]);
 
     let off = replaced(example().split("[ui]").next().unwrap(), "sidechain = false", "midi_in = false\nreplay = false") + "[ai]\nconnect = false\n";
     assert_eq!(Scene::with(&off).json(&["check"], 0).at("problems").list(), []);

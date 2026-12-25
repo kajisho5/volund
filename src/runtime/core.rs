@@ -1,8 +1,9 @@
 //! 製品と、そのつまみ。ここにある状態だけで、続きの音が決まる
 
-use crate::effect::{Block, Context, Effect, GRID, MAX_CHANNELS, Setup, Transport};
+use crate::effect::{Block, Context, Effect, GRID, MAX_CHANNELS, Note, Setup, Transport};
 use crate::glue::{Knobs as _, ParamInfo, PluginInfo, Reading};
 use crate::runtime::board::{Board, Socket};
+use crate::runtime::keys::Wheels;
 use crate::runtime::knobs::{Inbox, Knobs};
 use std::cell::Cell;
 use std::time::Instant;
@@ -12,6 +13,7 @@ pub(crate) trait Body: Send {
     fn prepare(&mut self, s: &Setup);
     fn reset(&mut self);
     fn control(&mut self, cx: &Context);
+    fn note(&mut self, cx: &Context, note: &Note);
     fn process(&mut self, b: &mut Block);
     fn latency(&self) -> usize;
     fn tail(&self) -> f64;
@@ -38,6 +40,9 @@ impl<E: Effect> Body for Made<E> {
     }
     fn control(&mut self, cx: &Context) {
         self.effect.control(self.board.get(), cx);
+    }
+    fn note(&mut self, cx: &Context, note: &Note) {
+        self.effect.note(self.board.get(), cx, note);
     }
     fn process(&mut self, b: &mut Block) {
         self.effect.process(self.board.get(), b);
@@ -74,6 +79,7 @@ pub(crate) struct Core {
     writes: Vec<usize>, // write() のあった、つまみの番号。初めに全部の場所を取ってある
     read: usize,        // そのうち、もう渡した数
     wrote: bool,
+    rolls: bool,       // 音符を受け取る製品か
     drops: Vec<usize>, // show() で渡される値のうち、格子ごとに 0 から始めるもの
 }
 
@@ -83,7 +89,7 @@ impl Core {
         let count = readings(info).filter(|r| r.slot().is_some()).count();
         Core {
             inbox: Inbox::default(), knobs: Knobs::default(), body, cx: Context::new(sockets.len(), count), sockets, slots: Vec::new(),
-            channels: 2, latency: 0, writes: Vec::new(), read: 0, wrote: false, drops,
+            channels: 2, latency: 0, writes: Vec::new(), read: 0, wrote: false, rolls: info.notes, drops,
         }
     }
 
@@ -107,6 +113,7 @@ impl Core {
         self.cx.requests.iter().for_each(|r| r.set(None));
         self.cx.rate = rate as f32;
         self.cx.transport = Transport::default();
+        self.cx.wheels = Wheels::default();
         self.body.prepare(&Setup::new(rate, channels, offline));
         self.latency = self.body.latency();
     }
@@ -143,6 +150,12 @@ impl Core {
         self.cx.deaf.set(false);
         self.reset();
     }
+    pub(crate) fn note(&mut self, note: &Note) {
+        self.body.note(&self.cx, note);
+    }
+    pub(crate) fn wheels(&mut self) -> &mut Wheels {
+        &mut self.cx.wheels
+    }
     #[inline]
     pub(crate) fn control(&mut self) {
         for &slot in &self.drops {
@@ -160,6 +173,9 @@ impl Core {
         self.knobs.offset(from);
         let frames = input[0].len();
         self.body.process(&mut Block { cx: &self.cx, frames, channels: self.channels, offset: from, input, side, output });
+        if self.rolls {
+            self.cx.wheels.pass(frames);
+        }
         if self.cx.wrote.replace(false) {
             self.collect_writes();
         }

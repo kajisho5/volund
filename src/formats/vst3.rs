@@ -10,6 +10,7 @@ use crate::runtime::denormals::NoDenormals;
 use crate::runtime::engine::{Io, Place};
 use crate::runtime::inspect::{INSPECTOR, Inspector};
 use crate::runtime::instance::{ASK_REPORT, ASK_RESTART, Instance, Product, Stage, catch_panics, lock, shielded};
+use crate::runtime::keys::Message;
 use crate::runtime::state::read_state;
 use crate::runtime::text::{copy_text, to_utf16};
 use crate::runtime::thread;
@@ -42,6 +43,131 @@ fn from_normal(p: &ParamInfo, v: f64) -> f64 {
         return p.clean_host(v);
     }
     (v.clamp(0.0, 1.0) * (p.host_max() + 1.0)).floor().min(p.host_max())
+}
+
+// ---- 音符と、MIDI のコントローラー --------------------------------------------
+
+/// VST3 では、コントローラーは「つまみの動き」として届く。そのための隠したつまみの、番号の始まり。
+/// ベンド、ホイール、そのあとはチャンネルごとに 4 つ（[`EACH`]）
+const HANDS: u32 = 0x4D49_0000;
+const EACH: [(i16, &str); 4] = [(64, "Pedal"), (120, "Sound off"), (121, "Reset controllers"), (123, "Notes off")];
+const HAND_COUNT: u32 = 2 + 16 * EACH.len() as u32;
+
+/// 音符を受け取る製品だけにある
+fn hands(it: &Instance) -> u32 {
+    if it.info().notes { HAND_COUNT } else { 0 }
+}
+fn hand_of(it: &Instance, param: u32) -> Option<u32> {
+    param.checked_sub(HANDS).filter(|hand| *hand < hands(it))
+}
+fn hand_name(hand: u32) -> String {
+    match hand.checked_sub(2) {
+        None => ["Pitch bend", "Mod wheel"][hand as usize].into(),
+        Some(k) => format!("{} {}", EACH[k as usize % EACH.len()].1, k as usize / EACH.len() + 1),
+    }
+}
+fn hand_default(hand: u32) -> f64 {
+    if hand == 0 { 0.5 } else { 0.0 }
+}
+fn hand_for(channel: i16, controller: i16) -> Option<u32> {
+    let channel = u32::try_from(channel).ok().filter(|channel| *channel < 16)?;
+    match controller {
+        abi::PITCH_BEND => Some(0),
+        1 => Some(1),
+        _ => EACH.iter().position(|x| x.0 == controller).map(|k| 2 + channel * EACH.len() as u32 + k as u32),
+    }
+}
+/// 隠したつまみが `x`（0〜1）になった
+fn hand_message(hand: u32, x: f64) -> Message {
+    let Some(k) = hand.checked_sub(2) else {
+        // まん中は 8192/16383 で届くので、ちょうど 0 に直す
+        return if hand == 1 { Message::Wheel(x as f32) } else { Message::Bend(if (x - 0.5).abs() < 1.0 / 16383.0 { 0.0 } else { (x * 2.0 - 1.0) as f32 }) };
+    };
+    let channel = (k / EACH.len() as u32) as u8;
+    match EACH[k as usize % EACH.len()].0 {
+        64 => Message::Pedal { channel, down: x >= 0.5 },
+        120 => Message::Cut { channel: Some(channel), key: None },
+        121 => Message::Calm { channel },
+        _ => Message::Off { channel: Some(channel), key: None, force: 0.0 },
+    }
+}
+
+/// このブロックに届いた音符とコントローラー。時刻の順に取り出す
+struct Notes {
+    events: *mut Object<abi::Events>, // このブロックの間だけ使える
+    next: i32,
+    count: i32,
+    note: Option<(usize, Message)>, // events から読んだ、次の音符
+    hands: Vec<(u32, u32, Message)>, // 時刻、届いた順、中身。場所は、初めに取ってある
+    used: usize,
+}
+const MOST_HANDS: usize = 4096;
+
+impl Notes {
+    fn new(notes: bool) -> Self {
+        Notes { events: null_mut(), next: 0, count: 0, note: None, hands: Vec::with_capacity(if notes { MOST_HANDS } else { 0 }), used: 0 }
+    }
+    /// # Safety
+    /// `events` は、null か、ホストが用意した正しいもの
+    unsafe fn take(&mut self, events: *mut Object<abi::Events>, notes: bool) {
+        self.hands.clear();
+        (self.used, self.next, self.count, self.note) = (0, 0, 0, None);
+        self.events = events;
+        if notes && !events.is_null() {
+            // SAFETY: 呼ぶ側の約束どおり
+            self.count = unsafe { ((*(*events).table).count)(events.cast()) };
+            self.read();
+        }
+    }
+    /// # Safety
+    /// `queue` は、ホストが用意した正しいもの
+    unsafe fn take_hand(&mut self, hand: u32, queue: *mut Object<abi::Queue>, count: i32) {
+        for i in 0..count {
+            let (mut time, mut value) = (0, 0.0);
+            // SAFETY: 呼ぶ側の約束どおり
+            if unsafe { ((*(*queue).table).get)(queue.cast(), i, &mut time, &mut value) } != Answer::OK {
+                continue;
+            }
+            let one = (time.max(0) as u32, self.hands.len() as u32, hand_message(hand, value));
+            if self.hands.len() < self.hands.capacity() {
+                self.hands.push(one);
+            } else if let Some(last) = self.hands.last_mut() {
+                *last = one; // 多すぎる。動きは粗くなっても、行き着く先は合わせる
+            }
+        }
+    }
+    fn sort(&mut self) {
+        self.hands.sort_unstable_by_key(|(time, order, _)| (*time, *order));
+    }
+    fn read(&mut self) {
+        self.note = None;
+        while self.note.is_none() && self.next < self.count {
+            let mut e = abi::Event::default();
+            // SAFETY: events は、このブロックの間は生きている
+            let answer = unsafe { ((*(*self.events).table).get)(self.events.cast(), self.next, &mut e) };
+            self.next += 1;
+            let (Ok(channel @ 0..=15), Ok(key @ 0..=127)) = (u8::try_from(e.channel), u8::try_from(e.key)) else { continue };
+            self.note = match e.kind {
+                _ if answer != Answer::OK => None,
+                abi::NOTE_ON => Some(Message::On { channel, key, force: e.b }),
+                abi::NOTE_OFF => Some(Message::Off { channel: Some(channel), key: Some(key), force: e.a }),
+                _ => None,
+            }
+            .map(|message| (e.time.max(0) as usize, message));
+        }
+    }
+    /// `to` より前の、次の 1 つ。同じ時刻なら、コントローラーが先
+    fn before(&mut self, to: usize) -> Option<(usize, Message)> {
+        let hand = self.hands.get(self.used).map(|x| (x.0 as usize, x.2));
+        let first = if hand.is_some_and(|hand| self.note.is_none_or(|note| hand.0 <= note.0)) { hand } else { self.note };
+        let first = first.filter(|(time, _)| *time < to)?;
+        if Some(first) == hand && self.note.is_none_or(|note| first.0 <= note.0) {
+            self.used += 1;
+        } else {
+            self.read();
+        }
+        Some(first)
+    }
 }
 
 // ---- つまみに届いた点 --------------------------------------------------------
@@ -117,11 +243,12 @@ struct Feeds {
     list: Vec<Feed>,
     tied: Box<[u32]>, // つまみごとに、最後のサンプルに点が来た、いちばん新しいブロックの番号
     block: u32,       // 今のブロックの番号。tied の初めの 0 とは、隣り合わない
+    notes: Notes,
 }
 
 impl Feeds {
-    fn new(params: usize) -> Self {
-        Feeds { list: Vec::with_capacity(params), tied: vec![0; params].into(), block: 1 }
+    fn new(params: usize, notes: bool) -> Self {
+        Feeds { list: Vec::with_capacity(params), tied: vec![0; params].into(), block: 1, notes: Notes::new(notes) }
     }
 
     /// # Safety
@@ -145,7 +272,13 @@ impl Feeds {
             }
             // SAFETY: 同じ
             let (param, count) = unsafe { (((*(*queue).table).param)(queue.cast()), ((*(*queue).table).count)(queue.cast())) };
-            let Some(param) = it.index_of(param) else { continue };
+            let Some(param) = it.index_of(param) else {
+                if let Some(hand) = hand_of(it, param) {
+                    // SAFETY: 同じ
+                    unsafe { self.notes.take_hand(hand, queue, count) };
+                }
+                continue;
+            };
             let p = it.param(param);
             let before = (-1.0, to_normal(p, stage.value(param)));
             let mut feed = Feed { queue, param, next: 0, count, step: p.curve == Curve::Step, from: before, to: before, now: -1.0 };
@@ -248,6 +381,7 @@ struct Component {
     controller: *const abi::Controller,
     needs: *const abi::Needs,
     inspect: *const abi::Inspect,
+    mapping: *const abi::Mapping,
     references: AtomicU32,
     inspector: Inspector,
     unit: Unit<Feeds>,
@@ -265,12 +399,13 @@ const PROCESSOR: usize = offset_of!(Component, processor);
 const CONTROLLER: usize = offset_of!(Component, controller);
 const NEEDS: usize = offset_of!(Component, needs);
 const INSPECT: usize = offset_of!(Component, inspect);
+const MAPPING: usize = offset_of!(Component, mapping);
 
 impl Component {
     /// 参照の数は 1
     fn make(product: Product) -> *mut Component {
         let params = product.info.params.len();
-        let unit = Unit::new(product, |_| Feeds::new(params));
+        let unit = Unit::new(product, |_| Feeds::new(params, product.info.notes));
         // SAFETY: このあと、本当の場所で作り直す。それまで、だれも使わない
         let inspector = unsafe { Unit::inspector(&raw const unit) };
         let this = Box::into_raw(Box::new(Component {
@@ -279,6 +414,7 @@ impl Component {
             controller: &raw const CONTROLLER_TABLE,
             needs: &raw const NEEDS_TABLE,
             inspect: &raw const INSPECT_TABLE,
+            mapping: &raw const MAPPING_TABLE,
             references: AtomicU32::new(1),
             inspector,
             unit,
@@ -341,8 +477,10 @@ impl Component {
     }
     fn buses(&self, media: i32, direction: i32) -> i32 {
         match media {
+            abi::AUDIO if direction == abi::INPUT && self.unit.it.info().instrument => 0,
             abi::AUDIO if direction == abi::INPUT && self.unit.it.info().sidechain => 2,
             abi::AUDIO => 1,
+            abi::EVENT if direction == abi::INPUT => self.unit.it.info().notes.into(),
             _ => 0,
         }
     }
@@ -393,7 +531,11 @@ impl Component {
             }
         }
         // SAFETY: 同じく
-        unsafe { feeds.take(d.in_changes, d.frames, stage, it) };
+        unsafe {
+            feeds.notes.take(d.in_events, it.info().notes);
+            feeds.take(d.in_changes, d.frames, stage, it);
+        }
+        feeds.notes.sort();
         let mut answer = Answer::OK;
         if frames > 0 && d.sample_size == abi::SAMPLE_32 {
             let mut heard = false;
@@ -411,6 +553,9 @@ impl Component {
                     answer = Answer::BROKEN;
                 }
             }
+        }
+        if frames == 0 && it.is_active() && shielded(|| rest(stage, &mut feeds.notes)).is_err() {
+            it.fail(stage);
         }
         feeds.finish(stage, it);
         stage.end(it);
@@ -432,11 +577,19 @@ impl Component {
             let mut left = [null_mut(); 2];
             let io = Io::new(inputs.first().map_or(&[], sound), side.map_or(&[], sound), apart(outs, frames, &mut left));
 
-            let piece = |stage: &mut Stage, mut from, to| {
+            let run = |stage: &mut Stage, mut from, to| {
                 while from < to {
                     from = stage.run(&io, from, to);
                     self.send_writes(stage, d.out_changes, from.min(frames - 1));
                 }
+            };
+            let piece = |stage: &mut Stage, notes: &mut Notes, mut from: usize, to| {
+                while let Some((time, message)) = notes.before(to) {
+                    run(stage, from, time);
+                    from = from.max(time);
+                    stage.note(message);
+                }
+                run(stage, from, to);
             };
             // つまみの線を、格子の頭ごとに読む
             let (mut at, mut next, mut more) = (0, 0, !feeds.list.is_empty());
@@ -445,7 +598,7 @@ impl Component {
                 if head >= frames {
                     break;
                 }
-                piece(stage, at, head);
+                piece(stage, &mut feeds.notes, at, head);
                 (at, next, more) = (head, head + 1, false);
                 for feed in &mut feeds.list {
                     if !feed.is_done() {
@@ -455,7 +608,8 @@ impl Component {
                     }
                 }
             }
-            piece(stage, at, frames);
+            piece(stage, &mut feeds.notes, at, frames);
+            rest(stage, &mut feeds.notes);
             if let Some(b) = output {
                 (&raw mut (*d.outputs).silence).write(if stage.has_sounded() { 0 } else { all_silent(b.channels) });
             }
@@ -490,6 +644,13 @@ impl Component {
             self.edits.store(true, Ordering::Release);
             true
         });
+    }
+}
+
+/// ブロックの終わりより後の時刻が付いていた音符。なくさずに、次の頭で届ける
+fn rest(stage: &mut Stage, notes: &mut Notes) {
+    while let Some((_, message)) = notes.before(usize::MAX) {
+        stage.note(message);
     }
 }
 
@@ -562,6 +723,7 @@ unsafe extern "system" fn query<const FACE: usize>(this: *mut c_void, id: *const
             abi::PROCESSOR => PROCESSOR,
             abi::CONTROLLER => CONTROLLER,
             abi::NEEDS => NEEDS,
+            abi::MAPPING if (*this.byte_sub(FACE).cast::<Component>()).unit.it.info().notes => MAPPING,
             id if id == *INSPECTOR => INSPECT,
             _ => {
                 to.write(null_mut());
@@ -614,8 +776,8 @@ methods! {
         let info = (0..me.buses(media, direction)).contains(&index).then(|| abi::BusInfo {
             media,
             direction,
-            channels: me.channels(index) as i32,
-            name: wide(if side { "Sidechain" } else if direction == abi::INPUT { "Input" } else { "Output" }),
+            channels: if media == abi::EVENT { 16 } else { me.channels(index) as i32 },
+            name: wide(if media == abi::EVENT { "Notes" } else if side { "Sidechain" } else if direction == abi::INPUT { "Input" } else { "Output" }),
             kind: side.into(),
             flags: if side { 0 } else { abi::IS_DEFAULT_ACTIVE },
         });
@@ -637,6 +799,9 @@ methods! {
         }
         // SAFETY: 上に書いたとおり
         let (inputs, outputs) = unsafe { (list(inputs.cast_const(), input_count as usize), list(outputs.cast_const(), output_count as usize)) };
+        if let (true, &[], &[output]) = (me.unit.it.info().instrument, inputs, outputs) {
+            return me.unit.it.layout(channels_of(output), 0).into();
+        }
         let (&[main, ref rest @ ..], &[output]) = (inputs, outputs) else { return Answer::NO };
         if input_count != me.buses(abi::AUDIO, abi::INPUT) || main != output {
             return Answer::NO;
@@ -739,7 +904,12 @@ methods! {
 
     // ---- つまみ ----
 
-    fn param_count(me) -> i32 { me.unit.it.info().params.len() as i32 }
+    fn assignment(me, bus: i32, channel: i16, controller: i16, to: *mut u32) -> Answer {
+        let hand = hand_for(channel, controller).filter(|_| bus == 0 && me.unit.it.info().notes);
+        // SAFETY: 上に書いたとおり
+        hand.map_or(Answer::NO, |hand| unsafe { give(to, Some(HANDS + hand)) })
+    }
+    fn param_count(me) -> i32 { (me.unit.it.info().params.len() as u32 + hands(&me.unit.it)) as i32 }
     fn param_info(me, index: i32, to: *mut abi::ParamInfo) -> Answer {
         let p = usize::try_from(index).ok().and_then(|i| me.unit.it.info().params.get(i));
         let flag = |on: bool, flag| if on { flag } else { 0 };
@@ -753,23 +923,43 @@ methods! {
             unit: 0,
             flags: flag(p.automate, abi::CAN_AUTOMATE) | flag(p.steps.len() > 2, abi::IS_LIST) | flag(p.is_bypass(), abi::IS_BYPASS),
         });
+        let first = me.unit.it.info().params.len();
+        let hand = usize::try_from(index).ok().and_then(|i| i.checked_sub(first)).map(|i| i as u32).filter(|hand| *hand < hands(&me.unit.it));
+        let info = info.or_else(|| hand.map(|hand| abi::ParamInfo {
+            id: HANDS + hand,
+            title: wide(&hand_name(hand)),
+            short_title: wide(&hand_name(hand)),
+            units: [0; 128],
+            step_count: 0,
+            default: hand_default(hand),
+            unit: 0,
+            flags: abi::IS_HIDDEN,
+        }));
         // SAFETY: 上に書いたとおり
         unsafe { give(to, info) }
     }
     fn to_text(me, param: u32, value: f64, to: *mut [u16; 128]) -> Answer {
-        let Some(i) = me.unit.it.index_of(param) else { return Answer::NO };
+        let Some(i) = me.unit.it.index_of(param) else {
+            // SAFETY: 上に書いたとおり
+            return hand_of(&me.unit.it, param).map_or(Answer::NO, |_| unsafe { give(to, Some(wide(&format!("{value:.3}")))) });
+        };
         let p = me.unit.it.param(i);
         // SAFETY: 上に書いたとおり
         unsafe { give(to, Some(wide(&p.format(from_normal(p, value))))) }
     }
     fn from_text(me, param: u32, text: *const u16, to: *mut f64) -> Answer {
-        let Some(i) = me.unit.it.index_of(param).filter(|_| !text.is_null()) else { return Answer::NO };
-        let p = me.unit.it.param(i);
+        if text.is_null() {
+            return Answer::NO;
+        }
         // SAFETY: 上に書いたとおり。終わりの 0 より先は読まない
         let units: Vec<u16> = (0..128).map(|k| unsafe { text.add(k).read_unaligned() }).take_while(|unit| *unit != 0).collect();
-        let Some(x) = p.parse(&String::from_utf16_lossy(&units)) else { return Answer::NO };
+        let text = String::from_utf16_lossy(&units);
+        let x = match me.unit.it.index_of(param) {
+            Some(i) => me.unit.it.param(i).parse(&text).map(|x| to_normal(me.unit.it.param(i), x)),
+            None => hand_of(&me.unit.it, param).and_then(|_| text.trim().parse().ok()).filter(|x| (0.0..=1.0).contains(x)),
+        };
         // SAFETY: 上に書いたとおり
-        unsafe { give(to, Some(to_normal(p, x))) }
+        x.map_or(Answer::NO, |x| unsafe { give(to, Some(x)) })
     }
     fn to_plain(me, param: u32, value: f64) -> f64 {
         let Some(i) = me.unit.it.index_of(param) else { return value };
@@ -784,11 +974,12 @@ methods! {
     fn value(me, param: u32) -> f64 {
         me.serve();
         let it = &me.unit.it;
-        it.index_of(param).map_or(0.0, |i| to_normal(it.param(i), it.value(i)))
+        let Some(i) = it.index_of(param) else { return hand_of(it, param).map_or(0.0, hand_default) };
+        to_normal(it.param(i), it.value(i))
     }
     fn set_value(me, param: u32, value: f64) -> Answer {
         let it = &me.unit.it;
-        let Some(i) = it.index_of(param) else { return Answer::INVALID };
+        let Some(i) = it.index_of(param) else { return if hand_of(it, param).is_some() { Answer::OK } else { Answer::INVALID } };
         it.show(i, from_normal(it.param(i), value));
         me.serve();
         Answer::OK
@@ -854,6 +1045,7 @@ static CONTROLLER_TABLE: abi::Controller = abi::Controller {
     create_view: create_view::<CONTROLLER>,
 };
 static NEEDS_TABLE: abi::Needs = abi::Needs { unknown: unknown::<NEEDS>(), needs: needs::<NEEDS> };
+static MAPPING_TABLE: abi::Mapping = abi::Mapping { unknown: unknown::<MAPPING>(), assignment: assignment::<MAPPING> };
 static INSPECT_TABLE: abi::Inspect = abi::Inspect { unknown: unknown::<INSPECT>(), inspector: inspector::<INSPECT> };
 
 // ---- 入口 --------------------------------------------------------------------

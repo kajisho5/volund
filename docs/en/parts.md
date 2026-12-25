@@ -20,7 +20,7 @@ Put the parts in your product's struct. They are all called the same way.
 - While the speed of a movement or the interval of an echo keeps moving, everything since it began decides the sound. `memory()` grows for that time only.
 - While the recording switch is on, parts with latency change to a design with latency 0.
 
-Every template (`--template reverb` and so on, 14 kinds) is made of these parts. Starting from the closest one is the quickest way.
+Every template (`--template reverb` and so on, 15 kinds) is made of these parts. Starting from the closest one is the quickest way.
 
 An example: a slightly worn echo that gets darker each time. Overwrite the two files made by `volund new worn-echo` and it builds.
 
@@ -211,7 +211,21 @@ A struct that holds an `Lfo` or the like cannot derive `Default`, so write `impl
 | `Together` | `([l, r])` | How alike left and right are. `now()` is 1 for the same sound and −1 for opposite sound |
 | `Fft` | `prepare(s, size)`, `forward(re, im)`, `back(re, im)` | The strength of each frequency. `size` is a power of 2 |
 
-## 9. What has been verified
+## 9. Playing from a keyboard
+
+Write the sound of one key as a `Voice`, and `Voices` takes care of the chords. `volund new my-synth --template synth` is the shortest example.
+
+| Part | How to use it | What it does |
+| --- | --- | --- |
+| `Voices<V, 16>` | `play(note)`, `each(…)`, `next()` → left and right | Spreads the notes over up to 16 voices and adds them up. When there are not enough, the oldest released voice gives way. `play()` returns the voice that just started |
+| `Envelope` | `set(attack, decay, hold, release)`, `start()`, `release()`, `next()` → 0 to 1, `now()` | How a note comes and goes. Times are in milliseconds; `hold` is the level it settles at while the key is down (0 to 1) |
+| `Osc` | `Osc::new(turn)`, `sine(step, bend)`, `saw(step)`, `square(step)` → −1 to 1 | A wave that keeps turning. `step` is the pitch divided by the sample rate. The corners of the saw and the square are rounded to keep the sound clean |
+
+A `Voice` has five functions: `prepare(s)`, `start(note)`, `release()`, `next()` (left and right) and `done()` (nothing left to hear). Voices are used again and again, so put everything back to the beginning in `start()`.
+
+Hand the settings to every voice with `each()` in `control()`, and to the voice that `play()` returns in `note()`. With only one of the two, a voice that starts in the middle of a grid cell begins with old settings.
+
+## 10. What has been verified
 
 How accurate the parts are, checked every time by VOLUND's own tests (`src/tests/dsp/`). At 48 kHz unless noted.
 

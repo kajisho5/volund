@@ -74,6 +74,9 @@ pub const ADD_NOTIFY: i16 = 0xF;
 pub const REMOVE_NOTIFY: i16 = 0x10;
 pub const SCHEDULE: i16 = 0x11;
 pub const REMOVE_LISTENER_WITH_USER: i16 = 0x12;
+// 楽器と、音符を受け取るエフェクトだけにある
+pub const MIDI: i16 = 0x101;
+pub const MIDI_LONG: i16 = 0x102;
 
 pub type Start = unsafe extern "C" fn(this: *mut c_void) -> Answer;
 pub type GetPropertyInfo = unsafe extern "C" fn(this: *mut c_void, id: u32, scope: u32, element: u32, size: *mut u32, writable: *mut u8) -> Answer;
@@ -86,6 +89,8 @@ pub type AddListener = unsafe extern "C" fn(this: *mut c_void, id: u32, listener
 pub type RemoveListener = unsafe extern "C" fn(this: *mut c_void, id: u32, listener: Listener) -> Answer;
 pub type ChangeNotify = unsafe extern "C" fn(this: *mut c_void, notify: Pull, user: *mut c_void) -> Answer;
 pub type Schedule = unsafe extern "C" fn(this: *mut c_void, events: *const ParamEvent, count: u32) -> Answer;
+pub type Midi = unsafe extern "C" fn(this: *mut c_void, status: u32, a: u32, b: u32, time: u32) -> Answer;
+pub type MidiLong = unsafe extern "C" fn(this: *mut c_void, bytes: *const u8, count: u32) -> Answer;
 pub type Render = unsafe extern "C" fn(this: *mut c_void, flags: *mut u32, time: *const Time, bus: u32, frames: u32, to: *mut Buffers) -> Answer;
 
 // ---- 性質 ----
@@ -118,6 +123,7 @@ pub const CLUMP_NAME: u32 = 35;
 pub const PRESENT_PRESET: u32 = 36;
 pub const OFFLINE_RENDER: u32 = 37;
 pub const VALUE_FROM_STRING: u32 = 38;
+pub const INSTRUMENT_COUNT: u32 = 1000;
 /// 検査の道具だけが使う。64000 からは、作り手が自由に使ってよい番号
 pub const INSPECTOR: u32 = 64_118;
 /// 窓を作る組（クラス）の名前と、それが入っている場所

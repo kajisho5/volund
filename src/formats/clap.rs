@@ -8,6 +8,7 @@ use crate::glue::{Curve, Knobs, Reading};
 use crate::runtime::denormals::NoDenormals;
 use crate::runtime::engine::{Io, Place};
 use crate::runtime::inspect::{INSPECTOR, Inspector};
+use crate::runtime::keys::Message;
 use crate::runtime::instance::{ASK_REPORT, ASK_RESTART, Note, Product, Stage, catch_panics, shielded};
 use crate::runtime::room::Room;
 use crate::runtime::state::read_state;
@@ -60,6 +61,24 @@ mod gui;
 enum Event {
     Turn { param: u32, value: f64 },
     Move(abi::Transport),
+    Note(Message),
+}
+
+/// −1 なら全部、という番号
+fn one(n: i16) -> Option<u8> {
+    u8::try_from(n).ok()
+}
+/// ない鍵や、ないチャンネルなら None
+fn note(kind: u16, v: &abi::NoteEvent) -> Option<Message> {
+    if v.key > 127 || v.channel > 15 {
+        return None;
+    }
+    let (channel, key, force) = (one(v.channel), one(v.key), v.velocity as f32);
+    Some(match kind {
+        abi::NOTE_ON => Message::On { channel: channel.unwrap_or(0), key: key?, force },
+        abi::NOTE_OFF => Message::Off { channel, key, force },
+        _ => Message::Cut { channel, key },
+    })
 }
 
 /// # Safety
@@ -84,6 +103,10 @@ unsafe fn events(events: *const abi::InputEvents) -> impl Iterator<Item = (usize
                     Event::Turn { param: v.param, value: v.value }
                 }
                 abi::TRANSPORT if holds(size_of::<abi::Transport>()) => Event::Move(at.cast::<abi::Transport>().read_unaligned()),
+                kind @ (abi::NOTE_ON | abi::NOTE_OFF | abi::NOTE_CHOKE) if holds(size_of::<abi::NoteEvent>()) => {
+                    Event::Note(note(kind, &at.cast::<abi::NoteEvent>().read_unaligned())?)
+                }
+                abi::MIDI if holds(size_of::<abi::MidiEvent>()) => Event::Note(Message::from_midi(at.cast::<abi::MidiEvent>().read_unaligned().data)?),
                 _ => return None,
             };
             Some((head.time as usize, event))
@@ -267,16 +290,19 @@ impl Plugin {
                     self.send_writes(stage, b.out_events, from.min(frames - 1));
                 }
             };
-            // つまみの変化は、その時刻以降の最初の格子で効かせる。曲の位置は、その時刻ちょうどで変える
+            // つまみの変化は、その時刻以降の最初の格子で効かせる。曲の位置と音符は、その時刻ちょうど。
+            // 音符を受け取る製品では、つまみのために先へ進むと、間の音符が遅れるので、いつもその時刻で切る
+            let exact = it.info().notes;
             let mut at = 0;
             for (time, event) in events(b.in_events) {
                 let time = time.min(frames);
-                let to = if matches!(event, Event::Move(_)) { time } else { stage.next_head(at, time).min(frames) };
+                let to = if exact || matches!(event, Event::Move(_)) { time } else { stage.next_head(at, time).min(frames) };
                 run(stage, at, to);
                 at = at.max(to);
                 match event {
                     Event::Move(t) => self.place(stage, &t, at - time),
                     Event::Turn { param, value } => self.turn(stage, param, value),
+                    Event::Note(message) => stage.note(message),
                 }
             }
             run(stage, at, frames);
@@ -300,14 +326,14 @@ impl Plugin {
     fn port(&self, index: u32, input: bool) -> Option<abi::PortInfo> {
         let it = &self.unit.it;
         let side = input && index == 1 && it.side_channels() > 0;
-        if index > 0 && !side {
+        if (index > 0 && !side) || (input && it.info().instrument) {
             return None;
         }
         let channels = if side { it.side_channels() } else { it.main_channels() };
         let (id, name, pair) = match (side, input) {
             (true, _) => (SIDE, "Sidechain", abi::NOTHING),
             (_, true) => (INPUT, "Input", OUTPUT),
-            (_, false) => (OUTPUT, "Output", INPUT),
+            (_, false) => (OUTPUT, "Output", if it.info().instrument { abi::NOTHING } else { INPUT }),
         };
         Some(abi::PortInfo {
             id,
@@ -334,11 +360,14 @@ impl Plugin {
                 return None;
             }
             match (r.index, r.input) {
-                (0, true) => input = channels,
+                (0, true) if !it.info().instrument => input = channels,
                 (0, false) => output = channels,
                 (1, true) if side > 0 => side = channels,
                 _ => return None,
             }
+        }
+        if it.info().instrument {
+            input = output;
         }
         (input == output && it.can_layout(input, side)).then_some((input, side))
     }
@@ -431,6 +460,9 @@ impl Plugin {
         if let Some((_, table)) = gui::tables().into_iter().find(|(name, _)| *name == id) {
             return table;
         }
+        if id == abi::NOTE_PORTS && self.unit.it.info().notes {
+            return at(&NOTE_PORTS);
+        }
         if id == abi::GAIN_METERING && self.unit.it.info().readouts.iter().any(|r| matches!(r.reading, Reading::Drop { .. })) {
             return at(&GAIN_METERING);
         }
@@ -462,10 +494,23 @@ unsafe fn give<T>(to: *mut T, answer: Option<T>) -> bool {
 // SAFETY（ここから下の answer! の中）：渡されるポインターは、CLAP の決まりのとおり、ホストが用意した正しいもの
 
 static PORTS: abi::AudioPorts = abi::AudioPorts {
-    count: answer!(|me, input: bool| -> u32 { if input && me.unit.it.side_channels() > 0 { 2 } else { 1 } }),
+    count: answer!(|me, input: bool| -> u32 { match input {
+        true if me.unit.it.info().instrument => 0,
+        true if me.unit.it.side_channels() > 0 => 2,
+        _ => 1,
+    } }),
     get: answer!(|me, index: u32, input: bool, to: *mut abi::PortInfo| -> bool {
         // SAFETY: 上に書いたとおり
         unsafe { give(to, me.port(index, input)) }
+    }),
+};
+
+static NOTE_PORTS: abi::NotePorts = abi::NotePorts {
+    count: answer!(|_me, input: bool| -> u32 { input.into() }),
+    get: answer!(|_me, index: u32, input: bool, to: *mut abi::NotePortInfo| -> bool {
+        let port = abi::NotePortInfo { id: 0, dialects: abi::DIALECT_CLAP | abi::DIALECT_MIDI, preferred: abi::DIALECT_CLAP, name: text("Notes") };
+        // SAFETY: 上に書いたとおり
+        unsafe { give(to, (index == 0 && input).then_some(port)) }
     }),
 };
 

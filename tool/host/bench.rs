@@ -1,7 +1,7 @@
 //! 検査の作業台：同じ音、同じつまみの動きを、いろいろな条件でプラグインに通す
 
 use super::look;
-use super::plugin::{Block, CHANNELS, Done, Module, Param, Plugin, Point, Stop, Transport};
+use super::plugin::{Block, CHANNELS, Done, Key, Module, Param, Plugin, Point, Stop, Transport};
 use crate::text::say;
 use super::watch::thread_time;
 use std::cell::RefCell;
@@ -63,6 +63,50 @@ impl Sound {
     }
 }
 
+/// いちばん短い音符と、いちばん長い音符（秒）
+const NOTE: (f64, f64) = (0.06, 0.56);
+
+/// 弾く音符。音の鳴っている所で、和音になるように重ねて押し、鳴り終わる所で全部離す。
+/// 時刻は、ブロックにも格子にも合わせない。秒で決めてからサンプルに直すので、どのレートでも同じ曲になる
+pub fn phrase(sound: &Sound, rate: f64) -> Vec<Key> {
+    const QUIET: usize = 64; // これだけ続けて 0 なら、無音
+    const NOTES: [u8; 7] = [0, 3, 5, 7, 10, 12, 15];
+    let (mut r, mut all, mut at) = (Random::new(77), Vec::new(), 0);
+    // 音の終わりまで押している鍵も、最後のサンプルで離す。離さないと、続きを無音で流す検査で、鳴りっぱなしになる
+    let last = sound.frames().saturating_sub(1);
+    let is_loud = |i: usize| sound.channels.iter().any(|x| x[i] != 0.0);
+    while let Some(start) = (at..sound.frames()).find(|&i| is_loud(i)) {
+        let mut end = start + 1;
+        while let Some(next) = (end..sound.frames().min(end + QUIET)).find(|&i| is_loud(i)) {
+            end = next + 1;
+        }
+        let sample = |seconds: f64| start + (seconds * rate).round() as usize;
+        let mut time = 0.0; // start から数えた秒
+        let mut held: Vec<(f64, u8)> = Vec::new(); // 離す時刻と、鍵
+        while sample(time) < end {
+            // 乱数は、弾かない回でも同じ数だけ使う
+            let key = 41 + NOTES[r.below(NOTES.len())] + 12 * r.below(3) as u8;
+            let [force, long, wait] = [0.25 + 0.75 * r.unit(), NOTE.0 + (NOTE.1 - NOTE.0) * r.unit(), 0.03 + 0.12 * r.unit()];
+            if sample(time) < last && !held.iter().any(|one| one.1 == key) {
+                all.push(Key { time: sample(time), key, force: force as f32 });
+                held.push((time + long, key));
+            }
+            time += wait;
+            held.retain(|&(off, key)| {
+                let over = off <= time;
+                if over {
+                    all.push(Key { time: sample(off).min(end).min(last), key, force: 0.0 });
+                }
+                !over
+            });
+        }
+        all.extend(held.into_iter().map(|(_, key)| Key { time: end.min(last), key, force: 0.0 }));
+        at = end;
+    }
+    all.sort_by_key(|key| (key.time, key.force > 0.0)); // 同じ時刻なら、離すのが先
+    all
+}
+
 pub fn decibels(x: f64) -> f64 {
     20.0 * x.max(1e-12).log10()
 }
@@ -100,6 +144,7 @@ pub type Values = Vec<f64>;
 pub struct Take {
     pub input: Sound,
     pub side: Sound, // 空なら、サイドチェーンはつながっていない
+    pub keys: Vec<Key>, // 弾く音符。時刻の順
     pub curves: Vec<Curve>,
     pub from: i64,                             // 曲の中の、始める所（サンプル）
     pub transport: Rc<dyn Fn(i64) -> Transport>, // 曲の中の位置 → ホストが教える値
@@ -116,7 +161,18 @@ impl Take {
             curve.knots.extend(rest.map(|knot| Knot { time: knot.time - start, value: knot.value }));
             curve
         });
-        Take { input: cut(&self.input), side: cut(&self.side), curves: curves.collect(), from: self.from + start as i64, transport: self.transport.clone() }
+        // 始めの所で押さえていた鍵は、そこで押し直す
+        let mut keys: Vec<Key> = Vec::new();
+        for key in self.keys.iter().filter(|key| key.time < part.end) {
+            if key.time >= start {
+                keys.push(Key { time: key.time - start, ..*key });
+            } else if key.force > 0.0 {
+                keys.push(Key { time: 0, ..*key });
+            } else {
+                keys.retain(|held| held.key != key.key);
+            }
+        }
+        Take { input: cut(&self.input), side: cut(&self.side), keys, curves: curves.collect(), from: self.from + start as i64, transport: self.transport.clone() }
     }
     /// `part` の間、つまみを `value` に留める。`normal` は、動きのないつまみの、ふだんの値
     pub fn hold(&mut self, param: usize, normal: f64, part: Range<usize>, value: f64) {
@@ -232,13 +288,18 @@ pub fn timed(p: &mut dyn Plugin, take: &Take, blocks: &[usize]) -> Done<(Sound, 
     let total = take.input.frames();
     let mut out = Sound::silence(p.face().channels, total);
     let mut automation = Automation::new(&take.curves, p.draws_lines(), take.from);
-    let (mut points, mut spent, mut at) = (Vec::new(), 0, 0);
+    let (mut points, mut keys, mut spent, mut at) = (Vec::new(), Vec::new(), 0, 0);
+    let mut left = &take.keys[..];
     for length in blocks.iter().cycle() {
         if at >= total {
             break;
         }
         let frames = (*length).min(total - at);
         automation.collect(&(at..at + frames), &mut points);
+        let (now, later) = left.split_at(left.partition_point(|key| key.time < at + frames));
+        keys.clear();
+        keys.extend(now.iter().map(|key| Key { time: key.time - at, ..*key }));
+        left = later;
         let mut output = <[&mut [f32]; CHANNELS]>::default();
         output.iter_mut().zip(&mut out.channels).for_each(|(to, x)| *to = &mut x[at..at + frames]);
         let block = Block {
@@ -247,6 +308,7 @@ pub fn timed(p: &mut dyn Plugin, take: &Take, blocks: &[usize]) -> Done<(Sound, 
             side: (!take.side.channels.is_empty()).then(|| take.side.part(at, frames)),
             output,
             points: &points,
+            keys: &keys,
             transport: (take.transport)(take.from + at as i64),
         };
         let began = thread_time();
@@ -266,6 +328,8 @@ pub struct Bench<'a> {
     pub params: Vec<Param>,
     pub channels: usize,
     pub side_channels: usize,
+    pub inputs: usize, // 音の入力。楽器なら 0
+    pub notes: bool,
     pub mix: Option<usize>,
     pub bypass: Option<usize>,
     pub framed: Vec<bool>,   // 共通の枠のつまみか
@@ -276,10 +340,13 @@ impl<'a> Bench<'a> {
     pub fn new(module: &'a dyn Module, options: Options) -> Done<Self> {
         let mut p = module.create()?;
         let (params, channels, side_channels) = (p.face().params.clone(), p.face().channels, p.face().side_channels);
+        let (inputs, notes) = (p.face().inputs, p.face().notes);
         let mut bench = Bench {
             module,
             channels,
             side_channels,
+            inputs,
+            notes,
             mix: params.iter().rposition(|p| Some(p.id) == options.mix),
             bypass: params.iter().rposition(|p| p.bypass),
             framed: params.iter().map(|p| options.frame.contains(&p.id)).collect(),
@@ -323,6 +390,10 @@ impl<'a> Bench<'a> {
     }
     pub fn samples(&self, seconds: f64) -> usize {
         (seconds * self.rate()) as usize
+    }
+    /// 弾く音符の、いちばん長い秒数。音を入れる製品では 0
+    pub fn longest_note(&self) -> f64 {
+        if self.inputs == 0 { NOTE.1 } else { 0.0 }
     }
     pub fn seconds(&self, frames: usize) -> f64 {
         frames as f64 / self.rate()
@@ -386,7 +457,8 @@ impl<'a> Bench<'a> {
     pub fn take(&self, input: Sound) -> Take {
         self.take_from(input, 0)
     }
-    /// 曲の `from` サンプル目から、テンポ 120 で流す。サイドチェーンの口があれば、別の雑音をつなぐ（入力が無音の所は、そちらも無音）
+    /// 曲の `from` サンプル目から、テンポ 120 で流す。サイドチェーンの口があれば、別の雑音をつなぐ（入力が無音の所は、そちらも無音）。
+    /// 音符を受け取る製品なら、入力の鳴っている所で弾き、無音になる所で全部離す
     pub fn take_from(&self, input: Sound, from: i64) -> Take {
         let mut side = Sound::noise(self.side_channels, input.frames(), 1000);
         for i in (0..side.frames()).filter(|i| input.channels.iter().all(|x| x[*i] == 0.0)) {
@@ -398,7 +470,8 @@ impl<'a> Bench<'a> {
             let (beat, meter) = (at as f64 / rate * now.tempo / 60.0, f64::from(now.numerator));
             Transport { beat, bar: (beat / meter).floor() * meter, ..now }
         };
-        Take { input, side, curves: Vec::new(), from, transport: Rc::new(transport) }
+        let keys = if self.notes { phrase(&input, rate) } else { Vec::new() };
+        Take { input, side, keys, curves: Vec::new(), from, transport: Rc::new(transport) }
     }
 
     /// 製品が自分で値を決めるつまみ。初めに聞いたときに、試しに鳴らして調べる

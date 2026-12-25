@@ -11,6 +11,7 @@ use crate::runtime::inspect::Inspector;
 use std::collections::BTreeMap;
 use std::sync::OnceLock;
 use std::sync::atomic::{AtomicBool, AtomicPtr};
+use crate::runtime::keys::Message;
 
 // ---- Mac の代わり -------------------------------------------------------------
 
@@ -489,7 +490,9 @@ impl Host {
         let mut host = Host { face: Face(handle), handle, bell: fake::LAST_BELL.get(), feed: Box::new(feed), failures: 0, silent: false, alive };
         host.format(48000.0, 2);
         assert_eq!(host.set(abi::MAX_FRAMES, abi::GLOBAL, 0, &4096_u32), Answer::OK);
-        host.connect(0);
+        if host.info(abi::STREAM_FORMAT, abi::INPUT, 0).is_ok() {
+            host.connect(0);
+        }
         for &(param, x) in settings {
             assert_eq!(host.turn(param, x, 0), Answer::OK);
         }
@@ -1548,4 +1551,124 @@ fn au_音声スレッドでメモリを確保も解放もしない() {
     let before = alloc::calls();
     host.play(&input, &events, -3);
     assert_eq!(alloc::calls(), before);
+}
+
+// ---- 音符 -------------------------------------------------------------------
+
+fn synth() -> Host {
+    Host::new(product_of::<notes::Chimes>(&notes::SYNTH), &[])
+}
+/// 届くままのバイトの並び
+fn midi(message: Message) -> [u32; 3] {
+    let seven = |x: f32| (x * 127.0).round() as u32;
+    match message {
+        Message::On { key, force, .. } => [0x90, key.into(), seven(force)],
+        Message::Off { key, force, .. } => [0x80, key.unwrap().into(), seven(force)],
+        Message::Pedal { down, .. } => [0xb0, 64, if down { 127 } else { 0 }],
+        Message::Bend(x) => {
+            let x = 8192 + (x * 8192.0) as i32;
+            [0xe0, x as u32 & 127, x as u32 >> 7]
+        }
+        Message::Wheel(x) => [0xb0, 1, seven(x)],
+        Message::Cut { .. } => [0xb0, 120, 0],
+        Message::Calm { .. } => [0xb0, 121, 0],
+    }
+}
+fn strike(face: Face, message: Message, time: usize) -> Answer {
+    let [status, a, b] = midi(message);
+    call!(face, Midi MIDI(status, a, b, time as u32))
+}
+
+#[test]
+fn au_音符が届く() {
+    let whole = notes::plain_song();
+    for length in [1, 64, 511, 4096] {
+        let mut host = synth();
+        assert_eq!(host.start(), Answer::OK);
+        let mut out = Audio::new(whole.len());
+        for at in (0..whole.len()).step_by(length) {
+            let frames = length.min(whole.len() - at);
+            for (when, message) in notes::SONG.iter().filter(|x| (at..at + frames).contains(&x.0)) {
+                assert_eq!(strike(host.face, *message, when - at), Answer::OK);
+            }
+            host.block(at, frames, &mut out.0.each_mut().map(|c| c[at..].as_mut_ptr()));
+        }
+        assert_eq!(notes::first_difference(&out.0[0], &whole), None, "{length}");
+        assert_eq!(host.feed.pulls.get(), 0);
+    }
+}
+
+#[test]
+fn au_楽器の口() {
+    let host = synth();
+    assert_eq!([abi::INPUT, abi::OUTPUT].map(|scope| host.get::<u32>(abi::ELEMENT_COUNT, scope, 0)), [Ok(0), Ok(1)]);
+    assert_eq!(host.global::<u32>(abi::INSTRUMENT_COUNT), 0);
+    let channels: Vec<abi::Channels> = host.list(abi::SUPPORTED_CHANNELS);
+    assert!(!channels.is_empty() && channels.iter().all(|x| x.input == 0 && x.output > 0));
+    assert_eq!(strike(host.face, Message::Bend(0.0), 0), Answer::NOT_STARTED);
+    assert_eq!(host.start(), Answer::OK);
+    // 使わないもの：プログラムの切り替え、長い知らせ
+    assert_eq!(call!(host, Midi MIDI(0xc0, 5, 0, 0)), Answer::OK);
+    assert_eq!(call!(host, MidiLong MIDI_LONG([0xf0_u8, 0xf7].as_ptr(), 2)), Answer::OK);
+
+    // 音符を受け取らない製品には、入口がない
+    let plain = self::host::<Gain>(&[]);
+    let lookup = |selector| {
+        // SAFETY: 入口が返したもの
+        unsafe { ((*plain.handle().plugin.cast::<abi::Interface>()).lookup)(selector) }
+    };
+    assert!(lookup(abi::MIDI).is_null() && lookup(abi::MIDI_LONG).is_null() && !lookup(abi::RENDER).is_null());
+    assert_eq!(plain.get::<u32>(abi::INSTRUMENT_COUNT, abi::GLOBAL, 0), Err(Answer::INVALID_PROPERTY));
+}
+
+/// 画面の鍵盤のように、別のスレッドから弾かれても、鳴りっぱなしにならない
+#[test]
+fn au_別のスレッドから弾いても残らない() {
+    let mut host = synth();
+    assert_eq!(host.start(), Answer::OK);
+    let (face, ended) = (host.face, &AtomicBool::new(false));
+    let frames = 256;
+    let mut out = Audio::new(frames);
+    std::thread::scope(|scope| {
+        scope.spawn(move || {
+            let face = face; // 中のポインターだけでなく、全部を持っていく
+            for i in 0..20_000 {
+                let key = 40 + (i % 40) as u8;
+                strike(face, Message::On { channel: 0, key, force: 1.0 }, 0);
+                strike(face, Message::Off { channel: Some(0), key: Some(key), force: 0.0 }, 0);
+            }
+            ended.store(true, Ordering::Release);
+        });
+        while !ended.load(Ordering::Acquire) {
+            host.block(0, frames, &mut out.0.each_mut().map(|c| c.as_mut_ptr()));
+        }
+    });
+    for _ in 0..200 {
+        host.block(0, frames, &mut out.0.each_mut().map(|c| c.as_mut_ptr()));
+    }
+    assert!(host.silent && out.0[0].iter().all(|x| *x == 0.0));
+}
+
+/// 置き場より多く届いたら、弾けない分があっても、鳴りっぱなしにはしない
+#[test]
+fn au_音符があふれたら全部離す() {
+    let mut host = synth();
+    assert_eq!(host.start(), Answer::OK);
+    let mut out = Audio::new(512);
+    strike(host.face, Message::Pedal { channel: 0, down: true }, 0);
+    for i in 0..1500 {
+        strike(host.face, Message::On { channel: (i / 128) as u8, key: (i % 128) as u8, force: 1.0 }, 0);
+    }
+    for _ in 0..100 {
+        host.block(0, 512, &mut out.0.each_mut().map(|c| c.as_mut_ptr()));
+    }
+    assert!(host.silent);
+    strike(host.face, Message::On { channel: 0, key: 60, force: 1.0 }, 0);
+    host.block(0, 512, &mut out.0.each_mut().map(|c| c.as_mut_ptr()));
+    assert!(!host.silent);
+    strike(host.face, Message::Off { channel: Some(0), key: Some(60), force: 0.0 }, 0);
+    for _ in 0..100 {
+        host.block(0, 512, &mut out.0.each_mut().map(|c| c.as_mut_ptr()));
+    }
+    assert!(host.silent, "ペダルが踏まれたままになっている");
 }

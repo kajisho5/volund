@@ -16,6 +16,7 @@ use crate::runtime::atom::{AtomicBool, AtomicI32, AtomicPtr, AtomicU32, AtomicU6
 use crate::runtime::denormals::NoDenormals;
 use crate::runtime::engine::{Io, Place};
 use crate::runtime::inspect::Inspector;
+use crate::runtime::keys::Message;
 use crate::runtime::instance::{ASK_REPORT, ASK_RESTART, Instance, Product, Stage, catch_panics, lock, shielded};
 use crate::runtime::room::Room;
 use crate::runtime::text::copy_text;
@@ -223,6 +224,65 @@ impl Turned {
     }
 }
 
+// ---- 音符 -----------------------------------------------------------------------
+
+/// 届いた音符：ブロックの頭から数えた時刻、届いた順、中身
+pub(crate) type Played = Vec<(u32, u32, Message)>;
+const MOST_NOTES: usize = 1024;
+
+/// ホストが弾いた音符。描画のスレッドのほか、画面の鍵盤からも届く
+pub(crate) struct Struck {
+    list: Room<Played>, // 場所は初めに取ってあり、増えない
+    lost: AtomicBool,   // 受け取れなかったものがある。離した知らせかもしれないので、全部を離して、ペダルも戻す
+}
+
+impl Struck {
+    pub(crate) fn new(notes: bool) -> Self {
+        Struck { list: Room::new(Self::list(notes)), lost: AtomicBool::new(false) }
+    }
+    pub(crate) fn list(notes: bool) -> Played {
+        Vec::with_capacity(if notes { MOST_NOTES } else { 0 })
+    }
+    /// 試験で、読み書きの場所を見分ける。手順（src/tests/order.rs）の番号の順
+    #[cfg(test)]
+    pub(crate) fn spots(&self) -> Vec<usize> {
+        vec![self.lost.place()]
+    }
+    pub(crate) fn push(&self, time: u32, message: Message) {
+        // 中にいる人は、1 つ足すか、列を取り替えるだけなので、すぐに出る
+        for _ in 0..10_000 {
+            let Some(mut list) = self.list.try_enter() else {
+                std::hint::spin_loop();
+                continue;
+            };
+            if list.len() == list.capacity() {
+                break;
+            }
+            let order = list.len() as u32;
+            return list.push((time, order, message));
+        }
+        self.lost.swap(true, Ordering::Relaxed);
+    }
+    fn clear(&self) {
+        if let Some(mut list) = self.list.enter() {
+            list.clear();
+        }
+        self.lost.swap(false, Ordering::Relaxed);
+    }
+    /// 音声スレッドで受け取る。`played` は空であること
+    pub(crate) fn take(&self, played: &mut Played) {
+        if let Some(mut list) = self.list.try_enter() {
+            std::mem::swap(&mut *list, played);
+        }
+        played.sort_unstable_by_key(|x| (x.0, x.1));
+        if self.lost.load(Ordering::Relaxed) && self.lost.swap(false, Ordering::Relaxed) {
+            played.clear();
+            played.push((0, 0, Message::Cut { channel: None, key: None }));
+            played.extend((0..16).map(|channel| (0, 0, Message::Calm { channel })));
+        }
+    }
+}
+
 // ---- メインスレッドへの呼び鈴 -------------------------------------------------
 
 /// 音声スレッドで起きたことを、メインスレッドに知らせる。鳴らすだけなら、待つことも、メモリを確保することもない
@@ -279,6 +339,7 @@ struct Desk {
     memory: Buffer<f32>, // 取り寄せた音を置く。1 チャンネルに `length` 個ずつ、主、サイドチェーンの順
     length: usize,
     moves: Vec<Move>, // このブロックで動くつまみ
+    played: Played,   // このブロックで弾く音符
 }
 
 struct Listener {
@@ -302,6 +363,7 @@ pub(crate) struct Au {
     watchers: Shown<Vec<(abi::Pull, *mut c_void)>>, // 描画の前とあとに知らせる先
     song: Shown<abi::HostCallbacks>,
     turned: Turned,
+    struck: Struck,
     reset: AtomicBool, // 次のブロックの頭で、残響などを忘れる
     error: AtomicI32,  // いちばん新しい描画の失敗。読まれると消える
     listeners: Mutex<Vec<Listener>>,
@@ -328,12 +390,12 @@ type Done = Result<(), Answer>;
 impl Au {
     /// 数え（`Arc`）を 1 つ持った形で返す。close() が返す
     fn make(product: Product, mac: &'static Mac) -> *const Au {
-        let params = product.info.params.len();
-        let unit = Unit::new(product, |_| Desk { memory: Buffer::default(), length: 0, moves: Turned::list(params) });
+        let (params, notes) = (product.info.params.len(), product.info.notes);
+        let unit = Unit::new(product, |_| Desk { memory: Buffer::default(), length: 0, moves: Turned::list(params), played: Struck::list(notes) });
         let format = |channels: usize| abi::Format::usual(FIRST_RATE, channels.max(1) as u32);
         let (main, side) = (unit.it.main_channels(), unit.it.side_channels());
         let au = Arc::new_cyclic(|_own| Au {
-            interface: abi::Interface { open, close, lookup, reserved: null_mut() },
+            interface: abi::Interface { open, close, lookup: if notes { lookup_notes } else { lookup }, reserved: null_mut() },
             mac,
             instance: AtomicPtr::new(null_mut()),
             unit,
@@ -345,6 +407,7 @@ impl Au {
             watchers: Shown::new(),
             song: Shown::new(),
             turned: Turned::new(params),
+            struck: Struck::new(notes),
             reset: AtomicBool::new(false),
             error: AtomicI32::new(0),
             listeners: Mutex::default(),
@@ -385,7 +448,8 @@ impl Au {
         }
         let [input, side, output] = *lock(&self.formats);
         let sides = if self.it().info().sidechain { side.channels as usize } else { 0 };
-        if input.channels != output.channels || !self.it().layout(output.channels as usize, sides) {
+        let apart = input.channels != output.channels && !self.it().info().instrument;
+        if apart || !self.it().layout(output.channels as usize, sides) {
             return Err(Answer::FORMAT_NOT_SUPPORTED);
         }
         let mut sound = self.unit.room.enter().ok_or(Answer::NOT_STARTABLE)?;
@@ -395,6 +459,7 @@ impl Au {
         desk.memory = Buffer::new(size).map_err(|_| Answer::NOT_STARTABLE)?;
         desk.length = length;
         self.turned.clear(); // 値は、もう Instance が覚えている
+        self.struck.clear();
         self.reset.store(false, Ordering::Relaxed);
         let started = self.it().activate(stage, output.rate);
         drop(sound);
@@ -706,7 +771,11 @@ impl Au {
         let memory = desk.memory.as_mut_ptr();
         // SAFETY: 呼ぶ側の約束どおり。memory には、主とサイドチェーンの全部のチャンネルが、length 個ずつある。この関数の中は、どれも同じ
         unsafe {
-            let input = self.pull(MAIN, memory, length, main, time, frames).and_then(|x| x.ok_or(Answer::NO_CONNECTION));
+            let input = if it.info().instrument {
+                Ok(None)
+            } else {
+                self.pull(MAIN, memory, length, main, time, frames).and_then(|x| x.ok_or(Answer::NO_CONNECTION).map(Some))
+            };
             // サイドチェーンが取れなくても、主の音は止めない
             let side = if sides > 0 { self.pull(SIDE, memory.add(main * length), length, sides, time, frames).ok().flatten() } else { None };
             let mut outs = [null_mut(); 2];
@@ -721,14 +790,17 @@ impl Au {
                 if !it.is_active() {
                     return Err(Answer::BROKEN);
                 }
+                let input = input.as_ref().map_or(&[][..], |input| &input[..main]);
                 let side = side.as_ref().map_or(&[][..], |side| &side[..sides]);
-                shielded(|| self.run(stage, &mut desk.moves, &input[..main], side, outs, frames)).map_err(|_| {
+                let events = (&mut desk.moves, &mut desk.played);
+                shielded(|| self.run(stage, events, input, side, outs, frames)).map_err(|_| {
                     it.fail(stage);
                     Answer::BROKEN
                 })
             });
             if heard.is_err() {
                 desk.moves.clear();
+                desk.played.clear();
                 hush(outs, frames);
             }
             *flags = if matches!(heard, Ok(true)) { *flags & !abi::IS_SILENCE } else { *flags | abi::IS_SILENCE };
@@ -741,7 +813,7 @@ impl Au {
     /// # Safety
     /// 部屋に入っている間に呼ぶこと。null でないポインターからは、`frames` 個の読み書きができること
     #[inline]
-    unsafe fn run(&self, stage: &mut Stage, moves: &mut Vec<Move>, input: &[*const f32], side: &[*const f32], outs: &[*mut f32], frames: usize) -> bool {
+    unsafe fn run(&self, stage: &mut Stage, (moves, played): (&mut Vec<Move>, &mut Played), input: &[*const f32], side: &[*const f32], outs: &[*mut f32], frames: usize) -> bool {
         let it = self.it();
         if self.reset.load(Ordering::Relaxed) && self.reset.swap(false, Ordering::Relaxed) {
             stage.reset(it);
@@ -750,17 +822,29 @@ impl Au {
         // SAFETY: 呼ぶ側の約束どおり
         stage.place(&unsafe { self.place() });
         self.turned.take(stage, it, moves);
+        if it.info().notes {
+            self.struck.take(played);
+        }
+        let mut played = played.drain(..).peekable();
         let mut left = [null_mut(); 2];
         // SAFETY: 同じ
         let io = unsafe { Io::new(input, side, apart(outs, frames, &mut left)) };
 
-        let piece = |stage: &mut Stage, mut from, to| {
+        let run = |stage: &mut Stage, mut from, to| {
             while from < to {
                 from = stage.run(&io, from, to);
                 if stage.has_writes() {
                     self.note_writes(stage);
                 }
             }
+        };
+        let mut piece = |stage: &mut Stage, mut from: usize, to: usize| {
+            while let Some((time, _, message)) = played.next_if(|x| (x.0 as usize) < to) {
+                run(stage, from, time as usize);
+                from = from.max(time as usize);
+                stage.note(message);
+            }
+            run(stage, from, to);
         };
         // 時刻の決まっている変化を、格子の頭ごとに読む
         let (mut at, mut next) = (0, 0);
@@ -774,6 +858,7 @@ impl Au {
             moves.iter_mut().for_each(|m| m.advance(head as f64, stage, it));
         }
         piece(stage, at, frames);
+        played.for_each(|x| stage.note(x.2)); // このブロックより先の時刻のもの
         for mut m in moves.drain(..) {
             // 線は、ブロックの終わりまで。続きは、次のブロックでまた届く。跳ぶものは、このブロックより先の時刻でも入れておく
             m.advance(if m.start < m.end { frames as f64 } else { f64::INFINITY }, stage, it);
@@ -881,7 +966,7 @@ unsafe fn given<T: Copy>(from: *const c_void, size: u32, least: usize) -> Result
 impl Au {
     fn elements(&self, scope: u32) -> Result<u32, Answer> {
         match scope {
-            abi::INPUT => Ok(if self.it().info().sidechain { 2 } else { 1 }),
+            abi::INPUT => Ok(u32::from(!self.it().info().instrument) + u32::from(self.it().info().sidechain)),
             abi::GLOBAL | abi::OUTPUT => Ok(1),
             abi::GROUP | abi::PART => Ok(0),
             _ => Err(Answer::INVALID_SCOPE),
@@ -1012,12 +1097,13 @@ impl Au {
                 }),
                 abi::SUPPORTED_CHANNELS => {
                     let all = [(it.info().mono, 1), (it.info().stereo, 2)].into_iter().filter(|x| x.0);
-                    let all: Vec<_> = all.map(|x| abi::Channels { input: x.1, output: x.1 }).collect();
+                    let all: Vec<_> = all.map(|x| abi::Channels { input: if it.info().instrument { 0 } else { x.1 }, output: x.1 }).collect();
                     if let Some(reply) = reply {
                         reply.put(&all);
                     }
                     Ok((size_of_val(&all[..]), false))
                 }
+                abi::INSTRUMENT_COUNT if it.info().instrument => one(reply, false, || Ok(0_u32)), // 音色は 1 つ
                 abi::MAX_FRAMES => one(reply, still, || Ok(self.most_frames.load(Ordering::Relaxed))),
                 abi::BYPASS => {
                     let i = self.bypass()?;
@@ -1326,6 +1412,16 @@ methods! {
         // SAFETY: 上に書いたとおり
         unsafe { me.render(flags, time, bus, frames, to) }
     }
+    fn midi(me, status: u32, a: u32, b: u32, time: u32) {
+        if !me.is_started() {
+            return Answer::NOT_STARTED;
+        }
+        if let Some(message) = Message::from_midi([status as u8, a as u8, b as u8]) {
+            me.struck.push(time, message);
+        }
+        Answer::OK
+    }
+    fn midi_long(_me, _bytes: *const u8, _count: u32) { Answer::OK } // 使わない
     fn add_notify(me, call: abi::Pull, user: *mut c_void) {
         me.watchers.change(&me.unit.room, |before| Some(before.into_iter().flatten().copied().chain([(call, user)]).collect()));
         Answer::OK
@@ -1350,6 +1446,14 @@ unsafe extern "C" fn close(this: *mut c_void) -> Answer {
 }
 
 /// 番号で言われた関数。ないものは null
+unsafe extern "C" fn lookup_notes(selector: i16) -> *const c_void {
+    match selector {
+        abi::MIDI => midi as abi::Midi as *const c_void,
+        abi::MIDI_LONG => midi_long as abi::MidiLong as *const c_void,
+        // SAFETY: 番号を見るだけ
+        _ => unsafe { lookup(selector) },
+    }
+}
 unsafe extern "C" fn lookup(selector: i16) -> *const c_void {
     match selector {
         abi::INITIALIZE => initialize as abi::Start as *const c_void,

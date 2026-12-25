@@ -49,6 +49,7 @@ first-blade/
 | `pitch` | Changes only the pitch |
 | `crusher` | Lowers the resolution of the sound |
 | `stereo` | Sets the width, and where the lows sit |
+| `synth` | A synth played from a keyboard, with chords, pedal and pitch bend |
 
 With `--lang en`, the comments and help texts in these files are in English. Everything else is the same.
 
@@ -140,7 +141,7 @@ An unknown item is an error, so that a typo is never missed.
 | `build.linker` | | `volund` | `volund` links with the tools that come with Rust. `system` links with the tools of this computer, for products that use C or C++ code (chapter 13) |
 | `audio.layouts` | | `mono`, `stereo` | Input and output have the same count |
 | `audio.sidechain` | | `false` | `true` adds a second input |
-| `audio.midi_in` | | `false` | `true` receives MIDI |
+| `audio.midi_in` | | `false` | `true` lets an effect receive notes too. An instrument receives them without it (5.6) |
 | `audio.live` | | `process` | What happens when the recording switch is on. `process` processes with a latency of 0. `bypass` passes the sound through (8.2) |
 | `audio.replay` | | `true` | `false` does not use the replay memory (8.3) |
 | `frame.mix` and the like | | `false` | Chapter 8. Bypass is always there. For `mix`, the initial value (0 to 100) can be given instead of `true` |
@@ -187,7 +188,8 @@ An unknown item is an error, so that a typo is never missed.
 - Writing a `look` that draws a choice between steps for a continuous value is an error. Writing one that cannot be used for the given steps has no effect, and `check` warns about it. Both messages list the ones you can use.
 - `skew` needs `k`. The range of `fader` is fixed at −100 to 10 dB.
 - Without `page`, the product's parameters come first and the frame's after them (without Bypass), 8 to a page.
-- The features `audio-effect`, `mono` and `stereo` are added automatically. Instrument features are refused.
+- The features `audio-effect`, `instrument`, `mono` and `stereo` are added automatically.
+- Any of `synthesizer`, `sampler`, `drum` and `drum-machine` makes the product an instrument (5.6). They cannot be mixed with the features of an effect.
 - For an item that does not work yet, `check` shows a warning.
 
 ## 4. volund.lock
@@ -314,6 +316,43 @@ if self.left > 0 {
 - It runs on the audio thread, so the rules in 6.5 apply. Do not allocate memory on a press.
 - If the DAW makes a separate instance for an export, that one does not hear about presses.
 
+### 5.6 Instruments and notes
+
+With `synthesizer`, `sampler`, `drum` or `drum-machine` in `plugin.features`, the product is an instrument. It has no audio input; it receives notes and plays them.
+
+```toml
+[plugin]
+features = ["synthesizer"]
+```
+
+The product receives notes in `note()` (6.3). Chords, handing over voices and the pedal are taken care of by the part `Voices` and by VOLUND.
+
+```rust
+fn note(&mut self, p: &Params, _: &Context, note: &Note) {
+    if let Some(voice) = self.voices.play(note) {
+        voice.set(p); // hand the settings to the voice that just started
+    }
+}
+```
+
+| `Note` | What it is |
+| --- | --- |
+| `key` | Number of the key. 60 is middle C |
+| `on` | `true` when pressed, `false` when released |
+| `force` | How hard it was pressed, or how fast it was released (0 to 1) |
+| `channel` | MIDI channel (0 to 15) |
+| `hz()` | The pitch. The A above middle C (69) is 440 Hz |
+
+- `process()` is split exactly at the time of each note, and `note()` is called in between. The product need not care at which sample a note falls. At the start of a grid cell, it comes after `control()`.
+- A release arrives once for each pressed key, and only for those. A key released while the sustain pedal is down counts as released when the pedal goes up. If a key is pressed again while it is held, it is released first.
+- Read pitch bend and modulation with `b.bend(i)` and `b.wheel(i)` (6.2).
+- While any key is held, there is no rest (7.4). `tail()` returns the time from releasing every key until the sound has fallen by 80 dB.
+- When playback stops, the position in the song jumps or Bypass goes off, `reset()` is called and held keys are forgotten.
+- The frame has only Bypass and Output. `frame.mix`, `frame.autogain`, `frame.delta` and `audio.sidechain` cannot be written for an instrument. During Bypass it is silent.
+- An effect with `audio.midi_in = true` receives both audio and notes. While notes are held it does not rest, even if the input is silent.
+- Products that receive notes do not use replay memory (8.3) yet.
+- Changes of pitch or level per note (such as MPE) are not there yet.
+
 ## 6. The Rust API
 
 ### 6.1 Example (all of the DSP)
@@ -403,6 +442,8 @@ Also available inside a product (`control()` receives `cx`, `process()` receives
 | `cx.write(&p.drive, v)`, `b.write(…)` | The product decides a value itself and has the host record it (for learn buttons and the like; 7.5) |
 | `b.show(&p.gr, v)`, `cx.show(…)` | Hands a measured value to a meter in the window (5.4). For a button, hands over a progress of 0 to 1 |
 | `cx.pressed(&p.learn)` | Whether a button in the window was pressed (5.5) |
+| `b.bend(i)`, `cx.bend()` | Pitch bend, −2 to +2 semitones (5.6) |
+| `b.wheel(i)`, `cx.wheel()` | Modulation wheel, 0 to 1 |
 | `gain(dB)` | Turns dB into a gain. From −120 to +60 dB the error is below one part in a million (measured) |
 
 ### 6.3 Functions you write
@@ -414,12 +455,11 @@ Only `type Params = Params;` and `process()` are required. `p` is always `&Param
 | `prepare(&mut self, p, s: &Setup)` | Before the sound starts, when the sample rate and so on are known. Storage for audio state is handed out here as well. `reset()` always follows | main |
 | `reset(&mut self)` | After `prepare()`, on stop, on a jump, and when returning from rest (7.4) or replay (8.3). Clears all audio state, so that it is the same as a new instance | audio; main after `prepare()` |
 | `control(&mut self, p, cx: &Context)` | Once at the start of a grid cell, and once more right before `reset()` (not always when returning from a fault or from replay), so that `tail()` and `memory()` answer for the current settings from the beginning | audio; main after `prepare()` |
+| `note(&mut self, p, cx: &Context, note: &Note)` | At the time of a note (5.6). Does nothing by default | audio |
 | `process(&mut self, p, b: &mut Block)` | One or more times within a grid cell. `frames()` is 1 to 32 | audio |
 | `latency(&self, p) -> usize` | After `prepare()`. Returns the number of samples. Default 0 | main |
 | `tail(&self, p) -> f64` | Returns the seconds until the sound falls by 80 dB after the input stops. Default 0.1. If it never ends, `f64::INFINITY` | audio; main after `prepare()` |
 | `memory(&self, p) -> f64` | How many seconds back the sound still affects the sound now (down to −120 dB). Default 1.5 times `tail()`. It may change with the parameters | audio |
-
-There are no functions yet for `audio.midi_in`. Their shape will be decided when they are made.
 
 What `Setup` contains:
 
@@ -862,6 +902,12 @@ Water, fire and light. They move when touched and when sound arrives. Press twic
 | `smoke` | Smoke. Threads that come apart. Wave them away |
 | `sand` | Sand. Sand gathers where the plate stands still |
 | `grass` | Grass. Part it with your finger |
+| `glass` | Cut glass. Each facet shows the wave behind it from another side. Loud notes crack it, and it heals |
+| `anvil` | An anvil. The hammer lands on every note and sparks fly. Tap to strike |
+| `breath` | Breath. Air parts around something unseen that swells with the sound |
+| `tide` | The tide. Louder is higher water. Drag the moon and the tide follows |
+| `wire` | One string, shaking in the shape of the harmonics that sound. Pull it and let go |
+| `ember` | Embers. Coals that heat from the core. Drag to blow on them |
 
 Graphs, solids, water, fire and light use no images: every frame is computed. They are all 246 high and fill the width. Once the sound stops and the motion settles, drawing stops too.
 
@@ -1091,7 +1137,7 @@ The shape of `--json` is the same for all commands. Standard output contains thi
 | --- | --- | --- |
 | S01 | The same sound at other block sizes (1, 7, 32, 64, 480, 1024, 4096) | The difference is below −120 dBFS |
 | S02 | 6 sample rates from 44.1 to 192 kHz | S and P pass at all of them. The levels at 192 kHz and 96 kHz differ by at most 3 dB |
-| S03 | The reported latency and the measured one | They differ by 0 samples. No sound at all is a failure |
+| S03 | The reported latency and the measured one | They differ by 0 samples. An instrument starts within 1 ms of the key. No sound at all is a failure |
 | S04 | The reported tail | It is at least as long as the measured one |
 | S05 | After `reset()` | No sound remains. The next sound is bit-identical to that of a new instance |
 | S06 | NaN, ∞ and extremely large input | Back to finite values by the next block |
@@ -1101,11 +1147,11 @@ The shape of `--json` is the same for all commands. Standard output contains thi
 | S10 | The same export twice | Bit-identical |
 | S11 | Odd values for the tempo, the time signature and the bar position | No crash, and at most 5 times the time |
 | S12 | Mono, stereo, no side-chain | No crash, and finite values. In mono the second channel is not read. With the side-chain switched off and with silence on it, the difference stays below −120 dBFS |
-| S13 | Mix at 0 %, and Bypass | Below −120 dBFS from the dry signal with the latency compensated |
+| S13 | Mix at 0 %, and Bypass | Below −120 dBFS from the dry signal with the latency compensated. Bypass silences an instrument |
 | S14 | The sound of songs from previous versions | The difference from the recorded sound is below −120 dBFS. The committed records are intact |
 | S15 | The recording switch | Both the reported and the measured latency are 0 samples. Products with `bypass` give the dry signal |
 | S16 | Changing parameters and input during replay | After the time given in 8.3, below −120 dBFS from the sound made by computing alone |
-| S17 | Playing from the middle | After `memory()` seconds, below −120 dBFS from the sound played from the start |
+| S17 | Playing from the middle | After `memory()` seconds (for an instrument, counted from when the keys held before are up), below −120 dBFS from the sound played from the start |
 | S18 | Sound returned from the replay memory | Bit-identical if it is the same from the start, below −120 dBFS where it was computed again |
 | S19 | Pressing the buttons in the window | No crash, finite values. The sound after a press differs by less than −120 dBFS between block lengths. The product asks about every button with `cx.pressed()` |
 

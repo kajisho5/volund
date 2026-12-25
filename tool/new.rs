@@ -41,7 +41,7 @@ macro_rules! templates {
         }),*];
     };
 }
-templates!("drive" "eq" "compressor" "limiter" "gate" "deesser" "multiband" "delay" "reverb" "chorus" "phaser" "pitch" "crusher" "stereo");
+templates!("drive" "eq" "compressor" "limiter" "gate" "deesser" "multiband" "delay" "reverb" "chorus" "phaser" "pitch" "crusher" "stereo" "synth");
 
 /// `{{日本語|英語}}` の、片方だけを残す
 fn one_language(text: &str) -> String {

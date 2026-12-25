@@ -1,7 +1,7 @@
 //! .clap を開いて動かす
 
 use super::library::Library;
-use super::plugin::{Block, CHANNELS, Done, ENDLESS, Face, Fixed, Heard, Module, Param, Plugin, Point, read_text, refused};
+use super::plugin::{Block, CHANNELS, Done, ENDLESS, Face, Fixed, Heard, Key, Module, Param, Plugin, Point, read_text, refused};
 use super::watch::Call;
 use std::ffi::{CStr, CString, c_char, c_void};
 use std::mem::MaybeUninit;
@@ -78,16 +78,34 @@ fn header<T>(time: usize, kind: u16) -> abi::Header {
     abi::Header { size: size_of::<T>() as u32, time: time as u32, space: abi::CORE_SPACE, kind, flags: 0 }
 }
 
+/// 届ける知らせ
+enum Event {
+    Param(abi::ParamValue),
+    Note(abi::NoteEvent),
+}
+impl Event {
+    fn header(&self) -> &abi::Header {
+        match self {
+            Event::Param(it) => &it.header,
+            Event::Note(it) => &it.header,
+        }
+    }
+}
+
 /// 呼んでいる間だけ使う、届ける知らせの並び
-fn sender(events: &Vec<abi::ParamValue>) -> abi::InputEvents {
+fn sender(events: &Vec<Event>) -> abi::InputEvents {
     unsafe extern "C" fn size(list: *const abi::InputEvents) -> u32 {
         // SAFETY: 上に書いたとおり
-        unsafe { &*(*list).ctx.cast::<Vec<abi::ParamValue>>() }.len() as u32
+        unsafe { &*(*list).ctx.cast::<Vec<Event>>() }.len() as u32
     }
     unsafe extern "C" fn get(list: *const abi::InputEvents, i: u32) -> *const abi::Header {
         // SAFETY: 上に書いたとおり
-        let events = unsafe { &*(*list).ctx.cast::<Vec<abi::ParamValue>>() };
-        events.get(i as usize).map_or(null(), |event| from_ref(event).cast())
+        let events = unsafe { &*(*list).ctx.cast::<Vec<Event>>() };
+        // 形ごとの全部を読めるように、頭だけでなく、中身そのものの場所を渡す
+        events.get(i as usize).map_or(null(), |event| match event {
+            Event::Param(it) => from_ref(it).cast(),
+            Event::Note(it) => from_ref(it).cast(),
+        })
     }
     abi::InputEvents { ctx: from_ref(events).cast_mut().cast(), size: Some(size), get: Some(get) }
 }
@@ -125,7 +143,7 @@ struct ClapPlugin<'a> {
     render: Option<&'a abi::Render>,
     face: Face,
     ranges: Vec<Range>,
-    events: Vec<abi::ParamValue>,
+    events: Vec<Event>,
     heard: Heard,
     asked: Fixed<Asked>,
     _host: Fixed<abi::Host>,
@@ -200,10 +218,11 @@ impl<'a> ClapPlugin<'a> {
             call!(self.plugin, ports => get(index, input, info.as_mut_ptr())).then(|| unsafe { info.assume_init() }.channels as usize)
         };
         let [main, back, side] = [(0, false), (0, true), (1, true)].map(|(index, input)| channels(index, input).unwrap_or(0));
-        if !(1..=CHANNELS).contains(&main) || back != main || side > CHANNELS {
+        let notes = find::<abi::NotePorts>(self.plugin, abi::NOTE_PORTS).is_some_and(|ports| call!(self.plugin, ports => count(true)) > 0);
+        if !(1..=CHANNELS).contains(&main) || !(back == main || back == 0 && notes) || side > CHANNELS {
             return refused("audio-ports");
         }
-        (self.face.channels, self.face.side_channels) = (main, side);
+        (self.face.channels, self.face.inputs, self.face.notes, self.face.side_channels) = (main, back, notes, side);
         Ok(())
     }
     fn read_params(&mut self) -> Done<()> {
@@ -254,8 +273,22 @@ impl<'a> ClapPlugin<'a> {
                 key: -1,
                 value: self.plain(point.param, point.value),
             };
-            self.events.push(event);
+            self.events.push(Event::Param(event));
         }
+    }
+    fn add_keys(&mut self, keys: &[Key]) {
+        for key in keys {
+            let on = key.force > 0.0;
+            self.events.push(Event::Note(abi::NoteEvent {
+                header: header::<abi::NoteEvent>(key.time, if on { abi::NOTE_ON } else { abi::NOTE_OFF }),
+                note: -1,
+                port: 0,
+                channel: 0,
+                key: key.key.into(),
+                velocity: key.force.into(),
+            }));
+        }
+        self.events.sort_by_key(|event| event.header().time); // 同じ時刻なら、つまみが先
     }
 }
 
@@ -283,9 +316,10 @@ impl Plugin for ClapPlugin<'_> {
                 let kind = if n == 2 { abi::STEREO } else { abi::MONO };
                 abi::PortRequest { input, index, channels: n as u32, kind: kind.as_ptr(), details: null() }
             };
-            let wanted = [port(true, 0, channels), port(false, 0, channels), port(true, 1, side_channels)];
-            let count = if now.1 > 0 { 3 } else { 2 };
-            if !self.layouts.is_some_and(|layouts| call!(self.plugin, layouts => apply(wanted.as_ptr(), count))) {
+            let mut wanted = vec![port(false, 0, channels)];
+            wanted.extend((self.face.inputs > 0).then(|| port(true, 0, channels)));
+            wanted.extend((now.1 > 0).then(|| port(true, 1, side_channels)));
+            if !self.layouts.is_some_and(|layouts| call!(self.plugin, layouts => apply(wanted.as_ptr(), wanted.len() as u32))) {
                 return Ok(false);
             }
         }
@@ -321,7 +355,7 @@ impl Plugin for ClapPlugin<'_> {
     }
 
     fn process(&mut self, block: Block) -> Done<()> {
-        let Block { frames, input, side, output, points, transport: t } = block;
+        let Block { frames, input, side, output, points, keys, transport: t } = block;
         let playing = if t.playing { abi::IS_PLAYING } else { 0 };
         let transport = abi::Transport {
             header: header::<abi::Transport>(0, abi::TRANSPORT),
@@ -340,7 +374,8 @@ impl Plugin for ClapPlugin<'_> {
             denominator: t.denominator as u16,
         };
         self.fill(points);
-        let Face { channels, side_channels, .. } = self.face;
+        self.add_keys(keys);
+        let Face { channels, inputs: own, side_channels, .. } = self.face;
         let bus = |to: &mut [*mut f32; CHANNELS], channels: usize| {
             abi::AudioBuffer { data32: to.as_mut_ptr(), data64: null_mut(), channels: channels as u32, latency: 0, constant_mask: 0 }
         };
@@ -354,7 +389,7 @@ impl Plugin for ClapPlugin<'_> {
             transport: &transport,
             inputs: inputs.as_ptr(),
             outputs: &mut outputs,
-            input_count: if side_channels > 0 { 2 } else { 1 },
+            input_count: u32::from(own > 0) + u32::from(side_channels > 0),
             output_count: 1,
             in_events: &in_events,
             out_events: &out_events,

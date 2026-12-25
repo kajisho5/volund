@@ -4,6 +4,7 @@
 use crate::runtime::denormals::NoDenormals;
 use crate::runtime::engine::{Engine, Io};
 use crate::runtime::instance::{Product, shielded};
+use crate::runtime::keys::Message;
 use crate::runtime::wire::{News, Watch, Wire};
 use std::f64::consts::TAU;
 
@@ -57,7 +58,7 @@ impl Taste {
                     engine
                 }
             };
-            Some(run(engine))
+            Some(run(engine, product.info.instrument))
         })
         .ok()
         .flatten()
@@ -93,6 +94,9 @@ pub(crate) fn play(product: Product, values: &[f64], hear: &mut dyn FnMut(&News,
             // SAFETY: どれも FRAME 個あり、out の 2 つは別の場所。run() が返るまで生きている
             let io = unsafe { Io::new(&from, &[], &to) };
             engine.begin_block(FRAME);
+            if product.info.notes {
+                strum(&mut engine, frame);
+            }
             let mut at = 0;
             while at < FRAME {
                 at = engine.run(&io, at, FRAME);
@@ -101,6 +105,19 @@ pub(crate) fn play(product: Product, values: &[f64], hear: &mut dyn FnMut(&News,
             hear(watch.read(FRAME as f32 / RATE as f32), FRAME as f32 / RATE as f32);
         }
     });
+}
+
+/// 0.5 秒ごとに、和音を替えて弾く
+fn strum(engine: &mut Engine, frame: usize) {
+    const CHORDS: [[u8; 4]; 3] = [[45, 60, 64, 69], [41, 57, 60, 65], [48, 55, 64, 72]];
+    let (beat, place) = (frame / 30, frame % 30);
+    for (i, key) in CHORDS[beat % 3].into_iter().enumerate() {
+        match place {
+            0 => engine.note(Message::On { channel: 0, key, force: 0.9 - 0.1 * i as f32 }),
+            24 => engine.note(Message::Off { channel: Some(0), key: Some(key), force: 0.5 }),
+            _ => {}
+        }
+    }
 }
 
 fn sample(i: usize, seed: &mut u32) -> [f32; 2] {
@@ -114,7 +131,12 @@ fn sample(i: usize, seed: &mut u32) -> [f32; 2] {
     [drum + noise + 0.1 * low + 0.07 * mid + 0.03 * high, drum + noise * 0.6 + 0.04 * low + 0.07 * mid + 0.1 * high].map(|x| x as f32)
 }
 
-fn run(mut engine: Engine) -> (Engine, Wave) {
+fn run(mut engine: Engine, instrument: bool) -> (Engine, Wave) {
+    if instrument {
+        // 750 Hz は、78 の鍵の 0.2327 半音上。ベンドの端は 2 半音
+        engine.note(Message::Bend(0.2327 / 2.0));
+        engine.note(Message::On { channel: 0, key: 78, force: 1.0 });
+    }
     let long = (SETTLE + engine.latency()).next_multiple_of(CYCLE) + CYCLE;
     let one: Vec<f32> = (0..long).map(|i| (TAU * (i % CYCLE) as f64 / CYCLE as f64).sin() as f32).collect();
     let mut out = [vec![0.0_f32; long], vec![0.0_f32; long]];

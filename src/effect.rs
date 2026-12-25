@@ -2,6 +2,7 @@
 
 use crate::memory::{Buffer, NoMemory, Number};
 use crate::params::{Button, Shown, Writable};
+use crate::runtime::keys::Wheels;
 use std::cell::Cell;
 
 /// 格子：32 サンプルごとの区切り。再生中は曲の頭から数える。つまみの値と係数は、格子の頭でだけ変わる
@@ -24,6 +25,9 @@ pub trait Effect: Default + Send + 'static {
     fn reset(&mut self) {}
     /// 格子の頭（32 サンプルごと）。係数の計算はここ。`reset` のすぐ前にも呼ぶ
     fn control(&mut self, _p: &Self::Params, _cx: &Context) {}
+    /// 音符が届いた時刻に呼ぶ。`process` はそこで区切られるので、何サンプル目かを気にしなくてよい。
+    /// 格子の頭と重なれば、`control` のあとに呼ぶ
+    fn note(&mut self, _p: &Self::Params, _cx: &Context, _note: &Note) {}
     /// 音の計算。1 回は 1〜32 サンプルで、格子をまたがない
     fn process(&mut self, p: &Self::Params, b: &mut Block);
     /// 遅延のサンプル数。`prepare` のすぐあとに読む
@@ -90,6 +94,27 @@ impl Default for Transport {
     }
 }
 
+/// 音符 1 つ。鍵が押されたか、離された
+#[derive(Clone, Copy, Debug, PartialEq)]
+#[non_exhaustive]
+pub struct Note {
+    /// 鍵の番号。60 がまん中のド
+    pub key: u8,
+    /// 押されたら `true`、離されたら `false`
+    pub on: bool,
+    /// 押した強さか、離した速さ（0〜1）
+    pub force: f32,
+    /// MIDI のチャンネル（0〜15）
+    pub channel: u8,
+}
+
+impl Note {
+    /// 音の高さ。まん中のラ（69）が 440 Hz
+    pub fn hz(&self) -> f32 {
+        440.0 * 2.0_f32.powf((f32::from(self.key) - 69.0) / 12.0)
+    }
+}
+
 /// 計算の途中で製品が使えるもの
 pub struct Context {
     pub(crate) rate: f32,
@@ -102,6 +127,7 @@ pub struct Context {
     pub(crate) requests: Box<[Cell<Option<f64>>]>, // write() で頼まれた値。つまみごと
     pub(crate) shown: Box<[Cell<f32>]>, // show() で渡された値。この格子の分
     pub(crate) pressed: u32, // この格子で押されたボタン。1 つに 1 ビット
+    pub(crate) wheels: Wheels, // ピッチベンドとホイール
     pub(crate) heeded: Cell<u32>, // 製品が、押されたかを聞いたボタン。検査で、読み忘れを見つける
 }
 
@@ -118,6 +144,7 @@ impl Context {
             requests: (0..knobs).map(|_| Cell::new(None)).collect(),
             shown: (0..shown).map(|_| Cell::new(0.0)).collect(),
             pressed: 0,
+            wheels: Wheels::default(),
             heeded: Cell::new(0),
         }
     }
@@ -139,6 +166,16 @@ impl Context {
     pub fn grid(&self) -> i64 {
         self.counted.set(true);
         self.grid
+    }
+    /// ピッチベンド。半音で −2〜+2。音符を受け取らない製品では 0
+    #[inline]
+    pub fn bend(&self) -> f32 {
+        self.wheels.bend.at(0)
+    }
+    /// モジュレーションホイール。0〜1
+    #[inline]
+    pub fn wheel(&self) -> f32 {
+        self.wheels.wheel.at(0)
     }
     /// 製品が自分でつまみの値を決め、ホストに記録させる（学習ボタンなど）。次の格子から効く
     pub fn write<K: Writable>(&self, knob: &K, value: K::Value) {
@@ -271,6 +308,16 @@ impl<'a> Block<'a> {
     #[inline]
     pub fn rate(&self) -> f32 {
         self.cx.rate()
+    }
+    /// `i` 番目のサンプルでのピッチベンド。半音で −2〜+2
+    #[inline]
+    pub fn bend(&self, i: usize) -> f32 {
+        self.cx.wheels.bend.at(i)
+    }
+    /// `i` 番目のサンプルでのモジュレーションホイール。0〜1
+    #[inline]
+    pub fn wheel(&self, i: usize) -> f32 {
+        self.cx.wheels.wheel.at(i)
     }
     /// 曲の速さと位置。格子の頭での値
     #[inline]

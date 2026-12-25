@@ -307,14 +307,38 @@ impl Plate {
         }
         let new = shade.clamp(0.0, 1.0) * 255.0;
         for y in Self::span(area.y0 - 0.5, area.y1 + 0.5, self.high) {
-            let span = Self::span(area.x0 - 0.5, area.x1 + 0.5, self.wide);
-            let first = span.start;
-            for (i, dense) in self.dense[y * self.wide..][span].iter_mut().enumerate() {
-                let (x, y) = ((first + i) as f32 + 0.5, y as f32 + 0.5);
-                let cover = sides.iter().fold(1.0_f32, |cover, [nx, ny, d]| cover.min(x * nx + y * ny + d));
+            // この行で形にかかる範囲と、その中でふちにかからない範囲
+            let down = y as f32 + 0.5;
+            let (mut left, mut right) = (area.x0 - 0.5, area.x1 + 0.5);
+            let (mut from, mut to) = (left, right);
+            for [nx, ny, d] in &sides {
+                let rest = down * ny + d;
+                if nx.abs() < 1.0e-3 {
+                    if rest + nx.abs() * (self.wide as f32) <= 0.0 {
+                        right = left;
+                    }
+                    if rest - nx.abs() * (self.wide as f32) < 1.0 {
+                        to = from;
+                    }
+                } else if *nx > 0.0 {
+                    (left, from) = (left.max(-rest / nx), from.max((1.0 - rest) / nx));
+                } else {
+                    (right, to) = (right.min(-rest / nx), to.min((1.0 - rest) / nx));
+                }
+            }
+            if left >= right {
+                continue;
+            }
+            let span = Self::span(left - 1.0, right + 1.0, self.wide);
+            let inner = if to - from > 4.0 { Self::span(from + 1.0, to - 2.0, self.wide) } else { span.end..span.end };
+            let row = &mut self.dense[y * self.wide..][..self.wide];
+            row[inner.clone()].fill((new + 0.5) as u8);
+            for x in (span.start..inner.start.min(span.end)).chain(inner.end.max(span.start)..span.end) {
+                let across = x as f32 + 0.5;
+                let cover = sides.iter().fold(1.0_f32, |cover, [nx, ny, d]| cover.min(across * nx + down * ny + d));
                 if cover > 0.0 {
-                    let old = f32::from(*dense);
-                    *dense = (old + (new - old) * cover + 0.5) as u8;
+                    let old = f32::from(row[x]);
+                    row[x] = (old + (new - old) * cover + 0.5) as u8;
                 }
             }
         }

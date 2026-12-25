@@ -124,10 +124,34 @@ pub struct Header {
     pub flags: u32,
 }
 pub const CORE_SPACE: u16 = 0;
+pub const NOTE_ON: u16 = 0;
+pub const NOTE_OFF: u16 = 1;
+pub const NOTE_CHOKE: u16 = 2;
 pub const PARAM_VALUE: u16 = 5;
 pub const GESTURE_BEGIN: u16 = 7;
 pub const GESTURE_END: u16 = 8;
 pub const TRANSPORT: u16 = 9;
+pub const MIDI: u16 = 10;
+
+/// `channel` と `key` は、−1 なら全部
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct NoteEvent {
+    pub header: Header,
+    pub note: i32,
+    pub port: i16,
+    pub channel: i16,
+    pub key: i16,
+    pub velocity: f64,
+}
+
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct MidiEvent {
+    pub header: Header,
+    pub port: u16,
+    pub data: [u8; 3],
+}
 
 #[repr(C)]
 #[derive(Clone, Copy)]
@@ -205,6 +229,22 @@ pub struct PortInfo {
     pub channels: u32,
     pub kind: *const c_char,
     pub in_place_pair: u32,
+}
+
+pub const NOTE_PORTS: &CStr = c"clap.note-ports";
+pub const DIALECT_CLAP: u32 = 1;
+pub const DIALECT_MIDI: u32 = 1 << 1;
+#[repr(C)]
+pub struct NotePorts {
+    pub count: unsafe extern "C" fn(*const Plugin, input: bool) -> u32,
+    pub get: unsafe extern "C" fn(*const Plugin, index: u32, input: bool, *mut NotePortInfo) -> bool,
+}
+#[repr(C)]
+pub struct NotePortInfo {
+    pub id: u32,
+    pub dialects: u32,
+    pub preferred: u32,
+    pub name: [c_char; NAME],
 }
 
 pub const CONFIGURABLE_PORTS: &CStr = c"clap.configurable-audio-ports/1";
@@ -400,6 +440,10 @@ mod tests {
             Header { 16, time 4, space 8, kind 10, flags 12 }
             ParamValue { 56, param 16, cookie 24, note 32, port 36, channel 38, key 40, value 48 }
             Gesture { 20, param 16 }
+            NoteEvent { 40, note 16, port 20, channel 22, key 24, velocity 32 }
+            MidiEvent { 24, port 16, data 18 }
+            NotePorts { 16, count 0, get 8 }
+            NotePortInfo { 268, dialects 4, preferred 8, name 12 }
             Transport { 104, flags 16, song_beats 24, song_seconds 32, tempo 40, bar_start 88, bar_number 96, numerator 100, denominator 102 }
             InputEvents { 24, size 8, get 16 }
             OutputEvents { 16, try_push 8 }

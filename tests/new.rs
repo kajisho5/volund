@@ -81,7 +81,7 @@ fn every_kind() {
             in_step(file, &japanese[i], &english[i]);
         }
     }
-    assert_eq!(scene.json(&["new", "first-blade", "--template", "synth"], 2).at("problems").list().len(), 1);
+    assert_eq!(scene.json(&["new", "first-blade", "--template", "organ"], 2).at("problems").list().len(), 1);
 }
 
 /// 製品の名前が、ひな形で使っている部品や段階の名前と重なっても、コンパイルできる名前にする

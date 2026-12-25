@@ -1,6 +1,6 @@
 //! 音の絵の一覧。製品の窓では、`[[readout]]` の `look` で選ぶ。使ったものだけが、製品に入る
 
-use super::{Entry, LARGE, fire, grain, graph, light, solid, water};
+use super::{Entry, LARGE, fire, grain, graph, light, own, solid, water};
 use crate::view::gauge::{Gauge, Reads, Scale};
 use crate::view::line::Area;
 use crate::view::piece::Piece;
@@ -54,6 +54,15 @@ macro_rules! show {
     };
 }
 pub(crate) use {make, show};
+
+shows! { OWN OWN_MAKES
+    GLASS "glass" ["Cut glass", "カットガラス"] ["The wave, seen through cut glass. Loud notes crack it, and it heals. Tap to crack, drag to move", "カットガラス越しの波。強い音でひびが入り、ひとりでにふさがる。押すと割れ、引くと動く"] Life own::Glass;
+    ANVIL "anvil" ["Anvil", "金床"] ["The hammer lands on every note. Tap to strike", "音が鳴るたびに槌が打つ。押しても打てる"] Life own::Anvil;
+    BREATH "breath" ["Breath", "息"] ["Air parting around something that swells with the sound. Drag to move it", "音でふくらむものを、息がよけて流れる。引くと動く"] Life own::Breath;
+    TIDE "tide" ["Tide", "潮"] ["Louder is higher water. Drag the moon and the tide follows", "音が大きいほど潮が満ちる。月を引くと、潮がついてくる"] Life own::Tide;
+    WIRE "wire" ["One string", "1 本の弦"] ["One string, shaking in the shape of its harmonics. Pull it and let go", "倍音の形に震える 1 本の弦。つまんで離すと、はじける"] Life own::Wire;
+    EMBER "ember" ["Embers", "熾火"] ["Coals that heat from the core. Drag to blow on them", "音で芯から熱くなる炭。なぞると、息を吹きかけたように燃える"] Life own::Ember;
+}
 
 shows! { NATURE NATURE_MAKES
     MARBLE "marble" ["Marbling", "墨流し"] ["Tap to drop ink. Hold for ink and water in turn. Drag to stir", "押すと墨が落ちる。押し続けると墨と水が交互に。なぞると混ざる"] Life water::Marble;

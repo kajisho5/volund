@@ -9,6 +9,7 @@ pub(crate) mod frame;
 pub(crate) mod hint;
 pub(crate) mod inspect;
 pub(crate) mod instance;
+pub(crate) mod keys;
 pub(crate) mod knobs;
 pub(crate) mod print;
 pub(crate) mod reels;

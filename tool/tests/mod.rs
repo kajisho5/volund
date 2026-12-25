@@ -7,6 +7,7 @@ mod parts;
 mod png;
 mod project;
 mod songs;
+mod synth;
 #[path = "../../tests/scene.rs"]
 mod scene;
 

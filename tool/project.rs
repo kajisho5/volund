@@ -99,6 +99,8 @@ pub struct Project {
     pub mono: bool,
     pub stereo: bool,
     pub sidechain: bool,
+    pub notes: bool,      // 音符を受け取る
+    pub instrument: bool, // 楽器。音の入力がない
     pub live_bypass: bool,
     pub replay: bool,        // 覚えた音を返す仕組みを使うか
     pub params: Vec<Param>,  // Bypass、枠で選んだもの、製品のもの、の順
@@ -139,7 +141,12 @@ fn frame_params() -> [(&'static str, Param); 5] {
 /// effect が名乗れる CLAP の分類
 pub const FEATURES: &str = "audio-effect analyzer filter phaser equalizer de-esser phase-vocoder granular frequency-shifter pitch-shifter \
     distortion transient-shaper compressor expander gate limiter flanger chorus delay reverb tremolo glitch utility pitch-correction \
-    restoration multi-effects mixing mastering mono stereo";
+    restoration multi-effects mixing mastering mono stereo synthesizer sampler drum drum-machine";
+
+/// 楽器になる分類か。どれか 1 つでもあれば、音の入力はなく、音符を受け取って鳴らす
+pub fn is_instrument(feature: &str) -> bool {
+    matches!(feature, "synthesizer" | "sampler" | "drum" | "drum-machine")
+}
 
 /// 何をするものかを表す分類か
 pub fn is_kind(feature: &str) -> bool {
@@ -147,8 +154,7 @@ pub fn is_kind(feature: &str) -> bool {
 }
 
 /// 書き方は決まっているが、まだ動かないもの。動くようになったら、ここから消す
-pub const NOT_YET: [Later; 8] = [
-    ("audio.midi_in", "MIDI の受け取り", "MIDI input"),
+pub const NOT_YET: [Later; 7] = [
     ("audio.live", "録音スイッチ", "the recording switch"),
     ("param.short", "操作卓の短い表示", "short names on control surfaces"),
     ("ui", "窓の大きさや描き方の指定", "setting the size and the engine of the window"),
@@ -399,11 +405,13 @@ fn check_features(source: &mut Source, plugin: &Section, found: &Value, layouts:
         } else if matches!(name, "mono" | "stereo") && layouts.is_some_and(|layouts| !layouts.list().contains(one)) {
             let fix = say!("{name} を消す。audio.layouts から決まるので、書かなくてよい", "remove {name}; it is taken from audio.layouts");
             (say!("分類の {name} が、audio.layouts と合わない", "feature {name} does not match audio.layouts"), fix)
+        } else if name == "audio-effect" && found.list().iter().filter_map(Value::text).any(is_instrument) {
+            (say!("楽器に audio-effect は付けられない", "an instrument cannot be an audio-effect"), say!("audio-effect を消す", "remove audio-effect"))
         } else if known().any(|known| known == name) || private(name) {
             continue; // 「名前空間:分類」は、CLAP が自由に認めている
         } else {
             let fix = near.map_or_else(|| say!("使える分類から選ぶ", "pick a known feature"), |near| say!("{near} の書き間違いなら直す", "did you mean {near}?"));
-            (say!("effect に使えない分類：{name}", "not a feature of an effect: {name}"), fix)
+            (say!("使えない分類：{name}", "not a known feature: {name}"), fix)
         };
         let problem = Problem::new("", title).found(shown(found)).fix(fix);
         source.bad(plugin, "features", problem.expected(say!("使える分類：{FEATURES}", "known features: {FEATURES}")));
@@ -766,6 +774,20 @@ pub fn load(root: &Path, report: &mut Report) -> Done<Project> {
     let layouts = a.at("layouts");
     check_features(source, &tables[0], p.at("features"), (*layouts != Value::Null).then_some(layouts));
 
+    let instrument = p.at("features").list().iter().filter_map(Value::text).any(is_instrument);
+    if instrument {
+        // 音の入力がないので、入力と混ぜる・比べるものは働かない
+        for (at, read, key) in [(5, &chosen, "mix"), (5, &chosen, "autogain"), (5, &chosen, "delta"), (4, &a, "sidechain")] {
+            if is_on(read.at(key)) || read.at(key).number().is_some() {
+                let label = tables[at].label(key);
+                let problem = Problem::new("", say!("{label} は、楽器では使えない", "{label} does not work in an instrument"))
+                    .why(pick("楽器には音の入力がない", "an instrument has no audio input"))
+                    .fix(say!("{key} を消す", "remove {key}"));
+                source.bad(&tables[at], key, problem);
+            }
+        }
+    }
+
     let listed = source.tables(&top, "param");
     if let Some(more) = listed.get(MAX_PARAMS) {
         let count = listed.len();
@@ -830,6 +852,8 @@ pub fn load(root: &Path, report: &mut Report) -> Done<Project> {
         mono: has("mono"),
         stereo: has("stereo"),
         sidechain: is_on(a.at("sidechain")),
+        notes: instrument || is_on(a.at("midi_in")),
+        instrument,
         live_bypass: a.at("live").text() == Some("bypass"),
         replay: is_on(a.at("replay")),
         params,

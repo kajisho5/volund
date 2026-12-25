@@ -9,10 +9,11 @@
 use super::Late;
 use super::au::mac;
 use super::press::{Louder, SHORT};
-use crate::formats::au::{Turned, rehearse};
+use crate::formats::au::{Struck, Turned, rehearse};
 use crate::runtime::atom::watched::{Act, seen};
 use crate::runtime::core::make;
 use crate::runtime::instance::{ASK_REPORT, Instance, Product};
+use crate::runtime::keys::Message;
 use crate::runtime::reels::Pipe;
 use crate::runtime::room::Room;
 use crate::runtime::wire::Ring;
@@ -304,6 +305,24 @@ fn 順番_回したつまみの印が_残されない() {
     let (it, mut stage) = Instance::new(Product::of::<Late>());
     same("回す", TURN, &turned.spots(), || turned.set(0, 0.5));
     same("受け取る", TAKE, &turned.spots(), || turned.take(&mut stage, &it, &mut Vec::new()));
+}
+
+/// au.rs の `Struck`。場所：受け取れなかった音符があるという印（0）。離した知らせだと鳴りっぱなしになるので、印は必ず見つかる
+#[test]
+fn 順番_なくした音符の印が_残されない() {
+    let lose: &[Step] = &[swap(0, Is(1), 0, Relaxed)];
+    let find: &[Step] = &[read(0, 1, Relaxed), when(1, 1, swap(0, Is(0), 2, Relaxed))];
+    let blind: &[Step] = &[write(0, 0, Relaxed), read(0, 1, Relaxed), when(1, 1, swap(0, Is(0), 2, Relaxed))];
+    check("なくした音符", &[0], &[lose, find], &[("見る前に消す", &[lose, blind], BOTH)], |memory, kept| memory[0] == 1 || kept[2] == 1);
+    let struck = Struck::new(true);
+    let bend = || struck.push(0, Message::Bend(0.0));
+    (0..Struck::list(true).capacity()).for_each(|_| bend());
+    same("なくす", lose, &struck.spots(), bend);
+    same("見つける", find, &struck.spots(), || {
+        let mut played = Struck::list(true);
+        struck.take(&mut played);
+        assert!(matches!(played[0].2, Message::Cut { channel: None, key: None }));
+    });
 }
 
 /// instance.rs の `ask()`・`takes()`。場所：起きたこと（0）、頼みごと（1）。頼みを受け取ったら、起きたことも見える

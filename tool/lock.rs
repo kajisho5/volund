@@ -50,16 +50,26 @@ pub fn code(seed: &str) -> String {
     [26, LETTERS.len(), LETTERS.len(), LETTERS.len()].map(&mut next).iter().collect()
 }
 
-fn product_ids(id: &str, maker: &str) -> Ids {
+/// AU の種類。エフェクト、音符も受け取るエフェクト、楽器
+fn au_type(project: &Project) -> &'static str {
+    match (project.instrument, project.notes) {
+        (true, _) => "aumu",
+        (false, true) => "aumf",
+        _ => "aufx",
+    }
+}
+
+fn product_ids(project: &Project) -> Ids {
+    let id = &project.id;
     let [product, mono, mut stereo] = ["", ":mono", ":stereo"].map(|part| code(&format!("{id}{part}")));
     if stereo == mono {
         stereo = code(&format!("{id}:stereo2")); // 同じでは、AAX がモノとステレオを見分けられない
     }
     vec![
         ("plugin", id.to_string()),
-        ("maker", maker.to_string()),
+        ("maker", project.maker_code.clone()),
         ("vst3", uuid(&format!("volund:{id}")).iter().map(|byte| format!("{byte:02x}")).collect()),
-        ("au_type", "aufx".to_string()), // 今の種類は effect だけ
+        ("au_type", au_type(project).to_string()),
         ("au_subtype", product.clone()),
         ("aax_product", product),
         ("mono", mono),
@@ -374,12 +384,22 @@ pub fn update(project: &Project, report: &mut Report, force: bool) -> Done<Lock>
             ));
         breaks.tell(report, problem, pick("maker.code を元に戻す", "restore maker.code"), find(&here.ids, "maker") == Some(&project.maker_code));
     }
+    let kind = au_type(project);
+    if let Some(recorded) = find(&kept.ids, "au_type").filter(|recorded| !ids.is_empty() && *recorded != kind) {
+        let problem = Problem::new("C03", say!("製品の種類（エフェクトか楽器か、音符を受け取るか）が、{FILE} の記録と違う", "the kind of the product (effect or instrument, with or without notes) differs from the record in {FILE}"))
+            .at(project::FILE, None)
+            .found(kind)
+            .expected(recorded)
+            .why(pick("AU は種類でも見分けるので、曲に入っているプラグインが見つからなくなる", "AU also tells plug-ins apart by kind, and songs would no longer find this one"));
+        breaks.tell(report, problem, pick("plugin.features と audio.midi_in を元に戻す", "restore plugin.features and audio.midi_in"), find(&here.ids, "au_type") == Some(kind));
+    }
     let now = |key: &str| match key {
         "plugin" => Some(project.id.as_str()),
         "maker" => Some(project.maker_code.as_str()),
+        "au_type" => Some(kind),
         _ => None,
     };
-    let fresh = product_ids(&project.id, &project.maker_code);
+    let fresh = product_ids(project);
     let ids: Ids = fresh.into_iter().map(|(key, new)| (key, now(key).or(find(&ids, key)).map_or(new, str::to_string))).collect();
 
     let mut edited = kept.moved(&here);

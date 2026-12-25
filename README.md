@@ -86,7 +86,7 @@ You edit two files: `volund.toml` for the product and its knobs, and `src/lib.rs
 
 | Command | What it does |
 | --- | --- |
-| `volund new` | Creates a project from a template. `--template` offers 14 kinds, including an EQ, a compressor, a reverb and a delay |
+| `volund new` | Creates a project from a template. `--template` offers 15 kinds, including an EQ, a compressor, a reverb, a delay and a synth |
 | `volund check` | Checks the settings and the numbering of the knobs in a few seconds |
 | `volund forge` | Builds CLAP, VST3 and AU (AU is for macOS). `--target` builds for other systems too |
 | `volund temper` | Runs 36 checks on the finished plugin. Runs `clap-validator` and `vst3-validator` as well if you have them |
@@ -102,7 +102,7 @@ You edit two files: `volund.toml` for the product and its knobs, and `src/lib.rs
 | The same sound, however the DAW splits the audio into blocks | Done |
 | Sound that is bit-identical on every OS and CPU | Done. Confirmed on Windows, macOS and Linux, on both x86 and ARM |
 | A new version of your plugin does not change the sound of existing songs | Done. If the sound changes, the test stops you. If you meant it, a person has to approve it |
-| No need to write filters and reverbs from scratch | 31 DSP parts are done: filters, distortion, compressor, reverb, echo, modulation, measurement and more. Convolution is still to come |
+| No need to write filters and reverbs from scratch | 34 DSP parts are done: filters, distortion, compressor, reverb, echo, modulation, measurement, voices for a synth and more. Convolution is still to come |
 | Heavy processing is not computed again when the same passage plays a second time | Done for results kept in memory. Keeping them on the SSD is still to come |
 | An AI agent can build a plugin and check its own work | The guide, the checks and `volund look`, which draws the window into an image, are done. Tools that let an AI hear the sound are still to come |
 | One switch removes the added latency while recording | Still to come |

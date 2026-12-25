@@ -290,6 +290,51 @@ fn button(english: bool) -> (Paper, Say) {
     (to, Say("窓のボタンを押してから、製品が動き、進み具合が窓へ戻るまで", "From a press in the window to the product, and the progress back to the window"))
 }
 
+// ---- 音符が製品に届くまで（docs/design.md 7.7） ----
+
+fn notes(english: bool) -> (Paper, Say) {
+    let mut to = Paper::new(english, 292.0);
+    let (key, pedal, sound) = (66.0, 108.0, 196.0);
+    let one = 4.0; // 1 サンプルの幅
+    let cell = one * f32::from(u8::try_from(crate::GRID).unwrap());
+    let right = WIDE - EDGE - 2.0 * cell; // 右の 2 つの格子の頭。左の 2 つとの間は省く
+    let (press, lift) = (EDGE + cell + 20.0 * one, right + 12.0 * one);
+    let (step, away) = (press + 88.0, press + 164.0); // ペダルを踏む所と、鍵から指を離す所
+    for start in [EDGE, right] {
+        for i in 0..3 {
+            to.line(&format!("M{} {}v12", start + cell * i as f32, sound - 6.0), THIN, 0.5);
+        }
+    }
+    to.line(&format!("M{EDGE} {sound}H{}", WIDE - EDGE), THIN, 0.5);
+    to.line(&format!("M{press} {sound}H{lift}"), BOLD, 1.0);
+    to.line(&format!("M{press} {key}H{away}"), BOLD, 1.0);
+    to.line(&format!("M{away} {key}H{lift}"), THIN, 0.5);
+    to.line(&format!("M{step} {pedal}H{lift}"), BOLD, 1.0);
+    to.line(&format!("M{press} {key}V{sound}M{lift} {key}V{sound}"), THIN, 0.5);
+    to.dot(at(press, sound), 7.5);
+    to.dot(at(lift, sound), 7.5);
+    to.head(Say("DAW から", "From the DAW"), at(EDGE, key + 5.0), Left);
+    to.head(Say("鍵", "Key"), at(press + 2.0, key - 16.0), Left);
+    to.note(Say("指を離す", "Finger off"), at(away, key - 16.0), Middle);
+    to.head(Say("ペダル", "Pedal"), at(step + 2.0, pedal + 26.0), Left);
+    to.note(Say("ペダルを踏んでいる間は、\n離しても知らせない", "With the pedal down,\nletting go is not passed on"), at(lift + 16.0, key + 5.0), Left);
+    for (from, wide) in [(EDGE, 32), (EDGE + cell, 20), (press, 12), (right, 12), (lift, 20), (right + cell, 32)] {
+        let size: &'static str = wide.to_string().leak();
+        to.note(Say(size, size), at(from + one * wide as f32 * 0.5, sound - 14.0), Middle);
+    }
+    to.head(Say("process()", "process()"), at(EDGE, sound + 34.0), Left);
+    to.note(Say("数字は、1 回に渡す\nサンプルの数", "The numbers are samples\nin one call"), at(EDGE, sound + 56.0), Left);
+    to.head(Say("note()", "note()"), at(press, sound + 34.0), Left);
+    to.note(Say("押された。ちょうど、\nこのサンプルから鳴る", "Pressed. Sounds from\nexactly this sample"), at(press, sound + 56.0), Left);
+    to.head(Say("note()", "note()"), at(lift, sound + 34.0), Left);
+    to.note(Say("離れた。余韻が消えて、\n次の音符を待つ", "Released. It rings out\nand waits for the next"), at(lift, sound + 56.0), Left);
+    let way = format!("M{press} {key}V{sound}H{lift}");
+    for i in 0..3 {
+        to.flow(&way, 5.0, 4.5, i as f32 * 1.5);
+    }
+    (to, Say("鍵とペダルが、サンプルちょうどの所で製品に届く", "Keys and the pedal reach the product on the exact sample"))
+}
+
 // ---- 名前を 1 つ足すと入る所（docs/window.md 3.2） ----
 
 fn list(english: bool) -> (Paper, Say) {
@@ -560,7 +605,7 @@ fn knob(english: bool) -> (Paper, Say) {
 const MARKS_HEAD: Type = Type { size: 13.0, weight: 560.0, gap: 0.0 };
 
 type Figure = fn(bool) -> (Paper, Say);
-const FIGURES: [(&str, Figure); 10] = [("make", make), ("inside", inside), ("paths", paths), ("meters", meters), ("change", change), ("button", button), ("piece", piece), ("list", list), ("sheath", sheath), ("knob", knob)];
+const FIGURES: [(&str, Figure); 11] = [("make", make), ("inside", inside), ("paths", paths), ("notes", notes), ("meters", meters), ("change", change), ("button", button), ("piece", piece), ("list", list), ("sheath", sheath), ("knob", knob)];
 
 /// 図の全部：（ファイルの名前、中身）
 fn figures() -> Vec<(String, String)> {

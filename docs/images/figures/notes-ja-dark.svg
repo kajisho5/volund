@@ -1,0 +1,58 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 292" width="760" height="292" fill="none" color="#eceef1" style="--alarm:#ff522e" font-family="Geist,'Hiragino Sans','Noto Sans JP','Noto Sans CJK JP','Yu Gothic UI',sans-serif" role="img">
+<title>鍵とペダルが、サンプルちょうどの所で製品に届く</title>
+<style>@keyframes go{to{offset-distance:100%}}.go{offset-rotate:0deg;animation:go linear infinite}@media(prefers-reduced-motion:reduce){.go{display:none}}</style>
+<defs>
+<path id="b67" d="m302 12q-80 0-139-34q-59-35-91-98q-33-63-33-147q0-85 33-147q32-62 91-97q59-35 139-35q68 0 121 24q53 24 87 69q33 45 41 108l-132 7q-8-51-39-78q-32-26-78-26q-62 0-96 46q-34 46-34 129q0 83 34 129q34 46 96 46q46 0 79-27q31-28 38-84l132 6q-7 64-40 111q-33 47-87 72q-53 26-122 26"/>
+<path id="b69" d="m301 12q-80 0-139-34q-58-35-90-98q-33-63-33-147q0-85 33-147q32-62 90-97q58-35 136-35q77 0 134 34q57 34 88 98q32 64 32 154l0 28l-380 0q4 71 38 106q35 35 92 35q43 0 72-19q27-19 40-54l130 8q-21 78-86 123q-65 45-157 45m-129-329l247 0q-4-65-37-97q-33-31-84-31q-51 0-85 33q-33 32-41 95"/>
+<path id="b78" d="m71 0l0-534l116 0l4 149l-15-6q8-55 33-89q25-35 61-50q36-16 79-16q59 0 100 25q40 26 61 72q21 45 21 105l0 344l-128 0l0-302q0-45-9-76q-9-32-29-48q-21-17-55-17q-52 0-81 37q-30 36-30 104l0 302l-128 0"/>
+<path id="b79" d="m302 12q-79 0-138-34q-60-35-92-98q-33-63-33-147q0-85 33-148q32-62 92-96q59-35 138-35q79 0 138 35q59 34 91 96q33 63 33 148q0 84-33 147q-32 63-91 98q-59 34-138 34m0-104q61 0 96-46q34-46 34-129q0-83-34-129q-35-47-96-47q-62 0-96 47q-34 46-34 129q0 83 34 129q34 46 96 46"/>
+<path id="b8" d="m179 110q-136-212-136-430q0-219 136-430l115 0q-123 215-123 430q0 107 31 214q31 108 92 216l-115 0"/>
+<path id="b80" d="m71 150l0-684l122 0l2 113l-12-5q20-59 66-89q45-31 106-31q76 0 127 37q50 38 75 101q25 64 25 141q0 76-25 140q-26 63-76 101q-50 38-127 38q-40 0-74-14q-35-14-59-40q-25-26-35-61l13-10l0 263l-128 0m253-242q58 0 92-47q34-46 34-128q0-82-34-129q-34-47-92-47q-38 0-67 20q-28 19-43 58q-15 40-15 98q0 57 14 97q16 39 44 59q29 19 67 19"/>
+<path id="b82" d="m71 0l0-534l119 0l5 148l-10-3q12-76 45-111q33-34 91-34l49 0l0 109l-49 0q-42 0-69 13q-26 12-40 37q-13 25-13 68l0 307l-128 0"/>
+<path id="b83" d="m288 12q-82 0-136-23q-53-23-81-64q-28-41-32-93l131-6q7 42 34 65q27 23 84 23q45 0 68-14q25-15 25-46q0-18-9-30q-9-13-33-21q-25-10-72-18q-81-15-127-35q-46-20-64-52q-19-31-19-76q0-75 58-121q57-47 169-47q76 0 126 24q49 25 75 65q25 41 29 90l-129 6q-2-25-13-45q-11-20-33-31q-22-12-57-12q-46 0-69 18q-24 19-24 48q0 22 10 36q9 14 32 22q23 10 63 16q82 12 131 32q47 22 68 53q20 32 20 76q0 77-61 118q-61 42-164 42"/>
+<path id="b84" d="m284 0q-80 0-118-37q-37-37-37-116l0-506l128 0l0 494q0 37 16 51q17 14 50 14l75 0l0 100l-114 0m-238-435l0-99l352 0l0 99l-352 0"/>
+<path id="b9" d="m127 110l-114 0q62-108 92-216q31-107 31-214q0-215-123-430l114 0q137 211 137 430q0 218-137 430"/>
+<path id="n16" d="m305 16q-83 0-143-45q-59-45-91-128q-33-83-33-197q0-114 33-198q32-83 91-129q60-45 143-45q84 0 143 45q60 46 92 129q31 83 31 198q0 114-31 197q-32 83-92 128q-59 45-143 45m0-95q80 0 119-72q40-71 40-203q0-133-40-205q-39-72-119-72q-79 0-119 72q-40 72-40 205q0 132 40 203q40 72 119 72"/>
+<path id="n17" d="m100 0l0-95l410 0l0 95l-410 0m158 0l0-510l-158 0l0-84l68 0q41 0 65-11q25-10 35-36q11-25 11-69l83 0l0 710l-104 0"/>
+<path id="n18" d="m51 0q0-80 23-141q24-63 83-117q58-54 161-109q48-26 78-46q30-22 43-46q13-23 13-57q0-34-14-59q-15-26-44-40q-29-16-73-16q-69 0-109 38q-40 37-51 106l-107-8q11-106 81-169q68-62 186-62q75 0 129 26q53 26 82 73q28 48 28 109q0 55-18 94q-18 39-60 72q-42 33-114 72q-94 49-141 98q-47 49-51 87l384 0l0 95l-509 0"/>
+<path id="n19" d="m301 16q-122 0-188-57q-66-57-71-149l107-6q6 62 47 89q41 28 105 28q43 0 79-12q36-13 58-39q22-27 22-71q0-66-43-97q-44-31-116-31l-59 0l0-92l59 0q58 0 97-23q38-24 38-81q0-51-32-78q-33-28-99-28q-67 0-100 26q-33 26-40 70l-106-7q10-82 73-133q63-51 173-51q75 0 128 24q54 23 82 66q28 44 28 104q0 65-41 105q-42 42-121 56l0-17q87 10 137 61q50 51 50 129q0 68-34 116q-33 48-94 73q-60 25-139 25"/>
+</defs>
+<path d="M20 190v12" stroke="currentColor" stroke-width="1.2" stroke-opacity="0.5"/>
+<path d="M148 190v12" stroke="currentColor" stroke-width="1.2" stroke-opacity="0.5"/>
+<path d="M276 190v12" stroke="currentColor" stroke-width="1.2" stroke-opacity="0.5"/>
+<path d="M484 190v12" stroke="currentColor" stroke-width="1.2" stroke-opacity="0.5"/>
+<path d="M612 190v12" stroke="currentColor" stroke-width="1.2" stroke-opacity="0.5"/>
+<path d="M740 190v12" stroke="currentColor" stroke-width="1.2" stroke-opacity="0.5"/>
+<path d="M20 196H740" stroke="currentColor" stroke-width="1.2" stroke-opacity="0.5"/>
+<path d="M228 196H532" stroke="currentColor" stroke-width="6.5"/>
+<path d="M228 66H392" stroke="currentColor" stroke-width="6.5"/>
+<path d="M392 66H532" stroke="currentColor" stroke-width="1.2" stroke-opacity="0.5"/>
+<path d="M316 108H532" stroke="currentColor" stroke-width="6.5"/>
+<path d="M228 66V196M532 66V196" stroke="currentColor" stroke-width="1.2" stroke-opacity="0.5"/>
+<circle cx="228" cy="196" r="7.5" fill="currentColor"/>
+<circle cx="532" cy="196" r="7.5" fill="currentColor"/>
+<text x="20" y="71" font-size="15" font-weight="600" text-anchor="start" fill="currentColor">DAW から</text>
+<text x="230" y="50" font-size="15" font-weight="600" text-anchor="start" fill="currentColor">鍵</text>
+<text x="392" y="50" font-size="13" font-weight="400" text-anchor="middle" fill="currentColor" fill-opacity="0.6">指を離す</text>
+<text x="318" y="134" font-size="15" font-weight="600" text-anchor="start" fill="currentColor">ペダル</text>
+<text x="548" y="71" font-size="13" font-weight="400" text-anchor="start" fill="currentColor" fill-opacity="0.6">ペダルを踏んでいる間は、</text>
+<text x="548" y="89" font-size="13" font-weight="400" text-anchor="start" fill="currentColor" fill-opacity="0.6">離しても知らせない</text>
+<g transform="translate(76.08 182)scale(0.013)" fill="currentColor" fill-opacity="0.6"><use href="#n19" x="0"/><use href="#n18" x="610"/></g>
+<g transform="translate(180.08 182)scale(0.013)" fill="currentColor" fill-opacity="0.6"><use href="#n18" x="0"/><use href="#n16" x="610"/></g>
+<g transform="translate(244.08 182)scale(0.013)" fill="currentColor" fill-opacity="0.6"><use href="#n17" x="0"/><use href="#n18" x="610"/></g>
+<g transform="translate(500.08 182)scale(0.013)" fill="currentColor" fill-opacity="0.6"><use href="#n17" x="0"/><use href="#n18" x="610"/></g>
+<g transform="translate(564.08 182)scale(0.013)" fill="currentColor" fill-opacity="0.6"><use href="#n18" x="0"/><use href="#n16" x="610"/></g>
+<g transform="translate(668.08 182)scale(0.013)" fill="currentColor" fill-opacity="0.6"><use href="#n19" x="0"/><use href="#n18" x="610"/></g>
+<g transform="translate(20 230)scale(0.015)" fill="currentColor"><use href="#b80" x="0"/><use href="#b82" x="611"/><use href="#b79" x="981"/><use href="#b67" x="1574"/><use href="#b69" x="2144"/><use href="#b83" x="2725"/><use href="#b83" x="3268"/><use href="#b8" x="3822"/><use href="#b9" x="4129"/></g>
+<text x="20" y="252" font-size="13" font-weight="400" text-anchor="start" fill="currentColor" fill-opacity="0.6">数字は、1 回に渡す</text>
+<text x="20" y="270" font-size="13" font-weight="400" text-anchor="start" fill="currentColor" fill-opacity="0.6">サンプルの数</text>
+<g transform="translate(228 230)scale(0.015)" fill="currentColor"><use href="#b78" x="0"/><use href="#b79" x="589"/><use href="#b84" x="1163"/><use href="#b69" x="1575"/><use href="#b8" x="2165"/><use href="#b9" x="2472"/></g>
+<text x="228" y="252" font-size="13" font-weight="400" text-anchor="start" fill="currentColor" fill-opacity="0.6">押された。ちょうど、</text>
+<text x="228" y="270" font-size="13" font-weight="400" text-anchor="start" fill="currentColor" fill-opacity="0.6">このサンプルから鳴る</text>
+<g transform="translate(532 230)scale(0.015)" fill="currentColor"><use href="#b78" x="0"/><use href="#b79" x="589"/><use href="#b84" x="1163"/><use href="#b69" x="1575"/><use href="#b8" x="2165"/><use href="#b9" x="2472"/></g>
+<text x="532" y="252" font-size="13" font-weight="400" text-anchor="start" fill="currentColor" fill-opacity="0.6">離れた。余韻が消えて、</text>
+<text x="532" y="270" font-size="13" font-weight="400" text-anchor="start" fill="currentColor" fill-opacity="0.6">次の音符を待つ</text>
+<circle class="go" r="5" fill="currentColor" style="offset-path:path('M228 66V196H532');animation-duration:4.5s;animation-delay:-0s"/>
+<circle class="go" r="5" fill="currentColor" style="offset-path:path('M228 66V196H532');animation-duration:4.5s;animation-delay:-1.5s"/>
+<circle class="go" r="5" fill="currentColor" style="offset-path:path('M228 66V196H532');animation-duration:4.5s;animation-delay:-3s"/>
+</svg>

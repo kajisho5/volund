@@ -19,7 +19,7 @@ volund temper             # できたものを検査する。--quick なら短�
 
 - `volund` は、`cargo install --git https://github.com/kajisho5/volund` で入る。要るのは Rust 1.91 以上。`forge --target all` で、Windows・macOS・Linux 用を、この PC だけで作れる（`--target windows macos` のようにも選べる。`build/windows/` のように分けて置く）。足りないものがあれば、入れ方を出して終了コード 3 で止まる。
 - `forge` を 1 度動かせば、`cargo check`・`cargo test`・rust-analyzer も使える。`volund.toml` を変えたら、もう一度 `forge` を動かす（忘れると、コンパイルで止まる）。
-- `new` は、`--template compressor` のように、作りたいものに近い種類から始められる。`eq`、`compressor`、`limiter`、`gate`、`deesser`、`multiband`、`delay`、`reverb`、`chorus`、`phaser`、`pitch`、`crusher`、`stereo`。書かなければ歪み（`drive`）。名前から `id`・`name` と構造体の名前を決める。`summary`・`features`・`[frame]`・`[[param]]` は見本のものなので、必ず書き換える。
+- `new` は、`--template compressor` のように、作りたいものに近い種類から始められる。`eq`、`compressor`、`limiter`、`gate`、`deesser`、`multiband`、`delay`、`reverb`、`chorus`、`phaser`、`pitch`、`crusher`、`stereo`、`synth`。書かなければ歪み（`drive`）。名前から `id`・`name` と構造体の名前を決める。`summary`・`features`・`[frame]`・`[[param]]` は見本のものなので、必ず書き換える。
 - `temper` は、公式の検査の `clap-validator` と `vst3-validator` も動かす。PATH に置くか、`VOLUND_CLAP_VALIDATOR`・`VOLUND_VST3_VALIDATOR` で場所を教える。
 - 問題には、見つかった値・正しい値・原因・直し方が付く。番号の意味と直した例は `volund explain S04`。ほかに分からないことは `volund docs hold` のように言葉で引く（この説明書・音の部品・窓の部品・仕様書が、道具の中に入っている。`volund docs` で一覧）。「未実施」は合格ではない。不合格も未実施も、理由を付けて人に伝える。基準をゆるめて通さない。
 - どのコマンドにも `--json`・`--quiet`・`--lang ja|en`・`-C <フォルダ>` がある。ほかに `look --set drive=12`（標準の画面を `build/look/` の PNG に描き、`--json` で部品の一覧を返す。`forge` のあとで）、`check --all <フォルダ>`（製品どうしの重なりも見る）、`forge --debug`・`--clean`・`--format clap`、`temper --only S01,R01`、`temper --record`（公開するときに、今のバージョンの曲と音を `tests/states/` に残す。コミットすると、次から、前の曲の音が変わったときに S14 で止まる）。
@@ -35,13 +35,13 @@ volund temper             # できたものを検査する。--quick なら短�
 | `plugin.version` | 必須 | `1.2.3` の形 |
 | `plugin.kind` | `"effect"` | 今は `effect` だけ |
 | `plugin.summary` | 必須 | 何をする製品か。200 文字まで |
-| `plugin.features` | 必須 | 分類。次から 1 つ以上：`analyzer` `filter` `phaser` `equalizer` `de-esser` `phase-vocoder` `granular` `frequency-shifter` `pitch-shifter` `distortion` `transient-shaper` `compressor` `expander` `gate` `limiter` `flanger` `chorus` `delay` `reverb` `tremolo` `glitch` `utility` `pitch-correction` `restoration` `multi-effects` `mixing` `mastering` |
+| `plugin.features` | 必須 | 分類。次から 1 つ以上：`analyzer` `filter` `phaser` `equalizer` `de-esser` `phase-vocoder` `granular` `frequency-shifter` `pitch-shifter` `distortion` `transient-shaper` `compressor` `expander` `gate` `limiter` `flanger` `chorus` `delay` `reverb` `tremolo` `glitch` `utility` `pitch-correction` `restoration` `multi-effects` `mixing` `mastering` `synthesizer` `sampler` `drum` `drum-machine`。終わりの 4 つのどれかがあると、楽器（音の入力がなく、音符を受け取って鳴らす）になる。Mix・Auto gain・Delta・サイドチェーンは付けられない |
 | `maker.name`・`maker.code` | 必須 | 作者の名前（64 文字まで）と、英数字 4 文字の印（大文字を 1 つ以上。公開したら変えない） |
 | `maker.url` | なし | `https://` で始まる。255 文字まで |
 | `formats.build` | `["clap", "vst3", "au"]` | 今の OS で作れないものは、理由を出して飛ばす |
 | `build.linker` | `"volund"` | C や C++ の部品を使う製品だけ `"system"` にする。この PC の道具（Linux なら gcc）でつなぐ |
 | `audio.layouts` | `["mono", "stereo"]` | 使えるチャンネル数。入力と出力は同じ数になる。`["stereo"]` なら、いつも 2 チャンネル |
-| `audio.sidechain` | `false` | 2 つ目の入力（`b.side`）を付ける |
+| `audio.sidechain`・`audio.midi_in` | `false` | 2 つ目の入力（`b.side`）を付ける。エフェクトでも音符を受け取る（楽器には要らない） |
 | `audio.replay` | `true` | 重い製品では、同じ所の 2 回目から、覚えた音を返す（4 章の「記憶」）。`false` で、いつも計算する |
 | `frame.mix`・`frame.output` | `false` | Mix（`volund.mix`、0〜100 %。初めは 100 %。`mix = 35` のように書けば、その値から）と、Output（`volund.output`、−24〜24 dB、初めは 0）を付ける |
 | `frame.autogain`・`frame.delta` | `false` | 処理の前と後で聞こえる大きさをそろえるスイッチ（`volund.autogain`）と、処理で変わった分だけを聴くスイッチ（`volund.delta`）を付ける |
@@ -74,7 +74,7 @@ Rust では、`id` の「.」が `_` になる（`filter.type` は `p.filter_typ
 ### 2.2 ページと番号
 
 - `[[page]]`（`name` と、1〜8 個の `params`）は、窓のページと、ホストの操作卓に出す並び（操作卓は、今は CLAP だけ）。書かなければ、製品のつまみ、枠のつまみの順に並び、窓は入るかぎり 1 枚になる。
-- `[[readout]]`（8 個まで）は、窓に出すメーター。`readout.id`・`readout.name`（32 文字まで）は必須。`readout.kind` は、`"input"`・`"output"`・`"change"`（入る音、出る音、その 2 つの違い。書くだけで動く）、`"gain-reduction"`（下げた dB。`readout.max` は目盛りの端で、既定 18）、`"value"`（既定。目盛りの端 `readout.min`・`readout.max` は既定 0・1、単位は `readout.unit`）。あとの 2 つは、`process()` の終わりに `b.show(&p.gr, self.squeeze.reduction());` のように渡す（下げた dB は、プラスの数）。`readout.look` は見せ方（82 種類。グラフ・立体・水・火・光もある。仕様書 11.1 と `volund docs looks`）。
+- `[[readout]]`（8 個まで）は、窓に出すメーター。`readout.id`・`readout.name`（32 文字まで）は必須。`readout.kind` は、`"input"`・`"output"`・`"change"`（入る音、出る音、その 2 つの違い。書くだけで動く）、`"gain-reduction"`（下げた dB。`readout.max` は目盛りの端で、既定 18）、`"value"`（既定。目盛りの端 `readout.min`・`readout.max` は既定 0・1、単位は `readout.unit`）。あとの 2 つは、`process()` の終わりに `b.show(&p.gr, self.squeeze.reduction());` のように渡す（下げた dB は、プラスの数）。`readout.look` は見せ方（88 種類。グラフ・立体・水・火・光もある。仕様書 11.1 と `volund docs looks`）。
 - `[[action]]`（8 個まで）は、窓に出すボタン。`action.id`・`action.name`（32 文字まで）・`action.help` は必須。`action.look` は見た目：`"lap"`（既定）・`"ink"`・`"cut"`・`"strike"`・`"stack"`・`"curl"`・`"twang"`・`"keys"`・`"eclipse"`・`"ripple"`・`"shut"`・`"halftone"`・`"well"`。離すと決まる。`action.hold` を `true` にすると、0.9 秒押し続けて決まる（消すものに）。`control()` で毎回 `if cx.pressed(&p.learn) { … }` と聞く。続きのあるものは、`cx.show(&p.learn, 0.4)` で進み具合（0〜1）を見せる。押したことは保存されないので、結果は `cx.write(…)` でつまみに入れる。
 - つまみの番号は `volund.lock` に残る。ホストはこの番号で値を覚えるので、人も AI も直さず、`volund.toml` と一緒にコミットする。
 - コミットしたら、つまみの範囲・曲線・段階の順番は変えられない（C03）。できるのは、新しい `id` で足す、消す、段階を末尾に足す、名前・説明・初めの値・単位・`smooth_ms` を直すこと。git を使っていないフォルダでは、コミットの前でも C03 になる。まだだれにも配っていなければ、`volund.lock` を消して `volund check` をやり直す。
@@ -89,6 +89,7 @@ Rust では、`id` の「.」が `_` になる（`filter.type` は `p.filter_typ
 | --- | --- | --- |
 | `fn process(&mut self, p, b: &mut Block)`（必須） | 1〜32 サンプルごと。1 つの格子が何回かに分かれることもある | 出力を全部書く |
 | `fn control(&mut self, p, cx: &Context)` | 格子の頭で 1 回。`process()` の前。`reset()` のすぐ前にも 1 回 | つまみから係数を計算する |
+| `fn note(&mut self, p, cx: &Context, note: &Note)` | 音符の時刻。`process()` はそこで区切られる | `note.on` なら押された、違えば離された。`note.key`・`note.hz()`・`note.force`（0〜1）。和音は `volund::dsp::Voices` に渡す。ペダルは VOLUND が受け持つ。ベンドは `cx.bend()`（半音） |
 | `fn reset(&mut self)` | `prepare()` のあと、止めた・飛んだとき、休み・Bypass・記憶から戻るとき | 音の記憶を全部、最初に戻す |
 | `fn prepare(&mut self, p, s: &Setup)` | 始まる前。サンプルレートや `restart` のつまみが変わったときも | 置き場を受け取り、レートで決まるものを計算する |
 | `fn latency(&self, p) -> usize` | `prepare()` のすぐあとに 1 回 | 遅延のサンプル数を返す。既定 0 |
@@ -124,8 +125,7 @@ Rust では、`id` の「.」が `_` になる（`filter.type` は `p.filter_typ
 
 **音声スレッド**（`process`・`control`・`reset`・`tail`・`memory`）
 - メモリの確保と解放、ロック、待つこと、ファイル、文字の出力をしない。`Vec` の大きさを変える、`String`・`Box` を作る、`format!`・`println!` も確保になる。
-- 大きさが決まっている置き場は、構造体の中の配列にする。レートやつまみで変わるものは、`prepare()` の中で `s.buffer::<f32>(n)` から、毎回受け取り直す。
-- つまみの範囲を Rust から読む口はない。長さが動くディレイの置き場は、いちばん長いときの大きさを定数で書く。
+- 大きさが決まっている置き場は、構造体の中の配列にする。レートやつまみで変わるものは、`prepare()` の中で `s.buffer::<f32>(n)` から、毎回受け取り直す。つまみの範囲を Rust から読む口はない。長さが動くディレイの置き場は、いちばん長いときの大きさを定数で書く。
 
 **入力と出力**
 - 出力は、足し込まず、`b.channels()` × `b.frames()` の全部を毎回書く。2 チャンネル、32 サンプルと決めつけない。
@@ -295,6 +295,6 @@ volund::plugin!(KeyDuck);
 ## 8. まだできないこと
 
 - 自分で作る画面（`ui/index.html`）。DAW で開くのは、つまみを自動で並べた標準の画面。どんな画面になるかは、`volund look` が `build/look/` に描く絵で見られる。`--json` の `words` は、描いた文字の全部と、その場所。`[ui]` は、書いても動かない。
-- MIDI の受け取り（`audio.midi_in`）、楽器、3 チャンネル以上、64 ビットの音、録音スイッチ（`audio.live`）、操作卓の短い名前（`param.short`）。つまみでない値の保存、裏で行う重い計算、大きなデータを音声スレッドへ渡す部品、畳み込みの部品。要るものは自分で書く。
+- 音符ごとの高さや強さの変化（MPE）、サンプルを鳴らす部品、3 チャンネル以上、64 ビットの音、録音スイッチ（`audio.live`）、操作卓の短い名前（`param.short`）。つまみでない値の保存、裏で行う重い計算、大きなデータを音声スレッドへ渡す部品、畳み込みの部品。要るものは自分で書く。
 - AAX、プリセットのファイル、署名、配布、ライセンス認証（`[sign]`・`[ship]`・`[license]`）、利用者の AI とのつなぎ口（`[ai]`）。コマンドの `live`・`listen`・`mcp`・`seal`・`ship`・`doctor`。検査の S15・P05・R02〜R04・U01・U03・U05・U06・F03〜F05。
 - Windows と macOS の DAW では、まだ動かして確かめていない（AU は、どこの DAW でも動かしていない）。人に渡す前に、その OS で `volund temper` をかける。

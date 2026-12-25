@@ -50,6 +50,7 @@ mod room;
 mod shape;
 mod stereo;
 mod time;
+mod voice;
 
 use crate::effect::GRID;
 
@@ -62,6 +63,7 @@ pub use room::Reverb;
 pub use shape::{Bend, Crush, curve};
 pub use stereo::{Widen, from_mid_side, pan, to_mid_side, width};
 pub use time::{Chorus, Delay, Echo, Phaser, Pitch};
+pub use voice::{Envelope, Osc, Voice, Voices};
 
 /// どの部品にもあるもの
 pub trait Part {

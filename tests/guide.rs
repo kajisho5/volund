@@ -102,7 +102,11 @@ fn every_kind_of_product() {
         while let Some(kind) = kinds.get(next.fetch_add(1, Ordering::Relaxed)) {
             let parent = Scene::new();
             parent.json(&["new", "worn-blade", "--template", kind], 0);
-            make(&Scene { root: parent.path("worn-blade") }, &["--quick"], &["S03", "S14", "P04"]); // 広がる音からは、遅延を読み取れない。前のバージョンもない
+            let mut unread = vec!["S03", "S14", "P04"]; // 広がる音からは、遅延を読み取れない。前のバージョンもない
+            if *kind == "synth" {
+                unread.push("S16"); // 音符を受け取る製品は、記憶を使わない
+            }
+            make(&Scene { root: parent.path("worn-blade") }, &["--quick"], &unread);
         }
     };
     thread::scope(|all| (0..3).for_each(|_| drop(all.spawn(work))));

@@ -41,6 +41,14 @@ pub struct Point {
     pub value: f64,
 }
 
+/// 鍵を押す、離す
+#[derive(Clone, Copy)]
+pub struct Key {
+    pub time: usize,
+    pub key: u8,
+    pub force: f32, // 押した強さ。0 なら、離す
+}
+
 #[derive(Clone, Copy)]
 pub struct Transport {
     pub playing: bool,
@@ -64,6 +72,7 @@ pub struct Block<'a> {
     pub side: Option<[&'a [f32]; CHANNELS]>, // つながっていなければ None
     pub output: [&'a mut [f32]; CHANNELS],
     pub points: &'a [Point], // 時刻の順
+    pub keys: &'a [Key],     // 時刻の順
     pub transport: Transport,
 }
 
@@ -72,6 +81,8 @@ pub struct Block<'a> {
 pub struct Face {
     pub params: Vec<Param>,
     pub channels: usize,
+    pub inputs: usize, // 音の入力。楽器なら 0、ほかは channels と同じ
+    pub notes: bool,   // 音符の口があるか
     pub side_channels: usize, // サイドチェーンの口がなければ 0
     pub inspector: Option<NonNull<Inspector>>, // VOLUND で作っていなければ None
 }

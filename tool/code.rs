@@ -22,6 +22,9 @@ fn vst3_feature(clap: &str) -> Option<&'static str> {
         "utility" | "mixing" => "Tools",
         "restoration" => "Restoration",
         "mastering" => "Mastering",
+        "synthesizer" => "Synth",
+        "sampler" => "Sampler",
+        "drum" | "drum-machine" => "Drum",
         _ => return None,
     })
 }
@@ -38,7 +41,7 @@ fn unique<'a>(names: impl IntoIterator<Item = &'a str>) -> Vec<&'a str> {
 
 fn clap_features(project: &Project) -> Vec<&str> {
     let layouts = [("stereo", project.stereo), ("mono", project.mono)].into_iter().filter(|layout| layout.1).map(|layout| layout.0);
-    unique(["audio-effect"].into_iter().chain(project.features.iter().map(String::as_str)).chain(layouts))
+    unique([if project.instrument { "instrument" } else { "audio-effect" }].into_iter().chain(project.features.iter().map(String::as_str)).chain(layouts))
 }
 
 fn vst3_features(project: &Project) -> String {
@@ -48,7 +51,7 @@ fn vst3_features(project: &Project) -> String {
         (false, true) => Some("Stereo"),
         _ => None,
     };
-    unique(["Fx"].into_iter().chain(project.features.iter().filter_map(|name| vst3_feature(name))).chain(only)).join("|")
+    unique([if project.instrument { "Instrument" } else { "Fx" }].into_iter().chain(project.features.iter().filter_map(|name| vst3_feature(name))).chain(only)).join("|")
 }
 
 fn step_names(p: &Param) -> Vec<String> {
@@ -207,7 +210,7 @@ pub fn code(project: &Project, lock: &Lock) -> String {
     });
     let made = project.actions.iter().enumerate().map(|(i, a)| format!("                {}: volund::Button::new({i}, {}),\n", member(&a.id), given.len() + i));
 
-    let Project { id, name, version, summary, maker_name, maker_url, maker_code, mono, stereo, sidechain, live_bypass, replay, .. } = project;
+    let Project { id, name, version, summary, maker_name, maker_url, maker_code, mono, stereo, sidechain, notes, instrument, live_bypass, replay, .. } = project;
     let features: Vec<String> = clap_features(project).into_iter().map(|name| format!("c{name:?}")).collect();
     let vst3: Vec<String> = lock.id("vst3").as_bytes().chunks(2).map(|two| format!("0x{}", String::from_utf8_lossy(two))).collect();
     let unused = if own.is_empty() { "            let _ = visit;\n" } else { "" };
@@ -248,6 +251,8 @@ const _: () = {{
             mono: {mono},
             stereo: {stereo},
             sidechain: {sidechain},
+            notes: {notes},
+            instrument: {instrument},
             live_bypass: {live_bypass},
             replay: {replay},
         }};

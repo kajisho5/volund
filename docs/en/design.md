@@ -82,7 +82,7 @@ The name comes from the legendary smith who made famous swords. The names of the
 - A new standard between DAWs and plugins. It would mean waiting for the DAWs to support it. For the format, VOLUND builds on CLAP.
 - Putting an AI's API key into a plugin, or sending the user's sound to the outside.
 - Declaring "this is safe". Someone with bad intentions can rewrite VOLUND itself. It shows what it found next to what it could not examine (chapter 14).
-- Instruments and ARA are not part of the first scope. The way in stays open (a setting for the kind, note input) so that they can be added later.
+- ARA is not part of the first scope.
 
 ## 5. Major decisions
 
@@ -262,6 +262,20 @@ The lines in the figure are drawn from an order found by really running the step
 | Ring for the meters | audio → window | Data still being written is always dropped |
 | Room | both ways | Only one is inside, and sees what the last one left |
 | Space for remembered sound | background thread ⇄ audio | Once it is known to be there, its content is visible |
+
+### 7.7 How a note arrives
+
+An instrument starts to sound on the exact sample of the note. VOLUND splits `process()` where a note arrives and calls `note()` in between, so the product never counts samples.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="../images/figures/notes-en-dark.svg">
+  <img src="../images/figures/notes-en-light.svg" width="760" alt="At the top, a key and the pedal from the DAW. Below, the order in which the product is called. process() is split at the head of every grid cell of 32 samples, and where a note arrives. note() is called on the exact sample the key is pressed, and it sounds from there. Letting go of the key while the pedal is down is not passed on. note() says it is released on the sample the pedal comes up">
+</picture>
+
+- CLAP, VST3 and AU each hand over notes in their own way. All three are turned into the same shape (`Note`) first, so the sound does not differ by a single bit between formats.
+- VOLUND takes care of the pedal, of a key pressed again, and of the cleaning up when playback stops. For every key pressed, one release arrives, once.
+- Pitch bend is smoothed for every sample, so it never moves in steps.
+- A product that takes no notes does no extra work for them.
 
 ## 8. Formats and numbers
 
@@ -662,7 +676,7 @@ As of 2026-12-25:
 | 1 Skeleton | Everything. On 6 machines from GitHub (Windows, macOS and Linux, each on x86-64 and ARM64), the 2 examples and the example in the guide are built, pass both official validators, and sound bit-identical (G17). A Linux PC builds for Windows, macOS and Linux in one go | Running in DAWs on Windows and macOS. Building for the other systems on Windows and macOS PCs. Checking what Linux made on real Windows and macOS (G16) |
 | 2 Checks | `temper` (36 of 48 checks) and 39 examples broken on purpose. It stops when the sound of songs from previous versions changes. `look` | `listen`, `mcp`, the task collection, the remaining checks, all of chapter 14 |
 | 3 AU and AAX | The AU interface. A Linux PC can build AU for the Mac. The behavior of the interface was tested against a stand-in for macOS | Testing on a real Mac (auval and DAWs). All of AAX |
-| 4 Speed, weight, latency | Replay memory (the part in RAM). It was made early to make sure that the promises of the API are enough. 31 DSP parts; those with latency also have a way of working with a latency of 0. The light window with the standard layout (CLAP, VST3 and AU; it opened and worked in Ardour on Linux), with 27 looks for the controls and 15 for the meters | The part on the SSD, managing the total of all plugins, opening the window in DAWs on Windows and macOS, the remaining parts, the recording switch, a convolution part |
+| 4 Speed, weight, latency | Replay memory (the part in RAM). It was made early to make sure that the promises of the API are enough. Instruments, and effects that receive notes. 34 DSP parts; those with latency also have a way of working with a latency of 0. The light window with the standard layout (CLAP, VST3 and AU; it opened and worked in Ardour on Linux), with 27 looks for the controls and 15 for the meters | The part on the SSD, managing the total of all plugins, opening the window in DAWs on Windows and macOS, the remaining parts, the recording switch, a convolution part |
 
 G14 is checked at every stage, at every change that affects speed.
 AAX is in stage 3 because the rules for channel layouts and numbers affect the shape of the API. Changing it later would be expensive.

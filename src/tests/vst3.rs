@@ -2,6 +2,7 @@
 
 use super::host::Trips;
 use super::*;
+use crate::runtime::keys::Message;
 use crate::effect::GRID;
 use crate::formats::vst3::{abi, factory_of};
 use abi::{Answer, Object};
@@ -325,7 +326,8 @@ impl Host {
         let face = Face { component, processor: query(component, &abi::PROCESSOR).unwrap(), controller: query(component, &abi::CONTROLLER).unwrap() };
         assert_eq!(call!(component => base.initialize(null_mut())), Answer::OK);
         for main in [abi::INPUT, abi::OUTPUT] {
-            assert_eq!(call!(component => activate_bus(abi::AUDIO, main, 0, 1)), Answer::OK);
+            let there = call!(component => bus_count(abi::AUDIO, main)) > 0;
+            assert_eq!(call!(component => activate_bus(abi::AUDIO, main, 0, 1)), if there { Answer::OK } else { Answer::INVALID });
         }
         let mut host = Host { face, handler: handler(), told: None, context: None, side: None, side_channels: 2, now: BTreeMap::new(), failures: 0 };
         call!(face.controller => set_handler(host.handler.object()));
@@ -1219,4 +1221,95 @@ fn 窓_vst3_開いて引くとホストに伝わり_閉じると全部返す() {
     assert_eq!(call!(view => unknown.release()), 0);
     assert_eq!(clock.data.timer.get(), None);
     assert_eq!((clock.refs.load(Ordering::Relaxed), frame.refs.load(Ordering::Relaxed)), (1, 1));
+}
+
+// ---- 音符 -------------------------------------------------------------------
+
+type Events = Piece<abi::Events, RefCell<Vec<abi::Event>>>;
+fn events(list: Vec<abi::Event>) -> Box<Events> {
+    unsafe extern "system" fn count(this: *mut c_void) -> i32 {
+        // SAFETY: queue() に書いたとおり
+        unsafe { Events::at(this) }.data.borrow().len() as i32
+    }
+    unsafe extern "system" fn get(this: *mut c_void, i: i32, to: *mut abi::Event) -> Answer {
+        // SAFETY: queue() に書いたとおり
+        unsafe { to.write(Events::at(this).data.borrow()[i as usize]) };
+        Answer::OK
+    }
+    unsafe extern "system" fn add(this: *mut c_void, from: *mut abi::Event) -> Answer {
+        // SAFETY: queue() に書いたとおり
+        unsafe { Events::at(this).data.borrow_mut().push(*from) };
+        Answer::OK
+    }
+    static TABLE: abi::Events = abi::Events { unknown: Events::UNKNOWN, count, get, add };
+    Events::of(&TABLE, list.into())
+}
+fn synth() -> Host {
+    Host::new(product_of::<notes::Chimes>(&notes::SYNTH), &[])
+}
+/// コントローラーを受け取る、隠したつまみの番号
+fn hand(host: &Host, channel: i16, controller: i16) -> Option<u32> {
+    let mapping = query::<_, abi::Mapping>(host.controller, &abi::MAPPING)?;
+    let id = ask(|to| call!(mapping => assignment(0, channel, controller, to)));
+    call!(mapping => unknown.release());
+    id
+}
+
+#[test]
+fn vst3_音符が届く() {
+    let whole = notes::plain_song();
+    for length in [1, 64, 511, 4096] {
+        let mut host = synth();
+        let [bend, wheel, pedal] = [129, 1, 64].map(|controller| hand(&host, 0, controller).unwrap());
+        let mut out = Audio::new(whole.len());
+        for at in (0..whole.len()).step_by(length) {
+            let frames = length.min(whole.len() - at);
+            let (mut list, mut queues): (Vec<abi::Event>, BTreeMap<u32, Points>) = Default::default();
+            for (when, message) in notes::SONG.iter().filter(|x| (at..at + frames).contains(&x.0)) {
+                let time = (when - at) as i32;
+                let note = |kind, key: u8, a, b| abi::Event { time, kind, channel: 0, key: key.into(), a, b, ..abi::Event::default() };
+                let mut point = |param, x| queues.entry(param).or_default().push((time, x));
+                match *message {
+                    Message::On { key, force, .. } => list.push(note(abi::NOTE_ON, key, 0.0, force)),
+                    Message::Off { key, force, .. } => list.push(note(abi::NOTE_OFF, key.unwrap(), force, 0.0)),
+                    Message::Pedal { down, .. } => point(pedal, f64::from(u8::from(down))),
+                    Message::Bend(x) => point(bend, if x == 0.0 { 8192.0 / 16383.0 } else { f64::from(x) * 0.5 + 0.5 }),
+                    Message::Wheel(x) => point(wheel, x.into()),
+                    _ => unreachable!(),
+                }
+            }
+            queues.entry(GAIN).or_default().push((frames as i32 / 2, 0.3)); // 間につまみの動きが挟まっても、音符は遅れない
+            let (list, queues) = (events(list), changes(queues));
+            let mut to = out.0.each_mut().map(|c| c[at..].as_mut_ptr());
+            let mut output = bus(2, to.as_mut_ptr());
+            host.process(&mut abi::ProcessData { output_count: 1, outputs: &mut output, in_changes: queues.object(), in_events: list.object(), ..blank(frames as i32) });
+        }
+        assert_eq!(notes::first_difference(&out.0[0], &whole), None, "{length}");
+    }
+}
+
+#[test]
+fn vst3_楽器の口() {
+    let host = synth();
+    let buses = |media, direction| call!(host.component => bus_count(media, direction));
+    assert_eq!([buses(abi::AUDIO, abi::INPUT), buses(abi::AUDIO, abi::OUTPUT), buses(abi::EVENT, abi::INPUT), buses(abi::EVENT, abi::OUTPUT)], [0, 1, 1, 0]);
+    let info = ask::<abi::BusInfo>(|to| call!(host.component => bus_info(abi::EVENT, abi::INPUT, 0, to))).unwrap();
+    assert_eq!((info.channels, info.flags), (16, abi::IS_DEFAULT_ACTIVE));
+    // 隠したつまみは、どれも一覧にあり、名前と番号が重ならない
+    let list: Vec<_> = (0..call!(host.controller => param_count())).map(|i| ask::<abi::ParamInfo>(|to| call!(host.controller => param_info(i, to))).unwrap()).collect();
+    let hidden: BTreeMap<_, _> = list.iter().filter(|p| p.flags & abi::IS_HIDDEN != 0).map(|p| (p.title, p.id)).collect();
+    assert_eq!(hidden.len(), 66);
+    for channel in 0..16 {
+        for controller in [1, 64, 120, 121, 123, 129] {
+            assert!(hidden.values().any(|id| Some(*id) == hand(&host, channel, controller)), "{channel} {controller}");
+        }
+        assert_eq!([0, 7, 128, 130, -1].map(|controller| hand(&host, channel, controller)), [None; 5]);
+    }
+    assert_eq!([hand(&host, 16, 64), hand(&host, -1, 64)], [None; 2]);
+    let bend = hand(&host, 0, 129).unwrap();
+    assert_eq!((host.value(bend), host.set(bend, 0.7), host.text(bend, 0.25), host.parse(bend, "0.25")), (0.5, true, Some("0.250".into()), Some(0.25)));
+    // 音符を受け取らない製品には、どれもない
+    let plain = self::host::<Gain>(&[]);
+    assert_eq!((hand(&plain, 0, 64), call!(plain.component => bus_count(abi::EVENT, abi::INPUT))), (None, 0));
+    assert_eq!(call!(plain.controller => param_count()), INFO.params.len() as i32);
 }

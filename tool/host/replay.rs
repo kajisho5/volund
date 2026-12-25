@@ -178,7 +178,8 @@ fn started_in_the_middle(b: &Bench) -> Done<Verdict> {
         }
         longest = Some(longest.map_or(seconds, |longest| longest.max(seconds)));
         let middle = b.samples(LEAD) / 32 * 32;
-        let settled = middle + b.samples(seconds) + 32;
+        // 楽器では、途中より前に押した鍵は、途中から再生すると鳴らない。それが離れるまで待つ
+        let settled = middle + b.samples(seconds + b.longest_note()) + 32;
         let take = b.take(b.noise(b.seconds(settled) + 0.5, 1));
         let whole = play(&mut *made(b, &s.values, 0)?, &take)?;
         let mut late = Sound::silence(b.channels, middle);

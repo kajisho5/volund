@@ -13,6 +13,7 @@ pub mod list;
 pub mod meter;
 pub mod more;
 pub mod nature;
+pub mod own;
 pub mod pick;
 pub mod plot;
 pub mod press;
@@ -58,6 +59,7 @@ pub const ALL: &[Group] = &[
     Group { name: ["Water, fire and light", "水・火・光"], entries: show::NATURE },
     Group { name: ["Draw it", "描いて決める"], entries: plot::ALL },
     Group { name: ["Tell and arrange", "知らせる・組み立てる"], entries: tell::ALL },
+    Group { name: ["Made for one synth", "1 台のための絵"], entries: show::OWN },
 ];
 
 /// 小さい部品の大きさ

@@ -152,6 +152,8 @@ pub struct PluginInfo {
     pub mono: bool,
     pub stereo: bool,
     pub sidechain: bool,
+    pub notes: bool,       // 音符を受け取る（楽器か audio.midi_in）
+    pub instrument: bool,  // 音の入力がない
     pub live_bypass: bool, // 録音スイッチが入っている間、Bypass にする（設計書の段階 4。まだ使っていない）
     pub replay: bool,      // 2 回目の再生は計算しない（audio.replay）
 }
