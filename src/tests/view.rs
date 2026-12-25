@@ -9,10 +9,9 @@ use crate::view::motion::{Leap, Pose};
 use crate::view::parts::HEAD;
 use crate::view::screen::Screen;
 use crate::view::sheet::{DARK, LIGHT};
-use std::cell::Cell;
 use std::collections::BTreeMap;
-use std::rc::Rc;
-use std::sync::Mutex;
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex};
 
 /// どの種類の部品も出てくる製品
 pub(super) static SAMPLE: PluginInfo = PluginInfo {
@@ -200,33 +199,33 @@ fn 画面_選ぶ線の動き_全部() {
 /// 波形の線は、ほかのつまみを動かしても変わる。動かし続けても、聞き直すのは 1 秒に 15 回くらいまで
 #[test]
 fn 画面_波形の線は聞き直す() {
-    let heard = Rc::new(Cell::new(0));
+    let heard = Arc::new(AtomicUsize::new(0));
     let count = heard.clone();
     let info = with_gait(&gait::WAVEFORM);
     let mut values = defaults(info);
     let mut screen = Screen::new(info, LIGHT, 1.0, &values);
     screen.listen(|| {
         Box::new(move |values| {
-            count.set(count.get() + 1);
+            count.fetch_add(1, Ordering::Relaxed);
             square(values)
         })
     });
     let mut picture = blank(&screen);
     screen.paint_into(&mut picture);
     let (before, line) = (picture.clone(), (HEAD as usize + 142 + 20) * screen.width..(HEAD as usize + 142 + 44) * screen.width);
-    heard.set(0);
+    heard.store(0, Ordering::Relaxed);
     for i in 0..60 {
         values[3] = f64::from(i) / 60.0;
         screen.step(&values, FRAME);
     }
-    assert!((8..=2 * 16).contains(&heard.get()), "{} 回", heard.get()); // 波形の線は 2 つある
+    assert!((8..=2 * 16).contains(&heard.load(Ordering::Relaxed)), "{} 回", heard.load(Ordering::Relaxed)); // 波形の線は 2 つある
     while screen.step(&values, FRAME) {}
     screen.paint_into(&mut picture);
     assert!(before[line.clone()] != picture[line], "Drive を動かしても、線の形が同じ");
     // 何も変わらなければ、聞き直さない
-    heard.set(0);
+    heard.store(0, Ordering::Relaxed);
     (0..60).for_each(|_| assert!(!screen.step(&values, FRAME)));
-    assert_eq!(heard.get(), 0);
+    assert_eq!(heard.load(Ordering::Relaxed), 0);
     // 波形の線がない窓は、製品をもう 1 つ作ることもしない
     Screen::new(&SAMPLE, LIGHT, 1.0, &values).listen(|| panic!("聞こうとした"));
 }

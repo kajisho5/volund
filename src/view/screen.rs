@@ -49,7 +49,7 @@ struct Open {
 }
 
 /// ホスト値を渡すと、選んだ音の 1 周期を返す。鳴らせなければ None
-pub(crate) type Listen = Box<dyn FnMut(&[f64]) -> Option<Wave>>;
+pub(crate) type Listen = Box<dyn FnMut(&[f64]) -> Option<Wave> + Send>;
 
 fn sine() -> Wave {
     std::array::from_fn(|i| (std::f32::consts::TAU * i as f32 / CYCLE as f32).sin())
