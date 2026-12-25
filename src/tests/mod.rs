@@ -17,6 +17,7 @@ mod letters;
 mod math;
 mod figure;
 mod order;
+mod place;
 mod plate;
 mod button;
 mod notes;

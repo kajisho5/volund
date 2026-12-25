@@ -69,7 +69,7 @@ fn examine(path: &Path, code: &str, check: Check, options: Options) -> Done<()> 
 
 /// The words of the command. None if they are not understood
 fn read(args: &[OsString]) -> Option<(OsString, &'static str, Check, Options)> {
-    let mut options = Options { rate: 48000.0, mix: None, frame: Vec::new(), limit: None, songs: PathBuf::new(), out: PathBuf::new(), new: None, actions: Vec::new(), saves: false, look: look::Wish::default() };
+    let mut options = Options { rate: 48000.0, mix: None, frame: Vec::new(), limit: None, songs: PathBuf::new(), out: PathBuf::new(), new: None, actions: Vec::new(), hidden: Vec::new(), saves: false, look: look::Wish::default() };
     let mut plain = Vec::new();
     let mut args = args.iter().cloned();
     while let Some(arg) = args.next() {
@@ -85,6 +85,7 @@ fn read(args: &[OsString]) -> Option<(OsString, &'static str, Check, Options)> {
             Some("--new") => options.new = Some(value()?),
             Some("--saves") => options.saves = true,
             Some("--actions") => options.actions = value()?.split(',').map(str::to_string).collect(),
+            Some("--hidden") => options.hidden = value()?.split(',').map(|n| n.parse().ok()).collect::<Option<_>>()?,
             Some("--set") => {
                 let text = value()?;
                 let (number, text) = text.split_once('=')?;

@@ -506,7 +506,7 @@ fn screen_turning_pages() {
             let part = &hands.screen.face.parts[i];
             let spot = at(part.area.x0 + 20.0, part.area.y0 + 15.0);
             (0..90).for_each(|_| _ = hands.frame());
-            assert_eq!(hands.screen.face.hit(hands.screen.page(), spot), Some(i), "the part chosen with keys is not on the page that is shown");
+            assert_eq!(hands.screen.face.hit(hands.screen.page(), spot, 0.0), Some(i), "the part chosen with keys is not on the page that is shown");
         }
     }
 }
