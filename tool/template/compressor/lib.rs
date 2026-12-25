@@ -35,7 +35,7 @@ impl Effect for @CLASS@ {
     fn process(&mut self, p: &Params, b: &mut Block) {
         for i in 0..b.frames() {
             let x = b.both(i);
-            let key = b.side_both(i).unwrap_or(x); // {{サイドチェーンがつながっていれば、その音に合わせて下げる|with a side-chain connected, that sound decides}}
+            let key = if p.key == Key::Sidechain { b.side_both(i).unwrap_or_default() } else { x }; // {{つながっていなければ無音|silence when nothing is connected}}
             let [l, r] = [0, 1].map(|c| self.key.next(c, key[c]).abs());
             let gain = self.squeeze.next(l.max(r)) * p.makeup.gain(i);
             b.put(i, x.map(|x| x * gain));

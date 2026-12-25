@@ -379,7 +379,7 @@ What `Block` contains:
 | `side_both(i)` | Left and right of sample `i` of the side-chain. `None` if nothing is connected |
 | `offset()` | Where in the grid cell this call starts (0 to 31). One cell arrives in pieces, split where the host's blocks end. To move in a straight line within the cell to a value set in `control()`, use the position `(offset() + i) / 32` |
 
-- Some hosts pass silence rather than `None` when nothing is connected. Give a product with an external key a parameter that says whether to use it.
+- Some hosts pass silence rather than `None` when nothing is connected. Give a product with an external key a parameter that says whether to use it. A product that falls back to its own input on `None` does nothing in those hosts (check S12 finds this).
 - A product that sounds without any input returns `f64::INFINITY` from `tail()`. Otherwise it rests during silence (7.4).
 - `tail()` is read after `prepare()` and `reset()`, and at the start of a grid cell in which a parameter or the tempo changed.
 - A product whose `latency()` is longer than 10 seconds does not start.
@@ -890,7 +890,7 @@ The shape of `--json` is the same for all commands. Standard output contains thi
 | S09 | Restarting with another rate and block size | The same sound as a new instance |
 | S10 | The same export twice | Bit-identical |
 | S11 | Odd values for the tempo, the time signature and the bar position | No crash, and at most 5 times the time |
-| S12 | Mono, stereo, no side-chain | No crash, and finite values. In mono the second channel is not read |
+| S12 | Mono, stereo, no side-chain | No crash, and finite values. In mono the second channel is not read. With the side-chain switched off and with silence on it, the difference stays below −120 dBFS |
 | S13 | Mix at 0 %, and Bypass | Below −120 dBFS from the dry signal with the latency compensated |
 | S14 | The sound of songs from previous versions | The difference from the recorded sound is below −120 dBFS. The committed records are intact |
 | S15 | The recording switch | Both the reported and the measured latency are 0 samples. Products with `bypass` give the dry signal |

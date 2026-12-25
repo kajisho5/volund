@@ -28,10 +28,10 @@ impl Effect for @CLASS@ {
         self.gate.speed(p.attack.now(), p.hold.now(), p.release.now());
     }
 
-    fn process(&mut self, _: &Params, b: &mut Block) {
+    fn process(&mut self, p: &Params, b: &mut Block) {
         for i in 0..b.frames() {
             let x = b.both(i);
-            let [l, r] = b.side_both(i).unwrap_or(x); // {{サイドチェーンがつながっていれば、その音で開け閉めする|with a side-chain connected, that sound opens and closes it}}
+            let [l, r] = if p.key == Key::Sidechain { b.side_both(i).unwrap_or_default() } else { x }; // {{つながっていなければ無音|silence when nothing is connected}}
             let gain = self.gate.next(l.abs().max(r.abs()));
             b.put(i, x.map(|x| x * gain));
         }

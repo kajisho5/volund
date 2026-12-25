@@ -112,7 +112,7 @@ Start with `use volund::prelude::*;` and `volund::params!();`. Give the struct `
 | `b.frames()`, `b.channels()` | Number of samples (1 to 32) and of channels (1 or 2) |
 | `b.io(c)` | Input and output of channel c (`&[f32]` and `&mut [f32]`), each `b.frames()` long. For only one of them, use `b.input(c)` or `b.output(c)`. To read or write left and right together, `b.both(i)` and `b.put(i, [l, r])` |
 | `b.stereo()` | Left and right together: `Some(([l, r], [out_l, out_r]))`. `None` in mono |
-| `b.side(c)` | `b.side_both(i)` gives left and right together. The side-chain. `None` when nothing is connected. It may also be silent |
+| `b.side(c)` | `b.side_both(i)` gives left and right together. The side-chain. `None` or silence when nothing is connected. Which one depends on the host, so let a parameter decide whether to use it |
 | `b.offset()` | Where in the grid cell this call starts (0 to 31). To move in a straight line within the cell to a value set in `control()`, use the position `(b.offset() + i) / 32` |
 | `cx.grid()` | The number of the grid cell, counted from the start of the song during playback. Work out your own movement and random numbers from it |
 | `b.transport()`, `cx.transport()` | The position in the song: `playing`, `tempo` (beats per minute; 0 if unknown, so decide what speed to use then), `beat` (beats since the start of the song), `bar` (the beat where the current bar starts), `numerator` and `denominator` (4/4 if unknown). Beats are quarter notes |
@@ -276,7 +276,7 @@ volund::plugin!(KeyDuck);
 | Something `reset()` forgets to clear, an old value still in use after a second `prepare()`, or a value that is not a parameter (earlier settings, something learned by listening) deciding the sound | S05, S09, S10, S16, S18 |
 | Random numbers or the time of day change the sound from one export to the next | S10, S18 |
 | Dividing by `tempo` when it is 0 | S11 |
-| Reading `b.io(1)` in mono | S12 |
+| Reading `b.io(1)` in mono, or changing behaviour on whether `b.side(c)` is `Some` | S12 |
 | `memory()` is too short, or an LFO runs on the time since the start (compute it from `cx.grid()`) | S16, S17, S18 |
 | The sound gets too loud at extreme settings (+24 dBFS is the limit), or NaN comes out | P01 |
 | A change altered the sound of songs from a previous version (for example, the default of a new parameter does not sound like before it was added), or `plugin.id` changed | S14, P04 |

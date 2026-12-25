@@ -63,3 +63,10 @@ min     = 5.0
 max     = 2000.0
 default = 120.0
 curve   = "log"
+
+[[param]] # {{つないでいなくても無音を渡すホストがあるので、つまみで選ぶ|some hosts pass silence when nothing is connected, so a parameter decides}}
+id      = "key"
+name    = "Key"
+help    = "{{どの音で開け閉めするか。Sidechain なら、つないだ音が鳴っている間だけ開く|Which sound opens it. With Sidechain, it opens while the connected sound plays}}"
+steps   = ["Internal", "Sidechain"]
+default = "Internal"

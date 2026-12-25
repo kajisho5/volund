@@ -628,7 +628,7 @@ As of 2026-12-25:
 | Stage | Done | Still to do |
 | --- | --- | --- |
 | 1 Skeleton | Everything. On 6 machines from GitHub (Windows, macOS and Linux, each on x86-64 and ARM64), the 2 examples and the example in the guide are built, pass both official validators, and sound bit-identical (G17). A Linux PC builds for Windows, macOS and Linux in one go | Running in DAWs on Windows and macOS. Building for the other systems on Windows and macOS PCs. Checking what Linux made on real Windows and macOS (G16) |
-| 2 Checks | `temper` (33 of 47 checks) and 32 examples broken on purpose. It stops when the sound of songs from previous versions changes. `look` | `listen`, `mcp`, the task collection, the remaining checks, all of chapter 14 |
+| 2 Checks | `temper` (33 of 47 checks) and 33 examples broken on purpose. It stops when the sound of songs from previous versions changes. `look` | `listen`, `mcp`, the task collection, the remaining checks, all of chapter 14 |
 | 3 AU and AAX | The AU interface. A Linux PC can build AU for the Mac. The behavior of the interface was tested against a stand-in for macOS | Testing on a real Mac (auval and DAWs). All of AAX |
 | 4 Speed, weight, latency | Replay memory (the part in RAM). It was made early to make sure that the promises of the API are enough. 31 DSP parts; those with latency also have a way of working with a latency of 0. The light window with the standard layout (CLAP, VST3 and AU; it opened and worked in Ardour on Linux) | The part on the SSD, managing the total of all plugins, opening the window in DAWs on Windows and macOS, the remaining parts, the recording switch, a convolution part |
 

@@ -66,6 +66,13 @@ min     = 0.0
 max     = 24.0
 default = 0.0
 
+[[param]] # {{つないでいなくても無音を渡すホストがあるので、つまみで選ぶ|some hosts pass silence when nothing is connected, so a parameter decides}}
+id      = "key"
+name    = "Key"
+help    = "{{どの音に合わせて下げるか。Sidechain なら、つないだ音が鳴っている間だけ下がる|Which sound decides. With Sidechain, it turns down while the connected sound plays}}"
+steps   = ["Internal", "Sidechain"]
+default = "Internal"
+
 [[param]]
 id      = "key.cut"
 name    = "Key Cut"

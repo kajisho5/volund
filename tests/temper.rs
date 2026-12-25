@@ -166,7 +166,7 @@ fn make(root: &Path, name: &str, sources: &Path, here: &Path) {
     }
     let mut settings = match name {
         "bare" => SETTINGS.split("[frame]").next().unwrap().to_string(), // つまみは Bypass だけ
-        "good" | "same_number" | "sidechain" => format!("{SETTINGS}\n[audio]\nsidechain = true\n"),
+        "good" | "same_number" | "sidechain" | "unrouted" => format!("{SETTINGS}\n[audio]\nsidechain = true\n"),
         "paged" => paged(),
         "first" => first(),
         _ if name.starts_with("next_") => {
@@ -274,6 +274,7 @@ samples! { BROKEN broken:
     tail "S04",
     tempo_cost "S11",
     too_loud "P01",
+    unrouted "S12",
 }
 // CLAP だけ：枠が壊れた値を無音にしたことを、VST3 はホストに知らせられない
 samples! { BROKEN_CLAP broken_clap:

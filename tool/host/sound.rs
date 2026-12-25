@@ -671,14 +671,14 @@ fn layouts(b: &Bench) -> Done<Verdict> {
     for s in b.settings(1) {
         // サイドチェーンの（チャンネル数、つなぐか）
         let sides: &[_] = if b.side_channels > 0 { &[(1, true), (1, false), (2, true), (2, false)] } else { &[(0, false)] };
-        for (channels, &(side, connected)) in (1..=CHANNELS).flat_map(|channels| sides.iter().map(move |side| (channels, side))) {
+        for (channels, &(lanes, connected)) in (1..=CHANNELS).flat_map(|channels| sides.iter().map(move |side| (channels, side))) {
             let mut take = b.take(Sound::noise(channels, b.samples(0.3), 1));
-            take.side = if connected { Sound::noise(side, take.input.frames(), 2) } else { Sound::default() };
+            take.side = if connected { Sound::noise(lanes, take.input.frames(), 2) } else { Sound::default() };
             let mut p = b.create()?;
-            if !p.layout(channels, side, connected)? {
+            if !p.layout(channels, lanes, connected)? {
                 continue;
             }
-            let side = if connected { channels_name(side) } else { pick("なし", "off") };
+            let side = if connected { channels_name(lanes) } else { pick("なし", "off") };
             let name = say!("{}、サイドチェーン{side}", "{}, sidechain {side}", channels_name(channels));
             let place = say!("{name}、{}", "{name}, {}", s.name);
             if !accepted.contains(&name) {
@@ -686,11 +686,28 @@ fn layouts(b: &Bench) -> Done<Verdict> {
             }
             p.set(&s.values);
             b.start(&mut *p, b.rate(), 512, false)?;
-            match play(&mut *p, &take) {
-                Ok(y) if y.top().is_finite() => {}
+            let sound = match play(&mut *p, &take) {
+                Ok(y) if y.top().is_finite() => y,
                 Ok(_) => return Ok(not_finite(&place)),
                 Err(Stop::Broken(why)) => return Ok(stopped(&why, &place)), // ないチャンネルを読む製品は、ここで止まる
                 Err(other) => return Err(other),
+            };
+            if connected || lanes == 0 {
+                continue;
+            }
+            // つないでいないとき、口を切るホストと、無音を渡し続けるホストがある。どちらでも同じ音になるか
+            take.side = Sound::silence(lanes, take.input.frames());
+            let mut p = b.create()?;
+            if !p.layout(channels, lanes, true)? {
+                continue;
+            }
+            p.set(&s.values);
+            b.start(&mut *p, b.rate(), 512, false)?;
+            let gap = difference(&sound, &play(&mut *p, &take)?);
+            if !is_quiet(b, gap) {
+                let title = say!("サイドチェーンに何もつないでいないとき、ホストによって音が変わる", "With nothing on the side-chain, the sound depends on the host");
+                let place = say!("口を切ったときと、無音が来たとき、{}、{}", "switched off and silent, {}, {}", channels_name(channels), s.name);
+                return Ok(failed(title, gap_text(b, gap, &place), quiet_text(b)));
             }
         }
     }

@@ -275,16 +275,16 @@ let tempo = if cx.transport().tempo > 0.0 { cx.transport().tempo } else { 120.0 
 [S12]
 title = ["モノや、サイドチェーンなしで壊れる", "It breaks in mono or without a side-chain"]
 why = [
-  "チャンネルを 2 つと決めつけているか、サイドチェーンがいつもつながっていると決めつけている。モノのときの b.input(1) や、つながっていないときの unwrap() は、panic になって音が止まる。",
-  "It assumes two channels, or a side-chain that is always connected. In mono, b.input(1) panics and the sound stops, and so does unwrap() when nothing is connected.",
+  "チャンネルを 2 つと決めつけているか、サイドチェーンがいつもつながっていると決めつけている。モノのときの b.input(1) や、つながっていないときの unwrap() は、panic になって音が止まる。つながっていないのに無音を渡し続けるホストもあり、b.side(c) が Some かどうかで決めると、そこでは効かなくなる。",
+  "It assumes two channels, or a side-chain that is always connected. In mono, b.input(1) panics and the sound stops, and so does unwrap() when nothing is connected. Some hosts keep passing silence when nothing is connected, so an effect that only looks at whether b.side(c) is Some does nothing there.",
 ]
 fix = [
-  "b.channels() の数だけ回す。b.side(c) が None のときの音を決めておく。",
-  "Loop over b.channels(). Decide what to use when b.side(c) is None.",
+  "b.channels() の数だけ回す。サイドチェーンを使うかどうかは、つまみで選べるようにする。使うのに b.side(c) が None なら、無音として扱う。",
+  "Loop over b.channels(). Add a parameter that says whether to use the side-chain. If it is used and b.side(c) is None, treat it as silence.",
 ]
 example = """
 for c in 0..b.channels() { sum += b.input(c)[i]; }
-let key = b.side(c).unwrap_or(b.input(c));"""
+let key = if p.key == Key::Sidechain { b.side(c).map_or(0.0, |side| side[i]) } else { b.input(c)[i] };"""
 
 [S13]
 title = ["Mix 0 % か Bypass の音が、原音と違う", "Mix 0 % or Bypass does not give the original sound"]
