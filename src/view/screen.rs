@@ -99,6 +99,11 @@ pub(crate) struct Screen {
     pub canvas: Canvas,
 }
 
+/// The size of the window at 100 %: `ui.size`, or what the parts need
+pub(crate) fn natural(face: &Face) -> (f32, f32) {
+    face.info().ui.size.map_or((face.width, face.height), |(width, height)| (width.into(), height.into()))
+}
+
 /// The size that fits when the ratio of width to height is different
 pub(crate) fn zoom_for(face: &Face, width: f32, height: f32) -> f32 {
     (width / face.width).min(height / face.height)
@@ -108,7 +113,9 @@ impl Screen {
     /// The first picture is already the shape after moving
     pub(crate) fn new(info: &'static PluginInfo, theme: Theme, zoom: f32, values: &[f64]) -> Self {
         let face = Face::standard(info);
-        let size = ((face.width * zoom).ceil() as usize, (face.height * zoom).ceil() as usize);
+        let own = natural(&face);
+        let size = ((own.0 * zoom).ceil() as usize, (own.1 * zoom).ceil() as usize);
+        let zoom = zoom * zoom_for(&face, own.0, own.1);
         let poses = face.parts.iter().map(|part| face.pose(part, values, sine)).collect();
         let stale = vec![true; face.parts.len() + face.buttons.len()];
         let tab = Leap::at(face.tab_line(0));

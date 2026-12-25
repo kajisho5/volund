@@ -401,6 +401,11 @@ impl Surface {
         (48.0..=768.0).contains(&dpi).then(|| dpi / 96.0)
     }
 
+    /// Are apps set to dark? There is no one place where every desktop says so
+    pub(crate) fn dark() -> bool {
+        false
+    }
+
     pub(crate) fn show(&mut self, on: bool) {
         self.pipe.ask(if on { 8 } else { 10 }, 0, &[self.window], &[]);
     }

@@ -3,7 +3,7 @@
 use super::*;
 use crate::view::parts::Face;
 use crate::view::screen::Screen;
-use crate::view::sheet::LIGHT;
+use crate::view::sheet::{DARK, LIGHT};
 use crate::window::{BEAT, KIND, Pace, RESTING};
 use std::time::{Duration, Instant};
 
@@ -239,6 +239,106 @@ fn window_clap_resizing() {
             check(&peer.picture(window, w, h), &fresh(clap.rig, w, h), w, &format!("{w}×{h}"));
         }
     }
+    clap.close();
+}
+
+/// The size the user chose comes back when the window opens again, and with the project
+#[test]
+fn window_clap_opens_at_the_size_it_was_left() {
+    let _server = Server::start();
+    let peer = Peer::new();
+    let mut rig = rig::<Scope>(&[]);
+    let untouched = rig.save();
+    let resize = |rig: &mut Rig, wanted: fn(u32) -> u32| {
+        let clap = Clap::open(rig, peer.parent);
+        let was = clap.size();
+        let size = (wanted(was.0), wanted(was.1));
+        // SAFETY: the same as in Clap::open()
+        assert!(unsafe { (clap.gui.set_size)(clap.rig.plugin, size.0, size.1) });
+        clap.close();
+        (was, size)
+    };
+    let (own, _) = resize(&mut rig, |x| x);
+    assert!(rig.save() == untouched, "opening it is not choosing a size");
+    let (was, larger) = resize(&mut rig, |x| x * 2);
+    assert_eq!((was, resize(&mut rig, |x| x).0), (own, larger));
+    let saved = rig.save();
+    assert!(saved.len() == untouched.len() + 16);
+
+    let mut other = self::rig::<Scope>(&[]);
+    assert!(other.load(&saved));
+    let clap = Clap::open(&mut other, peer.parent);
+    assert_eq!(clap.size(), larger);
+    // the scale of the screen comes on top of it
+    // SAFETY: the same as in Clap::open()
+    let scaled = unsafe { (clap.gui.set_scale)(clap.rig.plugin, 1.5) };
+    assert_eq!(clap.size(), if scaled { (own.0 * 3, own.1 * 3) } else { larger });
+    clap.close();
+    assert!(other.save() == saved, "the scale of the screen is not what the user chose");
+    // a state without a size leaves it as it is
+    assert!(other.load(&untouched) && other.save() == saved);
+}
+
+/// `[ui]`: the size at 100 %, how far it can be resized, and dark
+static WIDE: PluginInfo = PluginInfo { ui: UiInfo { size: Some((700, 300)), zoom: (1.0, 1.5), dark: Some(true) }, ..info(false) };
+struct WideKnobs(Params);
+impl Knobs for WideKnobs {
+    const INFO: &'static PluginInfo = &WIDE;
+    fn new() -> Self {
+        WideKnobs(Params::new())
+    }
+    fn each(&mut self, visit: &mut dyn FnMut(Seat<'_>)) {
+        self.0.each(visit);
+    }
+}
+#[derive(Default)]
+struct Wide;
+impl Effect for Wide {
+    type Params = WideKnobs;
+    fn process(&mut self, _: &WideKnobs, _: &mut Block) {}
+}
+
+#[test]
+fn window_opens_as_the_settings_say() {
+    let _server = Server::start();
+    let mut peer = Peer::new();
+    let mut rig = rig::<Wide>(&[]);
+    // a size out of the limits, from a time when they were wider
+    let body = 9.0_f32.to_le_bytes();
+    let clap = Clap::open(&mut rig, peer.parent);
+    let window = peer.children()[0];
+    let values: Vec<f64> = WIDE.params.iter().map(|p| clap.rig.value(p.n)).collect();
+    let fresh = |width: u32, height: u32| {
+        let mut screen = Screen::new(&WIDE, DARK, 1.0, &values);
+        screen.resize(width as usize, height as usize);
+        let mut to = vec![0; (width * height) as usize];
+        screen.paint_into(&mut to);
+        to
+    };
+    assert_eq!(clap.size(), (700, 300));
+    let picture = fresh(700, 300);
+    check(&peer.picture(window, 700, 300), &picture, 700, "at 100 %");
+    // the parts are in the middle: as much room on the left as on the right
+    let ground = picture[0];
+    let empty = |x: usize| (0..300).all(|y| picture[y * 700 + x] == ground);
+    let (left, right) = ((0..700).take_while(|x| empty(*x)).count(), (0..700).rev().take_while(|x| empty(*x)).count());
+    assert!(left > 30 && left.abs_diff(right) < 40, "{left} {right}");
+    for (wanted, given) in [((100, 100), (700, 300)), ((1000, 9000), (1000, 429)), ((9000, 9000), (1050, 450))] {
+        let (mut width, mut height) = wanted;
+        // SAFETY: the same as in Clap::open()
+        assert!(unsafe { (clap.gui.adjust_size)(clap.rig.plugin, &raw mut width, &raw mut height) });
+        assert_eq!((width, height), given);
+    }
+    clap.close();
+
+    let mut saved = rig.save();
+    let chunk = super::state::chunk(b"VIEW", &body);
+    let size = u32::from_le_bytes(saved[8..12].try_into().unwrap()) + chunk.len() as u32;
+    saved[8..12].copy_from_slice(&size.to_le_bytes());
+    saved.extend(chunk);
+    assert!(rig.load(&saved));
+    let clap = Clap::open(&mut rig, peer.parent);
+    assert_eq!(clap.size(), (1050, 450));
     clap.close();
 }
 

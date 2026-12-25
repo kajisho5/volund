@@ -69,9 +69,11 @@ cargo install --git https://github.com/kajisho5/volund
 
 volund new first-blade --lang ja    # ひな形を作る。中身は、動く歪みのエフェクト
 cd first-blade
-volund forge              # ビルドする。build/ に .clap と .vst3 ができる
+volund forge --install    # ビルドして、DAW が探す場所に置く
 volund temper --quick     # 検査する
 ```
+
+DAW でプラグインを探し直すと、一覧に First Blade が出てくる。同じファイルは `build/` にもある。`volund forge --uninstall` で取り除ける。
 
 コマンドの表示は英語。どのコマンドも、`--lang ja` を付けると日本語になる。`volund new` に付けると、ひな形の説明の文も日本語になる。
 
@@ -88,7 +90,7 @@ volund forge --target windows macos    # 選んで作る
 | --- | --- |
 | `volund new` | ひな形を作る。`--template` で、EQ・コンプ・リバーブ・ディレイ・シンセなど 15 種類から選べる |
 | `volund check` | 設定とつまみの番号を、数秒で確かめる |
-| `volund forge` | CLAP・VST3・AU（Mac 用）をビルドする。`--target` で、ほかの OS 用も |
+| `volund forge` | CLAP・VST3・AU（Mac 用）をビルドする。`--install` で、DAW が探す場所に置く。`--target` で、ほかの OS 用も |
 | `volund temper` | できたプラグインを 36 項目で検査する。`clap-validator` と `vst3-validator` があれば、一緒に流す |
 | `volund explain` | 検査の番号から、原因と直し方を出す |
 | `volund docs` | 道具と同じバージョンの説明書を、章か言葉で引く |

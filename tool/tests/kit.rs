@@ -1,7 +1,8 @@
 //! The parts for linking for every OS with Rust alone (tool/kit.rs). Whether a real linker can read them is checked by tests/forge/systems.rs
 
 use super::scene::Scene;
-use crate::kit::{Kit, NAMES, TARGETS, Target, cpu, is_math, learn, prepare, universal};
+use crate::kit::{Kit, NAMES, TARGETS, Target, WINDOWS_FILES, cpu, is_math, learn, prepare, universal};
+use crate::source;
 use std::collections::HashSet;
 use std::fs;
 
@@ -31,6 +32,22 @@ fn each_name_is_in_one_place() {
             assert_eq!(seen.iter().find(|name| math.contains(name) || is_math(name)), None, "{os} {arch}");
         }
     }
+}
+
+/// The linker looks for a file for every library that VOLUND names, and it has to be in the parts
+#[test]
+fn every_library_that_volund_names() {
+    let mut named = HashSet::new();
+    for (path, text) in source::files().filter(|(path, _)| path.contains("win") || path.starts_with("runtime/")) {
+        let text = std::str::from_utf8(text).unwrap();
+        for part in text.split("#[link(name = \"").skip(1) {
+            let name = part.split('"').next().unwrap();
+            assert!(WINDOWS_FILES.contains(&name), "{path}: {name}.lib is not in WINDOWS_FILES");
+            assert!(LISTS[0].1.contains(&format!("\n{name}.dll:\n")), "{path}: {name}.dll is not in windows.txt");
+            named.insert(name);
+        }
+    }
+    assert!(named.len() >= 4, "{named:?}");
 }
 
 #[test]

@@ -77,6 +77,7 @@ pub(crate) struct Instance {
     hands: Box<[AtomicU8]>,       // how the knobs are being moved in the window (HELD and TURNED)
     presses: Box<[AtomicU32]>,    // for each button in the window, how many times it was pressed. Only goes up
     handed: AtomicBool,           // something in hands or presses has changed
+    zoom: AtomicU32,              // the size of the window, as the bits of an f32. 0 if the user never changed it
     loads: AtomicU32,             // twice the number of loads. While it is odd, writing is under way
     asks: AtomicU8,
     restarting: AtomicBool,
@@ -172,7 +173,7 @@ impl Instance {
         let main = if info.stereo { 2 } else { 1 };
         let it = Instance {
             product, index_of, values: info.params.iter().map(|p| AtomicF64::new(p.default_host())).collect(),
-            hands: info.params.iter().map(|_| AtomicU8::new(0)).collect(), presses: info.actions.iter().map(|_| AtomicU32::new(0)).collect(), handed: AtomicBool::new(false),
+            hands: info.params.iter().map(|_| AtomicU8::new(0)).collect(), presses: info.actions.iter().map(|_| AtomicU32::new(0)).collect(), handed: AtomicBool::new(false), zoom: AtomicU32::new(0),
             loads: AtomicU32::new(0), asks: AtomicU8::new(0), restarting: AtomicBool::new(false), active: AtomicBool::new(false),
             failed: AtomicBool::new(false), offline: AtomicBool::new(false), main: AtomicU8::new(main), side: AtomicU8::new(if info.sidechain { main } else { 0 }),
             starts: AtomicU32::new(0), faults: AtomicU32::new(0), latency: AtomicU32::new(0), tail: AtomicU32::new(0),
@@ -409,11 +410,12 @@ impl Instance {
     }
 
     pub(crate) fn save(&self) -> Vec<u8> {
-        save_state(self.info(), |i| self.value(i))
+        save_state(self.info(), |i| self.value(i), self.zoom())
     }
 
     pub(crate) fn load(&self, data: &[u8]) -> bool {
-        let Some(values) = load_state(self.info(), data) else { return false };
+        let Some((values, zoom)) = load_state(self.info(), data) else { return false };
+        zoom.into_iter().for_each(|zoom| self.keep_zoom(zoom));
         let mut restart = false;
         self.loads.fetch_add(1, Ordering::Relaxed); // while it is odd, writing is under way
         for (i, x) in values.into_iter().enumerate() {
@@ -425,6 +427,14 @@ impl Instance {
             self.ask_restart();
         }
         true
+    }
+
+    /// The size of the window that the user chose. 1 is 100 %. None if it was never changed
+    pub(crate) fn zoom(&self) -> Option<f32> {
+        Some(f32::from_bits(self.zoom.load(Ordering::Relaxed))).filter(|zoom| *zoom > 0.0)
+    }
+    pub(crate) fn keep_zoom(&self, zoom: f32) {
+        self.zoom.store(zoom.to_bits(), Ordering::Relaxed);
     }
 
     fn show_tail(&self, stage: &mut Stage) {

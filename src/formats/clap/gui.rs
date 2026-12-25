@@ -168,7 +168,7 @@ static GUI: abi::Gui = abi::Gui {
         let Some(mut room) = me.window.enter() else { return false };
         if room.is_none() {
             *room = Some(Opened {
-                window: Window::new(&me.unit.it, false),
+                window: Window::new(&me.unit.it),
                 #[cfg(target_os = "linux")]
                 clock: clock::Clock::None,
             });
@@ -201,7 +201,7 @@ static GUI: abi::Gui = abi::Gui {
         }
         true
     }),
-    set_size: answer!(|me, width: u32, height: u32| -> bool { me.with(|opened| opened.window.resize(width, height)).is_some() }),
+    set_size: answer!(|me, width: u32, height: u32| -> bool { me.with(|opened| opened.window.resize(&me.unit.it, width, height)).is_some() }),
     set_parent: answer!(|me, parent: *const abi::Window| -> bool {
         // SAFETY: as written above
         let parent = unsafe { parent.read() };

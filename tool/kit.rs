@@ -99,7 +99,7 @@ pub fn is_math(name: &str) -> bool {
 }
 
 /// What the standard library and VOLUND look for as files. Everything goes into kernel32, so the others can be empty
-const WINDOWS_FILES: [&str; 8] = ["kernel32", "ntdll", "userenv", "ws2_32", "synchronization", "dbghelp", "user32", "gdi32"];
+pub const WINDOWS_FILES: [&str; 9] = ["kernel32", "ntdll", "userenv", "ws2_32", "synchronization", "dbghelp", "user32", "gdi32", "advapi32"];
 const MACOS_LIBRARY: &str = "/usr/lib/libSystem.B.dylib"; // all the functions of macOS are here
 
 /// A heading, and the names below it

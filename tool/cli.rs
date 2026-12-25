@@ -219,7 +219,12 @@ fn top_help(opts: &[Opt]) -> String {
 
 fn help(command: &Command, opts: &[Opt]) -> String {
     let forms: Vec<_> = opts.iter().map(|opt| if opt.is_plain() { opt.form() } else { format!("[{}]", opt.form()) }).collect();
-    let usage = say!("使い方: volund {} {}", "usage: volund {} {}", command.names[0], forms.join(" "));
+    let mut usage = say!("使い方: volund {}", "usage: volund {}", command.names[0]);
+    for form in forms {
+        let last = usage.lines().last().unwrap_or_default().chars().count();
+        usage += if last + form.len() < 90 { " " } else { "\n    " };
+        usage += &form;
+    }
     let about = pick(command.about.0, command.about.1);
     let lists = listed(&[(pick("指定:", "options:"), rows(opts)), (pick("共通の指定:", "common options:"), rows(&common()))]);
     format!("{usage}\n\n{about}\n\n{lists}")

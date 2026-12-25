@@ -4,6 +4,7 @@ use crate::check;
 use crate::cli::{Args, Opt};
 use crate::code;
 use crate::files::{self, At, Trouble, from};
+use crate::install;
 use crate::json;
 use crate::kit::{self, TARGETS, Target};
 use crate::lock::Lock;
@@ -28,6 +29,8 @@ pub fn options() -> Vec<Opt> {
     vec![
         Opt::choice("--target", "OS", &kit::NAMES, pick("この OS 用に作る。build/<名前>/ に置く。書かなければ、この PC 用", "build for these systems, into build/<name>/; for this computer if omitted")).many(),
         Opt::choice("--format", "FORMAT", &FORMATS, pick("この形式だけ作る", "build only these formats")).many(),
+        Opt::flag("--install", pick("できたものを、DAW が探すフォルダにも置く", "also put the result where the DAW looks")).not_with("--target"),
+        Opt::flag("--uninstall", pick("--install が置いたものを取り除く。何も作らない", "take out what --install put there; builds nothing")).not_with("--install"),
         Opt::flag("--debug", pick("デバッグ用に作る。build/debug/ に置く", "build for debugging, into build/debug/")),
         Opt::flag("--clean", pick("前に作ったものを消してから作る", "delete earlier results first")),
     ]
@@ -35,11 +38,29 @@ pub fn options() -> Vec<Opt> {
 
 pub fn run(args: &Args, report: &mut Report) -> Done<()> {
     let (project, lock) = check::inspect(&args.root, report, false)?;
+    let build = args.root.join("build");
+    if args.has("--uninstall") {
+        report.skipped.clear();
+        let gone = install::uninstall(&project, &build, &install::var, report)?;
+        let names = gone.iter().map(|path| path.display().to_string()).collect::<Vec<_>>().join(", ");
+        report.summary = if gone.is_empty() { pick("置いてあるものはない", "nothing was installed").to_string() } else { say!("取り除いたもの: {names}", "removed {names}") };
+        return Ok(());
+    }
     report.skipped.clear(); // the "skipped" of the checks. What is reported here is only the formats that cannot be built
     let goals = aim(&args.texts("--target"), args.has("--debug"), report)?;
     let formats = choose(&project, &args.texts("--format"), &goals, report)?;
-    let mut forge = Forge { build: args.root.join("build"), project: &project, debug: args.has("--debug"), report };
+    let mut forge = Forge { build: build.clone(), project: &project, debug: args.has("--debug"), report };
     let made = forge.make(&lock, &goals, &formats, args.has("--clean"))?;
+    if args.has("--install") {
+        let kinds = formats.iter().copied().filter(|format| has_format(goals[0].0, format));
+        let made: Vec<_> = kinds.zip(made.iter().map(|one| one.1.clone())).collect();
+        let there = install::install(&project, &build, &made, &install::var, report)?;
+        let names = there.iter().map(|(_, path)| path.display().to_string()).collect::<Vec<_>>().join(", ");
+        report.summary = say!("置いたもの: {names}。DAW でプラグインを探し直すと出てくる", "installed {names}. Have your DAW scan its plug-ins again");
+        report.files.extend(there.into_iter().map(|(format, path)| (format!("installed/{format}"), path.display().to_string())));
+        report.files.extend(made.into_iter().map(|(format, path)| (format.to_string(), from(&args.root, &path))));
+        return Ok(());
+    }
     let names: Vec<_> = if goals.len() == 1 {
         made.iter().map(|(_, path, size)| format!("{} ({} KB)", from(&args.root, path), size.div_ceil(1024))).collect()
     } else {

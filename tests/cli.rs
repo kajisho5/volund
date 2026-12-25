@@ -55,13 +55,14 @@ fn what_people_see() {
         let said = scene.run(words);
         assert_eq!((said.code, &*said.out, &*said.err), (Some(code), out, err), "{words:?}");
     };
-    let note = "volund.toml:57: warning C01: ui does not work yet\n  why: setting the size and the engine of the window is not implemented yet\n  fix: you can keep it; it has no effect for now\n\
+    scene.edit("size = [560, 320]", "engine = \"light\"");
+    let note = "volund.toml:58: warning C01: ui.engine does not work yet\n  why: choosing how the window is drawn is not implemented yet\n  fix: you can keep it; it has no effect for now\n\
                 skipped C04: use --all <folder> to look for clashes with other products\n";
     shows(&["check"], 0, "7 checks: 6 passed, 0 failed, 1 skipped\n", note);
     shows(&["check", "--quiet"], 0, "", "");
     shows(&["seal"], 2, "", "error usage: volund seal is not implemented yet\n"); // the same text is not printed twice
 
-    scene.edit("[ui]\nsize = [560, 320]\n", "");
+    scene.edit("[ui]\nengine = \"light\"\n", "");
     scene.edit("max     = 24.0", "max = true");
     let wrong = "volund.toml:32: エラー C01: param.max の値が正しくない（drive）\n  見つかった値: true\n  \
                  正しい値: 有限の数。0 か、大きさが 1.2e-38〜3.4e38\n  直し方: max = 24.0 のように書く\n";

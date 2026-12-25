@@ -10,6 +10,7 @@ mod forge;
 mod git;
 mod hash;
 mod host;
+mod install;
 mod json;
 mod kit;
 mod lock;

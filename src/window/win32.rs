@@ -47,6 +47,10 @@ unsafe extern "system" {
         colors: u32,
     ) -> i32;
 }
+#[link(name = "advapi32")]
+unsafe extern "system" {
+    fn RegGetValueW(root: isize, key: *const u16, name: *const u16, flags: u32, kind: *mut u32, data: *mut c_void, size: *mut u32) -> i32;
+}
 #[link(name = "kernel32")]
 unsafe extern "system" {
     fn GetModuleHandleExW(flags: u32, name: *const c_void, module: *mut Handle) -> i32;
@@ -154,6 +158,18 @@ impl Surface {
             dots
         };
         (48..=768).contains(&dots).then(|| dots as f32 / 96.0)
+    }
+
+    /// Are apps set to dark? (Settings > Personalization > Colors)
+    pub(crate) fn dark() -> bool {
+        const USER: isize = 0x8000_0001_u32 as i32 as isize; // HKEY_CURRENT_USER
+        const NUMBER: u32 = 0x10; // only a value of 32 bits
+        let text = |text: &str| text.encode_utf16().chain([0]).collect::<Vec<_>>();
+        let (key, name) = (text(r"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize"), text("AppsUseLightTheme"));
+        let (mut light, mut size) = (1_u32, 4_u32);
+        // SAFETY: both texts end in 0, and light has the size that is told. If there is no such value, it is not written
+        let failed = unsafe { RegGetValueW(USER, key.as_ptr(), name.as_ptr(), NUMBER, null_mut(), (&raw mut light).cast(), &raw mut size) };
+        failed == 0 && light == 0
     }
 
     pub(crate) fn show(&mut self, on: bool) {

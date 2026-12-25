@@ -256,6 +256,41 @@ fn change(english: bool) -> (Paper, Say) {
     (to, Say("入った音を製品の遅れの分だけ待たせて、出た音と比べる", "The sound going in waits as long as the plugin is late, then meets the sound coming out"))
 }
 
+// ---- What --install does with what is already there (docs/spec.md, chapter 13) ----
+
+fn install(english: bool) -> (Paper, Say) {
+    let mut to = Paper::new(english, 356.0);
+    let (left, right, top, step) = (292.0, 470.0, 96.0, 68.0);
+    to.note(Say("DAW が探すフォルダの、同じ名前の所に", "In the folder the DAW looks in,\nunder the same name"), at(EDGE, 30.0), Left);
+    to.note(Say("volund forge --install がすること", "What volund forge --install does"), at(right + 24.0, 30.0), Left);
+    let rows = [
+        (Say("何もない", "Nothing"), Say("", ""), Say("置く", "Copies"), Say("", "")),
+        (Say("前に置いたもの", "Put there before"), Say("build/installed.txt に残っている", "It is in build/installed.txt"), Say("置き替える", "Replaces"), Say("名前を変えていたら、前のものは取り除く", "One under an earlier name goes")),
+        (Say("同じ製品", "The same plugin"), Say("plugin.id が同じ", "It has the same plugin.id"), Say("置き替える", "Replaces"), Say("", "")),
+        (Say("ほかの人のもの", "Someone else's"), Say("どちらでもない", "It is neither"), Say("触らない", "Does not touch it"), Say("何も置かずに知らせる", "Copies nothing, and tells you")),
+    ];
+    for (i, (there, why, done, more)) in rows.into_iter().enumerate() {
+        let y = top + step * i as f32;
+        let lift = |more: &Say| if more.0.is_empty() { 5.0 } else { -4.0 };
+        to.head(there, at(EDGE, y + lift(&why)), Left);
+        to.head(done, at(right + 24.0, y + lift(&more)), Left);
+        to.note(why, at(EDGE, y + 17.0), Left);
+        to.note(more, at(right + 24.0, y + 17.0), Left);
+        if i == 3 {
+            // it stops before the folder
+            let stop = right - 40.0;
+            to.line(&format!("M{left} {y}H{stop}"), THIN, 0.5);
+            to.alarm(&format!("M{stop} {}v24", y - 12.0));
+        } else {
+            let way = format!("M{left} {y}H{right}");
+            to.line(&way, BOLD, 1.0);
+            to.dot(at(right, y), 7.5);
+            to.flow(&way, 7.5, 3.0, i as f32 * 0.6);
+        }
+    }
+    (to, Say("volund forge --install が、もうあるものをどう扱うか", "What volund forge --install does with what is already there"))
+}
+
 // ---- From a button in the window to the sound (docs/design.md 11.1) ----
 
 fn button(english: bool) -> (Paper, Say) {
@@ -891,7 +926,7 @@ fn knob(english: bool) -> (Paper, Say) {
 const MARKS_HEAD: Type = Type { size: 13.0, weight: 560.0, gap: 0.0 };
 
 type Figure = fn(bool) -> (Paper, Say);
-const FIGURES: [(&str, Figure); 16] = [("make", make), ("inside", inside), ("paths", paths), ("notes", notes), ("keys", keys), ("weight", weight), ("rests", rests), ("touch", touch), ("press", press), ("meters", meters), ("change", change), ("button", button), ("piece", piece), ("list", list), ("sheath", sheath), ("knob", knob)];
+const FIGURES: [(&str, Figure); 17] = [("make", make), ("install", install), ("inside", inside), ("paths", paths), ("notes", notes), ("keys", keys), ("weight", weight), ("rests", rests), ("touch", touch), ("press", press), ("meters", meters), ("change", change), ("button", button), ("piece", piece), ("list", list), ("sheath", sheath), ("knob", knob)];
 
 /// All the figures: (file name, contents)
 fn figures() -> Vec<(String, String)> {
@@ -918,7 +953,7 @@ fn figures_match_the_code() {
         }
     }
     let read = |path: &str| std::fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join(path)).unwrap();
-    let texts = ["docs/ja", "docs"].map(|folder| ["design.md", "window.md"].map(|name| read(&format!("{folder}/{name}"))).concat());
+    let texts = ["docs/ja", "docs"].map(|folder| ["design.md", "window.md", "spec.md"].map(|name| read(&format!("{folder}/{name}"))).concat());
     let old: Vec<&str> = figures.iter().filter(|(name, svg)| std::fs::read_to_string(folder.join(name)).ok().as_ref() != Some(svg)).map(|(name, _)| name.as_str()).collect();
     assert!(old.is_empty(), "the figures are out of date: {old:?}. Write them again with VOLUND_FIGURES=write cargo test --lib figures_, and check the text of the design document too");
     for (name, _) in &figures {

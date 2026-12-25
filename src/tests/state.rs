@@ -12,7 +12,7 @@ fn chunk_of(kind: &[u8], body: &[u8], size: u32) -> Vec<u8> {
     let head = [kind, &size.to_le_bytes()].concat();
     [&head, &crc(&[&head, body].concat()).to_le_bytes()[..], body].concat()
 }
-fn chunk(kind: &[u8], body: &[u8]) -> Vec<u8> {
+pub(super) fn chunk(kind: &[u8], body: &[u8]) -> Vec<u8> {
     chunk_of(kind, body, body.len() as u32)
 }
 fn head(size: u32) -> Vec<u8> {
@@ -64,7 +64,17 @@ fn state_is_written_in_the_order_of_the_spec() {
     let rig = rig::<Gain>(&[]);
     assert!(rig.load(&file(&parm(&VALUES))));
     let info = chunk(b"INFO", b"com.example.unit\x001.2.3\0");
-    assert_eq!(rig.save(), file(&[info, parm(&VALUES)].concat()));
+    let plain = [info, parm(&VALUES)].concat();
+    assert_eq!(rig.save(), file(&plain));
+    // the size of the window comes after that, once there is one. A strange one is as if there were none, and one that is cut off is refused
+    let sized = |zoom: &[u8]| file(&[&plain[..], &chunk(b"VIEW", zoom)].concat());
+    for strange in [0.0_f32, -1.0, f32::NAN, f32::INFINITY] {
+        assert!(rig.load(&sized(&strange.to_le_bytes())));
+        assert_eq!(rig.save(), file(&plain));
+    }
+    assert!(!rig.load(&sized(&[0; 3])));
+    assert!(rig.load(&sized(&1.25_f32.to_le_bytes())));
+    assert_eq!(rig.save(), sized(&1.25_f32.to_le_bytes()));
 }
 
 #[test]

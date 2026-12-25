@@ -171,9 +171,10 @@ size = [560, 320]
 | `action.help` | ○ | | 1〜500 文字。押すと何が起きるか |
 | `action.look` | | `lap` | 見た目と動き（11.1 の表） |
 | `action.hold` | | `false` | `false` なら、押して離すと決まる。`true` なら、0.9 秒押し続けると決まる |
-| `ui.size` | | 自動 | 幅と高さ。200〜4000 |
+| `ui.size` | | 自動 | 100 % のときの幅と高さ。200〜4000。部品は、入るだけ大きく、まんなかに描く |
+| `ui.theme` | | `auto` | `light`、`dark`、`auto`（OS の設定に合わせる。11.5） |
 | `ui.engine` | | `auto` | `light` は軽い窓、`web` は WebView。`auto` は自動で選ぶ（11.4） |
-| `ui.zoom` | | `[75, 200]` | 拡大率の下限と上限（%） |
+| `ui.zoom` | | `[75, 300]` | 拡大率の下限と上限（%）。間に 100 があること |
 | `temper.allow` | | なし | 検査の基準をゆるめる。`check`・`value`・`reason` が必須 |
 | `ai.connect` | | `true` | `false` で、利用者の AI とのつなぎ口を外す（17.3） |
 | `sign`・`ship`・`license` | | なし | 19 章、20 章 |
@@ -672,6 +673,7 @@ VST3 では、1 ブロックに届いた点と点のあいだを、VST3 の決�
 | --- | --- |
 | `INFO` | 製品の ID とバージョン（UTF-8） |
 | `PARM` | 個数 4、続けて番号 4 と値 8（ホスト値ではなく、人が読む単位の値）の組。値は、読み込むと同じ設定に戻る数のうち、端数のないものを選ぶ |
+| `VIEW` | 利用者が選んだ窓の大きさ。4 バイト（`f32`。1 が 100 %）。大きさを変えたときだけある |
 | `SAVE` | `Saved<T>` の中身。型ごとのバージョン番号を付ける |
 
 読み込みの決まり：
@@ -975,7 +977,7 @@ volund.action("learn", "start");   // [[action]] を呼ぶ
 - どちらも、窓を閉じたらメモリを返す。
 - `forge` は、どちらを選んだかを出す。`web` になったときは、その理由になった行も出す。
 - `ui.engine = "light"` と書いてあるのに軽い窓で描けない書き方があれば、エラーにする。
-- 今あるのは、標準の画面を描く軽い窓だけ。`ui/index.html`、`[ui]` の設定、日本語の入力、読み上げ、`help` の表示はまだ。
+- 今あるのは、標準の画面を描く軽い窓だけ。`ui/index.html`、`ui.engine`、日本語の入力、読み上げ、`help` の表示はまだ。
 
 ### 11.5 窓の口
 
@@ -986,7 +988,9 @@ volund.action("learn", "start");   // [[action]] を呼ぶ
 | AU | `kAudioUnitProperty_CocoaUI` | ポイント | 窓が持つ |
 
 - ホストの窓の中に開く。浮かぶ窓（floating）は作らない。
-- 75〜300 % の間で大きさを変えられる。縦横の比は変わらない。比の合わない大きさにされたら、入る大きさで、まんなかに描く。
+- 利用者が OS で選んだ倍率の 100 % で開く。`ui.zoom` の間で大きさを変えられる。縦横の比は変わらない。選んだ大きさはプロジェクトと一緒に保存し、次はその大きさで開く。
+- `ui.theme = "auto"` では、Windows と macOS でアプリを暗い見た目にしていれば、暗く開く。Linux には、どのデスクトップも書く決まった場所がないので、明るく開く。
+- 比の合わない大きさにされたら、入る大きさで、まんなかに描く。
 - 窓で動かした値は、つかんだ、動いた、離した、の順でホストに届き、自動化として記録される。つかんだまま窓が隠れても、消えても、離したことにする。
 - Linux では X11 のサーバーと直接話す。部品のライブラリは要らない。Wayland のデスクトップでは、XWayland を通す。
 
@@ -1028,7 +1032,7 @@ AU（バージョン 2、種類は `aufx`）の決まり：
 | --- | --- | --- |
 | `new <名前>` | `--template`・`--id`・`--maker` | ひな形を作る。種類は 2 章。空でないフォルダには作らない。名前は英小文字で始まる小文字・数字・`-`、64 文字まで |
 | `check` | `--all <フォルダ>`・`--break` | 検査 C だけ。10 秒以内 |
-| `forge` | `--target`・`--format`・`--debug`・`--clean` | cargo でビルドして `build/` に置く（`--debug` は `build/debug/`）。`check` に落ちたら始めない |
+| `forge` | `--install`・`--uninstall`・`--target`・`--format`・`--debug`・`--clean` | cargo でビルドして `build/` に置く（`--debug` は `build/debug/`）。`--install` は、DAW が探す場所にも置く。`check` に落ちたら始めない |
 | `live` | `--isolate process\|off`・`--ui`・`--remove` | 差し替えながら開発する |
 | `temper` | `--quick`・`--only S01,R03`・`--record` | 検査する。`--quick` は 60 秒以内。`--record` は、今のバージョンの曲と音を残す（15 章） |
 | `listen` | `--set drive=12`・`--input a.wav`・`--compare <前のビルド>` | 音を測る（16 章） |
@@ -1057,6 +1061,27 @@ AU（バージョン 2、種類は `aufx`）の決まり：
 - できるものに、作った PC のフォルダの場所は入らない。同じバージョンの Rust で作れば、どのフォルダで作っても同じファイルになる（確かめたのは、Linux の PC で作った場合だけ）。
 - `forge` を 1 度動かせば、`cargo check` や rust-analyzer も、そのまま使える。
 - 検査のホストは、`volund` の中に入っている。プラグインが落ちたり止まったりしても検査が続くように、項目ごとに別のプロセスで動かす。
+
+### DAW が探す場所に置く（`forge --install`）
+
+`volund forge --install` は、この PC 用に作り、どの形式も今の利用者のフォルダへコピーする。管理者の権限は要らない。そのあと、DAW でプラグインを探し直す。
+
+| 形式 | Windows | macOS | Linux |
+| --- | --- | --- | --- |
+| CLAP | `%LOCALAPPDATA%\Programs\Common\CLAP` | `~/Library/Audio/Plug-Ins/CLAP` | `~/.clap` |
+| VST3 | `%LOCALAPPDATA%\Programs\Common\VST3` | `~/Library/Audio/Plug-Ins/VST3` | `~/.vst3` |
+| AU | | `~/Library/Audio/Plug-Ins/Components` | |
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="../images/figures/install-ja-dark.svg">
+  <img src="../images/figures/install-ja-light.svg" width="760" alt="その名前の所に何もなければ、--install はプラグインを置く。前の --install が置いたものか、plugin.id が同じものなら、置き替える。ほかの人のものなら、何も置かずに知らせる。">
+</picture>
+
+- 自分のものでないプラグインは、上書きしない。同じ名前のものがあり、それが前の `--install` で置いたものでも、この `plugin.id` のものでもなければ、何もコピーせずに知らせる。
+- 置いたものは `build/installed.txt` に覚えておく。`plugin.name` を変えたら、前の名前のものは取り除く。DAW に 2 つ並ばないようにするため。
+- プラグインを開いている DAW では、読み込み直すまで前のもののまま。Windows は使っている間のファイルを放さないので、DAW を閉じるように知らせる。
+- `volund forge --uninstall` は、`--install` が置いたものを取り除く。何も作らない。
+- `--target` とは一緒に使えない。ほかの OS 用のファイルは、ここでは使えないため。
 
 ### ほかの OS 用を作る（`forge --target`）
 

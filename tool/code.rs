@@ -210,7 +210,7 @@ pub fn code(project: &Project, lock: &Lock) -> String {
     });
     let made = project.actions.iter().enumerate().map(|(i, a)| format!("                {}: volund::Button::new({i}, {}),\n", member(&a.id), given.len() + i));
 
-    let Project { id, name, version, summary, maker_name, maker_url, maker_code, mono, stereo, sidechain, notes, instrument, live_bypass, replay, .. } = project;
+    let Project { id, name, version, summary, maker_name, maker_url, maker_code, mono, stereo, sidechain, notes, instrument, live_bypass, replay, size, zoom, dark, .. } = project;
     let features: Vec<String> = clap_features(project).into_iter().map(|name| format!("c{name:?}")).collect();
     let vst3: Vec<String> = lock.id("vst3").as_bytes().chunks(2).map(|two| format!("0x{}", String::from_utf8_lossy(two))).collect();
     let unused = if own.is_empty() { "            let _ = visit;\n" } else { "" };
@@ -255,6 +255,7 @@ const _: () = {{
             instrument: {instrument},
             live_bypass: {live_bypass},
             replay: {replay},
+            ui: volund::glue::UiInfo {{ size: {size:?}, zoom: ({low:?}, {high:?}), dark: {dark:?} }},
         }};
         fn new() -> Self {{
             Params {{
@@ -265,6 +266,8 @@ const _: () = {{
     }}
 }};
 ",
+        low = zoom.0 / 100.0,
+        high = zoom.1 / 100.0,
         toml = project::FILE,
         record = lock::FILE,
         enums = choices(&steps),

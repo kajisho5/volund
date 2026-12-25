@@ -1,7 +1,7 @@
 //! How mistakes in volund.toml are reported (docs/spec.md, chapter 3)
 
 use crate::scene::{Scene, changed, example, replaced};
-use crate::{errors, has_japanese, only, places, summary, text, texts, value::Value};
+use crate::{errors, has_japanese, only, summary, text, texts, value::Value};
 use std::sync::LazyLock;
 
 const DRIVE_HELP: &str = "\"Amount of distortion. More of it adds harmonics and brings the sound forward\"";
@@ -262,7 +262,7 @@ fn limits() {
         ("action.name", "[ui]", "[[action]]\nid = \"a\"\nhelp = \"h\"\nname = @\n[ui]", sizes("L", &[1, 32]), sizes("L", &[33])),
         ("temper.allow.reason", "[ui]", "[[temper.allow]]\ncheck = \"S01\"\nvalue = -100\nreason = @\n[ui]", sizes("r", &[1, 200]), sizes("r", &[201])),
         ("ui.size", "[560, 320]", "@", all(&["[200, 4000]"]), all(&["[199, 320]", "[560, 4001]", "[560, 320, 1]", "[\"560\", 320]"])),
-        ("ui.zoom", "[560, 320]", "[560, 320]\nzoom = @", all(&["[1, 1000]", "[100, 100]"]), all(&["[0, 100]", "[100, 1001]", "[100]", "[200, 75]"])),
+        ("ui.zoom", "[560, 320]", "[560, 320]\nzoom = @", all(&["[50, 1000]", "[100, 100]"]), all(&["[49, 100]", "[100, 1001]", "[100]", "[200, 75]", "[110, 200]", "[50, 90]"])),
     ];
     let scene = Scene::new();
     let check = |name: &str, text: String, good: bool| {
@@ -368,12 +368,12 @@ fn broken_toml() {
 fn items_to_come() {
     let text = changed("sidechain = false", "sidechain = true\nmidi_in = true\nlive = \"bypass\"\nreplay = true");
     let text = replaced(&text, "unit    = \"dB\"", "unit = \"dB\"\nshort = [\"Drive\", \"Drv\"]")
-        + "[[readout]]\nid = \"gr\"\nname = \"GR\"\nkind = \"gain-reduction\"\n[[action]]\nid = \"learn\"\nname = \"Learn\"\nhelp = \"聴く\"\n\
+        + "engine = \"light\"\n[[readout]]\nid = \"gr\"\nname = \"GR\"\nkind = \"gain-reduction\"\n[[action]]\nid = \"learn\"\nname = \"Learn\"\nhelp = \"聴く\"\n\
            [ai]\nconnect = true\n[sign]\na = 1\n[ship]\n[license]\n";
     let data = Scene::with(&text).json(&["check"], 0);
     let mut said: Vec<_> = texts(data.at("problems").list(), "title").into_iter().map(|title| title.split(' ').next().unwrap()).collect();
     said.sort_unstable();
-    assert_eq!(said, ["ai.connect", "audio.live", "license", "param.short", "ship", "sign", "ui"]);
+    assert_eq!(said, ["ai.connect", "audio.live", "license", "param.short", "ship", "sign", "ui.engine"]);
 
     let off = replaced(example().split("[ui]").next().unwrap(), "sidechain = false", "midi_in = false\nreplay = false") + "[ai]\nconnect = false\n";
     assert_eq!(Scene::with(&off).json(&["check"], 0).at("problems").list(), []);
@@ -383,7 +383,6 @@ fn items_to_come() {
 #[test]
 fn the_sample_is_right() {
     let data = Scene::with(example()).json(&["check"], 0);
-    assert_eq!(places(&data.at("problems").list().iter().collect::<Vec<_>>()), ["C01 volund.toml"]);
-    assert_eq!(text(only(&data), "title"), "ui does not work yet");
+    assert_eq!(data.at("problems").list(), []);
     assert!(example().contains(PARAMS) && example().contains(&*DRIVE_LINE));
 }

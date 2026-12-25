@@ -76,7 +76,7 @@ impl View {
     pub(super) fn make(owner: &Component) -> *mut View {
         owner.references.fetch_add(1, Ordering::Relaxed);
         let inside = Inside {
-            window: Window::new(&owner.unit.it, false),
+            window: Window::new(&owner.unit.it),
             frame: None,
             #[cfg(target_os = "linux")]
             clock: None,
@@ -274,7 +274,7 @@ methods! {
         // SAFETY: as written above
         let Some(new) = (unsafe { new.as_ref() }) else { return Answer::INVALID };
         let (width, height) = size_of(new);
-        me.with(|inside| inside.window.resize(width, height)).is_some().into()
+        me.with(|inside| inside.window.resize(&me.owner().unit.it, width, height)).is_some().into()
     }
     fn set_frame(me, frame: *mut Object<abi::Frame>) -> Answer {
         // SAFETY: as written above

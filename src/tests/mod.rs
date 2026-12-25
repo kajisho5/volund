@@ -37,7 +37,7 @@ pub(crate) mod window;
 
 use crate::effect::{Block, Context, Effect, Setup, Transport};
 use crate::formats::clap::{abi, factory_of};
-use crate::glue::{Curve, Knobs, ParamInfo, PluginInfo, Seat};
+use crate::glue::{Curve, Knobs, ParamInfo, PluginInfo, Seat, UiInfo};
 use crate::memory::Buffer;
 use crate::params::{Choice, Level, Range, Steps};
 use crate::runtime::instance::Product;
@@ -133,6 +133,7 @@ const fn info(sidechain: bool) -> PluginInfo {
         vst3_id: [0x10, 0x32, 0x54, 0x76, 0x98, 0xba, 0xdc, 0xfe, 1, 2, 3, 4, 5, 6, 7, 8],
         params: &const { params() },
         readouts: &[], actions: &[], pages: &[], auto_pages: false, mono: true, stereo: true, sidechain, notes: false, instrument: false, live_bypass: false, replay: false,
+        ui: UiInfo { dark: Some(false), ..UiInfo::STANDARD }, // the same picture on every PC
     }
 }
 

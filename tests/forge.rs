@@ -4,7 +4,7 @@ mod systems;
 
 use crate::scene::{Scene, replaced};
 use crate::value::Value;
-use crate::{finish, only, text, texts, told};
+use crate::{finish, only, summary, text, texts, told};
 use std::fs::{self, File, FileTimes};
 use std::ops::Deref;
 use std::os::unix::fs::{PermissionsExt, symlink};
@@ -412,6 +412,119 @@ fn missing_tools() {
     assert_eq!((text(only(&data), "found"), text(only(&data), "expected")), ("cargo 1.88.0 (873a06493 2025-05-10)", "1.91 or newer"));
 
     told(shop.volund(&["forge", "--json"]).env_remove("PATH"), 0); // without the environment variable, the usual place is searched
+}
+
+// ---- Putting it where the DAW looks (--install) ----
+
+/// All the files below a folder of the user, with their contents
+fn inside(shop: &Shop, folder: &str) -> Vec<(String, Vec<u8>)> {
+    if !shop.path(folder).exists() {
+        return Vec::new();
+    }
+    shop.files(folder).into_iter().map(|name| (name.clone(), fs::read(shop.path(&format!("{folder}/{name}"))).unwrap())).collect()
+}
+/// Runs forge for a user whose home is `home`, with the Rust of this computer
+fn forge_at(shop: &Shop, words: &[&str], home: Option<&str>) -> Command {
+    let mut command = shop.volund(&[&["forge", "--json"], words].concat());
+    let real = std::env::home_dir().unwrap();
+    for (name, folder) in [("CARGO_HOME", ".cargo"), ("RUSTUP_HOME", ".rustup")] {
+        command.env(name, std::env::var_os(name).map_or(real.join(folder), PathBuf::from));
+    }
+    match home {
+        Some(home) => command.env("HOME", shop.path(home)),
+        None => command.env_remove("HOME"),
+    };
+    command
+}
+fn install(shop: &Shop, words: &[&str], code: i32) -> Value {
+    told(&mut forge_at(shop, words, Some("home")), code)
+}
+
+#[test]
+fn installing() {
+    let shop = Shop::new();
+    fs::create_dir(shop.path("home")).unwrap();
+    shop.put("home/.vst3/Other.vst3/Contents/x86_64-linux/Other.so", "of someone else");
+    let other = inside(&shop, "home");
+    let data = install(&shop, &["--install"], 0);
+    let there = |name: &str| [format!("home/.clap/{name}.clap"), format!("home/.vst3/{name}.vst3")].map(|path| shop.path(&path).display().to_string());
+    assert_eq!(summary(&data), format!("installed {}. Have your DAW scan its plug-ins again", there(NAME).join(", ")));
+    assert_eq!(["installed/clap", "installed/vst3"].map(|key| text(data.at("files"), key).to_string()), there(NAME));
+    assert_eq!(text(data.at("files"), "clap"), format!("build/{NAME}.clap"));
+    // the same files as in build/, and what others put there is still there
+    let same = |name: &str| {
+        let bundle = inside(&shop, &format!("home/.vst3/{name}.vst3"));
+        assert!(bundle.len() == 1 && bundle == inside(&shop, &format!("build/{name}.vst3")));
+        assert_eq!(inside(&shop, "home/.clap"), [(format!("{name}.clap"), fs::read(shop.path(&format!("build/{name}.clap"))).unwrap())]);
+        assert!(inside(&shop, "home").contains(&other[0]));
+    };
+    same(NAME);
+
+    // another build takes its place, even with another id. Under another name, the earlier one goes
+    shop.edit("com.example.first-blade", "com.example.second-blade");
+    fs::remove_file(shop.path("volund.lock")).unwrap();
+    shop.put(SOURCE, shop.louder());
+    install(&shop, &["--install"], 0);
+    same(NAME);
+    shop.edit(&format!("\"{NAME}\""), "\"Second Blade\"");
+    install(&shop, &["--install", "--format", "clap"], 0); // only this format, so the other one stays
+    assert!(shop.path(&format!("home/.vst3/{NAME}.vst3")).exists() && !shop.path(&format!("home/.clap/{NAME}.clap")).exists());
+    install(&shop, &["--install"], 0);
+    same("Second Blade");
+    assert_eq!(inside(&shop, "home").len(), 3);
+
+    // it is taken out, and only it
+    let data = install(&shop, &["--uninstall"], 0);
+    assert_eq!(summary(&data), format!("removed {}", there("Second Blade").join(", ")));
+    assert_eq!(inside(&shop, "home"), other);
+    assert_eq!(summary(&install(&shop, &["--uninstall"], 0)), "nothing was installed");
+}
+
+/// Nothing of someone else is overwritten or deleted, also when it took the place of one that was put there
+#[test]
+fn a_plugin_of_someone_else() {
+    let shop = Shop::new();
+    let theirs = format!("home/.vst3/{NAME}.vst3/Contents/x86_64-linux/{NAME}.so");
+    shop.put(&theirs, "of someone else");
+    let data = install(&shop, &["--install"], 2);
+    assert_eq!(text(only(&data), "title"), format!("another plug-in named {NAME} is already there"));
+    assert_eq!(inside(&shop, "home").len(), 1); // the CLAP was not copied either
+    install(&shop, &["--install", "--format", "clap"], 0);
+
+    shop.put(&format!("home/.clap/{NAME}.clap"), "of someone else too");
+    shop.edit(&format!("\"{NAME}\""), "\"Second Blade\"");
+    install(&shop, &["--install"], 0);
+    assert_eq!((shop.text(&theirs), shop.text(&format!("home/.clap/{NAME}.clap"))), ("of someone else".to_string(), "of someone else too".to_string()));
+    install(&shop, &["--uninstall"], 0);
+    assert_eq!(inside(&shop, "home").len(), 2);
+}
+
+#[test]
+fn installing_goes_wrong() {
+    let shop = Shop::new();
+    let data = told(&mut forge_at(&shop, &["--install"], None), 2);
+    assert!(text(only(&data), "title").contains("HOME is missing"), "{}", data.pretty());
+    shop.put("home", "a file, not a folder");
+    let data = install(&shop, &["--install"], 4);
+    assert_eq!((text(only(&data), "code"), text(only(&data), "fix")), ("file", "if a DAW is using the plug-in, close it and try again"));
+    for words in [["--install", "--target"], ["--install", "--uninstall"]] {
+        let words = [&words[..], if words[1] == "--target" { &["linux"] } else { &[] }].concat();
+        assert_eq!(shop.run(&[&["forge"], &words[..]].concat()).code, Some(2));
+    }
+}
+
+/// A link in the folder that points to build/ stays a link
+#[test]
+fn a_link_to_the_build() {
+    let shop = Shop::new();
+    shop.ok(&[]);
+    let link = shop.path(&format!("home/.clap/{NAME}.clap"));
+    fs::create_dir_all(link.parent().unwrap()).unwrap();
+    symlink(shop.path(&format!("build/{NAME}.clap")), &link).unwrap();
+    install(&shop, &["--install"], 0);
+    assert!(link.is_symlink() && shop.made("build")[0].is_some());
+    install(&shop, &["--uninstall"], 0);
+    assert!(link.symlink_metadata().is_err() && shop.made("build")[0].is_some());
 }
 
 #[test]

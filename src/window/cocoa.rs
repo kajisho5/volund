@@ -236,6 +236,17 @@ impl Surface {
         self.dots
     }
 
+    /// Are apps set to dark? (System Settings > Appearance)
+    pub(crate) fn dark() -> bool {
+        let Ok(mac) = Cocoa::here() else { return false };
+        // SAFETY: the names and forms follow the rules of macOS. The answer is only compared with null. It is there only while it is dark
+        unsafe {
+            let key = send!(mac, mac.class(c"NSString"), c"stringWithUTF8String:", c"AppleInterfaceStyle".as_ptr() => *const c_char; Id);
+            let all = send!(mac, mac.class(c"NSUserDefaults"), c"standardUserDefaults"; Id);
+            !send!(mac, all, c"stringForKey:", key => Id; Id).is_null()
+        }
+    }
+
     pub(crate) fn show(&mut self, on: bool) {
         // SAFETY: view lives until drop(). The same below
         unsafe { send!(self.mac, self.view, c"setHidden:", !on => bool; ()) };

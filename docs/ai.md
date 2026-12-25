@@ -13,7 +13,7 @@ You write just the two files below. VOLUND takes care of talking to the host, sm
 volund new key-duck && cd key-duck   # create a project from the template, a distortion that already works
 # rewrite volund.toml and src/lib.rs into what you want to make
 volund check              # check the settings and write the parameter numbers to volund.lock
-volund forge              # build; the .clap and .vst3 files appear in build/
+volund forge              # build; the .clap and .vst3 files appear in build/. --install also puts them where the DAW looks
 volund temper             # test the result; --quick runs only the short checks
 ```
 
@@ -73,7 +73,7 @@ In Rust, the dots in an `id` become `_` (`filter.type` is `p.filter_type`). A st
 
 ### 2.2 Pages and numbers
 
-- `[[page]]` (a `name` and 1 to 8 `params`) sets the pages of the window and the order on the host's control surface (for now, control surfaces only in CLAP). If you leave it out, the product's parameters come first and the frame's after them, and the window stays a single sheet as long as they fit.
+- `[[page]]` (a `name` and 1 to 8 `params`) sets the pages of the window and the order on the host's control surface (for now, control surfaces only in CLAP). If you leave it out, the product's parameters come first and the frame's after them, and the window stays a single sheet as long as they fit. `[ui]` is only needed to change how the window opens: `ui.size` (`[560, 320]` at 100 %; otherwise what the parts need), `ui.zoom` (how far the user can resize it, `[75, 300]` %) and `ui.theme` (`"light"`, `"dark"`, or `"auto"`, the default, which follows the OS).
 - `[[readout]]` (up to 8) is a meter in the window. `readout.id` and `readout.name` (up to 32 characters) are required. `readout.kind` is `"input"`, `"output"` or `"change"` (the sound in, the sound out, and what differs between them; writing it is enough), `"gain-reduction"` (dB turned down; `readout.max` is the end of the scale, 18 by default) or `"value"` (default; the scale runs from `readout.min` to `readout.max`, 0 to 1 by default, and `readout.unit` is its unit). For the last two, hand the value over at the end of `process()`, as in `b.show(&p.gr, self.squeeze.reduction());` (dB turned down is a positive number). `readout.look` picks how it is shown (88 looks, among them graphs, solids, water, fire and light; see 11.1 of the specification and `volund docs looks`).
 - `[[action]]` (up to 8) is a button in the window. `action.id`, `action.name` (up to 32 characters) and `action.help` are required. `action.look` is the look: `"lap"` (default), `"ink"`, `"cut"`, `"strike"`, `"stack"`, `"curl"`, `"twang"`, `"keys"`, `"eclipse"`, `"ripple"`, `"shut"`, `"halftone"`, `"well"`. A button counts when you let go; set `action.hold` to `true` and it counts after 0.9 seconds of pressing (for clearing things). Ask `if cx.pressed(&p.learn) { … }` in every `control()`. For something that takes a while, show a progress of 0 to 1 with `cx.show(&p.learn, 0.4)`. Presses are not saved, so put the result into a parameter with `cx.write(…)`.
 - The parameter numbers are kept in `volund.lock`. The host remembers values by these numbers, so neither a person nor an AI edits the file. Commit it together with `volund.toml`.
@@ -290,11 +290,11 @@ The checks cannot tell that a parameter works the wrong way round or differently
 
 - Changing the range, curve or order of steps of a committed parameter when there is no other way (`volund check --break`), and changing the sound of songs from previous versions on purpose (raise `version`, then `volund temper --record`). Both work only when a person types the answer at a terminal.
 - Relaxing the limit of a check (`[[temper.allow]]` in `volund.toml`, with `check = "P01"`, `value = 50` and `reason = "…"`; only for checks whose limit is a number).
-- Copying the result into the plugin folder, opening it in a DAW, and trying the sound and the parameters.
+- Opening it in a DAW (`volund forge --install` puts it in the plugin folder of the user, `--uninstall` takes it out), and trying the sound and the parameters.
 
 ## 8. What does not work yet
 
-- A window you design yourself (`ui/index.html`). What opens in the DAW is a standard window that lines up the parameters by itself. `volund look` draws what it is like into `build/look/`. `words` in `--json` is every text it drew, with its place. `[ui]` can be written but does nothing.
+- A window you design yourself (`ui/index.html`). What opens in the DAW is a standard window that lines up the parameters by itself. `volund look` draws what it is like into `build/look/`. `words` in `--json` is every text it drew, with its place. `ui.engine` can be written but does nothing.
 - Changes of pitch or level per note (MPE), a part that plays samples, 3 or more channels, 64-bit audio, the recording switch (`audio.live`), and short names for control surfaces (`param.short`). Saving values that are not parameters, heavy work in the background, a part that hands large data to the audio thread, and a convolution part. Write what you need yourself.
 - AAX, preset files, signing, distribution and license activation (`[sign]`, `[ship]`, `[license]`), and the connection to the user's own AI (`[ai]`). The commands `live`, `listen`, `mcp`, `seal`, `ship` and `doctor`. The checks S15, P05, R02 to R04, U01, U03, U05, U06, and F03 to F05.
 - The results have not been tried in a DAW on Windows or macOS yet (AU has not been tried in any DAW). Before you give a product to anyone, run `volund temper` on that OS.

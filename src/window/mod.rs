@@ -12,7 +12,7 @@ use crate::runtime::instance::Instance;
 use crate::runtime::wire::Watch;
 use crate::view::line::at;
 use crate::view::piece::{Key, Phase, Touch};
-use crate::view::screen::{Act, Screen};
+use crate::view::screen::{Act, Screen, natural};
 use crate::view::sheet::{DARK, LIGHT};
 #[cfg(target_os = "macos")]
 use cocoa::Surface;
@@ -94,7 +94,9 @@ const AGAIN: (u32, f32) = (400, 5.0);
 /// One window
 pub(crate) struct Window {
     screen: Screen,
-    zoom: f32,
+    own: (f32, f32), // the size at 100 %
+    zoom: f32,       // the scale of the screen
+    chosen: f32,     // the size the user chose, on top of it. 1 is 100 %
     size: (u32, u32), // as the host counts it. Points on macOS, pixels elsewhere
     dots: f32,        // the number of pixels in one of those. Always 1 except on macOS
     surface: Option<Surface>,
@@ -110,14 +112,19 @@ pub(crate) struct Window {
 
 impl Window {
     /// Does not open the OS window yet
-    pub(crate) fn new(it: &Instance, dark: bool) -> Self {
-        let values = values_of(it);
-        let mut screen = Screen::new(it.info(), if dark { DARK } else { LIGHT }, 1.0, &values);
+    pub(crate) fn new(it: &Instance) -> Self {
+        let (values, ui) = (values_of(it), it.info().ui);
+        let theme = if ui.dark.unwrap_or_else(Surface::dark) { DARK } else { LIGHT };
+        let mut screen = Screen::new(it.info(), theme, 1.0, &values);
         screen.listen(|| it.taste());
+        let own = natural(&screen.face);
+        let chosen = it.zoom().unwrap_or(1.0).clamp(ui.zoom.0, ui.zoom.1);
         let size = (screen.width as u32, screen.height as u32);
-        let mut window = Window { screen, zoom: 1.0, size, dots: 1.0, surface: None, values, watch: None, last: None, pace: Pace::default(), pressed: None, taps: 0, whole: true, keys: false };
+        let mut window = Window { screen, own, zoom: 1.0, chosen, size, dots: 1.0, surface: None, values, watch: None, last: None, pace: Pace::default(), pressed: None, taps: 0, whole: true, keys: false };
         // Until the host tells it, the scale the user chose in the OS
-        window.scale(Surface::scale().unwrap_or(1.0));
+        if !window.scale(Surface::scale().unwrap_or(1.0)) {
+            window.lay_out();
+        }
         window
     }
 
@@ -128,7 +135,7 @@ impl Window {
     }
     /// The ratio of width to height at 100 %
     pub(crate) fn shape(&self) -> (u32, u32) {
-        (self.screen.face.width.ceil() as u32, self.screen.face.height.ceil() as u32)
+        (self.own.0.ceil() as u32, self.own.1.ceil() as u32)
     }
     /// The scale of the screen. 1 is 100 %
     pub(crate) fn scale(&mut self, zoom: f32) -> bool {
@@ -136,29 +143,44 @@ impl Window {
         if cfg!(target_os = "macos") || !zoom.is_finite() || !(0.5..=8.0).contains(&zoom) {
             return false;
         }
-        let (width, height) = (self.screen.face.width, self.screen.face.height);
         self.zoom = zoom;
-        self.resize((width * zoom).ceil() as u32, (height * zoom).ceil() as u32);
+        self.lay_out();
         true
+    }
+    /// The size for the scale of the screen and what the user chose
+    fn lay_out(&mut self) {
+        let zoom = self.zoom * self.chosen;
+        self.set((self.own.0 * zoom).ceil() as u32, (self.own.1 * zoom).ceil() as u32);
     }
     /// The size with the right proportions that fits in the wanted size
     pub(crate) fn fit(&self, width: u32, height: u32) -> (u32, u32) {
-        let (own, high) = (self.screen.face.width, self.screen.face.height);
-        let (low, top) = LIMITS;
+        let (own, high) = self.own;
+        let (low, top) = self.screen.face.info().ui.zoom;
         let zoom = (width as f32 / own).min(height as f32 / high).clamp(low * self.zoom, top * self.zoom);
         ((own * zoom).round() as u32, (high * zoom).round() as u32)
     }
+    /// The host changed the size. It is remembered, so that the window opens like this the next time.
     /// Even if the proportions do not match, it is drawn in the middle at a size that fits
-    pub(crate) fn resize(&mut self, width: u32, height: u32) {
+    pub(crate) fn resize(&mut self, it: &Instance, width: u32, height: u32) {
+        if self.set(width, height) {
+            let (low, top) = it.info().ui.zoom;
+            let fitting = (self.size.0 as f32 / self.own.0).min(self.size.1 as f32 / self.own.1);
+            self.chosen = (fitting / self.zoom).clamp(low, top);
+            it.keep_zoom(self.chosen);
+        }
+    }
+    /// false if it is this size already
+    fn set(&mut self, width: u32, height: u32) -> bool {
         let (width, height) = (width.clamp(1, 16384), height.clamp(1, 16384));
         if (width, height) == self.size {
-            return;
+            return false;
         }
         self.size = (width, height);
         self.fill();
         if let Some(surface) = &mut self.surface {
             surface.resize(width, height);
         }
+        true
     }
 
     /// Draws everything at the current size again
@@ -314,9 +336,6 @@ impl Window {
         self.screen.touch(&Touch { phase, at: self.screen.place(x, y), from, turn, taps: self.taps, fine }, acts);
     }
 }
-
-/// The lower and upper limit of the size it can be dragged to (multiplied by the scale of the screen)
-const LIMITS: (f32, f32) = (0.75, 3.0);
 
 /// The size counted in pixels
 fn pixels((width, height): (u32, u32), dots: f32) -> (usize, usize) {

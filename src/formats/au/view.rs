@@ -31,9 +31,9 @@ impl Opened {
     }
     fn resize(&self, size: Spot) {
         if let Some(mut window) = self.window.try_enter()
-            && let Some(window) = window.as_mut()
+            && let (Some(window), Some(au)) = (window.as_mut(), self.au.upgrade())
         {
-            window.resize(size.x as u32, size.y as u32);
+            window.resize(au.it(), size.x as u32, size.y as u32);
         }
     }
     fn close(&self) {
@@ -79,7 +79,7 @@ impl Au {
         if class.is_null() {
             return Err("the window class cannot be registered".into());
         }
-        let mut window = Window::new(self.it(), false);
+        let mut window = Window::new(self.it());
         let size = window.size();
         let area = Area { at: Spot::default(), width: size.0.into(), height: size.1.into() };
         let opened = Arc::new(Opened { au: self.own.clone(), window: Room::new(None) });

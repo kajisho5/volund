@@ -74,7 +74,8 @@ fn saved_plain(info: &ParamInfo, host_value: f64) -> f64 {
     if info.to_host(round) == x { round } else { plain }
 }
 
-pub(crate) fn save_state(info: &PluginInfo, host_values: impl Fn(usize) -> f64) -> Vec<u8> {
+/// `zoom` is the size of the window, if the user changed it
+pub(crate) fn save_state(info: &PluginInfo, host_values: impl Fn(usize) -> f64, zoom: Option<f32>) -> Vec<u8> {
     let mut chunks = Vec::new();
     chunk(&mut chunks, b"INFO", &[info.id.to_bytes_with_nul(), info.version.to_bytes_with_nul()].concat());
     let mut params = (info.params.len() as u32).to_le_bytes().to_vec();
@@ -83,17 +84,20 @@ pub(crate) fn save_state(info: &PluginInfo, host_values: impl Fn(usize) -> f64) 
         params.extend_from_slice(&saved_plain(p, host_values(i)).to_le_bytes());
     }
     chunk(&mut chunks, b"PARM", &params);
+    if let Some(zoom) = zoom {
+        chunk(&mut chunks, b"VIEW", &zoom.to_le_bytes());
+    }
     [&MARK[..], &FORMAT.to_le_bytes(), &(chunks.len() as u32).to_le_bytes(), &chunks].concat()
 }
 
-/// Checks everything and returns the row of host values. None if anything is wrong
-pub(crate) fn load_state(info: &PluginInfo, data: &[u8]) -> Option<Vec<f64>> {
+/// Checks everything and returns the row of host values, and the size of the window if there is one. None if anything is wrong
+pub(crate) fn load_state(info: &PluginInfo, data: &[u8]) -> Option<(Vec<f64>, Option<f32>)> {
     let (head, mut rest) = data.split_first_chunk()?;
     if size_of_state(head)? != data.len() {
         return None;
     }
     let mut values: Vec<f64> = info.params.iter().map(ParamInfo::default_host).collect();
-    let mut found = false;
+    let (mut found, mut zoom) = (false, None);
     while !rest.is_empty() {
         let (head, after) = rest.split_first_chunk::<CHUNK_HEAD>()?;
         let (kind, len, sum) = (&head[..4], &head[4..8], &head[8..]);
@@ -120,9 +124,10 @@ pub(crate) fn load_state(info: &PluginInfo, data: &[u8]) -> Option<Vec<f64>> {
                     }
                 }
             }
+            b"VIEW" => zoom = Some(f32::from_le_bytes(body.try_into().ok()?)).filter(|zoom| zoom.is_finite() && *zoom > 0.0),
             _ => {}
         }
         rest = next;
     }
-    found.then_some(values)
+    found.then_some((values, zoom))
 }

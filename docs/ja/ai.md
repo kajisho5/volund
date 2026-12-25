@@ -13,7 +13,7 @@
 volund new key-duck --lang ja && cd key-duck   # ひな形を作る。中身は、動く歪みの見本
 # volund.toml と src/lib.rs を、作りたいものに書き換える
 volund check              # 設定を確かめ、つまみの番号を volund.lock に書く
-volund forge              # ビルドする。build/ に .clap と .vst3 ができる
+volund forge              # ビルドする。build/ に .clap と .vst3 ができる。--install で、DAW が探す場所にも置く
 volund temper             # できたものを検査する。--quick なら短い検査だけ
 ```
 
@@ -73,7 +73,7 @@ Rust では、`id` の「.」が `_` になる（`filter.type` は `p.filter_typ
 
 ### 2.2 ページと番号
 
-- `[[page]]`（`name` と、1〜8 個の `params`）は、窓のページと、ホストの操作卓に出す並び（操作卓は、今は CLAP だけ）。書かなければ、製品のつまみ、枠のつまみの順に並び、窓は入るかぎり 1 枚になる。
+- `[[page]]`（`name` と、1〜8 個の `params`）は、窓のページと、ホストの操作卓に出す並び（操作卓は、今は CLAP だけ）。書かなければ、製品のつまみ、枠のつまみの順に並び、窓は入るかぎり 1 枚になる。`[ui]` は、窓の開き方を変えるときだけ書く：`ui.size`（100 % のときの大きさ。`[560, 320]` のように書く。書かなければ、部品に要る大きさ）、`ui.zoom`（利用者が変えられる範囲。`[75, 300]` %）、`ui.theme`（`"light"`、`"dark"`、OS に合わせる `"auto"`。書かなければ `"auto"`）。
 - `[[readout]]`（8 個まで）は、窓に出すメーター。`readout.id`・`readout.name`（32 文字まで）は必須。`readout.kind` は、`"input"`・`"output"`・`"change"`（入る音、出る音、その 2 つの違い。書くだけで動く）、`"gain-reduction"`（下げた dB。`readout.max` は目盛りの端で、既定 18）、`"value"`（既定。目盛りの端 `readout.min`・`readout.max` は既定 0・1、単位は `readout.unit`）。あとの 2 つは、`process()` の終わりに `b.show(&p.gr, self.squeeze.reduction());` のように渡す（下げた dB は、プラスの数）。`readout.look` は見せ方（88 種類。グラフ・立体・水・火・光もある。仕様書 11.1 と `volund docs looks`）。
 - `[[action]]`（8 個まで）は、窓に出すボタン。`action.id`・`action.name`（32 文字まで）・`action.help` は必須。`action.look` は見た目：`"lap"`（既定）・`"ink"`・`"cut"`・`"strike"`・`"stack"`・`"curl"`・`"twang"`・`"keys"`・`"eclipse"`・`"ripple"`・`"shut"`・`"halftone"`・`"well"`。離すと決まる。`action.hold` を `true` にすると、0.9 秒押し続けて決まる（消すものに）。`control()` で毎回 `if cx.pressed(&p.learn) { … }` と聞く。続きのあるものは、`cx.show(&p.learn, 0.4)` で進み具合（0〜1）を見せる。押したことは保存されないので、結果は `cx.write(…)` でつまみに入れる。
 - つまみの番号は `volund.lock` に残る。ホストはこの番号で値を覚えるので、人も AI も直さず、`volund.toml` と一緒にコミットする。
@@ -290,11 +290,11 @@ volund::plugin!(KeyDuck);
 
 - コミットしたつまみの範囲・曲線・段階の順番を、どうしても変える（`volund check --break`）。前のバージョンの曲の音を、わざと変える（`version` を上げて `volund temper --record`）。どちらも、人が端末で打ち込んだときだけ通る。
 - 検査の基準をゆるめる（`volund.toml` の `[[temper.allow]]` に、`check = "P01"`・`value = 50`・`reason = "…"`。基準が数の検査だけ）。
-- できたものをプラグインのフォルダへ写し、DAW で開いて、音とつまみを確かめる。
+- DAW で開いて（`volund forge --install` が利用者のプラグインのフォルダに置き、`--uninstall` が取り除く）、音とつまみを確かめる。
 
 ## 8. まだできないこと
 
-- 自分で作る画面（`ui/index.html`）。DAW で開くのは、つまみを自動で並べた標準の画面。どんな画面になるかは、`volund look` が `build/look/` に描く絵で見られる。`--json` の `words` は、描いた文字の全部と、その場所。`[ui]` は、書いても動かない。
+- 自分で作る画面（`ui/index.html`）。DAW で開くのは、つまみを自動で並べた標準の画面。どんな画面になるかは、`volund look` が `build/look/` に描く絵で見られる。`--json` の `words` は、描いた文字の全部と、その場所。`ui.engine` は、書いても動かない。
 - 音符ごとの高さや強さの変化（MPE）、サンプルを鳴らす部品、3 チャンネル以上、64 ビットの音、録音スイッチ（`audio.live`）、操作卓の短い名前（`param.short`）。つまみでない値の保存、裏で行う重い計算、大きなデータを音声スレッドへ渡す部品、畳み込みの部品。要るものは自分で書く。
 - AAX、プリセットのファイル、署名、配布、ライセンス認証（`[sign]`・`[ship]`・`[license]`）、利用者の AI とのつなぎ口（`[ai]`）。コマンドの `live`・`listen`・`mcp`・`seal`・`ship`・`doctor`。検査の S15・P05・R02〜R04・U01・U03・U05・U06・F03〜F05。
 - Windows と macOS の DAW では、まだ動かして確かめていない（AU は、どこの DAW でも動かしていない）。人に渡す前に、その OS で `volund temper` をかける。

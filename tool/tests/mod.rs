@@ -1,6 +1,7 @@
 //! Tests of the parts inside. The tests that run it as a command are in tests/
 
 mod guide;
+mod install;
 mod kit;
 mod lock;
 mod parts;

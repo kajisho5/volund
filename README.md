@@ -69,9 +69,11 @@ cargo install --git https://github.com/kajisho5/volund
 
 volund new first-blade    # create a project: a distortion effect that already works
 cd first-blade
-volund forge                        # build it; the .clap and .vst3 files appear in build/
+volund forge --install              # build it and put it where your DAW looks
 volund temper --quick               # test it
 ```
+
+Now have your DAW scan its plug-ins again, and First Blade is in the list. The files are in `build/` too. `volund forge --uninstall` takes it out again.
 
 Messages are in English. Add `--lang ja` to any command for Japanese; with `volund new`, it also puts the comments and help texts of your new project in Japanese.
 
@@ -88,7 +90,7 @@ You edit two files: `volund.toml` for the product and its knobs, and `src/lib.rs
 | --- | --- |
 | `volund new` | Creates a project from a template. `--template` offers 15 kinds, including an EQ, a compressor, a reverb, a delay and a synth |
 | `volund check` | Checks the settings and the numbering of the knobs in a few seconds |
-| `volund forge` | Builds CLAP, VST3 and AU (AU is for macOS). `--target` builds for other systems too |
+| `volund forge` | Builds CLAP, VST3 and AU (AU is for macOS). `--install` puts them where your DAW looks. `--target` builds for other systems too |
 | `volund temper` | Runs 36 checks on the finished plugin. Runs `clap-validator` and `vst3-validator` as well if you have them |
 | `volund explain` | Takes the code of a check and explains the cause and the fix |
 | `volund docs` | Looks up the documents for the version of the tool, by chapter or by word |

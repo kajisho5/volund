@@ -103,6 +103,9 @@ pub struct Project {
     pub instrument: bool, // an instrument. It has no audio input
     pub live_bypass: bool,
     pub replay: bool,        // does it use the system that gives back remembered sound?
+    pub size: Option<(u16, u16)>, // of the window, at 100 %. None for what the parts need
+    pub zoom: (f64, f64),    // the lowest and highest scale of the window, in %
+    pub dark: Option<bool>,  // None follows the OS
     pub params: Vec<Param>,  // in this order: Bypass, those chosen in the frame, those of the product
     pub readouts: Vec<Readout>,
     pub actions: Vec<Action>,
@@ -157,7 +160,7 @@ pub fn is_kind(feature: &str) -> bool {
 pub const NOT_YET: [Later; 7] = [
     ("audio.live", "録音スイッチ", "the recording switch"),
     ("param.short", "操作卓の短い表示", "short names on control surfaces"),
-    ("ui", "窓の大きさや描き方の指定", "setting the size and the engine of the window"),
+    ("ui.engine", "描き方の指定", "choosing how the window is drawn"),
     ("ai.connect", "利用者の AI とのつなぎ口", "the connection to the user's AI"),
     ("sign", "署名", "signing"),
     ("ship", "出荷", "shipping"),
@@ -351,10 +354,11 @@ pub fn action() -> Vec<Rule> {
 }
 fn ui() -> Vec<Rule> {
     let size = pick("[幅, 高さ]。どちらも 200〜4000", "[width, height], from 200 to 4000");
-    let zoom = pick("[下限, 上限]。小さい順に、1〜1000 %", "[lowest, highest] in %, from 1 to 1000");
-    let any = pair("zoom", 1.0, 1000.0, zoom, "[75, 200]");
-    let rising = move |value: &Value| any.allows(value) && value.list().is_sorted_by(|a, b| a.number() <= b.number());
-    vec![pair("size", 200.0, 4000.0, size, "[560, 320]"), choice("engine", &["auto", "light", "web"]).or("auto"), Rule::new("zoom", zoom, "[75, 200]", rising)]
+    let zoom = pick("[下限, 上限]。50〜1000 % で、間に 100 があること", "[lowest, highest] in %, from 50 to 1000, with 100 between them");
+    let any = pair("zoom", 50.0, 1000.0, zoom, "[75, 300]");
+    let has_100 = move |value: &Value| any.allows(value) && (value.list()[0].number() <= Some(100.0) && value.list()[1].number() >= Some(100.0));
+    let engine = choice("engine", &["auto", "light", "web"]).or("auto");
+    vec![pair("size", 200.0, 4000.0, size, "[560, 320]"), choice("theme", &["auto", "light", "dark"]).or("auto"), engine, Rule::new("zoom", zoom, "[75, 300]", has_100)]
 }
 fn ai() -> Vec<Rule> {
     vec![flag("connect", true)]
@@ -816,9 +820,8 @@ pub fn load(root: &Path, report: &mut Report) -> Done<Project> {
     let readouts = read_readouts(source, &measured, &mut members);
     let buttons = source.tables(&top, "action");
     let actions = read_actions(source, &buttons, &mut members);
-    for i in [6, 7] {
-        source.read(&tables[i], &known[i].1);
-    }
+    let window = source.read(&tables[6], &known[6].1);
+    source.read(&tables[7], &known[7].1);
     let temper = source.table(&top, "temper");
     source.unknown(&temper, &["allow"]);
     let mut allows = Vec::new();
@@ -837,6 +840,7 @@ pub fn load(root: &Path, report: &mut Report) -> Done<Project> {
         return Err(Stop(USAGE));
     }
     let has = |name: &str| layouts.list().contains(&name.into());
+    let two = |value: &Value| if let [a, b] = value.list() { a.number().zip(b.number()) } else { None };
     Ok(Project {
         root: root.to_path_buf(),
         id: string(p.at("id")),
@@ -856,6 +860,9 @@ pub fn load(root: &Path, report: &mut Report) -> Done<Project> {
         instrument,
         live_bypass: a.at("live").text() == Some("bypass"),
         replay: is_on(a.at("replay")),
+        size: two(window.at("size")).map(|(width, height)| (width as u16, height as u16)),
+        zoom: two(window.at("zoom")).unwrap_or((75.0, 300.0)),
+        dark: window.at("theme").text().filter(|theme| *theme != "auto").map(|theme| theme == "dark"),
         params,
         readouts,
         actions,

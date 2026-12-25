@@ -171,9 +171,10 @@ An unknown item is an error, so that a typo is never missed.
 | `action.help` | yes | | 1 to 500 characters. What happens when it is pressed |
 | `action.look` | | `lap` | Look and movement (table in 11.1) |
 | `action.hold` | | `false` | `false` counts when you press and let go. `true` counts when you keep pressing for 0.9 seconds |
-| `ui.size` | | automatic | Width and height, 200 to 4000 |
+| `ui.size` | | automatic | Width and height at 100 %, 200 to 4000. The parts are drawn in the middle, as large as they fit |
+| `ui.theme` | | `auto` | `light`, `dark`, or `auto`, which follows the setting of the OS (11.5) |
 | `ui.engine` | | `auto` | `light` is the light window, `web` the WebView. `auto` chooses (11.4) |
-| `ui.zoom` | | `[75, 200]` | Lowest and highest scale (%) |
+| `ui.zoom` | | `[75, 300]` | Lowest and highest scale (%). 100 must be between them |
 | `temper.allow` | | none | Relaxes the limit of a check. `check`, `value` and `reason` are required |
 | `ai.connect` | | `true` | `false` removes the connection to the user's AI (17.3) |
 | `sign`, `ship`, `license` | | none | Chapters 19 and 20 |
@@ -672,6 +673,7 @@ All numbers are little-endian.
 | --- | --- |
 | `INFO` | Id and version of the product (UTF-8) |
 | `PARM` | The count in 4 bytes, then pairs of a number in 4 bytes and a value in 8 (not the host value but the value in the unit people read). Of all the numbers that load back to the same setting, the roundest one is chosen |
+| `VIEW` | The size of the window that the user chose, in 4 bytes (`f32`, 1 is 100 %). Only there once it was resized |
 | `SAVE` | The contents of `Saved<T>`, with a version number for each type |
 
 Rules for loading:
@@ -975,7 +977,7 @@ Only this API is promised. The text that the page and VOLUND exchange is not.
 - Both return their memory when the window closes.
 - `forge` tells you which one it chose. When it chose `web`, it also shows the line that was the reason.
 - If `ui.engine = "light"` is set but something cannot be drawn in the light window, it is an error.
-- What exists now is the light window with the standard layout. `ui/index.html`, the settings in `[ui]`, Japanese text input, screen readers and showing `help` are still to come.
+- What exists now is the light window with the standard layout. `ui/index.html`, `ui.engine`, Japanese text input, screen readers and showing `help` are still to come.
 
 ### 11.5 How hosts open the window
 
@@ -986,7 +988,9 @@ Only this API is promised. The text that the page and VOLUND exchange is not.
 | AU | `kAudioUnitProperty_CocoaUI` | Points | The window has one |
 
 - It opens inside the host's window. Floating windows are not made.
-- It can be resized from 75 to 300 %, always in the same proportions. If a host sets other proportions, it is drawn in the middle at the size that fits.
+- It opens at 100 % of the scale the user chose in the OS. The user can resize it within `ui.zoom`, always in the same proportions. The chosen size is saved with the project, and the window opens at that size the next time.
+- With `ui.theme = "auto"`, it opens dark if apps are set to dark on Windows or macOS. On Linux there is no one place where every desktop says so, and it opens light.
+- If a host sets other proportions, it is drawn in the middle at the size that fits.
 - Values moved in the window reach the host as grabbed, moved and released, in that order, and are recorded as automation. If the window is hidden or disappears while something is held, it counts as released.
 - On Linux it talks to the X11 server directly and needs no toolkit. On Wayland desktops it goes through XWayland.
 
@@ -1028,7 +1032,7 @@ Every command has `--help`, `--json`, `--quiet`, `--lang en|ja` and `-C <folder>
 | --- | --- | --- |
 | `new <name>` | `--template`, `--id`, `--maker` | Creates a project from the template. The kinds are in chapter 2. Not in a folder that is not empty. The name consists of lower-case letters, digits and `-`, starts with a letter and has up to 64 characters |
 | `check` | `--all <folder>`, `--break` | Only the C checks. Within 10 seconds |
-| `forge` | `--target`, `--format`, `--debug`, `--clean` | Builds with cargo and puts the result in `build/` (`build/debug/` with `--debug`). Does not start if `check` fails |
+| `forge` | `--install`, `--uninstall`, `--target`, `--format`, `--debug`, `--clean` | Builds with cargo and puts the result in `build/` (`build/debug/` with `--debug`). `--install` also puts it where the DAW looks. Does not start if `check` fails |
 | `live` | `--isolate process\|off`, `--ui`, `--remove` | Swaps the code while you develop |
 | `temper` | `--quick`, `--only S01,R03`, `--record` | Runs the checks. `--quick` takes at most 60 seconds. `--record` keeps songs of the current version and their sound (chapter 15) |
 | `listen` | `--set drive=12`, `--input a.wav`, `--compare <earlier build>` | Measures the sound (chapter 16) |
@@ -1057,6 +1061,27 @@ Every command has `--help`, `--json`, `--quiet`, `--lang en|ja` and `-C <folder>
 - The results do not contain the folders of the computer that made them. With the same version of Rust, the files are the same whichever folder you build in (confirmed only for builds made on a Linux PC).
 - After the first `forge`, `cargo check` and rust-analyzer work as they are.
 - The test host is inside `volund`. Each check runs in a separate process, so that testing goes on even if the plugin crashes or hangs.
+
+### Putting it where the DAW looks (`forge --install`)
+
+`volund forge --install` builds for this computer and copies every format to the folder of the current user. No administrator rights are needed. Then have the DAW scan its plug-ins again.
+
+| Format | Windows | macOS | Linux |
+| --- | --- | --- | --- |
+| CLAP | `%LOCALAPPDATA%\Programs\Common\CLAP` | `~/Library/Audio/Plug-Ins/CLAP` | `~/.clap` |
+| VST3 | `%LOCALAPPDATA%\Programs\Common\VST3` | `~/Library/Audio/Plug-Ins/VST3` | `~/.vst3` |
+| AU | | `~/Library/Audio/Plug-Ins/Components` | |
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="images/figures/install-en-dark.svg">
+  <img src="images/figures/install-en-light.svg" width="760" alt="If nothing is there under that name, --install copies the plugin. If an earlier --install put it there, or it has the same plugin.id, it is replaced. If it is someone else's, nothing is copied and you are told.">
+</picture>
+
+- It never overwrites a plug-in that is not yours. If one with the same name is there, and it is neither what an earlier `--install` put there nor a build with this `plugin.id`, nothing is copied and you are told.
+- What was put there is remembered in `build/installed.txt`. If you change `plugin.name`, the copy under the earlier name is taken out, so that the DAW does not show two.
+- A DAW that has the plug-in open keeps the old one until it loads it again. Windows does not let go of a file in use: you are told to close the DAW.
+- `volund forge --uninstall` takes out what `--install` put there. It builds nothing.
+- `--target` cannot be combined with it: a file for another system is of no use here.
 
 ### Building for other systems (`forge --target`)
 

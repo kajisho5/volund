@@ -156,6 +156,19 @@ pub struct PluginInfo {
     pub instrument: bool,  // has no audio input
     pub live_bypass: bool, // bypasses while the recording switch is on (stage 4 in the design document; not used yet)
     pub replay: bool,      // does not compute the second time through (audio.replay)
+    pub ui: UiInfo,
+}
+
+/// How the window opens (`[ui]`)
+#[derive(Clone, Copy, Debug)]
+pub struct UiInfo {
+    pub size: Option<(u16, u16)>, // at 100 %. None for what the parts need
+    pub zoom: (f32, f32),         // the lowest and highest scale. 1 is 100 %
+    pub dark: Option<bool>,       // None follows the OS
+}
+impl UiInfo {
+    /// Without `[ui]`
+    pub const STANDARD: Self = UiInfo { size: None, zoom: (0.75, 3.0), dark: None };
 }
 
 /// A value to see whether the generated code still comes from an old `volund.toml` (FNV-1a, 64 bits)

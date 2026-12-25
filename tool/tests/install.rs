@@ -1,0 +1,80 @@
+//! Where the DAW looks (docs/spec.md, chapter 13). Whether the files really get there is checked by tests/forge.rs
+
+use super::good;
+use super::scene::{SPEC, between, example};
+use crate::files;
+use crate::install::{folder, install, uninstall};
+use crate::report::Report;
+use std::env::consts::OS;
+use std::ffi::OsString;
+use std::fs;
+use std::path::{Path, PathBuf};
+
+/// The table in the specification says the same as the code
+#[test]
+fn the_folders() {
+    let home = if cfg!(windows) { "C:\\me" } else { "/me" };
+    let var = |name: &str| ["LOCALAPPDATA", "HOME"].contains(&name).then(|| OsString::from(home));
+    let table = between(SPEC, "### Putting it where the DAW looks", "\n- ");
+    let mut count = 0;
+    for (name, format) in [("CLAP", "clap"), ("VST3", "vst3"), ("AU", "au")] {
+        let row: Vec<&str> = between(table, &format!("| {name} |"), "|\n").split('|').map(str::trim).collect();
+        for (os, told) in ["windows", "macos", "linux"].into_iter().zip(row) {
+            let told = told.trim_matches('`').replace("%LOCALAPPDATA%", home).replace('~', home);
+            let told: PathBuf = told.split(['/', '\\']).collect::<Vec<_>>().join("/").into();
+            let found = folder(os, format, &var).unwrap_or_default();
+            assert_eq!(found.to_string_lossy().replace('\\', "/"), told.to_string_lossy(), "{os} {format}");
+            count += usize::from(found != PathBuf::new());
+        }
+    }
+    assert_eq!(count, 7);
+    assert_eq!(folder("macos", "aax", &var), None);
+}
+
+/// Without the environment variable, or with one that is no whole path, nothing is guessed
+#[test]
+fn no_home() {
+    for value in [None, Some(""), Some("me/too")] {
+        for os in ["windows", "macos", "linux"] {
+            assert_eq!(folder(os, "vst3", &|_| value.map(OsString::from)), None);
+        }
+    }
+}
+
+/// On every OS: puts it there, replaces it, leaves what others put there, and takes it out
+#[test]
+fn there_and_back() {
+    let top = std::env::temp_dir().join(format!("volund 置く {}", std::process::id()));
+    let _ = fs::remove_dir_all(&top);
+    let (build, home) = (top.join("build"), top.join("home"));
+    let var = |_: &str| Some(home.clone().into_os_string());
+    let project = good(example());
+    let formats: &[&'static str] = if cfg!(target_os = "macos") { &["clap", "vst3", "au"] } else { &["clap", "vst3"] };
+    let suffix = |format: &str| crate::forge::suffix(format).unwrap();
+    let make = |text: &str| -> Vec<(&'static str, PathBuf)> {
+        let one = |format: &&'static str| {
+            let bundle = build.join(format!("{}{}", project.name, suffix(format)));
+            let inside = if *format == "clap" && !cfg!(target_os = "macos") { bundle.clone() } else { bundle.join("Contents").join("code") };
+            files::put(&inside, format!("{text}{}\0", project.id).as_bytes(), true).unwrap_or_else(|_| panic!("{inside:?}"));
+            (*format, bundle)
+        };
+        formats.iter().map(one).collect()
+    };
+    let read = |path: &Path| fs::read(if path.is_dir() { path.join("Contents").join("code") } else { path.to_path_buf() }).unwrap();
+    let mut report = Report::default();
+    for text in ["one", "two"] {
+        let made = make(text);
+        let there = install(&project, &build, &made, &var, &mut report).unwrap_or_else(|_| panic!("{text}"));
+        assert_eq!(there.len(), formats.len());
+        for ((format, to), (_, from)) in there.iter().zip(&made) {
+            assert_eq!(*to, folder(OS, format, &var).unwrap().join(from.file_name().unwrap()));
+            assert_eq!((read(to), read(from)), (read(from), format!("{text}{}\0", project.id).into_bytes()));
+        }
+    }
+    let theirs = folder(OS, "vst3", &var).unwrap().join("Other.vst3");
+    fs::write(&theirs, "of someone else").unwrap();
+    let gone = uninstall(&project, &build, &var, &mut report).unwrap_or_else(|_| panic!());
+    assert!(gone.len() == formats.len() && gone.iter().all(|path| !path.exists()) && theirs.exists());
+    assert!(uninstall(&project, &build, &var, &mut report).is_ok_and(|gone| gone.is_empty()));
+    fs::remove_dir_all(&top).unwrap();
+}
