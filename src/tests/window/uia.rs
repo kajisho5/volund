@@ -47,14 +47,19 @@ const TOGGLE: i32 = 10015;
 
 /// Calls the function at that place in the table of an object
 macro_rules! call {
-    ($object:expr, $place:literal $(, $arg:expr => $t:ty)*) => {{
-        let object: Object = $object;
-        // SAFETY: the object is alive, and the place and the types are those in the header of Windows
-        unsafe {
-            let at = *(*object.cast::<*const *const c_void>()).add($place);
-            std::mem::transmute::<*const c_void, unsafe extern "system" fn(Object $(, $t)*) -> i32>(at)(object $(, $arg)*)
+    ($object:expr, $place:literal $(, $arg:expr => $t:ty)*) => {
+        // With `let`, an object that was only just asked for would be given back before the call
+        match $object {
+            object => {
+                let object: Object = object;
+                // SAFETY: the object is alive, and the place and the types are those in the header of Windows
+                unsafe {
+                    let at = *(*object.cast::<*const *const c_void>()).add($place);
+                    std::mem::transmute::<*const c_void, unsafe extern "system" fn(Object $(, $t)*) -> i32>(at)(object $(, $arg)*)
+                }
+            }
         }
-    }};
+    };
 }
 /// The object that a function gave, or None
 macro_rules! given {
@@ -196,25 +201,6 @@ impl Reader {
         wait_for_clock();
     }
     pub fn put(&self, name: &str, to: f64) {
-        ask(self.0, |client| {
-            let item = client.find(name);
-            eprintln!("== plain");
-            let plain = given!(item.0, 16, RANGE => i32).unwrap();
-            let known = interface(&plain, [0x5921_3f4f, 0x49e5_7346, 0x5580_20b1, 0x48a1_8759]);
-            eprintln!("== plain {:?}, by its name {:?}", plain.0, known.as_ref().map(|x| x.0));
-            let id: Id = [0x5921_3f4f, 0x49e5_7346, 0x5580_20b1, 0x48a1_8759];
-            let other = given!(item.0, 14, RANGE => i32, &raw const id => *const Id);
-            eprintln!("== as {:?}", other.as_ref().map(|x| x.0));
-            for (which, x) in [("by its name", &known), ("as", &other)] {
-                if let Some(x) = x {
-                    let mut now = 0.0;
-                    let mut fixed = 7;
-                    eprintln!("== {which}: read {:#x} {now}", call!(x.0, 4, &raw mut now => *mut f64));
-                    eprintln!("== {which}: fixed {:#x} {fixed}", call!(x.0, 5, &raw mut fixed => *mut i32));
-                    eprintln!("== {which}: put {:#x}", call!(x.0, 3, to => f64));
-                }
-            }
-        });
         ask(self.0, |client| assert_eq!(call!(Client::pattern(&client.find(name), RANGE).unwrap().0, 3, to => f64), 0));
         wait_for_clock();
     }
@@ -246,6 +232,7 @@ impl Reader {
     }
     /// What the reader is told while that happens: what the keys went to, and what changed
     pub fn hears(&self, what: impl FnOnce()) -> Option<Vec<String>> {
+        eprintln!("== hears");
         HEARD.lock().unwrap().clear();
         let window = self.0;
         // The one who listens stays until everything has been said
@@ -276,6 +263,7 @@ impl Reader {
                 wait_for_clock();
             }
         });
+        eprintln!("== heard {:?}", HEARD.lock().unwrap());
         Some(HEARD.lock().unwrap().clone())
     }
 }
