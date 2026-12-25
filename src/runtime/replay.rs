@@ -145,6 +145,7 @@ pub(crate) struct Replay {
     begins: bool, // 次に開く格子が、始まりになるか
     marked: bool,
     thin: bool, // 範囲が、まだ足りない
+    called: bool, // 計算に戻ったら、やめる
     open: bool,
     sealed: bool,
     targets: u64,     // つまみの目標の指紋
@@ -259,7 +260,7 @@ impl Replay {
             usable: false, begins: false, marked: false, thin: true, open: false, sealed: false,
             targets: 0, goals: vec![0.0; knobs], before: vec![0.0; knobs], then: vec![0.0; knobs],
             cabinet: Cabinet::new(), visits: vec![Visit { place: NOWHERE, time: 0 }; 4096], place: NOWHERE, since: None, last: None, timed: 0,
-            source: Source::Core, slot: None, found: None, old: None, heard: None, ahead_trail: LOST, trail: LOST, ahead: 0, endless: false, agree: 0, strange: 0,
+            called: false, source: Source::Core, slot: None, found: None, old: None, heard: None, ahead_trail: LOST, trail: LOST, ahead: 0, endless: false, agree: 0, strange: 0,
             here: NO_PARK, park: NO_PARK, chasing: false, told: false, doubt: false, short: false, played: false,
             at: 0, right: 0, allow: 0, near: 1, budget: 0.0, fade: 0, fade_len: ((rate * FADE_SECONDS) as usize).max(1),
             rows: Rows([[0.0; GRID]; MAX_CHANNELS * 2]), fresh: Fresh([[0.0; GRID]; MAX_CHANNELS]),
@@ -394,7 +395,7 @@ impl Replay {
     /// もう使わない
     #[inline(never)]
     fn stop(&mut self, core: &mut Core) {
-        self.on = false;
+        (self.on, self.called) = (false, false);
         self.supply.ask_reels(false);
         if self.chasing || self.source != Source::Core {
             // 製品は過去にいるので、空の状態から続ける
@@ -413,6 +414,17 @@ impl Replay {
     pub(crate) fn quit(&mut self, core: &mut Core) {
         self.fade = 0;
         self.stop(core);
+    }
+
+    /// 製品が、押されたボタンのように、音とつまみのほかで変わる。覚えた音は、もう使えない。
+    /// 音が途切れないように、計算に追いついてからやめる。まだなら false
+    pub(crate) fn come_back(&mut self, core: &mut Core) -> bool {
+        if self.active && (self.chasing || self.source != Source::Core) {
+            self.called = true;
+            return false;
+        }
+        self.stop(core);
+        true
     }
 
     fn pace(&self) -> i64 {
@@ -974,7 +986,7 @@ impl Replay {
             return moved;
         }
         self.open(core, from, grid, t, true);
-        if self.source == Source::Core && self.leap(from) {
+        if self.source == Source::Core && !self.called && self.leap(from) {
             self.source = Source::Tape;
         }
         let mut moved = false;
@@ -992,7 +1004,9 @@ impl Replay {
             let slot = if self.now.whole { self.find(Trail { grid, stamp: before, id }) } else { None };
             self.slot = slot.filter(|&s| self.note(s).from as usize == from);
             if self.slot.is_some() {
-                if !self.chasing && !self.endless && self.ahead <= self.near {
+                if !self.chasing && self.called {
+                    self.start_chase(core);
+                } else if !self.chasing && !self.endless && self.ahead <= self.near {
                     self.look(self.near + 1 - self.ahead);
                     if !self.endless && self.ahead <= self.near {
                         self.start_chase(core); // 覚えた道がもうすぐ終わる。音が続いているうちに、先に追いつく
@@ -1185,7 +1199,7 @@ impl Replay {
             return;
         }
         self.look(32);
-        if self.fade > 0 || (!self.endless && self.ahead < 2 * (self.work() + self.near) + PROOF) {
+        if self.called || self.fade > 0 || (!self.endless && self.ahead < 2 * (self.work() + self.near) + PROOF) {
             return;
         }
         self.source = Source::Tape;

@@ -9,6 +9,7 @@ pub mod abi {
 
 pub use crate::formats::clap::abi::Entry as ClapEntry;
 pub use crate::params::Seat;
+pub use crate::view::button::Feel;
 pub use crate::view::{gauge, look};
 use crate::Effect;
 use crate::view::gauge::Gauge;
@@ -113,6 +114,17 @@ pub struct ReadoutInfo {
     pub look: &'static Gauge,
 }
 
+/// 窓のボタン 1 つ
+#[derive(Clone, Copy, Debug)]
+#[allow(missing_docs)]
+pub struct ActionInfo {
+    pub id: &'static str,
+    pub name: &'static str,
+    pub help: &'static str,
+    pub slot: usize, // 進み具合を渡す場所。製品が渡す値の、何番目か
+    pub feel: Feel,
+}
+
 /// 製品の説明。ホストへポインターで渡すものは、終わりに 0 の付いた文字にしておく
 #[derive(Debug)]
 #[allow(missing_docs)]
@@ -131,6 +143,7 @@ pub struct PluginInfo {
     pub vst3_id: [u8; 16],
     pub params: &'static [ParamInfo],
     pub readouts: &'static [ReadoutInfo],
+    pub actions: &'static [ActionInfo], // 32 個まで
     pub pages: &'static [PageInfo],
     pub auto_pages: bool, // [[page]] を書かずに、自動で 8 個ずつ分けた
     pub mono: bool,

@@ -370,6 +370,23 @@ fix = [
 example = """
 volund temper --only S05,S10,S17,S18"""
 
+[S19]
+title = ["窓のボタンを押したあとの動きがおかしい", "Pressing a button in the window does not work as it should"]
+why = [
+  "ボタンが押されたかを、製品が一度も聞いていない。または、押したあとの動きが、process() が呼ばれた回数で進んでいる。または、押すと有限でない値になる。",
+  "The product never asks whether the button was pressed. Or what happens after a press advances once per call of process(). Or a press leads to values that are not finite.",
+]
+fix = [
+  "control() の中で、毎回 cx.pressed(&p.id) を呼ぶ。押したあとの時間は、サンプルの数か格子の数で数える。",
+  "Call cx.pressed(&p.id) in control() every time. Count the time after a press in samples or in grid steps.",
+]
+example = """
+fn control(&mut self, p: &Params, cx: &Context) {
+    if cx.pressed(&p.learn) {
+        self.left = self.listen;
+    }
+}"""
+
 # ---- P パラメータと保存 ------------------------------------------------------
 
 [P01]

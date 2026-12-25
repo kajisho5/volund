@@ -77,6 +77,9 @@ fn make(product: &Scene, words: &[&str], unread: &[&str]) {
     expected.extend(["C04", "C05"].map(str::to_string)); // 製品が 1 つだけなので、比べる相手がない。AAX の SDK もない
     expected.extend([("clap", "F01"), ("vst3", "F02")].into_iter().filter(|one| !has_validator(one.0)).map(|one| one.1.to_string()));
     expected.extend(UNCOUNTED.iter().chain(unread).map(|code| code.to_string()));
+    if !product.text("volund.toml").contains("[[action]]") {
+        expected.insert("S19".to_string()); // ボタンがない
+    }
     if words.is_empty() {
         expected.extend(["S14", "P04"].map(str::to_string)); // 作ったばかりで、前のバージョンがない
         assert_eq!(skipped, expected);

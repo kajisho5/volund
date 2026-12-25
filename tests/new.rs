@@ -25,7 +25,7 @@ fn a_new_product() {
     let files = contents(&scene, "first-blade");
     assert_eq!(files.keys().collect::<Vec<_>>(), FILES.iter().collect::<Vec<_>>());
     assert_eq!(fs::read_dir(&scene.root).unwrap().count(), 1); // 一時ファイルが残らない
-    assert_eq!(files["src/lib.rs"], between(SPEC, "```rust\n", "```")); // 仕様書の見本と同じ
+    assert_eq!(files["src/lib.rs"], between(between(SPEC, "\n### 6.1 ", "\n### 6.2 "), "```rust\n", "```")); // 仕様書の見本と同じ
     for (name, text) in &files {
         assert!(!text.split('@').any(|word| !word.is_empty() && word.bytes().all(|b| b.is_ascii_uppercase())), "{name}\n{text}"); // 埋め忘れ
     }
@@ -47,7 +47,7 @@ fn in_english() {
         assert!(!has_japanese(text), "{name}\n{text}");
         in_step(name, &japanese[name], text);
     }
-    assert_eq!(english["src/lib.rs"], between(include_str!("../docs/en/spec.md"), "```rust\n", "```")); // 仕様書の見本と同じ
+    assert_eq!(english["src/lib.rs"], between(between(include_str!("../docs/en/spec.md"), "\n### 6.1 ", "\n### 6.2 "), "```rust\n", "```")); // 仕様書の見本と同じ
 }
 
 /// 選べる種類。仕様書の表と、`new --help` に並ぶもの

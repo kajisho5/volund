@@ -56,9 +56,9 @@ fn look(b: &Bench) -> Done<Verdict> {
         let kind = KINDS.get(place.kind as usize).copied().unwrap_or_default();
         let number = |x: f32| Value::from(f64::from(x));
         let [x, y, width, height] = [("x", place.x), ("y", place.y), ("width", place.width), ("height", place.height)].map(|(key, x)| (key, number(x)));
-        if kind == "v-meter" {
+        if let Some(key) = [("v-meter", "readout"), ("v-button", "action")].iter().find(|of| of.0 == kind).map(|of| of.1) {
             // 名前は、呼んだ側が volund.toml から足す
-            parts.push(table([("kind", kind.into()), ("readout", (place.param as usize).into()), ("page", Value::Null), ("name", Value::Null), x, y, width, height]));
+            parts.push(table([("kind", kind.into()), (key, (place.param as usize).into()), ("page", Value::Null), ("name", Value::Null), x, y, width, height]));
             continue;
         }
         let Some(i) = b.params.iter().position(|param| param.id == place.param) else { break };

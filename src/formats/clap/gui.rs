@@ -103,6 +103,7 @@ impl Plugin {
                 Act::Grab(i) => it.hold(i, true),
                 Act::Turn(i, x) => it.turn(i, x),
                 Act::Free(i) => it.hold(i, false),
+                Act::Press(i) => it.press(i),
             }
         }
         self.serve();

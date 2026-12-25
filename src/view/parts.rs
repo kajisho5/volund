@@ -23,6 +23,7 @@ const TABS: f32 = 54.0; // ページの名前の行。ページが 1 つなら�
 const TALL: f32 = 660.0; // 自動で並べるとき、1 枚で見せる高さの上限
 const KNOB: f32 = 142.0; // つまみの行の高さ
 const ROW: f32 = 58.0; // 選ぶものの行の高さ
+const PRESS: (f32, f32) = (36.0, 48.0); // ボタンの高さと、次の行まで
 const FOOT: f32 = 8.0;
 const CAPTION: f32 = 20.0; // メーターの名前の行
 const COLUMNS: usize = 6;
@@ -151,6 +152,8 @@ pub(crate) struct Face {
     pub parts: Vec<Part>,
     /// どのページでも見える
     pub meters: Vec<Meter>,
+    /// ボタンの場所。`PluginInfo::actions` と同じ並び。どのページでも見える
+    pub buttons: Vec<Area>,
     top: f32, // つまみか、ページの名前の行が始まる所
     /// ページの名前と、その左の端、幅。1 つだけなら空
     pub tabs: Vec<Word>,
@@ -188,8 +191,11 @@ fn across(columns: usize) -> f32 {
     MARGIN * 2.0 + STEP * columns as f32 - (STEP - WIDE)
 }
 
-/// `top` から下へ、部品を並べる。戻り値は、部品と、下の端
-fn rows(info: &PluginInfo, shown: &[usize], columns: usize, page: Option<usize>, top: f32) -> (Vec<Part>, f32) {
+/// 最後の、選ぶものの行：次に空いている列と、行の頭
+type Room = Option<(usize, f32)>;
+
+/// `top` から下へ、部品を並べる。戻り値は、部品と、下の端と、最後の行の空き
+fn rows(info: &PluginInfo, shown: &[usize], columns: usize, page: Option<usize>, top: f32) -> (Vec<Part>, f32, Room) {
     let (knobs, picks) = sorted(info, shown);
     let (mut parts, mut y) = (Vec::new(), top);
     for row in knobs.chunks(columns) {
@@ -208,7 +214,7 @@ fn rows(info: &PluginInfo, shown: &[usize], columns: usize, page: Option<usize>,
         parts.push(Part { kind, param, page, area: Area::of(MARGIN + STEP * column as f32, y, WIDE + STEP * (span - 1) as f32, ROW - 14.0) });
         column += span;
     }
-    (parts, if picks.is_empty() { y } else { y + ROW })
+    if picks.is_empty() { (parts, y, None) } else { (parts, y + ROW, Some((column, y))) }
 }
 
 /// メーターが使う列の数
@@ -245,6 +251,24 @@ fn shelf(info: &PluginInfo, columns: usize) -> (Vec<Meter>, f32) {
     (meters, if all.is_empty() { HEAD } else { y + 6.0 })
 }
 
+/// ボタンを、つまみと同じ列にそろえて並べる。長い名前は 2 列ぶん使う。戻り値は、場所と、下の端。
+/// 選ぶものの右に全部が入るなら、そこに置く（文字の高さと、下の線がそろう）。入らなければ、いちばん下の行
+fn bottom(info: &PluginInfo, columns: usize, top: f32, room: Room) -> (Vec<Area>, f32) {
+    let span_of = |name| if font::width(name, NAME) + 20.0 > WIDE { 2 } else { 1 };
+    let need: usize = info.actions.iter().map(|action| span_of(action.name)).sum();
+    let room = room.filter(|(column, _)| column + need <= columns);
+    let (mut areas, (mut column, mut y)) = (Vec::new(), room.map_or((0, top + 2.0), |(column, y)| (column, y - 4.0)));
+    for action in info.actions {
+        let span = span_of(action.name);
+        if column + span > columns {
+            (column, y) = (0, y + PRESS.1);
+        }
+        areas.push(Area::of(MARGIN + STEP * column as f32, y, WIDE + STEP * (span - 1) as f32, PRESS.0));
+        column += span;
+    }
+    (areas, if info.actions.is_empty() || room.is_some() { top } else { y + PRESS.1 + 2.0 })
+}
+
 /// 名前を左から並べる。入りきらなければ、同じ幅ずつ分ける
 fn side_by_side(names: impl Iterator<Item = &'static str> + Clone, room: f32) -> Vec<Word> {
     let count = names.clone().count() as f32;
@@ -276,30 +300,37 @@ impl Face {
         let own = columns(info, &every);
         let mut count = own.max(spread(info));
         let (mut meters, mut top) = shelf(info, count);
-        let (mut parts, mut height) = rows(info, &every, own, None, top);
+        let (mut parts, mut height, room) = rows(info, &every, own, None, top);
+        let (mut buttons, mut end) = bottom(info, count, height, room);
         let mut tabs = Vec::new();
         // 自動で分けただけのページは、入るかぎり 1 枚で見せる
-        if pages.len() > 1 && !(info.auto_pages && height <= TALL) {
+        if pages.len() > 1 && !(info.auto_pages && end <= TALL) {
             count = pages.iter().map(|page| columns(info, page)).max().unwrap_or(own).max(spread(info));
             (meters, top) = shelf(info, count);
             tabs = side_by_side(info.pages.iter().map(|page| page.name), across(count) - MARGIN * 2.0);
             (parts, height) = (Vec::new(), 0.0);
             for (i, page) in pages.iter().enumerate() {
-                let (more, bottom) = rows(info, page, columns(info, page), Some(i), top + TABS);
+                let (more, bottom, _) = rows(info, page, columns(info, page), Some(i), top + TABS);
                 parts.extend(more);
                 height = bottom.max(height);
             }
+            (buttons, end) = self::bottom(info, count, height, None); // どのページでも同じ場所に見えるように、下の行へ
         }
         let width = across(count);
         if let Some(param) = info.params.iter().position(ParamInfo::is_bypass) {
             parts.push(Part { kind: Kind::Switch, param, page: None, area: Area::of(width - MARGIN - WIDE, 14.0, WIDE, 32.0) });
         }
-        Face { info, width, height: height + FOOT, parts, meters, top, tabs }
+        Face { info, width, height: end + FOOT, parts, meters, buttons, top, tabs }
     }
 
     pub(crate) fn place(&self, index: usize) -> Option<Place> {
         let Some(part) = self.parts.get(index) else {
-            let Meter { readout, area: a } = *self.meters.get(index - self.parts.len())?;
+            let index = index - self.parts.len();
+            if let Some((button, a)) = index.checked_sub(self.meters.len()).map(|i| (i, self.buttons.get(i))) {
+                let a = a?;
+                return Some(Place { kind: 4, param: button as u32, page: -1, x: a.x0, y: a.y0, width: a.x1 - a.x0, height: a.y1 - a.y0 });
+            }
+            let Meter { readout, area: a } = self.meters[index];
             return Some(Place { kind: 3, param: readout as u32, page: -1, x: a.x0, y: a.y0 - CAPTION, width: a.x1 - a.x0, height: a.y1 - a.y0 + CAPTION });
         };
         let kind = match part.kind {
@@ -372,6 +403,10 @@ impl Face {
     pub(crate) fn meter_from(&self, index: usize) -> Point {
         let Meter { readout, area } = self.meters[index];
         at(area.x0 - self.info.readouts[readout].look.area.0, area.y0)
+    }
+    /// その場所にあるボタン。少し外れていてもよい
+    pub(crate) fn button(&self, p: Point) -> Option<usize> {
+        self.buttons.iter().position(|area| area.grown(6.0).has(p))
     }
     /// その場所にあるメーター
     pub(crate) fn over(&self, p: Point) -> Option<usize> {

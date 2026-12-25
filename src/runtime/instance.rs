@@ -74,7 +74,8 @@ pub(crate) struct Instance {
     index_of: Box<[Option<u16>]>, // 番号 → 何番目か
     values: Box<[AtomicF64]>,     // ホスト値の最新
     hands: Box<[AtomicU8]>,       // 窓でつまみを動かしている様子（HELD と TURNED）
-    handed: AtomicBool,           // hands のどれかが変わった
+    presses: Box<[AtomicU32]>,    // 窓のボタンごとの、押した回数。増えるだけ
+    handed: AtomicBool,           // hands か presses のどれかが変わった
     loads: AtomicU32,             // 読み込んだ回数の 2 倍。奇数の間は書いている途中
     asks: AtomicU8,
     restarting: AtomicBool,
@@ -97,6 +98,7 @@ pub(crate) struct Stage {
     engine: Engine,
     values: Vec<f64>,   // 音声スレッドに届いている値
     incoming: Vec<f64>, // 読み込まれた設定を写す場所
+    pressed: Vec<u32>,  // 製品に渡し終えた、ボタンごとの回数
     told: Vec<u8>,      // 製品が write() した値と、窓で動かした値の、ホストに伝えた様子（GRABBED と DUE）
     waiting: bool,      // まだ伝え終わっていないものがあるか
     seen_loads: u32,
@@ -169,7 +171,7 @@ impl Instance {
         let main = if info.stereo { 2 } else { 1 };
         let it = Instance {
             product, index_of, values: info.params.iter().map(|p| AtomicF64::new(p.default_host())).collect(),
-            hands: info.params.iter().map(|_| AtomicU8::new(0)).collect(), handed: AtomicBool::new(false),
+            hands: info.params.iter().map(|_| AtomicU8::new(0)).collect(), presses: info.actions.iter().map(|_| AtomicU32::new(0)).collect(), handed: AtomicBool::new(false),
             loads: AtomicU32::new(0), asks: AtomicU8::new(0), restarting: AtomicBool::new(false), active: AtomicBool::new(false),
             failed: AtomicBool::new(false), offline: AtomicBool::new(false), main: AtomicU8::new(main), side: AtomicU8::new(if info.sidechain { main } else { 0 }),
             starts: AtomicU32::new(0), faults: AtomicU32::new(0), latency: AtomicU32::new(0), tail: AtomicU32::new(0),
@@ -177,7 +179,7 @@ impl Instance {
         };
         let values: Vec<f64> = info.params.iter().map(ParamInfo::default_host).collect();
         let stage = Stage {
-            engine: engine_of(product, &it.wire), incoming: values.clone(), told: vec![0; values.len()], values,
+            engine: engine_of(product, &it.wire), incoming: values.clone(), told: vec![0; values.len()], values, pressed: vec![0; info.actions.len()],
             waiting: false, seen_loads: 0, rate: 48000.0, tail: 0.0, spoiled: false,
         };
         (it, stage)
@@ -225,11 +227,11 @@ impl Instance {
         self.starts.load(Ordering::Relaxed)
     }
 
-    /// 試験で、読み書きの場所を見分ける。手順（src/tests/order.rs）の番号の順に：頼みごと、読み込み、窓で動かしたこと
+    /// 試験で、読み書きの場所を見分ける。手順（src/tests/order.rs）の番号の順に：頼みごと、読み込み、窓で動かしたこと、窓で押したこと
     #[cfg(test)]
-    pub(crate) fn spots(&self) -> [Vec<usize>; 3] {
+    pub(crate) fn spots(&self) -> [Vec<usize>; 4] {
         let value = |i: usize| self.values[i].0.place();
-        [vec![self.failed.place(), self.asks.place()], vec![self.loads.place(), value(0), value(1)], vec![self.hands[0].place(), self.handed.place(), value(0)]]
+        [vec![self.failed.place(), self.asks.place()], vec![self.loads.place(), value(0), value(1)], vec![self.hands[0].place(), self.handed.place(), value(0)], self.presses.iter().map(AtomicU32::place).chain([self.handed.place()]).collect()]
     }
 
     // ---- ホストへの頼みごと ----
@@ -399,6 +401,11 @@ impl Instance {
         self.hands[i].fetch_or(TURNED, Ordering::Release);
         self.handed.store(true, Ordering::Release);
     }
+    /// ボタンを押した。製品には、次の格子で届く
+    pub(crate) fn press(&self, i: usize) {
+        self.presses[i].fetch_add(1, Ordering::Release);
+        self.handed.store(true, Ordering::Release);
+    }
 
     pub(crate) fn save(&self) -> Vec<u8> {
         save_state(self.info(), |i| self.value(i))
@@ -464,11 +471,16 @@ impl Stage {
         }
     }
 
-    /// 窓で動かした分を、音に届けて、ホストに伝えるものとして覚える
+    /// 窓で動かした分と押した分を、音に届ける。動かした分は、ホストに伝えるものとして覚える
     #[cold]
     pub(crate) fn follow(&mut self, it: &Instance) {
         if !it.handed.swap(false, Ordering::Acquire) {
             return;
+        }
+        // つまみより先に見る。押した分が見えたら、その前に動かしたつまみも、必ず一緒に届く
+        for (i, (now, seen)) in it.presses.iter().zip(&mut self.pressed).enumerate() {
+            let now = now.load(Ordering::Acquire);
+            (0..now.wrapping_sub(std::mem::replace(seen, now))).for_each(|_| self.engine.press(i));
         }
         for (i, hand) in it.hands.iter().enumerate() {
             let hand = if hand.load(Ordering::Relaxed) & TURNED != 0 { hand.fetch_and(!TURNED, Ordering::Acquire) } else { hand.load(Ordering::Relaxed) };

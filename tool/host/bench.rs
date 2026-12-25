@@ -150,6 +150,7 @@ pub struct Options {
     pub songs: PathBuf,       // 前のバージョンの曲の記録があるフォルダ
     pub out: PathBuf,         // 新しい記録を書くフォルダ
     pub new: Option<String>,  // 新しく記録するバージョン
+    pub actions: Vec<String>, // 窓のボタンの id。窓と同じ並び
     pub look: look::Wish,     // 描く画面
 }
 

@@ -2,7 +2,7 @@
 
 use crate::lock::{self, Lock};
 use crate::names::{member, step_name, type_name};
-use crate::project::{self, Param, Project, Readout};
+use crate::project::{self, Action, Param, Project, Readout};
 use volund::glue::fingerprint;
 use volund::glue::gauge::Reads;
 use volund::glue::look::{self, Look};
@@ -154,6 +154,13 @@ fn measured(r: &Readout, slot: usize) -> String {
     )
 }
 
+/// 窓のボタン 1 つの説明。`slot` は、進み具合が、製品が渡すもののうちの何番目か
+fn button(a: &Action, slot: usize) -> String {
+    let Action { id, name, help, hold } = a;
+    let feel = if *hold { "Hold" } else { "Press" };
+    format!("                volund::glue::ActionInfo {{ id: {id:?}, name: {name:?}, help: {help:?}, slot: {slot}, feel: volund::glue::Feel::{feel} }},\n")
+}
+
 /// 設定だけ直して、cargo や IDE から直接ビルドすると、古いつまみのまま動く。それをコンパイルで止める
 fn guard(project: &Project) -> String {
     format!(
@@ -191,6 +198,14 @@ pub fn code(project: &Project, lock: &Lock) -> String {
     let more = given.iter().map(|r| format!("    /// {}：窓に出す値。`b.show(&p.{1}, x)` で渡す\n    pub {1}: volund::Readout,\n", r.name, member(&r.id)));
     let makes = given.iter().map(|r| format!("                {}: volund::Readout::new({}, {}),\n", member(&r.id), place(r), r.look.reads == Reads::Drop));
 
+    // 進み具合は、測った値のあとに続ける
+    let actions: String = project.actions.iter().enumerate().map(|(i, a)| button(a, given.len() + i)).collect();
+    let buttons = project.actions.iter().map(|a| {
+        let about = format!("{}：窓のボタン。{}", a.name, a.help).replace('\n', "\n    /// ");
+        format!("    /// {about}\n    /// 押されたかは `cx.pressed(&p.{0})` で聞く\n    pub {0}: volund::Button,\n", member(&a.id))
+    });
+    let made = project.actions.iter().enumerate().map(|(i, a)| format!("                {}: volund::Button::new({i}, {}),\n", member(&a.id), given.len() + i));
+
     let Project { id, name, version, summary, maker_name, maker_url, maker_code, mono, stereo, sidechain, live_bypass, replay, .. } = project;
     let features: Vec<String> = clap_features(project).into_iter().map(|name| format!("c{name:?}")).collect();
     let vst3: Vec<String> = lock.id("vst3").as_bytes().chunks(2).map(|two| format!("0x{}", String::from_utf8_lossy(two))).collect();
@@ -224,6 +239,8 @@ const _: () = {{
 {params}            ],
             readouts: &[
 {readouts}            ],
+            actions: &[
+{actions}            ],
             pages: &[
 {pages}            ],
             auto_pages: {auto_pages},
@@ -245,7 +262,7 @@ const _: () = {{
         toml = project::FILE,
         record = lock::FILE,
         enums = choices(&steps),
-        fields = all(&field) + &more.collect::<String>(),
+        fields = all(&field) + &more.chain(buttons).collect::<String>(),
         guard = guard(project),
         indexes = choices(&index),
         au_type = lock.id("au_type"),
@@ -255,7 +272,7 @@ const _: () = {{
         vst3 = vst3.join(", "),
         pages = pages.collect::<String>(),
         auto_pages = project.auto_pages,
-        news = all(&|p| format!("                {}: volund::{}::new({}),\n", member(&p.id), kind(p), slot(p).unwrap_or_default())) + &makes.collect::<String>(),
+        news = all(&|p| format!("                {}: volund::{}::new({}),\n", member(&p.id), kind(p), slot(p).unwrap_or_default())) + &makes.chain(made).collect::<String>(),
         seats = all(&|p| format!("            visit(self.{}.seat());\n", member(&p.id))),
     )
 }

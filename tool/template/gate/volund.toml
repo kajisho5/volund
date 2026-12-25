@@ -71,6 +71,11 @@ help    = "{{どの音で開け閉めするか。Sidechain なら、つないだ
 steps   = ["Internal", "Sidechain"]
 default = "Internal"
 
+[[action]] # {{窓に出すボタン。src/lib.rs の cx.pressed(…)|a button in the window: cx.pressed(…) in src/lib.rs}}
+id   = "learn"
+name = "Learn"
+help = "{{雑音だけを 2 秒聴いて、Threshold を決める|Listens to nothing but the noise for 2 seconds, then sets Threshold}}"
+
 [[readout]] # {{窓に出すメーター。測るのは窓の側で、音の処理は重くならない|a meter in the window. The window does the measuring, so the sound costs no more}}
 id   = "in"
 name = "Input"

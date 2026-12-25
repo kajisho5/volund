@@ -41,7 +41,7 @@ The name comes from the legendary smith who made famous swords. The names of the
 | Every format has its own manners | You write the DSP once. VOLUND takes care of the differences between formats |
 | You need a computer and development tools for each OS | All you need is Rust. One computer builds for every OS (D15) |
 | AAX is a world of its own | It is included from the start: fixed numbers, checks in advance, and the features that are missing (chapter 9) |
-| Bugs in the sound are first found in the user's DAW | 47 checks come with it from the start (chapter 12) |
+| Bugs in the sound are first found in the user's DAW | 48 checks come with it from the start (chapter 12) |
 | Bugs in which the block size changes the sound appear again and again | The design does not let them happen (chapter 7) |
 | The same product sounds slightly different on Windows and Mac | VOLUND has its own math functions, so the sound is bit-identical everywhere (7.5) |
 | An update breaks the automation and saved settings of the users | The tool manages the numbers, and a breaking change stops the build (chapter 8) |
@@ -255,6 +255,7 @@ The lines in the figure are drawn from an order found by really running the step
 | Turned knob (AU) | DAW → audio | A mark is never left behind. With the mark comes the new value |
 | Value moved in the window | window → audio | The same |
 | Loaded settings | DAW → audio | Never mixed with the old settings |
+| Pressed button | window → audio | Not one press is lost. With it come the knobs moved before it |
 | Requests | audio → main thread of the DAW | With the request comes its reason |
 | Bell (AU) | audio → main thread of the DAW | A request that did not ring is still served |
 | Ring for the meters | audio → window | Data still being written is always dropped |
@@ -396,6 +397,13 @@ For meters and graphs, the audio thread hands over the sound and the values. The
   <img src="../images/figures/meters-en-light.svg" width="760" alt="The audio thread writes the sound going in, the sound coming out and the values of the product (b.show(), cx.show()) into a ring, only while a window is watching. The window thread reads what is new 60 times a second, computes peaks, spectrum and loudness, and repaints only what changed. If it reads late, old data is dropped">
 </picture>
 
+Buttons in the window go the other way. The window only counts the presses, and the audio thread picks them up at the start of the next grid cell. What happens then comes back to the window the same way as the meters:
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="../images/figures/button-en-dark.svg">
+  <img src="../images/figures/button-en-light.svg" width="760" alt="Pressing a button in the window and letting go adds 1 to a count. The audio thread picks it up at the start of the next grid cell of 32 samples, and cx.pressed() in control() is true once. While the product listens, its progress goes back to the window through cx.show() and becomes a line running around the frame of the button">
+</picture>
+
 ### 11.2 The look
 
 Out of 3 proposals shown as images, the one drawn with lines only was chosen. It has a white and a black background.
@@ -444,7 +452,7 @@ Many of these found real bugs in the products VOLUND grew out of (confirmed). Ex
 | What you gain | Why |
 | --- | --- |
 | People have less to fix | The AI checks the sound as numbers and the window as images, and fixes things before handing over |
-| Quality holds even if an AI does the work | Whoever makes it, the same 47 checks stop it. Relaxed limits leave a record |
+| Quality holds even if an AI does the work | Whoever makes it, the same 48 checks stop it. Relaxed limits leave a record |
 | More people can make plugins (estimate) | They can describe the sound they want in words and decide by looking at what was measured |
 | No dependence on a particular AI | The way in is ordinary commands and JSON. The connection also follows a widely used common standard (MCP) |
 
@@ -642,7 +650,7 @@ As of 2026-12-25:
 | Stage | Done | Still to do |
 | --- | --- | --- |
 | 1 Skeleton | Everything. On 6 machines from GitHub (Windows, macOS and Linux, each on x86-64 and ARM64), the 2 examples and the example in the guide are built, pass both official validators, and sound bit-identical (G17). A Linux PC builds for Windows, macOS and Linux in one go | Running in DAWs on Windows and macOS. Building for the other systems on Windows and macOS PCs. Checking what Linux made on real Windows and macOS (G16) |
-| 2 Checks | `temper` (33 of 47 checks) and 33 examples broken on purpose. It stops when the sound of songs from previous versions changes. `look` | `listen`, `mcp`, the task collection, the remaining checks, all of chapter 14 |
+| 2 Checks | `temper` (34 of 48 checks) and 36 examples broken on purpose. It stops when the sound of songs from previous versions changes. `look` | `listen`, `mcp`, the task collection, the remaining checks, all of chapter 14 |
 | 3 AU and AAX | The AU interface. A Linux PC can build AU for the Mac. The behavior of the interface was tested against a stand-in for macOS | Testing on a real Mac (auval and DAWs). All of AAX |
 | 4 Speed, weight, latency | Replay memory (the part in RAM). It was made early to make sure that the promises of the API are enough. 31 DSP parts; those with latency also have a way of working with a latency of 0. The light window with the standard layout (CLAP, VST3 and AU; it opened and worked in Ardour on Linux), with 27 looks for the controls and 15 for the meters | The part on the SSD, managing the total of all plugins, opening the window in DAWs on Windows and macOS, the remaining parts, the recording switch, a convolution part |
 

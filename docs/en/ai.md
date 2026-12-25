@@ -75,6 +75,7 @@ In Rust, the dots in an `id` become `_` (`filter.type` is `p.filter_type`). A st
 
 - `[[page]]` (a `name` and 1 to 8 `params`) sets the pages of the window and the order on the host's control surface (for now, control surfaces only in CLAP). If you leave it out, the product's parameters come first and the frame's after them, and the window stays a single sheet as long as they fit.
 - `[[readout]]` (up to 8) is a meter in the window. `readout.id` and `readout.name` (up to 32 characters) are required. `readout.kind` is `"input"` or `"output"` (sound; writing it is enough), `"gain-reduction"` (dB turned down; `readout.max` is the end of the scale, 18 by default) or `"value"` (default; the scale runs from `readout.min` to `readout.max`, 0 to 1 by default, and `readout.unit` is its unit). For the last two, hand the value over at the end of `process()`, as in `b.show(&p.gr, self.squeeze.reduction());` (dB turned down is a positive number). `readout.look` picks how it is shown (15 looks, see 11.1 of the specification).
+- `[[action]]` (up to 8) is a button in the window. `action.id`, `action.name` (up to 32 characters) and `action.help` are required. `action.look` is `"press"` (default; counts when you let go) or `"hold"` (held for 0.9 seconds; for clearing things). Ask `if cx.pressed(&p.learn) { … }` in every `control()`. For something that takes a while, show a progress of 0 to 1 with `cx.show(&p.learn, 0.4)`. Presses are not saved, so put the result into a parameter with `cx.write(…)`.
 - The parameter numbers are kept in `volund.lock`. The host remembers values by these numbers, so neither a person nor an AI edits the file. Commit it together with `volund.toml`.
 - Once committed, a parameter's range, curve and order of steps cannot change (C03). What you can do is add a parameter under a new `id`, remove one, add steps at the end, and edit the name, the help text, the default, the unit and `smooth_ms`. In a folder without git, C03 applies even before a commit. If nobody has received the product yet, delete `volund.lock` and run `volund check` again.
 
@@ -276,6 +277,7 @@ volund::plugin!(KeyDuck);
 | Something `reset()` forgets to clear, an old value still in use after a second `prepare()`, or a value that is not a parameter (earlier settings, something learned by listening) deciding the sound | S05, S09, S10, S16, S18 |
 | Random numbers or the time of day change the sound from one export to the next | S10, S18 |
 | Dividing by `tempo` when it is 0 | S11 |
+| Not asking about a button with `cx.pressed()`, or advancing what follows a press by the number of `process()` calls | S19 |
 | Reading `b.io(1)` in mono, or changing behaviour on whether `b.side(c)` is `Some` | S12 |
 | `memory()` is too short, or an LFO runs on the time since the start (compute it from `cx.grid()`) | S16, S17, S18 |
 | The sound gets too loud at extreme settings (+24 dBFS is the limit), or NaN comes out | P01 |
@@ -292,9 +294,7 @@ The checks cannot tell that a parameter works the wrong way round or differently
 
 ## 8. What does not work yet
 
-- A window you design yourself (`ui/index.html`). What opens in the DAW is a standard window that lines up the parameters by itself. `volund look` draws what it is like into `build/look/`. `[ui]` and `[[action]]` (buttons in the window) can be written but do nothing.
-- MIDI input (`audio.midi_in`), instruments, 3 or more channels, 64-bit audio, the recording switch (`audio.live`), and short names for control surfaces (`param.short`).
-- Saving values that are not parameters, heavy work in the background, a part that hands large data to the audio thread, and a convolution part. Write what you need yourself.
-- AAX, preset files, signing, distribution and license activation (`[sign]`, `[ship]`, `[license]`), and the connection to the user's own AI (`[ai]`).
-- The commands `live`, `listen`, `mcp`, `seal`, `ship` and `doctor`. The checks S15, P05, R02 to R04, all of U, and F03 to F05.
+- A window you design yourself (`ui/index.html`). What opens in the DAW is a standard window that lines up the parameters by itself. `volund look` draws what it is like into `build/look/`. `[ui]` can be written but does nothing.
+- MIDI input (`audio.midi_in`), instruments, 3 or more channels, 64-bit audio, the recording switch (`audio.live`), and short names for control surfaces (`param.short`). Saving values that are not parameters, heavy work in the background, a part that hands large data to the audio thread, and a convolution part. Write what you need yourself.
+- AAX, preset files, signing, distribution and license activation (`[sign]`, `[ship]`, `[license]`), and the connection to the user's own AI (`[ai]`). The commands `live`, `listen`, `mcp`, `seal`, `ship` and `doctor`. The checks S15, P05, R02 to R04, all of U, and F03 to F05.
 - The results have not been tried in a DAW on Windows or macOS yet (AU has not been tried in any DAW). Before you give a product to anyone, run `volund temper` on that OS.

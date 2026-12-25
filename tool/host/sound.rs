@@ -2,7 +2,7 @@
 
 use super::bench::{Bench, Curve, Random, Sound, Take, Values, play, play_in, timed};
 use super::check::{
-    Items, Verdict, dbfs, difference, difference_in, failed, first_change, gap_text, identical_text, is_quiet, moving, passed, quiet_text, skipped,
+    Items, Verdict, dbfs, difference, difference_in, failed, first_change, gap_text, identical_text, is_quiet, moving, not_finite, passed, quiet_text, skipped,
     stopped,
 };
 use super::plugin::{CHANNELS, Done, ENDLESS, Plugin, Stop, Transport};
@@ -27,13 +27,6 @@ pub const ITEMS: Items = &[
     ("S12", layouts),
     ("S13", untouched),
 ];
-
-fn finite() -> String {
-    say!("有限の値", "finite values")
-}
-fn not_finite(found: &str) -> Verdict {
-    failed(say!("有限でない値を出した", "The output is not finite"), found, finite())
-}
 
 // ---- S01 ブロックの長さ -----------------------------------------------------
 

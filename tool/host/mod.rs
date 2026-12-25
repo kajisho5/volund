@@ -5,6 +5,7 @@
 //! 1 項目だけを検査し、結果を 1 行の JSON で出す。落ちた項目が分かるように、volund temper は項目ごとに別のプロセスで呼ぶ
 
 mod bench;
+mod buttons;
 mod check;
 mod clap;
 mod library;
@@ -66,7 +67,7 @@ fn examine(path: &Path, code: &str, check: Check, options: Options) -> Done<()> 
 
 /// 命令の並び。分からなければ None
 fn read(args: &[OsString]) -> Option<(OsString, &'static str, Check, Options)> {
-    let mut options = Options { rate: 48000.0, mix: None, frame: Vec::new(), limit: None, songs: PathBuf::new(), out: PathBuf::new(), new: None, look: look::Wish::default() };
+    let mut options = Options { rate: 48000.0, mix: None, frame: Vec::new(), limit: None, songs: PathBuf::new(), out: PathBuf::new(), new: None, actions: Vec::new(), look: look::Wish::default() };
     let mut plain = Vec::new();
     let mut args = args.iter().cloned();
     while let Some(arg) = args.next() {
@@ -80,6 +81,7 @@ fn read(args: &[OsString]) -> Option<(OsString, &'static str, Check, Options)> {
             Some("--songs") => options.songs = args.next()?.into(),
             Some("--out") => options.out = args.next()?.into(),
             Some("--new") => options.new = Some(value()?),
+            Some("--actions") => options.actions = value()?.split(',').map(str::to_string).collect(),
             Some("--set") => {
                 let text = value()?;
                 let (number, text) = text.split_once('=')?;
@@ -93,7 +95,7 @@ fn read(args: &[OsString]) -> Option<(OsString, &'static str, Check, Options)> {
     }
     let [path, code] = <[OsString; 2]>::try_from(plain).ok()?;
     let open: check::Items = &[("open", open)];
-    let mut items = [open, sound::ITEMS, replay::ITEMS, state::ITEMS, songs::ITEMS, safety::ITEMS, look::ITEMS].into_iter().flatten();
+    let mut items = [open, sound::ITEMS, replay::ITEMS, buttons::ITEMS, state::ITEMS, songs::ITEMS, safety::ITEMS, look::ITEMS].into_iter().flatten();
     let (code, check) = items.find(|item| code == item.0)?;
     Some((path, code, *check, options))
 }

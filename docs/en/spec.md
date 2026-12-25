@@ -164,7 +164,11 @@ An unknown item is an error, so that a typo is never missed.
 | `readout.look` | | standard | How it is shown. What can be used depends on `kind` (tables in 11.1) |
 | `readout.unit` | | none | Only for `value`. Up to 16 characters |
 | `readout.min`, `max` | | `0`, `1` | Ends of the scale. Only for `value`. `gain-reduction` takes only `max`, `18` by default |
-| `action` | | none | A button in the window. `id`, `name`, `help`, `thread` (`audio` or `main`) |
+| `action` | | none | A button in the window. Up to 8 (5.5) |
+| `action.id` | yes | | Same rules as `param.id`. Its name in Rust must not repeat that of a parameter either |
+| `action.name` | yes | | 1 to 32 characters |
+| `action.help` | yes | | 1 to 500 characters. What happens when it is pressed |
+| `action.look` | | `press` | `press` counts when you press and let go. `hold` counts when you keep pressing until the line has gone once around the frame (0.9 seconds) |
 | `ui.size` | | automatic | Width and height, 200 to 4000 |
 | `ui.engine` | | `auto` | `light` is the light window, `web` the WebView. `auto` chooses (11.4) |
 | `ui.zoom` | | `[75, 200]` | Lowest and highest scale (%) |
@@ -276,6 +280,37 @@ They become meters at the top of the window. They are not in the host's paramete
 - A number that is not finite is thrown away.
 - With a `gain-reduction`, CLAP hosts are told the amount too (draft extension `clap.gain-adjustment-metering/0`). If there are two or more, the first one is used.
 
+### 5.5 Buttons (`[[action]]`)
+
+For something that happens once per press, such as "listen and decide" or "clear". Anything with a state that stays, such as Off and On, is a parameter (`steps`).
+
+```toml
+[[action]]
+id   = "learn"
+name = "Learn"
+help = "Listens for 2 seconds and sets Threshold"
+```
+
+The product asks about presses in `control()`. Hand a progress of 0 to 1 to `cx.show()`, and a line runs around the frame of the button.
+
+```rust
+if cx.pressed(&p.learn) {
+    self.left = self.listen; // how long to listen, in samples
+}
+if self.left > 0 {
+    cx.show(&p.learn, 1.0 - self.left as f32 / self.listen as f32);
+}
+```
+
+- One press makes it `true` once, in `control()` at the start of the next grid cell. Presses in quick succession all arrive, one per grid cell.
+- Parameters moved in the window before the press always arrive with it.
+- Presses during rest (7.4), during Bypass and before the sound starts arrive when the product computes next.
+- Without a progress it counts as 0 and there is no line. Run it up to 1 before you stop handing it over, and the user sees that it is done.
+- A press is not saved, not automated and not reported to the host. Put results that should stay into a parameter with `cx.write()` or `b.write()` (7.5).
+- After a press, the product stops returning sound from replay memory (8.3) and computes again, because what it learned may change the sound.
+- It runs on the audio thread, so the rules in 6.5 apply. Do not allocate memory on a press.
+- If the DAW makes a separate instance for an export, that one does not hear about presses.
+
 ## 6. The Rust API
 
 ### 6.1 Example (all of the DSP)
@@ -363,7 +398,8 @@ Also available inside a product (`control()` receives `cx`, `process()` receives
 | `cx.transport()`, `b.transport()` | Tempo and position of the song, as of the start of the grid cell. What the host does not tell is 0 (4/4 for the time signature) |
 | `cx.grid()` | The number of the current grid cell. During playback it is counted from the start of the song; while stopped, from when the audio started to run. If movement and random numbers depend on it, the same place sounds the same wherever playback starts |
 | `cx.write(&p.drive, v)`, `b.write(…)` | The product decides a value itself and has the host record it (for learn buttons and the like; 7.5) |
-| `b.show(&p.gr, v)`, `cx.show(…)` | Hands a measured value to a meter in the window (5.4) |
+| `b.show(&p.gr, v)`, `cx.show(…)` | Hands a measured value to a meter in the window (5.4). For a button, hands over a progress of 0 to 1 |
+| `cx.pressed(&p.learn)` | Whether a button in the window was pressed (5.5) |
 | `gain(dB)` | Turns dB into a gain. From −120 to +60 dB the error is below one part in a million (measured) |
 
 ### 6.3 Functions you write
@@ -380,7 +416,7 @@ Only `type Params = Params;` and `process()` are required. `p` is always `&Param
 | `tail(&self, p) -> f64` | Returns the seconds until the sound falls by 80 dB after the input stops. Default 0.1. If it never ends, `f64::INFINITY` | audio; main after `prepare()` |
 | `memory(&self, p) -> f64` | How many seconds back the sound still affects the sound now (down to −120 dB). Default 1.5 times `tail()`. It may change with the parameters | audio |
 
-There are no functions yet for `audio.midi_in` and `[[action]]`. Their shape will be decided when they are made.
+There are no functions yet for `audio.midi_in`. Their shape will be decided when they are made.
 
 What `Setup` contains:
 
@@ -641,7 +677,7 @@ shape=Soft
 | `v-switch`, `v-select` | Steps |
 | `v-meter` | `[[readout]]` (5.4) |
 | `v-graph` | Curves (rows of values) |
-| `v-button` | `[[action]]` |
+| `v-button` | `[[action]]` (5.5) |
 | `v-panel`, `v-label` | Layout and text |
 
 Every part with a value can be dragged, turned with the wheel, set to its default with a double click, typed into, and moved with the arrow keys. The `help` text is shown as an explanation and also serves as the name for screen readers.
@@ -654,6 +690,8 @@ Every part with a value can be dragged, turned with the wheel, set to its defaul
 | Double click, Delete | Back to the default | Back to the default |
 | Press the name, type a digit | Type a number and a unit. Enter accepts, Escape cancels | None |
 | Tab, arrows, Home, End | Next part, move a little, to the end | The same |
+
+Each `[[action]]` sits at the bottom, lined up with the columns of the parameters, in the order written. If they all fit to the right of the choices, they share that row. They show on every page. Press it, and ink spreads from your finger. `press` counts when you let go, `hold` when the line has gone once around; either way the ink then falls. To call it off, move outside before you let go. Tab and Enter work too (Enter starts a hold, Escape calls it off).
 
 The window takes the keyboard only after a press inside it, and only while it needs it. It does not use the space bar, which stays with the DAW for playback.
 
@@ -888,7 +926,7 @@ The shape of `--json` is the same for all commands. Standard output contains thi
   "volund": "0.1.0",
   "command": "temper",
   "ok": false,
-  "summary": "47 checks: 44 passed, 1 failed, 2 skipped",
+  "summary": "48 checks: 45 passed, 1 failed, 2 skipped",
   "relaxed": [],
   "problems": [
     {
@@ -953,6 +991,7 @@ The shape of `--json` is the same for all commands. Standard output contains thi
 | S16 | Changing parameters and input during replay | After the time given in 8.3, below −120 dBFS from the sound made by computing alone |
 | S17 | Playing from the middle | After `memory()` seconds, below −120 dBFS from the sound played from the start |
 | S18 | Sound returned from the replay memory | Bit-identical if it is the same from the start, below −120 dBFS where it was computed again |
+| S19 | Pressing the buttons in the window | No crash, finite values. The sound after a press differs by less than −120 dBFS between block lengths. The product asks about every button with `cx.pressed()` |
 
 ### P Parameters and saving (6)
 
@@ -996,7 +1035,7 @@ The shape of `--json` is the same for all commands. Standard output contains thi
 | F04 | The AAX description (when the SDK is there) | Numbers, categories and layouts are the same as in `volund.lock` |
 | F05 | The Pro Tools checklist | A person fills it in, and every item has a result |
 
-`--quick` runs all of C, and S01, S03, S06, S14, S15, S16, P02, P03, P04, R01, U01, U02 and F01.
+`--quick` runs all of C, and S01, S03, S06, S14, S15, S16, S19, P02, P03, P04, R01, U01, U02 and F01.
 
 ### How things are measured
 
@@ -1011,6 +1050,7 @@ Only what matters for reading the results is written here.
 - S07, S11: the CPU time is measured many times and the smallest values are compared. If the limit is exceeded, it is measured again for up to 20 seconds.
 - S14: the difference is not the largest one but the average level in each of 32 sections of the song. The sound itself is not kept, so this is an estimate (single sections can be off by about 10 dB). Even when it stays within the limit, the result gives the size if as much as 1 bit differs.
 - S16 to S18: the same sound and parameters go through one instance that always uses the replay memory and one that only computes, and the two are compared. Replay starts only once it is known to continue for more than twice `memory()`, so the song is longer than that. In products whose `memory()` grows in the middle of a song when a parameter moves, nothing can be remembered while it grows, so the second pass computes that place again too (8.3). Products not made with VOLUND, products that move parameters with `write()`, and products whose `memory()` is longer than 30 seconds are skipped.
+- S19: presses each one alone, all at once, the same one 3 times in a row, and all of them during rest. Block lengths are 7, 480 and 4096. Products without buttons, and products not made with VOLUND, are skipped. R01 presses each one too, with sound playing.
 - P03: if the saved values come back unchanged even though the data is broken, it passes.
 - R05: it fails if memory keeps growing every time after the 50th.
 - F01: for products whose only parameter is Bypass, `param-set-events` and `param-set-no-cookies` are not counted. These two always send the value that is already set and then complain that nothing changed, so no such product can pass them.
@@ -1080,7 +1120,7 @@ Has the finished plugin draw its own window into a PNG, and returns a list of it
 | `--page 2` | Which page. The name in `[[page]]` works too. 1 if left out |
 | `--out <folder>` | Where to put the images. `build/look` if left out |
 
-In `--json`, each of the `parts` has `kind` (the names in 11.1), `param` (id; a meter has `readout` instead), `page` (which page it is on; `null` if it shows on every page), `name`, `text` (what it shows now; not for meters), `x`, `y`, `width` and `height` (pixels at 100 %). The size of the image is in `width` and `height`.
+In `--json`, each of the `parts` has `kind` (the names in 11.1), `param` (id; a meter has `readout` and a button has `action` instead), `page` (which page it is on; `null` if it shows on every page), `name`, `text` (what it shows now; not for meters and buttons), `x`, `y`, `width` and `height` (pixels at 100 %). The size of the image is in `width` and `height`.
 
 If there are meters, a sample sound (3 seconds of a drum and three notes) is run through the product, and the image shows how it looks at the end. It is the same image every time.
 

@@ -216,6 +216,7 @@ impl Window {
             self.watch = it.watch();
         }
         self.screen.step(&self.values, seconds);
+        acts.extend(self.screen.presses().map(Act::Press));
         if std::mem::take(&mut self.whole) {
             self.screen.canvas.spoil_all();
         }

@@ -124,6 +124,9 @@ pub(crate) struct Engine {
     wire: Option<Arc<Wire>>,     // 窓に音と値を届ける線
     watched: bool,               // このブロックを、窓が見ているか
     drop: Option<usize>,         // 音量を下げた分の、初めのもの
+    presses: Box<[u8]>,          // ボタンごとの、まだ製品に届けていない回数
+    pressing: bool,              // それがあるか
+    handed: bool,                // この格子で届けた
     #[cfg(test)]
     pub(crate) short: [u32; 2], // 短い手順で進めた格子と、計算しないで進めた格子の数
 }
@@ -143,7 +146,7 @@ fn grid_of(sample: i64) -> i64 {
 
 impl Engine {
     pub(crate) fn new(info: &'static PluginInfo, body: (Box<dyn Body>, Vec<Socket>)) -> Self {
-        let (mut core, mut frame) = (Core::new(body, info.readouts), Frame::new());
+        let (mut core, mut frame) = (Core::new(body, info), Frame::new());
         let drop = info.readouts.iter().find(|r| matches!(r.reading, Reading::Drop { .. })).and_then(|r| r.reading.slot());
         let (mut homes, mut params) = (Vec::new(), Vec::new());
         for (i, p) in info.params.iter().enumerate() {
@@ -161,7 +164,7 @@ impl Engine {
             grid_quiet: true, side_on: false, sounded: false, broken: false, cut: false, placed: false, trusted: true,
             bar: 0.0, song: 0, count: -1, transport: Transport::default(), stale: false, tail: 0.0, tail_tempo: 0.0, faults: 0,
             rows: Rows([[0.0; GRID]; MAX_CHANNELS * 2]), spare: Spare([[0.0; GRID]; MAX_CHANNELS]), replay: None,
-            wire: None, watched: false, drop,
+            wire: None, watched: false, drop, presses: vec![0; info.actions.len()].into(), pressing: false, handed: false,
             #[cfg(test)]
             short: [0; 2],
         }
@@ -234,6 +237,34 @@ impl Engine {
     pub(crate) fn next_write(&mut self) -> Option<(usize, f64)> {
         let (knob, x) = self.core.next_write()?;
         Some((self.params[knob], x))
+    }
+
+    // ---- ボタン ----
+
+    /// 押された。次の格子の頭で、製品に届く。計算していない間の分は、次に計算するときに届く
+    pub(crate) fn press(&mut self, button: usize) {
+        self.presses[button] = self.presses[button].saturating_add(1);
+        self.pressing = true;
+    }
+    pub(crate) fn heeded(&self) -> u32 {
+        self.core.heeded()
+    }
+    /// まだ届いていないボタン。1 つに 1 ビット
+    pub(crate) fn waiting(&self) -> u32 {
+        self.presses.iter().enumerate().map(|(i, &n)| u32::from(n > 0) << i).sum()
+    }
+    /// 押された分を、すぐあとの control() で 1 回ずつ届ける。覚えた音を返している間は、先に計算へ戻る
+    #[cold]
+    fn hand_over(&mut self) {
+        if let Some(replay) = &mut self.replay
+            && !replay.come_back(&mut self.core)
+        {
+            return;
+        }
+        self.core.press(self.waiting());
+        self.presses.iter_mut().for_each(|n| *n = n.saturating_sub(1));
+        self.pressing = self.waiting() != 0;
+        self.handed = true;
     }
 
     // ---- 始まり ----
@@ -444,6 +475,9 @@ impl Engine {
             }
         }
         let running = self.state == State::Running;
+        if running && self.pressing {
+            self.hand_over();
+        }
         let grid = if running && self.replay.is_some() { grid } else { NOWHERE };
         let moved = match &mut self.replay {
             Some(replay) if running => replay.head(&mut self.core, self.phase, grid, &self.transport),
@@ -461,6 +495,9 @@ impl Engine {
                 moved
             }
         };
+        if std::mem::take(&mut self.handed) {
+            self.core.press(0);
+        }
         if moved || self.transport.tempo != self.tail_tempo {
             self.read_tail();
         }
@@ -483,7 +520,13 @@ impl Engine {
             self.read_tail();
             return;
         }
+        if self.pressing {
+            self.hand_over();
+        }
         self.core.control();
+        if std::mem::take(&mut self.handed) {
+            self.core.press(0);
+        }
         self.read_tail();
         if self.phase == 0 {
             return;
@@ -569,7 +612,11 @@ impl Engine {
             // ほとんどの格子では、何も起きない。そのときは、起きたことに備える処理を全部省く
             let mut done = 0;
             if frames == GRID && self.is_calm() {
-                done = if self.state == State::Silent { self.doze(io, at, to) } else { self.stride(io, at, to) };
+                done = match self.state {
+                    State::Silent => self.doze(io, at, to),
+                    _ if self.pressing => 0,
+                    _ => self.stride(io, at, to),
+                };
             }
             if done == 0 {
                 self.careful_step(io, at, frames);

@@ -60,6 +60,7 @@ impl Au {
                     self.tell(i, abi::VALUE_CHANGE);
                 }
                 Act::Free(i) => self.tell(i, abi::END_GESTURE),
+                Act::Press(i) => self.it().press(i),
             }
         }
         if !acts.is_empty() {

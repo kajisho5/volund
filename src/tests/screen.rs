@@ -47,6 +47,7 @@ impl Desk {
                     self.values[i] = x;
                 }
                 Act::Free(i) => assert_eq!(held.take(), Some(i)),
+                Act::Press(_) => unreachable!("ボタンのない見本"),
             }
         }
         if held.is_none() {
@@ -109,6 +110,18 @@ fn 操作_つまみを引く() {
     desk.touch(Phase::Down, p, at(0.0, 0.0), 2, false);
     desk.touch(Phase::Up, p, at(0.0, 0.0), 2, false);
     assert_eq!(desk.values[drive], start);
+}
+
+/// 離した知らせが届かないまま、次を押すことがある。前のつまみを、つかんだままにしない
+#[test]
+fn 操作_離さずに次を押す() {
+    let mut desk = Desk::new(&SAMPLE);
+    let (drive, tone) = (index(&SAMPLE, "drive"), index(&SAMPLE, "tone"));
+    desk.touch(Phase::Down, spot(&SAMPLE, "drive"), at(0.0, 0.0), 1, false);
+    desk.touch(Phase::Down, spot(&SAMPLE, "tone"), at(0.0, 0.0), 1, false);
+    assert_eq!(desk.acts, [Act::Grab(drive), Act::Free(drive), Act::Grab(tone)]);
+    desk.touch(Phase::Up, spot(&SAMPLE, "tone"), at(0.0, 0.0), 1, false);
+    assert!(desk.acts.is_empty() && !desk.screen.is_held());
 }
 
 #[test]

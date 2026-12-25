@@ -162,8 +162,10 @@ impl View {
         let it = &owner.unit.it;
         let handler: Option<Handler> = lock(&owner.handler).clone();
         for act in acts {
-            if let Act::Turn(i, x) = *act {
-                it.show(i, x);
+            match *act {
+                Act::Turn(i, x) => it.show(i, x),
+                Act::Press(i) => it.press(i),
+                Act::Grab(_) | Act::Free(_) => {}
             }
             let Some(handler) = &handler else { continue };
             // SAFETY: 参照の数を増やしてあるので、生きている
@@ -172,6 +174,7 @@ impl View {
                     Act::Grab(i) => (handler.table().begin_edit)(handler.this(), it.param(i).n),
                     Act::Turn(i, x) => (handler.table().perform_edit)(handler.this(), it.param(i).n, to_normal(it.param(i), x)),
                     Act::Free(i) => (handler.table().end_edit)(handler.this(), it.param(i).n),
+                    Act::Press(_) => continue, // つまみではないので、ホストには知らせない
                 }
             };
         }

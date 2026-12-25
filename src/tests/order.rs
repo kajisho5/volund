@@ -8,8 +8,10 @@
 
 use super::Late;
 use super::au::mac;
+use super::press::{Louder, SHORT};
 use crate::formats::au::{Turned, rehearse};
 use crate::runtime::atom::watched::{Act, seen};
+use crate::runtime::core::make;
 use crate::runtime::instance::{ASK_REPORT, Instance, Product};
 use crate::runtime::reels::Pipe;
 use crate::runtime::room::Room;
@@ -366,7 +368,7 @@ fn 順番_読み込んだ設定が_混ざらない() {
         !used || (kept[5] == kept[6] && (kept[5] == 7) == (kept[4] == 2))
     });
     let (it, mut stage) = Instance::new(Product::of::<Late>());
-    let ([_, spots, _], data) = (it.spots(), it.save());
+    let ([_, spots, ..], data) = (it.spots(), it.save());
     same("読み込む", load, &spots, || assert!(it.load(&data)));
     same("受け取る", receive, &spots, || stage.begin(&it, 32));
 }
@@ -383,9 +385,33 @@ fn 順番_窓で動かした値が_残されない() {
         (memory[0] & 2 == 0 || memory[1] == 1) && (kept[5] != 2 || kept[6] == 7)
     });
     let (it, mut stage) = Instance::new(Product::of::<Late>());
-    let [_, _, spots] = it.spots();
+    let [_, _, spots, _] = it.spots();
     same("動かす", &turn(Release), &spots, || it.turn(0, 0.5));
     same("受け取る", &follow(Acquire), &spots, || stage.begin(&it, 32));
+}
+
+/// 場所：0 押した回数、1 窓が何かをした印、2 つまみの値、3 つまみを動かした印
+#[test]
+fn 順番_ボタンを押した分と_その前に動かしたつまみが_一緒に届く() {
+    let turn = [swap(2, Is(7), 0, Relaxed), swap(3, Or(2), 1, Release), write(1, 1, Release)];
+    let press = |mark| [swap(0, Add(1), 2, mark), write(1, 1, mark)];
+    let count = |stop| [read(1, 3, Relaxed), when(3, 1, swap(1, Is(0), 4, Acquire)), when(4, 1, read(0, 5, stop))];
+    let knobs = [when(4, 1, read(3, 6, Relaxed)), when(6, 2, swap(3, And(1), 7, Acquire)), when(7, 2, read(2, 8, Relaxed))];
+    let window = |mark| [&turn[..], &press(mark)].concat();
+    let sound = |stop| [&count(stop)[..], &knobs].concat();
+    let late = [&count(Acquire)[..2], &knobs, &count(Acquire)[2..]].concat(); // つまみのほうを先に見る
+    let slips: &[Slip] = &[
+        ("書く側の印なし", &[&window(Relaxed), &sound(Acquire)], ARM), ("読む側の印なし", &[&window(Release), &sound(Relaxed)], ARM),
+        ("つまみを先に見る", &[&window(Release), &late], BOTH),
+    ];
+    check("押したボタン", &[0, 1, 0, 0], &[&window(Release), &sound(Acquire)], slips, |memory, kept| {
+        (memory[1] == 1 || kept[5] == 1) && (kept[5] != 1 || (kept[7] == 2 && kept[8] == 7))
+    });
+    let (it, mut stage) = Instance::new(Product { info: &SHORT, create: make::<Louder> });
+    let [.., spots] = it.spots();
+    let spots = [spots[0], spots[2]]; // 1 つ目のボタンと、印
+    same("押す", &press(Release), &spots, || it.press(0));
+    same("受け取る", &count(Acquire), &spots, || stage.begin(&it, 32));
 }
 
 /// room.rs の `Room`。場所：入っているか（0）、中身（1。ふつうの変数なので、本物とは比べない）。2 人が同時に触らず、前の人の書いたものが必ず見える

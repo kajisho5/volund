@@ -92,8 +92,21 @@ impl<T> Unit<T> {
             let place = shielded(|| Face::standard(it.info()).place(usize::try_from(index).ok()?));
             place.ok().flatten().map(|place| *to = place).is_some().into()
         }
+        unsafe extern "C" fn press<T>(this: *mut c_void, index: c_int) {
+            // SAFETY: 同じ
+            let it = unsafe { &(*this.cast::<Unit<T>>()).it };
+            if let Some(i) = usize::try_from(index).ok().filter(|i| *i < it.info().actions.len()) {
+                it.press(i);
+            }
+        }
+        unsafe extern "C" fn heeded<T>(this: *mut c_void) -> u32 {
+            // SAFETY: 同じ
+            let unit = unsafe { &*this.cast::<Unit<T>>() };
+            shielded(|| unit.room.enter().map_or(0, |sound| sound.stage.engine().heeded())).unwrap_or(0)
+        }
         Inspector {
             this: this.cast_mut().cast(), force: force::<T>, memory: memory::<T>, spared: spared::<T>, trouble, look: look::<T>, part: part::<T>,
+            press: press::<T>, heeded: heeded::<T>,
         }
     }
 }

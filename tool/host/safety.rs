@@ -1,6 +1,7 @@
 //! R：実時間の安全の検査
 
 use super::bench::{Bench, Curve, Random, play, play_in};
+use super::buttons::press;
 use super::check::{Items, Verdict, failed, passed, skipped};
 use super::plugin::{Done, Transport};
 use crate::text::{count, pick, say};
@@ -38,6 +39,14 @@ fn allocations(b: &Bench) -> Done<Verdict> {
         play(&mut *p, &take)?;
         during("作り直しが要るつまみを動かしたとき", "moving a parameter that needs a restart");
         take.curves.clear();
+
+        if p.face().inspector.is_some() {
+            for i in 0..b.options.actions.len() {
+                press(&*p, i);
+                play(&mut *p, &take)?;
+            }
+        }
+        during("ボタンを押したとき", "pressing a button");
 
         play(&mut *p, &b.take(b.silence(1.0)))?;
         play(&mut *p, &take)?;

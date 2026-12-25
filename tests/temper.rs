@@ -14,7 +14,7 @@ use std::path::{Path, PathBuf};
 use std::sync::LazyLock;
 
 /// ホストが見る項目の全部。S02（ほかのレートでも同じことを見る）のほか
-const HOST: &str = "S01,S03,S04,S05,S06,S07,S08,S09,S10,S11,S12,S13,S16,S17,S18,P01,P02,P03,P06,R01,R05";
+const HOST: &str = "S01,S03,S04,S05,S06,S07,S08,S09,S10,S11,S12,S13,S16,S17,S18,S19,P01,P02,P03,P06,R01,R05";
 /// VOLUND で作っていないプラグインと、つまみを自分で動かす製品では、見られない
 const REPLAY: [&str; 3] = ["S16", "S17", "S18"];
 /// メモリの確保を数えられるのは、まだ Linux だけ
@@ -170,6 +170,7 @@ fn make(root: &Path, name: &str, sources: &Path, here: &Path) {
         "good" | "same_number" | "sidechain" | "unrouted" => format!("{SETTINGS}\n[audio]\nsidechain = true\n"),
         "paged" => paged(),
         "metered" => metered(),
+        "button" | "button_unread" | "button_uneven" | "button_allocates" => buttoned(),
         "first" => first(),
         _ if name.starts_with("next_") => {
             let before = Scene::with(&first());
@@ -241,7 +242,8 @@ fn fails(name: &str, wanted: &str) {
         assert!(found.contains("CLAP") && (is_clap || found.contains("VST3")), "{found}");
     }
     let unseen: &[&str] = if is_raw(name) || name == "writes" { &REPLAY } else { &[] };
-    assert_eq!(codes(data.at("skipped")), unseen.iter().chain(UNCOUNTED).copied().collect(), "{}", data.pretty());
+    let buttons: &[&str] = if name.starts_with("button") { &[] } else { &["S19"] };
+    assert_eq!(codes(data.at("skipped")), unseen.iter().chain(buttons).chain(UNCOUNTED).copied().collect(), "{}", data.pretty());
 }
 
 macro_rules! samples {
@@ -256,6 +258,7 @@ samples! { GOOD good:
     good "",
     full_scale "",
     writes "",
+    button "",
     bare "",
     raw_none "",
 }
@@ -263,6 +266,9 @@ samples! { BROKEN broken:
     allocates "R01",
     block_length "S01 S08 S16",
     bounce "S10",
+    button_allocates "R01",
+    button_uneven "S19",
+    button_unread "S19",
     latency "S03",
     latency_setting "S03",
     leaks "R05",
@@ -395,6 +401,7 @@ pub fn product(name: &str) -> Scene {
     let settings = match name {
         "paged" => paged(),
         "metered" => metered(),
+        "button" => buttoned(),
         _ => SETTINGS.to_string(),
     };
     let scene = Scene::with(&settings);
@@ -409,6 +416,11 @@ fn paged() -> String {
 fn metered() -> String {
     let one = |id: &str, rest: &str| format!("\n[[readout]]\nid = \"{id}\"\nname = \"{id}\"\n{rest}\n");
     [SETTINGS, "\n[audio]\nsidechain = true\n", &one("in", "kind = \"input\""), &one("gr", "kind = \"gain-reduction\""), &one("out", "kind = \"output\"\nlook = \"spectrum\"")].concat()
+}
+/// ボタンを 2 つ付けたもの
+fn buttoned() -> String {
+    let one = |id: &str, name: &str, look: &str| format!("\n[[action]]\nid = \"{id}\"\nname = \"{name}\"\nhelp = \"試す\"\nlook = \"{look}\"\n");
+    [SETTINGS, &one("learn", "Learn", "press"), &one("clear", "Clear", "hold")].concat()
 }
 /// name の見本を、forge が作ったように build/ へ置く
 fn build(scene: &Scene, name: &str) {
@@ -428,8 +440,8 @@ fn without_validators(scene: &Scene, words: &[&str]) -> Value {
 fn everything() {
     let scene = product("good");
     let data = without_validators(&scene, &[]);
-    let count = 20 + UNCOUNTED.len();
-    assert_eq!(summary(&data), format!("47 項目中 {} 合格、0 不合格、{count} 未実施", 47 - count));
+    let count = 21 + UNCOUNTED.len();
+    assert_eq!(summary(&data), format!("48 項目中 {} 合格、0 不合格、{count} 未実施", 48 - count));
     let skipped = data.at("skipped").list();
     assert_eq!(skipped.len(), count);
     assert!(skipped.iter().any(|one| text(one, "code") == "F01" && text(one, "reason").contains("VOLUND_CLAP_VALIDATOR")));
@@ -442,8 +454,8 @@ fn everything() {
 
 #[test]
 fn the_quick_ones() {
-    let count = 8 + UNCOUNTED.contains(&"R01") as usize;
-    assert_eq!(summary(&without_validators(&product("good"), &["--quick"])), format!("20 項目中 {} 合格、0 不合格、{count} 未実施", 20 - count));
+    let count = 9 + UNCOUNTED.contains(&"R01") as usize;
+    assert_eq!(summary(&without_validators(&product("good"), &["--quick"])), format!("21 項目中 {} 合格、0 不合格、{count} 未実施", 21 - count));
 }
 
 #[test]

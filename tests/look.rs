@@ -94,6 +94,15 @@ fn meters() {
     assert!(first == picture());
 }
 
+/// ボタンは、action の id で分かる
+#[test]
+fn buttons() {
+    let said = product("button").json(&["look", "--theme", "light"], 0);
+    let buttons: Vec<_> = said.at("parts").list().iter().filter(|part| text(part, "kind") == "v-button").cloned().collect();
+    assert_eq!((texts(&buttons, "action"), texts(&buttons, "name")), (vec!["learn", "clear"], vec!["Learn", "Clear"]));
+    assert!(buttons.iter().all(|part| part.at("page").whole().is_none() && part.at("height").number() > Some(30.0)));
+}
+
 #[test]
 fn mistakes() {
     let scene = product("good");

@@ -3,6 +3,7 @@
 use crate::effect::GRID;
 use crate::glue::{Curve, PluginInfo, Reading};
 use crate::runtime::inspect::Look;
+use crate::view::button::Button;
 use crate::view::canvas::{Canvas, Mark, TILE, Tile};
 use crate::view::font;
 use crate::view::line::{Area, Point, at};
@@ -27,6 +28,8 @@ pub(crate) enum Act {
     /// ホスト値
     Turn(usize, f64),
     Free(usize),
+    /// ボタンを押した。番号は `PluginInfo::actions` の何番目か
+    Press(usize),
 }
 
 /// 押している途中のこと
@@ -40,6 +43,7 @@ enum Hold {
     Page(usize),
     /// メーターの上
     Meter(usize),
+    Button(usize),
     /// 開いた一覧の上
     Choose,
 }
@@ -68,6 +72,8 @@ pub(crate) struct Screen {
     paper: Paper,
     poses: Vec<Pose>,
     pub meters: Vec<Box<dyn Piece>>, // face.meters と同じ並び
+    pub buttons: Vec<Button>, // face.buttons と同じ並び
+    pressed: Vec<usize>, // 決まったボタン。まだ渡していないもの
     over: Option<usize>,         // マウスが上にあるメーター
     page: usize,
     slide: Spring, // いま見えている所。ページの番号で数える
@@ -75,10 +81,10 @@ pub(crate) struct Screen {
     taste: Option<Listen>,
     shown: Vec<f64>, // 今描いてある値
     turned: bool, // 前に step() してから、窓の側で値を変えた
-    stale: Vec<bool>, // 値のほかの理由で、描き直す部品
+    stale: Vec<bool>, // 値のほかの理由で、描き直す部品。そのあとにボタン
     hold: Option<Hold>,
     open: Option<Open>,
-    focus: Option<usize>,
+    focus: Option<usize>, // キーで動かすもの。部品の数より大きければ、その先のボタン
     typing: Option<Typing>,
     pub canvas: Canvas,
 }
@@ -94,11 +100,12 @@ impl Screen {
         let face = Face::standard(info);
         let size = ((face.width * zoom).ceil() as usize, (face.height * zoom).ceil() as usize);
         let poses = face.parts.iter().map(|part| face.pose(part, values, sine)).collect();
-        let stale = vec![true; face.parts.len()];
+        let stale = vec![true; face.parts.len() + face.buttons.len()];
         let tab = Leap::at(face.tab_line(0));
         let meters = face.meters.iter().map(|meter| (&info.readouts[meter.readout], meter.area)).map(|(r, area)| r.look.gauge(r, area.x1 - area.x0)).collect();
+        let buttons = info.actions.iter().zip(&face.buttons).map(|(action, &area)| Button::new(action.name, action.feel, area)).collect();
         let mut screen = Screen {
-            face, width: 0, height: 0, paper: Paper { theme, zoom, shift: at(0.0, 0.0) }, poses, meters, over: None, page: 0, slide: Spring::new(0.0), tab, taste: None, shown: values.into(), turned: false, stale, hold: None, open: None,
+            face, width: 0, height: 0, paper: Paper { theme, zoom, shift: at(0.0, 0.0) }, poses, meters, buttons, pressed: Vec::new(), over: None, page: 0, slide: Spring::new(0.0), tab, taste: None, shown: values.into(), turned: false, stale, hold: None, open: None,
             focus: None, typing: None, canvas: Canvas::new(0, 0, theme.ground),
         };
         screen.lay(size, zoom);
@@ -160,6 +167,9 @@ impl Screen {
                 piece.hear(&Sound { left, right, rate });
             }
         }
+        for (action, button) in self.face.info().actions.iter().zip(&mut self.buttons) {
+            button.hear(&news.shown[action.slot]);
+        }
     }
     fn show_meters(&mut self) {
         for (i, piece) in self.meters.iter().enumerate() {
@@ -187,7 +197,7 @@ impl Screen {
         }
         self.page = page;
         self.typing = None;
-        if self.focus.is_some_and(|part| self.face.parts[part].page.is_some_and(|own| own != page)) {
+        if self.focus.and_then(|i| self.face.parts.get(i)?.page).is_some_and(|own| own != page) {
             self.look_at(None);
         }
     }
@@ -289,6 +299,14 @@ impl Screen {
                 moving = true;
             }
         }
+        for (i, button) in self.buttons.iter_mut().enumerate() {
+            let (went, done) = button.step(seconds);
+            if done {
+                self.pressed.push(i);
+            }
+            self.stale[self.face.parts.len() + i] |= went;
+            moving |= went;
+        }
         if !self.face.tabs.is_empty() {
             if self.slide.go(self.page as f32, 0.05, 0.0008, seconds) {
                 self.face.parts.iter().zip(&mut self.stale).for_each(|(part, stale)| *stale |= part.page.is_some());
@@ -335,12 +353,19 @@ impl Screen {
                 self.canvas.show(2 + i, marks);
             }
         }
+        let from = self.face.parts.len();
+        for (i, button) in self.buttons.iter().enumerate() {
+            if std::mem::take(&mut self.stale[from + i]) {
+                let marks = self.paper.draw(|to| button.draw(to, self.focus == Some(from + i)));
+                self.canvas.show(2 + from + self.meters.len() + i, marks);
+            }
+        }
     }
 
     /// 開いた一覧を描き直す
     fn unroll(&mut self) {
         let marks = self.open.as_ref().map_or(Vec::new(), |open| self.list(open));
-        self.canvas.show(2 + self.face.parts.len() + self.meters.len(), marks); // いちばん上
+        self.canvas.show(2 + self.face.parts.len() + self.meters.len() + self.buttons.len(), marks); // いちばん上
     }
 
     // ---- 描く ----
@@ -394,19 +419,16 @@ impl Screen {
     /// 指やマウス。`acts` に、ホストへ伝えることを足す
     pub(crate) fn touch(&mut self, touch: &Touch, acts: &mut Vec<Act>) {
         match touch.phase {
-            Phase::Down => self.press(touch, acts),
+            Phase::Down => {
+                // 前に離した知らせが、届かなかったことがある
+                if self.hold.is_some() {
+                    self.lose(touch, acts);
+                }
+                self.press(touch, acts);
+            }
             Phase::Move => self.pull(touch, acts),
             Phase::Up => self.release(touch, acts),
-            Phase::Leave => {
-                if let Some(param) = self.held() {
-                    acts.push(Act::Free(param));
-                }
-                let held = if let Some(Hold::Meter(i)) = self.hold { Some(i) } else { None };
-                self.hold = None;
-                for i in [held, self.over.take()].into_iter().flatten() {
-                    self.touch_meter(i, touch);
-                }
-            }
+            Phase::Leave => self.lose(touch, acts),
             Phase::Over => {
                 if let Some(i) = self.row(touch.at)
                     && let Some(open) = &mut self.open
@@ -425,6 +447,20 @@ impl Screen {
             Phase::Wheel => self.wheel(touch, acts),
         }
         self.redraw();
+    }
+
+    /// 触っていたものを、取り上げられた。つまみは離し、押していたものは取りやめる
+    fn lose(&mut self, touch: &Touch, acts: &mut Vec<Act>) {
+        let touch = &Touch { phase: Phase::Leave, ..*touch };
+        match self.hold.take() {
+            Some(Hold::Drag { part, .. }) => acts.push(Act::Free(self.face.parts[part].param)),
+            Some(Hold::Meter(i)) => self.touch_meter(i, touch),
+            Some(Hold::Button(i)) => self.touch_button(i, touch),
+            _ => {}
+        }
+        if let Some(i) = self.over.take() {
+            self.touch_meter(i, touch);
+        }
     }
 
     fn press(&mut self, touch: &Touch, acts: &mut Vec<Act>) {
@@ -446,6 +482,11 @@ impl Screen {
         if let Some(i) = self.face.over(touch.at) {
             self.hold = Some(Hold::Meter(i));
             self.touch_meter(i, touch);
+            return;
+        }
+        if let Some(i) = self.face.button(touch.at) {
+            self.hold = Some(Hold::Button(i));
+            self.touch_button(i, touch);
             return;
         }
         let Some(part) = self.hit(touch.at) else { return };
@@ -499,6 +540,10 @@ impl Screen {
                 let i = *i;
                 self.touch_meter(i, touch);
             }
+            Some(Hold::Button(i)) => {
+                let i = *i;
+                self.touch_button(i, touch);
+            }
             _ => {}
         }
     }
@@ -507,6 +552,7 @@ impl Screen {
         match self.hold.take() {
             Some(Hold::Drag { part, .. }) => acts.push(Act::Free(self.face.parts[part].param)),
             Some(Hold::Meter(i)) => self.touch_meter(i, touch),
+            Some(Hold::Button(i)) => self.touch_button(i, touch),
             Some(Hold::Page(page)) if self.face.tab(touch.at) == Some(page) => self.leaf(page),
             Some(Hold::Press(part)) if self.hit(touch.at) == Some(part) => {
                 let param = self.face.parts[part].param;
@@ -580,15 +626,24 @@ impl Screen {
             return true;
         }
         if key == Key::Tab {
-            let count = self.face.parts.len();
+            let count = self.face.parts.len() + self.buttons.len();
             let next = self.focus.map_or(if fine { count - 1 } else { 0 }, |i| (i + if fine { count - 1 } else { 1 }) % count);
-            if let Some(page) = self.face.parts[next].page {
+            if let Some(page) = self.face.parts.get(next).and_then(|part| part.page) {
                 self.leaf(page);
             }
             self.look_at(Some(next));
             return true;
         }
         let Some(part) = self.focus else { return false };
+        if let Some(i) = part.checked_sub(self.face.parts.len()) {
+            match key {
+                Key::Enter if self.buttons[i].enter() => self.pressed.push(i),
+                Key::Enter => {}
+                Key::Escape => self.look_at(None),
+                _ => return false,
+            }
+            return true;
+        }
         let (param, info, kind) = (self.face.parts[part].param, self.face.param(part), self.face.parts[part].kind);
         match key {
             Key::Up | Key::Right => self.nudge(part, 1.0, fine, acts),
@@ -612,7 +667,22 @@ impl Screen {
     fn look_at(&mut self, part: Option<usize>) {
         for i in [std::mem::replace(&mut self.focus, part), part].into_iter().flatten() {
             self.stale[i] = true;
+            if let Some(button) = i.checked_sub(self.face.parts.len()) {
+                self.buttons[button].leave(); // Enter で回り始めた長押し
+            }
         }
+    }
+
+    // ---- ボタン ----
+
+    fn touch_button(&mut self, i: usize, touch: &Touch) {
+        if self.buttons[i].touch(touch) {
+            self.pressed.push(i);
+        }
+    }
+    /// 決まったボタンを、順に渡す。長押しは、触っていないときに決まるので、`step` のあとで呼ぶ
+    pub(crate) fn presses(&mut self) -> impl Iterator<Item = usize> {
+        std::mem::take(&mut self.pressed).into_iter()
     }
 
     /// ホストが、この窓をキーの行き先から外した

@@ -25,27 +25,28 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::thread;
 use std::time::Duration;
 
-const CODES: [&str; 47] = [
+const CODES: [&str; 48] = [
     "C01", "C02", "C03", "C04", "C05", "C06", "C07", //
-    "S01", "S02", "S03", "S04", "S05", "S06", "S07", "S08", "S09", "S10", "S11", "S12", "S13", "S14", "S15", "S16", "S17", "S18", //
+    "S01", "S02", "S03", "S04", "S05", "S06", "S07", "S08", "S09", "S10", "S11", "S12", "S13", "S14", "S15", "S16", "S17", "S18", "S19", //
     "P01", "P02", "P03", "P04", "P05", "P06", "R01", "R02", "R03", "R04", "R05", //
     "U01", "U02", "U03", "U04", "U05", "U06", "F01", "F02", "F03", "F04", "F05",
 ];
 /// C 全部のほかに、--quick で見るもの
-const QUICK: [&str; 13] = ["S01", "S03", "S06", "S14", "S15", "S16", "P02", "P03", "P04", "R01", "U01", "U02", "F01"];
+const QUICK: [&str; 14] = ["S01", "S03", "S06", "S14", "S15", "S16", "S19", "P02", "P03", "P04", "R01", "U01", "U02", "F01"];
 
 /// S02 のほかの項目は、先頭のレートで見る。S02 は、いちばん後ろのレートの音を、その半分のレートの音と比べる
 const RATES: [u32; 6] = [48000, 44100, 88200, 96000, 176_400, 192_000];
 /// ホストが見る項目のうち、S02 で全部のレートでも見るもの
-const SOUND: [&str; 19] = [
-    "S01", "S03", "S04", "S05", "S06", "S07", "S08", "S09", "S10", "S11", "S12", "S13", "S16", "S17", "S18", "P01", "P02", "P03", "P06",
+const SOUND: [&str; 20] = [
+    "S01", "S03", "S04", "S05", "S06", "S07", "S08", "S09", "S10", "S11", "S12", "S13", "S16", "S17", "S18", "S19", "P01", "P02", "P03",
+    "P06",
 ];
 /// 時間を測るので、ほかの項目と同時に動かさない
 const TIMED: [&str; 2] = ["S07", "S11"];
 /// 基準が 1 つの数の項目
-const NUMERIC: [&str; 21] = [
-    "S01", "S02", "S03", "S04", "S05", "S07", "S08", "S09", "S10", "S11", "S13", "S14", "S16", "S17", "S18", "P01", "P02", "R01", "R05", "F01",
-    "F02",
+const NUMERIC: [&str; 22] = [
+    "S01", "S02", "S03", "S04", "S05", "S07", "S08", "S09", "S10", "S11", "S13", "S14", "S16", "S17", "S18", "S19", "P01", "P02", "R01", "R05",
+    "F01", "F02",
 ];
 /// 記録する前に通るもの。同じ曲がいつも同じ音で鳴り、有限の値で、前の曲を開けること
 const BEFORE_RECORD: [&str; 3] = ["S10", "P01", "P04"];
@@ -131,7 +132,7 @@ fn only(text: &str, report: &mut Report) -> Done<Vec<&'static str>> {
     let unknown: Vec<&str> = asked.iter().map(String::as_str).filter(|word| !is_code(word)).collect();
     if !unknown.is_empty() {
         let title = say!("知らない番号：{}", "unknown check: {}", unknown.join(pick("、", ", ")));
-        let expected = pick("C01〜C07、S01〜S18、P01〜P06、R01〜R05、U01〜U06、F01〜F05", "C01-C07, S01-S18, P01-P06, R01-R05, U01-U06, F01-F05");
+        let expected = pick("C01〜C07、S01〜S19、P01〜P06、R01〜R05、U01〜U06、F01〜F05", "C01-C07, S01-S19, P01-P06, R01-R05, U01-U06, F01-F05");
         return report.stop(USAGE, Problem::new("usage", title).expected(expected));
     }
     Ok(CODES.into_iter().filter(|code| asked.iter().any(|word| word == code)).collect())
@@ -196,6 +197,10 @@ fn hints(project: &Project, lock: &Lock) -> Vec<OsString> {
     let mut hints: Vec<OsString> = vec!["--frame".into(), numbers.into(), "--songs".into(), project.root.join(songs::FOLDER).into()];
     if let Some(mix) = lock.numbers.get("volund.mix") {
         hints.extend(["--mix".into(), mix.to_string().into()]);
+    }
+    if !project.actions.is_empty() {
+        let ids = project.actions.iter().map(|action| action.id.as_str()).collect::<Vec<_>>().join(",");
+        hints.extend(["--actions".into(), ids.into()]);
     }
     hints
 }

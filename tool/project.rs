@@ -58,6 +58,15 @@ impl Readout {
     }
 }
 
+/// 窓のボタン
+#[derive(Clone, Debug)]
+pub struct Action {
+    pub id: String,
+    pub name: String,
+    pub help: String,
+    pub hold: bool, // 線が 1 周するまで押す
+}
+
 #[derive(Clone, Debug)]
 pub struct Page {
     pub name: String,
@@ -92,6 +101,7 @@ pub struct Project {
     pub replay: bool,        // 覚えた音を返す仕組みを使うか
     pub params: Vec<Param>,  // Bypass、枠で選んだもの、製品のもの、の順
     pub readouts: Vec<Readout>,
+    pub actions: Vec<Action>,
     pub pages: Vec<Page>,
     pub auto_pages: bool, // [[page]] を書かずに、自動で分けた
     pub allows: Vec<Allow>,
@@ -135,11 +145,10 @@ pub fn is_kind(feature: &str) -> bool {
 }
 
 /// 書き方は決まっているが、まだ動かないもの。動くようになったら、ここから消す
-pub const NOT_YET: [Later; 9] = [
+pub const NOT_YET: [Later; 8] = [
     ("audio.midi_in", "MIDI の受け取り", "MIDI input"),
     ("audio.live", "録音スイッチ", "the recording switch"),
     ("param.short", "操作卓の短い表示", "short names on control surfaces"),
-    ("action", "画面のボタン", "buttons in the window"),
     ("ui", "窓の大きさや描き方の指定", "setting the size and the engine of the window"),
     ("ai.connect", "利用者の AI とのつなぎ口", "the connection to the user's AI"),
     ("sign", "署名", "signing"),
@@ -329,8 +338,8 @@ pub fn readout() -> Vec<Rule> {
         Rule::new("max", finite(), "1.0", is_finite),
     ]
 }
-fn action() -> Vec<Rule> {
-    vec![id("learn"), text("name", 32, "Learn").need(), help(), choice("thread", &["audio", "main"]).need()]
+pub fn action() -> Vec<Rule> {
+    vec![id("learn"), text("name", 32, "Learn").need(), help(), choice("look", &["press", "hold"]).or("press")]
 }
 fn ui() -> Vec<Rule> {
     let size = pick("[幅, 高さ]。どちらも 200〜4000", "[width, height], from 200 to 4000");
@@ -638,15 +647,23 @@ fn read_pages(source: &mut Source, tables: &[Section], params: &[Param]) -> Vec<
     pages
 }
 
-/// 窓に出せる、測った値の数
+/// 窓に出せる、測った値の数。ボタンも同じ数まで
 const MAX_READOUTS: usize = 8;
 
-fn read_readouts(source: &mut Source, tables: &[Section], members: &mut Owners) -> Vec<Readout> {
+fn count_up(source: &mut Source, tables: &[Section], name: &str) {
     if let Some(more) = tables.get(MAX_READOUTS) {
-        let title = say!("[[readout]] が多すぎる（{} 個）", "too many [[readout]] tables ({})", tables.len());
+        let title = say!("[[{name}]] が多すぎる（{} 個）", "too many [[{name}]] tables ({})", tables.len());
         let problem = Problem::new("", title).found(tables.len().to_string()).expected(say!("{MAX_READOUTS} 個まで", "up to {MAX_READOUTS}"));
         source.bad(more, "", problem.fix(pick("ここから後ろを減らす", "remove some from here on")));
     }
+}
+fn repeated(source: &mut Source, at: &Section, id: &str) {
+    let problem = Problem::new("C02", say!("id が重なっている：{id}", "repeated id: {id}")).found(shown(at.data.get("id").unwrap_or(&Value::Null)));
+    source.bad(at, "id", problem.fix(pick("片方の id を変える", "change one of them")));
+}
+
+fn read_readouts(source: &mut Source, tables: &[Section], members: &mut Owners) -> Vec<Readout> {
+    count_up(source, tables, "readout");
     let mut readouts: Vec<Readout> = Vec::new();
     for at in tables {
         let v = source.read(at, &readout());
@@ -657,8 +674,7 @@ fn read_readouts(source: &mut Source, tables: &[Section], members: &mut Owners) 
             _ => Reads::Sound,
         };
         if readouts.iter().any(|other| other.id == id) {
-            let problem = Problem::new("C02", say!("id が重なっている：{id}", "repeated id: {id}")).found(shown(v.at("id")));
-            source.bad(at, "id", problem.fix(pick("片方の id を変える", "change one of them")));
+            repeated(source, at, id);
             continue;
         }
         if reads != Reads::Sound {
@@ -698,18 +714,20 @@ fn read_readouts(source: &mut Source, tables: &[Section], members: &mut Owners) 
     readouts
 }
 
-/// action。まだ動かないので、書き方だけを確かめる
-fn check_ids(source: &mut Source, tables: &[Section], rules: &[Rule]) {
-    let mut seen = Vec::new();
+fn read_actions(source: &mut Source, tables: &[Section], members: &mut Owners) -> Vec<Action> {
+    count_up(source, tables, "action");
+    let mut actions: Vec<Action> = Vec::new();
     for at in tables {
-        let v = source.read(at, rules);
+        let v = source.read(at, &action());
         let Some(id) = v.at("id").text() else { continue };
-        if seen.iter().any(|other| other == id) {
-            let problem = Problem::new("C02", say!("id が重なっている：{id}", "repeated id: {id}")).found(shown(v.at("id")));
-            source.bad(at, "id", problem.fix(pick("片方の id を変える", "change one of them")));
+        if actions.iter().any(|other| other.id == id) {
+            repeated(source, at, id);
+            continue;
         }
-        seen.push(id.to_string());
+        take(source, at, names::member(id), members); // Params に入る
+        actions.push(Action { id: id.into(), name: string(v.at("name")), help: string(v.at("help")), hold: v.at("look").text() == Some("hold") });
     }
+    actions
 }
 
 /// volund.toml を読んで確かめる。問題は全部集めて report に入れ、エラーが 1 つでもあれば止まる
@@ -770,8 +788,8 @@ pub fn load(root: &Path, report: &mut Report) -> Done<Project> {
     let pages = read_pages(source, &listed, &params);
     let measured = source.tables(&top, "readout");
     let readouts = read_readouts(source, &measured, &mut members);
-    let actions = source.tables(&top, "action");
-    check_ids(source, &actions, &action());
+    let buttons = source.tables(&top, "action");
+    let actions = read_actions(source, &buttons, &mut members);
     for i in [6, 7] {
         source.read(&tables[i], &known[i].1);
     }
@@ -812,6 +830,7 @@ pub fn load(root: &Path, report: &mut Report) -> Done<Project> {
         replay: is_on(a.at("replay")),
         params,
         readouts,
+        actions,
         pages,
         auto_pages: listed.is_empty(),
         allows,

@@ -44,6 +44,13 @@ pub fn stopped(why: &str, when: &str) -> Verdict {
     failed(say!("音の計算の途中で止まった", "The audio code stopped"), found, say!("最後まで計算する", "audio to the end"))
 }
 
+fn finite() -> String {
+    say!("有限の値", "finite values")
+}
+pub fn not_finite(found: &str) -> Verdict {
+    failed(say!("有限でない値を出した", "The output is not finite"), found, finite())
+}
+
 pub type Check = fn(&Bench) -> Done<Verdict>;
 pub type Items = &'static [(&'static str, Check)];
 

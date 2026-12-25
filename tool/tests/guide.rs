@@ -1,7 +1,7 @@
 //! AI 用の説明書（docs/ai.md）の 2 章と 8 章が、道具の持っている一覧と同じか（docs/spec.md 17.1）。例を作って検査する試験は tests/guide.rs
 
 use super::scene::{between, chapter, ticked};
-use crate::project::{FEATURES, NOT_YET, param, readout, tables};
+use crate::project::{FEATURES, NOT_YET, action, param, readout, tables};
 use volund::glue::{gauge, look};
 
 /// まだ動かない項目か
@@ -27,11 +27,11 @@ fn every_setting() {
         let is_there = if is_later(&name) { later.contains(&&*name) } else { usable.contains(&rule.key) };
         missing.extend((!is_there).then_some(name));
     }
-    for rule in readout() {
-        let name = format!("readout.{}", rule.key);
-        missing.extend((!usable.contains(&&*name)).then_some(name));
+    for (table, rules) in [("readout", readout()), ("action", action())] {
+        let names = rules.iter().map(|rule| format!("{table}.{}", rule.key));
+        missing.extend(names.filter(|name| !usable.contains(&&**name)));
     }
-    missing.extend(["[[action]]", "[sign]", "[ship]", "[license]"].into_iter().filter(|name| !later.contains(name)).map(str::to_string));
+    missing.extend(["[sign]", "[ship]", "[license]"].into_iter().filter(|name| !later.contains(name)).map(str::to_string));
     assert_eq!(missing, Vec::<String>::new());
 }
 

@@ -4,6 +4,7 @@
 use crate::effect::GRID;
 use crate::glue::{PluginInfo, Reading};
 use crate::runtime::atom::{AtomicU32, AtomicU64, fence};
+use crate::runtime::core::readings;
 use std::sync::atomic::Ordering;
 use std::sync::{Arc, OnceLock};
 
@@ -71,10 +72,11 @@ impl Wire {
     /// 窓に出す値がなければ None
     pub(crate) fn new(info: &PluginInfo) -> Option<Arc<Self>> {
         // slot は 0 から順に付いている
-        let of = |slot| info.readouts.iter().map(|r| r.reading).find(|r| r.slot() == Some(slot));
-        let readings = (0..info.readouts.len()).map_while(of).collect();
+        let of = |slot| readings(info).find(|r| r.slot() == Some(slot));
+        let count = readings(info).count();
+        let readings = (0..count).map_while(of).collect();
         let hears = [Reading::Input, Reading::Output].map(|sound| info.readouts.iter().any(|r| r.reading == sound));
-        (!info.readouts.is_empty()).then(|| {
+        (count > 0).then(|| {
             Arc::new(Wire { readings, hears, eyes: AtomicU32::new(0), rate: AtomicU32::new(48000.0_f32.to_bits()), rings: OnceLock::new() })
         })
     }
@@ -93,6 +95,10 @@ impl Wire {
     #[cfg(test)]
     pub(crate) fn has_room(&self) -> bool {
         self.rings.get().is_some()
+    }
+    #[cfg(test)]
+    pub(crate) fn reading(&self, slot: usize) -> Reading {
+        self.readings[slot]
     }
     /// 音を届ける。`which` は、0 が入る音、1 が出る音
     pub(crate) fn hear(&self, which: usize, left: &[f32], right: &[f32]) {

@@ -1,9 +1,9 @@
-//! 検査（volund temper の S12・S16〜S18）と volund look だけが使う口。ホストはこの名前を知らないので、製品の動きは変わらない
+//! 検査（volund temper の S12・S16〜S19）と volund look だけが使う口。ホストはこの名前を知らないので、製品の動きは変わらない
 
 use std::ffi::{c_char, c_int, c_void};
 
 /// CLAP では拡張の名前、VST3 では 16 バイトの番号として使う。形を変えるときは、16 文字のまま別の名前にする
-pub const INSPECTOR: &[u8; 16] = b"volund.inspect.4";
+pub const INSPECTOR: &[u8; 16] = b"volund.inspect.5";
 
 #[repr(C)]
 #[allow(missing_docs)]
@@ -22,6 +22,10 @@ pub struct Inspector {
     pub look: unsafe extern "C" fn(this: *mut c_void, look: *mut Look, to: *mut u32),
     /// 画面の部品を、順に 1 つ書く。もうなければ 0 を返す
     pub part: unsafe extern "C" fn(this: *mut c_void, index: c_int, to: *mut Place) -> c_int,
+    /// 窓のボタンを押す。`[[action]]` の何番目か。0 から
+    pub press: unsafe extern "C" fn(this: *mut c_void, index: c_int),
+    /// 製品が、作ってから 1 度でも、押されたかを聞いたボタン。1 つに 1 ビット
+    pub heeded: unsafe extern "C" fn(this: *mut c_void) -> u32,
 }
 
 /// 画面の大きさ（画素）
@@ -42,7 +46,7 @@ pub struct Look {
 #[allow(missing_docs)]
 pub struct Place {
     pub kind: c_int, // KINDS の何番目か
-    pub param: u32,  // volund.lock の番号。v-meter では、[[readout]] の何番目か。0 から
+    pub param: u32,  // volund.lock の番号。v-meter では [[readout]] の、v-button では [[action]] の何番目か。0 から
     pub page: c_int, // 何ページ目にあるか。0 から。どのページでも見えるなら −1
     pub x: f32,
     pub y: f32,
@@ -51,4 +55,4 @@ pub struct Place {
 }
 
 /// 部品の名前（docs/spec.md 11.1）
-pub const KINDS: [&str; 4] = ["v-knob", "v-switch", "v-select", "v-meter"];
+pub const KINDS: [&str; 5] = ["v-knob", "v-switch", "v-select", "v-meter", "v-button"];

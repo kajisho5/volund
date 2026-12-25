@@ -44,6 +44,9 @@ impl Paper {
     fn alarm(&mut self, path: &str) {
         writeln!(self.body, "<path d=\"{path}\" stroke=\"var(--alarm)\" stroke-width=\"{BOLD}\"/>").unwrap();
     }
+    fn block(&mut self, x: f32, y: f32, wide: f32, tall: f32) {
+        writeln!(self.body, "<rect x=\"{x}\" y=\"{y}\" width=\"{wide}\" height=\"{tall}\" fill=\"currentColor\"/>").unwrap();
+    }
     fn dot(&mut self, p: Point, r: f32) {
         writeln!(self.body, "<circle cx=\"{}\" cy=\"{}\" r=\"{r}\" fill=\"currentColor\"/>", p.x, p.y).unwrap();
     }
@@ -207,6 +210,49 @@ fn meters(english: bool) -> (Paper, Say) {
         to.flow(&way, 7.5, 6.0, i as f32 * 1.5);
     }
     (to, Say("音のスレッドから窓へ、待たずに音を渡す輪", "The ring that hands sound to the window without waiting"))
+}
+
+// ---- 窓のボタンから音へ（docs/design.md 11.1） ----
+
+fn button(english: bool) -> (Paper, Say) {
+    let mut to = Paper::new(english, 330.0);
+    let (wide, tall, high, low, turn) = (126.0, 34.0, 88.0, 226.0, 44.0);
+    let (a, b) = (EDGE + wide, WIDE - EDGE - wide); // 左のボタンの右の端と、右のボタンの左の端
+    let frame = |x: f32| format!("M{x} {}h{wide}v{tall}h-{wide}Z", high - tall * 0.5);
+    let grid = f32::from(u8::try_from(crate::GRID).unwrap()); // 1 サンプルを 1 画素で描く
+    let (from, till) = (a + 2.0 * turn + 20.0, b - 2.0 * turn - 20.0);
+    to.line(&format!("M{EDGE} {low}H{}", WIDE - EDGE), THIN, 0.5);
+    let ticks = ((WIDE - 2.0 * EDGE) / grid) as usize;
+    let land = (0..=ticks).map(|i| EDGE + grid * i as f32).find(|x| *x >= from).unwrap(); // 格子の頭
+    for i in 0..=ticks {
+        to.line(&format!("M{} {}v10", EDGE + grid * i as f32, low - 5.0), THIN, 0.5);
+    }
+    to.line(&frame(EDGE), THIN, 0.5);
+    to.line(&frame(b), THIN, 0.5);
+    // 押された所。下半分に墨が残っている
+    to.block(EDGE, high, wide, tall * 0.5);
+    let way = format!(
+        "M{a} {high}H{}C{} {high} {} {low} {land} {low}H{till}C{} {low} {} {high} {b} {high}",
+        land - 2.0 * turn, land - turn, land - turn, till + turn, till + turn
+    );
+    to.line(&way, BOLD, 1.0);
+    // 進み具合。枠の上を、左上から回る
+    to.line(&format!("M{b} {}h{wide}v{tall}h-{}", high - tall * 0.5, wide * 0.5), BOLD, 1.0);
+    to.head(Say("Learn", "Learn"), at(EDGE + wide * 0.5, high - 28.0), Middle);
+    to.head(Say("Learn", "Learn"), at(b + wide * 0.5, high - 28.0), Middle);
+    to.head(Say("窓のスレッド", "Window thread"), at(EDGE, 26.0), Left);
+    to.note(Say("離すと、押した回数が\n1 つ増える", "Let go, and the count\nof presses goes up by 1"), at(EDGE, high + 42.0), Left);
+    to.note(Say("聴いている間、\n線が枠を回る", "While it listens, a line\nruns around the frame"), at(WIDE - EDGE, high + 42.0), Right);
+    to.head(Say("音のスレッド", "Audio thread"), at(EDGE, low + 32.0), Left);
+    to.note(Say("32 サンプルの格子", "Grid of 32 samples"), at(EDGE, low + 54.0), Left);
+    to.head(Say("cx.pressed()", "cx.pressed()"), at(land, low + 32.0), Left);
+    to.note(Say("次の格子の頭で、1 度だけ true", "True once, at the start\nof the next grid cell"), at(land, low + 54.0), Left);
+    to.head(Say("cx.show()", "cx.show()"), at(till + 10.0, low + 32.0), Left);
+    to.note(Say("進み具合を、0 から 1 で渡す", "Hands over a progress\nof 0 to 1"), at(till + 10.0, low + 54.0), Left);
+    for i in 0..3 {
+        to.flow(&way, 7.5, 4.5, i as f32 * 1.5);
+    }
+    (to, Say("窓のボタンを押してから、製品が動き、進み具合が窓へ戻るまで", "From a press in the window to the product, and the progress back to the window"))
 }
 
 // ---- 作る流れ（docs/design.md 6 章） ----
@@ -405,7 +451,7 @@ fn knob(english: bool) -> (Paper, Say) {
 const MARKS_HEAD: Type = Type { size: 13.0, weight: 560.0, gap: 0.0 };
 
 type Figure = fn(bool) -> (Paper, Say);
-const FIGURES: [(&str, Figure); 6] = [("make", make), ("inside", inside), ("paths", paths), ("meters", meters), ("sheath", sheath), ("knob", knob)];
+const FIGURES: [(&str, Figure); 7] = [("make", make), ("inside", inside), ("paths", paths), ("meters", meters), ("button", button), ("sheath", sheath), ("knob", knob)];
 
 /// 図の全部：（ファイルの名前、中身）
 fn figures() -> Vec<(String, String)> {

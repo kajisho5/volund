@@ -26,7 +26,7 @@ fn ours(b: &Bench, check: Check) -> Done<Verdict> {
 }
 
 /// 検査の口。`ours()` で、あることを確かめてある
-fn inspector(p: &dyn Plugin) -> &Inspector {
+pub fn inspector(p: &dyn Plugin) -> &Inspector {
     // SAFETY: 口は、プラグインが消えるまである
     unsafe { p.face().inspector.expect("VOLUND で作った製品").as_ref() }
 }

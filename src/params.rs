@@ -186,6 +186,40 @@ impl Readout {
     }
 }
 
+/// 窓のボタン（`volund.toml` の `[[action]]`）。押したかを [`Context::pressed`](crate::Context::pressed) で聞く
+#[derive(Clone, Copy, Debug)]
+pub struct Button {
+    pub(crate) slot: usize,
+    shown: Readout,
+}
+
+impl Button {
+    #[doc(hidden)]
+    pub const fn new(slot: usize, shown: usize) -> Self {
+        Button { slot, shown: Readout::new(shown, true) }
+    }
+}
+
+/// `show()` で、窓に値を見せられるもの
+#[diagnostic::on_unimplemented(message = "`{Self}` は、窓に値を見せる所ではない", label = "`[[readout]]` か `[[action]]` の名前を `&p.id` の形で渡す")]
+pub trait Shown {
+    #[doc(hidden)]
+    fn readout(&self) -> Readout;
+}
+
+impl Shown for Readout {
+    #[inline]
+    fn readout(&self) -> Readout {
+        *self
+    }
+}
+impl Shown for Button {
+    #[inline]
+    fn readout(&self) -> Readout {
+        self.shown
+    }
+}
+
 /// `Context::write()` で値を決められるもの
 pub trait Writable {
     /// 値の型。連続する値は `f32`、段階は enum

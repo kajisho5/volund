@@ -1,0 +1,67 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 330" width="760" height="330" fill="none" color="#111317" style="--alarm:#ed3b17" font-family="Geist,'Hiragino Sans','Noto Sans JP','Noto Sans CJK JP','Yu Gothic UI',sans-serif" role="img">
+<title>窓のボタンを押してから、製品が動き、進み具合が窓へ戻るまで</title>
+<style>@keyframes go{to{offset-distance:100%}}.go{offset-rotate:0deg;animation:go linear infinite}@media(prefers-reduced-motion:reduce){.go{display:none}}</style>
+<defs>
+<path id="b14" d="m39 0l0-140l146 0l0 140l-146 0"/>
+<path id="b44" d="m80 0l0-710l130 0l0 670l-71-73l408 0l0 113l-467 0"/>
+<path id="b65" d="m225 12q-83 0-134-38q-52-39-52-108q0-69 44-108q43-39 130-56l177-35q0-57-26-86q-26-28-76-28q-47 0-74 22q-26 21-35 61l-131-7q15-84 78-130q62-45 162-45q114 0 172 57q58 58 58 164l0 195q0 21 7 29q8 8 23 8l17 0l0 93q-6 2-19 4q-14 1-27 1q-34 0-59-12q-26-10-41-37q-14-26-14-72l11 8q-8 35-34 63q-27 27-67 42q-40 15-90 15m26-93q43 0 74-17q31-17 49-47q16-31 16-71l0-30l-138 28q-43 9-61 26q-19 18-19 46q0 31 21 48q20 17 58 17"/>
+<path id="b67" d="m302 12q-80 0-139-34q-59-35-91-98q-33-63-33-147q0-85 33-147q32-62 91-97q59-35 139-35q68 0 121 24q53 24 87 69q33 45 41 108l-132 7q-8-51-39-78q-32-26-78-26q-62 0-96 46q-34 46-34 129q0 83 34 129q34 46 96 46q46 0 79-27q31-28 38-84l132 6q-7 64-40 111q-33 47-87 72q-53 26-122 26"/>
+<path id="b68" d="m260 12q-68 0-117-34q-50-34-77-97q-27-63-27-148q0-86 27-148q27-62 77-97q51-34 117-34q56 0 99 23q42 23 63 64l0-251l129 0l0 710l-121 0l-3-79q-22 43-67 67q-44 24-100 24m39-104q40 0 68-20q27-20 42-59q13-40 13-96q0-58-13-96q-15-39-42-59q-28-21-68-21q-58 0-93 47q-34 48-34 129q0 80 34 127q35 48 93 48"/>
+<path id="b69" d="m301 12q-80 0-139-34q-58-35-90-98q-33-63-33-147q0-85 33-147q32-62 90-97q58-35 136-35q77 0 134 34q57 34 88 98q32 64 32 154l0 28l-380 0q4 71 38 106q35 35 92 35q43 0 72-19q27-19 40-54l130 8q-21 78-86 123q-65 45-157 45m-129-329l247 0q-4-65-37-97q-33-31-84-31q-51 0-85 33q-33 32-41 95"/>
+<path id="b72" d="m71 0l0-710l128 0l0 298l-17-1q9-45 33-75q23-29 59-43q35-15 77-15q58 0 99 26q40 25 61 71q20 46 20 105l0 344l-128 0l0-312q0-65-22-98q-22-33-69-33q-52 0-83 35q-30 34-30 99l0 309l-128 0"/>
+<path id="b78" d="m71 0l0-534l116 0l4 149l-15-6q8-55 33-89q25-35 61-50q36-16 79-16q59 0 100 25q40 26 61 72q21 45 21 105l0 344l-128 0l0-302q0-45-9-76q-9-32-29-48q-21-17-55-17q-52 0-81 37q-30 36-30 104l0 302l-128 0"/>
+<path id="b79" d="m302 12q-79 0-138-34q-60-35-92-98q-33-63-33-147q0-85 33-148q32-62 92-96q59-35 138-35q79 0 138 35q59 34 91 96q33 63 33 148q0 84-33 147q-32 63-91 98q-59 34-138 34m0-104q61 0 96-46q34-46 34-129q0-83-34-129q-35-47-96-47q-62 0-96 47q-34 46-34 129q0 83 34 129q34 46 96 46"/>
+<path id="b8" d="m179 110q-136-212-136-430q0-219 136-430l115 0q-123 215-123 430q0 107 31 214q31 108 92 216l-115 0"/>
+<path id="b80" d="m71 150l0-684l122 0l2 113l-12-5q20-59 66-89q45-31 106-31q76 0 127 37q50 38 75 101q25 64 25 141q0 76-25 140q-26 63-76 101q-50 38-127 38q-40 0-74-14q-35-14-59-40q-25-26-35-61l13-10l0 263l-128 0m253-242q58 0 92-47q34-46 34-128q0-82-34-129q-34-47-92-47q-38 0-67 20q-28 19-43 58q-15 40-15 98q0 57 14 97q16 39 44 59q29 19 67 19"/>
+<path id="b82" d="m71 0l0-534l119 0l5 148l-10-3q12-76 45-111q33-34 91-34l49 0l0 109l-49 0q-42 0-69 13q-26 12-40 37q-13 25-13 68l0 307l-128 0"/>
+<path id="b83" d="m288 12q-82 0-136-23q-53-23-81-64q-28-41-32-93l131-6q7 42 34 65q27 23 84 23q45 0 68-14q25-15 25-46q0-18-9-30q-9-13-33-21q-25-10-72-18q-81-15-127-35q-46-20-64-52q-19-31-19-76q0-75 58-121q57-47 169-47q76 0 126 24q49 25 75 65q25 41 29 90l-129 6q-2-25-13-45q-11-20-33-31q-22-12-57-12q-46 0-69 18q-24 19-24 48q0 22 10 36q9 14 32 22q23 10 63 16q82 12 131 32q47 22 68 53q20 32 20 76q0 77-61 118q-61 42-164 42"/>
+<path id="b87" d="m182 0l-161-534l132 0l103 389l107-389l112 0l108 389l104-389l131 0l-161 534l-132 0l-106-358l-105 358l-132 0"/>
+<path id="b88" d="m46 0l193-272l-186-262l139 0l123 181l119-181l142 0l-185 263l191 271l-139 0l-127-193l-128 193l-142 0"/>
+<path id="b9" d="m127 110l-114 0q62-108 92-216q31-107 31-214q0-215-123-430l114 0q137 211 137 430q0 218-137 430"/>
+</defs>
+<path d="M20 226H740" stroke="currentColor" stroke-width="1.2" stroke-opacity="0.5"/>
+<path d="M20 221v10" stroke="currentColor" stroke-width="1.2" stroke-opacity="0.5"/>
+<path d="M52 221v10" stroke="currentColor" stroke-width="1.2" stroke-opacity="0.5"/>
+<path d="M84 221v10" stroke="currentColor" stroke-width="1.2" stroke-opacity="0.5"/>
+<path d="M116 221v10" stroke="currentColor" stroke-width="1.2" stroke-opacity="0.5"/>
+<path d="M148 221v10" stroke="currentColor" stroke-width="1.2" stroke-opacity="0.5"/>
+<path d="M180 221v10" stroke="currentColor" stroke-width="1.2" stroke-opacity="0.5"/>
+<path d="M212 221v10" stroke="currentColor" stroke-width="1.2" stroke-opacity="0.5"/>
+<path d="M244 221v10" stroke="currentColor" stroke-width="1.2" stroke-opacity="0.5"/>
+<path d="M276 221v10" stroke="currentColor" stroke-width="1.2" stroke-opacity="0.5"/>
+<path d="M308 221v10" stroke="currentColor" stroke-width="1.2" stroke-opacity="0.5"/>
+<path d="M340 221v10" stroke="currentColor" stroke-width="1.2" stroke-opacity="0.5"/>
+<path d="M372 221v10" stroke="currentColor" stroke-width="1.2" stroke-opacity="0.5"/>
+<path d="M404 221v10" stroke="currentColor" stroke-width="1.2" stroke-opacity="0.5"/>
+<path d="M436 221v10" stroke="currentColor" stroke-width="1.2" stroke-opacity="0.5"/>
+<path d="M468 221v10" stroke="currentColor" stroke-width="1.2" stroke-opacity="0.5"/>
+<path d="M500 221v10" stroke="currentColor" stroke-width="1.2" stroke-opacity="0.5"/>
+<path d="M532 221v10" stroke="currentColor" stroke-width="1.2" stroke-opacity="0.5"/>
+<path d="M564 221v10" stroke="currentColor" stroke-width="1.2" stroke-opacity="0.5"/>
+<path d="M596 221v10" stroke="currentColor" stroke-width="1.2" stroke-opacity="0.5"/>
+<path d="M628 221v10" stroke="currentColor" stroke-width="1.2" stroke-opacity="0.5"/>
+<path d="M660 221v10" stroke="currentColor" stroke-width="1.2" stroke-opacity="0.5"/>
+<path d="M692 221v10" stroke="currentColor" stroke-width="1.2" stroke-opacity="0.5"/>
+<path d="M724 221v10" stroke="currentColor" stroke-width="1.2" stroke-opacity="0.5"/>
+<path d="M20 71h126v34h-126Z" stroke="currentColor" stroke-width="1.2" stroke-opacity="0.5"/>
+<path d="M614 71h126v34h-126Z" stroke="currentColor" stroke-width="1.2" stroke-opacity="0.5"/>
+<rect x="20" y="88" width="126" height="17" fill="currentColor"/>
+<path d="M146 88H188C232 88 232 226 276 226H506C550 226 550 88 614 88" stroke="currentColor" stroke-width="6.5"/>
+<path d="M614 71h126v34h-63" stroke="currentColor" stroke-width="6.5"/>
+<g transform="translate(62.81 60)scale(0.015)" fill="currentColor"><use href="#b44" x="0"/><use href="#b69" x="549"/><use href="#b65" x="1140"/><use href="#b82" x="1720"/><use href="#b78" x="2091"/></g>
+<g transform="translate(656.81 60)scale(0.015)" fill="currentColor"><use href="#b44" x="0"/><use href="#b69" x="549"/><use href="#b65" x="1140"/><use href="#b82" x="1720"/><use href="#b78" x="2091"/></g>
+<text x="20" y="26" font-size="15" font-weight="600" text-anchor="start" fill="currentColor">窓のスレッド</text>
+<text x="20" y="130" font-size="13" font-weight="400" text-anchor="start" fill="currentColor" fill-opacity="0.6">離すと、押した回数が</text>
+<text x="20" y="148" font-size="13" font-weight="400" text-anchor="start" fill="currentColor" fill-opacity="0.6">1 つ増える</text>
+<text x="740" y="130" font-size="13" font-weight="400" text-anchor="end" fill="currentColor" fill-opacity="0.6">聴いている間、</text>
+<text x="740" y="148" font-size="13" font-weight="400" text-anchor="end" fill="currentColor" fill-opacity="0.6">線が枠を回る</text>
+<text x="20" y="258" font-size="15" font-weight="600" text-anchor="start" fill="currentColor">音のスレッド</text>
+<text x="20" y="280" font-size="13" font-weight="400" text-anchor="start" fill="currentColor" fill-opacity="0.6">32 サンプルの格子</text>
+<g transform="translate(276 258)scale(0.015)" fill="currentColor"><use href="#b67" x="0"/><use href="#b88" x="529"/><use href="#b14" x="1137"/><use href="#b80" x="1362"/><use href="#b82" x="1973"/><use href="#b69" x="2343"/><use href="#b83" x="2923"/><use href="#b83" x="3466"/><use href="#b69" x="4010"/><use href="#b68" x="4590"/><use href="#b8" x="5212"/><use href="#b9" x="5518"/></g>
+<text x="276" y="280" font-size="13" font-weight="400" text-anchor="start" fill="currentColor" fill-opacity="0.6">次の格子の頭で、1 度だけ true</text>
+<g transform="translate(516 258)scale(0.015)" fill="currentColor"><use href="#b67" x="0"/><use href="#b88" x="529"/><use href="#b14" x="1137"/><use href="#b83" x="1362"/><use href="#b72" x="1905"/><use href="#b79" x="2494"/><use href="#b87" x="3072"/><use href="#b8" x="3911"/><use href="#b9" x="4217"/></g>
+<text x="516" y="280" font-size="13" font-weight="400" text-anchor="start" fill="currentColor" fill-opacity="0.6">進み具合を、0 から 1 で渡す</text>
+<circle class="go" r="7.5" fill="currentColor" style="offset-path:path('M146 88H188C232 88 232 226 276 226H506C550 226 550 88 614 88');animation-duration:4.5s;animation-delay:-0s"/>
+<circle class="go" r="7.5" fill="currentColor" style="offset-path:path('M146 88H188C232 88 232 226 276 226H506C550 226 550 88 614 88');animation-duration:4.5s;animation-delay:-1.5s"/>
+<circle class="go" r="7.5" fill="currentColor" style="offset-path:path('M146 88H188C232 88 232 226 276 226H506C550 226 550 88 614 88');animation-duration:4.5s;animation-delay:-3s"/>
+</svg>

@@ -57,7 +57,7 @@ pub mod glue;
 
 pub use effect::{Block, Context, Effect, GRID, MAX_CHANNELS, Setup, Transport};
 pub use memory::{Buffer, Number};
-pub use params::{Choice, Level, Range, Readout, Steps, Writable, gain};
+pub use params::{Button, Choice, Level, Range, Readout, Shown, Steps, Writable, gain};
 
 /// `volund.toml` から作られた、つまみの入れ物（`Params`）と、段階の型を取り込む。
 /// もとは `volund forge` が `build/volund.rs` に書く

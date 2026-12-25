@@ -1,7 +1,7 @@
 //! 製品の音の処理が、実装するものと受け取るもの
 
 use crate::memory::{Buffer, NoMemory, Number};
-use crate::params::{Readout, Writable};
+use crate::params::{Button, Shown, Writable};
 use std::cell::Cell;
 
 /// 格子：32 サンプルごとの区切り。再生中は曲の頭から数える。つまみの値と係数は、格子の頭でだけ変わる
@@ -101,10 +101,12 @@ pub struct Context {
     pub(crate) deaf: Cell<bool>,  // write() を受け取らない
     pub(crate) requests: Box<[Cell<Option<f64>>]>, // write() で頼まれた値。つまみごと
     pub(crate) shown: Box<[Cell<f32>]>, // show() で渡された値。この格子の分
+    pub(crate) pressed: u32, // この格子で押されたボタン。1 つに 1 ビット
+    pub(crate) heeded: Cell<u32>, // 製品が、押されたかを聞いたボタン。検査で、読み忘れを見つける
 }
 
 impl Context {
-    pub(crate) fn new(knobs: usize, readouts: usize) -> Self {
+    pub(crate) fn new(knobs: usize, shown: usize) -> Self {
         Context {
             rate: 48000.0,
             transport: Transport::default(),
@@ -114,7 +116,9 @@ impl Context {
             wrote: Cell::new(false),
             deaf: Cell::new(false),
             requests: (0..knobs).map(|_| Cell::new(None)).collect(),
-            shown: (0..readouts).map(|_| Cell::new(0.0)).collect(),
+            shown: (0..shown).map(|_| Cell::new(0.0)).collect(),
+            pressed: 0,
+            heeded: Cell::new(0),
         }
     }
 
@@ -145,10 +149,19 @@ impl Context {
         self.requests[slot].set(Some(value));
         self.wrote.set(true);
     }
-    /// 測った値を、窓に見せる。`gain-reduction` は、下げた分（dB、プラス）を渡す。32 サンプルの間に何度か渡すと、
-    /// いちばん大きい値が残る。`value` は、最後の値が残る。軽いので、窓が閉じていても呼んでよい
+    /// 窓のボタンが押されたか。1 回押すと、次の格子の `control` で 1 度だけ true になる。
+    /// 音がなくて休んでいる間に押した分は、音が来たときに届く
     #[inline]
-    pub fn show(&self, readout: &Readout, value: f32) {
+    pub fn pressed(&self, button: &Button) -> bool {
+        self.heeded.set(self.heeded.get() | 1 << button.slot);
+        self.pressed >> button.slot & 1 != 0
+    }
+    /// 測った値を、窓に見せる。`gain-reduction` は、下げた分（dB、プラス）を渡す。32 サンプルの間に何度か渡すと、
+    /// いちばん大きい値が残る。`value` は、最後の値が残る。ボタンには、進み具合を 0〜1 で渡す（渡さなければ 0）。
+    /// 軽いので、窓が閉じていても呼んでよい
+    #[inline]
+    pub fn show(&self, to: &impl Shown, value: f32) {
+        let readout = to.readout();
         let cell = &self.shown[readout.slot];
         if value.is_finite() {
             cell.set(if readout.deepest { cell.get().max(value) } else { value });
@@ -266,8 +279,8 @@ impl<'a> Block<'a> {
     }
     /// [`Context::show`] と同じ
     #[inline]
-    pub fn show(&self, readout: &Readout, value: f32) {
-        self.cx.show(readout, value);
+    pub fn show(&self, to: &impl Shown, value: f32) {
+        self.cx.show(to, value);
     }
     /// [`Context::write`] と同じ
     pub fn write<K: Writable>(&self, knob: &K, value: K::Value) {

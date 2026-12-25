@@ -135,6 +135,11 @@ static MISTAKES: LazyLock<Vec<Mistake>> = LazyLock::new(|| {
         ("音に目盛り", "[ui]", "[[readout]]\nid = \"in\"\nname = \"A\"\nkind = \"input\"\nmax = 3\n[ui]".into(), "C01", "max = 3", "max を消す"),
         ("下げ幅に単位", "[ui]", "[[readout]]\nid = \"gr\"\nname = \"A\"\nkind = \"gain-reduction\"\nunit = \"dB\" # 2\n[ui]".into(), "C01", "# 2", "unit を消す"),
         ("目盛りが逆", "[ui]", "[[readout]]\nid = \"v\"\nname = \"A\"\nmin = 2\nmax = 1 # 2\n[ui]".into(), "C01", "# 2", "min < max"),
+        ("action の id が重なる", "[ui]", "[[action]]\nid = \"a\"\nname = \"A\"\nhelp = \"h\"\n[[action]]\nid = \"a\" # 2\nname = \"B\"\nhelp = \"h\"\n[ui]".into(), "C02", "# 2", "重なっている"),
+        ("action の id が、つまみと重なる", "[ui]", "[[action]]\nid = \"drive\" # 2\nname = \"A\"\nhelp = \"h\"\n[ui]".into(), "C02", "# 2", "同じ"),
+        ("action の説明がない", "[ui]", "[[action]]\nid = \"a\"\nname = \"A\"\n[ui]".into(), "C07", "[[action]]", "help"),
+        ("知らない押し方", "[ui]", "[[action]]\nid = \"a\"\nname = \"A\"\nhelp = \"h\"\nlook = \"tap\"\n[ui]".into(), "C01", "tap", "hold"),
+        ("ボタンが 9 個", "[ui]", (0..9).map(|i| format!("[[action]]\nid = \"a{i}\"\nname = \"A\"\nhelp = \"h\"\n")).collect::<String>() + "[ui]", "C01", "[[action]]", "8 個まで"),
     ];
     rows.into_iter().map(|(name, old, new, code, line, said)| (name, old.to_string(), new, code, line, said)).collect()
 });
@@ -250,7 +255,7 @@ fn limits() {
         ("page.params の数", "[ui]", "@", vec![page(1), page(8)], vec![page(9)]),
         ("readout.name", "[ui]", "[[readout]]\nid = \"gr\"\nname = @\n[ui]", sizes("G", &[1, 32]), sizes("G", &[33])),
         ("readout.unit", "[ui]", "[[readout]]\nid = \"gr\"\nname = \"G\"\nunit = @\n[ui]", sizes("d", &[1, 16]), sizes("d", &[17])),
-        ("action.name", "[ui]", "[[action]]\nid = \"a\"\nhelp = \"h\"\nthread = \"main\"\nname = @\n[ui]", sizes("L", &[1, 32]), sizes("L", &[33])),
+        ("action.name", "[ui]", "[[action]]\nid = \"a\"\nhelp = \"h\"\nname = @\n[ui]", sizes("L", &[1, 32]), sizes("L", &[33])),
         ("temper.allow.reason", "[ui]", "[[temper.allow]]\ncheck = \"S01\"\nvalue = -100\nreason = @\n[ui]", sizes("r", &[1, 200]), sizes("r", &[201])),
         ("ui.size", "[560, 320]", "@", all(&["[200, 4000]"]), all(&["[199, 320]", "[560, 4001]", "[560, 320, 1]", "[\"560\", 320]"])),
         ("ui.zoom", "[560, 320]", "[560, 320]\nzoom = @", all(&["[1, 1000]", "[100, 100]"]), all(&["[0, 100]", "[100, 1001]", "[100]", "[200, 75]"])),
@@ -287,7 +292,7 @@ fn every_problem_at_once() {
 fn what_must_be_written() {
     let top = "plugin.id plugin.name plugin.version plugin.summary plugin.features maker.name maker.code";
     let more = "param.id param.name param.help param.min param.max param.default page.name page.params readout.id readout.name \
-                action.id action.name action.help action.thread temper.allow.check temper.allow.value temper.allow.reason";
+                action.id action.name action.help temper.allow.check temper.allow.value temper.allow.reason";
     for (text, items) in [("", top.to_string()), ("[[param]]\n[[page]]\n[[readout]]\n[[action]]\n[[temper.allow]]\n", format!("{top} {more}"))] {
         let data = Scene::with(text).json(&["check"], 2);
         let mut said: Vec<_> = errors(&data).into_iter().map(|problem| crate::text(problem, "title").to_string()).collect();
@@ -359,12 +364,12 @@ fn broken_toml() {
 fn items_to_come() {
     let text = changed("sidechain = false", "sidechain = true\nmidi_in = true\nlive = \"bypass\"\nreplay = true");
     let text = replaced(&text, "unit    = \"dB\"", "unit = \"dB\"\nshort = [\"Drive\", \"Drv\"]")
-        + "[[readout]]\nid = \"gr\"\nname = \"GR\"\nkind = \"gain-reduction\"\n[[action]]\nid = \"learn\"\nname = \"Learn\"\nhelp = \"聴く\"\nthread = \"audio\"\n\
+        + "[[readout]]\nid = \"gr\"\nname = \"GR\"\nkind = \"gain-reduction\"\n[[action]]\nid = \"learn\"\nname = \"Learn\"\nhelp = \"聴く\"\n\
            [ai]\nconnect = true\n[sign]\na = 1\n[ship]\n[license]\n";
     let data = Scene::with(&text).json(&["check"], 0);
     let mut said: Vec<_> = texts(data.at("problems").list(), "title").into_iter().map(|title| title.split(' ').next().unwrap()).collect();
     said.sort_unstable();
-    assert_eq!(said, ["action", "ai.connect", "audio.live", "audio.midi_in", "license", "param.short", "ship", "sign", "ui"]);
+    assert_eq!(said, ["ai.connect", "audio.live", "audio.midi_in", "license", "param.short", "ship", "sign", "ui"]);
 
     let off = replaced(example().split("[ui]").next().unwrap(), "sidechain = false", "midi_in = false\nreplay = false") + "[ai]\nconnect = false\n";
     assert_eq!(Scene::with(&off).json(&["check"], 0).at("problems").list(), []);

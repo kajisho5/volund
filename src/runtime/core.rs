@@ -1,7 +1,7 @@
 //! 製品と、そのつまみ。ここにある状態だけで、続きの音が決まる
 
 use crate::effect::{Block, Context, Effect, GRID, MAX_CHANNELS, Setup, Transport};
-use crate::glue::{Knobs as _, ParamInfo, Reading, ReadoutInfo};
+use crate::glue::{Knobs as _, ParamInfo, PluginInfo, Reading};
 use crate::runtime::board::{Board, Socket};
 use crate::runtime::knobs::{Inbox, Knobs};
 use std::cell::Cell;
@@ -53,6 +53,12 @@ impl<E: Effect> Body for Made<E> {
     }
 }
 
+/// 窓に届けるもの。ボタンの進み具合は、下げ幅と同じように、格子ごとに 0 から始めて、いちばん大きい値を残す
+pub(crate) fn readings(info: &PluginInfo) -> impl Iterator<Item = Reading> {
+    let buttons = info.actions.iter().map(|a| Reading::Drop { slot: a.slot, max: 1.0 });
+    info.readouts.iter().map(|r| r.reading).chain(buttons)
+}
+
 /// 入力かサイドチェーンの、チャンネルごとの音。使わないチャンネルは空
 pub(crate) type Lanes<'a> = [&'a [f32]; MAX_CHANNELS];
 
@@ -72,9 +78,9 @@ pub(crate) struct Core {
 }
 
 impl Core {
-    pub(crate) fn new((body, sockets): (Box<dyn Body>, Vec<Socket>), readouts: &[ReadoutInfo]) -> Self {
-        let drops = readouts.iter().filter_map(|r| if let Reading::Drop { slot, .. } = r.reading { Some(slot) } else { None }).collect();
-        let count = readouts.iter().filter(|r| r.reading.slot().is_some()).count();
+    pub(crate) fn new((body, sockets): (Box<dyn Body>, Vec<Socket>), info: &PluginInfo) -> Self {
+        let drops = readings(info).filter_map(|r| if let Reading::Drop { slot, .. } = r { Some(slot) } else { None }).collect();
+        let count = readings(info).filter(|r| r.slot().is_some()).count();
         Core {
             inbox: Inbox::default(), knobs: Knobs::default(), body, cx: Context::new(sockets.len(), count), sockets, slots: Vec::new(),
             channels: 2, latency: 0, writes: Vec::new(), read: 0, wrote: false, drops,
@@ -230,6 +236,16 @@ impl Core {
         let info = self.knobs.info(i);
         let asked = self.cx.requests[self.slots[i]].take();
         Some((i, asked.map_or(self.inbox.wanted(i), |value| info.to_host(value))))
+    }
+
+    /// 次の control() に、押されたボタンを見せる
+    #[inline]
+    pub(crate) fn press(&mut self, buttons: u32) {
+        self.cx.pressed = buttons;
+    }
+    /// 製品が、押されたかを聞いたボタン
+    pub(crate) fn heeded(&self) -> u32 {
+        self.cx.heeded.get()
     }
 
     /// 1 格子の計算にかかる秒数を、試しの音を通して量る。`light` の半分より短いと分かったら、そこでやめる
