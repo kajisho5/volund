@@ -8,7 +8,8 @@ use crate::runtime::core::make;
 use crate::runtime::instance::{Instance, Product};
 use crate::runtime::wire::News;
 use crate::view::beat::{self, Beat, Look};
-use crate::view::button::Feel;
+use super::rest::every_order;
+use crate::view::button::{Button, Do, Feel, Push, Turn, next};
 use crate::view::hand::Hand;
 use crate::view::canvas::{Canvas, Shape, TILE};
 use crate::view::line::{Area, Point, at};
@@ -79,6 +80,102 @@ impl Desk {
         let mut news = News { rate: 48000.0, ..News::default() };
         news.shown = (0..self.screen.face.buttons.len()).map(|i| if i == button { values.to_vec() } else { vec![0.0; values.len()] }).collect();
         self.screen.hear(&news);
+    }
+}
+
+pub(super) const PUSHES: [Push; 4] = [Push::Rest, Push::Down, Push::Filling, Push::Alone];
+pub(super) const TURNS: [Turn; 7] = [Turn::Down, Turn::Enter, Turn::Wait, Turn::Up, Turn::Lost, Turn::Full, Turn::Done];
+
+#[test]
+fn ボタン_表の約束() {
+    for (push, feel, turn) in PUSHES.iter().flat_map(|p| [Feel::Press, Feel::Hold, Feel::Either].map(|f| (*p, f))).flat_map(|(p, f)| TURNS.map(|t| (p, f, t))) {
+        let (to, act) = next(push, feel, turn);
+        let what = format!("{feel:?} の {push:?}、{turn:?} → {to:?}、{act:?}");
+        let fires = matches!(act, Do::Tap | Do::Fire | Do::Complete);
+        assert!(!fires || to == Push::Rest, "決まったら、離れたことにする。続けて 2 回は決まらない：{what}");
+        assert!(!fires || push != Push::Rest || turn == Turn::Enter, "押していないのに、決まらない：{what}");
+        assert!(!fires || !matches!(turn, Turn::Lost | Turn::Done | Turn::Down | Turn::Wait), "決まるのは、離す・Enter・最後まで押す、だけ：{what}");
+        assert!(!(fires && feel == Feel::Hold) || turn == Turn::Full, "長押しは、最後まで押さないと決まらない：{what}");
+        assert!(turn != Turn::Lost || to == Push::Rest, "取り上げられたら、離れる：{what}");
+        assert!(turn != Turn::Done || to == push, "製品の作業が終わっても、押しは消えない：{what}");
+        assert!(!matches!(turn, Turn::Up | Turn::Wait) || push != Push::Alone || to == push, "Enter で始めた長押しは、指と関係ない：{what}");
+    }
+}
+
+/// 起こすこと
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Event {
+    Down,
+    Out,
+    Up,
+    UpOut,
+    Leave,
+    Enter,
+    /// 少し待つ
+    Short,
+    /// 長押しが決まるまで待つ
+    Long,
+    /// 製品の作業が終わる
+    Done,
+}
+const EVENTS: [Event; 9] = [Event::Down, Event::Out, Event::Up, Event::UpOut, Event::Leave, Event::Enter, Event::Short, Event::Long, Event::Done];
+
+/// どの順番で押しても、押した分だけ決まり、最後は必ず元の絵で止まる
+#[test]
+fn ボタン_全部の順番で_押した分だけ決まる() {
+    for feel in [Feel::Press, Feel::Hold] {
+        let area = Area { x0: 0.0, y0: 0.0, x1: 98.0, y1: 38.0 };
+        let mut button = Button::new("Learn", &beat::LAP, feel, area);
+        // 指で押しているか、Enter の長押しが進んでいるか
+        let (mut finger, mut alone) = (false, false);
+        for (n, event) in every_order(&EVENTS, 5).into_iter().enumerate() {
+            let (p, out) = (at(40.0, 20.0), at(40.0, -90.0));
+            let mut fired = 0;
+            let mut touch = |phase, at| fired += usize::from(button.touch(&Touch { phase, at, from: p, turn: at, taps: 1, fine: false }));
+            let mut want = 0;
+            match event {
+                Event::Down => {
+                    touch(Phase::Down, p);
+                    (finger, alone) = (true, false);
+                }
+                Event::Out => {
+                    touch(Phase::Move, out);
+                    (finger, alone) = (false, false);
+                }
+                Event::UpOut => {
+                    touch(Phase::Up, out);
+                    (finger, alone) = (false, false);
+                }
+                Event::Leave => {
+                    touch(Phase::Leave, p);
+                    (finger, alone) = (false, false);
+                }
+                Event::Up => {
+                    touch(Phase::Up, p);
+                    want = usize::from(std::mem::take(&mut finger) && feel == Feel::Press);
+                }
+                Event::Enter => {
+                    fired += usize::from(button.enter());
+                    if !finger && !alone {
+                        (want, alone) = (usize::from(feel == Feel::Press), feel == Feel::Hold);
+                    }
+                }
+                Event::Short | Event::Long => {
+                    let seconds = if event == Event::Short { 0.05 } else { 1.2 };
+                    for _ in 0..(seconds * 60.0) as usize {
+                        fired += usize::from(button.step(1.0 / 60.0).1);
+                    }
+                    if feel == Feel::Hold && event == Event::Long {
+                        want = usize::from(std::mem::take(&mut finger) || std::mem::take(&mut alone));
+                    }
+                }
+                Event::Done => button.hear(&[1.0, 0.0]),
+            }
+            assert_eq!(fired, want, "{feel:?} の {n} 番目の {event:?}");
+        }
+        button.leave();
+        (0..240).for_each(|_| _ = button.step(1.0 / 60.0));
+        assert_eq!(button.step(1.0 / 60.0), (false, false), "{feel:?}：止まらない");
     }
 }
 
@@ -338,6 +435,23 @@ fn ボタン_進み具合() {
     for odd in [f32::NAN, f32::INFINITY, -1.0, 7.0] {
         desk.show(1, &[odd]);
         assert!(desk.wait(2.0) < 1.05, "{odd}");
+    }
+}
+
+/// 押している途中で、製品の作業が終わっても、その押しは消えない
+#[test]
+fn ボタン_終わる瞬間に押しても届く() {
+    let mut desk = Desk::new(2);
+    for (button, seconds) in [(0, 0.05), (1, 1.0)] {
+        let p = desk.middle(button);
+        desk.show(button, &[1.0]);
+        desk.wait(1.0);
+        desk.touch(Phase::Down, p);
+        desk.show(button, &[0.0]);
+        desk.wait(seconds);
+        desk.touch(Phase::Up, p);
+        assert_eq!(desk.presses(), [button]);
+        desk.wait(3.0);
     }
 }
 

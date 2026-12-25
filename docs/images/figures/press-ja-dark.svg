@@ -1,0 +1,102 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 352" width="760" height="352" fill="none" color="#eceef1" style="--alarm:#ff522e" font-family="Geist,'Hiragino Sans','Noto Sans JP','Noto Sans CJK JP','Yu Gothic UI',sans-serif" role="img">
+<title>ボタンの押され方の全部。空いたマスはない</title>
+<style></style>
+<defs>
+</defs>
+<text x="190" y="24" font-size="15" font-weight="600" text-anchor="start" fill="currentColor">離すと決まる</text>
+<text x="390" y="24" font-size="15" font-weight="600" text-anchor="start" fill="currentColor">長押しで決まる（hold = true）</text>
+<path d="M190 46h18" stroke="currentColor" stroke-width="1.2"/>
+<text x="190" y="68" font-size="13" font-weight="400" text-anchor="start" fill="currentColor">離れている</text>
+<path d="M282 46h18" stroke="currentColor" stroke-width="1.2"/>
+<path d="M288 46h6" stroke="currentColor" stroke-width="6.5"/>
+<text x="282" y="68" font-size="13" font-weight="400" text-anchor="start" fill="currentColor">押した</text>
+<path d="M390 46h18" stroke="currentColor" stroke-width="1.2"/>
+<text x="390" y="68" font-size="13" font-weight="400" text-anchor="start" fill="currentColor">離れている</text>
+<path d="M482 46h18" stroke="currentColor" stroke-width="1.2"/>
+<path d="M488 46h6" stroke="currentColor" stroke-width="6.5"/>
+<text x="482" y="68" font-size="13" font-weight="400" text-anchor="start" fill="currentColor">押した</text>
+<path d="M574 46h18" stroke="currentColor" stroke-width="1.2"/>
+<path d="M574 46h12" stroke="currentColor" stroke-width="6.5"/>
+<text x="574" y="68" font-size="13" font-weight="400" text-anchor="start" fill="currentColor">押し続ける</text>
+<path d="M666 46h18" stroke="currentColor" stroke-width="1.2"/>
+<path d="M666 46h12" stroke="currentColor" stroke-width="6.5"/>
+<text x="666" y="68" font-size="13" font-weight="400" text-anchor="start" fill="currentColor">Enter で進む</text>
+<path d="M20 80H740" stroke="currentColor" stroke-width="1.2" stroke-opacity="0.5"/>
+<text x="20" y="105" font-size="13" font-weight="400" text-anchor="start" fill="currentColor">指で押す</text>
+<path d="M190 100h18" stroke="currentColor" stroke-width="1.2"/>
+<path d="M196 100h6" stroke="currentColor" stroke-width="6.5"/>
+<path d="M282 100h18" stroke="currentColor" stroke-width="1.2"/>
+<path d="M288 100h6" stroke="currentColor" stroke-width="6.5"/>
+<path d="M390 100h18" stroke="currentColor" stroke-width="1.2"/>
+<path d="M396 100h6" stroke="currentColor" stroke-width="6.5"/>
+<path d="M482 100h18" stroke="currentColor" stroke-width="1.2"/>
+<path d="M488 100h6" stroke="currentColor" stroke-width="6.5"/>
+<path d="M574 100h18" stroke="currentColor" stroke-width="1.2"/>
+<path d="M580 100h6" stroke="currentColor" stroke-width="6.5"/>
+<path d="M666 100h18" stroke="currentColor" stroke-width="1.2"/>
+<path d="M672 100h6" stroke="currentColor" stroke-width="6.5"/>
+<text x="20" y="139" font-size="13" font-weight="400" text-anchor="start" fill="currentColor">Enter を押す</text>
+<path d="M190 134h18" stroke="currentColor" stroke-width="1.2"/>
+<text x="215" y="139" font-size="13" font-weight="400" text-anchor="start" fill="currentColor">決まる</text>
+<path d="M282 134h18" stroke="currentColor" stroke-width="1.2" stroke-opacity="0.3"/>
+<path d="M288 134h6" stroke="currentColor" stroke-width="6.5" stroke-opacity="0.3"/>
+<path d="M390 134h18" stroke="currentColor" stroke-width="1.2"/>
+<path d="M390 134h12" stroke="currentColor" stroke-width="6.5"/>
+<path d="M482 134h18" stroke="currentColor" stroke-width="1.2" stroke-opacity="0.3"/>
+<path d="M488 134h6" stroke="currentColor" stroke-width="6.5" stroke-opacity="0.3"/>
+<path d="M574 134h18" stroke="currentColor" stroke-width="1.2" stroke-opacity="0.3"/>
+<path d="M574 134h12" stroke="currentColor" stroke-width="6.5" stroke-opacity="0.3"/>
+<path d="M666 134h18" stroke="currentColor" stroke-width="1.2" stroke-opacity="0.3"/>
+<path d="M666 134h12" stroke="currentColor" stroke-width="6.5" stroke-opacity="0.3"/>
+<text x="20" y="173" font-size="13" font-weight="400" text-anchor="start" fill="currentColor">押したまま待つ</text>
+<path d="M190 168h18" stroke="currentColor" stroke-width="1.2" stroke-opacity="0.3"/>
+<path d="M282 168h18" stroke="currentColor" stroke-width="1.2" stroke-opacity="0.3"/>
+<path d="M288 168h6" stroke="currentColor" stroke-width="6.5" stroke-opacity="0.3"/>
+<path d="M390 168h18" stroke="currentColor" stroke-width="1.2" stroke-opacity="0.3"/>
+<path d="M482 168h18" stroke="currentColor" stroke-width="1.2"/>
+<path d="M482 168h12" stroke="currentColor" stroke-width="6.5"/>
+<path d="M574 168h18" stroke="currentColor" stroke-width="1.2" stroke-opacity="0.3"/>
+<path d="M574 168h12" stroke="currentColor" stroke-width="6.5" stroke-opacity="0.3"/>
+<path d="M666 168h18" stroke="currentColor" stroke-width="1.2" stroke-opacity="0.3"/>
+<path d="M666 168h12" stroke="currentColor" stroke-width="6.5" stroke-opacity="0.3"/>
+<text x="20" y="207" font-size="13" font-weight="400" text-anchor="start" fill="currentColor">離す</text>
+<path d="M190 202h18" stroke="currentColor" stroke-width="1.2" stroke-opacity="0.3"/>
+<path d="M282 202h18" stroke="currentColor" stroke-width="1.2"/>
+<text x="307" y="207" font-size="13" font-weight="400" text-anchor="start" fill="currentColor">決まる</text>
+<path d="M390 202h18" stroke="currentColor" stroke-width="1.2" stroke-opacity="0.3"/>
+<path d="M482 202h18" stroke="currentColor" stroke-width="1.2"/>
+<path d="M574 202h18" stroke="currentColor" stroke-width="1.2"/>
+<path d="M666 202h18" stroke="currentColor" stroke-width="1.2" stroke-opacity="0.3"/>
+<path d="M666 202h12" stroke="currentColor" stroke-width="6.5" stroke-opacity="0.3"/>
+<text x="20" y="241" font-size="13" font-weight="400" text-anchor="start" fill="currentColor">外へ出る、窓が隠れる</text>
+<path d="M190 236h18" stroke="currentColor" stroke-width="1.2" stroke-opacity="0.3"/>
+<path d="M282 236h18" stroke="currentColor" stroke-width="1.2"/>
+<path d="M390 236h18" stroke="currentColor" stroke-width="1.2" stroke-opacity="0.3"/>
+<path d="M482 236h18" stroke="currentColor" stroke-width="1.2"/>
+<path d="M574 236h18" stroke="currentColor" stroke-width="1.2"/>
+<path d="M666 236h18" stroke="currentColor" stroke-width="1.2"/>
+<text x="20" y="275" font-size="13" font-weight="400" text-anchor="start" fill="currentColor">0.9 秒たつ</text>
+<path d="M190 270h18" stroke="currentColor" stroke-width="1.2" stroke-opacity="0.3"/>
+<path d="M282 270h18" stroke="currentColor" stroke-width="1.2" stroke-opacity="0.3"/>
+<path d="M288 270h6" stroke="currentColor" stroke-width="6.5" stroke-opacity="0.3"/>
+<path d="M390 270h18" stroke="currentColor" stroke-width="1.2" stroke-opacity="0.3"/>
+<path d="M482 270h18" stroke="currentColor" stroke-width="1.2" stroke-opacity="0.3"/>
+<path d="M488 270h6" stroke="currentColor" stroke-width="6.5" stroke-opacity="0.3"/>
+<path d="M574 270h18" stroke="currentColor" stroke-width="1.2"/>
+<text x="599" y="275" font-size="13" font-weight="400" text-anchor="start" fill="currentColor">決まる</text>
+<path d="M666 270h18" stroke="currentColor" stroke-width="1.2"/>
+<text x="691" y="275" font-size="13" font-weight="400" text-anchor="start" fill="currentColor">決まる</text>
+<text x="20" y="309" font-size="13" font-weight="400" text-anchor="start" fill="currentColor">製品の作業が終わる</text>
+<path d="M190 304h18" stroke="currentColor" stroke-width="1.2"/>
+<text x="215" y="309" font-size="13" font-weight="400" text-anchor="start" fill="currentColor">終わり</text>
+<path d="M282 304h18" stroke="currentColor" stroke-width="1.2" stroke-opacity="0.3"/>
+<path d="M288 304h6" stroke="currentColor" stroke-width="6.5" stroke-opacity="0.3"/>
+<path d="M390 304h18" stroke="currentColor" stroke-width="1.2"/>
+<text x="415" y="309" font-size="13" font-weight="400" text-anchor="start" fill="currentColor">終わり</text>
+<path d="M482 304h18" stroke="currentColor" stroke-width="1.2" stroke-opacity="0.3"/>
+<path d="M488 304h6" stroke="currentColor" stroke-width="6.5" stroke-opacity="0.3"/>
+<path d="M574 304h18" stroke="currentColor" stroke-width="1.2" stroke-opacity="0.3"/>
+<path d="M574 304h12" stroke="currentColor" stroke-width="6.5" stroke-opacity="0.3"/>
+<path d="M666 304h18" stroke="currentColor" stroke-width="1.2" stroke-opacity="0.3"/>
+<path d="M666 304h12" stroke="currentColor" stroke-width="6.5" stroke-opacity="0.3"/>
+</svg>

@@ -1,6 +1,7 @@
 //! 設計書の図を、窓の部品と同じ線と書体で描く（SVG）。太い線は 1 つの図に 1 本の道だけで、あとは細い。
 //! 順番の図は、order.rs の手順を動かした結果から作るので、手順が変われば図も変わる
 
+use super::button::{PUSHES, TURNS as PRESSES};
 use super::cost::{BUDGET, Case};
 use super::hand::{HANDS, TURNS as TOUCHES};
 use super::notes::{EVENTS, situations};
@@ -8,6 +9,7 @@ use super::order::{self, Chip, Step, Way};
 use super::rest::{STATES, TURNS};
 use crate::runtime::keys::{Event, Key, Now, Tell, next};
 use crate::runtime::rest::{self, Do, State, Turn};
+use crate::view::button::{self, Feel, Push};
 use crate::view::font::{Type, letters, outline, width};
 use crate::view::hand::{self, Hand, Spot};
 use crate::view::line::{Point, at};
@@ -532,6 +534,66 @@ fn touch(english: bool) -> (Paper, Say) {
     (to, Say("窓の上の指とマウスの全部。空いたマスはない", "Every way of touching the window. No cell is empty"))
 }
 
+// ---- ボタンの押され方の全部（docs/design.md 11.1） ----
+
+/// 中身はどれも、本物のコードが引く表（src/view/button.rs の next()）から
+fn press(english: bool) -> (Paper, Say) {
+    let (side, step, row, top) = (170.0, 92.0, 34.0, 100.0);
+    let mut to = Paper::new(english, top + row * 7.0 + 14.0);
+    // 押し方ごとの、ありうる様子
+    let columns: Vec<(Feel, Push)> = [Feel::Press, Feel::Hold]
+        .into_iter()
+        .flat_map(|feel| PUSHES.into_iter().filter(move |push| feel == Feel::Hold || matches!(push, Push::Rest | Push::Down)).map(move |push| (feel, push)))
+        .collect();
+    let left = |i: usize| EDGE + side + step * i as f32 + if i >= 2 { 16.0 } else { 0.0 };
+    // 離れていれば細い線、押していれば太い線。長押しは、進んでいる分だけ太い
+    let mark = |to: &mut Paper, push: Push, x: f32, y: f32, shade: f32| {
+        to.line(&format!("M{x} {y}h18"), THIN, shade);
+        match push {
+            Push::Rest => {}
+            Push::Down => to.line(&format!("M{} {y}h6", x + 6.0), BOLD, shade),
+            Push::Filling | Push::Alone => to.line(&format!("M{x} {y}h12"), BOLD, shade),
+        }
+    };
+    to.head(Say("離すと決まる", "Decides on release"), at(left(0), 24.0), Left);
+    to.head(Say("長押しで決まる（hold = true）", "Decides when held (hold = true)"), at(left(2), 24.0), Left);
+    for (i, (_, push)) in columns.iter().enumerate() {
+        mark(&mut to, *push, left(i), 46.0, 1.0);
+        let name = match push {
+            Push::Rest => Say("離れている", "At rest"),
+            Push::Down => Say("押した", "Pressed"),
+            Push::Filling => Say("押し続ける", "Held"),
+            Push::Alone => Say("Enter で進む", "By Enter"),
+        };
+        to.text(name, at(left(i), 68.0), BODY, 1.0, Left);
+    }
+    to.line(&format!("M{EDGE} {}H{}", top - 20.0, WIDE - EDGE), THIN, 0.5);
+    for (j, turn) in PRESSES.iter().enumerate() {
+        let y = top + row * j as f32;
+        let name = match turn {
+            button::Turn::Down => Say("指で押す", "Pressed"),
+            button::Turn::Enter => Say("Enter を押す", "Enter is pressed"),
+            button::Turn::Wait => Say("押したまま待つ", "Kept pressed"),
+            button::Turn::Up => Say("離す", "Released"),
+            button::Turn::Lost => Say("外へ出る、窓が隠れる", "Leaves, or window hides"),
+            button::Turn::Full => Say("0.9 秒たつ", "0.9 seconds pass"),
+            button::Turn::Done => Say("製品の作業が終わる", "The product finishes"),
+        };
+        to.text(name, at(EDGE, y + 5.0), BODY, 1.0, Left);
+        for (i, (feel, push)) in columns.iter().enumerate() {
+            let (next, act) = button::next(*push, *feel, *turn);
+            mark(&mut to, next, left(i), y, if next == *push && act == button::Do::Nothing { 0.3 } else { 1.0 });
+            let act = match act {
+                button::Do::Nothing | button::Do::Sink => continue,
+                button::Do::Tap | button::Do::Fire | button::Do::Complete => Say("決まる", "decides"),
+                button::Do::Finish => Say("終わり", "ends"),
+            };
+            to.text(act, at(left(i) + 25.0, y + 5.0), BODY, 1.0, Left);
+        }
+    }
+    (to, Say("ボタンの押され方の全部。空いたマスはない", "Every way of pressing a button. No cell is empty"))
+}
+
 // ---- 重さの予算（docs/design.md 7.8） ----
 
 fn weight(english: bool) -> (Paper, Say) {
@@ -829,7 +891,7 @@ fn knob(english: bool) -> (Paper, Say) {
 const MARKS_HEAD: Type = Type { size: 13.0, weight: 560.0, gap: 0.0 };
 
 type Figure = fn(bool) -> (Paper, Say);
-const FIGURES: [(&str, Figure); 15] = [("make", make), ("inside", inside), ("paths", paths), ("notes", notes), ("keys", keys), ("weight", weight), ("rests", rests), ("touch", touch), ("meters", meters), ("change", change), ("button", button), ("piece", piece), ("list", list), ("sheath", sheath), ("knob", knob)];
+const FIGURES: [(&str, Figure); 16] = [("make", make), ("inside", inside), ("paths", paths), ("notes", notes), ("keys", keys), ("weight", weight), ("rests", rests), ("touch", touch), ("press", press), ("meters", meters), ("change", change), ("button", button), ("piece", piece), ("list", list), ("sheath", sheath), ("knob", knob)];
 
 /// 図の全部：（ファイルの名前、中身）
 fn figures() -> Vec<(String, String)> {

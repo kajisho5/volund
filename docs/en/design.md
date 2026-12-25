@@ -473,6 +473,13 @@ Touching the window with a finger or a mouse is in one table too, like the keys 
 
 Every order of 15 ways of touching (four at a time, 50,625 orders) goes through the real screen, and "grabbed" and "let go" have to come in pairs every time.
 
+Pressing a button is the same (`next()` in `src/view/button.rs`). It decides only on release, on Enter or when held to the end, and then it is always at rest again, so one press never decides twice:
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="../images/figures/press-en-dark.svg">
+  <img src="../images/figures/press-en-light.svg" width="760" alt="Down the side, seven things: pressed with a finger, Enter pressed, kept pressed, released, leaving or the window hiding, 0.9 seconds passing, and the product finishing its work. Across, the two situations of a button that decides on release and the four of a button that decides when held. All 42 cells hold the next situation and whether it decides. A press is not lost if the product finishes at that very moment">
+</picture>
+
 ### 11.2 The look
 
 Out of 3 proposals shown as images, the one drawn with lines only was chosen. It has a white and a black background.
