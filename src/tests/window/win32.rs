@@ -2,6 +2,7 @@
 
 use super::super::Rig;
 use super::HIDDEN;
+use crate::window::TICKS;
 use std::ffi::c_void;
 use std::ptr::{null, null_mut};
 use std::sync::{Mutex, MutexGuard, PoisonError};
@@ -175,7 +176,8 @@ impl Drop for Peer {
 
 /// OS の知らせを配る。窓の時計が 1 回動いたら、戻る
 pub fn wait_for_clock() {
-    let start = Instant::now();
+    // 文字の入力の窓など、OS が同じスレッドに作った窓の時計も届く。VOLUND の時計が動いたかで見る
+    let (start, before) = (Instant::now(), TICKS.get());
     // SAFETY: Message は、どのビットの並びでも正しい
     let mut message: Message = unsafe { std::mem::zeroed() };
     while start.elapsed() < Duration::from_secs(5) {
@@ -190,7 +192,7 @@ pub fn wait_for_clock() {
         }
         // SAFETY: 同じ
         unsafe { DispatchMessageW(&raw const message) };
-        if message.code == 0x113 {
+        if TICKS.get() != before {
             return;
         }
     }
