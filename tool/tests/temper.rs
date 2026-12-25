@@ -22,6 +22,10 @@ fn what_auval_says() {
     let lost = [HEAD, ("TESTING OPEN TIMES:", "FATAL ERROR: didn't find the component")];
     assert_eq!(au_failures(&auval(&lost, "")).unwrap(), [("TESTING OPEN TIMES".to_string(), "didn't find the component".to_string())]);
 
+    // What it really wrote about an AU whose function is missing
+    let closed = [HEAD, ("TESTING OPEN TIMES:", "COLD:\nFATAL ERROR: OpenAComponent: result: -1,0xFFFFFFFF")];
+    assert_eq!(au_failures(&auval(&closed, "")).unwrap(), [("TESTING OPEN TIMES".to_string(), "OpenAComponent: result: -1,0xFFFFFFFF".to_string())]);
+
     // It failed, whatever the reason. And if it stopped halfway, that is not a pass
     assert_eq!(au_failures(&auval(&[HEAD], "AU VALIDATION FAILED: CORRECT THE ERRORS ABOVE.\n")).map(|all| all.len()), Some(1));
     assert_eq!(au_failures(&auval(&[HEAD], "")), None);

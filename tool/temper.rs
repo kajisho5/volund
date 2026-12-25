@@ -105,7 +105,8 @@ pub fn run(args: &Args, report: &mut Report) -> Done<()> {
 
     let mut results = Vec::new();
     if codes.iter().any(|code| !code.starts_with('C')) {
-        let files = built(&project, report)?;
+        let mut files = built(&project, report)?;
+        files.extend(built_au(&project).filter(|_| codes.contains(&"F03")));
         let mut session = Session { files, codes: &codes, limits, hints: hints(&project, &lock), only_bypass: project.params.len() == 1, au: au(&lock), report };
         results = session.inspect();
     }
@@ -155,13 +156,12 @@ fn limits(project: &Project, report: &mut Report) -> Done<Vec<(&'static str, f64
     Ok(limits)
 }
 
-/// The plug-ins that are built: format and place. The small host opens all of them except AU, which only the official checker looks at
+/// The plug-ins that are built: format and place
 type Files = Vec<(&'static str, PathBuf)>;
 
 /// build/, or if it has nothing for this computer, build/<the name of this computer>/ (when it was made on another computer with forge --target)
 pub fn built(project: &Project, report: &mut Report) -> Done<Files> {
-    let is_wanted = |format: &&str| project.formats.iter().any(|one| one == format) && (*format != "au" || cfg!(target_os = "macos"));
-    let wanted = VALIDATORS.map(|one| one.1).into_iter().filter(is_wanted);
+    let wanted = ["clap", "vst3"].into_iter().filter(|format| project.formats.iter().any(|one| one == format));
     let wanted: Vec<_> = wanted.map(|format| (format, format!("{}{}", project.name, forge::suffix(format).unwrap_or_default()))).collect();
     let own = Target::here().map(|target| format!("build/{}", target.name));
     let is_here = |folder: &str, format: &str, name: &str| is_for_here(&project.root.join(folder), name, &project.name, format);
@@ -170,7 +170,7 @@ pub fn built(project: &Project, report: &mut Report) -> Done<Files> {
     let (made, lost): (Vec<_>, Vec<_>) = wanted.iter().partition(|(format, name)| is_here(&folder, format, name));
     let places = |all: Vec<&(&'static str, String)>| -> Vec<_> { all.into_iter().map(|(format, name)| (*format, format!("{folder}/{name}"))).collect() };
     let (made, lost) = (places(made), places(lost));
-    if made.iter().all(|(format, _)| *format == "au") {
+    if made.is_empty() {
         let expected: Vec<_> = lost.iter().map(|(_, place)| place.as_str()).collect();
         let problem = Problem::new("usage", pick("この PC で開けるプラグインが、build/ にない", "build/ has no plug-in that this computer can open"));
         let problem = problem.expected(if lost.is_empty() { "clap / vst3".to_string() } else { expected.join(" ") });
@@ -181,6 +181,14 @@ pub fn built(project: &Project, report: &mut Report) -> Done<Files> {
         report.skip(format, why);
     }
     Ok(made.into_iter().map(|(format, place)| (format, project.root.join(place))).collect())
+}
+/// The AU, if there is one. The small host does not open it: only the official checker of macOS (F03) looks at it
+fn built_au(project: &Project) -> Option<(&'static str, PathBuf)> {
+    let name = format!("{}{}", project.name, forge::suffix("au")?);
+    let folders = ["build".to_string()].into_iter().chain(Target::here().map(|target| format!("build/{}", target.name)));
+    let is_wanted = cfg!(target_os = "macos") && project.formats.iter().any(|one| one == "au");
+    let folder = folders.map(|folder| project.root.join(folder)).find(|folder| is_wanted && is_for_here(folder, &name, &project.name, "au"))?;
+    Some(("au", folder.join(name)))
 }
 /// Is file in folder for this computer? false if it is for another system or CPU. Whether it is broken shows when it is opened (F01 and F02)
 fn is_for_here(folder: &Path, file: &str, name: &str, format: &str) -> bool {
@@ -559,14 +567,14 @@ fn run_auval(tool: &mut Command, au: &Path) -> io::Result<(String, String)> {
     let ask = || {
         let start = Instant::now();
         loop {
+            // The program that keeps the list still knows the build that was here before, and auval would pass that one. It reads the folders again
+            // when it starts, which it does by itself. If it is not running there is nothing to stop, so how this ends does not matter
+            process::run(Command::new("killall").args(["-9", "AudioComponentRegistrar"]), Duration::from_secs(10))?;
             let said = run_tool(tool)?;
             if !said.0.contains(LOST) || start.elapsed() > Duration::from_secs(30) {
                 return Ok(said);
             }
-            // The program that keeps the list has not seen the new one yet. It reads the folders again when it starts, which it does by itself.
-            // If it is not running there is nothing to stop, so how this ends does not matter
-            process::run(Command::new("killall").args(["-9", "AudioComponentRegistrar"]), Duration::from_secs(10))?;
-            thread::sleep(Duration::from_secs(1));
+            thread::sleep(Duration::from_secs(1)); // it has not read them yet
         }
     };
     install::lend(au, &install::var, ask).map_err(|why| io::Error::new(ErrorKind::ResourceBusy, why))?
