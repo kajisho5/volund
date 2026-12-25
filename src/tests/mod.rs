@@ -26,6 +26,7 @@ mod place;
 mod plate;
 mod blueprint;
 mod button;
+mod note;
 mod notes;
 mod press;
 mod realtime;

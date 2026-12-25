@@ -51,7 +51,7 @@ volund temper             # test the result; --quick runs only the short checks
 | Item | Default | Rules |
 | --- | --- | --- |
 | `id` | required | Lower-case letters, digits, `_` and dots, starting with a letter. Up to 64 characters. Must not start with `volund.`. Never change it after release |
-| `name`, `help` | required | The name (up to 32 characters; keep it short, because it is shown in the window: U04 fails if it is cut off, or has emoji or letters of Arabic, Thai and the like, which show as □), and what it changes and when to use it (up to 200 characters) |
+| `name`, `help` | required | The name (up to 32 characters; keep it short, because it is shown in the window: U04 fails if it is cut off, or has emoji or letters of Arabic, Thai and the like, which show as □), and what it changes and when to use it (up to 200 characters; shown in the window when the mouse rests on the part, so the same letters) |
 | `automate` | `true` | `false` is for things the host must not record, such as a listen switch |
 | `restart` | `false` | `true` is for a parameter that has to start over from `prepare()` when it changes. Use it when the parameter changes the latency. It can no longer be automated |
 | Continuous values: `min`, `max`, `default` | required | `min < max`, and `default` within the range |
