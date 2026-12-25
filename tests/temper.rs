@@ -242,7 +242,8 @@ fn fails(name: &str, wanted: &str) {
     let data = temper(name, HOST, i32::from(!wanted.is_empty()));
     assert_eq!(codes(data.at("problems")), wanted, "{}", data.pretty());
     let is_clap = is_raw(name) || BROKEN_CLAP.iter().any(|one| one.0 == name);
-    for problem in data.at("problems").list() {
+    // a warning comes from the settings, before any format is built, so it names none
+    for problem in data.at("problems").list().iter().filter(|problem| text(problem, "severity") == "error") {
         let found = text(problem, "found");
         assert!(found.contains("CLAP") && (is_clap || found.contains("VST3")), "{found}");
     }
