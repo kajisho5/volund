@@ -2,7 +2,7 @@
 
 use super::motion::Turn;
 use super::time::Head;
-use super::{FIRST_RATE, MEMORY, Part, Pole, TAIL, within};
+use super::{FIRST_RATE, MEMORY, Moving, Part, Pole, TAIL, within};
 use crate::effect::{Context, GRID, MAX_CHANNELS, Setup};
 use crate::memory::Buffer;
 use std::f64::consts::PI;
@@ -26,6 +26,7 @@ pub struct Reverb {
     mix: f32,
     size: f32,
     step: f32,
+    sizing: Moving,
     turn: Turn,
     sway: [f32; MOVING],
     sway_step: [f32; MOVING],
@@ -61,7 +62,7 @@ impl Default for Reverb {
     fn default() -> Self {
         Reverb {
             rate: FIRST_RATE, wait: Buffer::default(), wait_at: 0, wait_head: Head::at(0.0), smear: Buffer::default(), smear_long: [1; SMEARS],
-            lines: Buffer::default(), at: 0, long: [1.0; LINES], next: [1.0; LINES], mix: 0.0, size: 0.0, step: 0.0,
+            lines: Buffer::default(), at: 0, long: [1.0; LINES], next: [1.0; LINES], mix: 0.0, size: 0.0, step: 0.0, sizing: Moving::default(),
             turn: Turn::default(), sway: [0.0; MOVING], sway_step: [0.0; MOVING], depth: 0.0,
             seconds: [1.0; 3], goal: [[0.0; LINES]; 4], now: [[0.0; LINES]; 4], now_step: [[0.0; LINES]; 4], then: [[0.0; LINES]; 4], pull: [0.0; 2], corner: [250.0, 5000.0],
             low_z: [0.0; LINES], high_z: [0.0; LINES], cut: Pole::default(), fresh: true, old: (0.0, [0.0; 2], [0.0; 3]),
@@ -121,6 +122,7 @@ impl Reverb {
         }
         self.seconds[1] = within(seconds, 0.1, 60.0);
         let size = within(size, 0.2, MOST as f32) as f32;
+        self.sizing.note(!self.fresh && (self.mix != 0.0 || size != self.size));
         if self.mix == 0.0 && size != self.size {
             self.size = size;
             self.next = std::array::from_fn(|i| {
@@ -231,6 +233,7 @@ impl Reverb {
                 (self.long, self.mix) = (self.next, 0.0);
             }
         }
+        let _ = self.turn.next(0); // 使うのは頭と終わりだけ。進めておく
         for (sway, step) in self.sway.iter_mut().zip(self.sway_step) {
             *sway += step;
         }
@@ -278,13 +281,14 @@ impl Part for Reverb {
         (self.wait_at, self.at, self.low_z, self.high_z) = (0, 0, [0.0; LINES], [0.0; LINES]);
         self.wait_head = Head::at(self.wait_head.goal());
         (self.long, self.mix, self.fresh) = (self.next, 0.0, true);
-        self.turn = Turn::default();
+        (self.turn, self.sizing) = (Turn::default(), Moving::default());
         self.cut.reset();
     }
     fn tail(&self) -> f64 {
         self.long(TAIL) + self.cut.tail().min(0.1)
     }
     fn memory(&self) -> f64 {
-        self.long(MEMORY) + self.cut.memory() + Turn::MEMORY + 0.4
+        let moving = self.turn.memory(self.rate).max(self.wait_head.memory(self.rate)).max(self.sizing.seconds(self.rate));
+        self.long(MEMORY) + self.cut.memory() + moving + 0.4
     }
 }

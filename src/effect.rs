@@ -98,6 +98,7 @@ pub struct Context {
     pub(crate) grid: i64,
     pub(crate) counted: Cell<bool>, // grid() を読んだことがあるか
     pub(crate) wrote: Cell<bool>, // write() があった
+    pub(crate) deaf: Cell<bool>,  // write() を受け取らない
     pub(crate) requests: Box<[Cell<Option<f64>>]>, // write() で頼まれた値。つまみごと
 }
 
@@ -110,6 +111,7 @@ impl Context {
             grid: 0,
             counted: Cell::new(false),
             wrote: Cell::new(false),
+            deaf: Cell::new(false),
             requests: (0..knobs).map(|_| Cell::new(None)).collect(),
         }
     }
@@ -134,6 +136,9 @@ impl Context {
     }
     /// 製品が自分でつまみの値を決め、ホストに記録させる（学習ボタンなど）。次の格子から効く
     pub fn write<K: Writable>(&self, knob: &K, value: K::Value) {
+        if self.deaf.get() {
+            return;
+        }
         let (slot, value) = knob.request(value);
         self.requests[slot].set(Some(value));
         self.wrote.set(true);

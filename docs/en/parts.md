@@ -17,6 +17,7 @@ Put the parts in your product's struct. They are all called the same way.
 - To call `reset()`, `latency()`, `tail()` and `memory()`, write `use volund::dsp::Part;`.
 - For parts that take left and right together (`next([l, r])`) in mono, pass the same sound twice and use one side.
 - Parts that move, and random numbers, take `cx` in `control()`. They depend on the position in the song, so the same place sounds the same wherever playback starts and however often you export.
+- While the speed of a movement or the interval of an echo keeps moving, everything since it began decides the sound. `memory()` grows for that time only.
 - While the recording switch is on, parts with latency change to a design with latency 0.
 
 An example: a slightly worn echo that gets darker each time. Overwrite the two files made by `volund new worn-echo` and it builds.
@@ -203,7 +204,7 @@ A struct that holds an `Lfo` or the like cannot derive `Default`, so write `impl
 
 | Part | `next` | Answer |
 | --- | --- | --- |
-| `Loudness` | `([l, r])` | Loudness as the ear hears it (LUFS). `momentary()` is 0.4 seconds, `short_term()` 3 seconds, `integrated()` everything. In mono, pass 0 for the other side |
+| `Loudness` | `([l, r])` | Loudness as the ear hears it (LUFS). Call `follow(cx)` in `control()`, and the value is the same wherever playback starts. `momentary()` is 0.4 seconds, `short_term()` 3 seconds, `integrated()` everything. In mono, pass 0 for the other side |
 | `TruePeak` | `(c, x)` → level | The real peak, between the samples |
 | `Together` | `([l, r])` | How alike left and right are. `now()` is 1 for the same sound and −1 for opposite sound |
 | `Fft` | `prepare(s, size)`, `forward(re, im)`, `back(re, im)` | The strength of each frequency. `size` is a power of 2 |
@@ -214,7 +215,7 @@ How accurate the parts are, checked every time by VOLUND's own tests (`src/tests
 
 | Part | What was checked |
 | --- | --- |
-| All | After `reset()`, bit-identical to a new one. Nothing lasts longer than the `tail()` and `memory()` they answer. `next()` allocates no memory. NaN and extreme settings do not break them |
+| All | After `reset()`, bit-identical to a new one. Nothing lasts longer than the `tail()` and `memory()` they answer, even while a knob keeps moving. `next()` allocates no memory. NaN and extreme settings do not break them |
 | `Split` | With 2 to 6 bands, the sum is at the original level to ±0.001 dB |
 | `Quadrature` | Above 20 Hz, within 0.3 degrees of 90 (44.1 to 192 kHz) |
 | `Oversample` | Within 0.002 dB up to 20 kHz. Latency is 39 samples at 2 times, 45 at 4 times and 47 at 8 times; 0 while recording |

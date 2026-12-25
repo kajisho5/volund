@@ -561,6 +561,6 @@ impl Part for Shift {
         self.pair.tail()
     }
     fn memory(&self) -> f64 {
-        self.pair.memory() + Turn::MEMORY
+        self.pair.memory() + self.turn.memory(self.pair.rate)
     }
 }

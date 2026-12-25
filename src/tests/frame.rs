@@ -245,3 +245,22 @@ fn 壊れた値_共通の枠で無限大になったときもその区切りを�
     assert!(out.worst_db(&expected) < -120.0);
     assert!(rig.callbacks() > 0);
 }
+
+/// Auto gain は、ここで測った大きさから決まる。ブロックの長さで丸めが違うと、音も違ってしまう
+#[test]
+fn 枠_大きさの測定は音の渡し方で_1_ビットも変わらない() {
+    let sound = Audio::noise(48000);
+    let measure = |cut: usize| {
+        let mut loud = Loudness::new(48000.0);
+        for block in (0..48000).step_by(4800) {
+            for at in (block..block + 4800).step_by(cut) {
+                loud.add(&sound.0.each_ref().map(|x| &x[at..(at + cut).min(block + 4800)]));
+            }
+            loud.close_block();
+        }
+        loud.lufs().to_bits()
+    };
+    for cut in [1, 7, 32] {
+        assert_eq!(measure(cut), measure(4800), "{cut} サンプルずつ");
+    }
+}

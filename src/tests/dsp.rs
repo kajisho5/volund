@@ -232,7 +232,7 @@ fn all() -> Vec<(&'static str, Box<dyn Run>)> {
         ("TruePeak", rig::<TruePeak>(TruePeak::prepare, |_, _, _| (), |p, x| [0, 1].map(|c| x[c] * p.next(c, x[c])))),
         (
             "Loudness",
-            rig::<Loudness>(Loudness::prepare, |_, _, _| (), |p, x| {
+            rig::<Loudness>(Loudness::prepare, |p, cx, _| p.follow(cx), |p, x| {
                 p.next(x);
                 x.map(|x| x * (p.short_term().max(-60.0) + p.momentary().max(-60.0)) * 0.01)
             }),
@@ -278,6 +278,49 @@ fn 消したあとは_新しく作ったときと_1_ビットも違わない() {
 /// 音のあとを無音にして、答えた秒数で、答えた分だけ下がっているか
 /// `control()` で毎回渡さなくても、`reset()` のあとまで設定が残る。`cx` を渡す部品は、毎回呼ぶ決まりなので除く。
 /// `Smooth` の行き先は、設定でなく、音から計算した値なので、消える
+/// つまみを動かし続けると、動き始めからの全部が、今の音を決める部品がある（速さの変わる揺れ、間隔の変わるこだま）。
+/// その間は `memory()` を伸ばして答え、落ち着いたら元に戻す。短くなっても、しばらくは長いほうを使うのは、エンジンと同じ
+#[test]
+fn 覚えている長さは_つまみを動かしている間も_答えたとおり() {
+    let at = |seconds: f64| grids(seconds, FS) as i64;
+    let (from, to, end) = (at(3.0), at(5.0), at(6.8));
+    let knob = |grid: i64| 0.15 - 0.15 * (0.013 * (grid.clamp(from, to) - from) as f32).cos();
+    let x = noise(8, end as usize * GRID);
+    let mut wrong = Vec::new();
+    for (i, (name, mut long)) in all().into_iter().enumerate() {
+        let mut cx = context(FS);
+        long.prepare(&setup(FS));
+        let (mut want, mut needs, mut need) = (Vec::new(), Vec::new(), 0.0);
+        for grid in 0..end {
+            want.extend(play(&mut *long, &mut cx, grid, knob, x[grid as usize * GRID..][..GRID].iter().copied()));
+            need = long.part().memory().max(need);
+            needs.push(need);
+        }
+        let mut still = all().swap_remove(i).1;
+        still.prepare(&setup(FS));
+        play(&mut *still, &mut cx, 0, |_| knob(end), noise(9, GRID));
+        if long.part().memory() > still.part().memory() + 1e-9 {
+            wrong.push(format!("{name}：落ち着いたのに、{:.3} 秒のまま（{:.3} 秒のはず）", long.part().memory(), still.part().memory()));
+        }
+        for moment in [from + at(0.9), to + at(0.1)] {
+            let start = moment - at(needs[moment as usize]) - 1;
+            if start < 0 {
+                assert!(["Together", "Loudness"].contains(&name), "{name}"); // 覚えている長さが、この試験より長い
+                continue;
+            }
+            let mut late = all().swap_remove(i).1;
+            late.prepare(&setup(FS));
+            let y = play(&mut *late, &mut cx, start, knob, x[start as usize * GRID..].iter().copied());
+            let pairs = y.iter().flatten().zip(want[start as usize * GRID..].iter().flatten()).skip((moment - start) as usize * GRID * 2);
+            let left = db(pairs.fold(0.0, |far, (a, b)| f64::max(far, f64::from((a - b).abs()))) / peak(&want).max(1.0));
+            if left >= -110.0 {
+                wrong.push(format!("{name}：{:.3} 秒前から始めると {left:.1} dB", needs[moment as usize]));
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+}
+
 #[test]
 fn 設定は_消しても残る() {
     const EVERY_TIME: [&str; 9] = ["Smooth", "Shift", "Crush", "Chorus", "Phaser", "Pitch", "Reverb", "Lfo", "Noise"];

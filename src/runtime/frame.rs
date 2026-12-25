@@ -65,7 +65,7 @@ pub(crate) struct Loudness {
     shelf: Biquad,
     highpass: Biquad,
     z: [[f64; 4]; MAX_CHANNELS],
-    sum: f64,
+    sums: [f64; MAX_CHANNELS], // チャンネルごとに、1 サンプルずつ足す。まとめて足すと、ブロックの長さで丸めが変わる
     count: usize,
     blocks: [f64; BLOCKS],
     at: usize,
@@ -97,13 +97,12 @@ impl Loudness {
     pub(crate) fn reset(&mut self) {
         self.z = Default::default();
         self.blocks = [0.0; BLOCKS];
-        (self.sum, self.count, self.at, self.filled) = (0.0, 0, 0, 0);
+        (self.sums, self.count, self.at, self.filled) = ([0.0; MAX_CHANNELS], 0, 0, 0);
     }
 
     pub(crate) fn add(&mut self, x: &[&[f32]]) {
         let (s, h) = (&self.shelf, &self.highpass);
-        for (x, z) in x.iter().zip(&mut self.z) {
-            let mut sum = 0.0;
+        for ((x, z), sum) in x.iter().zip(&mut self.z).zip(&mut self.sums) {
             for &v in *x {
                 let v = f64::from(v);
                 let a = s.b[0] * v + z[0];
@@ -112,9 +111,8 @@ impl Loudness {
                 let b = h.b[0] * a + z[2];
                 z[2] = h.b[1] * a - h.a[0] * b + z[3];
                 z[3] = h.b[2] * a - h.a[1] * b;
-                sum += b * b;
+                *sum += b * b;
             }
-            self.sum += sum;
         }
         self.count += x[0].len();
     }
@@ -126,10 +124,10 @@ impl Loudness {
 
     /// 100 ms ごと
     pub(crate) fn close_block(&mut self) {
-        self.blocks[self.at] = if self.count > 0 { self.sum / self.count as f64 } else { 0.0 };
+        self.blocks[self.at] = if self.count > 0 { self.sums.iter().sum::<f64>() / self.count as f64 } else { 0.0 };
         self.at = (self.at + 1) % BLOCKS;
         self.filled = (self.filled + 1).min(BLOCKS);
-        (self.sum, self.count) = (0.0, 0);
+        (self.sums, self.count) = ([0.0; MAX_CHANNELS], 0);
     }
 
     /// 直近 3 秒。音がなければ -200

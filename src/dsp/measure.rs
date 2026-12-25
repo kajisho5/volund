@@ -2,7 +2,7 @@
 
 use super::over::kaiser;
 use super::{FIRST_RATE, Part, pull, within};
-use crate::effect::{MAX_CHANNELS, Setup};
+use crate::effect::{Context, GRID, MAX_CHANNELS, Setup};
 use crate::memory::Buffer;
 use std::f64::consts::PI;
 
@@ -76,8 +76,9 @@ pub struct Loudness {
     first: [f64; 5],
     second: [f64; 5],
     z: [[[f64; 2]; 2]; MAX_CHANNELS],
-    long: usize, // 0.1 秒のサンプル数
+    long: usize, // 0.1 秒のサンプル数。格子のちょうど何倍か
     count: usize,
+    heard: usize, // そのうち、本当に通した数
     sum: f64,
     parts: [f64; PARTS], // 0.1 秒ごとの強さ。新しいものが前
     ready: usize,
@@ -90,7 +91,7 @@ const ROWS: usize = 900;
 impl Default for Loudness {
     fn default() -> Self {
         Loudness {
-            rate: FIRST_RATE, first: [0.0; 5], second: [0.0; 5], z: Default::default(), long: 4800, count: 0, sum: 0.0,
+            rate: FIRST_RATE, first: [0.0; 5], second: [0.0; 5], z: Default::default(), long: 4800, count: 0, heard: 0, sum: 0.0,
             parts: [0.0; PARTS], ready: 0, rows: Buffer::default(),
         }
     }
@@ -102,7 +103,7 @@ impl Loudness {
     /// 音を始める前に呼ぶ
     pub fn prepare(&mut self, s: &Setup) {
         self.rate = s.rate;
-        self.long = (0.1 * s.rate).round().max(1.0) as usize;
+        self.long = (0.1 * s.rate / GRID as f64).round().max(1.0) as usize * GRID;
         self.rows = s.buffer(ROWS);
         // 規格の係数（48 kHz）を、どのサンプルレートでも同じ形になるように作り直したもの
         let k = (PI * 1_681.974_450_955_533 / s.rate).tan();
@@ -114,6 +115,10 @@ impl Loudness {
         let a0 = 1.0 + k / q + k * k;
         self.second = [1.0, -2.0, 1.0, 2.0 * (k * k - 1.0) / a0, (1.0 - k / q + k * k) / a0];
         self.reset();
+    }
+    /// `control()` で毎回呼ぶ。0.1 秒ごとの区切りを、曲の位置に合わせる。どこから再生しても、同じ所で同じ値になる
+    pub fn follow(&mut self, cx: &Context) {
+        self.count = cx.grid().rem_euclid((self.long / GRID) as i64) as usize * GRID + self.count % GRID;
     }
     /// 1 サンプル進める。左右の音を一緒に渡す。1 チャンネルなら、もう片方は 0
     #[inline]
@@ -127,14 +132,14 @@ impl Loudness {
             }
             self.sum += v * v;
         }
-        self.count += 1;
+        (self.count, self.heard) = (self.count + 1, self.heard + 1);
         if self.count >= self.long {
             self.part();
         }
     }
     fn part(&mut self) {
-        let power = std::mem::take(&mut self.sum) / self.count as f64;
-        self.count = 0;
+        let power = std::mem::take(&mut self.sum) / self.heard as f64;
+        (self.count, self.heard) = (0, 0);
         self.parts.copy_within(..PARTS - 1, 1);
         self.parts[0] = power;
         self.ready = (self.ready + 1).min(PARTS);
@@ -171,7 +176,7 @@ impl Loudness {
 }
 impl Part for Loudness {
     fn reset(&mut self) {
-        (self.z, self.count, self.sum, self.parts, self.ready) = (Default::default(), 0, 0.0, [0.0; PARTS], 0);
+        (self.z, self.count, self.heard, self.sum, self.parts, self.ready) = (Default::default(), 0, 0, 0.0, [0.0; PARTS], 0);
         self.rows.fill([0.0; 2]);
     }
     fn tail(&self) -> f64 {
@@ -179,7 +184,7 @@ impl Part for Loudness {
     }
     /// `momentary` と `short_term` の分。`integrated` は初めからの全部を覚えるので、音を変えるのには使わない
     fn memory(&self) -> f64 {
-        3.2
+        3.3
     }
 }
 

@@ -1,13 +1,13 @@
 //! 揺れと乱数。曲の位置で決まるので、同じ所は、どこから再生しても同じになる
 
-use super::{FIRST_RATE, MEMORY, Part, TAIL, within};
+use super::{FIRST_RATE, MEMORY, Moving, Part, TAIL, within};
 use crate::effect::{Context, GRID, MAX_CHANNELS, Setup};
 use std::f64::consts::PI;
 
 /// 揺れの進み具合。1 が 1 周で、曲の頭から数え続ける。
 ///
 /// 速さが動いている間は、今の所から続ける。速さが落ち着いたら、曲の位置で決まる所へ、短い間に移る。
-/// だから、覚えておくのは `Turn::MEMORY` 秒だけでよい
+/// だから、速さが落ち着いていれば、覚えておくのは 0.2 秒だけでよい。動いている間は、動き始めから
 #[derive(Clone, Debug)]
 pub(super) struct Turn {
     at: [f64; MAX_CHANNELS],
@@ -15,13 +15,14 @@ pub(super) struct Turn {
     head: f64,                 // 格子の頭での goal
     step: f64,
     still: f64, // 速さが落ち着いてからの秒数
+    moving: Moving,
     mix: [f64; MAX_CHANNELS], // at から goal へ、どこまで移ったか
     mix_step: f64,
     fresh: bool,
 }
 impl Default for Turn {
     fn default() -> Self {
-        Turn { at: [0.0; MAX_CHANNELS], goal: [0.0; MAX_CHANNELS], head: 0.0, step: 0.0, still: 0.0, mix: [0.0; MAX_CHANNELS], mix_step: 0.0, fresh: true }
+        Turn { at: [0.0; MAX_CHANNELS], goal: [0.0; MAX_CHANNELS], head: 0.0, step: 0.0, still: 0.0, moving: Moving::default(), mix: [0.0; MAX_CHANNELS], mix_step: 0.0, fresh: true }
     }
 }
 const SETTLE: f64 = 0.1; // 秒。速さがこれだけ動かなければ、落ち着いたとみなす
@@ -57,7 +58,11 @@ impl Look {
 }
 
 impl Turn {
-    pub(super) const MEMORY: f64 = 0.2;
+    const MEMORY: f64 = 0.2;
+    /// 今の所を決めている、いちばん古い時までの秒数
+    pub(super) fn memory(&self, rate: f64) -> f64 {
+        Self::MEMORY + self.moving.seconds(rate)
+    }
 
     /// 格子の頭で 1 回。`goal` は曲の位置で決まる所、`step` は 1 サンプルで進む分
     pub(super) fn head(&mut self, goal: f64, step: f64, rate: f64) {
@@ -73,6 +78,7 @@ impl Turn {
         } else {
             self.still = 0.0;
         }
+        self.moving.note(self.at[0] != goal);
         (self.goal, self.head, self.step) = ([goal; MAX_CHANNELS], goal, step);
         let [now, then] = [0.0, grid / rate].map(|on| ((self.still + on - SETTLE) / MOVE).clamp(0.0, 1.0));
         (self.mix, self.mix_step) = ([now; MAX_CHANNELS], (then - now) / grid);
@@ -193,7 +199,7 @@ impl Part for Lfo {
         0.0
     }
     fn memory(&self) -> f64 {
-        Turn::MEMORY
+        self.turn.memory(self.rate)
     }
 }
 

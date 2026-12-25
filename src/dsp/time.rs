@@ -1,7 +1,7 @@
 //! 音を遅らせて作る部品
 
 use super::motion::Turn;
-use super::{FIRST_RATE, MEMORY, Part, Pole, TAIL, within};
+use super::{FIRST_RATE, MEMORY, Moving, Part, Pole, TAIL, within};
 use crate::effect::{Context, GRID, MAX_CHANNELS, Setup};
 use crate::memory::Buffer;
 use std::f64::consts::PI;
@@ -86,20 +86,28 @@ pub(super) struct Head {
     next: f64,
     mix: f32,
     fresh: bool,
+    moving: Moving,
 }
 impl Head {
     pub(super) const SECONDS: f64 = 0.05;
     /// `samples` の所にある、まだ使っていない読み口。使う前に行き先が変われば、移らずに、すぐそこから始める
     pub(super) const fn at(samples: f64) -> Head {
-        Head { now: samples, next: samples, mix: 0.0, fresh: true }
+        Head { now: samples, next: samples, mix: 0.0, fresh: true, moving: Moving { grids: 0 } }
     }
-    /// 行き先を決める。移っている途中なら、着いてから次へ向かう
+    /// 格子の頭で、行き先を決める。移っている途中なら、着いてから次へ向かう
     pub(super) fn to(&mut self, samples: f64) {
         if self.fresh {
             *self = Head::at(samples);
-        } else if self.mix == 0.0 && samples != self.now {
+            return;
+        }
+        self.moving.note(self.mix != 0.0 || samples != self.now);
+        if self.mix == 0.0 && samples != self.now {
             (self.next, self.mix) = (samples, f32::MIN_POSITIVE);
         }
+    }
+    /// 今の所を決めている、いちばん古い時までの秒数
+    pub(super) fn memory(&self, rate: f64) -> f64 {
+        Self::SECONDS + self.moving.seconds(rate)
     }
     /// 向かっている所
     pub(super) fn goal(&self) -> f64 {
@@ -197,7 +205,7 @@ impl Part for Echo {
         repeats(self.seconds, self.back.into(), TAIL) + Head::SECONDS + self.low.tail().min(0.1)
     }
     fn memory(&self) -> f64 {
-        repeats(self.seconds, self.back.into(), MEMORY) + 2.0 * Head::SECONDS + self.low.memory()
+        repeats(self.seconds, self.back.into(), MEMORY) + Head::SECONDS + self.head[0].memory(self.rate) + self.low.memory()
     }
 }
 
@@ -271,7 +279,7 @@ impl Part for Chorus {
         repeats(self.long(), self.back.into(), TAIL)
     }
     fn memory(&self) -> f64 {
-        repeats(self.long(), self.back.into(), MEMORY) + Turn::MEMORY
+        repeats(self.long(), self.back.into(), MEMORY) + self.turn.memory(self.rate)
     }
 }
 
@@ -347,7 +355,7 @@ impl Part for Phaser {
         self.long(TAIL)
     }
     fn memory(&self) -> f64 {
-        self.long(MEMORY) + Turn::MEMORY
+        self.long(MEMORY) + self.turn.memory(self.rate)
     }
 }
 
@@ -396,6 +404,6 @@ impl Part for Pitch {
         WINDOW + 0.001
     }
     fn memory(&self) -> f64 {
-        WINDOW + Turn::MEMORY
+        WINDOW + self.turn.memory(self.rate)
     }
 }

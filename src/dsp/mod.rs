@@ -51,6 +51,8 @@ mod shape;
 mod stereo;
 mod time;
 
+use crate::effect::GRID;
+
 pub use filter::{Dc, Filter, Ladder, Pole, Quadrature, Shift, Slope, Split};
 pub use level::{Compressor, Follower, Gate, Limiter, Smooth, Transient};
 pub use measure::{Fft, Loudness, Together, TruePeak};
@@ -107,4 +109,20 @@ fn decay(r: f64, fall: f64, rate: f64) -> f64 {
 /// 時定数（ミリ秒）で近づくときの、1 サンプルの進み方
 fn pull(milliseconds: f64, rate: f64) -> f64 {
     if milliseconds <= 0.0 { 1.0 } else { 1.0 - (-1000.0 / (milliseconds * rate)).exp() }
+}
+
+/// 着くまで曲がらない動き（読み口の移り、揺れのつなぎ）が、いつから続いているか。
+/// 続いている間は、始まりからの全部が今の音を決めるので、その分だけ `memory()` を伸ばす
+#[derive(Clone, Copy, Debug, Default)]
+struct Moving {
+    grids: u32,
+}
+impl Moving {
+    /// 格子の頭で 1 回
+    fn note(&mut self, moving: bool) {
+        self.grids = if moving { self.grids.saturating_add(1) } else { 0 };
+    }
+    fn seconds(self, rate: f64) -> f64 {
+        f64::from(self.grids) * GRID as f64 / rate.max(1.0)
+    }
 }

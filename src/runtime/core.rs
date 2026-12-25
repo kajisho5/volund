@@ -128,7 +128,9 @@ impl Core {
     }
     /// 今のつまみを渡してから、音を忘れさせる。残る長さが設定で決まる製品も、このあとすぐに、正しく答えられる
     pub(crate) fn start_over(&mut self) {
+        self.cx.deaf.set(true); // 製品が、忘れる前の音から決めた値は、受け取らない
         self.control();
+        self.cx.deaf.set(false);
         self.reset();
     }
     #[inline]

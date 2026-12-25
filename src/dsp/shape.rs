@@ -156,6 +156,6 @@ impl Part for Crush {
         2.0 / (self.step * self.rate)
     }
     fn memory(&self) -> f64 {
-        2.0 / (self.step * self.rate) + Turn::MEMORY
+        2.0 / (self.step * self.rate) + self.turn.memory(self.rate)
     }
 }
