@@ -845,7 +845,7 @@ Without a word about the window in `volund.toml`, everything lines up by itself.
 | `v-button` | `[[action]]` (5.5) |
 | `v-own` | A part from the code of the product (11.2) |
 
-Every part with a value can be dragged, turned with the wheel, set to its default with a double click, typed into, and moved with the arrow keys. The `help` text is shown as an explanation and also serves as the name for screen readers.
+Every part with a value can be dragged, turned with the wheel, set to its default with a double click, typed into, and moved with the arrow keys. Its `help` comes up along the edge of the window when the mouse has rested on it for 0.7 seconds, or when the Tab key came to it, and goes when the part is used. The `help` of a button is shown the same way.
 
 | Action | Knobs | Steps |
 | --- | --- | --- |
@@ -1142,7 +1142,7 @@ volund.action("learn", "start");   // calls an [[action]]
 - Only this API will be promised. The text that the page and VOLUND exchange is not.
 - Traffic to the outside is stopped by the settings of the page (`default-src 'none'` in the Content-Security-Policy).
 - Whatever comes from the page is checked for length, number and range before it is used. Up to 1 MB at a time.
-- Japanese text input, screen readers and showing `help` are still to come in the light window too.
+- Japanese text input and screen readers are still to come in the light window too.
 
 ### 11.5 How hosts open the window
 

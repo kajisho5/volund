@@ -20,6 +20,7 @@ mod order;
 mod place;
 mod plate;
 mod button;
+mod note;
 mod notes;
 mod press;
 mod realtime;

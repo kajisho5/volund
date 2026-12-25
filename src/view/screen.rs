@@ -11,6 +11,7 @@ use crate::view::font;
 use crate::view::hand::{self, Do, Hand, Spot, Turn};
 use crate::view::line::{Area, Point, at};
 use crate::view::motion::{Leap, Spring, ease, mix, span};
+use crate::view::note::{Note, Topic};
 use crate::runtime::taste::{CYCLE, Wave};
 use crate::runtime::wire::News;
 use crate::view::parts::{Face, HEAD, Heard, Kind, MARGIN, Mood, Paper, Pose, Press, Shows, Typing};
@@ -107,6 +108,7 @@ pub(crate) struct Screen {
     typing: Option<Typing>,
     bar: Option<Bar>, // the name of the sound
     wants: Vec<Want>, // what was asked about the sounds and has not been handed over yet
+    note: Note,
     pub canvas: Canvas,
 }
 
@@ -137,7 +139,7 @@ impl Screen {
         let buttons = face.buttons.iter().map(button).collect();
         let mut screen = Screen {
             face, width: 0, height: 0, paper: Paper { theme, zoom, shift: at(0.0, 0.0) }, poses, meters, given, grabbed: Vec::new(), buttons, pressed: Vec::new(), over: None, page: 0, slide: Spring::new(0.0), tab, taste: None, shown: values.into(), turned: false, stale, hold: None, open: None,
-            focus: None, typing: None, bar, wants: Vec::new(), canvas: Canvas::new(0, 0, theme.ground),
+            focus: None, typing: None, bar, wants: Vec::new(), note: Note::new(), canvas: Canvas::new(0, 0, theme.ground),
         };
         for i in 0..screen.meters.len() {
             screen.give(i);
@@ -197,6 +199,7 @@ impl Screen {
         self.canvas.show(1, self.tabs());
         self.show_meters();
         self.stale.fill(true);
+        self.explain();
         self.redraw();
     }
     fn tabs(&self) -> Vec<Mark> {
@@ -472,6 +475,14 @@ impl Screen {
                 moving = true;
             }
         }
+        let (went, opens) = self.note.step(seconds);
+        if let Some((help, from)) = opens.and_then(|topic| self.help(topic)) {
+            self.note.tell(help, from, (self.face.width, self.face.height));
+        }
+        if went {
+            self.explain();
+            moving = true;
+        }
         if let Some(bar) = &mut self.bar {
             let (waits, gone) = bar.step(seconds);
             *self.stale.last_mut().unwrap_or(&mut false) |= gone;
@@ -523,6 +534,20 @@ impl Screen {
             let marks = self.face.bar_lens.paper(&self.paper).draw(|to| bar.draw(to, self.focus == Some(from + self.buttons.len())));
             self.canvas.show(self.list_at() + 1, marks);
         }
+    }
+
+    /// The help of a part, and where the part is
+    fn help(&self, topic: Topic) -> Option<(&'static str, Area)> {
+        let (help, area) = match topic {
+            Topic::Part(i) => (self.face.param(i).help, self.face.parts[i].lens.real(self.face.parts[i].area)),
+            Topic::Button(i) => (self.face.info().actions[self.face.buttons[i].action].help, self.face.buttons[i].lens.real(self.face.buttons[i].area)),
+        };
+        (!help.is_empty()).then_some((help, area))
+    }
+    /// Draws the help again
+    fn explain(&mut self) {
+        let marks = if self.note.is_seen() { self.paper.draw(|to| self.note.draw(to, (self.face.width, self.face.height))) } else { Vec::new() };
+        self.canvas.show(self.list_at() + 2, marks);
     }
 
     /// Draws the opened list again
@@ -625,6 +650,11 @@ impl Screen {
             (Do::Nudge, _) => self.wheel(touch, acts),
             (Do::Grab | Do::Default | Do::Pull | Do::Free | Do::Decide | Do::Pass, _) => unreachable!("what is pressed and the table disagree"),
         }
+        match touch.phase {
+            Phase::Down | Phase::Wheel => self.note.used(),
+            Phase::Leave => self.note.point(None),
+            Phase::Over | Phase::Move | Phase::Up => {}
+        }
         if touch.phase == Phase::Leave
             && let Some(i) = self.over.take()
         {
@@ -680,6 +710,12 @@ impl Screen {
     /// Passed over it without pressing
     fn hover(&mut self, touch: &Touch, acts: &mut Vec<Act>) {
         self.follow(touch.at);
+        let topic = self.aim(touch.at).filter(|_| self.typing.is_none()).and_then(|hold| match hold {
+            Hold::Drag { part, .. } | Hold::Press(part) => Some(Topic::Part(part)),
+            Hold::Button(i) => Some(Topic::Button(i)),
+            Hold::Page(_) | Hold::Meter(_) | Hold::Bar(_) | Hold::Choose => None,
+        });
+        self.note.point(topic.filter(|&topic| self.help(topic).is_some()));
         let touch = &Touch { phase: Phase::Over, ..*touch };
         let over = self.face.over(self.page, touch.at).filter(|_| self.open.is_none());
         if let Some(before) = self.over.filter(|_| self.over != over) {
@@ -776,6 +812,13 @@ impl Screen {
     /// true if it was used. What was not used goes back to the host
     pub(crate) fn key(&mut self, key: Key, fine: bool, acts: &mut Vec<Act>) -> bool {
         let used = self.pass(key, fine, acts);
+        if used && key == Key::Tab {
+            let parts = self.face.parts.len();
+            let topic = self.focus.and_then(|i| if i < parts { Some(Topic::Part(i)) } else { (i < parts + self.buttons.len()).then_some(Topic::Button(i - parts)) });
+            self.note.point(topic.filter(|&topic| self.help(topic).is_some()));
+        } else if used {
+            self.note.used();
+        }
         self.redraw();
         used
     }
