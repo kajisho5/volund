@@ -27,6 +27,7 @@ mod kit;
 mod view;
 mod vst3;
 mod wire;
+mod words;
 pub(crate) mod window;
 
 use crate::effect::{Block, Context, Effect, Setup, Transport};

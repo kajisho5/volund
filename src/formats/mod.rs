@@ -5,12 +5,13 @@ pub(crate) mod au;
 pub(crate) mod clap;
 pub(crate) mod vst3;
 
-use crate::runtime::inspect::{Inspector, Look, Place};
+use crate::runtime::inspect::{Inspector, Look, Place, Word};
 use crate::runtime::instance::{Instance, Product, Stage, last_panic, shielded};
 use crate::runtime::room::Room;
 use crate::runtime::text::copy_text;
 use crate::view::parts::Face;
-use crate::view::screen::still;
+use crate::view::line::Area;
+use crate::view::screen::Screen;
 use std::ffi::{c_char, c_int, c_void};
 use std::ptr::null_mut;
 
@@ -78,13 +79,34 @@ impl<T> Unit<T> {
             let (it, look) = unsafe { (&(*this.cast::<Unit<T>>()).it, &mut *look) };
             let _ = shielded(|| {
                 let values: Vec<f64> = (0..it.info().params.len()).map(|i| it.value(i)).collect();
-                still(it.info(), look, &values, || it.taste(), |hear| it.play(&values, hear), None);
+                let mut screen = Screen::of(it.info(), look, &values);
+                (look.width, look.height) = (screen.width as c_int, screen.height as c_int);
                 if !to.is_null() {
+                    screen.settle(look, &values, || it.taste(), |hear| it.play(&values, hear));
                     // SAFETY: to には、大きさのとおりの場所がある
-                    let to = unsafe { std::slice::from_raw_parts_mut(to, look.width as usize * look.height as usize) };
-                    still(it.info(), look, &values, || it.taste(), |hear| it.play(&values, hear), Some(to));
+                    screen.paint_into(unsafe { std::slice::from_raw_parts_mut(to, screen.width * screen.height) });
                 }
             });
+        }
+        unsafe extern "C" fn words<T>(this: *mut c_void, look: *const Look, to: *mut Word, room: c_int) -> c_int {
+            // SAFETY: 同じ。look は読めて、to には room 個書ける
+            let (it, look) = unsafe { (&(*this.cast::<Unit<T>>()).it, &*look) };
+            let words = shielded(|| {
+                let values: Vec<f64> = (0..it.info().params.len()).map(|i| it.value(i)).collect();
+                let mut screen = Screen::of(it.info(), look, &values);
+                screen.settle(look, &values, || it.taste(), |hear| it.play(&values, hear));
+                screen.words()
+            });
+            let words = words.unwrap_or_default();
+            for (i, (part, said)) in words.iter().enumerate().take(usize::try_from(room).unwrap_or(0)) {
+                let Area { x0, y0, x1, y1 } = said.area;
+                let part = part.map_or(-1, |part| part as c_int);
+                let mut word = Word { part, cut: said.cut.into(), lost: said.lost as c_int, x: x0, y: y0, width: x1 - x0, height: y1 - y0, text: [0; 160] };
+                copy_text(&mut word.text, &said.text);
+                // SAFETY: 同じ
+                unsafe { to.add(i).write(word) };
+            }
+            words.len() as c_int
         }
         unsafe extern "C" fn part<T>(this: *mut c_void, index: c_int, to: *mut Place) -> c_int {
             // SAFETY: 同じ。to には 1 つ書ける
@@ -105,7 +127,7 @@ impl<T> Unit<T> {
             shielded(|| unit.room.enter().map_or(0, |sound| sound.stage.engine().heeded())).unwrap_or(0)
         }
         Inspector {
-            this: this.cast_mut().cast(), force: force::<T>, memory: memory::<T>, spared: spared::<T>, trouble, look: look::<T>, part: part::<T>,
+            this: this.cast_mut().cast(), force: force::<T>, memory: memory::<T>, spared: spared::<T>, trouble, look: look::<T>, part: part::<T>, words: words::<T>,
             press: press::<T>, heeded: heeded::<T>,
         }
     }

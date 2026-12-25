@@ -31,6 +31,12 @@ fn both_themes_and_the_parts() {
         fs::read(scene.path(image)).unwrap()
     });
     assert_ne!(light, dark);
+    // 描いた文字を、場所と一緒に、数字で読める
+    let words = said.at("words").list();
+    let of = |id: &str| words.iter().filter(|word| text(word, "of") == id).map(|word| text(word, "text")).collect::<Vec<_>>();
+    assert_eq!((of("drive"), of("shape"), of("volund.bypass")), (vec!["Drive", "0.0", "dB"], vec!["Soft", "Hard"], vec!["Bypass"]));
+    assert_eq!((text(&words[0], "text"), words[0].at("of")), ("Temper Test", &Value::Null));
+    assert!(words.iter().all(|word| word.at("cut").flag() == Some(false) && word.at("missing").whole() == Some(0)));
     // 部品は、窓の中に、重ならずに並ぶ（U04）
     let area = |part: &Value| ["x", "y", "width", "height"].map(|key| part.at(key).number().unwrap());
     let parts: Vec<_> = said.at("parts").list().iter().map(area).collect();
@@ -117,4 +123,17 @@ fn mistakes() {
     assert_eq!(summary(&sample("raw_none").json(&["look"], 1)), "画面を描けない"); // VOLUND で作っていない
     fs::remove_dir_all(scene.path("build")).unwrap();
     assert_eq!(text(only(&scene.json(&["look"], 2)), "fix"), "volund forge");
+}
+
+/// 絵を見なくても、読めない文字が分かる
+#[test]
+fn words_nobody_can_read() {
+    let said = product("window_strange").json(&["look", "--theme", "light", "--lang", "en"], 0);
+    let problem = &said.at("problems").list()[0];
+    assert_eq!((text(problem, "code"), text(problem, "severity"), text(problem, "found")), ("U04", "warning", "drive"));
+    assert!(text(problem, "title").contains("歪み"), "{}", said.pretty());
+    let word = said.at("words").list().iter().find(|word| text(word, "of") == "drive").unwrap();
+    assert_eq!((text(word, "text"), word.at("missing").whole()), ("歪み", Some(2)));
+    let said = product("window_long").json(&["look", "--theme", "light", "--set", "shape=A Name Longer Than the Window"], 0);
+    assert!(said.at("words").list().iter().any(|word| text(word, "of") == "shape" && word.at("cut").flag() == Some(true)), "{}", said.pretty());
 }

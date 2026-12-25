@@ -32,7 +32,7 @@ pub(super) static SAMPLE: PluginInfo = PluginInfo {
 };
 const INFO_COPY: PluginInfo = crate::tests::info(false);
 
-fn defaults(info: &PluginInfo) -> Vec<f64> {
+pub(super) fn defaults(info: &PluginInfo) -> Vec<f64> {
     info.params.iter().map(ParamInfo::default_host).collect()
 }
 
@@ -143,7 +143,7 @@ fn 画面_選ぶ線は太くなってから動く() {
 }
 
 /// どのつまみも、使えるものなら同じ 1 つの見た目にした製品
-fn with_look(name: &'static str) -> &'static PluginInfo {
+pub(super) fn with_look(name: &'static str) -> &'static PluginInfo {
     static MADE: Mutex<BTreeMap<&str, &'static PluginInfo>> = Mutex::new(BTreeMap::new());
     MADE.lock().unwrap().entry(name).or_insert_with(|| {
         let look: &'static Look = Box::leak(Box::new(look::find(name).unwrap()));
@@ -435,7 +435,7 @@ fn 画面_切り替えの見た目_全部() {
 }
 
 /// `count` 個のつまみを、自動で 8 個ずつ分けた製品と、自分で分けた製品
-fn with_pages(count: u32, auto_pages: bool) -> &'static PluginInfo {
+pub(super) fn with_pages(count: u32, auto_pages: bool) -> &'static PluginInfo {
     let mut params = SAMPLE.params[..3].to_vec();
     params.extend((0..count).map(|i| match i % 5 {
         4 => ParamInfo { slot: Some(i as usize), ..stepped(100 + i, "x", "Shape", &["Soft", "Hard"]) },

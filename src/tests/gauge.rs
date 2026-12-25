@@ -17,7 +17,7 @@ const FRAME: f32 = 1.0 / 60.0;
 const RATE: f32 = 48000.0;
 
 /// この見せ方の、できるだけ字の長くなるもの
-fn readout(gauge: &'static Gauge, slot: usize) -> ReadoutInfo {
+pub(super) fn readout(gauge: &'static Gauge, slot: usize) -> ReadoutInfo {
     let reading = match gauge.reads {
         Reads::Sound => [Reading::Input, Reading::Output][slot % 2],
         Reads::Drop => Reading::Drop { slot, max: 48.0 },

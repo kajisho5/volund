@@ -60,7 +60,7 @@ pub fn is_code(text: &str) -> bool {
     CODES.contains(&text)
 }
 fn is_by_host(code: &str) -> bool {
-    SOUND.contains(&code) || matches!(code, "S14" | "P04" | "R01" | "R05")
+    SOUND.contains(&code) || matches!(code, "S14" | "P04" | "R01" | "R05" | "U02" | "U04")
 }
 fn validator(code: &str) -> Option<&'static str> {
     VALIDATORS.iter().find(|one| one.0 == code).map(|one| one.1)
@@ -73,7 +73,8 @@ pub fn not_yet(code: &str) -> Option<&'static str> {
         "F03" if !cfg!(target_os = "macos") => pick("auval は macOS にしかない", "auval exists only on macOS"),
         "P05" | "R02" | "R03" | "R04" | "F03" => pick("この検査を、まだ作っていない", "this check is not implemented yet"),
         "F04" | "F05" => pick("AAX を作る部分は、まだない", "building AAX is not implemented yet"),
-        _ if code.starts_with('U') => pick("画面を、まだ作っていない", "the window is not implemented yet"),
+        "U01" | "U06" => pick("自分で書く画面（ui/index.html）を、まだ作っていない", "your own window (ui/index.html) is not implemented yet"),
+        "U03" | "U05" => pick("この検査を、まだ作っていない", "this check is not implemented yet"),
         _ => return None,
     })
 }

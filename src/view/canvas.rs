@@ -241,6 +241,17 @@ impl<'a> Brush<'a> {
     }
 }
 
+/// 描いた文字 1 つを読み戻したもの。場所は、大文字の上から、文字の下の線まで
+#[derive(Clone, Debug)]
+pub(crate) struct Said {
+    pub text: String,
+    pub area: Area,
+    /// 入りきらずに、途中で切れているか
+    pub cut: bool,
+    /// 書体になく、□ になった文字の数
+    pub lost: usize,
+}
+
 /// 描くもの 1 つ
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct Mark {
@@ -321,6 +332,20 @@ impl Canvas {
         }
         old.for_each(|item| self.spoil_item(&item));
         self.groups[group] = items;
+    }
+
+    /// 描いてある文字と、その組。見えないものは除く
+    pub(crate) fn words(&self) -> impl Iterator<Item = (usize, Said)> {
+        let marks = self.groups.iter().enumerate().flat_map(|(group, items)| items.iter().map(move |item| (group, &item.mark)));
+        marks.filter_map(|(group, mark)| {
+            let Shape::Text { text, from, how } = &mark.shape else { return None };
+            let wide = font::width(text, *how) - how.gap;
+            let area = Area { x0: from.x, y0: from.y - how.size * font::TALL, x1: from.x + wide, y1: from.y };
+            let seen = area.cut(&mark.clip);
+            let is_seen = mark.ink.dense > 0 && seen.x0 < seen.x1 && seen.y0 < seen.y1;
+            let cut = text.ends_with('…') || seen.x0 > area.x0 + 1.0 || seen.x1 < area.x1 - 1.0;
+            is_seen.then(|| (group, Said { text: text.clone(), area, cut, lost: font::lost(text) }))
+        })
     }
 
     /// 全部を塗り直す

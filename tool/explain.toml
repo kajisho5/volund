@@ -559,18 +559,19 @@ example = """
 <img src="logo.png">                      <!-- OK -->"""
 
 [U02]
-title = ["部品とパラメータが、結び付いていない", "A part of the window has no parameter, or the other way round"]
+title = ["窓から動かせないつまみがある", "A parameter cannot be moved in the window"]
 why = [
-  "部品の param が volund.toml の id と違うか、画面から動かせないパラメータがある。",
-  "The param of a part is not an id in volund.toml, or a parameter cannot be changed from the window.",
+  "[[page]] を自分で書くと、そこに書いたつまみだけが窓に並ぶ。書き忘れたものは、DAW の一覧からしか動かせない。",
+  "When you write [[page]] yourself, only the parameters listed there are in the window. One you forgot can be moved only from the list in the DAW.",
 ]
 fix = [
-  "param を id に合わせ、足りないパラメータの部品を足す。",
-  "Match param to the id, and add parts for the missing parameters.",
+  "足りない ID を、どれかの [[page]] の params に足す。[[page]] を全部消せば、自動で並ぶ。",
+  "Add the missing id to params of a [[page]]. Or remove every [[page]] to have them laid out automatically.",
 ]
 example = """
-<v-knob param="Drive"></v-knob>  <!-- NG -->
-<v-knob param="drive"></v-knob>  <!-- OK -->"""
+[[page]]
+name = "Main"
+params = ["drive", "tone", "shape", "volund.mix", "volund.output"]"""
 
 [U03]
 title = ["キーボードだけでは動かせない所がある", "Some of the window cannot be used with the keyboard"]
@@ -586,17 +587,17 @@ example = """
 <v-knob param="drive"></v-knob>"""
 
 [U04]
-title = ["拡大か縮小で、はみ出すか重なる", "Parts overflow or overlap when the window is scaled"]
+title = ["窓の文字が切れるか、□ になるか、重なる", "Text in the window is cut off, shown as □, or overlaps"]
 why = [
-  "位置や大きさを、画素の数で決め打ちしている。",
-  "Positions or sizes are fixed in pixels.",
+  "名前か段階の名前が、部品の幅より長い。または、窓の書体にない文字（今は日本語など）を使っている。",
+  "A name or a step name is longer than its part. Or it has a character the font of the window lacks, such as Japanese for now.",
 ]
 fix = [
-  "v-panel に並べ方を任せるか、grid か flex で並べる。",
-  "Let v-panel lay the parts out, or use grid or flex.",
+  "名前を短くし、英数字にする。どこに何が描かれたかは、volund look --json の words で分かる。くわしい説明は help に書く。",
+  "Use a shorter name in Latin letters and digits. words in volund look --json tells what was drawn and where. Put the details in help.",
 ]
 example = """
-<v-panel><v-knob param="drive"></v-knob><v-knob param="tone"></v-knob></v-panel>"""
+name = "Auto Gain"  # NG: "Automatic Gain Compensation Mode""""
 
 [U05]
 title = ["初めて開いたとき・プリセットがないとき・失敗したときの表示がない", "Nothing is shown at first start, without presets, or after a failure"]

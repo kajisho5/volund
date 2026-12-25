@@ -21,6 +21,21 @@ pub fn options() -> Vec<Opt> {
     ]
 }
 
+/// 絵を見ない人にも、読めない文字を知らせる。いつも見るのは volund temper の U04
+fn tell(word: &Value, report: &mut Report) {
+    let text = word.at("text").text().unwrap_or_default();
+    let (title, fix) = if word.at("missing").whole().is_some_and(|count| count > 0) {
+        let title = say!("窓の書体にない文字があり、□ になる：{text}", "the font of the window lacks a character, so it shows as □: {text}");
+        (title, pick("名前を、英数字にする", "use Latin letters and digits"))
+    } else if word.at("cut").flag() == Some(true) {
+        (say!("窓で、文字が途中で切れる：{text}", "text is cut off in the window: {text}"), pick("名前を短くする", "use a shorter name"))
+    } else {
+        return;
+    };
+    let found = word.at("of").text().unwrap_or("plugin.name / page.name").to_string();
+    report.problem(Problem::new("U04", title).found(found).fix(fix).warning());
+}
+
 pub fn run(args: &Args, report: &mut Report) -> Done<()> {
     let zoom = args.text("--zoom").unwrap_or("1".into());
     if !zoom.parse::<f32>().is_ok_and(|zoom| (0.5..=4.0).contains(&zoom)) {
@@ -97,7 +112,23 @@ pub fn run(args: &Args, report: &mut Report) -> Done<()> {
             }
             report.summary = say!("画面を描いた（部品 {} 個）", "drew the window ({} parts)", parts.len());
         }
-        report.extra.extend([("width", look.at("width").clone()), ("height", look.at("height").clone()), ("parts", parts)]);
+        // 文字の持ち主も、番号から ID に直す
+        let ids: Vec<Value> = parts.list().iter().map(|part| ["param", "readout", "action"].map(|key| part.at(key)).into_iter().find(|id| id.text().is_some()).cloned().unwrap_or(Value::Null)).collect();
+        let mut words = look.at("words").clone();
+        if let Value::List(words) = &mut words {
+            for word in words {
+                let of = word.at("of").whole().and_then(|i| ids.get(usize::try_from(i).ok()?).cloned());
+                if let Value::Table(table) = word
+                    && let Some(item) = table.items.iter_mut().find(|item| item.key == "of")
+                {
+                    item.value = of.unwrap_or(Value::Null);
+                }
+            }
+        }
+        for word in words.list() {
+            tell(word, report);
+        }
+        report.extra.extend([("width", look.at("width").clone()), ("height", look.at("height").clone()), ("parts", parts), ("words", words)]);
     }
     Ok(())
 }

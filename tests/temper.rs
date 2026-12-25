@@ -14,9 +14,11 @@ use std::path::{Path, PathBuf};
 use std::sync::LazyLock;
 
 /// ホストが見る項目の全部。S02（ほかのレートでも同じことを見る）のほか
-const HOST: &str = "S01,S03,S04,S05,S06,S07,S08,S09,S10,S11,S12,S13,S16,S17,S18,S19,P01,P02,P03,P06,R01,R05";
+const HOST: &str = "S01,S03,S04,S05,S06,S07,S08,S09,S10,S11,S12,S13,S16,S17,S18,S19,P01,P02,P03,P06,R01,R05,U02,U04";
 /// VOLUND で作っていないプラグインと、つまみを自分で動かす製品では、見られない
 const REPLAY: [&str; 3] = ["S16", "S17", "S18"];
+/// VOLUND で作っていないプラグインでは、窓の中も見られない
+const WINDOW: [&str; 2] = ["U02", "U04"];
 /// メモリの確保を数えられるのは、まだ Linux だけ
 pub const UNCOUNTED: &[&str] = if cfg!(target_os = "linux") { &[] } else { &["R01", "R05"] };
 const NAME: &str = "Temper Test";
@@ -84,7 +86,7 @@ static SAMPLES: LazyLock<Samples> = LazyLock::new(|| {
     let mut names: Vec<String> = fs::read_dir(&sources).unwrap().map(|one| one.unwrap().path().file_stem().unwrap().to_str().unwrap().to_string()).collect();
     names.retain(|name| name != "delay" && name != "raw");
     names.sort();
-    names.extend(broken_raw().into_iter().chain(["raw_none", "same_number", "paged", "metered", "first", "next_same", "next_late", "next_other"]).map(str::to_string));
+    names.extend(broken_raw().into_iter().chain(["raw_none", "same_number", "paged", "metered", "window_lost", "window_long", "window_strange", "first", "next_same", "next_late", "next_other"]).map(str::to_string));
     for name in &names {
         make(&root.join(name), name, &sources, here);
     }
@@ -150,7 +152,7 @@ fn make(root: &Path, name: &str, sources: &Path, here: &Path) {
     put(&product, "Cargo.toml", &package);
     let source = match name {
         _ if is_raw(name) => "raw",
-        "same_number" | "paged" | "metered" | "first" | "next_same" | "next_late" | "next_other" => "good", // same_number は、同じ中身で、2 つのつまみの番号が同じ
+        "same_number" | "paged" | "metered" | "window_lost" | "window_long" | "window_strange" | "first" | "next_same" | "next_late" | "next_other" => "good", // same_number は、同じ中身で、2 つのつまみの番号が同じ
         _ => name,
     };
     for (file, source) in [("src/lib.rs", source), ("src/delay.rs", "delay")] {
@@ -170,6 +172,9 @@ fn make(root: &Path, name: &str, sources: &Path, here: &Path) {
         "good" | "same_number" | "sidechain" | "unrouted" => format!("{SETTINGS}\n[audio]\nsidechain = true\n"),
         "paged" => paged(),
         "metered" => metered(),
+        "window_lost" => SETTINGS.to_string() + "\n[[page]]\nname = \"Main\"\nparams = [\"drive\", \"size\", \"volund.mix\", \"volund.output\"]\n", // Shape がない
+        "window_long" => replaced(SETTINGS, "[\"Soft\", \"Hard\"]", "[\"Soft\", \"Hard\", \"A Name Longer Than the Window\"]"),
+        "window_strange" => replaced(SETTINGS, "name = \"Drive\"", "name = \"歪み\""),
         "button" | "button_unread" | "button_uneven" | "button_allocates" => buttoned(),
         "first" => first(),
         _ if name.starts_with("next_") => {
@@ -242,8 +247,9 @@ fn fails(name: &str, wanted: &str) {
         assert!(found.contains("CLAP") && (is_clap || found.contains("VST3")), "{found}");
     }
     let unseen: &[&str] = if is_raw(name) || name == "writes" { &REPLAY } else { &[] };
+    let window: &[&str] = if is_raw(name) { &WINDOW } else { &[] };
     let buttons: &[&str] = if name.starts_with("button") { &[] } else { &["S19"] };
-    assert_eq!(codes(data.at("skipped")), unseen.iter().chain(buttons).chain(UNCOUNTED).copied().collect(), "{}", data.pretty());
+    assert_eq!(codes(data.at("skipped")), unseen.iter().chain(window).chain(buttons).chain(UNCOUNTED).copied().collect(), "{}", data.pretty());
 }
 
 macro_rules! samples {
@@ -283,6 +289,9 @@ samples! { BROKEN broken:
     tempo_cost "S11",
     too_loud "P01",
     unrouted "S12",
+    window_lost "U02",
+    window_long "U04",
+    window_strange "U04",
 }
 // CLAP だけ：枠が壊れた値を無音にしたことを、VST3 はホストに知らせられない
 samples! { BROKEN_CLAP broken_clap:
@@ -440,7 +449,7 @@ fn without_validators(scene: &Scene, words: &[&str]) -> Value {
 fn everything() {
     let scene = product("good");
     let data = without_validators(&scene, &[]);
-    let count = 21 + UNCOUNTED.len();
+    let count = 19 + UNCOUNTED.len();
     assert_eq!(summary(&data), format!("48 項目中 {} 合格、0 不合格、{count} 未実施", 48 - count));
     let skipped = data.at("skipped").list();
     assert_eq!(skipped.len(), count);
@@ -454,7 +463,7 @@ fn everything() {
 
 #[test]
 fn the_quick_ones() {
-    let count = 9 + UNCOUNTED.contains(&"R01") as usize;
+    let count = 8 + UNCOUNTED.contains(&"R01") as usize;
     assert_eq!(summary(&without_validators(&product("good"), &["--quick"])), format!("21 項目中 {} 合格、0 不合格、{count} 未実施", 21 - count));
 }
 

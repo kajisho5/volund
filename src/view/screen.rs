@@ -4,7 +4,7 @@ use crate::effect::GRID;
 use crate::glue::{Curve, PluginInfo, Reading};
 use crate::runtime::inspect::Look;
 use crate::view::button::Button;
-use crate::view::canvas::{Canvas, Mark, TILE, Tile};
+use crate::view::canvas::{Canvas, Mark, Said, TILE, Tile};
 use crate::view::font;
 use crate::view::line::{Area, Point, at};
 use crate::view::motion::{Leap, Spring, ease, mix, span};
@@ -826,21 +826,39 @@ fn column_width(face: &Face, part: usize) -> f32 {
     need.clamp(COLUMN.min(most), most)
 }
 
-/// 窓を開かずに、1 枚の絵を描く。`to` が None なら、大きさだけを `look` に書く
-pub(crate) fn still(info: &'static PluginInfo, look: &mut Look, values: &[f64], taste: impl FnOnce() -> Listen, play: impl FnOnce(&mut dyn FnMut(&News, f32)), to: Option<&mut [u32]>) {
-    let zoom = if look.zoom.is_finite() { look.zoom.clamp(0.5, 4.0) } else { 1.0 };
-    let mut screen = Screen::new(info, if look.dark == 0 { LIGHT } else { DARK }, zoom, values);
-    (look.width, look.height) = (screen.width as i32, screen.height as i32);
-    if let Some(to) = to {
-        screen.open_at(usize::try_from(look.page).unwrap_or(0));
-        screen.listen(taste);
-        if !screen.meters.is_empty() {
+/// 窓を開かずに描く
+impl Screen {
+    pub(crate) fn of(info: &'static PluginInfo, look: &Look, values: &[f64]) -> Self {
+        let zoom = if look.zoom.is_finite() { look.zoom.clamp(0.5, 4.0) } else { 1.0 };
+        Screen::new(info, if look.dark == 0 { LIGHT } else { DARK }, zoom, values)
+    }
+
+    /// 頼まれたページと一覧を開き、動き終わった形にする
+    pub(crate) fn settle(&mut self, look: &Look, values: &[f64], taste: impl FnOnce() -> Listen, play: impl FnOnce(&mut dyn FnMut(&News, f32))) {
+        self.open_at(usize::try_from(look.page).unwrap_or(0));
+        self.listen(taste);
+        if !self.meters.is_empty() {
             // 音のないメーターの絵では何も分からないので、見本の音を鳴らしたところを描く
             play(&mut |news, seconds| {
-                screen.hear(news);
-                screen.step(values, seconds);
+                self.hear(news);
+                self.step(values, seconds);
             });
         }
-        screen.paint_into(to);
+        let part = usize::try_from(look.open).ok().and_then(|open| open.checked_sub(1));
+        if let Some(part) = part.filter(|&part| self.face.parts.get(part).is_some_and(|part| part.kind == Kind::List)) {
+            self.unfold(part);
+            (0..120).for_each(|_| _ = self.step(values, 1.0 / 60.0));
+        }
+    }
+
+    /// いま描いてある文字の全部を、場所と一緒に読み戻す。場所は等倍での画素。初めの数は Face::place() の番号で、製品の名前とページの名前なら None
+    pub(crate) fn words(&self) -> Vec<(Option<usize>, Said)> {
+        let list = 2 + self.face.parts.len() + self.meters.len() + self.buttons.len();
+        let of = |group: usize| if group == list { self.open.as_ref().map(|open| open.part) } else { group.checked_sub(2) };
+        self.canvas.words().map(|(group, said)| (of(group), Said { area: self.near(said.area), ..said })).collect()
+    }
+    fn near(&self, area: Area) -> Area {
+        let (a, b) = (self.place(area.x0, area.y0), self.place(area.x1, area.y1));
+        Area { x0: a.x, y0: a.y, x1: b.x, y1: b.y }
     }
 }

@@ -18,6 +18,7 @@ mod sound;
 mod state;
 mod vst3;
 mod watch;
+mod window;
 
 use crate::text::{pick, say, speak_english};
 use crate::value::table;
@@ -95,7 +96,7 @@ fn read(args: &[OsString]) -> Option<(OsString, &'static str, Check, Options)> {
     }
     let [path, code] = <[OsString; 2]>::try_from(plain).ok()?;
     let open: check::Items = &[("open", open)];
-    let mut items = [open, sound::ITEMS, replay::ITEMS, buttons::ITEMS, state::ITEMS, songs::ITEMS, safety::ITEMS, look::ITEMS].into_iter().flatten();
+    let mut items = [open, sound::ITEMS, replay::ITEMS, buttons::ITEMS, state::ITEMS, songs::ITEMS, safety::ITEMS, window::ITEMS, look::ITEMS].into_iter().flatten();
     let (code, check) = items.find(|item| code == item.0)?;
     Some((path, code, *check, options))
 }

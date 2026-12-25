@@ -51,7 +51,7 @@ volund temper             # test the result; --quick runs only the short checks
 | Item | Default | Rules |
 | --- | --- | --- |
 | `id` | required | Lower-case letters, digits, `_` and dots, starting with a letter. Up to 64 characters. Must not start with `volund.`. Never change it after release |
-| `name`, `help` | required | The name (up to 32 characters), and what it changes and when to use it (up to 200 characters) |
+| `name`, `help` | required | The name (up to 32 characters; keep it short and in Latin letters, because it is shown in the window: U04 fails if it is cut off or shown as □), and what it changes and when to use it (up to 200 characters) |
 | `automate` | `true` | `false` is for things the host must not record, such as a listen switch |
 | `restart` | `false` | `true` is for a parameter that has to start over from `prepare()` when it changes. Use it when the parameter changes the latency. It can no longer be automated |
 | Continuous values: `min`, `max`, `default` | required | `min < max`, and `default` within the range |
@@ -294,7 +294,7 @@ The checks cannot tell that a parameter works the wrong way round or differently
 
 ## 8. What does not work yet
 
-- A window you design yourself (`ui/index.html`). What opens in the DAW is a standard window that lines up the parameters by itself. `volund look` draws what it is like into `build/look/`. `[ui]` can be written but does nothing.
+- A window you design yourself (`ui/index.html`). What opens in the DAW is a standard window that lines up the parameters by itself. `volund look` draws what it is like into `build/look/`. `words` in `--json` is every text it drew, with its place. `[ui]` can be written but does nothing.
 - MIDI input (`audio.midi_in`), instruments, 3 or more channels, 64-bit audio, the recording switch (`audio.live`), and short names for control surfaces (`param.short`). Saving values that are not parameters, heavy work in the background, a part that hands large data to the audio thread, and a convolution part. Write what you need yourself.
-- AAX, preset files, signing, distribution and license activation (`[sign]`, `[ship]`, `[license]`), and the connection to the user's own AI (`[ai]`). The commands `live`, `listen`, `mcp`, `seal`, `ship` and `doctor`. The checks S15, P05, R02 to R04, all of U, and F03 to F05.
+- AAX, preset files, signing, distribution and license activation (`[sign]`, `[ship]`, `[license]`), and the connection to the user's own AI (`[ai]`). The commands `live`, `listen`, `mcp`, `seal`, `ship` and `doctor`. The checks S15, P05, R02 to R04, U01, U03, U05, U06, and F03 to F05.
 - The results have not been tried in a DAW on Windows or macOS yet (AU has not been tried in any DAW). Before you give a product to anyone, run `volund temper` on that OS.

@@ -127,6 +127,14 @@ fn placed(text: &str, how: Type) -> impl Iterator<Item = (Option<usize>, f32, f3
     })
 }
 
+/// 大文字の高さ（文字の大きさを 1 として）
+pub(crate) const TALL: f32 = 0.71;
+
+/// 書体になく、□ になる文字の数
+pub(crate) fn lost(text: &str) -> usize {
+    text.chars().filter(|&c| FONT.find(c).is_none()).count()
+}
+
 /// 文字の並びの幅
 pub(crate) fn width(text: &str, how: Type) -> f32 {
     placed(text, how).last().map_or(0.0, |(_, x, wide)| x + wide)

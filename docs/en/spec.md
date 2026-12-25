@@ -1041,7 +1041,7 @@ The shape of `--json` is the same for all commands. Standard output contains thi
 | U01 | Opening | 0 errors, 0 connections to the outside |
 | U02 | The link between parts and parameters | 0 parts without a parameter, 0 parameters that cannot be moved in the window |
 | U03 | Using only the keyboard | Every value can be moved and has a name |
-| U04 | 75 to 200 % | 0 parts that overflow or overlap |
+| U04 | The text in the window (75 to 200 %) | 0 texts cut off, 0 characters the font lacks, 0 that overflow or overlap |
 | U05 | First start, no presets, error screens | Each of them shows something |
 | U06 | The look of the light window and the WebView | Parts are at most 1 pixel apart |
 
@@ -1073,6 +1073,7 @@ Only what matters for reading the results is written here.
 - S19: presses each one alone, all at once, the same one 3 times in a row, and all of them during rest. Block lengths are 7, 480 and 4096. Products without buttons, and products not made with VOLUND, are skipped. R01 presses each one too, with sound playing.
 - P03: if the saved values come back unchanged even though the data is broken, it passes.
 - R05: it fails if memory keeps growing every time after the 50th.
+- U04: reads back every text the window drew, with its place. Values are the defaults, both ends, two points in between and every step; all pages and the opened lists are included. Overlap is judged only between different parts.
 - F01: for products whose only parameter is Bypass, `param-set-events` and `param-set-no-cookies` are not counted. These two always send the value that is already set and then complain that nothing changed, so no such product can pass them.
 - If a single call takes more than 10 seconds, or one check more than 600, it is taken as never ending and stopped.
 - Only checks whose limit is a single number can be relaxed with `temper.allow`.
@@ -1141,6 +1142,8 @@ Has the finished plugin draw its own window into a PNG, and returns a list of it
 | `--out <folder>` | Where to put the images. `build/look` if left out |
 
 In `--json`, each of the `parts` has `kind` (the names in 11.1), `param` (id; a meter has `readout` and a button has `action` instead), `page` (which page it is on; `null` if it shows on every page), `name`, `text` (what it shows now; not for meters and buttons), `x`, `y`, `width` and `height` (pixels at 100 %). The size of the image is in `width` and `height`.
+
+`words` is all the text that was drawn, so you know what can be read and where without looking at the image. Each has `text` (exactly as drawn), `of` (the id of the part; `null` for the names of the product and the pages), `x`, `y`, `width` and `height` (from the top of the capitals to the baseline, pixels at 100 %), `cut` (`true` if it did not fit and was cut off) and `missing` (how many characters the font lacks, shown as □). Text that is cut off or shown as □ is also reported as a U04 warning.
 
 If there are meters, a sample sound (3 seconds of a drum and three notes) is run through the product, and the image shows how it looks at the end. It is the same image every time.
 

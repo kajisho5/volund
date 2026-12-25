@@ -173,6 +173,11 @@ pub(crate) fn stepped(steps: &[&str]) -> (Kind, usize) {
     }
 }
 
+/// 幅 `most` に入る大きさ。NAME より小さくはしない
+fn smaller(text: &str, how: Type, most: f32) -> Type {
+    Type { size: (how.size * most / font::width(text, how)).clamp(NAME.size, how.size), ..how }
+}
+
 /// 段階を、つまみの場所で回して選ぶか
 fn turns(info: &ParamInfo) -> bool {
     info.curve == Curve::Step && matches!(look_of(info), Some(Look::Dial(_)))
@@ -387,7 +392,8 @@ impl Face {
 
     /// 製品の名前
     pub(crate) fn title(&self, paper: &Paper) -> Vec<Mark> {
-        paper.draw(|to| to.text(self.info.name.to_str().unwrap_or_default(), at(MARGIN, 36.0), TITLE, INK, Side::Left))
+        let most = self.width - MARGIN * 3.0 - WIDE; // 右には Bypass がある
+        paper.draw(|to| to.fitted(self.info.name.to_str().unwrap_or_default(), at(MARGIN, 36.0), TITLE, INK, Side::Left, most))
     }
 
     /// メーター 1 つと、その名前
@@ -560,7 +566,10 @@ impl Sheet<'_> {
         }
         let shown = info.format(value);
         if info.curve == Curve::Step {
-            return self.fitted(&shown, at(mid.x, mid.y + if form == Form::Flat { -7.0 } else { 9.5 }), how, INK, Side::Middle, most);
+            return match form {
+                Form::Flat => self.fitted(&shown, at(mid.x, mid.y - 7.0), smaller(&shown, how, most), INK, Side::Middle, most),
+                _ => self.inside(&shown, mid, how, most),
+            };
         }
         // 数と単位を分けて、単位は小さく下に置く。% は数のすぐ下
         let split = shown.find(|c: char| !(c.is_ascii_digit() || "+-.".contains(c))).filter(|&i| i > 0);
@@ -578,6 +587,22 @@ impl Sheet<'_> {
         self.fitted(number, at(mid.x, mid.y + lower), how, INK, Side::Middle, most);
         let (small, under) = if form == Form::Tight { (MARKS, 20.0) } else { (UNIT, 25.0) };
         self.text(unit, at(mid.x, mid.y + under), small, SOFT, Side::Middle);
+    }
+
+    /// 段階の名前を、輪の中に。1 行では小さくなりすぎるなら、言葉の間で 2 段に分ける
+    fn inside(&mut self, name: &str, mid: Point, how: Type, most: f32) {
+        let low = most * 0.9; // 2 段のときに、上と下で使える幅
+        let broad = |(a, b): (&str, &str)| font::width(a, how).max(font::width(b, how));
+        let halves = name.match_indices(' ').map(|(i, _)| (&name[..i], &name[i + 1..])).min_by(|a, b| broad(*a).total_cmp(&broad(*b)));
+        if font::width(name, how) * 0.78 > most
+            && let Some(two) = halves
+        {
+            let how = Type { size: (how.size * low / broad(two)).clamp(NAME.size, how.size * 0.7), ..how };
+            self.fitted(two.0, at(mid.x, mid.y - 2.5), how, INK, Side::Middle, low);
+            return self.fitted(two.1, at(mid.x, mid.y + how.size * 1.02 - 2.5), how, INK, Side::Middle, low);
+        }
+        let how = smaller(name, how, most);
+        self.fitted(name, at(mid.x, mid.y + how.size * 0.35), how, INK, Side::Middle, most);
     }
 
     /// 名前を並べ、選んだものの下を太くする。`thick` は、太さが何倍か
