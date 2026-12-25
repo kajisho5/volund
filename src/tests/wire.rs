@@ -252,9 +252,13 @@ fn 線_窓が見ていても見ていなくても_同じ音になる() {
                 assert_eq!(engine.run(&io, 0, to - at), to - at);
                 tails.push(engine.tail());
             }
-            (out, tails)
+            (out, tails, engine.short)
         });
-        assert!(heard[0] == heard[1], "{channels} ch、{block} ずつ");
+        assert!((&heard[0].0, &heard[0].1) == (&heard[1].0, &heard[1].1), "{channels} ch、{block} ずつ");
+        // 1,875 個のうち、何かが起きる格子だけが、いつもの道を通る。音が止んでから休むまでも、短い手順
+        let [(.., [short, dozed]), (.., watched)] = [&heard[0], &heard[1]];
+        assert!(block % GRID != 0 || short + dozed >= 1700, "{channels} ch、{block} ずつ：{short} ＋ {dozed}");
+        assert_eq!(*watched, [0, 0]);
         let left = &heard[0].0[0];
         assert!(left.iter().any(|&y| y != 0.0) && left.iter().filter(|&&y| y == 0.0).count() > 3000, "休みも音も通っていない");
     }

@@ -124,6 +124,8 @@ pub(crate) struct Engine {
     wire: Option<Arc<Wire>>,     // 窓に音と値を届ける線
     watched: bool,               // このブロックを、窓が見ているか
     drop: Option<usize>,         // 音量を下げた分の、初めのもの
+    #[cfg(test)]
+    pub(crate) short: [u32; 2], // 短い手順で進めた格子と、計算しないで進めた格子の数
 }
 
 const _: () = assert!(GRID.is_power_of_two()); // 下の 2 つは、ビットの操作で求める
@@ -160,6 +162,8 @@ impl Engine {
             bar: 0.0, song: 0, count: -1, transport: Transport::default(), stale: false, tail: 0.0, tail_tempo: 0.0, faults: 0,
             rows: Rows([[0.0; GRID]; MAX_CHANNELS * 2]), spare: Spare([[0.0; GRID]; MAX_CHANNELS]), replay: None,
             wire: None, watched: false, drop,
+            #[cfg(test)]
+            short: [0; 2],
         }
     }
     /// 窓に音と値を届ける
@@ -370,10 +374,21 @@ impl Engine {
 
     // ---- 格子の頭 ----
 
-    /// 入力がこれだけ無音なら、残っている音はもうない
-    fn quiet_for(&self, seconds: f64) -> bool {
+    /// `quiet` 個の格子のあいだ入力が無音なら、残っている音はもうない。
+    /// 音が鳴り終わるまで格子ごとに確かめるので、切り上げ（ceil）を使わない。整数が x 以上なら、x を切り上げた数以上でもある
+    #[inline]
+    fn is_over(&self, quiet: u32, seconds: f64) -> bool {
         let s = seconds.max(0.0); // NaN も 0 になる
-        s < FOREVER && f64::from(self.quiet) >= (s * self.rate / GRID as f64).ceil() + (self.core.latency().div_ceil(GRID) + 1) as f64
+        s < FOREVER && f64::from(quiet) - (self.core.latency().div_ceil(GRID) + 1) as f64 >= s * self.rate / GRID as f64
+    }
+    fn quiet_for(&self, seconds: f64) -> bool {
+        self.is_over(self.quiet, seconds)
+    }
+    /// [`Engine::is_calm`] で動いているとき、次の格子の頭で休みに入るか
+    #[inline]
+    fn rests_next(&self) -> bool {
+        let quiet = self.quiet.saturating_add(1);
+        self.grid_quiet && self.is_over(quiet, self.frame.memory()) && self.is_over(quiet, self.core.memory())
     }
 
     fn can_rest(&self) -> bool {
@@ -483,7 +498,7 @@ impl Engine {
     // ---- 音 ----
 
     /// 格子の `phase` 番目から `frames` 個を計算する。
-    /// `CALM` は、[`Engine::is_calm`] で、動いていて、前の格子に音があったとき。答えは変わらず、確かめることが減る
+    /// `CALM` は、[`Engine::is_calm`] で、動いていて、この格子の頭で休みに入らないとき。答えは変わらず、確かめることが減る
     #[inline]
     fn step<const CALM: bool>(&mut self, io: &Io, at: usize, phase: usize, frames: usize) {
         let starts = phase == 0 || self.cut;
@@ -577,11 +592,14 @@ impl Engine {
     fn is_calm(&self) -> bool {
         self.phase == 0 && !self.cut && !self.stale && !self.watched && self.replay.is_none() && self.frame.is_calm()
     }
-    /// 動いているとき、[`Engine::is_calm`] のまま行ける格子を続けて進める。進めた長さを返す
+    /// 動いているとき、[`Engine::is_calm`] のまま行ける格子を続けて進める。進めた長さを返す。
+    /// 音が止んでから休みに入るまでの、響きが残っている間もここを通る
     #[inline]
     fn stride(&mut self, io: &Io, from: usize, to: usize) -> usize {
         let mut at = from;
-        while to - at >= GRID && self.state == State::Running && !self.grid_quiet {
+        while to - at >= GRID && self.state == State::Running && !self.rests_next() {
+            #[cfg(test)]
+            (self.short[0] += 1);
             self.step::<true>(io, at, 0, GRID);
             at += GRID;
             if self.has_writes() {
@@ -597,6 +615,8 @@ impl Engine {
         let silent = |at| io.input.iter().chain(io.side).all(|x| x.is_null() || unsafe { read_bits(x.add(at)) } == 0);
         let mut at = from;
         while to - at >= GRID && self.core.is_calm() && silent(at) {
+            #[cfg(test)]
+            (self.short[1] += 1);
             self.count += 1;
             self.pass(0, GRID); // 小節をまたいだ分は、次に音が来たときの head() が、まとめて数える
             at += GRID;
@@ -735,7 +755,9 @@ impl Engine {
     /// head() のうち、[`Engine::is_calm`] で動いているときに要る分
     #[inline(always)]
     fn calm_head(&mut self) {
-        (self.broken, self.quiet, self.grid_quiet) = (false, 0, true);
+        self.broken = false;
+        self.quiet = if self.grid_quiet { self.quiet.saturating_add(1) } else { 0 };
+        self.grid_quiet = true;
         self.cross_bar();
         self.core.advance(self.transport.beat, self.transport.bar);
         self.number();
