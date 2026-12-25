@@ -419,8 +419,8 @@ fn metered() -> String {
 }
 /// ボタンを 2 つ付けたもの
 fn buttoned() -> String {
-    let one = |id: &str, name: &str, look: &str| format!("\n[[action]]\nid = \"{id}\"\nname = \"{name}\"\nhelp = \"試す\"\nlook = \"{look}\"\n");
-    [SETTINGS, &one("learn", "Learn", "press"), &one("clear", "Clear", "hold")].concat()
+    let one = |id: &str, name: &str, rest: &str| format!("\n[[action]]\nid = \"{id}\"\nname = \"{name}\"\nhelp = \"試す\"\n{rest}\n");
+    [SETTINGS, &one("learn", "Learn", "look = \"curl\""), &one("clear", "Clear", "hold = true")].concat()
 }
 /// name の見本を、forge が作ったように build/ へ置く
 fn build(scene: &Scene, name: &str) {

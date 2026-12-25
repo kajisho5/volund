@@ -138,7 +138,8 @@ static MISTAKES: LazyLock<Vec<Mistake>> = LazyLock::new(|| {
         ("action の id が重なる", "[ui]", "[[action]]\nid = \"a\"\nname = \"A\"\nhelp = \"h\"\n[[action]]\nid = \"a\" # 2\nname = \"B\"\nhelp = \"h\"\n[ui]".into(), "C02", "# 2", "重なっている"),
         ("action の id が、つまみと重なる", "[ui]", "[[action]]\nid = \"drive\" # 2\nname = \"A\"\nhelp = \"h\"\n[ui]".into(), "C02", "# 2", "同じ"),
         ("action の説明がない", "[ui]", "[[action]]\nid = \"a\"\nname = \"A\"\n[ui]".into(), "C07", "[[action]]", "help"),
-        ("知らない押し方", "[ui]", "[[action]]\nid = \"a\"\nname = \"A\"\nhelp = \"h\"\nlook = \"tap\"\n[ui]".into(), "C01", "tap", "hold"),
+        ("知らない見た目のボタン", "[ui]", "[[action]]\nid = \"a\"\nname = \"A\"\nhelp = \"h\"\nlook = \"tap\"\n[ui]".into(), "C01", "tap", "eclipse"),
+        ("長押しが true でも false でもない", "[ui]", "[[action]]\nid = \"a\"\nname = \"A\"\nhelp = \"h\"\nhold = 0.9\n[ui]".into(), "C01", "0.9", "true か false"),
         ("ボタンが 9 個", "[ui]", (0..9).map(|i| format!("[[action]]\nid = \"a{i}\"\nname = \"A\"\nhelp = \"h\"\n")).collect::<String>() + "[ui]", "C01", "[[action]]", "8 個まで"),
     ];
     rows.into_iter().map(|(name, old, new, code, line, said)| (name, old.to_string(), new, code, line, said)).collect()

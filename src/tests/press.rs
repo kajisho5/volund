@@ -8,13 +8,14 @@ use crate::runtime::core::make;
 use crate::runtime::engine::{Engine, Io, Place};
 use crate::runtime::replay::{Plan, Replay, Use};
 use crate::runtime::wire::{Watch, Wire};
+use crate::view::beat;
 use crate::view::button::Feel;
 
 const LEARN: Button = Button::new(0, 0);
 const CLEAR: Button = Button::new(1, 1);
 pub(super) const ACTIONS: &[ActionInfo] = &[
-    ActionInfo { id: "learn", name: "Learn", help: "", slot: 0, feel: Feel::Press },
-    ActionInfo { id: "clear", name: "Clear", help: "", slot: 1, feel: Feel::Hold },
+    ActionInfo { id: "learn", name: "Learn", help: "", slot: 0, look: &beat::LAP, feel: Feel::Press },
+    ActionInfo { id: "clear", name: "Clear", help: "", slot: 1, look: &beat::CUT, feel: Feel::Hold },
 ];
 /// 初めの 4 つ（Bypass・Mix・Output・Auto gain）のない製品
 static LEAN: PluginInfo = PluginInfo { params: SHORT.params.split_at(4).1, ..SHORT };

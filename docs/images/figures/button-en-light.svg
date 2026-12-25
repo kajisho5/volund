@@ -81,9 +81,9 @@
 <path d="M724 221v10" stroke="currentColor" stroke-width="1.2" stroke-opacity="0.5"/>
 <path d="M20 71h126v34h-126Z" stroke="currentColor" stroke-width="1.2" stroke-opacity="0.5"/>
 <path d="M614 71h126v34h-126Z" stroke="currentColor" stroke-width="1.2" stroke-opacity="0.5"/>
-<rect x="20" y="88" width="126" height="17" fill="currentColor"/>
+<rect x="69" y="96" width="28" height="9" fill="currentColor"/>
 <path d="M146 88H188C232 88 232 226 276 226H506C550 226 550 88 614 88" stroke="currentColor" stroke-width="6.5"/>
-<path d="M614 71h126v34h-63" stroke="currentColor" stroke-width="6.5"/>
+<path d="M692.12 105H614v-34h75.600006" stroke="currentColor" stroke-width="6.5"/>
 <g transform="translate(62.81 60)scale(0.015)" fill="currentColor"><use href="#b44" x="0"/><use href="#b69" x="549"/><use href="#b65" x="1140"/><use href="#b82" x="1720"/><use href="#b78" x="2091"/></g>
 <g transform="translate(656.81 60)scale(0.015)" fill="currentColor"><use href="#b44" x="0"/><use href="#b69" x="549"/><use href="#b65" x="1140"/><use href="#b82" x="1720"/><use href="#b78" x="2091"/></g>
 <g transform="translate(20 26)scale(0.015)" fill="currentColor"><use href="#b55" x="0"/><use href="#b73" x="968"/><use href="#b78" x="1243"/><use href="#b68" x="1832"/><use href="#b79" x="2443"/><use href="#b87" x="3021"/><use href="#b84" x="4095"/><use href="#b72" x="4508"/><use href="#b82" x="5090"/><use href="#b69" x="5459"/><use href="#b65" x="6050"/><use href="#b68" x="6622"/></g>

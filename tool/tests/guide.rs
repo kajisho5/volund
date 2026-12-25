@@ -2,7 +2,7 @@
 
 use super::scene::{between, chapter, ticked};
 use crate::project::{FEATURES, NOT_YET, action, param, readout, tables};
-use volund::glue::{gauge, look};
+use volund::glue::{beat, gauge, look};
 
 /// まだ動かない項目か
 fn is_later(name: &str) -> bool {
@@ -48,7 +48,7 @@ fn every_look() {
     for (spec, next) in [(include_str!("../../docs/spec.md"), "\n### 11.2"), (include_str!("../../docs/en/spec.md"), "\n### 11.2")] {
         let part = between(spec, "\n### 11.1", next);
         let mut listed: Vec<_> = part.lines().filter_map(|line| line.strip_prefix("| `")).filter_map(|line| line.split('`').next()).filter(|name| !name.starts_with("v-") && *name != "look").collect();
-        let mut names = [look::NAMES, gauge::NAMES].concat();
+        let mut names = [look::NAMES, gauge::NAMES, beat::NAMES].concat();
         listed.sort_unstable();
         names.sort_unstable();
         assert_eq!(listed, names);

@@ -229,15 +229,15 @@ fn button(english: bool) -> (Paper, Say) {
     }
     to.line(&frame(EDGE), THIN, 0.5);
     to.line(&frame(b), THIN, 0.5);
-    // 押された所。下半分に墨が残っている
-    to.block(EDGE, high, wide, tall * 0.5);
+    // 押された所。枠に乗った太い線が、指の下に集まっている
+    to.block(EDGE + wide * 0.5 - 14.0, high + tall * 0.5 - 9.0, 28.0, 9.0);
     let way = format!(
         "M{a} {high}H{}C{} {high} {} {low} {land} {low}H{till}C{} {low} {} {high} {b} {high}",
         land - 2.0 * turn, land - turn, land - turn, till + turn, till + turn
     );
     to.line(&way, BOLD, 1.0);
-    // 進み具合。枠の上を、左上から回る
-    to.line(&format!("M{b} {}h{wide}v{tall}h-{}", high - tall * 0.5, wide * 0.5), BOLD, 1.0);
+    // 進み具合。枠の上を、下のまんなかから時計回りに進む
+    to.line(&format!("M{} {}H{b}v-{tall}h{}", b + wide * 0.62, high + tall * 0.5, wide * 0.6), BOLD, 1.0);
     to.head(Say("Learn", "Learn"), at(EDGE + wide * 0.5, high - 28.0), Middle);
     to.head(Say("Learn", "Learn"), at(b + wide * 0.5, high - 28.0), Middle);
     to.head(Say("窓のスレッド", "Window thread"), at(EDGE, 26.0), Left);

@@ -10,7 +10,7 @@ pub mod abi {
 pub use crate::formats::clap::abi::Entry as ClapEntry;
 pub use crate::params::Seat;
 pub use crate::view::button::Feel;
-pub use crate::view::{gauge, look};
+pub use crate::view::{beat, gauge, look};
 use crate::Effect;
 use crate::view::gauge::Gauge;
 use crate::view::look::Look;
@@ -122,6 +122,7 @@ pub struct ActionInfo {
     pub name: &'static str,
     pub help: &'static str,
     pub slot: usize, // 進み具合を渡す場所。製品が渡す値の、何番目か
+    pub look: &'static beat::Look,
     pub feel: Feel,
 }
 

@@ -9,6 +9,7 @@ use std::collections::HashMap;
 use std::fs;
 use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
+use volund::glue::beat;
 use volund::glue::gauge::{self, Gauge, Reads};
 use volund::glue::look::{self, Look};
 
@@ -64,7 +65,8 @@ pub struct Action {
     pub id: String,
     pub name: String,
     pub help: String,
-    pub hold: bool, // 線が 1 周するまで押す
+    pub look: &'static beat::Look,
+    pub hold: bool, // 最後まで押し続けると決まる
 }
 
 #[derive(Clone, Debug)]
@@ -339,7 +341,7 @@ pub fn readout() -> Vec<Rule> {
     ]
 }
 pub fn action() -> Vec<Rule> {
-    vec![id("learn"), text("name", 32, "Learn").need(), help(), choice("look", &["press", "hold"]).or("press")]
+    vec![id("learn"), text("name", 32, "Learn").need(), help(), choice("look", beat::NAMES).or(beat::NAMES[0]), flag("hold", false)]
 }
 fn ui() -> Vec<Rule> {
     let size = pick("[幅, 高さ]。どちらも 200〜4000", "[width, height], from 200 to 4000");
@@ -725,7 +727,8 @@ fn read_actions(source: &mut Source, tables: &[Section], members: &mut Owners) -
             continue;
         }
         take(source, at, names::member(id), members); // Params に入る
-        actions.push(Action { id: id.into(), name: string(v.at("name")), help: string(v.at("help")), hold: v.at("look").text() == Some("hold") });
+        let look = v.at("look").text().and_then(beat::find).unwrap_or(beat::ALL[0]);
+        actions.push(Action { id: id.into(), name: string(v.at("name")), help: string(v.at("help")), look, hold: v.at("hold").flag() == Some(true) });
     }
     actions
 }

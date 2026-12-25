@@ -65,6 +65,7 @@ pub const FILES: &[(&str, &[u8])] = files![
     "runtime/thread.rs"
     "runtime/values.rs"
     "runtime/wire.rs"
+    "view/beat.rs"
     "view/button.rs"
     "view/canvas.rs"
     "view/dial.rs"

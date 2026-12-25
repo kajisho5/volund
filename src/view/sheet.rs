@@ -263,20 +263,38 @@ impl<'a> Sheet<'a> {
 
     /// `wide` に収まるまで小さくし、それでも入らなければ、終わりを … にする
     pub fn fitted(&mut self, text: &str, p: Point, how: Type, shade: Shade, side: Side, wide: f32) {
-        let full = font::width(text, how);
-        if full <= wide {
-            return self.text(text, p, how, shade, side);
-        }
-        let how = Type { size: (how.size * wide / full).max(how.size * 0.78), gap: how.gap, ..how };
-        let mut short = text.to_string();
-        while font::width(&short, how) > wide && short.chars().count() > 2 {
-            short.pop();
-            short.pop();
-            short.truncate(short.trim_end().len());
-            short.push('…');
-        }
-        self.text(&short, p, how, shade, side);
+        let (text, how) = fit(text, how, wide);
+        self.text(&text, p, how, shade, side);
     }
+
+    /// 塗った丸をたくさん。中心と半径
+    pub fn dots(&mut self, dots: impl IntoIterator<Item = (Point, f32)>, shade: Shade) {
+        let mut outline = Outline::default();
+        for (mid, r) in dots {
+            if r > 0.05 {
+                let n = ((r * self.zoom).sqrt() * 6.0).ceil().clamp(8.0, 40.0);
+                outline.add((0..n as u32).map(|i| (i as f32 / n * TAU).sin_cos()).map(|(sin, cos)| self.put(at(mid.x + sin * r, mid.y - cos * r))));
+            }
+        }
+        self.outline(outline, shade);
+    }
+}
+
+/// `wide` に収まるまで小さくし、それでも入らなければ、終わりを … にした文字と書き方
+pub fn fit(text: &str, how: Type, wide: f32) -> (String, Type) {
+    let full = font::width(text, how);
+    if full <= wide {
+        return (text.into(), how);
+    }
+    let how = Type { size: (how.size * wide / full).max(how.size * 0.78), ..how };
+    let mut short = text.to_string();
+    while font::width(&short, how) > wide && short.chars().count() > 2 {
+        short.pop();
+        short.pop();
+        short.truncate(short.trim_end().len());
+        short.push('…');
+    }
+    (short, how)
 }
 
 /// 文字の並びの幅（等倍）

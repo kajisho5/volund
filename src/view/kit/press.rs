@@ -1,6 +1,8 @@
 //! ボタン。押した手ごたえを、線の太さと長さで返す
 
 use super::{Entry, Push, SMALL, digits, enters, poured, rim};
+use crate::view::beat::{self, Look};
+use crate::view::button::{Button, Feel};
 use crate::view::line::{Area, Point, at};
 use crate::view::motion::{Pose, Spring, ease, mix, span};
 use crate::view::piece::{Key, Phase, Piece, Sound, Touch};
@@ -8,9 +10,20 @@ use crate::view::sheet::{ALARM, FAINT, INK, NAME, SOFT, Shade, Sheet, Side, UNIT
 use std::f32::consts::{PI, TAU};
 
 pub const ALL: &[Entry] = &[
-    Entry { name: ["Press", "押す"], say: ["Ink opens from your finger, then falls away", "指の所から墨が広がり、離すと落ちる"], make: || Box::new(Press::new()) },
+    Entry { name: ["Ink", "墨"], say: ["Ink opens from your finger, then falls away", "指の所から墨が広がり、離すと落ちる"], make: || act(&beat::INK, "Apply") },
+    Entry { name: ["Lap", "1 周"], say: ["The bold line gathers under your finger, then runs the whole rim", "太い線が指の下へ集まり、離すと 1 周する"], make: || act(&beat::LAP, "Learn") },
+    Entry { name: ["Cut", "切る"], say: ["One blade, two halves. They slip, then meet again", "斜めに切れて、ずれて、また合わさる"], make: || act(&beat::CUT, "Slice") },
+    Entry { name: ["Strike", "打つ"], say: ["Struck flat like hot metal. Sparks fly", "鎚で打ったようにつぶれて、火花が飛ぶ"], make: || act(&beat::STRIKE, "Render") },
+    Entry { name: ["Stack", "重ねる"], say: ["Five thin lines gather into one bold line", "5 本の細い線が、1 本の太い線に集まる"], make: || act(&beat::STACK, "Bounce") },
+    Entry { name: ["Curl", "巻く"], say: ["The line under the word bends up and closes around it", "下の線が曲がりながら伸びて、文字を囲む"], make: || act(&beat::CURL, "Match") },
+    Entry { name: ["Twang", "つま弾く"], say: ["Two strings. Pluck them where you like", "2 本の弦。はじく場所で揺れ方が変わる"], make: || act(&beat::TWANG, "Listen") },
+    Entry { name: ["Keys", "鍵"], say: ["Every letter is a key. The wave runs out from your finger", "1 文字ずつが鍵。指の所から波が渡る"], make: || act(&beat::KEYS, "Randomise") },
+    Entry { name: ["Eclipse", "食"], say: ["A shadow crosses. Light leaks where they meet", "影が横切る。重なったとき、光が漏れる"], make: || act(&beat::ECLIPSE, "Freeze") },
+    Entry { name: ["Ripple", "波紋"], say: ["A field of lines makes way for your finger", "線の野原が、指をよけて、離すと波が広がる"], make: || act(&beat::RIPPLE, "Analyse") },
+    Entry { name: ["Shut", "閉じる"], say: ["Two bold bars meet on the word", "上下の太い線が、文字の所で閉じる"], make: || act(&beat::SHUT, "Capture") },
+    Entry { name: ["Halftone", "網点"], say: ["The dots swell, and the swell travels", "点がふくらんで、波になって渡る"], make: || act(&beat::HALFTONE, "Smooth") },
+    Entry { name: ["Well", "奥へ"], say: ["Frame inside frame. It sinks away from your finger", "枠の中の枠が、指と反対へ沈む"], make: || act(&beat::WELL, "Sample") },
     Entry { name: ["Latch", "入り切り"], say: ["The underline grows until it is the button", "下の線が太くなって、ボタンになる"], make: || Box::new(Latch::new()) },
-    Entry { name: ["Hold", "長押し"], say: ["Hold until the line closes. Let go early and it unwinds", "線が 1 周するまで押す。早く離すとほどける"], make: || Box::new(Hold::new()) },
     Entry { name: ["Listen", "押す間だけ"], say: ["It rings only while you hold it", "押している間だけ、線が鳴る"], make: || Box::new(Listen::new()) },
     Entry { name: ["Mute, solo, arm", "M・S・R"], say: ["Three latches in one row", "3 つの入り切りを 1 列に"], make: || Box::new(Strip::new()) },
     Entry { name: ["Learn", "学ぶ"], say: ["It listens for two seconds, then sets the value", "2 秒聴いて、値を決める"], make: || Box::new(Learn::new()) },
@@ -35,54 +48,43 @@ fn word(to: &mut Sheet, text: &str, shade: Shade) {
     to.text(text, at(MID.x, MID.y + 5.0), NAME, shade, Side::Middle);
 }
 
-// ---- 押す
+// ---- 1 度だけ起きること。見た目 13 種類
 
-struct Press {
-    push: Push,
-    ink: Pose,
-    top: Spring,
+struct Act {
+    button: Button,
+    name: &'static str,
 }
 
-impl Press {
-    fn new() -> Self {
-        Press { push: face(), ink: Pose::at((MID.x, MID.x)), top: Spring::new(FACE.y1) }
-    }
-    fn open(&mut self, x: f32) {
-        let x = x.clamp(FACE.x0, FACE.x1);
-        (self.ink, self.top) = (Pose::at((x, x)), Spring::new(FACE.y0));
-    }
+fn act(look: &'static Look, name: &'static str) -> Box<dyn Piece> {
+    Box::new(Act { button: Button::new(name, look, Feel::Either, FACE), name })
 }
 
-impl Piece for Press {
+impl Piece for Act {
     fn size(&self) -> (f32, f32) {
         LOW
     }
     fn draw(&self, to: &mut Sheet) {
-        to.frame(FACE, 1.2, INK);
-        let (x0, x1) = self.ink.ends();
-        poured(to, Area { x0, x1, y0: self.top.at, y1: FACE.y1 }, |to, shade| word(to, "Apply", shade));
+        self.button.draw(to, false);
     }
     fn step(&mut self, seconds: f32) -> bool {
-        let wide = self.ink.step_at((FACE.x0, FACE.x1), (0.03, 0.03), 0.05, seconds) && self.top.at < FACE.y1;
-        // 広がりきるまでは落とさない。速く押しても、押したことが見える
-        let full = self.ink.ends().1 - self.ink.ends().0 > 110.0;
-        let fall = !self.push.down && full && self.top.go(FACE.y1, 0.05, 0.05, seconds);
-        wide || fall || (!self.push.down && self.top.at < FACE.y1)
+        self.button.step(seconds).0
+    }
+    fn grabs(&self, at: Point) -> bool {
+        FACE.has(at)
     }
     fn touch(&mut self, touch: &Touch) {
-        if touch.phase == Phase::Down && FACE.grown(6.0).has(touch.at) {
-            self.open(touch.at.x);
+        if touch.phase != Phase::Down || FACE.grown(6.0).has(touch.at) {
+            self.button.touch(touch);
         }
-        self.push.touch(touch);
     }
     fn key(&mut self, key: Key, _: bool) -> bool {
         if enters(key) {
-            self.open(MID.x);
+            self.button.enter();
         }
         enters(key)
     }
     fn says(&self) -> String {
-        "Apply".into()
+        self.name.into()
     }
 }
 
@@ -131,69 +133,6 @@ impl Piece for Latch {
     }
     fn says(&self) -> String {
         format!("Auto gain {}", if self.on { "on" } else { "off" })
-    }
-}
-
-// ---- 長押し
-
-struct Hold {
-    push: Push,
-    way: f32,
-    done: f32, // 決まったあとの残りの秒数
-    fill: Spring,
-}
-
-impl Hold {
-    fn new() -> Self {
-        Hold { push: face(), way: 0.0, done: 0.0, fill: Spring::new(FACE.y1) }
-    }
-}
-
-impl Piece for Hold {
-    fn size(&self) -> (f32, f32) {
-        LOW
-    }
-    fn grabs(&self, at: Point) -> bool {
-        FACE.has(at)
-    }
-    fn draw(&self, to: &mut Sheet) {
-        to.frame(FACE, 1.2, FAINT);
-        poured(to, Area { y0: self.fill.at, ..FACE }, |to, shade| word(to, if self.done > 0.0 { "Cleared" } else { "Hold to clear" }, shade));
-        if self.way > 0.0 && self.done <= 0.0 {
-            let inner = Area { x0: FACE.x0 + 2.5, y0: FACE.y0 + 2.5, x1: FACE.x1 - 2.5, y1: FACE.y1 - 2.5 };
-            to.path(rim(inner, 0.0, self.way.min(1.0)), 5.0, INK);
-        }
-    }
-    fn step(&mut self, seconds: f32) -> bool {
-        if self.done > 0.0 {
-            self.done -= seconds;
-            self.fill.go(FACE.y0, 0.03, 0.05, seconds);
-            self.way = 0.0;
-            return true;
-        }
-        let fall = self.fill.go(FACE.y1, 0.05, 0.05, seconds);
-        let before = self.way;
-        if self.push.down {
-            self.way += seconds / 0.9;
-            if self.way >= 1.0 {
-                (self.done, self.push.down) = (1.1, false);
-            }
-        } else {
-            self.way = (self.way - seconds * (1.2 + 3.0 * self.way)).max(0.0);
-        }
-        fall || self.way != before
-    }
-    fn touch(&mut self, touch: &Touch) {
-        self.push.touch(touch);
-    }
-    fn key(&mut self, key: Key, _: bool) -> bool {
-        if enters(key) {
-            self.done = 1.1;
-        }
-        enters(key)
-    }
-    fn says(&self) -> String {
-        if self.done > 0.0 { "Cleared".into() } else { "Hold to clear".into() }
     }
 }
 

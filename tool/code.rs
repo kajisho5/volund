@@ -156,9 +156,9 @@ fn measured(r: &Readout, slot: usize) -> String {
 
 /// 窓のボタン 1 つの説明。`slot` は、進み具合が、製品が渡すもののうちの何番目か
 fn button(a: &Action, slot: usize) -> String {
-    let Action { id, name, help, hold } = a;
-    let feel = if *hold { "Hold" } else { "Press" };
-    format!("                volund::glue::ActionInfo {{ id: {id:?}, name: {name:?}, help: {help:?}, slot: {slot}, feel: volund::glue::Feel::{feel} }},\n")
+    let Action { id, name, help, look, hold } = a;
+    let (look, feel) = (look.name.to_uppercase(), if *hold { "Hold" } else { "Press" });
+    format!("                volund::glue::ActionInfo {{ id: {id:?}, name: {name:?}, help: {help:?}, slot: {slot}, look: &volund::glue::beat::{look}, feel: volund::glue::Feel::{feel} }},\n")
 }
 
 /// 設定だけ直して、cargo や IDE から直接ビルドすると、古いつまみのまま動く。それをコンパイルで止める

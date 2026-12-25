@@ -1,4 +1,4 @@
-//! 部品のひとそろいの試験。121 種類の全部を、同じ約束で確かめる
+//! 部品のひとそろいの試験。132 種類の全部を、同じ約束で確かめる
 
 use crate::view::at;
 use crate::view::kit::ear::{self, Ear};
@@ -152,7 +152,7 @@ fn 部品_一覧() {
         same.extend(entry.name.into_iter().filter(|name| !names.insert(*name)));
     }
     assert!(same.is_empty(), "同じ名前がある：{same:?}");
-    assert_eq!(names.len(), 121 * 2);
+    assert_eq!(names.len(), 132 * 2);
 }
 
 fn sine(hertz: f32, rate: f32, seconds: f32) -> Vec<f32> {

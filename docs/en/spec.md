@@ -168,7 +168,8 @@ An unknown item is an error, so that a typo is never missed.
 | `action.id` | yes | | Same rules as `param.id`. Its name in Rust must not repeat that of a parameter either |
 | `action.name` | yes | | 1 to 32 characters |
 | `action.help` | yes | | 1 to 500 characters. What happens when it is pressed |
-| `action.look` | | `press` | `press` counts when you press and let go. `hold` counts when you keep pressing until the line has gone once around the frame (0.9 seconds) |
+| `action.look` | | `lap` | Look and movement (table in 11.1) |
+| `action.hold` | | `false` | `false` counts when you press and let go. `true` counts when you keep pressing for 0.9 seconds |
 | `ui.size` | | automatic | Width and height, 200 to 4000 |
 | `ui.engine` | | `auto` | `light` is the light window, `web` the WebView. `auto` chooses (11.4) |
 | `ui.zoom` | | `[75, 200]` | Lowest and highest scale (%) |
@@ -691,7 +692,25 @@ Every part with a value can be dragged, turned with the wheel, set to its defaul
 | Press the name, type a digit | Type a number and a unit. Enter accepts, Escape cancels | None |
 | Tab, arrows, Home, End | Next part, move a little, to the end | The same |
 
-Each `[[action]]` sits at the bottom, lined up with the columns of the parameters, in the order written. If they all fit to the right of the choices, they share that row. They show on every page. Press it, and ink spreads from your finger. `press` counts when you let go, `hold` when the line has gone once around; either way the ink then falls. To call it off, move outside before you let go. Tab and Enter work too (Enter starts a hold, Escape calls it off).
+Each `[[action]]` sits at the bottom, lined up with the columns of the parameters, in the order written. If they all fit to the right of the choices, they share that row. They show on every page. A button counts when you let go. With `hold = true` it counts after 0.9 seconds of pressing, and shows how far along you are. To call it off, move outside before you let go. Tab and Enter work too (Enter starts a hold, Escape calls it off).
+
+`action.look` chooses the look. Each one moves from where you press, and shows the progress (`cx.show`) and the length of a hold in its own shape:
+
+| `look` | Look and movement |
+| --- | --- |
+| `lap` (default) | The bold line gathers under your finger, then runs around the rim |
+| `ink` | Ink opens from your finger, then falls away |
+| `cut` | One blade, two halves. They slip, then meet again |
+| `strike` | Struck flat like hot metal. Sparks fly |
+| `stack` | Five thin lines gather into one bold line |
+| `curl` | The line under the word bends up and closes around it |
+| `twang` | Two strings, plucked where you press |
+| `keys` | Every letter is a key. The wave runs out from your finger |
+| `eclipse` | A shadow crosses the disc. Light leaks where they meet |
+| `ripple` | A field of lines makes way for your finger, then the wave spreads |
+| `shut` | Two bold bars meet on the word |
+| `halftone` | The dots swell, and the swell travels |
+| `well` | Frame inside frame. It sinks away from your finger |
 
 The window takes the keyboard only after a press inside it, and only while it needs it. It does not use the space bar, which stays with the DAW for playback.
 

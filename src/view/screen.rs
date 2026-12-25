@@ -103,7 +103,7 @@ impl Screen {
         let stale = vec![true; face.parts.len() + face.buttons.len()];
         let tab = Leap::at(face.tab_line(0));
         let meters = face.meters.iter().map(|meter| (&info.readouts[meter.readout], meter.area)).map(|(r, area)| r.look.gauge(r, area.x1 - area.x0)).collect();
-        let buttons = info.actions.iter().zip(&face.buttons).map(|(action, &area)| Button::new(action.name, action.feel, area)).collect();
+        let buttons = info.actions.iter().zip(&face.buttons).map(|(action, &area)| Button::new(action.name, action.look, action.feel, area)).collect();
         let mut screen = Screen {
             face, width: 0, height: 0, paper: Paper { theme, zoom, shift: at(0.0, 0.0) }, poses, meters, buttons, pressed: Vec::new(), over: None, page: 0, slide: Spring::new(0.0), tab, taste: None, shown: values.into(), turned: false, stale, hold: None, open: None,
             focus: None, typing: None, canvas: Canvas::new(0, 0, theme.ground),

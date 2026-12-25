@@ -1,5 +1,6 @@
 //! 画面（docs/spec.md 11 章）。絵を持たず、式と数字だけで描く
 
+pub mod beat;
 pub(crate) mod canvas;
 pub mod dial;
 pub(crate) mod font;
