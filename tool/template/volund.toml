@@ -1,43 +1,13 @@
-# 製品の情報とパラメータ。項目の一覧と決まりは、VOLUND の docs/spec.md 3 章
-# plugin.id と [maker] は、公開する前に自分のものへ直す。公開したら変えない
+# {{製品の情報とパラメータ。項目の一覧と決まりは、VOLUND の docs/spec.md 3 章|The product and its parameters. Chapter 3 of VOLUND's docs/en/spec.md lists the items and their rules}}
+# {{plugin.id と [maker] は、公開する前に自分のものへ直す。公開したら変えない|Before you release, change plugin.id and [maker] to your own. After that, never change them}}
 
 [plugin]
 id       = "@ID@"
 name     = "@NAME@"
 version  = "0.1.0"
-summary  = "入力を持ち上げて歪ませ、高い音を丸める"
-features = ["distortion"]
-
+@ABOUT@
 [maker]
 name = "@MAKER@"
 code = "@CODE@"
 
-[frame]
-mix    = true
-output = true
-
-[[param]]
-id      = "drive"
-name    = "Drive"
-help    = "歪みの量。上げるほど倍音が増え、音が前に出る"
-unit    = "dB"
-min     = 0.0
-max     = 24.0
-default = 6.0
-
-[[param]]
-id      = "tone"
-name    = "Tone"
-help    = "高い音の丸め方。下げるほど暗く、耳に痛くない音になる"
-unit    = "Hz"
-min     = 500.0
-max     = 20000.0
-default = 12000.0
-curve   = "log"
-
-[[param]]
-id      = "shape"
-name    = "Shape"
-help    = "歪み方。Soft はなだらか、Hard は角が立つ"
-steps   = ["Soft", "Hard"]
-default = "Soft"
+@REST@

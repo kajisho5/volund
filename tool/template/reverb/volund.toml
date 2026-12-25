@@ -1,0 +1,82 @@
+summary  = "{{小さな部屋から大聖堂までの響き|Reverberation, from a small room to a cathedral}}"
+features = ["reverb"]
+
+[frame]
+mix    = 25
+output = true
+
+[[param]]
+id      = "decay"
+name    = "Decay"
+help    = "{{響きが消えるまでの長さ|How long the sound rings}}"
+unit    = "s"
+min     = 0.2
+max     = 20.0
+default = 2.0
+curve   = "log"
+
+[[param]]
+id      = "size"
+name    = "Size"
+help    = "{{部屋の大きさ。大きいほど、響きの粒が粗くなる|Size of the room. Larger spreads the echoes apart}}"
+unit    = "%"
+min     = 20.0
+max     = 200.0
+default = 100.0
+
+[[param]]
+id      = "wait"
+name    = "Pre-delay"
+help    = "{{響き始めるまでの間。空けると、元の音がはっきりする|Gap before the reverb begins. Longer keeps the dry sound clear}}"
+unit    = "ms"
+min     = 0.0
+max     = 200.0
+default = 20.0
+
+[[param]]
+id      = "bass"
+name    = "Bass"
+help    = "{{低い音の響きの長さ。まん中の高さの何倍か|How long the lows ring, against the mids}}"
+unit    = "x"
+min     = 0.3
+max     = 2.0
+default = 1.1
+curve   = "log"
+
+[[param]]
+id      = "treble"
+name    = "Treble"
+help    = "{{高い音の響きの長さ。下げるほど、柔らかい部屋になる|How long the highs ring, against the mids. Lower is a softer room}}"
+unit    = "x"
+min     = 0.1
+max     = 1.5
+default = 0.5
+curve   = "log"
+
+[[param]]
+id      = "motion"
+name    = "Motion"
+help    = "{{響きの揺れ。金属のような鳴りを消す|Movement in the reverb. Removes a metallic ring}}"
+unit    = "%"
+min     = 0.0
+max     = 100.0
+default = 30.0
+
+[[param]]
+id      = "cut"
+name    = "Low Cut"
+help    = "{{響きから、これより低い音を取る。濁りを防ぐ|Takes the lows out of the reverb. Keeps it from getting muddy}}"
+unit    = "Hz"
+min     = 20.0
+max     = 1000.0
+default = 120.0
+curve   = "log"
+
+[[param]]
+id      = "width"
+name    = "Width"
+help    = "{{響きの広がり。0 で、まん中に集まる|Spread of the reverb. 0 gathers it in the middle}}"
+unit    = "%"
+min     = 0.0
+max     = 150.0
+default = 100.0

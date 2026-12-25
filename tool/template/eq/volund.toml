@@ -1,0 +1,110 @@
+summary  = "{{低い音を切り、4 か所を上げ下げする EQ|An EQ that cuts the lows and lifts or lowers four places}}"
+features = ["equalizer"]
+
+[frame]
+output   = true
+autogain = true
+
+[[param]]
+id      = "cut"
+name    = "Low Cut"
+help    = "{{これより低い音を切る。声やギターの、下のもやもやを取る|Cuts what is below. Clears the mud under a voice or a guitar}}"
+unit    = "Hz"
+min     = 10.0
+max     = 500.0
+default = 10.0
+curve   = "log"
+
+[[param]]
+id      = "low.gain"
+name    = "Low"
+help    = "{{低い音の量。上げると太く、下げるとすっきりする|Amount of lows. Up is fuller, down is cleaner}}"
+unit    = "dB"
+min     = -15.0
+max     = 15.0
+default = 0.0
+
+[[param]]
+id      = "low.hz"
+name    = "Low Freq"
+help    = "{{どこから下を、低い音とみなすか|Where the lows begin}}"
+unit    = "Hz"
+min     = 30.0
+max     = 500.0
+default = 100.0
+curve   = "log"
+
+[[param]]
+id      = "lowmid.gain"
+name    = "Low Mid"
+help    = "{{中低音の量。下げると、こもりが取れる|Amount of low mids. Down takes away boxiness}}"
+unit    = "dB"
+min     = -15.0
+max     = 15.0
+default = 0.0
+
+[[param]]
+id      = "lowmid.hz"
+name    = "Low Mid Freq"
+help    = "{{中低音の、どこを動かすか|Which part of the low mids to move}}"
+unit    = "Hz"
+min     = 100.0
+max     = 2000.0
+default = 400.0
+curve   = "log"
+
+[[param]]
+id      = "lowmid.q"
+name    = "Low Mid Q"
+help    = "{{中低音を動かす幅。上げるほど、狭い所だけを動かす|Width of the low mid band. Higher is narrower}}"
+min     = 0.3
+max     = 10.0
+default = 1.0
+curve   = "log"
+
+[[param]]
+id      = "highmid.gain"
+name    = "High Mid"
+help    = "{{中高音の量。上げると、声や楽器が前に出る|Amount of high mids. Up brings voices and instruments forward}}"
+unit    = "dB"
+min     = -15.0
+max     = 15.0
+default = 0.0
+
+[[param]]
+id      = "highmid.hz"
+name    = "High Mid Freq"
+help    = "{{中高音の、どこを動かすか|Which part of the high mids to move}}"
+unit    = "Hz"
+min     = 600.0
+max     = 10000.0
+default = 2500.0
+curve   = "log"
+
+[[param]]
+id      = "highmid.q"
+name    = "High Mid Q"
+help    = "{{中高音を動かす幅。上げるほど、狭い所だけを動かす|Width of the high mid band. Higher is narrower}}"
+min     = 0.3
+max     = 10.0
+default = 1.0
+curve   = "log"
+
+[[param]]
+id      = "high.gain"
+name    = "High"
+help    = "{{高い音の量。上げると、空気感が出る|Amount of highs. Up adds air}}"
+unit    = "dB"
+min     = -15.0
+max     = 15.0
+default = 0.0
+
+[[param]]
+id      = "high.hz"
+name    = "High Freq"
+help    = "{{どこから上を、高い音とみなすか|Where the highs begin}}"
+unit    = "Hz"
+min     = 2000.0
+max     = 18000.0
+default = 9000.0
+curve   = "log"

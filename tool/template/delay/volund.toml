@@ -1,0 +1,61 @@
+summary  = "{{繰り返すたびに暗くなる、曲の速さに合うこだま|Echoes that follow the tempo and darken as they repeat}}"
+features = ["delay"]
+
+[frame]
+mix    = 35
+output = true
+
+[[param]]
+id      = "sync"
+name    = "Sync"
+help    = "{{こだまの間隔を音符で決める。Free なら Time を使う|Sets the interval in notes. Free uses Time}}"
+steps   = ["Free", "1/16", "1/8T", "1/8", "1/8D", "1/4", "1/4D", "1/2"]
+default = "1/8D"
+
+[[param]]
+id      = "time"
+name    = "Time"
+help    = "{{こだまの間隔。Sync が Free のときに使う|Interval of the echoes, used when Sync is Free}}"
+unit    = "ms"
+min     = 10.0
+max     = 2000.0
+default = 375.0
+curve   = "log"
+
+[[param]]
+id      = "repeat"
+name    = "Repeat"
+help    = "{{戻す量。上げるほど、何度も繰り返す|Amount fed back. More of it repeats longer}}"
+unit    = "%"
+min     = 0.0
+max     = 90.0
+default = 40.0
+
+[[param]]
+id      = "cross"
+name    = "Cross"
+help    = "{{左右の行き来。上げるほど、左右に跳ね返る|Bounces between left and right as it goes up}}"
+unit    = "%"
+min     = 0.0
+max     = 100.0
+default = 60.0
+
+[[param]]
+id      = "low"
+name    = "Low Cut"
+help    = "{{繰り返すたびに、これより低い音を削る。濁りを防ぐ|Trims what is below at every repeat. Keeps it from getting muddy}}"
+unit    = "Hz"
+min     = 20.0
+max     = 1000.0
+default = 150.0
+curve   = "log"
+
+[[param]]
+id      = "high"
+name    = "High Cut"
+help    = "{{繰り返すたびに、これより高い音を削る。下げるほど、早く暗くなる|Trims what is above at every repeat. Lower darkens sooner}}"
+unit    = "Hz"
+min     = 500.0
+max     = 20000.0
+default = 5000.0
+curve   = "log"

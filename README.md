@@ -86,7 +86,7 @@ You edit two files: `volund.toml` for the product and its knobs, and `src/lib.rs
 
 | Command | What it does |
 | --- | --- |
-| `volund new` | Creates a project from a template |
+| `volund new` | Creates a project from a template. `--template` offers 14 kinds, including an EQ, a compressor, a reverb and a delay |
 | `volund check` | Checks the settings and the numbering of the knobs in a few seconds |
 | `volund forge` | Builds CLAP, VST3 and AU (AU is for macOS). `--target` builds for other systems too |
 | `volund temper` | Runs 33 checks on the finished plugin. Runs `clap-validator` and `vst3-validator` as well if you have them |

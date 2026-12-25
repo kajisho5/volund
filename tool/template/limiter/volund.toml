@@ -1,0 +1,34 @@
+summary  = "{{決めた大きさを、1 サンプルも超えさせずに、音を大きくする|Makes the sound louder without a single sample above the ceiling}}"
+features = ["limiter"]
+
+[frame]
+autogain = true
+delta    = true
+
+[[param]]
+id      = "push"
+name    = "Push"
+help    = "{{どれだけ押し込むか。上げるほど大きく、詰まった音になる|How hard to push. More is louder and denser}}"
+unit    = "dB"
+min     = 0.0
+max     = 24.0
+default = 0.0
+
+[[param]]
+id      = "ceiling"
+name    = "Ceiling"
+help    = "{{音の上限。配信なら −1 dB くらい|The most the sound may reach. About −1 dB for streaming}}"
+unit    = "dB"
+min     = -24.0
+max     = 0.0
+default = -1.0
+
+[[param]]
+id      = "release"
+name    = "Release"
+help    = "{{元に戻るまでの速さ。速くすると大きく聞こえ、遅くすると歪みが減る|How fast it lets go. Faster sounds louder, slower distorts less}}"
+unit    = "ms"
+min     = 5.0
+max     = 1000.0
+default = 100.0
+curve   = "log"

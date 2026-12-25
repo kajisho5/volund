@@ -47,6 +47,9 @@ fn the_frame() {
     let project = good(&changed("[frame]", "[frame]\ndelta = true\nautogain = true"));
     let frame = ids(project.params.iter().filter(|p| p.frame));
     assert_eq!(frame, ["volund.bypass", "volund.mix", "volund.output", "volund.autogain", "volund.delta"]);
+    let page = example().replace(", \"volund.mix\"", ""); // Mix がなければ、ページにも並べられない
+    let first = |line: &str| good(&page.replace("mix    = true", line)).params.iter().find(|p| p.id == "volund.mix").map(|p| p.default);
+    assert_eq!(["mix = true", "mix = 35", "mix = 0", "mix = false"].map(first), [Some(100.0), Some(35.0), Some(0.0), None]);
 }
 
 #[test]

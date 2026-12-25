@@ -3,7 +3,7 @@
 use crate::check::is_made;
 use crate::cli::{Args, Opt};
 use crate::files::{self, At, Trouble};
-use crate::names::{TAKEN, is_usable};
+use crate::names::{TAKEN, is_usable, type_name};
 use crate::report::{Done, Problem, Report, Stop, USAGE};
 use crate::rules::{Rule, odd, shown};
 use crate::text::{pick, say};
@@ -12,16 +12,49 @@ use crate::{lock, project};
 use std::fs;
 use std::path::Path;
 
-/// 名前と、日本語・英語の中身
-const TEMPLATE: [(&str, &str, &str); 7] = [
-    ("volund.toml", include_str!("template/volund.toml"), include_str!("template/en/volund.toml")),
+/// どのひな形にも入れるもの。名前と、日本語・英語の中身
+const COMMON: [(&str, &str, &str); 5] = [
     ("Cargo.toml", include_str!("template/package.toml"), include_str!("template/en/package.toml")), // 同じ名前だと、cargo install が製品と間違えて警告を出す
-    ("src/lib.rs", include_str!("template/src/lib.rs"), include_str!("template/en/src/lib.rs")),
     ("AGENTS.md", include_str!("template/AGENTS.md"), include_str!("template/en/AGENTS.md")),
     ("CLAUDE.md", include_str!("template/CLAUDE.md"), include_str!("template/CLAUDE.md")),
     (".gitignore", include_str!("template/gitignore"), include_str!("template/en/gitignore")),
     ("tests/states/.gitkeep", "", ""), // 空のフォルダも git に残す
 ];
+/// volund.toml の、どのひな形でも同じ所
+const SETTINGS: &str = include_str!("template/volund.toml");
+
+/// ひな形
+struct Template {
+    name: &'static str,
+    settings: &'static str, // volund.toml の、製品ごとに違う所。[plugin] の残りと、空行のあとに [maker] より後ろ
+    source: &'static str,   // src/lib.rs
+}
+macro_rules! templates {
+    ($($name:literal)*) => {
+        const NAMES: &[&str] = &[$($name),*];
+        const JAPANESE: &str = concat!("どんな製品から始めるか。書かなければ drive：" $(, " ", $name)*);
+        const ENGLISH: &str = concat!("what to start from; drive by default:" $(, " ", $name)*);
+        const TEMPLATES: &[Template] = &[$(Template {
+            name: $name,
+            settings: include_str!(concat!("template/", $name, "/volund.toml")),
+            source: include_str!(concat!("template/", $name, "/lib.rs")),
+        }),*];
+    };
+}
+templates!("drive" "eq" "compressor" "limiter" "gate" "deesser" "multiband" "delay" "reverb" "chorus" "phaser" "pitch" "crusher" "stereo");
+
+/// `{{日本語|英語}}` の、片方だけを残す
+fn one_language(text: &str) -> String {
+    let (mut out, mut rest) = (String::new(), text);
+    while let Some((before, after)) = rest.split_once("{{") {
+        let (both, after) = after.split_once("}}").expect("ひな形の {{ に、閉じる }} がある");
+        let (ja, en) = both.split_once('|').expect("ひな形の {{ }} の中に、| がある");
+        out += before;
+        out += pick(ja, en);
+        rest = after;
+    }
+    out + rest
+}
 
 pub fn options() -> Vec<Opt> {
     let name = pick(
@@ -30,6 +63,7 @@ pub fn options() -> Vec<Opt> {
     );
     vec![
         Opt::flag("NAME", name),
+        Opt::choice("--template", "KIND", NAMES, pick(JAPANESE, ENGLISH)),
         Opt::value("--id", "ID", pick("製品の id。書かなければ com.example.NAME", "product id; com.example.NAME by default")),
         Opt::value("--maker", "MAKER", pick("作者の名前。書かなければ Example Audio", "maker name; Example Audio by default")),
     ]
@@ -86,6 +120,8 @@ fn check(report: &mut Report, what: &str, found: &str, rule: &Rule, example: &st
 pub fn run(args: &Args, report: &mut Report) -> Done<()> {
     let slug = args.text("NAME").unwrap_or_default();
     let id = args.text("--id").unwrap_or(format!("com.example.{slug}"));
+    let template = args.text("--template").unwrap_or(NAMES[0].to_string());
+    let template = TEMPLATES.iter().find(|one| one.name == template).expect("指定は、読むときに確かめてある");
     let maker = args.text("--maker").unwrap_or("Example Audio".to_string());
     if is_good(&slug) {
         check(report, "--id", &id, &project::plugin_id(), &format!("com.example.{slug}"));
@@ -108,8 +144,11 @@ pub fn run(args: &Args, report: &mut Report) -> Done<()> {
 
     let name = title(&slug);
     let mut class = name.replace(' ', "");
-    if TAKEN.contains(&class.as_str()) || class == "Shape" || !is_usable(&class) {
-        class += "Plugin"; // ひな形の中で、もう使っている名前
+    // ひな形の中で使っている名前と、段階のあるつまみの型の名前
+    let words = template.source.split(|c: char| !c.is_ascii_alphanumeric()).map(str::to_string);
+    let types = template.settings.lines().filter_map(|line| Some(type_name(line.strip_prefix("id")?.split('"').nth(1)?)));
+    if TAKEN.contains(&class.as_str()) || !is_usable(&class) || words.chain(types).any(|word| word == class) {
+        class += "Plugin";
     }
     let maker_text = quoted(&maker);
     let values = [
@@ -122,7 +161,7 @@ pub fn run(args: &Args, report: &mut Report) -> Done<()> {
     ];
     // 途中で失敗したら半端に残さないよう、別の名前のフォルダで作ってから移す
     let (root, work) = (args.root.join(&slug), args.root.join(format!(".{slug}.{}", std::process::id())));
-    if let Err(Trouble { why, .. }) = write(&work, &root, &values) {
+    if let Err(Trouble { why, .. }) = write(&work, &root, template, &values) {
         let _ = files::remove(&work); // 消せなくても、知らせるのは初めの失敗
         return report.stop(USAGE, Problem::new("file", say!("{slug} を作れない", "cannot create {slug}")).why(why.to_string()));
     }
@@ -133,9 +172,12 @@ pub fn run(args: &Args, report: &mut Report) -> Done<()> {
     Ok(())
 }
 
-fn write(work: &Path, root: &Path, values: &[(&str, &str)]) -> Result<(), Trouble> {
-    for (name, ja, en) in TEMPLATE {
-        let content = values.iter().fold(pick(ja, en).to_string(), |content, (mark, value)| content.replace(mark, value));
+fn write(work: &Path, root: &Path, template: &Template, values: &[(&str, &str)]) -> Result<(), Trouble> {
+    let (about, rest) = template.settings.split_once("\n\n").expect("ひな形の設定に、空行がある");
+    let settings = one_language(&SETTINGS.replace("@ABOUT@", &format!("{about}\n")).replace("@REST@", rest));
+    let own = [("volund.toml", settings), ("src/lib.rs", one_language(template.source))];
+    for (name, text) in own.into_iter().chain(COMMON.map(|(name, ja, en)| (name, pick(ja, en).to_string()))) {
+        let content = values.iter().fold(text, |content, (mark, value)| content.replace(mark, value));
         files::put(&work.join(name), content.as_bytes(), false)?;
     }
     if root.exists() {

@@ -1,0 +1,42 @@
+summary  = "{{声の「サ行」の刺さりだけを下げる|Turns down only the harsh S sounds of a voice}}"
+features = ["de-esser"]
+
+[frame]
+output = true
+delta  = true
+
+[[param]]
+id      = "hz"
+name    = "Freq"
+help    = "{{どこから上を見張るか。低い声は 5 kHz、高い声は 7 kHz あたりから試す|Watches what is above. Try from 5 kHz for low voices and 7 kHz for high ones}}"
+unit    = "Hz"
+min     = 2000.0
+max     = 12000.0
+default = 6000.0
+curve   = "log"
+
+[[param]]
+id      = "threshold"
+name    = "Threshold"
+help    = "{{これより大きい「サ行」を下げる|Turns down S sounds louder than this}}"
+unit    = "dB"
+min     = -60.0
+max     = 0.0
+default = -32.0
+
+[[param]]
+id      = "amount"
+name    = "Amount"
+help    = "{{どれだけ下げるか。下げすぎると、舌足らずに聞こえる|How much to turn down. Too much sounds like a lisp}}"
+min     = 1.0
+max     = 10.0
+default = 4.0
+curve   = "log"
+
+[[param]]
+id       = "listen"
+name     = "Listen"
+help     = "{{見張っている高い音だけを聴く。場所を探すときに入れる|Plays only the highs being watched. Turn it on to find the place}}"
+steps    = ["Off", "On"]
+default  = "Off"
+automate = false

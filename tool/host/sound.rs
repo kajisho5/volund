@@ -200,10 +200,11 @@ struct Lateness {
     offset: Option<i64>, // 報告より、何サンプル遅れて（負なら早く）出てきたか。読み取れない音なら None
     heard: bool,         // 音が出たか
 }
-fn lateness(b: &Bench, values: &[f64]) -> Done<Lateness> {
+/// `shift` は、音を入れる時刻を何サンプル遅らせるか
+fn lateness(b: &Bench, values: &[f64], shift: usize) -> Done<Lateness> {
     let mut p = b.ready(values)?;
     let told = p.latency();
-    let hit = b.samples(0.25) + 5;
+    let hit = b.samples(0.25) + 5 + shift;
     let due = hit + told;
     let still = Sound::silence(b.channels, due + b.samples(0.5));
     let mut click = still.clone();
@@ -252,16 +253,27 @@ fn latency(b: &Bench) -> Done<Verdict> {
         if n > 0 && restarting.iter().all(|i| group.values[*i] == settings[0].values[*i]) {
             continue;
         }
-        let (mut offsets, mut told) = (Vec::new(), 0);
+        let (mut offsets, mut told, mut read) = (Vec::new(), 0, None);
         for s in &settings {
             let mut values = s.values.clone();
             restarting.iter().for_each(|i| values[*i] = group.values[*i]);
-            let it = lateness(b, &values)?;
+            let it = lateness(b, &values, 0)?;
             told = it.told;
             heard |= it.heard;
-            offsets.extend(it.offset);
+            if it.offset.is_some() {
+                offsets.extend(it.offset);
+                read = Some(values);
+            }
         }
         // 効果として遅らせる製品もある。1 つの設定でも合えば正しい。どの設定でも同じだけずれるか、早すぎるなら、報告が間違い
+        let Some(read) = read else { continue };
+        // 点を取って止める製品では、音を入れる時刻で 1 サンプル変わる。本当に報告が違うなら、いつ入れても同じだけずれる
+        for shift in 1..=32 {
+            if offsets.iter().any(|offset| offset.abs() as f64 <= limit) {
+                break;
+            }
+            offsets.extend(lateness(b, &read, shift)?.offset);
+        }
         let (Some(low), Some(high)) = (offsets.iter().min(), offsets.iter().max()) else { continue };
         if offsets.iter().any(|offset| offset.abs() as f64 <= limit) {
             note.get_or_insert_with(|| say!("{} サンプル", "{} samples", count(told as f64)));

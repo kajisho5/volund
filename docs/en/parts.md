@@ -20,6 +20,8 @@ Put the parts in your product's struct. They are all called the same way.
 - While the speed of a movement or the interval of an echo keeps moving, everything since it began decides the sound. `memory()` grows for that time only.
 - While the recording switch is on, parts with latency change to a design with latency 0.
 
+Every template (`--template reverb` and so on, 14 kinds) is made of these parts. Starting from the closest one is the quickest way.
+
 An example: a slightly worn echo that gets darker each time. Overwrite the two files made by `volund new worn-echo` and it builds.
 
 ```toml

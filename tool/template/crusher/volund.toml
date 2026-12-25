@@ -1,0 +1,35 @@
+summary  = "{{音の細かさを落として、昔のゲーム機のような音にする|Lowers the resolution for the sound of an old game machine}}"
+features = ["distortion"]
+
+[frame]
+mix    = true
+output = true
+
+[[param]]
+id      = "bits"
+name    = "Bits"
+help    = "{{音量の細かさ。下げるほど、ざらつく|Resolution in level. Lower is rougher}}"
+unit    = "bit"
+min     = 1.0
+max     = 16.0
+default = 8.0
+
+[[param]]
+id      = "hz"
+name    = "Rate"
+help    = "{{時間の細かさ。下げるほど、金属のような音になる|Resolution in time. Lower is more metallic}}"
+unit    = "Hz"
+min     = 200.0
+max     = 48000.0
+default = 11025.0
+curve   = "log"
+
+[[param]]
+id      = "tone"
+name    = "Tone"
+help    = "{{高い音の丸め方。下げるほど、角が取れる|Rounds off the highs. Lower takes the edge away}}"
+unit    = "Hz"
+min     = 500.0
+max     = 20000.0
+default = 12000.0
+curve   = "log"

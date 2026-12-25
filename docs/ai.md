@@ -19,7 +19,7 @@ volund temper             # できたものを検査する。--quick なら短�
 
 - `volund` は、`cargo install --git https://github.com/kajisho5/volund` で入る。要るのは Rust 1.91 以上。`forge --target all` で、Windows・macOS・Linux 用を、この PC だけで作れる（`--target windows macos` のようにも選べる。`build/windows/` のように分けて置く）。足りないものがあれば、入れ方を出して終了コード 3 で止まる。
 - `forge` を 1 度動かせば、`cargo check`・`cargo test`・rust-analyzer も使える。`volund.toml` を変えたら、もう一度 `forge` を動かす（忘れると、コンパイルで止まる）。
-- `new` は、名前から `id`・`name` と構造体の名前を決める。`summary`・`features`・`[frame]`・`[[param]]` は見本のものなので、必ず書き換える。
+- `new` は、`--template compressor` のように、作りたいものに近い種類から始められる。`eq`、`compressor`、`limiter`、`gate`、`deesser`、`multiband`、`delay`、`reverb`、`chorus`、`phaser`、`pitch`、`crusher`、`stereo`。書かなければ歪み（`drive`）。名前から `id`・`name` と構造体の名前を決める。`summary`・`features`・`[frame]`・`[[param]]` は見本のものなので、必ず書き換える。
 - `temper` は、公式の検査の `clap-validator` と `vst3-validator` も動かす。PATH に置くか、`VOLUND_CLAP_VALIDATOR`・`VOLUND_VST3_VALIDATOR` で場所を教える。
 - 問題には、見つかった値・正しい値・原因・直し方が付く。番号の意味と直した例は `volund explain S04`。「未実施」は合格ではない。不合格も未実施も、理由を付けて人に伝える。基準をゆるめて通さない。
 - どのコマンドにも `--json`・`--quiet`・`--lang ja|en`・`-C <フォルダ>` がある。ほかに `look --set drive=12`（標準の画面を `build/look/` の PNG に描き、`--json` で部品の一覧を返す。`forge` のあとで）、`check --all <フォルダ>`（製品どうしの重なりも見る）、`forge --debug`・`--clean`・`--format clap`、`temper --only S01,R01`、`temper --record`（公開するときに、今のバージョンの曲と音を `tests/states/` に残す。コミットすると、次から、前の曲の音が変わったときに S14 で止まる）。
@@ -43,7 +43,7 @@ volund temper             # できたものを検査する。--quick なら短�
 | `audio.layouts` | `["mono", "stereo"]` | 使えるチャンネル数。入力と出力は同じ数になる。`["stereo"]` なら、いつも 2 チャンネル |
 | `audio.sidechain` | `false` | 2 つ目の入力（`b.side`）を付ける |
 | `audio.replay` | `true` | 重い製品では、同じ所の 2 回目から、覚えた音を返す（4 章の「記憶」）。`false` で、いつも計算する |
-| `frame.mix`・`frame.output` | `false` | Mix（`volund.mix`、0〜100 %。初めの値は 100 % で、変えられない）と、Output（`volund.output`、−24〜24 dB、初めは 0）を付ける |
+| `frame.mix`・`frame.output` | `false` | Mix（`volund.mix`、0〜100 %。初めは 100 %。`mix = 35` のように書けば、その値から）と、Output（`volund.output`、−24〜24 dB、初めは 0）を付ける |
 | `frame.autogain`・`frame.delta` | `false` | 処理の前と後で聞こえる大きさをそろえるスイッチ（`volund.autogain`）と、処理で変わった分だけを聴くスイッチ（`volund.delta`）を付ける |
 
 ### 2.1 つまみ（`[[param]]`、1,024 個まで）
@@ -110,9 +110,9 @@ Rust では、`id` の「.」が `_` になる（`filter.type` は `p.filter_typ
 | `s.rate`（`f64`）・`s.channels`・`s.offline`、`b.rate()`・`cx.rate()`（`f32`） | サンプルレート、チャンネル数（1 か 2）、書き出し中か |
 | `s.buffer::<f32>(n)` | n 個の置き場（`Buffer<f32>`。スライスとして使う）。0 で埋まっている |
 | `b.frames()`・`b.channels()` | サンプル数（1〜32）と、チャンネル数（1 か 2） |
-| `b.io(c)` | チャンネル c の入力と出力（`&[f32]` と `&mut [f32]`）。長さは `b.frames()`。片方だけなら `b.input(c)`・`b.output(c)` |
+| `b.io(c)` | チャンネル c の入力と出力（`&[f32]` と `&mut [f32]`）。長さは `b.frames()`。片方だけなら `b.input(c)`・`b.output(c)`。左右をまとめて読む・書くなら `b.both(i)`・`b.put(i, [l, r])` |
 | `b.stereo()` | 左右をまとめて：`Some(([l, r], [out_l, out_r]))`。モノなら `None` |
-| `b.side(c)` | サイドチェーン。つながっていなければ `None`。無音が来ることもある |
+| `b.side(c)` | サイドチェーン。左右をまとめてなら `b.side_both(i)`。つながっていなければ `None`。無音が来ることもある |
 | `b.offset()` | 格子の何番目から始まるか（0〜31）。`control()` で決めた値へ格子の中で直線につなぐなら、`(b.offset() + i) / 32` の位置を使う |
 | `cx.grid()` | 格子の番号。再生中は曲の頭から数える。自分で作る揺れや乱数は、ここから決める |
 | `b.transport()`・`cx.transport()` | 曲の位置。`playing`、`tempo`（1 分の拍数。分からなければ 0 なので、そのときの速さも決めておく）、`beat`（曲の頭からの拍）、`bar`（今の小節の頭の拍）、`numerator`・`denominator`（分からなければ 4/4）。拍は 4 分音符で数える |

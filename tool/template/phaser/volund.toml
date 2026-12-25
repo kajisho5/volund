@@ -1,0 +1,52 @@
+summary  = "{{打ち消す場所をゆっくり動かし、音をうねらせる|Slowly moves the notches so that the sound swirls}}"
+features = ["phaser"]
+
+[frame]
+mix    = 50
+output = true
+
+[[param]]
+id      = "rate"
+name    = "Rate"
+help    = "{{うねる速さ|Speed of the swirl}}"
+unit    = "Hz"
+min     = 0.02
+max     = 8.0
+default = 0.4
+curve   = "log"
+
+[[param]]
+id      = "low"
+name    = "Low"
+help    = "{{うねりが動く、いちばん低い所|Lowest place the swirl reaches}}"
+unit    = "Hz"
+min     = 50.0
+max     = 2000.0
+default = 250.0
+curve   = "log"
+
+[[param]]
+id      = "high"
+name    = "High"
+help    = "{{うねりが動く、いちばん高い所|Highest place the swirl reaches}}"
+unit    = "Hz"
+min     = 500.0
+max     = 15000.0
+default = 4000.0
+curve   = "log"
+
+[[param]]
+id      = "stages"
+name    = "Stages"
+help    = "{{段の数。多いほど、打ち消す場所が増える|Number of stages. More adds notches}}"
+steps   = ["2", "4", "6", "8", "10", "12"]
+default = "6"
+
+[[param]]
+id      = "feedback"
+name    = "Feedback"
+help    = "{{戻す量。0 から離すほど、癖が強くなる|Amount fed back. Further from 0 has more character}}"
+unit    = "%"
+min     = -80.0
+max     = 80.0
+default = 40.0

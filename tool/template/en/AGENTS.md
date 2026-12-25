@@ -1,7 +1,7 @@
 # @NAME@
 
 An audio plugin made with VOLUND. The DSP is written in Rust.
-Before you write anything, read VOLUND's `docs/en/ai.md`. The settings, the Rust API, the rules and an example are all in that one file.
+Before you write anything, read VOLUND's `docs/en/ai.md`. The settings, the Rust API, the rules and an example are all in that one file. Filters, distortion, compressors, reverb and other parts are in `docs/en/parts.md`: look there before you write your own.
 
 ## Where to make changes
 

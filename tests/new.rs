@@ -8,6 +8,8 @@ use std::fs;
 
 const FILES: [&str; 7] = [".gitignore", "AGENTS.md", "CLAUDE.md", "Cargo.toml", "src/lib.rs", "tests/states/.gitkeep", "volund.toml"];
 
+const FILES_OF_A_KIND: [&str; 2] = ["volund.toml", "src/lib.rs"]; // 種類ごとに違うもの
+
 /// folder の中の全部
 fn contents(scene: &Scene, folder: &str) -> BTreeMap<String, String> {
     scene.files(folder).into_iter().map(|name| (name.clone(), scene.text(&format!("{folder}/{name}")))).collect()
@@ -46,6 +48,51 @@ fn in_english() {
         in_step(name, &japanese[name], text);
     }
     assert_eq!(english["src/lib.rs"], between(include_str!("../docs/en/spec.md"), "```rust\n", "```")); // 仕様書の見本と同じ
+}
+
+/// 選べる種類。仕様書の表と、`new --help` に並ぶもの
+pub fn kinds() -> Vec<&'static str> {
+    let table = between(SPEC, "| 種類 | 中身 |\n| --- | --- |\n", "\n\n");
+    table.lines().map(|line| between(line, "| `", "` |")).collect()
+}
+
+/// どの種類も、日本語でも英語でも、そのまま設定の検査に通る。英語の中に日本語は残らず、説明のほかは同じ
+#[test]
+fn every_kind() {
+    let scene = Scene::new();
+    let help = scene.run(&["new", "--help"]).out;
+    assert_eq!(between(&help, "書かなければ drive： ", "\n").split(' ').collect::<Vec<_>>(), kinds());
+    let table = between(include_str!("../docs/en/spec.md"), "| Kind | What it is |\n| --- | --- |\n", "\n\n");
+    assert_eq!(table.lines().map(|line| between(line, "| `", "` |")).collect::<Vec<_>>(), kinds());
+    for kind in kinds() {
+        let make = |lang: &str| {
+            let _ = fs::remove_dir_all(scene.path("worn-blade"));
+            scene.json(&["new", "worn-blade", "--template", kind, "--lang", lang], 0);
+            assert_eq!(scene.json(&["check", "-C", "worn-blade"], 0).at("problems").list(), [], "{kind}");
+            FILES_OF_A_KIND.map(|file| {
+                let text = scene.text(&format!("worn-blade/{file}"));
+                assert!(!text.contains('@') && !text.contains("{{"), "{kind}\n{text}"); // 埋め忘れ
+                text
+            })
+        };
+        let (japanese, english) = (make("ja"), make("en"));
+        for (i, file) in FILES_OF_A_KIND.iter().enumerate() {
+            assert!(!has_japanese(&english[i]), "{kind}\n{}", english[i]);
+            in_step(file, &japanese[i], &english[i]);
+        }
+    }
+    assert_eq!(scene.json(&["new", "first-blade", "--template", "synth"], 2).at("problems").list().len(), 1);
+}
+
+/// 製品の名前が、ひな形で使っている部品や段階の名前と重なっても、コンパイルできる名前にする
+#[test]
+fn a_name_the_kind_uses() {
+    let scene = Scene::new();
+    for (name, kind, class) in [("reverb", "reverb", "ReverbPlugin"), ("sync", "delay", "SyncPlugin"), ("reverb", "delay", "Reverb")] {
+        let _ = fs::remove_dir_all(scene.path(name));
+        scene.json(&["new", name, "--template", kind], 0);
+        assert!(scene.text(&format!("{name}/src/lib.rs")).contains(&format!("volund::plugin!({class});")), "{name} {kind}");
+    }
 }
 
 /// 見本は短い（docs/design.md の G1。空行は除く）

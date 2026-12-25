@@ -31,6 +31,25 @@ first-blade/
   .gitignore
 ```
 
+`--template` picks the kind of product to start from. Every one of them builds and passes all the checks as it is.
+
+| Kind | What it is |
+| --- | --- |
+| `drive` | Pushes the input into distortion and rounds off the highs. The one you get by default |
+| `eq` | Cuts the lows and lifts or lowers four places |
+| `compressor` | Turns the loud parts down to even out the sound. With a side-chain |
+| `limiter` | Keeps every sample under the ceiling |
+| `gate` | Silences the noise while nothing is played. With a side-chain |
+| `deesser` | Turns down only the harsh S sounds of a voice |
+| `multiband` | Splits the sound into low, mid and high, and evens out each |
+| `delay` | Echoes that follow the tempo and darken |
+| `reverb` | From a small room to a cathedral |
+| `chorus` | Spreads the sound as if several people were playing |
+| `phaser` | Moves the notches so that the sound swirls |
+| `pitch` | Changes only the pitch |
+| `crusher` | Lowers the resolution of the sound |
+| `stereo` | Sets the width, and where the lows sit |
+
 With `--lang en`, the comments and help texts in these files are in English. Everything else is the same.
 
 The record of the numbers (`volund.lock`, chapter 4) is made by the first `volund check` or `volund forge`. `new` does not make it, so that the numbers are assigned after you have rewritten the parameters of the template.
@@ -123,7 +142,7 @@ An unknown item is an error, so that a typo is never missed.
 | `audio.midi_in` | | `false` | `true` receives MIDI |
 | `audio.live` | | `process` | What happens when the recording switch is on. `process` processes with a latency of 0. `bypass` passes the sound through (8.2) |
 | `audio.replay` | | `true` | `false` does not use the replay memory (8.3) |
-| `frame.mix` and the like | | `false` | Chapter 8. Bypass is always there |
+| `frame.mix` and the like | | `false` | Chapter 8. Bypass is always there. For `mix`, the initial value (0 to 100) can be given instead of `true` |
 | `param.id` | ○ | | Lower-case letters, digits, `_` and `.`, up to 64 characters. Never changes after release |
 | `param.name`, `param.help` | ○ | | Up to 32 characters for the name, 200 for the help text |
 | `param.min`, `max`, `default` | ○ if continuous | | Finite numbers. `min < max`, with the default within the range |
@@ -226,7 +245,7 @@ x is the host value (0 to 1), v the value.
 | ID | Range | Default | Present when |
 | --- | --- | --- | --- |
 | `volund.bypass` | Off, On | Off | always |
-| `volund.mix` | 0 to 100 % | 100 | `frame.mix` |
+| `volund.mix` | 0 to 100 % | 100 (or the value given, as in `mix = 35`) | `frame.mix` |
 | `volund.output` | −24 to +24 dB | 0 | `frame.output` |
 | `volund.autogain` | Off, On | Off | `frame.autogain` |
 | `volund.delta` | Off, On | Off | `frame.delta` |
@@ -351,8 +370,10 @@ What `Block` contains:
 | --- | --- |
 | `frames()`, `channels()` | Length (1 to 32) and number of channels (1 or 2) |
 | `io(c)` | Input and output of channel `c`. Both are `frames()` long and never the same memory. For only one of them, `input(c)` or `output(c)` |
+| `both(i)`, `put(i, [l, r])` | Read and write left and right of sample `i` together, for the DSP parts that take both at once. In mono, reading gives the same sound twice and writing uses only the left |
 | `stereo()` | Input and output of left and right together. `None` in mono |
 | `side(c)` | The side-chain. `None` if the product has none or the host has switched it off. It always comes with `channels()` channels: with a stereo main signal and a mono key, both get the same sound; with a mono main signal and a stereo key, you get the average of left and right |
+| `side_both(i)` | Left and right of sample `i` of the side-chain. `None` if nothing is connected |
 | `offset()` | Where in the grid cell this call starts (0 to 31). One cell arrives in pieces, split where the host's blocks end. To move in a straight line within the cell to a value set in `control()`, use the position `(offset() + i) / 32` |
 
 - Some hosts pass silence rather than `None` when nothing is connected. Give a product with an external key a parameter that says whether to use it.
@@ -694,7 +715,7 @@ Every command has `--help`, `--json`, `--quiet`, `--lang ja|en` and `-C <folder>
 
 | Command | Main options | What it does |
 | --- | --- | --- |
-| `new <name>` | `--id`, `--maker` | Creates a project from the template. Not in a folder that is not empty. The name consists of lower-case letters, digits and `-`, starts with a letter and has up to 64 characters |
+| `new <name>` | `--template`, `--id`, `--maker` | Creates a project from the template. The kinds are in chapter 2. Not in a folder that is not empty. The name consists of lower-case letters, digits and `-`, starts with a letter and has up to 64 characters |
 | `check` | `--all <folder>`, `--break` | Only the C checks. Within 10 seconds |
 | `forge` | `--target`, `--format`, `--debug`, `--clean` | Builds with cargo and puts the result in `build/` (`build/debug/` with `--debug`). Does not start if `check` fails |
 | `live` | `--isolate process\|off`, `--ui`, `--remove` | Swaps the code while you develop |
@@ -819,7 +840,7 @@ The shape of `--json` is the same for all commands. Standard output contains thi
 | S15 | The recording switch | Both the reported and the measured latency are 0 samples. Products with `bypass` give the dry signal |
 | S16 | Changing parameters and input during replay | After the time given in 8.3, below −120 dBFS from the sound made by computing alone |
 | S17 | Playing from the middle | After `memory()` seconds, below −120 dBFS from the sound played from the start |
-| S18 | Sound returned from the replay memory | Bit-identical if it is the same from the start, below −120 dBFS if from the middle |
+| S18 | Sound returned from the replay memory | Bit-identical if it is the same from the start, below −120 dBFS where it was computed again |
 
 ### P Parameters and saving (6)
 
@@ -877,7 +898,7 @@ Only what matters for reading the results is written here.
 - S06, P01: broken values that the frame hid by making them silent also count as failures (only CLAP has a way of telling the host). P01 compares after rounding to 1/1000 dB.
 - S07, S11: the CPU time is measured many times and the smallest values are compared. If the limit is exceeded, it is measured again for up to 20 seconds.
 - S14: the difference is not the largest one but the average level in each of 32 sections of the song. The sound itself is not kept, so this is an estimate (single sections can be off by about 10 dB). Even when it stays within the limit, the result gives the size if as much as 1 bit differs.
-- S16 to S18: the same sound and parameters go through one instance that always uses the replay memory and one that only computes, and the two are compared. Replay starts only once it is known to continue for more than twice `memory()`, so the song is longer than that. Products not made with VOLUND, products that move parameters with `write()`, and products whose `memory()` is longer than 30 seconds are skipped.
+- S16 to S18: the same sound and parameters go through one instance that always uses the replay memory and one that only computes, and the two are compared. Replay starts only once it is known to continue for more than twice `memory()`, so the song is longer than that. In products whose `memory()` grows in the middle of a song when a parameter moves, nothing can be remembered while it grows, so the second pass computes that place again too (8.3). Products not made with VOLUND, products that move parameters with `write()`, and products whose `memory()` is longer than 30 seconds are skipped.
 - P03: if the saved values come back unchanged even though the data is broken, it passes.
 - R05: it fails if memory keeps growing every time after the 50th.
 - F01: for products whose only parameter is Bypass, `param-set-events` and `param-set-no-cookies` are not counted. These two always send the value that is already set and then complain that nothing changed, so no such product can pass them.

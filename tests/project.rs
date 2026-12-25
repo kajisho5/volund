@@ -56,6 +56,8 @@ static MISTAKES: LazyLock<Vec<Mistake>> = LazyLock::new(|| {
         ("極端に長い名前", "\"First Blade\"", format!("\"{}\"", long("長", 5000)), "C01", "長長", "64 文字"),
         ("3 連の引用符が閉じていない", "\"First Blade\"", "\"\"\"First Blade".into(), "C01", "\"\"\"First Blade", "閉じる"),
         ("全角の空白で字下げ", "mix    = true", "mix　= true".into(), "C01", "mix　=", "mix<U+3000>= true"),
+        ("Mix の初めの値が範囲の外", "mix    = true", "mix = 101".into(), "C01", "mix = 101", "0〜100"),
+        ("Mix が文字", "mix    = true", "mix = \"on\"".into(), "C01", "mix = \"on\"", "0〜100"),
         ("名前が空", "\"First Blade\"", "\"\"".into(), "C01", "name     = \"\"", "plugin.name"),
         ("名前の前に空白", "\"First Blade\"", "\" First Blade\"".into(), "C01", "\" First Blade\"", "空白"),
         ("ファイルにできない名前", "\"First Blade\"", "\"First/Blade\"".into(), "C01", "First/Blade", "ファイルの名前"),

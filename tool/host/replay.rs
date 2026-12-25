@@ -199,6 +199,22 @@ fn started_in_the_middle(b: &Bench) -> Done<Verdict> {
 
 // ---- S18 記憶から返した音 ---------------------------------------------------
 
+/// つまみが動くと、覚えている長さが曲の途中で伸びる製品か
+fn lengthens(b: &Bench, s: &Setting, take: &Take) -> Done<bool> {
+    let mut p = made(b, &s.values, 0)?;
+    let (step, all) = (b.samples(0.02).next_multiple_of(32), take.input.frames());
+    let mut least = f64::INFINITY;
+    for at in (0..all).step_by(step) {
+        play(&mut *p, &take.part(at..(at + step).min(all)))?;
+        let now = memory_of(&*p);
+        if now > least * 1.01 {
+            return Ok(true);
+        }
+        least = least.min(now);
+    }
+    Ok(false)
+}
+
 fn replayed(b: &Bench) -> Done<Verdict> {
     let (mut top, mut share) = (0.0_f64, 0.0_f64);
     for (n, s) in settings_of(b, 2).iter().enumerate() {
@@ -222,10 +238,15 @@ fn replayed(b: &Bench) -> Done<Verdict> {
         }
         let title = say!("記憶から返した音が、計算した音と違う", "Replayed sound differs from computed sound");
         let passes = [(&first, &want, say!("覚えながら", "while recording")), (&second, &want_again, say!("2 回目", "second time"))];
-        for (y, want, name) in passes {
-            if let Some(gap) = first_change(b, y, want) {
-                return Ok(failed(title, gap_text(b, gap, &say!("{name}、{}", "{name}, {}", s.name)), identical_text(b)));
+        for (n, (y, want, name)) in passes.into_iter().enumerate() {
+            let Some(gap) = first_change(b, y, want) else { continue };
+            // 曲の途中で memory() が伸びると、そこは覚えられない。2 回目は、手前の音から計算し直した所になる
+            let again = n > 0 && lengthens(b, s, &whole)?;
+            if !again || !is_quiet(b, gap) {
+                let limit = if again { quiet_text(b) } else { identical_text(b) };
+                return Ok(failed(title, gap_text(b, gap, &say!("{name}、{}", "{name}, {}", s.name)), limit));
             }
+            top = top.max(gap.level);
         }
         let (y, want) = (play_in(&mut *p, &rest, &[480])?, play_in(&mut *plain, &rest, &[480])?); // 終わりから、途中へ飛ぶ
         let gap = difference_in(&y, &want, b.samples(PROMISE)..y.frames());
@@ -238,8 +259,8 @@ fn replayed(b: &Bench) -> Done<Verdict> {
         return Ok(unused());
     }
     let measured = say!(
-        "2 回目は {:.0} % を計算せずに返した。途中からの差 {}",
-        "{:.0} % of the second pass was not computed; {} after a jump",
+        "2 回目は {:.0} % を計算せずに返した。計算し直した所の差 {}",
+        "{:.0} % of the second pass was not computed; {} where it was computed again",
         share * 100.0,
         dbfs(top)
     );

@@ -259,7 +259,10 @@ fn audio() -> Vec<Rule> {
     ]
 }
 fn frame() -> Vec<Rule> {
-    frame_params().into_iter().skip(1).map(|(key, _)| flag(key, false)).collect()
+    let expected = pick("true か false か、初めの値（0〜100 %）", "true, false, or the initial value from 0 to 100 %");
+    let mix = Rule::new("mix", expected, "true", |value| value.flag().is_some() || value.number().is_some_and(|x| (0.0..=100.0).contains(&x)));
+    let others = frame_params().into_iter().map(|(key, _)| key).filter(|key| !matches!(*key, "bypass" | "mix"));
+    std::iter::once(mix.or(false)).chain(others.map(|key| flag(key, false))).collect()
 }
 pub fn param() -> Vec<Rule> {
     let steps = pick("2〜128 個の名前。1 つ 32 文字まで", "2 to 128 names of up to 32 characters");
@@ -625,7 +628,13 @@ pub fn load(root: &Path, report: &mut Report) -> Done<Project> {
         source.bad(more, "", problem.fix(pick("ここから後ろを減らす", "remove some from here on")));
     }
     let mut params: Vec<Param> = Vec::new();
-    params.extend(frame_params().into_iter().filter(|(key, _)| *key == "bypass" || is_on(chosen.at(key))).map(|(_, param)| param));
+    for (key, mut param) in frame_params() {
+        let first = chosen.at(key).number(); // mix = 35 のように、初めの値を書いたとき
+        param.default = first.unwrap_or(param.default);
+        if key == "bypass" || is_on(chosen.at(key)) || first.is_some() {
+            params.push(param);
+        }
+    }
     let library = pick("VOLUND か標準ライブラリの名前", "a name VOLUND or the standard library uses");
     let mut types: Owners = TAKEN.map(|name| (name.to_string(), library.to_string())).into();
     let mut members = Owners::new();

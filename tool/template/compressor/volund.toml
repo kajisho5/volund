@@ -1,0 +1,77 @@
+summary  = "{{大きい音を下げて、そろった、前に出る音にする|Turns the loud parts down for an even, forward sound}}"
+features = ["compressor"]
+
+[audio]
+sidechain = true
+
+[frame]
+mix      = true
+output   = true
+autogain = true
+delta    = true
+
+[[param]]
+id      = "threshold"
+name    = "Threshold"
+help    = "{{これより大きい音を下げる。下げるほど、よく効く|Turns down what is louder than this. Lower works harder}}"
+unit    = "dB"
+min     = -60.0
+max     = 0.0
+default = -20.0
+
+[[param]]
+id      = "ratio"
+name    = "Ratio"
+help    = "{{どれだけ下げるか。4 なら、4 dB はみ出した音を 1 dB にする|How much to turn down. At 4, sound that is 4 dB over comes out 1 dB over}}"
+min     = 1.0
+max     = 20.0
+default = 4.0
+curve   = "log"
+
+[[param]]
+id      = "attack"
+name    = "Attack"
+help    = "{{効き始めるまでの速さ。遅くすると、打つ音の頭が残る|How fast it grabs. Slower keeps the front of a hit}}"
+unit    = "ms"
+min     = 0.1
+max     = 100.0
+default = 10.0
+curve   = "log"
+
+[[param]]
+id      = "release"
+name    = "Release"
+help    = "{{元に戻るまでの速さ。速くすると、勢いが出る|How fast it lets go. Faster adds energy}}"
+unit    = "ms"
+min     = 10.0
+max     = 1000.0
+default = 120.0
+curve   = "log"
+
+[[param]]
+id      = "knee"
+name    = "Knee"
+help    = "{{効き始めのなだらかさ。大きいほど、かかり始めが分からない|How gently it begins. Larger hides where it starts}}"
+unit    = "dB"
+min     = 0.0
+max     = 24.0
+default = 6.0
+
+[[param]]
+id      = "makeup"
+name    = "Makeup"
+help    = "{{下げた分を戻す音量|Volume to make up for what was turned down}}"
+unit    = "dB"
+min     = 0.0
+max     = 24.0
+default = 0.0
+
+[[param]]
+id      = "key.cut"
+name    = "Key Cut"
+help    = "{{聴き取りで、これより低い音を無視する。キックで全体が沈むのを防ぐ|Ignores what is below when listening. Stops the kick from pulling everything down}}"
+unit    = "Hz"
+min     = 10.0
+max     = 500.0
+default = 10.0
+curve   = "log"

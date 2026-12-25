@@ -1,0 +1,24 @@
+summary  = "{{音の高さだけを変える。声や、1 本の楽器に|Changes only the pitch, for voices and single instruments}}"
+features = ["pitch-shifter"]
+
+[frame]
+mix    = true
+output = true
+
+[[param]]
+id      = "semitones"
+name    = "Semitones"
+help    = "{{半音いくつ分か。12 で 1 オクターブ|How many semitones. 12 is an octave}}"
+unit    = "st"
+min     = -12.0
+max     = 12.0
+default = 0.0
+
+[[param]]
+id      = "fine"
+name    = "Fine"
+help    = "{{細かい高さ。少しずらして原音と混ぜると、厚みが出る|Fine pitch. A little of it, mixed with the dry sound, adds thickness}}"
+unit    = "cent"
+min     = -100.0
+max     = 100.0
+default = 0.0

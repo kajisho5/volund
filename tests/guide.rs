@@ -1,11 +1,14 @@
 //! AI 用の説明書（docs/ai.md）が、今の道具と合っているか（docs/spec.md 17.1）。載せた例と examples/ の見本を、説明書の手順のとおりに作って検査する
 
+use crate::new::kinds;
 use crate::scene::{SPEC, Scene, between, chapter, ticked};
 use crate::temper::{UNCOUNTED, has_validator};
 use crate::{json, text, texts};
 use std::collections::BTreeSet;
 use std::fs;
 use std::path::Path;
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::thread;
 
 type Codes = BTreeSet<String>;
 
@@ -88,6 +91,19 @@ fn the_example() {
     a_new_product(between(chapter(1), "volund new ", " "), chapter(5), &[]);
 }
 /// 音の部品の説明書の例
+#[test]
+fn every_kind_of_product() {
+    let kinds = kinds();
+    let next = AtomicUsize::new(1); // 0 番目の drive は、examples/ の First Blade と同じ
+    let work = || {
+        while let Some(kind) = kinds.get(next.fetch_add(1, Ordering::Relaxed)) {
+            let parent = Scene::new();
+            parent.json(&["new", "worn-blade", "--template", kind], 0);
+            make(&Scene { root: parent.path("worn-blade") }, &["--quick"], &["S03", "S14", "P04"]); // 広がる音からは、遅延を読み取れない。前のバージョンもない
+        }
+    };
+    thread::scope(|all| (0..3).for_each(|_| drop(all.spawn(work))));
+}
 #[test]
 fn the_example_with_parts() {
     a_new_product(between(PARTS, "volund new ", "`"), PARTS, &["S03"]); // こだまだけを返すので、遅延を読み取れない

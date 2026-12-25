@@ -180,11 +180,28 @@ fn rows(opts: &[Opt]) -> Rows {
     opts.iter().map(|opt| (opt.form(), opt.about)).collect()
 }
 
+/// 長い説明を、空白の所で折り返す。続きの行は `left` 文字下げる
+fn folded(text: &str, left: usize) -> String {
+    let (mut lines, mut long) = (String::new(), left);
+    for word in text.split(' ') {
+        let more = word.chars().count() + 1;
+        if long > left && long + more > 100 {
+            lines += &format!("\n{:left$}", "");
+            long = left;
+        } else if long > left {
+            lines.push(' ');
+        }
+        lines += word;
+        long += more;
+    }
+    lines
+}
+
 /// 見出しの付いた一覧をいくつか。説明の始まる所をそろえる
 fn listed(parts: &[(&str, Rows)]) -> String {
     let width = parts.iter().flat_map(|part| &part.1).map(|row| row.0.len()).max().unwrap_or_default();
     let one = |(title, rows): &(&str, Rows)| {
-        let rows = rows.iter().map(|(form, about)| format!("\n  {form:<width$}  {about}"));
+        let rows = rows.iter().map(|(form, about)| format!("\n  {form:<width$}  {}", folded(about, width + 4)));
         format!("{title}{}", rows.collect::<String>())
     };
     parts.iter().map(one).collect::<Vec<_>>().join("\n\n")

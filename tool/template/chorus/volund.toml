@@ -1,0 +1,51 @@
+summary  = "{{何人かで鳴らしているように、音を広げる|Spreads the sound as if several people were playing}}"
+features = ["chorus"]
+
+[frame]
+mix    = 50
+output = true
+
+[[param]]
+id      = "rate"
+name    = "Rate"
+help    = "{{揺れる速さ|Speed of the movement}}"
+unit    = "Hz"
+min     = 0.05
+max     = 8.0
+default = 0.6
+curve   = "log"
+
+[[param]]
+id      = "depth"
+name    = "Depth"
+help    = "{{揺れる深さ。上げすぎると、音程がふらつく|Depth of the movement. Too much makes the pitch wander}}"
+unit    = "ms"
+min     = 0.0
+max     = 10.0
+default = 2.5
+
+[[param]]
+id      = "delay"
+name    = "Delay"
+help    = "{{遅れ。1〜3 ms で Feedback を上げると、ジェット機のような音になる|Delay. At 1 to 3 ms with more Feedback, it sounds like a jet}}"
+unit    = "ms"
+min     = 0.5
+max     = 30.0
+default = 9.0
+curve   = "log"
+
+[[param]]
+id      = "feedback"
+name    = "Feedback"
+help    = "{{戻す量。0 から離すほど、癖が強くなる|Amount fed back. Further from 0 has more character}}"
+unit    = "%"
+min     = -90.0
+max     = 90.0
+default = 0.0
+
+[[param]]
+id      = "voices"
+name    = "Voices"
+help    = "{{声の数。多いほど、厚くなる|Number of voices. More is thicker}}"
+steps   = ["1", "2", "3", "4"]
+default = "3"

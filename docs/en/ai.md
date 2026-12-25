@@ -19,7 +19,7 @@ volund temper             # test the result; --quick runs only the short checks
 
 - Install `volund` with `cargo install --git https://github.com/kajisho5/volund`. All it needs is Rust 1.91 or later. `forge --target all` builds for Windows, macOS and Linux on this one computer (you can also pick, as in `--target windows macos`; each goes to its own folder such as `build/windows/`). If something is missing, it tells you how to install it and stops with exit code 3.
 - After the first `forge`, `cargo check`, `cargo test` and rust-analyzer work too. When you change `volund.toml`, run `forge` again (if you forget, compilation stops).
-- `new` derives `id`, `name` and the name of the struct from the name you give it. `summary`, `features`, `[frame]` and `[[param]]` belong to the example, so always rewrite them.
+- `new` can start from the kind closest to what you want, as in `--template compressor`: `eq`, `compressor`, `limiter`, `gate`, `deesser`, `multiband`, `delay`, `reverb`, `chorus`, `phaser`, `pitch`, `crusher`, `stereo`. Without it you get the distortion (`drive`). It derives `id`, `name` and the name of the struct from the name you give it. `summary`, `features`, `[frame]` and `[[param]]` belong to the example, so always rewrite them.
 - `temper` also runs the official validators, `clap-validator` and `vst3-validator`. Put them on the PATH, or give their locations in `VOLUND_CLAP_VALIDATOR` and `VOLUND_VST3_VALIDATOR`.
 - Each problem comes with the value found, the expected value, the cause and the fix. `volund explain S04` tells you what a code means and shows a corrected example. "Skipped" does not mean passed. Report every failed or skipped check to a person, with the reason. Never relax a limit just to pass.
 - Every command takes `--json`, `--quiet`, `--lang ja|en` (messages, and the texts in the template of `new`, are in Japanese unless you add `--lang en`) and `-C <folder>`. There are also `look --set drive=12` (after `forge`: draws the standard window into PNGs in `build/look/`, and lists its parts with `--json`), `check --all <folder>` (also looks for clashes between products), `forge --debug`, `--clean` and `--format clap`, `temper --only S01,R01`, and `temper --record` (at release time, keeps songs of this version and their sound in `tests/states/`; once committed, S14 stops you if the sound of those songs ever changes).
@@ -43,7 +43,7 @@ volund temper             # test the result; --quick runs only the short checks
 | `audio.layouts` | `["mono", "stereo"]` | The channel counts you support. Input and output always have the same count. With `["stereo"]` there are always 2 channels |
 | `audio.sidechain` | `false` | Adds a second input (`b.side`) |
 | `audio.replay` | `true` | In heavy products, sound is replayed from memory from the second pass over the same passage on ("Replay memory" in chapter 4). `false` always computes |
-| `frame.mix`, `frame.output` | `false` | Add Mix (`volund.mix`, 0 to 100 %; it starts at 100 %, which cannot be changed) and Output (`volund.output`, −24 to 24 dB, starts at 0) |
+| `frame.mix`, `frame.output` | `false` | Add Mix (`volund.mix`, 0 to 100 %; it starts at 100 %, or at the value given, as in `mix = 35`) and Output (`volund.output`, −24 to 24 dB, starts at 0) |
 | `frame.autogain`, `frame.delta` | `false` | Add a switch that matches the loudness before and after your processing (`volund.autogain`) and a switch that lets you hear only what your processing changed (`volund.delta`) |
 
 ### 2.1 Parameters (`[[param]]`, up to 1,024)
@@ -110,9 +110,9 @@ Start with `use volund::prelude::*;` and `volund::params!();`. Give the struct `
 | `s.rate` (`f64`), `s.channels`, `s.offline`; `b.rate()`, `cx.rate()` (`f32`) | Sample rate, number of channels (1 or 2), and whether this is an offline export |
 | `s.buffer::<f32>(n)` | Storage for n values (`Buffer<f32>`, used as a slice), filled with 0 |
 | `b.frames()`, `b.channels()` | Number of samples (1 to 32) and of channels (1 or 2) |
-| `b.io(c)` | Input and output of channel c (`&[f32]` and `&mut [f32]`), each `b.frames()` long. For only one of them, use `b.input(c)` or `b.output(c)` |
+| `b.io(c)` | Input and output of channel c (`&[f32]` and `&mut [f32]`), each `b.frames()` long. For only one of them, use `b.input(c)` or `b.output(c)`. To read or write left and right together, `b.both(i)` and `b.put(i, [l, r])` |
 | `b.stereo()` | Left and right together: `Some(([l, r], [out_l, out_r]))`. `None` in mono |
-| `b.side(c)` | The side-chain. `None` when nothing is connected. It may also be silent |
+| `b.side(c)` | `b.side_both(i)` gives left and right together. The side-chain. `None` when nothing is connected. It may also be silent |
 | `b.offset()` | Where in the grid cell this call starts (0 to 31). To move in a straight line within the cell to a value set in `control()`, use the position `(b.offset() + i) / 32` |
 | `cx.grid()` | The number of the grid cell, counted from the start of the song during playback. Work out your own movement and random numbers from it |
 | `b.transport()`, `cx.transport()` | The position in the song: `playing`, `tempo` (beats per minute; 0 if unknown, so decide what speed to use then), `beat` (beats since the start of the song), `bar` (the beat where the current bar starts), `numerator` and `denominator` (4/4 if unknown). Beats are quarter notes |

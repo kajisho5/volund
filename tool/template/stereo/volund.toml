@@ -1,0 +1,45 @@
+summary  = "{{左右の広がりと、低い音の置き場所を決める|Sets the width, and where the lows sit}}"
+features = ["utility"]
+
+[audio]
+layouts = ["stereo"]
+
+[frame]
+output = true
+
+[[param]]
+id      = "width"
+name    = "Width"
+help    = "{{左右の広がり。0 でモノ、100 でそのまま|Width between left and right. 0 is mono, 100 leaves it as it is}}"
+unit    = "%"
+min     = 0.0
+max     = 200.0
+default = 100.0
+
+[[param]]
+id      = "widen"
+name    = "Widen"
+help    = "{{左右の差がない音も広げる。左右を足した音は変わらない|Widens even a mono sound. The sum of left and right stays the same}}"
+unit    = "%"
+min     = 0.0
+max     = 100.0
+default = 0.0
+
+[[param]]
+id      = "mono"
+name    = "Mono Below"
+help    = "{{これより低い音を、まん中に集める。低音がぼやけない|Gathers what is below in the middle, so that the bass stays firm}}"
+unit    = "Hz"
+min     = 10.0
+max     = 500.0
+default = 10.0
+curve   = "log"
+
+[[param]]
+id      = "balance"
+name    = "Balance"
+help    = "{{左右の音量の釣り合い。右に回すと、左が小さくなる|Balance of left and right. Turning it right lowers the left}}"
+unit    = "%"
+min     = -100.0
+max     = 100.0
+default = 0.0

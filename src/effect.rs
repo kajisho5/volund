@@ -209,6 +209,29 @@ impl<'a> Block<'a> {
         let [l, r] = &mut self.output;
         Some(([&self.input[0][..n], &self.input[1][..n]], [&mut l[..n], &mut r[..n]]))
     }
+    /// `i` 番目の、左右の入力。モノなら、同じ音を両方に入れる。左右を一緒に渡す音の部品のために
+    #[inline]
+    #[track_caller]
+    pub fn both(&self, i: usize) -> [f32; 2] {
+        let l = self.input(0)[i];
+        [l, if self.channels == 2 { self.input(1)[i] } else { l }]
+    }
+    /// `i` 番目の、左右の出力。モノなら、左だけを使う
+    #[inline]
+    #[track_caller]
+    pub fn put(&mut self, i: usize, [l, r]: [f32; 2]) {
+        self.output(0)[i] = l;
+        if self.channels == 2 {
+            self.output(1)[i] = r;
+        }
+    }
+    /// `i` 番目の、左右のサイドチェーン。モノなら、同じ音を両方に入れる。つながっていなければ `None`
+    #[inline]
+    #[track_caller]
+    pub fn side_both(&self, i: usize) -> Option<[f32; 2]> {
+        let l = self.side(0)?[i];
+        Some([l, if self.channels == 2 { self.side(1)?[i] } else { l }])
+    }
     /// サイドチェーン。つながっていなければ `None`
     #[inline]
     #[track_caller]

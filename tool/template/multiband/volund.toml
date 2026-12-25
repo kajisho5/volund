@@ -1,0 +1,110 @@
+summary  = "{{低・中・高に分けて、別々に音をそろえる|Splits the sound into low, mid and high, and evens out each}}"
+features = ["compressor"]
+
+[frame]
+output   = true
+autogain = true
+delta    = true
+
+[[param]]
+id      = "low.hz"
+name    = "Low Split"
+help    = "{{低い音と中の音の境目|The border between low and mid}}"
+unit    = "Hz"
+min     = 40.0
+max     = 500.0
+default = 160.0
+curve   = "log"
+
+[[param]]
+id      = "high.hz"
+name    = "High Split"
+help    = "{{中の音と高い音の境目|The border between mid and high}}"
+unit    = "Hz"
+min     = 1000.0
+max     = 12000.0
+default = 3500.0
+curve   = "log"
+
+[[param]]
+id      = "low.threshold"
+name    = "Low Thresh"
+help    = "{{低い音の、これより大きい所を下げる|Turns down lows louder than this}}"
+unit    = "dB"
+min     = -60.0
+max     = 0.0
+default = -24.0
+
+[[param]]
+id      = "mid.threshold"
+name    = "Mid Thresh"
+help    = "{{中の音の、これより大きい所を下げる|Turns down mids louder than this}}"
+unit    = "dB"
+min     = -60.0
+max     = 0.0
+default = -24.0
+
+[[param]]
+id      = "high.threshold"
+name    = "High Thresh"
+help    = "{{高い音の、これより大きい所を下げる|Turns down highs louder than this}}"
+unit    = "dB"
+min     = -60.0
+max     = 0.0
+default = -24.0
+
+[[param]]
+id      = "low.gain"
+name    = "Low"
+help    = "{{低い音の量|Amount of lows}}"
+unit    = "dB"
+min     = -12.0
+max     = 4.0
+default = 0.0
+
+[[param]]
+id      = "mid.gain"
+name    = "Mid"
+help    = "{{中の音の量|Amount of mids}}"
+unit    = "dB"
+min     = -12.0
+max     = 4.0
+default = 0.0
+
+[[param]]
+id      = "high.gain"
+name    = "High"
+help    = "{{高い音の量|Amount of highs}}"
+unit    = "dB"
+min     = -12.0
+max     = 4.0
+default = 0.0
+
+[[param]]
+id      = "ratio"
+name    = "Ratio"
+help    = "{{どれだけ下げるか。3 つとも同じ|How much to turn down, for all three}}"
+min     = 1.0
+max     = 20.0
+default = 3.0
+curve   = "log"
+
+[[param]]
+id      = "attack"
+name    = "Attack"
+help    = "{{効き始めるまでの速さ。遅くすると、打つ音の頭が残る|How fast it grabs. Slower keeps the front of a hit}}"
+unit    = "ms"
+min     = 0.5
+max     = 100.0
+default = 12.0
+curve   = "log"
+
+[[param]]
+id      = "release"
+name    = "Release"
+help    = "{{元に戻るまでの速さ|How fast it lets go}}"
+unit    = "ms"
+min     = 20.0
+max     = 1000.0
+default = 150.0
+curve   = "log"

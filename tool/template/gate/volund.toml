@@ -1,0 +1,65 @@
+summary  = "{{鳴っていない間の雑音を消す|Silences the noise while nothing is played}}"
+features = ["gate"]
+
+[audio]
+sidechain = true
+
+[frame]
+output = true
+delta  = true
+
+[[param]]
+id      = "threshold"
+name    = "Threshold"
+help    = "{{これより大きくなったら開く|Opens when the sound is louder than this}}"
+unit    = "dB"
+min     = -80.0
+max     = 0.0
+default = -40.0
+
+[[param]]
+id      = "margin"
+name    = "Margin"
+help    = "{{閉じるまでの余裕。大きいほど、境目でばたつかない|How far the sound must fall before it closes. More stops it from fluttering}}"
+unit    = "dB"
+min     = 0.0
+max     = 24.0
+default = 6.0
+
+[[param]]
+id      = "floor"
+name    = "Floor"
+help    = "{{閉じたときに、どこまで下げるか。上げると、自然に残る|How far down when closed. Higher leaves a natural trace}}"
+unit    = "dB"
+min     = -80.0
+max     = 0.0
+default = -60.0
+
+[[param]]
+id      = "attack"
+name    = "Attack"
+help    = "{{開く速さ。速いほど、音の頭が残る|How fast it opens. Faster keeps the front of the sound}}"
+unit    = "ms"
+min     = 0.05
+max     = 50.0
+default = 0.5
+curve   = "log"
+
+[[param]]
+id      = "hold"
+name    = "Hold"
+help    = "{{小さくなってから、閉じ始めるまで待つ時間|How long it waits before closing}}"
+unit    = "ms"
+min     = 0.0
+max     = 500.0
+default = 30.0
+
+[[param]]
+id      = "release"
+name    = "Release"
+help    = "{{閉じる速さ。遅くすると、余韻が残る|How fast it closes. Slower keeps the tail}}"
+unit    = "ms"
+min     = 5.0
+max     = 2000.0
+default = 120.0
+curve   = "log"
