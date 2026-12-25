@@ -218,6 +218,8 @@ fn job_throws_away_what_is_not_needed() {
     let start = Instant::now();
     while ALIVE.load(Ordering::Relaxed) != 1 {
         assert!(start.elapsed() < Duration::from_secs(10), "{} answers are left", ALIVE.load(Ordering::Relaxed));
+        // 80 ms of sound take far less than that to compute. On a busy computer the worker may still have the desk by then, and the last one is handed over at a later cell
+        rig.run(&Audio::noise(GRID));
         std::thread::sleep(Duration::from_millis(1));
     }
     drop(rig);

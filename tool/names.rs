@@ -6,8 +6,8 @@ const KEYWORDS: &str = "Self abstract as async await become box break const cont
     unsafe unsized use virtual where while yield";
 
 /// The names that product code always uses. A step type with one of these names would hide them
-pub const TAKEN: [&str; 12] =
-    ["Params", "Effect", "Block", "Buffer", "Context", "Setup", "Default", "Option", "Result", "String", "Vec", "Box"];
+pub const TAKEN: [&str; 13] =
+    ["Params", "Effect", "Block", "Buffer", "Context", "Setup", "Job", "Default", "Option", "Result", "String", "Vec", "Box"];
 
 pub fn is_usable(name: &str) -> bool {
     !KEYWORDS.split_whitespace().any(|word| word == name)
