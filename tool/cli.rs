@@ -2,7 +2,7 @@
 
 use crate::report::{Done, FAILED, OK, Problem, Report, STOPPED, Stop, USAGE};
 use crate::text::{nearest, pick, say, speak_english};
-use crate::{VERSION, check, explain, forge, look, new, process, temper};
+use crate::{VERSION, check, docs, explain, forge, look, new, process, temper};
 use std::env;
 use std::ffi::{OsStr, OsString};
 use std::io::{ErrorKind, Write};
@@ -18,7 +18,7 @@ struct Command {
 /// そのコマンドだけの指定と、仕事
 type Does = (fn() -> Vec<Opt>, fn(&Args, &mut Report) -> Done<()>);
 
-const COMMANDS: [Command; 12] = {
+const COMMANDS: [Command; 13] = {
     const fn command(names: &'static [&'static str], ja: &'static str, en: &'static str, does: Option<Does>) -> Command {
         Command { names, about: (ja, en), does }
     }
@@ -31,6 +31,7 @@ const COMMANDS: [Command; 12] = {
         command(&["listen"], "音を測る", "measure the sound", None),
         command(&["look"], "画面を画像にする", "render the window to an image", Some((look::options, look::run))),
         command(&["explain"], "検査の番号の、原因と直し方を出す", "explain a check code", Some((explain::options, explain::run))),
+        command(&["docs"], "説明書を、章か言葉で引く", "look things up in the documents", Some((docs::options, docs::run))),
         command(&["mcp"], "AI アプリとつなぐ", "connect to an AI app", None),
         command(&["seal", "sign"], "署名する", "sign and notarize", None),
         command(&["ship", "release"], "配布物を作る", "make the files to hand out", None),
@@ -45,7 +46,7 @@ pub struct Opt {
     name: &'static str,    // 「-」で始まらないものは、名前なしで書く。必ず要る
     value: &'static str,   // 値の呼び名。空なら、値のない指定
     choices: &'static [&'static str], // 選べる値。空なら何でも
-    many: bool,            // 値を 1 つ以上、並べて書く
+    many: bool,            // 値を 1 つ以上、並べて書く。名前なしで書くものなら、いくつでも、なくてもよい
     rival: &'static str,   // 一緒に使えない指定
     about: &'static str,
 }
@@ -74,7 +75,7 @@ impl Opt {
     fn form(&self) -> String {
         let more = if self.many { " ..." } else { "" };
         let short = if self.name == "--help" { "-h, " } else { "" };
-        if self.value.is_empty() { format!("{short}{}", self.name) } else { format!("{} {}{more}", self.name, self.value) }
+        if self.is_plain() && self.many { format!("[{}{more}]", self.name) } else if self.value.is_empty() { format!("{short}{}", self.name) } else { format!("{} {}{more}", self.name, self.value) }
     }
 }
 
@@ -113,11 +114,11 @@ impl Args {
     /// words を読む。残りを返す。残るのは、名前なしで書いたもの（コマンドの名前）が、決まりより多いとき
     fn read<'w>(&mut self, words: &'w [OsString], opts: &[Opt]) -> Result<&'w [OsString], String> {
         let mut rest = words;
-        let mut plain = opts.iter().filter(|opt| opt.is_plain());
+        let mut plain = opts.iter().filter(|opt| opt.is_plain()).peekable();
         let is_name = |word: &OsStr| word.as_encoded_bytes().starts_with(b"-") && word.len() > 1;
         while let Some((word, after)) = rest.split_first() {
             if !is_name(word) {
-                let Some(opt) = plain.next() else { break };
+                let Some(opt) = plain.next_if(|opt| !opt.many).or(plain.peek().copied()) else { break };
                 self.found.push((opt.name, word.clone()));
                 rest = after;
                 continue;
@@ -161,7 +162,7 @@ impl Args {
                 }
             }
         }
-        if let Some(opt) = plain.next() {
+        if let Some(opt) = plain.next_if(|opt| !opt.many) {
             return Err(say!("足りない指定がある：{0}", "missing: {0}", opt.name));
         }
         if let Some(opt) = opts.iter().find(|opt| self.has(opt.name) && self.has(opt.rival)) {
@@ -210,14 +211,14 @@ fn listed(parts: &[(&str, Rows)]) -> String {
 fn top_help(opts: &[Opt]) -> String {
     let usage = pick("使い方: volund [共通の指定] <コマンド> [指定]", "usage: volund [common options] <command> [options]");
     let about = pick("オーディオプラグインを作り、検査する。", "Build and test audio plug-ins.");
-    let more = pick("コマンドごとの使い方: volund <コマンド> --help", "for each command: volund <command> --help");
+    let more = pick("コマンドごとの使い方: volund <コマンド> --help\n\nAI は、まずこれを読む:\n  volund docs guide", "for each command: volund <command> --help\n\nAI agents, read this first:\n  volund docs guide --lang en");
     let commands = COMMANDS.iter().map(|command| (command.names[0].to_string(), pick(command.about.0, command.about.1))).collect();
     let lists = listed(&[(pick("コマンド:", "commands:"), commands), (pick("指定:", "options:"), rows(opts))]);
     format!("{usage}\n\n{about}\n\n{lists}\n\n{more}")
 }
 
 fn help(command: &Command, opts: &[Opt]) -> String {
-    let forms: Vec<_> = opts.iter().map(|opt| if opt.is_plain() { opt.name.to_string() } else { format!("[{}]", opt.form()) }).collect();
+    let forms: Vec<_> = opts.iter().map(|opt| if opt.is_plain() { opt.form() } else { format!("[{}]", opt.form()) }).collect();
     let usage = say!("使い方: volund {} {}", "usage: volund {} {}", command.names[0], forms.join(" "));
     let about = pick(command.about.0, command.about.1);
     let lists = listed(&[(pick("指定:", "options:"), rows(opts)), (pick("共通の指定:", "common options:"), rows(&common()))]);

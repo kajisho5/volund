@@ -892,6 +892,7 @@ Every command has `--help`, `--json`, `--quiet`, `--lang ja|en` and `-C <folder>
 | `listen` | `--set drive=12`, `--input a.wav`, `--compare <earlier build>` | Measures the sound (chapter 16) |
 | `look` | `--set drive=12`, `--theme light\|dark`, `--zoom 2`, `--page 2`, `--out <folder>` | Turns the window into an image (chapter 16) |
 | `explain <code>` | | Shows the cause, the fix and a corrected example |
+| `docs [<word>...]` | | Looks things up in the documents inside the tool (17.1) |
 | `mcp` | `--root` | Connects to AI apps (chapter 17) |
 | `seal` | `--target macos\|windows\|aax`, `--dry-run` | Signs and verifies |
 | `ship` | `--dry-run`, `--publish` | Makes what you distribute |
@@ -1153,6 +1154,21 @@ Automatic tests (`tests/guide.rs` and `tool/tests/guide.rs`) check the following
 
 - The example passes every check when it is made by following the steps in the guide.
 - The lists of settings, commands and check codes are the same as in the current tool.
+
+The documents are inside `volund` as well. You always read the text for the version you are using, and nothing goes over the network.
+
+| Command | What it prints |
+| --- | --- |
+| `volund docs` | The chapters of the three books |
+| `volund docs guide` | A whole book. `guide` is the guide for AI agents, `parts` the DSP parts, `spec` this specification |
+| `volund docs spec 5.5` | Only that chapter. With `5`, 5.1 and the rest come along |
+| `volund docs hold` | The places with that word |
+| `volund docs spec tail` | Searches inside one book |
+
+- A search prints, chapter by chapter, only the table rows, list items, paragraphs and examples that have the word. The description of a setting or a check comes first, then headings, then the running text. It prints up to 8 chapters, then says how many are left and how to narrow them down.
+- With several words, it prints only the places that have all of them. Letters and digits are matched as whole words (`hold` does not find `threshold`).
+- If nothing is found, it ends with exit code 2 and suggests a similar spelling if there is one.
+- In `--json`, `docs` has `books` (`name`, `title`, `chapters`) for the list, `id`, `title` and `text` for a chapter, and `count` and `found` (`id`, `title`, `text`) for a search.
 
 ### 17.2 volund mcp
 

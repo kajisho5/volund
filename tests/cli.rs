@@ -6,14 +6,14 @@ use std::fs;
 use std::process::Stdio;
 
 const KEYS: [&str; 8] = ["volund", "command", "ok", "summary", "relaxed", "problems", "skipped", "files"];
-const COMMANDS: [&str; 12] = ["new", "check", "forge", "live", "temper", "listen", "look", "explain", "mcp", "seal", "ship", "doctor"];
+const COMMANDS: [&str; 13] = ["new", "check", "forge", "live", "temper", "listen", "look", "explain", "docs", "mcp", "seal", "ship", "doctor"];
 const NOT_YET: [&str; 6] = ["live", "listen", "mcp", "seal", "ship", "doctor"];
 
 /// どんな終わり方でも、標準出力は JSON だけ。終了コードと ok が合う
 #[test]
 fn json_only() {
     let scene = Scene::new();
-    let cases: [(&[&str], i32, &str); 18] = [
+    let cases: [(&[&str], i32, &str); 21] = [
         (&["--version"], 0, "volund"),
         (&["--help"], 0, "volund"),
         (&["check", "--help"], 0, "check"),
@@ -31,6 +31,9 @@ fn json_only() {
         (&["explain"], 2, "explain"),
         (&["explain", "Z01"], 2, "explain"),
         (&["explain", "C01"], 0, "explain"),
+        (&["docs"], 0, "docs"),
+        (&["docs", "hold"], 0, "docs"),
+        (&["docs", "zzzz"], 2, "docs"),
         (&["new", "Bad Name"], 2, "new"),
     ];
     for (words, code, command) in cases {
@@ -90,7 +93,7 @@ fn commands_to_come() {
 fn help() {
     let scene = Scene::new();
     for lang in ["ja", "en"] {
-        for name in ["", "new", "check", "forge", "temper", "explain"] {
+        for name in ["", "new", "check", "forge", "temper", "explain", "docs"] {
             let words: Vec<&str> = [name, "--help", "--lang", lang].into_iter().filter(|word| !word.is_empty()).collect();
             let said = scene.run(&words);
             assert_eq!((said.code, &*said.err), (Some(0), ""));

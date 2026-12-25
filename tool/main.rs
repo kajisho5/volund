@@ -3,6 +3,7 @@
 mod check;
 mod cli;
 mod code;
+mod docs;
 mod explain;
 mod files;
 mod forge;

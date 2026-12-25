@@ -28,6 +28,7 @@
 | `volund listen` | | 音を数字と図にする（AI の耳の代わり） |
 | `volund look` | | 画面を画像にする（AI の目の代わり） |
 | `volund explain` | | 検査の番号から、原因と直し方を出す |
+| `volund docs` | | 道具と同じバージョンの説明書を、章か言葉で引く |
 | `volund assay` | `inspect` | 鑑定する：プラグインが何をできるかを、中身から調べる。よその作者のものにも使える |
 | `volund mcp` | | AI アプリの道具として VOLUND をつなぐ |
 | `volund seal` | `sign` | 刻印：署名と公証 |

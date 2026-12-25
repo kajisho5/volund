@@ -28,6 +28,7 @@ The name comes from the legendary smith who made famous swords. The names of the
 | `volund listen` | | Turns sound into numbers and pictures (ears for an AI) |
 | `volund look` | | Turns the window into an image (eyes for an AI) |
 | `volund explain` | | Takes the code of a check and shows the cause and the fix |
+| `volund docs` | | Looks up the documents for the version of the tool, by chapter or by word |
 | `volund assay` | `inspect` | Assay: finds out from the file itself what a plugin is able to do. Works on plugins by other makers too |
 | `volund mcp` | | Connects VOLUND as a tool for AI apps |
 | `volund seal` | `sign` | Seal: signing and notarization |

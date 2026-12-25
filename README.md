@@ -91,6 +91,7 @@ You edit two files: `volund.toml` for the product and its knobs, and `src/lib.rs
 | `volund forge` | Builds CLAP, VST3 and AU (AU is for macOS). `--target` builds for other systems too |
 | `volund temper` | Runs 34 checks on the finished plugin. Runs `clap-validator` and `vst3-validator` as well if you have them |
 | `volund explain` | Takes the code of a check and explains the cause and the fix |
+| `volund docs` | Looks up the documents for the version of the tool, by chapter or by word |
 
 ## Goals and current state
 

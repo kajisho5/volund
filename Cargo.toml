@@ -9,7 +9,7 @@ repository = "https://github.com/kajisho5/volund"
 publish = false
 autotests = false
 autoexamples = false
-include = ["/src", "/tool", "/LICENSE", "/NOTICE", "/README.md"]
+include = ["/src", "/tool", "/docs/*.md", "/docs/en/*.md", "/LICENSE", "/NOTICE", "/README.md"]
 
 [[bin]]
 name = "volund"

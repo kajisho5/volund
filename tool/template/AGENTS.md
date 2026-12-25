@@ -1,7 +1,13 @@
 # @NAME@
 
 VOLUND で作るオーディオプラグイン。音の処理は Rust。
-書く前に、VOLUND の `docs/ai.md` を読む。設定の項目、Rust の API、守ること、例が 1 つにまとまっている。フィルター・歪み・コンプ・残響などの部品は `docs/parts.md` にあるので、自分で書く前に探す。
+書く前に、次を実行して読む。設定の項目、Rust の API、守ること、例が 1 つにまとまっている。
+
+```bash
+volund docs guide
+```
+
+フィルター・歪み・コンプ・残響などの部品は `volund docs parts` にあるので、自分で書く前に探す。ほかは、`volund docs latency` のように言葉で引く。
 
 ## 直す場所
 
