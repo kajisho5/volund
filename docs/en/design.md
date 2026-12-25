@@ -226,6 +226,17 @@ In a song, a single track often plays only part of the time. Once the input has 
 
 People who write products do not have to do anything. A product that never stops sounding only has to answer "never ends" in `tail()`, and it will not rest.
 
+Even while there is sound, neither the parameters nor the song position do anything unusual in most grid cells, so checks that are not needed there are skipped. Whichever path is taken, not a single bit of the sound differs:
+
+```mermaid
+flowchart TB
+  A["split the block from the DAW<br/>into grid cells"] --> B{"frame parameters, a jump in the song,<br/>replay memory or a window watching?"}
+  B -- "yes" --> F["normal path<br/>check everything"]
+  B -- "no" --> C{"resting, and silent?"}
+  C -- "yes" --> E["compute nothing<br/>output silence, only time moves on"]
+  C -- "no" --> D["short path<br/>only control(), process() and the check for broken values"]
+```
+
 ### 7.5 The same sound on every OS and CPU
 
 The answers of additions and multiplications are fixed on every CPU. Those of math functions such as `sin`, `exp` and `pow` are not. Normally those of the OS are used, and the last digit of the answer differs by OS and CPU. In processing that feeds its output back (filters, distortion, reverbs), these differences add up.
@@ -381,6 +392,21 @@ So there are two ways of drawing. The file you write is the same, and `volund fo
 - On Windows, the browser is shared with the [method Microsoft describes](https://learn.microsoft.com/microsoft-edge/webview2/concepts/performance). How much can be shared on macOS is not confirmed.
 - In the light window, VOLUND also takes care of the keyboard and of screen readers. Only for fields where Japanese is typed, the OS's input field is used.
 - Check U06 makes sure that both ways of drawing look the same.
+
+For meters and graphs, the audio thread hands over the sound and the values. The window does the computing, so the audio thread only has to write:
+
+```mermaid
+flowchart LR
+  subgraph A["audio thread (never waits, never allocates)"]
+    S["sound in and sound out"] --> W["write into the ring<br/>only while a window is watching"]
+    P["values of the product<br/>b.show(), cx.show()"] --> W
+  end
+  subgraph G["window thread (60 times a second)"]
+    R["read what is new<br/>if reading is late, old data is dropped"] --> M["compute peaks, spectrum, loudness"]
+    M --> D["repaint only what changed"]
+  end
+  W --> R
+```
 
 ### 11.2 The look
 

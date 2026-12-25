@@ -25,6 +25,16 @@ pub(crate) unsafe fn copy_bits(from: *const f32, to: &mut [f32]) -> u32 {
     bits_of(to)
 }
 
+/// 格子 1 つ分を調べる
+///
+/// # Safety
+/// `from` から GRID 個を読める
+#[inline(always)]
+pub(crate) unsafe fn read_bits(from: *const f32) -> u32 {
+    // SAFETY: 呼ぶ側の約束どおり。そろっていない場所からでも読める
+    bits_of(&unsafe { from.cast::<[f32; GRID]>().read_unaligned() })
+}
+
 #[inline(always)]
 pub(crate) fn bits_of(x: &[f32]) -> u32 {
     // 4 つの列に分けて重ねる。1 つの列にすると、コンパイラがまとめて計算してくれないことがある

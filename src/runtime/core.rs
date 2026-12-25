@@ -144,6 +144,10 @@ impl Core {
         }
         self.body.control(&self.cx);
     }
+    #[inline]
+    pub(crate) fn is_calm(&self) -> bool {
+        self.knobs.is_calm(&self.inbox)
+    }
     /// `from` は、格子の何番目から始まるか。`side` は、つながっていなければ `None`
     #[inline]
     pub(crate) fn process(&mut self, input: Lanes, side: Option<Lanes>, output: [&mut [f32]; MAX_CHANNELS], from: usize) {

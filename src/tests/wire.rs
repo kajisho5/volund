@@ -201,6 +201,65 @@ fn 線_見ている窓がなければ_場所も取らず何も写さない() {
     assert_eq!(Watch::new(&deck.wire).read(0.0).sound[1][0].len(), 0, "開く前の音が残っている");
 }
 
+/// 製品が知らされることを、全部、音と値に出す
+#[derive(Default)]
+struct Diary(f64);
+impl Effect for Diary {
+    type Params = Params;
+    fn control(&mut self, p: &Params, cx: &Context) {
+        let t = cx.transport();
+        self.0 = (self.0 * 0.5 + cx.grid as f64 * 0.001 + t.beat * 0.01 + t.bar * 0.1 + f64::from(p.gain.now())) % 1.0;
+    }
+    fn process(&mut self, _: &Params, b: &mut Block) {
+        for i in 0..b.frames() {
+            b.put(i, b.both(i).map(|x| x + self.0 as f32));
+        }
+    }
+    fn tail(&self, p: &Params) -> f64 {
+        0.002 + f64::from(p.gain.target()) * 1.0e-6
+    }
+}
+
+/// Bypass・Mix・Output・Auto gain のない製品。Auto gain があると、いつも音の大きさを測るので、短い手順では進めない
+static LEAN: PluginInfo = PluginInfo { params: SHOW.params.split_at(4).1, ..SHOW };
+
+/// 窓が見ている間は、いつもの道で計算する。見ていなければ、何も起きない所を短い手順で進む。音は 1 ビットも違わない
+#[test]
+fn 線_窓が見ていても見ていなくても_同じ音になる() {
+    for (channels, known, block) in [(2, true, 512), (2, false, 480), (1, true, 64), (2, true, 97), (1, false, 4096)] {
+        let input = Audio::bursts(60_000, 3000, 3000, 21);
+        let events = moves(60_000, 4000, &[GAIN], 22);
+        let heard = [false, true].map(|watched| {
+            let mut engine = Engine::new(&LEAN, make::<Diary>());
+            let wire = Wire::new(&LEAN).unwrap();
+            let _watch = watched.then(|| Watch::new(&wire));
+            engine.connect(Some(wire.clone()));
+            engine.plan(never());
+            engine.prepare(48000.0, channels, false, &plain()[4..]).unwrap();
+            let (mut out, mut tails, mut events) = ([vec![9.0; input.len()], vec![9.0; input.len()]], Vec::new(), events.iter().peekable());
+            for at in (0..input.len()).step_by(block) {
+                let to = input.len().min(at + block);
+                while let Some(&(_, param, x)) = events.next_if(|e| e.0 < to) {
+                    engine.set(param as usize - 5, x);
+                }
+                let beat = at as f64 / 24000.0;
+                let transport = Transport { playing: true, tempo: 120.0, beat, bar: beat.floor(), numerator: 1, denominator: 4 }; // 1 拍で 1 小節
+                engine.place(&Place { transport, sample: known.then_some(at as i64), has_bar: known });
+                engine.begin_block(to - at);
+                let (from, into) = (input.0.each_ref().map(|x| x[at..].as_ptr()), out.each_mut().map(|x| x[at..].as_mut_ptr()));
+                // SAFETY: どれも to - at 個あり、この文が終わるまで動かない
+                let io = unsafe { Io::new(&from[..channels], &[], &into[..channels]) };
+                assert_eq!(engine.run(&io, 0, to - at), to - at);
+                tails.push(engine.tail());
+            }
+            (out, tails)
+        });
+        assert!(heard[0] == heard[1], "{channels} ch、{block} ずつ");
+        let left = &heard[0].0[0];
+        assert!(left.iter().any(|&y| y != 0.0) && left.iter().filter(|&&y| y == 0.0).count() > 3000, "休みも音も通っていない");
+    }
+}
+
 /// 製品の音が出ていない間、下げた分は 0、ほかの値は前のまま（NaN）
 #[test]
 fn 線_休みと_bypass_の間は_下げた分が_0_になる() {

@@ -278,6 +278,11 @@ impl Frame {
     pub(crate) fn is_idle(&self) -> bool {
         self.plain && !self.has_auto()
     }
+    /// つまみが止まっていて、枠では何もしない。遅延もない
+    #[inline]
+    pub(crate) fn is_calm(&self) -> bool {
+        self.is_idle() && !self.busy && !self.resting && self.latency == 0 && self.knobs.is_calm(&self.inbox)
+    }
     /// 完全に素通し。製品の処理を休んでよい
     #[inline]
     pub(crate) fn is_resting(&self) -> bool {

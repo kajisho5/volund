@@ -8,7 +8,7 @@ use crate::runtime::core::{Body, Core, Lanes};
 use crate::runtime::frame::Frame;
 use crate::runtime::reels::NOWHERE;
 use crate::runtime::replay::{Plan, Replay, Rest, Rows, Use, WORTH};
-use crate::runtime::samples::{LOUD, average, bits_of, copy_bits, has_broken, remove_broken};
+use crate::runtime::samples::{LOUD, average, bits_of, copy_bits, has_broken, read_bits, remove_broken};
 use crate::runtime::wire::Wire;
 use std::cell::Cell;
 use std::sync::Arc;
@@ -396,22 +396,14 @@ impl Engine {
         (self.cut, self.broken) = (false, false);
         self.quiet = if self.grid_quiet { self.quiet.saturating_add(1) } else { 0 };
         self.grid_quiet = true;
-        let Transport { mut beat, mut bar, .. } = self.transport;
-        if beat - bar >= self.bar - NEAR_BAR {
-            // ブロックの途中で、次の小節に入った
-            bar += ((beat - bar + NEAR_BAR) / self.bar).floor() * self.bar;
-            beat = beat.max(bar);
-            (self.transport.beat, self.transport.bar) = (beat, bar);
-        }
+        self.cross_bar();
         if self.stale {
             self.core.place(&self.transport);
             self.stale = self.replay.is_some(); // 計算し直すときに、前の位置を見せることがある
         } else {
-            self.core.advance(beat, bar);
+            self.core.advance(self.transport.beat, self.transport.bar);
         }
-        self.count += 1;
-        let grid = self.grid();
-        self.core.count(if grid == NOWHERE { self.count } else { grid });
+        let grid = self.number();
         let before = self.state;
         if self.quiet != 0 && self.can_rest() {
             self.state = State::Silent;
@@ -490,18 +482,47 @@ impl Engine {
 
     // ---- 音 ----
 
-    /// 格子の `phase` 番目から `frames` 個を計算する
-    #[inline(always)]
-    fn step(&mut self, io: &Io, at: usize, phase: usize, frames: usize) {
+    /// 格子の `phase` 番目から `frames` 個を計算する。
+    /// `CALM` は、[`Engine::is_calm`] で、動いていて、前の格子に音があったとき。答えは変わらず、確かめることが減る
+    #[inline]
+    fn step<const CALM: bool>(&mut self, io: &Io, at: usize, phase: usize, frames: usize) {
         let starts = phase == 0 || self.cut;
-        let rows = match &mut self.replay {
-            Some(replay) => {
-                // 過ぎた音を取っておく場所に、じかに受け取る
-                if starts {
-                    replay.turn(&mut self.core);
-                }
-                replay.rows_mut()
+        if !CALM
+            && starts
+            && let Some(replay) = &mut self.replay
+        {
+            replay.turn(&mut self.core);
+        }
+        let sound = self.receive(io, at, phase, frames);
+        if CALM {
+            self.calm_head();
+        } else if starts {
+            self.head();
+        }
+        if sound != 0 {
+            self.grid_quiet = false;
+            if !CALM && self.state == State::Silent {
+                self.wake();
             }
+        }
+        self.piece::<CALM>(io, at, phase, frames);
+        if !CALM && self.watched {
+            self.tell(io, at, phase, frames);
+        }
+        self.pass(phase, frames);
+    }
+    /// 時間を進める
+    #[inline(always)]
+    fn pass(&mut self, phase: usize, frames: usize) {
+        self.phase = if phase + frames < GRID { phase + frames } else { 0 };
+        self.song += frames as i64;
+        self.transport.beat += self.beats_per_sample * frames as f64;
+    }
+    /// 届いた音を写す。無音なら 0 を返す
+    #[inline(always)]
+    fn receive(&mut self, io: &Io, at: usize, phase: usize, frames: usize) -> u32 {
+        let rows = match &mut self.replay {
+            Some(replay) => replay.rows_mut(), // 過ぎた音を取っておく場所に、じかに受け取る
             None => &mut self.rows,
         };
         // 入力を写しながら、壊れた値と無音を調べる。写すので、ホストが入力と出力に同じ場所を渡してもよい
@@ -521,23 +542,7 @@ impl Engine {
                 sound |= unsafe { average(right.add(at), &mut side[0][range]) };
             }
         }
-
-        if starts {
-            self.head();
-        }
-        if sound != 0 {
-            self.grid_quiet = false;
-            if self.state == State::Silent {
-                self.wake();
-            }
-        }
-        self.piece(io, at, phase, frames);
-        if self.watched {
-            self.tell(io, at, phase, frames);
-        }
-        self.phase = if phase + frames < GRID { phase + frames } else { 0 };
-        self.song += frames as i64;
-        self.transport.beat += self.beats_per_sample * frames as f64;
+        sound
     }
 
     /// `from` から `to` まで計算する。着いた所を返す。
@@ -546,22 +551,67 @@ impl Engine {
         let mut at = from;
         while at < to {
             let frames = (GRID - self.phase).min(to - at);
-            // ほとんどは格子 1 つ分ちょうど。その場合だけ長さを決め打ちにして、端数に備える処理をなくす
-            if frames == GRID {
-                self.step(io, at, 0, GRID);
-            } else {
-                self.step(io, at, self.phase, frames);
+            // ほとんどの格子では、何も起きない。そのときは、起きたことに備える処理を全部省く
+            let mut done = 0;
+            if frames == GRID && self.is_calm() {
+                done = if self.state == State::Silent { self.doze(io, at, to) } else { self.stride(io, at, to) };
             }
-            at += frames;
+            if done == 0 {
+                self.careful_step(io, at, frames);
+                done = frames;
+            }
+            at += done;
             if self.has_writes() {
                 break;
             }
         }
         at
     }
+    /// 何が起きてもよい形で進める。run() に混ぜると、何も起きないときの分まで遅くなる
+    #[inline(never)]
+    fn careful_step(&mut self, io: &Io, at: usize, frames: usize) {
+        self.step::<false>(io, at, self.phase, frames);
+    }
+    /// 次の格子の頭で、枠のつまみも、曲の位置の飛びも、記憶も、窓も、気にしなくてよい
+    #[inline]
+    fn is_calm(&self) -> bool {
+        self.phase == 0 && !self.cut && !self.stale && !self.watched && self.replay.is_none() && self.frame.is_calm()
+    }
+    /// 動いているとき、[`Engine::is_calm`] のまま行ける格子を続けて進める。進めた長さを返す
+    #[inline]
+    fn stride(&mut self, io: &Io, from: usize, to: usize) -> usize {
+        let mut at = from;
+        while to - at >= GRID && self.state == State::Running && !self.grid_quiet {
+            self.step::<true>(io, at, 0, GRID);
+            at += GRID;
+            if self.has_writes() {
+                break;
+            }
+        }
+        at - from
+    }
+    /// 休んでいるとき、無音の格子を続けて進める。進めた長さを返す
+    #[inline(never)]
+    fn doze(&mut self, io: &Io, from: usize, to: usize) -> usize {
+        // SAFETY: Io::new() の約束どおり、`to` までを読める
+        let silent = |at| io.input.iter().chain(io.side).all(|x| x.is_null() || unsafe { read_bits(x.add(at)) } == 0);
+        let mut at = from;
+        while to - at >= GRID && self.core.is_calm() && silent(at) {
+            self.count += 1;
+            self.pass(0, GRID); // 小節をまたいだ分は、次に音が来たときの head() が、まとめて数える
+            at += GRID;
+        }
+        for c in 0..io.output.len() {
+            // SAFETY: Io::new() の約束の範囲の中。1 つずつ借りる
+            if let Some(out) = unsafe { io.out(c, from, at - from) } {
+                out.fill(0.0);
+            }
+        }
+        at - from
+    }
 
     #[inline(always)]
-    fn piece(&mut self, io: &Io, at: usize, phase: usize, frames: usize) {
+    fn piece<const CALM: bool>(&mut self, io: &Io, at: usize, phase: usize, frames: usize) {
         for c in self.channels..io.output.len() {
             // SAFETY: Io::new() の約束の範囲の中。チャンネルごとに別の場所。すぐ下の 2 つも同じ
             if let Some(extra) = unsafe { io.out(c, at, frames) } {
@@ -578,7 +628,7 @@ impl Engine {
                 if channels > 1 { io.out(1, at, frames).unwrap_or(&mut r[..frames]) } else { &mut [] },
             ]
         };
-        if self.state == State::Silent {
+        if !CALM && self.state == State::Silent {
             silence(&mut out);
             frame.rest(frames);
             return;
@@ -588,31 +638,31 @@ impl Engine {
         fn dry(rows: &Rows, channels: usize, phase: usize, frames: usize) -> Lanes<'_> {
             lanes(rows, 0, channels, phase, frames)
         }
-        let late = frame.is_late();
+        let late = !CALM && frame.is_late();
         if late {
             frame.delay(&dry(replay.as_ref().map_or(&*rows, |r| r.rows()), channels, phase, frames)[..channels]);
         }
-        if self.state == State::Bypassed {
+        if !CALM && self.state == State::Bypassed {
             let input = dry(replay.as_ref().map_or(&*rows, |r| r.rows()), channels, phase, frames);
             for (c, out) in out.iter_mut().take(channels).enumerate() {
                 out.copy_from_slice(if late { frame.delayed(c, frames) } else { input[c] });
             }
             return;
         }
-        if self.broken {
+        if !CALM && self.broken {
             silence(&mut out);
             frame.rest(frames);
             return;
         }
         match replay {
-            Some(replay) => replay.process(core, out.each_mut().map(|x| &mut **x), phase, side_on),
-            None => {
+            Some(replay) if !CALM => replay.process(core, out.each_mut().map(|x| &mut **x), phase, side_on),
+            _ => {
                 let side = side_on.then(|| lanes(rows, channels, channels, phase, frames));
                 core.process(dry(rows, channels, phase, frames), side, out.each_mut().map(|x| &mut **x), phase);
             }
         }
         let mut fine = is_fine(&out[..channels], frames);
-        if fine && !frame.is_idle() {
+        if !CALM && fine && !frame.is_idle() {
             let input = dry(replay.as_ref().map_or(&*rows, |r| r.rows()), channels, phase, frames);
             frame.apply(&mut out[..channels], (!late).then_some(&input[..channels]), phase);
             fine = is_fine(&out[..channels], frames);
@@ -665,6 +715,36 @@ impl Engine {
         self.faults = self.faults.saturating_add(1);
     }
 
+    /// ブロックの途中で、次の小節に入ったか
+    #[inline(always)]
+    fn cross_bar(&mut self) {
+        let Transport { beat, bar, .. } = self.transport;
+        if beat - bar >= self.bar - NEAR_BAR {
+            let bar = bar + ((beat - bar + NEAR_BAR) / self.bar).floor() * self.bar;
+            (self.transport.beat, self.transport.bar) = (beat.max(bar), bar);
+        }
+    }
+    /// 格子の番号を、製品に教える
+    #[inline(always)]
+    fn number(&mut self) -> i64 {
+        self.count += 1;
+        let grid = self.grid();
+        self.core.count(if grid == NOWHERE { self.count } else { grid });
+        grid
+    }
+    /// head() のうち、[`Engine::is_calm`] で動いているときに要る分
+    #[inline(always)]
+    fn calm_head(&mut self) {
+        (self.broken, self.quiet, self.grid_quiet) = (false, 0, true);
+        self.cross_bar();
+        self.core.advance(self.transport.beat, self.transport.bar);
+        self.number();
+        let moved = self.core.knobs.take(&mut self.core.inbox);
+        self.core.control();
+        if moved || self.transport.tempo != self.tail_tempo {
+            self.read_tail();
+        }
+    }
     pub(crate) fn begin_block(&mut self, frames: usize) {
         self.sounded = false;
         self.watched = self.wire.as_ref().is_some_and(|wire| wire.is_watched());

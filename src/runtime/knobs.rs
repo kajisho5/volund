@@ -205,6 +205,11 @@ impl Knobs {
         })
     }
 
+    /// 届いた変化も、動いている途中のものもない
+    #[inline]
+    pub(crate) fn is_calm(&self, inbox: &Inbox) -> bool {
+        inbox.changes().is_empty() && self.moving.is_empty()
+    }
     /// 格子の頭。どれかの値が前の格子と違うか、まだ動いている途中なら true
     #[inline(always)]
     pub(crate) fn advance(&mut self, changes: &[Change]) -> bool {
