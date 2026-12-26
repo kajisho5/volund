@@ -7,7 +7,7 @@ use std::process::Stdio;
 
 const KEYS: [&str; 8] = ["volund", "command", "ok", "summary", "relaxed", "problems", "skipped", "files"];
 const COMMANDS: [&str; 13] = ["new", "check", "forge", "live", "temper", "listen", "look", "explain", "docs", "mcp", "seal", "ship", "doctor"];
-const NOT_YET: [&str; 5] = ["live", "listen", "mcp", "seal", "ship"];
+const NOT_YET: [&str; 4] = ["live", "mcp", "seal", "ship"];
 
 /// However it ends, standard output is JSON and nothing else. The exit code and ok agree
 #[test]
@@ -93,7 +93,7 @@ fn commands_to_come() {
 fn help() {
     let scene = Scene::new();
     for lang in ["ja", "en"] {
-        for name in ["", "new", "check", "forge", "temper", "explain", "docs"] {
+        for name in ["", "new", "check", "forge", "temper", "listen", "explain", "docs"] {
             let words: Vec<&str> = [name, "--help", "--lang", lang].into_iter().filter(|word| !word.is_empty()).collect();
             let said = scene.run(&words);
             assert_eq!((said.code, &*said.err), (Some(0), ""));

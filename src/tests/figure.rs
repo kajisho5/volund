@@ -328,6 +328,185 @@ fn saved(english: bool) -> (Paper, Say) {
     (to, Say("製品が覚えた数は次の格子から使え、プロジェクトに入る。開いたプロジェクトの数も、次の格子から使える", "What the product keeps is there from the next grid cell and goes into the project, and what an opened project holds is there from the next grid cell"))
 }
 
+// ---- How volund listen tells a fault from a good sound (docs/spec.md 16.1) ----
+
+fn listen(english: bool) -> (Paper, Say) {
+    const STEPS: usize = 250; // one for each pixel from left to right
+    let (fault, fine, top, row) = (170.0, 490.0, 84.0, 104.0);
+    let mut to = Paper::new(english, top + row * 5.0 - 32.0);
+    to.head(Say("見つける傷", "A fault that is found"), at(fault, 28.0), Left);
+    to.head(Say("似ているが、正常な音", "Similar, but a good sound"), at(fine, 28.0), Left);
+    // `turns` waves over the whole width. Turned step by step, because the last digit of sin() differs by OS
+    let wave = |turns: usize| -> Vec<f64> {
+        let (s, c) = (0.025130095443337482, 0.9996841892832999); // 1/250 of 360 degrees
+        let (mut sin, mut cos) = (0.0_f64, 1.0_f64);
+        let all: Vec<f64> = (0..STEPS).map(|_| {
+            let now = sin;
+            (sin, cos) = (sin * c + cos * s, cos * c - sin * s);
+            now
+        }).collect();
+        (0..=STEPS).map(|i| all[i * turns % STEPS]).collect()
+    };
+    let path = |x: f32, y: f32, of: &dyn Fn(usize) -> f64, from: usize, to: usize| -> String {
+        (from..=to).map(|i| format!("{}{} {:.1}", if i == from { "M" } else { "L" }, x + i as f32, f64::from(y) - 22.0 * of(i))).collect()
+    };
+    let (quick, slow) = (wave(5), wave(1));
+    let fade = |i: usize| (1.0 - i as f64 / 200.0).max(0.0);
+    let rows = [
+        (Say("段差", "Step"), Say("両側がつながらない", "The two sides do not join"), Say("太鼓の始まりは、折れ曲がるだけ", "The start of a drum only bends")),
+        (Say("音切れ", "Gap"), Say("大きいまま止まる", "Stops at full level"), Say("音の終わりは、消えていく", "The end of a note fades")),
+        (Say("振り切れ", "Clipping"), Say("平らな所にぶつかる", "Runs into a flat top"), Say("ゆっくりした波は、曲がって戻る", "A slow wave turns around")),
+        (Say("直流", "DC"), Say("どの 1 秒でも、同じ側に寄る", "On the same side in every second"), Say("低い音は、両側に行き来する", "A low note goes to both sides")),
+        (Say("ずれ", "Shift"), Say("2 つを重ねると、合わない", "The two files do not cover each other"), Say("戻して重なれば、同じ音", "Moved back, they are the same sound")),
+    ];
+    for (k, (name, why, good)) in rows.into_iter().enumerate() {
+        let y = top + row * k as f32;
+        to.head(name, at(EDGE, y + 5.0), Left);
+        to.note(why, at(fault, y + 48.0), Left);
+        to.note(good, at(fine, y + 48.0), Left);
+        for x in [fault, fine] {
+            to.line(&format!("M{x} {y}h{STEPS}"), THIN, 0.3);
+        }
+        match k {
+            0 => {
+                let after = |i: usize| quick[(i + 28) % STEPS];
+                let (old, new) = (y - 22.0 * quick[112] as f32, y - 22.0 * after(112) as f32);
+                to.line(&path(fault, y, &|i| quick[i], 0, 112), 2.5, 1.0);
+                to.line(&path(fault, y, &after, 112, STEPS), 2.5, 1.0);
+                to.red(&format!("M{} {old:.1}V{new:.1}", fault + 112.0), 2.5, 1.0);
+                to.line(&path(fine, y, &|i| if i < 100 { 0.0 } else { quick[i - 100] * fade(i - 100) }, 0, STEPS), 2.5, 1.0);
+            }
+            1 => {
+                to.line(&path(fault, y, &|i| quick[i], 0, 87), 2.5, 1.0);
+                to.red(&format!("M{} {:.1}V{y}h50V{:.1}", fault + 87.0, y - 22.0 * quick[87] as f32, y - 22.0 * quick[137] as f32), 2.5, 1.0);
+                to.line(&path(fault, y, &|i| quick[i], 137, STEPS), 2.5, 1.0);
+                to.line(&path(fine, y, &|i| quick[i] * fade(i), 0, STEPS), 2.5, 1.0);
+            }
+            2 => {
+                let cut = |i: usize| (quick[i] * 1.7).clamp(-1.0, 1.0);
+                to.line(&path(fault, y, &cut, 0, STEPS), 2.5, 1.0);
+                let is_flat = |i: usize| i <= STEPS && cut(i).abs() == 1.0;
+                for from in (1..STEPS).filter(|&i| is_flat(i) && !is_flat(i - 1)) {
+                    let long = (from..=STEPS).take_while(|&i| is_flat(i)).count() - 1;
+                    to.red(&format!("M{} {:.1}h{long}", fault + from as f32, y - 22.0 * cut(from) as f32), 2.5, 1.0);
+                }
+                to.line(&path(fine, y, &|i| slow[i], 0, STEPS), 2.5, 1.0);
+            }
+            3 => {
+                to.line(&path(fault, y, &|i| 0.55 + 0.45 * quick[i], 0, STEPS), 2.5, 1.0);
+                to.red(&format!("M{fault} {:.1}h{STEPS}", y - 22.0 * 0.55), THIN, 1.0);
+                to.line(&path(fine, y, &|i| 0.6 * slow[i] + 0.4 * quick[i], 0, STEPS), 2.5, 1.0);
+            }
+            _ => {
+                to.line(&path(fault, y, &|i| quick[i], 0, STEPS), 2.5, 1.0);
+                to.red(&path(fault, y, &|i| if i < 12 { 0.0 } else { quick[i - 12] }, 0, STEPS), THIN, 1.0);
+                to.line(&path(fine, y, &|i| quick[i], 0, STEPS), 2.5, 1.0);
+            }
+        }
+    }
+    let title = Say(
+        "5 つの傷と、正常な音との見分け方。段差はつながらないが、太鼓の始まりは折れ曲がるか、大きくなるだけ。音切れは大きいまま止まるが、音の終わりは消えていく。振り切れは平らな所にぶつかるが、ゆっくりした波は曲がって戻る。直流は、どの 1 秒でも同じ側に寄っている。ずれは、2 つのファイルを重ねると分かる。",
+        "Five faults and how each is told from a good sound. A step does not join, while the start of a drum only bends or gets louder. A gap stops at full level, while the end of a note fades. Clipping runs into a flat top, while a slow wave turns around. DC stays on one side in every second. A shift shows when the two files are laid over each other.",
+    );
+    (to, title)
+}
+
+// ---- What volund listen sends through the product, and what it reads from what comes out (docs/spec.md 16.1) ----
+
+fn probe(english: bool) -> (Paper, Say) {
+    const STEPS: usize = 180;
+    let (sent, out, read, top, row) = (150.0_f32, 372.0_f32, 590.0, 92.0, 92.0);
+    let wide = STEPS as f32;
+    let mut to = Paper::new(english, top + row * 6.0 - 40.0);
+    to.head(Say("入れる音", "What goes in"), at(sent, 28.0), Left);
+    to.head(Say("製品から出る音", "What comes out"), at(out, 28.0), Left);
+    to.head(Say("読み取るもの", "What it tells"), at(read, 28.0), Left);
+    // 4 waves over the whole width, turned step by step: the last digit of sin() differs by OS
+    let (s, c) = (0.13917310096006544_f64, 0.9902680687415704_f64); // 1/45 of 360 degrees
+    let (mut sin, mut cos) = (0.0_f64, 1.0_f64);
+    let wave: Vec<f64> = (0..=STEPS).map(|_| {
+        let now = sin;
+        (sin, cos) = (sin * c + cos * s, cos * c - sin * s);
+        now
+    }).collect();
+    let path = |x: f32, y: f32, of: &dyn Fn(usize) -> f64| -> String {
+        (0..=STEPS).map(|i| format!("{}{} {:.1}", if i == 0 { "M" } else { "L" }, x + i as f32, f64::from(y) - 24.0 * of(i))).collect()
+    };
+    let bars = |x: f32, y: f32, all: &[(f32, f32)]| -> String { all.iter().map(|(at, tall)| format!("M{:.1} {y}v{:.1}", x + at, -tall)).collect() };
+    let rows = [
+        (Say("1 kHz", "1 kHz"), Say("音量、歪み、倍音", "Level, distortion,\nharmonics")),
+        (Say("31 の高さ", "31 pitches"), Say("周波数特性", "Frequency response")),
+        (Say("高い音", "A high tone"), Say("折り返し雑音：半分のレート\nから、戻ってくる倍音", "Aliasing: harmonics that\ncome back at half the rate")),
+        (Say("1 サンプル", "One sample"), Say("遅延、残響", "Latency, reverb")),
+        (Say("小、大、小", "Quiet, loud,\nquiet"), Say("アタック、リリース", "Attack and release")),
+        (Say("無音", "Silence"), Say("雑音", "Noise")),
+    ];
+    for (k, (name, what)) in rows.into_iter().enumerate() {
+        let y = top + row * k as f32;
+        // A wave has its middle on the line, and a bar stands on it
+        let line = if matches!(k, 1..=3) { y + 20.0 } else { y };
+        let lines = |text: Say, english: bool| if english { text.1 } else { text.0 }.matches('\n').count() as f32;
+        to.head(name, at(EDGE, y + 5.0 - 10.0 * lines(name, english)), Left);
+        to.note(what, at(read, y + 5.0 - 9.0 * lines(what, english)), Left);
+        for x in [sent, out] {
+            to.line(&format!("M{x} {line}h{STEPS}"), THIN, 0.3);
+        }
+        to.line(&format!("M{} {y}h14m-5 -5l5 5l-5 5", (sent + wide + out) / 2.0 - 7.0), THIN, 0.6);
+        match k {
+            0 => {
+                to.line(&path(sent, y, &|i| 0.9 * wave[i]), 2.5, 1.0);
+                to.line(&path(out, y, &|i| (1.7 * wave[i]).clamp(-0.9, 0.9)), 2.5, 1.0);
+            }
+            1 => {
+                let places = (0..16).map(|i| 6.0 + 11.2 * i as f32);
+                let tall = |i: usize| match i {
+                    0..=3 => [10.0, 18.0, 24.0, 28.0][i],
+                    4..=10 => 30.0,
+                    _ => [28.0, 25.0, 20.0, 14.0, 8.0][i - 11],
+                };
+                to.line(&bars(sent, line, &places.clone().map(|x| (x, 30.0)).collect::<Vec<_>>()), 4.0, 1.0);
+                to.line(&bars(out, line, &places.enumerate().map(|(i, x)| (x, tall(i))).collect::<Vec<_>>()), 4.0, 1.0);
+            }
+            2 => {
+                to.line(&bars(sent, line, &[(50.0, 38.0)]), 4.0, 1.0);
+                to.line(&bars(out, line, &[(50.0, 38.0), (100.0, 26.0), (150.0, 18.0)]), 4.0, 1.0);
+                to.red(&bars(out, line, &[(160.0, 13.0), (110.0, 9.0), (60.0, 6.0)]), 4.0, 1.0);
+                to.line(&format!("M{} {}v52", out + wide, line - 46.0), THIN, 0.6); // half the sample rate
+            }
+            3 => {
+                to.line(&bars(sent, line, &[(8.0, 38.0)]), 4.0, 1.0);
+                let echoes: Vec<(f32, f32)> = (0..9).map(|i| (30.0 + 17.0 * i as f32, [38.0, 28.0, 20.5, 15.0, 11.0, 8.0, 6.0, 4.3, 3.0][i])).collect();
+                to.line(&bars(out, line, &echoes), 4.0, 1.0);
+                to.line(&format!("M{} {}h22m0 -4v8m-22 -8v8", out + 8.0, line + 10.0), THIN, 0.6); // how late
+            }
+            4 => {
+                let is_loud = |i: usize| (60..120).contains(&i);
+                to.line(&path(sent, y, &|i| wave[i * 5 % STEPS] * if is_loud(i) { 0.95 } else { 0.25 }), 1.8, 1.0);
+                let mut gain = 1.0_f64;
+                let size: Vec<f64> = (0..=STEPS).map(|i| {
+                    gain += if is_loud(i) { (0.45 - gain) * 0.12 } else { (1.0 - gain) * 0.06 };
+                    gain * if is_loud(i) { 0.95 } else { 0.25 }
+                }).collect();
+                to.line(&path(out, y, &|i| wave[i * 5 % STEPS] * size[i]), 1.8, 1.0);
+            }
+            _ => {
+                let mut dice = 1_u32;
+                let hiss: Vec<f64> = (0..=STEPS).map(|_| {
+                    dice = dice.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+                    f64::from(dice as i32) / 2_147_483_648.0 * 0.16
+                }).collect();
+                to.line(&path(sent, y, &|_| 0.0), 2.5, 1.0);
+                to.line(&path(out, y, &|i| hiss[i]), 1.8, 1.0);
+            }
+        }
+    }
+    let title = Say(
+        "製品に入れる 6 つの音と、出た音から読み取るもの。1 kHz からは音量・歪み・倍音。31 の高さの音からは周波数特性。高い音からは、サンプルレートの半分で戻ってくる倍音、つまり折り返し雑音。1 サンプルの音からは、遅延と残響。小さい音から大きい音、また小さい音からは、アタックとリリース。無音からは、製品が出す雑音。",
+        "Six sounds that go into the product, and what is read from what comes out. 1 kHz tells the level, the distortion and the harmonics. 31 pitches tell the frequency response. A high tone tells the aliasing, which is harmonics that come back at half the sample rate. One sample tells the latency and the reverb. A sound that is quiet, loud and quiet again tells attack and release. Silence tells the noise that the product makes itself.",
+    );
+    (to, title)
+}
+
 // ---- What --install does with what is already there (docs/spec.md, chapter 13) ----
 
 fn install(english: bool) -> (Paper, Say) {
@@ -1097,7 +1276,7 @@ fn knob(english: bool) -> (Paper, Say) {
 const MARKS_HEAD: Type = Type { size: 13.0, weight: 560.0, gap: 0.0 };
 
 type Figure = fn(bool) -> (Paper, Say);
-const FIGURES: [(&str, Figure); 21] = [("make", make), ("install", install), ("inside", inside), ("paths", paths), ("notes", notes), ("keys", keys), ("weight", weight), ("rests", rests), ("job", job), ("saved", saved), ("touch", touch), ("press", press), ("sounds", sounds), ("letters", letters_from), ("meters", meters), ("change", change), ("button", button), ("piece", piece), ("list", list), ("sheath", sheath), ("knob", knob)];
+const FIGURES: [(&str, Figure); 23] = [("make", make), ("install", install), ("listen", listen), ("probe", probe), ("inside", inside), ("paths", paths), ("notes", notes), ("keys", keys), ("weight", weight), ("rests", rests), ("job", job), ("saved", saved), ("touch", touch), ("press", press), ("sounds", sounds), ("letters", letters_from), ("meters", meters), ("change", change), ("button", button), ("piece", piece), ("list", list), ("sheath", sheath), ("knob", knob)];
 
 /// All the figures: (file name, contents)
 fn figures() -> Vec<(String, String)> {

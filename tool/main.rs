@@ -14,22 +14,27 @@ mod host;
 mod install;
 mod json;
 mod kit;
+mod listen;
 mod lock;
 mod look;
 mod names;
 mod new;
 mod png;
 mod presets;
+mod probe;
 mod process;
 mod project;
 mod report;
 mod rules;
 mod songs;
+mod sound;
 mod source;
 mod temper;
 mod text;
+mod through;
 mod toml;
 mod value;
+mod wav;
 
 #[cfg(test)]
 mod tests;

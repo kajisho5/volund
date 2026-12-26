@@ -92,6 +92,7 @@ You edit two files: `volund.toml` for the product and its knobs, and `src/lib.rs
 | `volund check` | Checks the settings and the numbering of the knobs in a few seconds |
 | `volund forge` | Builds CLAP, VST3 and AU (AU is for macOS). `--install` puts them where your DAW looks. `--target` builds for other systems too |
 | `volund temper` | Runs 37 checks on the finished plugin. Runs `clap-validator` and `vst3-validator` as well if you have them, and `auval` on macOS |
+| `volund listen` | Sends test sounds through your plugin and returns level, distortion, frequency response, aliasing, latency, attack and release in numbers and images. `--compare` says what is different from an earlier build. `--file` measures a finished sound, with the exact place of every click, gap and clipped peak |
 | `volund explain` | Takes the code of a check and explains the cause and the fix |
 | `volund docs` | Looks up the documents for the version of the tool, by chapter or by word |
 | `volund doctor` | Tells you what this computer still needs, with the command that installs it |
@@ -107,7 +108,7 @@ You edit two files: `volund.toml` for the product and its knobs, and `src/lib.rs
 | A new version of your plugin does not change the sound of existing songs | Done. If the sound changes, the test stops you. If you meant it, a person has to approve it |
 | No need to write filters and reverbs from scratch | 34 DSP parts are done: filters, distortion, compressor, reverb, echo, modulation, measurement, voices for a synth and more. Convolution is still to come |
 | Heavy processing is not computed again when the same passage plays a second time | Done for results kept in memory. Keeping them on the SSD is still to come |
-| An AI agent can build a plugin and check its own work | The guide, the checks and `volund look`, which draws the window into an image, are done. Tools that let an AI hear the sound are still to come |
+| An AI agent can build a plugin and check its own work | The guide, the checks and `volund look`, which draws the window into an image, are done. `volund listen` tells it in numbers how the plugin sounds, and what is in a finished sound. Connecting it to an AI app is still to come |
 | Save a sound under a name, and get it back in any DAW | Done: the window has the list, and a product can come with sounds of its own. Confirmed in one DAW on Linux |
 | One switch removes the added latency while recording | Still to come |
 | Opening the window takes little memory | A window that lines up the parameters and meters by itself is done (it opened and worked in Ardour on Linux; not tried yet in DAWs on Windows and macOS). Its memory has not been measured yet |

@@ -1174,7 +1174,7 @@ AU（バージョン 2、種類は `aufx`）の決まり：
 | `forge` | `--install`・`--uninstall`・`--target`・`--format`・`--debug`・`--clean` | cargo でビルドして `build/` に置く（`--debug` は `build/debug/`）。`--install` は、DAW が探す場所にも置く。`check` に落ちたら始めない |
 | `live` | `--isolate process\|off`・`--ui`・`--remove` | 差し替えながら開発する |
 | `temper` | `--quick`・`--only S01,R03`・`--record` | 検査する。`--quick` は 60 秒以内。`--record` は、今のバージョンの曲と音を残す（15 章） |
-| `listen` | `--set drive=12`・`--input a.wav`・`--compare <前のビルド>` | 音を測る（16 章） |
+| `listen` | `--file a.wav`・`--set drive=12`・`--input a.wav`・`--compare <WAV か前のビルド>`・`--out <フォルダ>` | できあがった音か、製品の音を測る（16 章） |
 | `look` | `--set drive=12`・`--theme light\|dark`・`--zoom 2`・`--page 2`・`--out <フォルダ>` | 画面を画像にする（16 章） |
 | `explain <番号>` | | 原因、直し方、直した例を出す |
 | `docs [<言葉>...]` | | 道具に入っている説明書を引く（17.1） |
@@ -1420,37 +1420,102 @@ AU（バージョン 2、種類は `aufx`）の決まり：
 
 ### 16.1 listen
 
-中に持っている試験音か、渡した WAV を通し、測った結果を返す。
+使い方は 2 つ。`--file` は、何で作ったものでも、できあがった音を測る。`--file` がなければ、製品に音を通す（この節の最後）。どちらも、良し悪しは判断しない。測った結果だけを返すので、何が見つかっても終了コードは 0。
 
-| 試験音 | 分かること |
+`volund listen --file a.wav` は、プロジェクトがなくても、どのフォルダでも動く。`--compare b.wav` を付けると、2 つ目のファイルの違う所も返す。読めるのは 1 か 2 チャンネル、8〜768 kHz の WAV で、16・24・32 ビットと、32・64 ビットの浮動小数点。
+
+| 何を | `--json` の名前 | 測り方 |
+| --- | --- | --- |
+| ファイル | `file` | サンプルレート、チャンネル数、形（`format`）、長さ（サンプルと秒） |
+| 大きさ | `level` | 全体の `lufs`、一番大きい 3 秒の `loudest_lufs`、サンプルの間の頂点 `true_peak_dbtp`、`peak_dbfs`、`rms_dbfs` |
+| 時間ごとの大きさ | `parts` | 全体を 32 に等しく分け、それぞれの始まりと `rms_dbfs`・`peak_dbfs` |
+| 高さ | `octaves_db` | 31.5 Hz から 16 kHz まで、10 オクターブの強さ |
+| 左右 | `sides` | `left_dbfs`・`right_dbfs` と、そろい方 `alike`（1 は同じ、0 は無関係、−1 は逆） |
+| 指紋 | `print` | 全部のサンプルが同じときだけ、同じになる |
+| 急な段差 | `steps` | 1 サンプルの前と後ろがつながらない。プチッという音 |
+| くり返す角 | `edges` | 50 ms の中でくり返す段差。のこぎり波や四角い波か、ブロックごとに出る傷。いつもの間隔も返す |
+| 音切れ | `gaps` | 音の途中の、1 ms から 1 秒までの無音 |
+| 無音 | `silences` | 両方のチャンネルが 1 秒以上無音の所。始めと終わりも |
+| 振り切れ | `clips` | 波がぶつかって、ファイルの一番高い（低い）値にちょうど 3 サンプル以上とどまる所。`over` は、0 dBFS を超えたサンプルの数 |
+| 直流 | `dc` | どの 1 秒でも同じ側にずれているとき、真ん中が 0 からどれだけ離れているか。そうでなければ 0 |
+| 数でない値 | `not_numbers` | 数を数え、0 として測る |
+
+- `steps`・`gaps`・`silences`・`clips`・`not_numbers` には、`count` と `list` がある。`list` は初めの 100 個で、それぞれに `at_sample`（最初のサンプルが 0）・`at_s`・`channel`（`left`・`right`・`both`）が付く。1 チャンネルのファイルでは `left`。
+- 段差と数えるのは、−50 dBFS と、まわりの大きさの 10 分の 1 のどちらよりも大きく、傾きの変化より大きく、前後 1.5 ms のほかのどれよりも 4 倍大きいとき。あとの 5 ms と 20 ms の音が、どちらも前の 1.5 倍以上大きければ、太鼓のような音の始まりとみなして、知らせない。
+- だから、同じくらい鋭い雑音やシンバルが鳴っている間のプチッは見つからない。大きな音が始まる、ちょうどその瞬間のものも見つからない。私たちの見本では、低音に入れた段差の 97 %、和音では全部、太鼓の入った曲では約半分を見つけた。知らせた場所は、どれも正しかった。同じブロックが 2 回鳴ったときも、端がつながっていれば見つからない。
+- 3 分のステレオで、5 秒以内。
+
+`--compare` を付けると、2 つ目のファイルがどう違うかを `difference` で返す。サンプルレートとチャンネル数は、そろっていること。
+
+| `difference` の中 | 意味 |
 | --- | --- |
-| 1 kHz の正弦波（−18・−6 dBFS） | 音量、歪み率、倍音 |
-| 20 Hz〜20 kHz の掃引 | 周波数特性 |
-| 高い音 2 つ | 折り返し雑音、混変調 |
-| 1 サンプルのパルス | 遅延、残響 |
-| 急に大きくなり、急に小さくなる音 | 立ち上がりと戻りの時間、ゲインの変化 |
-| ピンクノイズ | ラウドネスの差 |
-| 無音 | 雑音 |
+| `same` | 全部のサンプルと長さが同じ |
+| `shift_samples` | 同じ音が、2 つ目のファイルで何サンプル遅れて来るか。16,384 サンプルまで。この下は、戻してから測る |
+| `alike` | 戻したあとの似かた。1 は同じ形。0.5 より小さければ別の音とみなし、`shift_samples` は付けない |
+| `largest_dbfs`, `at_sample`, `at_s`, `channel` | 一番大きな差と、1 つ目のファイルでの場所 |
+| `first_sample` | 差が初めて −120 dBFS を超える所 |
+| `rms_dbfs`, `louder_db` | 差の大きさと、2 つ目がどれだけ大きいか |
 
-出力（数字は書き方の例）：
+図は `build/listen/<ファイルの名前>.png` に、`--out` があればそのフォルダに置く。左から右までで、ファイルの全体。上がチャンネルごとの波、その下が高さごとの強さで、下が 20 Hz、上が 20 kHz。段差・音切れ・振り切れ・数でない値の所に、赤い線が入る。すぐ隣に続く所では、線は両端だけで、その間は波の下に赤い帯が入る。
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="images/figures/listen-ja-dark.svg">
+  <img src="images/figures/listen-ja-light.svg" width="760" alt="5 つの傷と、正常な音との見分け方。段差はつながらないが、太鼓の始まりは折れ曲がるか、大きくなるだけ。音切れは大きいまま止まるが、音の終わりは消えていく。振り切れは平らな所にぶつかるが、ゆっくりした波は曲がって戻る。直流は、どの 1 秒でも同じ側に寄っている。ずれは、2 つのファイルを重ねると分かる。">
+</picture>
+
+**製品の音。** `--file` がなければ、できあがったプラグインに音を通す。先に `volund forge` が要る。`--set drive=12 shape=Hard` で、`look` と同じように、つまみを既定と違う値にできる。48 kHz で鳴らし、ひな形なら 1〜2 秒で終わる。
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="../images/figures/probe-ja-dark.svg">
+  <img src="../images/figures/probe-ja-light.svg" width="760" alt="製品に入れる 6 つの音と、出た音から読み取るもの。1 kHz からは音量・歪み・倍音。31 の高さの音からは周波数特性。高い音からは、サンプルレートの半分で戻ってくる倍音、つまり折り返し雑音。1 サンプルの音からは、遅延と残響。小さい音から大きい音、また小さい音からは、アタックとリリース。無音からは、製品が出す雑音。">
+</picture>
+
+| 何を | `--json` の名前 | 測り方 |
+| --- | --- | --- |
+| 設定 | `settings` | 全部のつまみと、画面に出る形の値 |
+| 大きさ | `level` | −18 LUFS のピンクノイズを 6 秒：`in_lufs`・`out_lufs`・`true_peak_dbtp` |
+| 左右 | `sides` | そのノイズの左右の似かた。通す前（`in_alike`）と後（`out_alike`） |
+| 歪み | `sine_1k_-18`, `sine_1k_-6` | −18 と −6 dBFS の 1 kHz：`out_dbfs`、2〜10 倍音の `harmonics_db`、それを合わせた `thd_percent`、そのほかに出たもの全部の `rest_db`。元の音から何 dB 下かで表す |
+| 周波数特性 | `response_db` | −18 dBFS のサイン波を 31 の高さで。1 オクターブに 3 つ。絵は 1 オクターブに 12。ただし、音が 0.5 秒より長く続く製品では 3 つのまま |
+| 折り返し雑音 | `alias_db` | −6 dBFS の 7 kHz：サンプルレートの半分を超える倍音（60 倍まで）が、折り返した所に出る音 |
+| 相互変調 | `intermod_db` | −12 dBFS の 19 kHz と 20 kHz：そこから出てくる 1 kHz |
+| 遅延 | `latency_samples` | 製品が報告した値 |
+| パルス | `pulse` | 0.5 の 1 サンプル：何かが出た所（`first_sample`）、一番大きい所（`largest_sample`）、残りが 60 dB 下がる所（`falls_60_db_ms`。20 秒を超えたら `null`）、5 ms 以上離れた強い所を 8 つまで（`arrivals`） |
+| 大小 | `swing` | −30 から −6 dBFS へ急に上げ、また戻す 1 kHz：それぞれを何 dB 上げ下げしたか（`quiet_db`・`loud_db`）と、dB で 63 % まで動く時間（`attack_ms`・`release_ms`） |
+| 雑音 | `noise_dbfs` | 無音を入れたときに出る音 |
+
+- `null` は、何もないという意味。無音か、元の音の −120 dB に届かないもの。時間は、測れる変化がなければ `null`。
+- 倍音は、隣の周波数から飛び出しているときだけ数える。だから、音が揺れる残響やコーラスを、歪みと取り違えない。
+- 楽器には音符を弾く。`notes` は鍵 45・57・69・81 を 1 秒ずつ押したもの：`wanted_hz`、出た高さ（`hz` と、ずれの `cents`）、`out_dbfs`、大きさの 63 % に届くまでの `attack_ms`、60 dB 下がるまでの `release_ms`、`harmonics_db`。`level` と `sides` は、和音を 6 秒弾いたもの。
+
+絵は `spectrum.png`（製品を通した 1 kHz。楽器なら A4 の音）と `response.png` の 2 枚で、`build/listen` か `--out` のフォルダに置く。
+
+ひな形の `drive` での出力（一部を省いた）：
 
 ```json
 {
   "volund": "0.1.0",
   "command": "listen",
   "ok": true,
-  "summary": "3 次の倍音が主。1 kHz で +9.9 dB。折り返し雑音は −71 dB",
-  "settings": { "drive": 12.0, "tone": 12000.0, "shape": "Soft" },
-  "level": { "in_lufs": -18.0, "out_lufs": -10.4, "true_peak_dbtp": -2.1 },
-  "sine_1k_-18": { "out_dbfs": -8.1, "thd_percent": 6.2, "harmonics_db": { "2": -80.1, "3": -24.3 } },
-  "response_db": { "100": 0.0, "1000": 0.0, "10000": -2.1 },
-  "alias_db": -71.0,
+  "summary": "1 kHz で +11.5 dB、歪み 1.928 %（一番強いのは 3 倍音、−34 dB）。折り返し −29 dB",
+  "files": { "spectrum": "build/listen/spectrum.png", "response": "build/listen/response.png" },
+  "settings": { "drive": "12.0 dB", "tone": "12.0 kHz", "shape": "Soft", "volund.mix": "100%" },
+  "rate": 48000,
+  "level": { "in_lufs": -18.0, "out_lufs": -7.95, "true_peak_dbtp": -0.32 },
+  "sine_1k_-18": { "in_dbfs": -18.0, "out_dbfs": -6.54, "thd_percent": 1.9281, "harmonics_db": { "2": null, "3": -34.3 }, "rest_db": null },
+  "response_db": { "20": 11.48, "1000": 11.46, "20000": 7.99 },
+  "alias_db": -29.37,
+  "intermod_db": -31.06,
   "latency_samples": 0,
-  "files": { "spectrum": "build/listen/spectrum.png", "response": "build/listen/response.png" }
+  "pulse": { "first_sample": 0, "largest_sample": 0, "falls_60_db_ms": 0.083 },
+  "swing": { "quiet_db": 11.94, "loud_db": 6.94, "attack_ms": 0.0, "release_ms": 0.0 },
+  "noise_dbfs": null
 }
 ```
 
-`--compare` を付けると、前のビルドとの差だけを大きい順に返す。良し悪しは判断しない。測った事実だけを返す。
+`--input a.wav` は、渡した音を製品に通す。出た音は `build/listen/a.wav` に書き（32 ビットの浮動小数点。遅延を取り、終わったあとも鳴っている分を含む）、できあがった音と同じように、`--file` と同じ名前で測る。`difference` は、入れた音との違い。
+
+`--compare old.clap` は、前のビルドでも同じことをして、違う所を `differences` に足す：`what`・`before`・`now` で、違いの大きい順。dB でないものは、何倍になったかで比べる。だから、音を変える前に、`build/` の `.clap` を写しておく。
 
 ### 16.2 look
 

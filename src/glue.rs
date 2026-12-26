@@ -12,7 +12,7 @@ pub use crate::params::{Held, Seat};
 pub use crate::runtime::sounds::{self, SoundInfo};
 pub use crate::view::font::unexpected as unexpected_letter;
 pub use crate::view::button::Feel;
-pub use crate::view::{beat, gauge, look};
+pub use crate::view::{Area, Point, at, beat, gauge, look, sheet};
 use crate::Effect;
 use crate::view::gauge::Gauge;
 use crate::view::look::Look;
@@ -20,6 +20,11 @@ use crate::view::look::Look;
 use crate::formats::au;
 use crate::formats::{clap, vst3};
 use std::ffi::{CStr, c_void};
+
+/// For the parts of `volund::dsp` outside of a plug-in, as in `volund listen`
+pub fn setup(rate: f64, channels: usize) -> crate::Setup {
+    crate::Setup::new(rate, channels, true)
+}
 
 /// What is in `clap_entry` for CLAP
 pub const fn clap_entry<E: Effect>() -> ClapEntry {
@@ -205,4 +210,21 @@ pub trait Knobs: Send + Sized + 'static {
     fn each(&mut self, visit: &mut dyn FnMut(Seat<'_>));
     /// Shows the numbers of `[[saved]]` one by one, in the order of `slot`
     fn saved(&mut self, _visit: &mut dyn FnMut(&mut Held)) {}
+}
+
+/// A picture of its own, for the charts of the volund command: rows of 0x00RRGGBB, `zoom` times as large as `width` and `height`
+pub fn paint(width: f32, height: f32, zoom: f32, draw: impl FnOnce(&mut sheet::Sheet)) -> (usize, Vec<u32>) {
+    let [across, down] = [width, height].map(|long| (long * zoom).ceil() as usize);
+    let mut to = sheet::Sheet::new(&sheet::LIGHT, zoom);
+    draw(&mut to);
+    let mut canvas = crate::view::canvas::Canvas::new(across, down, sheet::LIGHT.ground);
+    canvas.show(0, to.out);
+    let mut pixels = vec![0; across * down];
+    canvas.paint(|tile| {
+        for y in 0..tile.height {
+            let from = (tile.y + y) * across + tile.x;
+            pixels[from..from + tile.width].copy_from_slice(&tile.pixels[y * crate::view::canvas::TILE..][..tile.width]);
+        }
+    });
+    (across, pixels)
 }

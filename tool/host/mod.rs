@@ -2,6 +2,7 @@
 //! --mix is the number of the Mix knob, --frame those of the knobs of the common frame. --limit is the relaxed limit. --songs is the folder with the records of songs from earlier versions
 //! To record: <plug-in> record --songs <folder> --out <folder to write to> [--new 0.2.0]
 //! To draw the window: <plug-in> look --out <file to write to> [--set number=value] [--zoom 2] [--dark]
+//! To send test sounds through it: <plug-in> listen [--set number=value]. To send a WAV: <plug-in> through --songs <file> --out <file to write to> [--set number=value]
 //! Checks just one item and gives the result as one line of JSON. volund temper calls it in a separate process for each item, so that it is clear which item crashed
 
 pub mod bench;
@@ -9,6 +10,7 @@ mod buttons;
 mod check;
 mod clap;
 mod library;
+mod listen;
 mod look;
 mod plugin;
 mod replay;
@@ -98,7 +100,7 @@ fn read(args: &[OsString]) -> Option<(OsString, &'static str, Check, Options)> {
     }
     let [path, code] = <[OsString; 2]>::try_from(plain).ok()?;
     let open: check::Items = &[("open", open)];
-    let mut items = [open, sound::ITEMS, replay::ITEMS, buttons::ITEMS, state::ITEMS, songs::ITEMS, safety::ITEMS, window::ITEMS, look::ITEMS].into_iter().flatten();
+    let mut items = [open, sound::ITEMS, replay::ITEMS, buttons::ITEMS, state::ITEMS, songs::ITEMS, safety::ITEMS, window::ITEMS, look::ITEMS, listen::ITEMS].into_iter().flatten();
     let (code, check) = items.find(|item| code == item.0)?;
     Some((path, code, *check, options))
 }

@@ -115,9 +115,23 @@ fn every_kind_of_product() {
             if cfg!(target_os = "macos") {
                 assert_eq!(product.json(&["temper", "--only", "F03"], 0).at("skipped").list(), [], "{kind}");
             }
+            listen(&product, *kind == "synth");
         }
     };
     thread::scope(|all| (0..3).for_each(|_| drop(all.spawn(work))));
+}
+/// What volund listen says of a template. The numbers themselves are checked in tests/listen.rs
+fn listen(product: &Scene, is_instrument: bool) {
+    let said = product.json(&["listen"], 0);
+    let level = said.at("level").at("out_lufs").number().unwrap_or_else(|| panic!("{}", said.pretty()));
+    assert!((-40.0..0.0).contains(&level), "{level}");
+    if is_instrument {
+        let notes = said.at("notes").list();
+        assert_eq!(notes.len(), 4);
+        assert!(notes.iter().all(|note| note.at("cents").number().is_some_and(|cents| cents.abs() < 10.0)), "{}", said.pretty());
+    } else {
+        assert!(said.at("sine_1k_-18").at("out_dbfs").number().is_some() && said.at("pulse").at("first_sample").whole() == Some(0), "{}", said.pretty());
+    }
 }
 #[test]
 fn the_example_with_parts() {

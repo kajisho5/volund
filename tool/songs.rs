@@ -45,8 +45,8 @@ const SUMS: usize = 4; // how many numbers are kept for each part
 /// In each part, the sound is multiplied by a fixed row of ±1 and added up. Done the same way for 2 sounds, the square of the difference of the sums is, on average, the sum of the squares of the difference in sound
 #[derive(Clone, Debug, PartialEq)]
 pub struct Print {
-    bits: String,   // the first 8 bytes of the SHA-256 of all samples
-    sums: Vec<f32>, // the sums, divided by the square root of the number of samples in the part
+    pub bits: String, // the first 8 bytes of the SHA-256 of all samples
+    sums: Vec<f32>,   // the sums, divided by the square root of the number of samples in the part
 }
 
 /// Numbers in a fixed order. If this changes, the fingerprints that were kept can no longer be compared (splitmix64)

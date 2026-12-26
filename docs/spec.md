@@ -1174,7 +1174,7 @@ Every command has `--help`, `--json`, `--quiet`, `--lang en|ja` and `-C <folder>
 | `forge` | `--install`, `--uninstall`, `--target`, `--format`, `--debug`, `--clean` | Builds with cargo and puts the result in `build/` (`build/debug/` with `--debug`). `--install` also puts it where the DAW looks. Does not start if `check` fails |
 | `live` | `--isolate process\|off`, `--ui`, `--remove` | Swaps the code while you develop |
 | `temper` | `--quick`, `--only S01,R03`, `--record` | Runs the checks. `--quick` takes at most 60 seconds. `--record` keeps songs of the current version and their sound (chapter 15) |
-| `listen` | `--set drive=12`, `--input a.wav`, `--compare <earlier build>` | Measures the sound (chapter 16) |
+| `listen` | `--file a.wav`, `--set drive=12`, `--input a.wav`, `--compare <WAV or earlier build>`, `--out <folder>` | Measures a finished sound, or the sound of the product (chapter 16) |
 | `look` | `--set drive=12`, `--theme light\|dark`, `--zoom 2`, `--page 2`, `--out <folder>` | Turns the window into an image (chapter 16) |
 | `explain <code>` | | Shows the cause, the fix and a corrected example |
 | `docs [<word>...]` | | Looks things up in the documents inside the tool (17.1) |
@@ -1420,37 +1420,102 @@ They find changes in the sound that you did not mean to make, and songs that no 
 
 ### 16.1 listen
 
-Passes a built-in test sound or a WAV file you give through the product and returns what it measures.
+There are two ways to use it. `--file` measures a sound that is already finished, whatever made it. Without `--file`, a sound goes through the product (at the end of this section). Neither of them judges whether something is good or bad. They only say what they measured, so the exit code is 0 whatever they find.
 
-| Test sound | What it shows |
+`volund listen --file a.wav` works in any folder, also without a project. `--compare b.wav` adds what is different in the second file. It reads WAV with 1 or 2 channels from 8 to 768 kHz: 16, 24 or 32 bits, and 32 or 64 bits floating point.
+
+| What | In `--json` | How it is measured |
+| --- | --- | --- |
+| The file | `file` | Sample rate, channels, `format`, and the length in samples and seconds |
+| Level | `level` | `lufs` over the whole file, `loudest_lufs` of the loudest 3 seconds, `true_peak_dbtp` between the samples, `peak_dbfs`, `rms_dbfs` |
+| Level over time | `parts` | The file in 32 equal parts, each with where it starts, `rms_dbfs` and `peak_dbfs` |
+| Pitch | `octaves_db` | The strength of 10 octaves, from 31.5 Hz to 16 kHz |
+| Left and right | `sides` | `left_dbfs`, `right_dbfs`, and `alike`: 1 the same, 0 unrelated, −1 opposite |
+| Fingerprint | `print` | The same only if every sample is the same |
+| Sudden steps | `steps` | The two sides of one sample do not join: a click |
+| Edges that come back | `edges` | Steps that repeat within 50 ms: a saw or a square, or a fault in every block. With the usual distance between them |
+| Gaps | `gaps` | From 1 ms to 1 second of silence in the middle of a sound |
+| Silence | `silences` | Both channels silent for 1 second or longer, also at the start and the end |
+| Clipping | `clips` | 3 or more samples in a row at exactly the highest or lowest value of the file, where the wave runs into it. `over` counts the samples beyond 0 dBFS |
+| DC | `dc` | How far the middle is from 0, if it is on the same side in every second. Otherwise 0 |
+| Values that are not numbers | `not_numbers` | Counted, and measured as 0 |
+
+- `steps`, `gaps`, `silences`, `clips` and `not_numbers` have `count` and `list`. The list has the first 100, each with `at_sample` (the first sample is 0), `at_s` and `channel` (`left`, `right` or `both`). For a file with 1 channel it is `left`.
+- A step counts if it is at least −50 dBFS and a tenth of the level around it, larger than the change in slope, and 4 times larger than any other within 1.5 ms. If the sound is 1.5 times louder both 5 ms and 20 ms long after it, it is taken as the start of a sound, such as a drum, and not reported.
+- So a click is not found while noise or cymbals sound that are about as sharp, and neither is one at the very moment a loud sound starts. In our samples, 97 % of the steps were found in a bass, all of them in a chord, and about half of them in music with drums. What was reported was always in the right place. A block that is played twice is not found either, unless its ends do not join.
+- 3 minutes in stereo take 5 seconds at most.
+
+With `--compare`, `difference` says how the second file differs. Both need the same sample rate and number of channels.
+
+| In `difference` | Meaning |
 | --- | --- |
-| 1 kHz sine (−18 and −6 dBFS) | Level, distortion, harmonics |
-| Sweep from 20 Hz to 20 kHz | Frequency response |
-| Two high tones | Aliasing, intermodulation |
-| 1-sample pulse | Latency, reverb |
-| A sound that suddenly gets loud and suddenly quiet | Attack and release times, changes in gain |
-| Pink noise | Difference in loudness |
-| Silence | Noise |
+| `same` | Every sample is the same, and so is the length |
+| `shift_samples` | How much later the same sound comes in the second file, up to 16,384 samples. What follows is measured after moving it back |
+| `alike` | How alike the two are after that: 1 the same shape. Below 0.5 they are taken as different sounds, and there is no `shift_samples` |
+| `largest_dbfs`, `at_sample`, `at_s`, `channel` | The largest difference and its place in the first file |
+| `first_sample` | The first place where they differ by more than −120 dBFS |
+| `rms_dbfs`, `louder_db` | The level of the difference, and how much louder the second file is |
 
-Output (the numbers only show the form):
+The image goes to `build/listen/<name of the file>.png`, or into the folder of `--out`. From left to right it is the whole file. At the top is the wave of each channel, below it the strength of each pitch from 20 Hz (bottom) to 20 kHz (top). A red line marks every step, gap, clip and value that is not a number. Where they follow closely on each other, the lines are at both ends and a red band runs below each wave between them.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="images/figures/listen-en-dark.svg">
+  <img src="images/figures/listen-en-light.svg" width="760" alt="Five faults and how each is told from a good sound. A step does not join, while the start of a drum only bends or gets louder. A gap stops at full level, while the end of a note fades. Clipping runs into a flat top, while a slow wave turns around. DC stays on one side in every second. A shift shows when the two files are laid over each other.">
+</picture>
+
+**The sound of the product.** Without `--file`, sounds go through the finished plugin. Run `volund forge` first. `--set drive=12 shape=Hard` gives parameters other values than the default, as in `look`. It plays at 48 kHz, and with a template it takes 1 to 2 seconds.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="images/figures/probe-en-dark.svg">
+  <img src="images/figures/probe-en-light.svg" width="760" alt="Six sounds that go into the product, and what is read from what comes out. 1 kHz tells the level, the distortion and the harmonics. 31 pitches tell the frequency response. A high tone tells the aliasing, which is harmonics that come back at half the sample rate. One sample tells the latency and the reverb. A sound that is quiet, loud and quiet again tells attack and release. Silence tells the noise that the product makes itself.">
+</picture>
+
+| What | In `--json` | How it is measured |
+| --- | --- | --- |
+| Settings | `settings` | Every parameter with its value, as the window shows it |
+| Level | `level` | 6 seconds of pink noise at −18 LUFS: `in_lufs`, `out_lufs`, `true_peak_dbtp` |
+| Left and right | `sides` | How alike the two sides of that noise are, before (`in_alike`) and after (`out_alike`) |
+| Distortion | `sine_1k_-18`, `sine_1k_-6` | 1 kHz at −18 and −6 dBFS: `out_dbfs`, `harmonics_db` from the 2nd to the 10th, all of them together in `thd_percent`, and in `rest_db` everything else that comes out. In dB below the tone |
+| Frequency response | `response_db` | A sine of −18 dBFS at each of 31 frequencies, 3 in each octave. The image has 12 in each octave, unless the sound goes on for more than half a second |
+| Aliasing | `alias_db` | 7 kHz at −6 dBFS: what comes out where the harmonics above half the sample rate come back, up to the 60th |
+| Intermodulation | `intermod_db` | 19 and 20 kHz, each at −12 dBFS: the 1 kHz that comes out |
+| Latency | `latency_samples` | What the product reports |
+| Pulse | `pulse` | One sample of 0.5: when something comes out (`first_sample`), when the largest (`largest_sample`), when the rest is 60 dB down (`falls_60_db_ms`, `null` after 20 seconds), and up to 8 `arrivals` that are at least 5 ms apart |
+| Loud and quiet | `swing` | 1 kHz that jumps from −30 to −6 dBFS and back: how much each is turned up or down (`quiet_db`, `loud_db`), and how long it takes for 63 % of the way in dB (`attack_ms`, `release_ms`) |
+| Noise | `noise_dbfs` | What comes out of silence |
+
+- `null` means that there is nothing: silence, or less than −120 dB of the tone. Times are `null` if there is no change to measure.
+- A harmonic only counts if it stands out from the frequencies next to it. So a reverb or a chorus, whose sound moves, is not taken for distortion.
+- An instrument gets notes. `notes` has the keys 45, 57, 69 and 81, each held for 1 second: `wanted_hz`, the pitch that comes out (`hz`, and `cents` away from it), `out_dbfs`, `attack_ms` until 63 % of the level, `release_ms` until 60 dB down, and `harmonics_db`. `level` and `sides` are those of 6 seconds with chords.
+
+The images are `spectrum.png` (1 kHz after the product, or the note A4) and `response.png`, in `build/listen` or the folder of `--out`.
+
+From the template `drive`, shortened:
 
 ```json
 {
   "volund": "0.1.0",
   "command": "listen",
   "ok": true,
-  "summary": "Mostly the 3rd harmonic. +9.9 dB at 1 kHz. Aliasing at −71 dB",
-  "settings": { "drive": 12.0, "tone": 12000.0, "shape": "Soft" },
-  "level": { "in_lufs": -18.0, "out_lufs": -10.4, "true_peak_dbtp": -2.1 },
-  "sine_1k_-18": { "out_dbfs": -8.1, "thd_percent": 6.2, "harmonics_db": { "2": -80.1, "3": -24.3 } },
-  "response_db": { "100": 0.0, "1000": 0.0, "10000": -2.1 },
-  "alias_db": -71.0,
+  "summary": "+11.5 dB at 1 kHz, distortion 1.928 % (the strongest is harmonic 3, −34 dB); aliasing at −29 dB",
+  "files": { "spectrum": "build/listen/spectrum.png", "response": "build/listen/response.png" },
+  "settings": { "drive": "12.0 dB", "tone": "12.0 kHz", "shape": "Soft", "volund.mix": "100%" },
+  "rate": 48000,
+  "level": { "in_lufs": -18.0, "out_lufs": -7.95, "true_peak_dbtp": -0.32 },
+  "sine_1k_-18": { "in_dbfs": -18.0, "out_dbfs": -6.54, "thd_percent": 1.9281, "harmonics_db": { "2": null, "3": -34.3 }, "rest_db": null },
+  "response_db": { "20": 11.48, "1000": 11.46, "20000": 7.99 },
+  "alias_db": -29.37,
+  "intermod_db": -31.06,
   "latency_samples": 0,
-  "files": { "spectrum": "build/listen/spectrum.png", "response": "build/listen/response.png" }
+  "pulse": { "first_sample": 0, "largest_sample": 0, "falls_60_db_ms": 0.083 },
+  "swing": { "quiet_db": 11.94, "loud_db": 6.94, "attack_ms": 0.0, "release_ms": 0.0 },
+  "noise_dbfs": null
 }
 ```
 
-With `--compare` it returns only the differences from an earlier build, largest first. It does not judge whether they are good or bad. It only returns what it measured.
+`--input a.wav` sends a sound of your own through the product. What comes out goes to `build/listen/a.wav` (32 bits floating point, without the latency, and with what still sounds after the end) and is measured like any finished sound, with the names of `--file`. `difference` says how it differs from what went in.
+
+`--compare old.clap` does the same with an earlier build and adds what is different in `differences`: `what`, `before` and `now`, the largest difference first. What is not in dB counts by how many times larger it is. So keep a copy of the `.clap` in `build/` before you change the sound.
 
 ### 16.2 look
 

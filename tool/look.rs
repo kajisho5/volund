@@ -2,6 +2,8 @@
 
 use crate::cli::{Args, Opt};
 use crate::files::from;
+use crate::lock::Lock;
+use crate::project::Project;
 use crate::report::{Done, FAILED, Problem, Report, USAGE};
 use crate::temper::{ask_host, built, load};
 use crate::text::{nearest, pick, say};
@@ -45,6 +47,23 @@ fn tell(word: &Value, report: &mut Report) {
     report.problem(Problem::new("U04", title).found(found).fix(fix).warning());
 }
 
+/// The values of --set, with the numbers of the knobs in place of their ids
+pub fn settings(args: &Args, project: &Project, lock: &Lock, report: &mut Report) -> Done<Vec<OsString>> {
+    let mut words = Vec::new();
+    for one in args.texts("--set") {
+        let (id, value) = one.split_once('=').unwrap_or((&one, ""));
+        let Some(number) = lock.numbers.get(id).filter(|_| one.contains('=')) else {
+            let near = nearest(id, project.params.iter().map(|param| param.id.as_str()));
+            let title = say!("知らないつまみ：{one}", "unknown parameter: {one}");
+            let mut problem = Problem::new("usage", title).expected(pick("ID=値（例：drive=12）", "id=value, such as drive=12"));
+            problem.fix = near.map(|near| say!("{near} の書き間違いなら直す", "did you mean {near}?"));
+            return report.stop(USAGE, problem);
+        };
+        words.extend(["--set".into(), format!("{number}={value}").into()]);
+    }
+    Ok(words)
+}
+
 pub fn run(args: &Args, report: &mut Report) -> Done<()> {
     let zoom = args.text("--zoom").unwrap_or("1".into());
     if !zoom.parse::<f32>().is_ok_and(|zoom| (0.5..=4.0).contains(&zoom)) {
@@ -63,17 +82,7 @@ pub fn run(args: &Args, report: &mut Report) -> Done<()> {
         };
         shared.extend(["--page".into(), page.to_string().into()]);
     }
-    for one in args.texts("--set") {
-        let (id, value) = one.split_once('=').unwrap_or((&one, ""));
-        let Some(number) = lock.numbers.get(id).filter(|_| one.contains('=')) else {
-            let near = nearest(id, project.params.iter().map(|param| param.id.as_str()));
-            let title = say!("知らないつまみ：{one}", "unknown parameter: {one}");
-            let mut problem = Problem::new("usage", title).expected(pick("ID=値（例：drive=12）", "id=value, such as drive=12"));
-            problem.fix = near.map(|near| say!("{near} の書き間違いなら直す", "did you mean {near}?"));
-            return report.stop(USAGE, problem);
-        };
-        shared.extend(["--set".into(), format!("{number}={value}").into()]);
-    }
+    shared.extend(settings(args, &project, &lock, report)?);
     let Some((_, file)) = built(&project, report)?.into_iter().next() else { return Ok(()) };
     let folder = args.value("--out").map_or(project.root.join("build/look"), |folder| args.root.join(PathBuf::from(folder)));
     let mut looks = Vec::new();

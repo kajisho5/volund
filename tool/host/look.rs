@@ -23,15 +23,10 @@ pub struct Wish {
 
 fn look(b: &Bench) -> Done<Verdict> {
     let mut p = b.create()?;
-    let mut values: Vec<f64> = b.params.iter().map(|param| param.initial).collect();
-    for (number, text) in &b.options.look.values {
-        let i = b.params.iter().position(|param| param.id == *number);
-        let Some((i, value)) = i.and_then(|i| Some((i, p.parse(i, text)?))) else {
-            let name = i.map_or(number.to_string(), |i| b.params[i].name.clone());
-            return Ok(failed(say!("{name} の値として読めない", "Not a value of {name}"), text, say!("画面に出る形の値", "a value as the window shows it")));
-        };
-        values[i] = value;
-    }
+    let values = match super::listen::wished(b, &*p) {
+        Ok(values) => values,
+        Err(wrong) => return Ok(*wrong),
+    };
     p.set(&values);
     let Some(inspector) = p.face().inspector else {
         return Ok(failed(say!("画面を描けない", "The window cannot be drawn"), say!("描く口がない", "no way to draw it"), say!("今の volund forge で作ったもの", "a plug-in made with this volund forge")));

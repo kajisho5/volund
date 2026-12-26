@@ -22,7 +22,7 @@ volund temper             # できたものを検査する。--quick なら短�
 - `new` は、`--template compressor` のように、作りたいものに近い種類から始められる。`eq`、`compressor`、`limiter`、`gate`、`deesser`、`multiband`、`delay`、`reverb`、`chorus`、`phaser`、`pitch`、`crusher`、`stereo`、`synth`。書かなければ歪み（`drive`）。名前から `id`・`name` と構造体の名前を決める。`summary`・`features`・`[frame]`・`[[param]]` は見本のものなので、必ず書き換える。
 - `temper` は、公式の検査の `clap-validator` と `vst3-validator` も動かす。PATH に置くか、`VOLUND_CLAP_VALIDATOR`・`VOLUND_VST3_VALIDATOR` で場所を教える。macOS では `auval` も動かす。
 - 問題には、見つかった値・正しい値・原因・直し方が付く。番号の意味と直した例は `volund explain S04`。ほかに分からないことは `volund docs hold` のように言葉で引く（この説明書・音の部品・窓の部品・仕様書が、道具の中に入っている。`volund docs` で一覧）。「未実施」は合格ではない。不合格も未実施も、理由を付けて人に伝える。基準をゆるめて通さない。
-- どのコマンドにも `--json`・`--quiet`・`--lang en|ja`（書かなければ英語。`new` のひな形の文も）・`-C <フォルダ>` がある。ほかに `look --set drive=12`（標準の画面を `build/look/` の PNG に描き、`--json` で部品の一覧を返す。`forge` のあとで）、`check --all <フォルダ>`（製品どうしの重なりも見る）、`forge --debug`・`--clean`・`--format clap`、`temper --only S01,R01`、`temper --record`（公開するときに、今のバージョンの曲と音を `tests/states/` に残す。コミットすると、次から、前の曲の音が変わったときに S14 で止まる）。
+- どのコマンドにも `--json`・`--quiet`・`--lang en|ja`（書かなければ英語。`new` のひな形の文も）・`-C <フォルダ>` がある。ほかに `look --set drive=12`（標準の画面を `build/look/` の PNG に描き、`--json` で部品の一覧を返す。`forge` のあとで）、`listen --set drive=12`（`forge` のあとで。試験の音を製品に通し、大きさ・歪み・周波数特性・折り返し雑音・遅延・アタックとリリースを返す。楽器には音符を弾く。音を変える前に `.clap` を写しておくと、`--compare old.clap` で違う所が分かる。`--input a.wav` で、自分の音も通せる）、`listen --file a.wav`（DAW の書き出しのような、できあがった音を測る。プチッ・音切れ・振り切れの場所が全部出る。どちらも、良し悪しは決めない）、`check --all <フォルダ>`（製品どうしの重なりも見る）、`forge --debug`・`--clean`・`--format clap`、`temper --only S01,R01`、`temper --record`（公開するときに、今のバージョンの曲と音を `tests/states/` に残す。コミットすると、次から、前の曲の音が変わったときに S14 で止まる）。
 - `--json` では、標準出力が JSON だけになる。`ok`、`summary`、`problems`（`severity`・`code`・`title`・`where`・`found`・`expected`・`why`・`fix`。分からない項目は出ない）、`skipped`（未実施の理由）、`files` を読む。
 - 終了コード：0 成功、1 検査に不合格、2 使い方か設定の誤り、3 道具が足りない、4 ビルドの失敗、5 人の確認が要る、130 中断。
 
@@ -284,7 +284,7 @@ volund::plugin!(KeyDuck);
 | 直したら前のバージョンの曲の音が変わった（足したつまみの既定値が、足す前と違う音になる、など）、`plugin.id` を変えた | S14・P04 |
 | 音声スレッドでメモリを確保した。`Box::leak` などで、使い終わったメモリを返していない | R01・R05 |
 
-検査では、「つまみの向きや効き方が `help` と違う」「音が良くない」は分からない。音の計算を別の関数に分けておくと、`#[test]` を書いて、`cargo test` で数字を確かめられる。最後は、人に聴いてもらう。
+検査では、「つまみの向きや効き方が `help` と違う」「音が良くない」は分からない。だから、全部のつまみの両端で `volund listen --json --set <id>=<値>` を動かし、`help` に書いたとおりの数字かを見る。音の計算を別の関数に分けておくと、`#[test]` も書ける。最後は、人に聴いてもらう。
 
 ## 7. 人に頼むこと
 
@@ -295,6 +295,6 @@ volund::plugin!(KeyDuck);
 ## 8. まだできないこと
 
 - 自分で作る画面（`ui/index.html`）。DAW で開くのは、つまみを自動で並べた標準の画面。どんな画面になるかは、`volund look` が `build/look/` に描く絵で見られる。`--json` の `words` は、描いた文字の全部と、その場所。`ui.engine` は、書いても動かない。
-- 音符ごとの高さや強さの変化（MPE）、サンプルを鳴らす部品、3 チャンネル以上、64 ビットの音、録音スイッチ（`audio.live`）、操作卓の短い名前（`param.short`）。つまみでない値の保存、裏で行う重い計算、大きなデータを音声スレッドへ渡す部品、畳み込みの部品。要るものは自分で書く。
-- AAX、署名、配布、ライセンス認証（`[sign]`・`[ship]`・`[license]`）、利用者の AI とのつなぎ口（`[ai]`）。コマンドの `live`・`listen`・`mcp`・`seal`・`ship`。検査の S15・P05・R02〜R04・U01・U03・U05・U06・F04〜F05。
+- 音符ごとの高さや強さの変化（MPE）、サンプルを鳴らす部品、3 チャンネル以上、64 ビットの音、録音スイッチ（`audio.live`）、操作卓の短い名前（`param.short`）。窓からファイルを読み込んで音声スレッドへ渡す口、畳み込みの部品。要るものは自分で書く。
+- AAX、署名、配布、ライセンス認証（`[sign]`・`[ship]`・`[license]`）、利用者の AI とのつなぎ口（`[ai]`）。コマンドの `live`・`mcp`・`seal`・`ship`。検査の S15・P05・R02〜R04・U01・U03・U05・U06・F04〜F05。
 - Windows と macOS の DAW では、まだ動かして確かめていない（AU は、どこの DAW でも動かしていない）。人に渡す前に、その OS で `volund temper` をかける。

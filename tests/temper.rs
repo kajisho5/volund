@@ -319,7 +319,7 @@ samples! { BROKEN_CLAP broken_clap:
 /// No sample is left unused
 #[test]
 fn every_sample_is_used() {
-    let others = ["crashes_on_open", "fixed_echo", "fixed_filter", "metered", "paged", "rate", "same_number", "tempo_hangs"]; // used in the tests below and in look
+    let others = ["crashes_on_open", "fixed_echo", "fixed_filter", "known", "metered", "paged", "rate", "same_number", "tempo_hangs"]; // used in the tests below and in look
     let versions = ["first", "next_same", "next_late", "next_other"];
     let used: BTreeSet<_> = [GOOD, BROKEN, BROKEN_CLAP].into_iter().flatten().map(|one| one.0).chain(others).chain(versions).collect();
     let made = fs::read_dir(&SAMPLES.root).unwrap().map(|one| one.unwrap().path()).filter(|path| path.join("volund.toml").exists());

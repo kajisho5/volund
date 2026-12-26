@@ -7,8 +7,10 @@ mod kit;
 mod lock;
 mod parts;
 mod png;
+mod probe;
 mod project;
 mod songs;
+mod sound;
 mod synth;
 mod temper;
 #[path = "../../tests/scene.rs"]

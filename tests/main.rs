@@ -9,6 +9,7 @@ mod english;
 #[cfg(target_os = "linux")]
 mod forge;
 mod guide;
+mod listen;
 mod look;
 mod new;
 mod project;
@@ -16,6 +17,7 @@ mod scene;
 mod temper;
 #[cfg(target_os = "linux")]
 mod terminal;
+mod wav;
 
 #[allow(dead_code)]
 #[path = "../tool/json.rs"]
