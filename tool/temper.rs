@@ -38,9 +38,9 @@ const QUICK: [&str; 17] = ["S01", "S03", "S06", "S14", "S15", "S16", "S19", "S20
 /// Items other than S02 are looked at with the first rate. S02 compares the sound at the last rate with the sound at half that rate
 const RATES: [u32; 6] = [48000, 44100, 88200, 96000, 176_400, 192_000];
 /// Of the items the host looks at, those that S02 also looks at with every rate
-const SOUND: [&str; 22] = [
-    "S01", "S03", "S04", "S05", "S06", "S07", "S08", "S09", "S10", "S11", "S12", "S13", "S16", "S17", "S18", "S19", "S20", "S21", "P01", "P02",
-    "P03", "P06",
+const SOUND: [&str; 23] = [
+    "S01", "S03", "S04", "S05", "S06", "S07", "S08", "S09", "S10", "S11", "S12", "S13", "S16", "S17", "S18", "S19", "S20", "S21", "S22", "P01",
+    "P02", "P03", "P06",
 ];
 /// These measure time, so they do not run at the same time as other items
 const TIMED: [&str; 2] = ["S07", "S11"];
@@ -65,6 +65,28 @@ fn is_by_host(code: &str) -> bool {
 }
 fn validator(code: &str) -> Option<&'static str> {
     VALIDATORS.iter().find(|one| one.0 == code).map(|one| one.1)
+}
+
+/// Who looks at a check
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum By {
+    /// `volund check`, before any plug-in is opened
+    Settings,
+    Host,
+    /// The host too, but out of the results of others at every rate (S02)
+    Rates,
+    /// The official checker of that format
+    Official(&'static str),
+    /// It is not made yet. The reason
+    NotYet(&'static str),
+}
+/// None would mean that a check passes though nobody has looked at it, so a test goes through all of `CODES`
+fn by(code: &str) -> Option<By> {
+    if let Some(reason) = not_yet(code) {
+        return Some(By::NotYet(reason));
+    }
+    let settings = code.starts_with('C').then_some(By::Settings);
+    settings.or((code == "S02").then_some(By::Rates)).or(validator(code).map(By::Official)).or(is_by_host(code).then_some(By::Host))
 }
 
 /// The reason why it cannot be checked yet
@@ -403,15 +425,20 @@ impl Session<'_> {
             let shut = closed.iter().find(|one| Some(one.format) == format);
             if let Some(shut) = shut {
                 self.tell(code, &[shut], &[]); // the other items cannot be looked at in this format. Reported even if it was not asked for
-            } else if !self.asks(code) {
-            } else if let Some(reason) = not_yet(code) {
-                self.report.skip(code, reason);
-            } else if code == "S02" {
-                self.tell_rates(&results, &closed);
-            } else if let Some(format) = format.filter(|format| !self.files.iter().any(|file| file.0 == *format)) {
-                self.report.skip(code, say!("{0} のプラグインがない", "there is no {0} plug-in", format.to_uppercase()));
-            } else if format.is_some() || is_by_host(code) {
-                self.tell(code, &results.iter().filter(|one| one.code == code && one.is_plain()).collect::<Vec<_>>(), &closed);
+                continue;
+            }
+            if !self.asks(code) {
+                continue;
+            }
+            match by(code) {
+                Some(By::Settings) => {} // it would not have come this far
+                Some(By::NotYet(reason)) => self.report.skip(code, reason),
+                Some(By::Rates) => self.tell_rates(&results, &closed),
+                Some(By::Official(format)) if !self.files.iter().any(|file| file.0 == format) => {
+                    self.report.skip(code, say!("{0} のプラグインがない", "there is no {0} plug-in", format.to_uppercase()));
+                }
+                Some(By::Official(_) | By::Host) => self.tell(code, &results.iter().filter(|one| one.code == code && one.is_plain()).collect::<Vec<_>>(), &closed),
+                None => unreachable!("nobody looks at {code}"),
             }
         }
         results
@@ -540,7 +567,10 @@ impl Session<'_> {
         }
         let skipped = results.iter().filter(|one| one.is("skipped")).map(|one| one.text("title").to_string());
         let shut = closed.iter().map(|one| say!("{0} のプラグインを開けない", "the {0} plug-in cannot be opened", one.format.to_uppercase()));
-        let reasons: Vec<String> = skipped.chain(shut).collect();
+        let mut reasons: Vec<String> = skipped.chain(shut).collect();
+        if results.is_empty() && reasons.is_empty() {
+            reasons.push(pick("だれも調べなかった", "nobody looked at it").into()); // it must not count as passed
+        }
         if !reasons.is_empty() && bad.is_empty() {
             self.report.skip(code, unique(reasons.iter().map(String::as_str)).join(" / "));
         }
@@ -877,5 +907,23 @@ fn write(root: &Path, results: &[Outcome], report: &mut Report) {
         report.files.pop();
         let problem = Problem::new("file", pick("結果のファイルを書けない", "cannot write the result file")).at(NAME, None);
         report.problem(problem.why(trouble.why.to_string()).warning());
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A check that nobody looks at would count as passed. Each one is in exactly one place
+    #[test]
+    fn everything_is_looked_at_by_someone() {
+        for code in CODES {
+            let ways = [code.starts_with('C'), code == "S02", validator(code).is_some(), is_by_host(code), not_yet(code).is_some() && validator(code).is_none()];
+            assert_eq!(ways.iter().filter(|way| **way).count(), 1, "{code}: {:?}", by(code));
+            assert!(by(code).is_some(), "{code}");
+        }
+        for code in SOUND.iter().chain(&QUICK).chain(&TIMED).chain(&NUMERIC).chain(&BEFORE_RECORD) {
+            assert!(is_code(code), "{code}");
+        }
     }
 }
