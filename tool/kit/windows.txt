@@ -40,7 +40,7 @@ ucrtbase.dll:
 
 user32.dll:
     AdjustWindowRectExForDpi ClientToScreen CreateWindowExW DefWindowProcW DestroyWindow DispatchMessageW GetClientRect GetDC
-    GetDpiForWindow GetFocus GetKeyState GetMessageTime GetMessageW GetWindow GetWindowLongPtrW IsWindow LoadCursorW
+    GetDpiForWindow GetFocus GetKeyState GetMessageTime GetMessageW GetParent GetWindow GetWindowLongPtrW IsWindow LoadCursorW
     LogicalToPhysicalPointForPerMonitorDPI PhysicalToLogicalPointForPerMonitorDPI PostQuitMessage RegisterClassExW ReleaseCapture ReleaseDC
     ScreenToClient SetCapture SetFocus SetTimer SetWindowLongPtrW SetWindowPos ShowWindow TranslateMessage UnregisterClassW ValidateRect
 

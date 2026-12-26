@@ -1410,6 +1410,7 @@ On Windows the window answers UI Automation, on macOS the accessibility interfac
 - While a list is open there are only its rows, and while something is typed there is only the field. Of the pages, only the one that is shown is there.
 - What is asked is done at the next frame, about 16 ms later, in the same way as with the keys: the host gets it as grabbed, moved and released. During a press of the mouse nothing is done.
 - When the reader brings the keys to a part, they stay in the window. Then Tab, the arrows, Enter and Escape work as written in 11.1, and Space presses. Escape, or a press of the mouse, gives the keys back to the host. Without a reader, Space always belongs to the host.
+- The reader is told where the keys went, and what changed there. Of something it moved without going there, it is told the result, once. What automation moves elsewhere is not told.
 - When a number cannot be read, or a sound of that name is already there, the field changes its name to say so.
 - Until a reader asks for the first time, nothing is written down and nothing is loaded for it. From then on the plugin file stays loaded until the host ends, because a reader may hold on to what it was given.
 
