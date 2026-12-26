@@ -1,0 +1,43 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 384" width="760" height="384" fill="none" color="#eceef1" style="--alarm:#ff522e" font-family="Geist,'Hiragino Sans','Noto Sans JP','Noto Sans CJK JP','Yu Gothic UI',sans-serif" role="img">
+<title>作る人からファイルへ入るとき、式の求め方と、ソースのファイル名は、作る人の手元に残る。大事な関数は、秘密の数で崩した形で入り、音は同じ。プラグインにできることは、だれでも読めるまま入る</title>
+<style>@keyframes go{to{offset-distance:100%}}.go{offset-rotate:0deg;animation:go linear infinite}@media(prefers-reduced-motion:reduce){.go{display:none}}</style>
+<defs>
+<path id="n69" d="m292 12q-77 0-132-34q-57-34-87-97q-31-62-31-146q0-85 31-147q30-62 86-97q55-35 130-35q72 0 127 34q55 33 85 95q30 63 30 153l0 26l-383 0q5 79 43 119q38 40 102 40q48 0 80-23q31-22 44-60l106 8q-21 73-82 119q-62 45-149 45m-144-327l274 0q-5-72-41-106q-36-34-92-34q-57 0-94 36q-37 35-47 104"/>
+<path id="n70" d="m130 0l0-569q0-65 36-102q37-39 114-39l92 0l0 84l-79 0q-31 0-46 17q-15 16-15 47l0 562l-102 0m-73-448l0-84l308 0l0 84l-308 0"/>
+<path id="n71" d="m288 162q-63 0-110-19q-48-19-79-54q-30-35-42-80l106-7q11 34 39 53q29 20 86 20q67 0 103-28q36-28 36-86l0-78q-19 41-61 66q-42 23-94 23q-67 0-119-32q-52-33-82-91q-29-59-29-134q0-76 29-134q29-58 80-92q51-33 117-33q57 0 101 26q43 26 62 70l0-84l97 0l0 491q0 65-29 111q-30 45-83 68q-54 24-128 24m-2-278q64 0 102-45q38-45 39-124q1-53-17-92q-16-37-49-58q-32-21-75-21q-66 0-102 46q-36 46-36 125q0 78 37 124q37 45 101 45"/>
+<path id="n79" d="m293 12q-76 0-132-34q-57-34-88-97q-31-62-31-146q0-85 31-148q31-62 88-96q56-35 132-35q75 0 132 35q56 34 87 96q31 63 31 148q0 84-31 146q-31 63-87 97q-57 34-132 34m0-90q68 0 107-50q38-50 38-137q0-89-38-139q-39-50-107-50q-69 0-107 50q-38 50-38 139q0 87 38 137q38 50 107 50"/>
+<path id="n82" d="m77 0l0-532l91 0l5 140l-9-3q11-72 44-104q33-33 90-33l51 0l0 92l-50 0q-41 0-68 14q-26 13-40 41q-13 27-13 70l0 315l-101 0"/>
+</defs>
+<path d="M380 62V370" stroke="currentColor" stroke-width="6.5"/>
+<path d="M236 96H380" stroke="currentColor" stroke-width="1.2"/>
+<circle class="go" r="5" fill="currentColor" style="offset-path:path('M236 96H380');animation-duration:2.4s;animation-delay:-0s"/>
+<circle cx="236" cy="96" r="6" fill="currentColor"/>
+<path d="M236 176H380h18c30 0 44 -30 26 -38s-30 44 -4 52s58 -46 34 -56s-34 52 -4 58s60 -50 38 -58s-20 42 30 42H560" stroke="currentColor" stroke-width="1.2"/>
+<circle class="go" r="5" fill="currentColor" style="offset-path:path('M236 176H380h18c30 0 44 -30 26 -38s-30 44 -4 52s58 -46 34 -56s-34 52 -4 58s60 -50 38 -58s-20 42 30 42H560');animation-duration:5s;animation-delay:-0.7s"/>
+<circle cx="236" cy="176" r="6" fill="currentColor"/>
+<circle cx="560" cy="176" r="6" fill="currentColor"/>
+<path d="M236 256H380" stroke="currentColor" stroke-width="1.2"/>
+<circle class="go" r="5" fill="currentColor" style="offset-path:path('M236 256H380');animation-duration:2.4s;animation-delay:-1.4s"/>
+<circle cx="236" cy="256" r="6" fill="currentColor"/>
+<path d="M236 336H380h180" stroke="currentColor" stroke-width="1.2"/>
+<circle class="go" r="5" fill="currentColor" style="offset-path:path('M236 336H380h180');animation-duration:5s;animation-delay:-2.1s"/>
+<circle cx="236" cy="336" r="6" fill="currentColor"/>
+<circle cx="560" cy="336" r="6" fill="currentColor"/>
+<circle cx="380" cy="176" r="10" fill="currentColor"/>
+<text x="20" y="96" font-size="15" font-weight="600" text-anchor="start" fill="currentColor">式の求め方と調整</text>
+<text x="20" y="116" font-size="13" font-weight="400" text-anchor="start" fill="currentColor" fill-opacity="0.6">手元に残る</text>
+<text x="580" y="101" font-size="13" font-weight="400" text-anchor="start" fill="currentColor" fill-opacity="0.6">入っていない</text>
+<text x="20" y="176" font-size="15" font-weight="600" text-anchor="start" fill="currentColor">大事な関数</text>
+<text x="20" y="196" font-size="13" font-weight="400" text-anchor="start" fill="currentColor" fill-opacity="0.6">秘密の数で崩す</text>
+<text x="580" y="181" font-size="13" font-weight="400" text-anchor="start" fill="currentColor" fill-opacity="0.6">読みにくい。</text>
+<text x="580" y="199" font-size="13" font-weight="400" text-anchor="start" fill="currentColor" fill-opacity="0.6">音は同じ</text>
+<text x="20" y="256" font-size="15" font-weight="600" text-anchor="start" fill="currentColor">ソースのファイル名</text>
+<text x="20" y="276" font-size="13" font-weight="400" text-anchor="start" fill="currentColor" fill-opacity="0.6">戻す表は手元に残る</text>
+<text x="580" y="261" font-size="13" font-weight="400" text-anchor="start" fill="currentColor" fill-opacity="0.6">入っていない</text>
+<text x="20" y="336" font-size="15" font-weight="600" text-anchor="start" fill="currentColor">プラグインにできること</text>
+<text x="20" y="356" font-size="13" font-weight="400" text-anchor="start" fill="currentColor" fill-opacity="0.6">隠さない</text>
+<text x="580" y="341" font-size="13" font-weight="400" text-anchor="start" fill="currentColor" fill-opacity="0.6">だれでも読める</text>
+<text x="20" y="40" font-size="13" font-weight="400" text-anchor="start" fill="currentColor" fill-opacity="0.6">作る人の手元</text>
+<g transform="translate(364.01 40)scale(0.013)" fill="currentColor" fill-opacity="0.6"><use href="#n70" x="0"/><use href="#n79" x="366"/><use href="#n82" x="941"/><use href="#n71" x="1292"/><use href="#n69" x="1887"/></g>
+<text x="580" y="40" font-size="13" font-weight="400" text-anchor="start" fill="currentColor" fill-opacity="0.6">ファイルの中</text>
+</svg>

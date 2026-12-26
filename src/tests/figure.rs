@@ -402,6 +402,49 @@ fn suite(english: bool) -> (Paper, Say) {
 
 // ---- For another program that runs the plugin (docs/spec.md, chapter 13) ----
 
+fn guard(english: bool) -> (Paper, Say) {
+    let mut to = Paper::new(english, 384.0);
+    let (start, wall, end) = (236.0, 380.0, 560.0);
+    let rows = [96.0, 176.0, 256.0, 336.0];
+    to.line(&format!("M{wall} 62V370"), BOLD, 1.0);
+    for (row, y) in rows.into_iter().enumerate() {
+        let inside = match row {
+            // scrambled: the line goes on, but nobody can follow it at a glance
+            1 => "h18c30 0 44 -30 26 -38s-30 44 -4 52s58 -46 34 -56s-34 52 -4 58s60 -50 38 -58s-20 42 30 42H560",
+            3 => "h180",
+            _ => "",
+        };
+        let way = format!("M{start} {y}H{wall}{inside}");
+        to.line(&way, THIN, 1.0);
+        to.flow(&way, 5.0, if inside.is_empty() { 2.4 } else { 5.0 }, row as f32 * 0.7);
+        to.dot(at(start, y), 6.0);
+        if !inside.is_empty() {
+            to.dot(at(end, y), 6.0);
+        }
+    }
+    to.dot(at(wall, rows[1]), 10.0); // the secret number
+    let left = [
+        (Say("式の求め方と調整", "How the formula was found"), Say("手元に残る", "Stays with the maker")),
+        (Say("大事な関数", "An important function"), Say("秘密の数で崩す", "Scrambled by a secret number")),
+        (Say("ソースのファイル名", "Names of source files"), Say("戻す表は手元に残る", "The table stays with the maker")),
+        (Say("プラグインにできること", "What it is able to do"), Say("隠さない", "Never hidden")),
+    ];
+    let right = [
+        Say("入っていない", "Not in there"),
+        Say("読みにくい。\n音は同じ", "Hard to follow.\nThe same sound"),
+        Say("入っていない", "Not in there"),
+        Say("だれでも読める", "Anyone can read it"),
+    ];
+    for (y, ((name, how), seen)) in rows.into_iter().zip(left.into_iter().zip(right)) {
+        to.head(name, at(EDGE, y), Left);
+        to.note(how, at(EDGE, y + 20.0), Left);
+        to.note(seen, at(end + 20.0, y + 5.0), Left);
+    }
+    to.note(Say("作る人の手元", "With the maker"), at(EDGE, 40.0), Left);
+    to.note(Say("forge", "forge"), at(wall, 40.0), Middle);
+    to.note(Say("ファイルの中", "In the file"), at(end + 20.0, 40.0), Left);
+    (to, Say("作る人からファイルへ入るとき、式の求め方と、ソースのファイル名は、作る人の手元に残る。大事な関数は、秘密の数で崩した形で入り、音は同じ。プラグインにできることは、だれでも読めるまま入る", "On its way from the maker into the file, how a formula was found and the names of the source files stay with the maker. An important function goes in scrambled by a secret number, and gives the same sound. What the plugin is able to do goes in as it is, for everyone to read"))
+}
 fn windowless(english: bool) -> (Paper, Say) {
     let mut to = Paper::new(english, 404.0);
     let (start, body, back, out, wave) = (206.0, 330.0, 470.0, 540.0, 580.0);
@@ -1412,7 +1455,7 @@ fn knob(english: bool) -> (Paper, Say) {
 const MARKS_HEAD: Type = Type { size: 13.0, weight: 560.0, gap: 0.0 };
 
 type Figure = fn(bool) -> (Paper, Say);
-const FIGURES: [(&str, Figure); 27] = [("make", make), ("suite", suite), ("core", other), ("library", library), ("windowless", windowless), ("install", install), ("listen", listen), ("probe", probe), ("inside", inside), ("paths", paths), ("notes", notes), ("keys", keys), ("weight", weight), ("rests", rests), ("job", job), ("saved", saved), ("touch", touch), ("press", press), ("sounds", sounds), ("letters", letters_from), ("meters", meters), ("change", change), ("button", button), ("piece", piece), ("list", list), ("sheath", sheath), ("knob", knob)];
+const FIGURES: [(&str, Figure); 28] = [("make", make), ("guard", guard), ("suite", suite), ("core", other), ("library", library), ("windowless", windowless), ("install", install), ("listen", listen), ("probe", probe), ("inside", inside), ("paths", paths), ("notes", notes), ("keys", keys), ("weight", weight), ("rests", rests), ("job", job), ("saved", saved), ("touch", touch), ("press", press), ("sounds", sounds), ("letters", letters_from), ("meters", meters), ("change", change), ("button", button), ("piece", piece), ("list", list), ("sheath", sheath), ("knob", knob)];
 
 /// All the figures: (file name, contents)
 fn figures() -> Vec<(String, String)> {

@@ -660,6 +660,37 @@ What a prototype showed (2026-12-23, Linux):
 - Cost: about 16 ns for 64 stereo samples, which is about 20 % of one call of the current volume plugin (about 84 ns).
 - The limit for low sound is still rough. It also reacted to the tail of a sound that was stopped suddenly. This will be fixed when S19 is made.
 
+### 14.5 Protecting how a sound is made (planned)
+
+This is the same question from the side of the maker. None of it is built yet, except where the table says so, and when it will be is not decided.
+
+A plugin runs on the computer of whoever has it, so its instructions can always be read, by a person or by an AI. **VOLUND does not say "it cannot be decompiled".** It takes away the clues, makes the important parts more work to read, and keeps the most valuable part out of the file.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="images/figures/guard-en-dark.svg">
+  <img src="images/figures/guard-en-light.svg" width="760" alt="On its way from the maker into the file, how a formula was found and the names of the source files stay with the maker. An important function goes in scrambled by a secret number, and gives the same sound. What the plugin is able to do goes in as it is, for everyone to read">
+</picture>
+
+| Layer | What it does | Today |
+| --- | --- | --- |
+| 1 No clues | `forge` replaces the names of source files that the compiler leaves for error messages. The table that turns them back stays with the maker | The names of functions and the places on the maker's computer do not go in. The names of source files do: 102 places in a synthesizer |
+| 2 Scrambled functions | The functions that the maker marks go in with another structure, chosen by a secret number that only the maker has | Not there |
+| 3 Changes are noticed | The signature (chapter 15) and the license (chapter 16) | Planned in those chapters |
+| 4 The secret stays home | Only the resulting numbers go into the product, not how the formula was found, how it was tuned, or what it was made from | A rule for the maker. It can be followed today |
+
+Layer 4 helps the most, then layer 1. Layer 1 is the first one to make.
+
+- The sound does not change by a bit. The checks compare it with the build that is not protected.
+- Layer 2 is not for the code that computes every sample, because it makes code slower. It is for what runs when a knob moves, such as finding the coefficients.
+- The same code and the same secret number give the same file, so 14.2 still holds for the maker. The record of how it was made says that a number was used, but not which one. Without it, nobody else can build the same file.
+- What is hidden is how a sound is made, never what a plugin is able to do. The list of features borrowed from the OS stays as it is, so `assay` and check F06 (14.3) work as before.
+- The code of VOLUND is public. How it scrambles can be read too, and the part of a file that is VOLUND can be recognized. That is why a secret number is needed, and why it is the product's own code that has to be protected.
+- The file is not encrypted as a whole. Code that unpacks itself while running is likely to be stopped by antivirus programs and by macOS (expected, not confirmed).
+
+How far an AI gets today: in [a review of research on recovering source code](https://arxiv.org/abs/2610.11556) (October 2026), 1 to 13 % of the results for languages other than C ran correctly, against 47 % for C. That does not say how well an AI can explain what the code does, which needs no code that runs.
+
+What was tried (2026-12-26, Linux): in a copy of the VST3 of a synthesizer, all 102 names of source files (6,383 bytes) were replaced by meaningless letters. The official validator passed 47 of 47 checks, as before. The sound was not compared, and Windows and macOS are not confirmed.
+
 ## 15. Signing and shipping
 
 - `seal` calls the official tools of each OS. After signing, it always runs the commands that verify as well.
@@ -775,6 +806,7 @@ Two promises hold for rows 3 and 4, because breaking them later would break the 
 | Replay memory helps less than expected, or writes a lot to the SSD | Only heavy products are remembered. How often it helps and how much it writes are measured, and it is decided again in stage 4 |
 | Drawing and screen reader support for the light window have to be maintained | There are only 10 kinds of parts. Check U06 keeps the look the same as in the WebView |
 | The result of `assay` is taken as a guarantee of safety | The word "safe" is never shown. What could not be examined always stands next to the rest |
+| The protection in 14.5 is taken to mean that nobody can read a product | It is never called more than "more work to read". Its limits stand next to it |
 | Ultrasound or DC is removed from proper sound | Only when it makes up 90 % or more. Products that do it on purpose, and users, can turn it off |
 | An AI learns to write code that slips past the checks | More and more examples broken on purpose are added. Records of relaxed limits are always shown |
 | There is other software with the same name (a game engine and a C++ build tool, both small) | The trademark and the name are looked into before the release is announced |
@@ -792,6 +824,7 @@ Not confirmed yet:
 - Whether building on a Windows or macOS PC gives the same file, and whether removing the signature gives back the original file.
 - Whether the builds for Windows and macOS made on a Linux PC run on the real OS (the x64 build for Windows passed the checks on Wine, and the ARM build for Linux on QEMU; for macOS only the form of the files was checked; builds made on the OS itself passed the checks on real Windows and macOS).
 - How to run a plugin with restricted permissions on Windows and macOS.
+- How much more work the layers of 14.5 are for a person or an AI, and what antivirus programs make of them.
 
 ## 21. Record of approvals
 
@@ -801,3 +834,4 @@ Not confirmed yet:
 - 2026-12-24: out of 3 proposals shown as images, the look "drawn with lines only" was chosen for the standard parts, on both a white and a black background. The light window may use the GPU.
 - 2026-12-25: approved the look of the standard window (11.2) and putting it into main.
 - 2026-12-26: decided that VOLUND being simply usable comes before everything else, that what other programs need from it is added, and that everything other frameworks can do and VOLUND cannot is to be made as well (19.1).
+- 2026-12-26: "protecting how a sound is made" (14.5) was added to the design only. Making it is not decided.
