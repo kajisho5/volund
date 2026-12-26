@@ -5,6 +5,7 @@ use crate::glue::{Knobs as _, ParamInfo, PluginInfo, Reading};
 use crate::runtime::board::{Board, Shelf, Socket};
 use crate::runtime::keys::Wheels;
 use crate::runtime::knobs::{Inbox, Knobs};
+use crate::runtime::sending::Sender;
 use crate::runtime::vault::Chest;
 use std::cell::Cell;
 use std::time::Instant;
@@ -101,8 +102,10 @@ impl Core {
     pub(crate) fn new(Fresh { body, sockets, shelves }: Fresh, info: &PluginInfo) -> Self {
         let drops = readings(info).filter_map(|r| if let Reading::Drop { slot, .. } = r { Some(slot) } else { None }).collect();
         let count = readings(info).filter(|r| r.slot().is_some()).count();
+        let mut cx = Context::new(sockets.len(), count, info.saved);
+        cx.sender = info.sends.then(|| Box::new(Sender::new()));
         Core {
-            inbox: Inbox::default(), knobs: Knobs::default(), body, cx: Context::new(sockets.len(), count, info.saved), sockets, slots: Vec::new(),
+            inbox: Inbox::default(), knobs: Knobs::default(), body, cx, sockets, slots: Vec::new(),
             channels: 2, latency: 0, background: false, writes: Vec::new(), read: 0, wrote: false, rolls: info.notes, drops, shelves, anew: false,
         }
     }
@@ -160,8 +163,12 @@ impl Core {
     pub(crate) fn advance(&mut self, beat: f64, bar: f64) {
         (self.cx.transport.beat, self.cx.transport.bar) = (beat, bar);
     }
+    /// The product forgets the sound, and with it the notes that it sent
     pub(crate) fn reset(&mut self) {
         self.body.reset();
+        if let Some(sender) = &mut self.cx.sender {
+            sender.forget();
+        }
     }
     /// Hands over the knobs as they are now, then makes it forget the sound. A product whose tail depends on its settings can then answer correctly right away
     pub(crate) fn start_over(&mut self) {
@@ -177,6 +184,11 @@ impl Core {
     }
     pub(crate) fn note(&mut self, note: &Note) {
         self.body.note(&self.cx, note);
+    }
+    /// None if the product sends no notes
+    #[inline]
+    pub(crate) fn sender(&mut self) -> Option<&mut Sender> {
+        self.cx.sender.as_deref_mut()
     }
     pub(crate) fn wheels(&mut self) -> &mut Wheels {
         &mut self.cx.wheels

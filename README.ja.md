@@ -90,7 +90,7 @@ volund forge --target windows macos    # 選んで作る
 
 | コマンド | すること |
 | --- | --- |
-| `volund new` | ひな形を作る。`--template` で、EQ・コンプ・リバーブ・ディレイ・シンセなど 17 種類から選べる。`--core` で、音の処理を書く言語を選べる |
+| `volund new` | ひな形を作る。`--template` で、EQ・コンプ・リバーブ・ディレイ・シンセ・アルペジエーターなど 18 種類から選べる。`--core` で、音の処理を書く言語を選べる |
 | `volund check` | 設定とつまみの番号を、数秒で確かめる |
 | `volund forge` | CLAP・VST3・AU（Mac 用）をビルドする。`--install` で、DAW が探す場所に置く。`--target` で、ほかの OS 用も。`--format app` で、DAW なしで動くプログラムも作れる |
 | `volund temper` | できたプラグインを 37 項目で検査する。`clap-validator` と `vst3-validator` があれば一緒に流し、macOS では `auval` も流す |

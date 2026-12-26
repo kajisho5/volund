@@ -64,6 +64,36 @@ fn instrument_what_cannot_be_written() {
     }
 }
 
+/// A product that sends notes, and one that does nothing else
+#[test]
+fn notes_that_are_sent() {
+    let effect = changed("sidechain = false", "midi_out = true");
+    let only = replaced(&synth("note-effect"), "output = true", "output = false");
+    let only = replaced(&only, "\"volund.output\"", "\"volund.bypass\"");
+    for (text, notes, silent, kind, vst3) in [(&effect, false, false, "aufx", "Fx|Distortion"), (&only, true, true, "aumi", "Instrument")] {
+        let project = good(text);
+        assert!(project.sends && project.notes == notes && project.silent == silent);
+        let (code, lock) = made(text);
+        for (name, is) in [("notes", notes), ("sends", true), ("silent", silent), ("instrument", silent)] {
+            assert!(code.contains(&format!("            {name}: {is},")), "{name}: {code}");
+        }
+        assert!(code.contains(&format!("vst3_features: \"{vst3}")), "{code}");
+        assert_eq!(lock.id("au_type"), kind);
+    }
+    assert!(!good(example()).sends);
+    for (from, to, key) in [
+        ("output = false", "output = true", "frame.output"),
+        ("mix    = false", "mix    = true", "frame.mix"),
+        ("sidechain = false", "sidechain = true", "audio.sidechain"),
+        ("[\"note-effect\"]", "[\"note-effect\", \"synthesizer\"]", "note-effect"),
+        ("[\"note-effect\"]", "[\"note-effect\", \"audio-effect\"]", "note-effect"),
+        ("build = [\"clap\", \"vst3\", \"au\", \"aax\"]", "build = [\"clap\", \"app\"]", "app"),
+    ] {
+        let (project, report) = read(&Scene::with(&replaced(&only, from, to)));
+        assert!(project.is_none() && report.problems.iter().any(|p| p.title.contains(key)), "{to}: {:?}", report.problems.iter().map(|p| &p.title).collect::<Vec<_>>());
+    }
+}
+
 /// What a finger does to a single note. Only where there are notes
 #[test]
 fn movements_of_each_finger() {

@@ -219,7 +219,7 @@ pub struct ProcessData {
     pub in_changes: *mut Object<Changes>,
     pub out_changes: *mut Object<Changes>,
     pub in_events: *mut Object<Events>,
-    pub out_events: *mut c_void,
+    pub out_events: *mut Object<Events>,
     pub context: *mut Position,
 }
 #[repr(C)]
@@ -454,7 +454,21 @@ pub const NOTE_ON: u16 = 0;
 pub const NOTE_OFF: u16 = 1;
 pub const KEY_PRESSURE: u16 = 3;
 pub const EXPRESSION: u16 = 4;
+pub const CONTROL_CHANGE: u16 = 65535;
 impl Event {
+    /// A key goes down or up. For notes that this product sends
+    pub fn key(on: bool, channel: u8, key: u8, force: f32) -> Self {
+        let (channel, key, none) = (channel.into(), key.into(), u32::MAX); // `none` is −1, no number
+        if on {
+            Event { kind: NOTE_ON, channel, key, a: 0.0, b: force, rest: [0, none, 0], ..Event::default() }
+        } else {
+            Event { kind: NOTE_OFF, channel, key, a: force, b: f32::from_bits(none), rest: [0; 3], ..Event::default() }
+        }
+    }
+    /// A controller, the pitch bend or the pressure of a channel (LegacyMIDICCOutEvent)
+    pub fn controller(which: u8, channel: u8, x: u8, more: u8) -> Self {
+        Event { kind: CONTROL_CHANGE, channel: i16::from_ne_bytes([which, channel]), key: i16::from_ne_bytes([x, more]), ..Event::default() }
+    }
     /// The number of the note at the host, when it is pressed. Less than 0 if it has none
     pub fn pressed_id(&self) -> i32 {
         self.rest[1] as i32

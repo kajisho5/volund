@@ -3,7 +3,7 @@
 use super::bench::Which;
 use super::clap::places;
 use super::library::Library;
-use super::plugin::{Block, CHANNELS, Done, Face, Finger, Fixed, Heard, Key, Module, Param, Plugin, Point, read_text, refused};
+use super::plugin::{Block, Done, Face, Finger, Fixed, Heard, Key, Letter, Module, Param, Plugin, Point, Post, CHANNELS, read_text, refused};
 use super::watch::Call;
 use abi::{Answer, Object};
 use std::cell::{Cell, RefCell};
@@ -284,6 +284,27 @@ fn events() -> Fixed<Events> {
     Events::of(&TABLE, abi::EVENTS, RefCell::default())
 }
 
+/// Where the notes that the product sends arrive
+type Sent = Piece<abi::Events, Post>;
+fn sent() -> Fixed<Sent> {
+    unsafe extern "system" fn count(_: *mut c_void) -> i32 {
+        0
+    }
+    unsafe extern "system" fn get(_: *mut c_void, _: i32, _: *mut abi::Event) -> Answer {
+        Answer::INVALID
+    }
+    unsafe extern "system" fn add(this: *mut c_void, from: *mut abi::Event) -> Answer {
+        // SAFETY: as written above
+        let (it, e) = unsafe { (&Sent::at(this).data, *from) };
+        if e.kind == abi::NOTE_ON || e.kind == abi::NOTE_OFF {
+            it.put(e.time.into(), e.channel, e.key, (e.kind == abi::NOTE_ON).then_some(e.b));
+        }
+        Answer::OK
+    }
+    static TABLE: abi::Events = abi::Events { unknown: Sent::UNKNOWN, count, get, add };
+    Sent::of(&TABLE, abi::EVENTS, Post::new())
+}
+
 /// Text with a 0 at the end. What does not fit is cut off
 fn wide(text: &str) -> [u16; 128] {
     let mut to = [0; 128];
@@ -307,6 +328,7 @@ struct Vst3Plugin {
     active: bool,
     changes: Fixed<Changes>,
     events: Fixed<Events>,
+    sent: Fixed<Sent>,
     handler: Fixed<Handler>,
     _host: Fixed<Host>,
 }
@@ -346,6 +368,7 @@ impl Vst3Plugin {
             active: false,
             changes: changes(&[]),
             events: events(),
+            sent: sent(),
             handler,
             _host: host,
         };
@@ -362,6 +385,9 @@ impl Vst3Plugin {
         if call!(self.component => bus_count(abi::EVENT, abi::INPUT)) > 0 {
             call!(self.component => activate_bus(abi::EVENT, abi::INPUT, 0, 1));
         }
+        if call!(self.component => bus_count(abi::EVENT, abi::OUTPUT)) > 0 {
+            call!(self.component => activate_bus(abi::EVENT, abi::OUTPUT, 0, 1));
+        }
         if call!(self.component => bus_count(abi::AUDIO, abi::INPUT)) > 1 {
             call!(self.component => activate_bus(abi::AUDIO, abi::INPUT, 1, side.into()));
         }
@@ -372,11 +398,11 @@ impl Vst3Plugin {
             let bus = there.then(|| ask::<abi::BusInfo>(|to| call!(self.component => bus_info(abi::AUDIO, direction, i, to)))).flatten();
             bus.map_or(0, |bus| bus.channels.max(0) as usize)
         });
-        let notes = call!(self.component => bus_count(abi::EVENT, abi::INPUT)) > 0;
+        let [notes, sends] = [abi::INPUT, abi::OUTPUT].map(|direction| call!(self.component => bus_count(abi::EVENT, direction)) > 0);
         if !(1..=CHANNELS).contains(&main) || !(back == main || back == 0 && notes) || side > CHANNELS {
             return refused("getBusInfo");
         }
-        (self.face.channels, self.face.inputs, self.face.notes, self.face.side_channels) = (main, back, notes, side);
+        (self.face.channels, self.face.inputs, self.face.outputs, self.face.notes, self.face.sends, self.face.side_channels) = (main, back, main, notes, sends, side);
         Ok(())
     }
     fn read_params(&mut self) -> Done<()> {
@@ -481,8 +507,9 @@ impl Plugin for Vst3Plugin {
         self.waiting.drain(..).for_each(|point| moved.push(point));
         points.iter().for_each(|point| moved.push(*point));
         self.events.data.replace(keys.to_vec());
+        self.sent.data.begin(frames);
 
-        let Face { channels, inputs: own, side_channels, notes, .. } = self.face;
+        let Face { channels, inputs: own, side_channels, notes, sends, .. } = self.face;
         let bus = |to: &mut [*mut f32; CHANNELS], channels: usize| abi::BusBuffers { channels: channels as i32, silence: 0, buffers: to.as_mut_ptr() };
         // by the rules, an input that is not connected gets a list without places
         let mut key = side.map_or([null_mut(); CHANNELS], |side| places(side, side_channels));
@@ -499,7 +526,7 @@ impl Plugin for Vst3Plugin {
             in_changes: self.changes.object(),
             out_changes: self.changes.object(),
             in_events: if notes { self.events.object() } else { null_mut() },
-            out_events: null_mut(),
+            out_events: if sends { self.sent.object() } else { null_mut() },
             context: &mut context,
         };
         if call!(Call::audio(), self.processor => process(&mut data)) == Answer::OK { Ok(()) } else { Err(self.face.broke()) }
@@ -537,6 +564,9 @@ impl Plugin for Vst3Plugin {
         true
     }
 
+    fn take_sent(&mut self) -> Vec<Letter> {
+        self.sent.data.take()
+    }
     fn take_restart(&self) -> bool {
         if !self.face.params.is_empty() {
             self.value(0); // what was decided on the audio thread is asked for at the next call on the main thread

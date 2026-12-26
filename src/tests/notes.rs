@@ -8,6 +8,7 @@ use crate::runtime::keys::{Event, Key, Keys, Message, Now, Tell, next};
 use crate::runtime::touch::Axis;
 
 pub(super) mod fingers;
+pub(super) mod sending;
 
 /// The frame of an instrument has only Bypass and Output
 const fn synth_params() -> [ParamInfo; 6] {
@@ -72,7 +73,7 @@ const fn off(key: u8) -> Message {
 
 /// Only values that every format can express exactly
 pub(super) const SONG: &[(usize, Message)] = &[
-    (5, on(60)), (5, on(64)), (700, Message::Bend { channel: 0, to: -0.5 }), (803, off(60)), (1500, Message::Wheel(1.0)), (1601, Message::Pedal { channel: 0, down: true }),
+    (5, on(60)), (5, on(64)), (700, Message::Bend { channel: 0, to: -0.5 }), (803, off(60)), (1500, Message::Wheel { channel: 0, to: 1.0 }), (1601, Message::Pedal { channel: 0, down: true }),
     (1700, off(64)), (1800, on(67)), (2400, off(67)), (3001, Message::Pedal { channel: 0, down: false }), (3100, Message::Bend { channel: 0, to: 0.0 }),
     (30011, on(72)), (30640, off(72)), (60000, on(48)), (60000, off(48)), (60000, on(50)),
 ];
@@ -398,7 +399,7 @@ impl Slot {
             Message::Off { key, force, .. } => Slot::note(time, abi::NOTE_OFF, key.map_or(-1, Into::into), 0, force.into()),
             Message::Pedal { channel, down } => Slot::midi(time, [0xb0 | channel, 64, if down { 127 } else { 0 }]),
             Message::Bend { to: x, .. } => Slot::midi(time, [0xe0, 0, (64.0 + 64.0 * x) as u8]),
-            Message::Wheel(x) => Slot::midi(time, [0xb0, 1, (x * 127.0) as u8]),
+            Message::Wheel { channel, to } => Slot::midi(time, [0xb0 | channel, 1, (to * 127.0) as u8]),
             _ => unreachable!(),
         }
     }

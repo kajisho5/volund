@@ -247,9 +247,9 @@ impl Touches {
                 });
             }
             Message::Set { channel, control, to } => self.set(channel, control, to, rate),
-            Message::On { .. } | Message::Off { .. } | Message::Cut { .. } | Message::Pedal { .. } | Message::Wheel(_) => {}
+            Message::On { .. } | Message::Off { .. } | Message::Cut { .. } | Message::Pedal { .. } | Message::Wheel { .. } => {}
         }
-        matches!(message, Message::Calm { .. } | Message::Wheel(_))
+        matches!(message, Message::Calm { .. } | Message::Wheel { .. })
     }
 
     /// Something was said to a whole channel. True if it is for the whole product

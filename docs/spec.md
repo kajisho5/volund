@@ -54,6 +54,7 @@ first-blade/
 | `crusher` | Lowers the resolution of the sound |
 | `stereo` | Sets the width, and where the lows sit |
 | `synth` | A synth played from a keyboard, with chords, pedal and pitch bend |
+| `arpeggiator` | Plays the chord you hold one note at a time, in time with the song. Sends notes and has no sound (5.7) |
 
 With `--lang ja`, the comments and help texts in these files are in Japanese. Everything else is the same.
 
@@ -147,6 +148,7 @@ An unknown item is an error, so that a typo is never missed.
 | `audio.layouts` | | `mono`, `stereo` | Input and output have the same count |
 | `audio.sidechain` | | `false` | `true` adds a second input |
 | `audio.midi_in` | | `false` | `true` lets an effect receive notes too. An instrument receives them without it (5.6) |
+| `audio.midi_out` | | `false` | `true` lets the product send notes (5.7). A `note-effect` sends them without it |
 | `audio.mpe` | | `false` | `true` gives each note a pitch, a pressure and a slide of its own (5.6). Only for products that receive notes |
 | `audio.live` | | `process` | What happens when the recording switch is on. `process` processes with a latency of 0. `bypass` passes the sound through (8.2) |
 | `audio.replay` | | `true` | `false` does not use the replay memory (8.3) |
@@ -201,6 +203,7 @@ An unknown item is an error, so that a typo is never missed.
 - Without `page`, the product's parameters come first and the frame's after them (without Bypass), 8 to a page.
 - The features `audio-effect`, `instrument`, `mono` and `stereo` are added automatically.
 - Any of `synthesizer`, `sampler`, `drum` and `drum-machine` makes the product an instrument (5.6). They cannot be mixed with the features of an effect.
+- `note-effect` makes a product without sound, which receives notes and sends notes (5.7). It cannot be mixed with `audio-effect` or the features of an instrument.
 - For an item that does not work yet, `check` shows a warning.
 
 ## 4. volund.lock
@@ -395,7 +398,39 @@ How it arrives in each format. The sound is the same to the last bit:
 - The pitch bend of a finger reaches 48 semitones, or as many as the instrument says with setting 0 (RPN), up to 96.
 - In VST3 the host is told that moving sideways is the pitch, moving along the key is the slide, and pressing is the pressure.
 - Not there yet: an instrument or a DAW that sends every finger on its own channel without saying so first is taken for an ordinary keyboard. A CLAP host is not told that the MIDI of MPE is understood (it can send note expressions instead), and an AU host is not told either. Volume, pan, vibrato and expression of a single note are not read, nor is the tuning that a VST3 host can give when a note begins.
-- Notes cannot be sent out yet.
+
+### 5.7 Sending notes
+
+With `audio.midi_out = true`, a product sends notes to the next instrument. With `note-effect` in `plugin.features` it does nothing else: notes come in, notes go out, and there is no sound. That is what an arpeggiator is (`volund new --template arpeggiator`).
+
+```toml
+[plugin]
+features = ["note-effect"]
+```
+
+```rust
+cx.send(&Note::on(60, 0.8)); // in note(): at the time of the note that came in. In control(): at the start of the grid cell
+b.send(i, &Note::off(60));   // in process(): at sample i of this call
+```
+
+- `Note::on(key, force)` and `Note::off(key)` make a note on the first channel. `note.channel` can be changed, and so can everything else in a note that came in.
+- VOLUND keeps track of what rings. A key that is pressed again is released first, and releasing one that does not ring says nothing. So the next instrument gets one release for each key it was told to press.
+- When the product forgets, VOLUND releases what still rings: at `reset()` (playback stops, the position jumps, Bypass goes on or off), and when a value breaks or the product panics. `reset()` does not have to send anything, and cannot.
+- During Bypass the keys go straight through, if the product receives notes.
+- Pitch bend, modulation, the pressure of a channel, controller 74 and the settings (RPN) of the keyboard go on to the next instrument as they are. The pedal does not: a key held by the pedal counts as held until the pedal goes up (5.6), so its effect is already in the notes.
+- While a note that was sent rings, there is no rest (7.4), and the product does not use replay memory (8.3).
+- Keys above 127 and channels above 15 are not sent. If more than 1,024 messages come together in one grid cell, everything is released and the rest of the cell is not sent.
+- Without `audio.midi_out`, `send()` stops the product with a message that says so.
+- With `note-effect`, nobody hears what `process()` writes as sound, and the frame has only Bypass. `frame.mix`, `frame.output`, `frame.autogain`, `frame.delta` and `audio.sidechain` cannot be written, nor can `audio-effect` or the features of an instrument stand next to it. `midi_in` and `midi_out` are on without being written.
+
+| | CLAP | VST3 | AU |
+| --- | --- | --- | --- |
+| Notes | Note events | Events of an output bus | MIDI for the host |
+| Pitch bend and the others | MIDI events | MIDI controllers of the output bus | MIDI for the host |
+| What a `note-effect` is | A note effect without audio | An instrument whose output is silent, because VST3 has no kind for it | A MIDI processor (`aumi`) whose output is silent |
+
+- Where the notes go is up to the DAW. In many of them you choose the product as the MIDI input of the track with the instrument.
+- Not there yet: the pitch, pressure and slide of a single note cannot be sent, and a product that runs as a program (chapter 25) cannot send notes, so `"app"` cannot be used with `note-effect`.
 
 ## 6. The Rust API
 
@@ -489,6 +524,7 @@ Also available inside a product (`control()` receives `cx`, `process()` receives
 | `cx.pressed(&p.learn)` | Whether a button in the window was pressed (5.5) |
 | `b.bend(i)`, `cx.bend()` | Pitch bend, −2 to +2 semitones (5.6) |
 | `b.wheel(i)`, `cx.wheel()` | Modulation wheel, 0 to 1 |
+| `cx.send(&note)`, `b.send(i, &note)` | Sends a note, with `audio.midi_out` (5.7) |
 | `gain(dB)` | Turns dB into a gain. From −120 to +60 dB the error is below one part in a million (measured) |
 
 ### 6.3 Functions you write
@@ -736,7 +772,7 @@ const volund_core *volund_core_entry(void) {
 | --- | --- |
 | `create()`, `destroy(it)` | Make and free the state. NULL from `create()` means that there is not enough memory |
 | `prepare(it, p, s)` | Allocate here. `false` means that there is not enough memory |
-| `reset`, `control`, `note`, `process`, `latency`, `tail`, `memory` | The same |
+| `reset`, `control`, `note`, `touch`, `process`, `latency`, `tail`, `memory` | The same |
 
 | You write | What it is |
 | --- | --- |
@@ -749,6 +785,7 @@ const volund_core *volund_core_entry(void) {
 | `volund_show(cx, SHOW_GR, x)` | A value for a meter in the window (5.4) |
 | `volund_pressed(cx, BUTTON_LEARN)`, `volund_progress(cx, BUTTON_LEARN, x)` | A button in the window (5.5) |
 | `volund_write(cx, &p->drive, x)` | The product decides a value itself (7.5) |
+| `volund_send(cx, &note)`, `volund_send_at(b, i, &note)` | Sends a note (5.7), with `on`, `key`, `channel` and `force`. The second one at sample `i` of the block |
 | `p->profile.now[k]`, `p->profile.changed`, `PROFILE_COUNT` | The numbers of a `[[saved]]` (6.6): what they are now, whether they changed, how many there are |
 | `volund_keep(cx, &p->profile, x)` | Changes all of them. `x` points to `PROFILE_COUNT` numbers |
 
@@ -1509,7 +1546,7 @@ The shape of `--json` is the same for all commands. Standard output contains thi
   "volund": "0.1.0",
   "command": "temper",
   "ok": false,
-  "summary": "49 checks: 46 passed, 1 failed, 2 skipped",
+  "summary": "50 checks: 47 passed, 1 failed, 2 skipped",
   "relaxed": [],
   "problems": [
     {
@@ -1576,6 +1613,7 @@ The shape of `--json` is the same for all commands. Standard output contains thi
 | S18 | Sound returned from the replay memory | Bit-identical if it is the same from the start, below −120 dBFS where it was computed again |
 | S19 | Pressing the buttons in the window | No crash, finite values. The sound after a press differs by less than −120 dBFS between block lengths. The product asks about every button with `cx.pressed()` |
 | S20 | What a finger does to a single note | No crash, finite values. In a product with `audio.mpe`, bending one note changes the sound |
+| S21 | The notes that are sent | The same ones at the same samples at other block sizes and the second time. Every key is pressed and released in turns, and nothing rings after the host has stopped |
 
 ### P Parameters and saving (6)
 
@@ -1619,7 +1657,7 @@ The shape of `--json` is the same for all commands. Standard output contains thi
 | F04 | The AAX description (when the SDK is there) | Numbers, categories and layouts are the same as in `volund.lock` |
 | F05 | The Pro Tools checklist | A person fills it in, and every item has a result |
 
-`--quick` runs all of C, and S01, S03, S06, S14, S15, S16, S19, S20, P02, P03, P04, R01, U01, U02 and F01.
+`--quick` runs all of C, and S01, S03, S06, S14, S15, S16, S19, S20, S21, P02, P03, P04, R01, U01, U02 and F01.
 
 ### How things are measured
 
@@ -1636,6 +1674,7 @@ Only what matters for reading the results is written here.
 - S16 to S18: the same sound and parameters go through one instance that always uses the replay memory and one that only computes, and the two are compared. Replay starts only once it is known to continue for more than twice `memory()`, so the song is longer than that. In products whose `memory()` grows in the middle of a song when a parameter moves, nothing can be remembered while it grows, so the second pass computes that place again too (8.3). Products not made with VOLUND, products that move parameters with `write()`, and products whose `memory()` is longer than 30 seconds are skipped.
 - S19: presses each one alone, all at once, the same one 3 times in a row, and all of them during rest. Block lengths are 7, 480 and 4096. Products without buttons, and products not made with VOLUND, are skipped. R01 presses each one too, with sound playing.
 - S20: one key is held, and its pitch, its pressure and its slide are moved, one at a time. The pitch has to be heard; the result says which of the other two are. Products without `audio.mpe` are skipped. In products with it, the fingers also move in the song that all other checks play, except S14.
+- S21: 1.5 seconds with keys held and 0.5 seconds without, at tempo 120 and with 4 settings, in blocks of 480, 1, 64 and 4096 samples and of changing lengths, 0 among them. Then the host stops. A product that never sends a note fails. In a `note-effect` the checks that compare sound are skipped, because on silence they would pass without having looked at anything.
 - P03: if the saved values come back unchanged even though the data is broken, it passes.
 - R05: it fails if memory keeps growing every time after the 50th.
 - U04: reads back every text the window drew, with its place. Values are the defaults, both ends, two points in between and every step; all pages and the opened lists are included. Overlap is judged only between different parts.
@@ -1730,6 +1769,7 @@ The image goes to `build/listen/<name of the file>.png`, or into the folder of `
 - `null` means that there is nothing: silence, or less than −120 dB of the tone. Times are `null` if there is no change to measure.
 - A harmonic only counts if it stands out from the frequencies next to it. So a reverb or a chorus, whose sound moves, is not taken for distortion.
 - An instrument gets notes. `notes` has the keys 45, 57, 69 and 81, each held for 1 second: `wanted_hz`, the pitch that comes out (`hz`, and `cents` away from it), `out_dbfs`, `attack_ms` until 63 % of the level, `release_ms` until 60 dB down, and `harmonics_db`. `level` and `sides` are those of 6 seconds with chords.
+- A `note-effect` (5.7) gets the chord C, E and G for 2 seconds, at tempo 120 from the start of the song. `sent` has every note it sends: `at_ms`, `key`, `channel`, `force`, and `long_ms` until it is released (`null` if it is not). There are no images.
 
 The images are `spectrum.png` (1 kHz after the product, or the note A4) and `response.png`, in `build/listen` or the folder of `--out`.
 

@@ -88,6 +88,11 @@ fn make(product: &Scene, words: &[&str], unread: &[&str]) {
     if !product.text("volund.toml").contains("mpe = true") {
         expected.insert("S20".to_string()); // the fingers cannot move
     }
+    if product.text("volund.toml").contains("\"note-effect\"") {
+        expected.extend(["S01", "S03", "S04", "S05", "S06", "S08", "S09", "S10", "S12", "S13", "S17", "S18"].map(str::to_string)); // there is no sound
+    } else if !product.text("volund.toml").contains("midi_out = true") {
+        expected.insert("S21".to_string()); // no notes are sent
+    }
     if words.is_empty() {
         expected.extend(["S14", "P04"].map(str::to_string)); // just made, so there is no previous version
         assert_eq!(skipped, expected);
@@ -111,7 +116,7 @@ fn every_kind_of_product() {
             let bench = Bench::borrow();
             let product = bench.new_product(&["worn-blade", "--template", kind]);
             let mut unread = vec!["S03", "S14", "P04"]; // the latency cannot be read from a sound that spreads out. There is no previous version either
-            if ["synth", "convolution", "linear-eq"].contains(kind) {
+            if ["synth", "arpeggiator", "convolution", "linear-eq"].contains(kind) {
                 unread.push("S16"); // products that receive notes, or have a Job, do not use replay
             }
             make(&product, &["--quick"], &unread);
@@ -126,6 +131,15 @@ fn every_kind_of_product() {
 /// What volund listen says of a template. The numbers themselves are checked in tests/listen.rs
 fn listen(product: &Scene, kind: &str) {
     let said = product.json(&["listen"], 0);
+    if kind == "arpeggiator" {
+        // 1/16 at tempo 120 is 125 ms, of which 60 % rings. C, E and G over 2 octaves, from the bottom, for 2 seconds
+        let sent = said.at("sent").list();
+        let all: Vec<_> = sent.iter().map(|note| ["at_ms", "key", "long_ms"].map(|key| note.at(key).number().unwrap())).collect();
+        let keys = [60.0, 64.0, 67.0, 72.0, 76.0, 79.0];
+        let wanted: Vec<_> = (0..16_u8).map(|n| [125.0 * f64::from(n), keys[usize::from(n) % 6], 75.0]).collect();
+        assert_eq!(all, wanted);
+        return;
+    }
     let level = said.at("level").at("out_lufs").number().unwrap_or_else(|| panic!("{}", said.pretty()));
     assert!((-40.0..0.0).contains(&level), "{level}");
     if kind == "synth" {

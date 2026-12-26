@@ -1,0 +1,32 @@
+summary  = "{{押さえた和音を、曲の速さで 1 音ずつ弾く。音符を受けて、音符を出す|Plays the chord you hold one note at a time, in time with the song. Takes notes in and sends notes out}}"
+features = ["note-effect"]
+
+[[param]]
+id      = "rate"
+name    = "Rate"
+help    = "{{1 音の長さ。曲の拍にそろう|How long each step is. It stays on the beat of the song}}"
+steps   = ["1/4", "1/8", "1/8T", "1/16", "1/16T", "1/32"]
+default = "1/16"
+
+[[param]]
+id      = "order"
+name    = "Order"
+help    = "{{弾く順番。Played は、押した順|Which key comes next. Played is the order you pressed them in}}"
+steps   = ["Up", "Down", "Up Down", "Played", "Random"]
+default = "Up"
+
+[[param]]
+id      = "octaves"
+name    = "Octaves"
+help    = "{{何オクターブにわたって弾くか|How many octaves the notes run through}}"
+steps   = ["1", "2", "3", "4"]
+default = "2"
+
+[[param]]
+id      = "gate"
+name    = "Gate"
+help    = "{{1 音のうち、鳴らしておく割合。100 % で、次の音までつながる|How much of each step rings. At 100 % every note lasts until the next one}}"
+unit    = "%"
+min     = 5.0
+max     = 100.0
+default = 60.0

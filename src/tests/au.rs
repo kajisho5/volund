@@ -1578,7 +1578,7 @@ fn midi(message: Message) -> [u32; 3] {
             let x = 8192 + (x * 8192.0) as i32;
             [0xe0, x as u32 & 127, x as u32 >> 7]
         }
-        Message::Wheel(x) => [0xb0, 1, seven(x)],
+        Message::Wheel { channel, to } => [0xb0 | u32::from(channel), 1, seven(to)],
         Message::Cut { .. } => [0xb0, 120, 0],
         Message::Calm { .. } => [0xb0, 121, 0],
         Message::Lean { .. } | Message::Move { .. } | Message::Set { .. } => unreachable!(),
@@ -1587,6 +1587,50 @@ fn midi(message: Message) -> [u32; 3] {
 fn strike(face: Face, message: Message, time: usize) -> Answer {
     let [status, a, b] = midi(message);
     call!(face, Midi MIDI(status, a, b, time as u32))
+}
+
+/// What a product sends arrives at the host as MIDI, at the same times whatever the blocks
+#[test]
+fn au_notes_are_sent() {
+    unsafe extern "C" fn hear(user: *mut c_void, time: *const abi::Time, output: u32, list: *const abi::Packets) -> Answer {
+        assert!(!time.is_null() && output == 0);
+        // SAFETY: user is the list passed below, and the packets follow each other the way macOS prescribes
+        unsafe {
+            let all = &mut *user.cast::<Vec<(usize, Message)>>();
+            let mut from = list.cast::<u8>().add(4);
+            for _ in 0..list.cast::<u32>().read() {
+                let (time, length) = (from.cast::<u64>().read_unaligned(), from.add(8).cast::<u16>().read_unaligned() as usize);
+                let bytes: [u8; 3] = std::array::from_fn(|i| if i < length { from.add(10 + i).read() } else { 0 });
+                assert_eq!(length, if bytes[0] >> 4 == 13 { 2 } else { 3 });
+                all.push((time as usize, Message::from_midi(bytes).unwrap()));
+                from = from.add(10 + length);
+                if cfg!(target_arch = "aarch64") {
+                    from = from.add(from.align_offset(4));
+                }
+            }
+        }
+        Answer::OK
+    }
+    // MIDI has 7 bits for how hard a key was pressed
+    let whole: Vec<_> = notes::sending::plain_run().into_iter().map(|(time, message)| (time, Message::from_midi(message.to_midi().unwrap()).unwrap())).collect();
+    for length in [1, 64, 511, 4096] {
+        let mut host = Host::new(product_of::<notes::sending::Runner>(&notes::sending::RUNNING), &[]);
+        let mut all: Vec<(usize, Message)> = Vec::with_capacity(4096);
+        let listener = abi::MidiListener { hear: Some(hear), user: (&raw mut all).cast() };
+        assert_eq!(host.set(abi::MIDI_LISTENER, abi::GLOBAL, 0, &listener), Answer::OK);
+        assert_eq!(host.start(), Answer::OK);
+        let mut out = Audio::noise(notes::sending::FRAMES);
+        for at in (0..notes::sending::FRAMES).step_by(length) {
+            let (frames, first) = (length.min(notes::sending::FRAMES - at), all.len());
+            for (when, message) in notes::SONG.iter().filter(|x| (at..at + frames).contains(&x.0)) {
+                assert_eq!(strike(host.face, *message, when - at), Answer::OK);
+            }
+            host.block(at, frames, &mut out.0.each_mut().map(|c| c[at..].as_mut_ptr()));
+            all[first..].iter_mut().for_each(|x| x.0 += at);
+        }
+        assert_eq!(all, whole, "{length}");
+        assert!(out.is_quiet(0..out.len()), "this bus never has any sound");
+    }
 }
 
 #[test]

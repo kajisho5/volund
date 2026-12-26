@@ -7,6 +7,7 @@ use super::cost::{BUDGET, Case};
 use super::focus::TURNS as MOVES;
 use super::hand::{HANDS, TURNS as TOUCHES};
 use super::notes::fingers::{AXES, LIVES, ROLES, TURNS as FINGERS};
+use super::notes::sending::{CALLS, TONES};
 use super::notes::{EVENTS, situations};
 use super::order::{self, Chip, Step, Way};
 use super::rest::{STATES, TURNS};
@@ -15,6 +16,7 @@ use crate::GRID;
 use crate::dsp::convolution::{PIECES, Stage, fades, next as goes_on};
 use crate::runtime::keys::{Event, Key, Now, Tell, next};
 use crate::runtime::rest::{self, Do, State, Turn};
+use crate::runtime::sending::{Call, Say as Heard, Tone};
 use crate::runtime::touch::{self as finger, Axis, Life, Reach, Role, reach};
 use crate::view::bar::{self, Stand};
 use crate::view::button::{self, Feel, Push};
@@ -1264,6 +1266,85 @@ fn keys(english: bool) -> (Paper, Say) {
     (to, Say("鍵 1 つに起こりうることの全部。空いたマスはない", "Everything that can happen to a key. No cell is empty"))
 }
 
+// ---- The notes that a product sends (docs/design.md 7.7) ----
+
+/// Where the notes go in a product that sends some, and the table for one key (src/runtime/sending.rs)
+fn sending(english: bool) -> (Paper, Say) {
+    let mut to = Paper::new(english, 454.0);
+    // Three rows on the same clock: the keys, what the product sends, and what goes straight through during Bypass
+    let (left, long) = (EDGE + 170.0, WIDE - EDGE - 170.0 - EDGE - 6.0);
+    let x = |part: f32| left + long * part;
+    let (stop, on, off) = (x(0.36), x(0.58), x(0.86));
+    let note = |to: &mut Paper, from: f32, end: f32, y: f32| {
+        to.line(&format!("M{from} {y}H{end}"), 5.0, 1.0);
+        to.line(&format!("M{from} {}v12", y - 6.0), THIN, 1.0);
+    };
+    let (keys, sent) = (72.0, 142.0);
+    to.text(Say("届いた鍵", "Keys that arrive"), at(EDGE, keys - 5.0), BODY, 1.0, Left);
+    to.text(Say("製品が出す音符", "Notes that go out"), at(EDGE, sent - 5.0), BODY, 1.0, Left);
+    for (i, y) in [keys - 20.0, keys - 10.0, keys].into_iter().enumerate() {
+        note(&mut to, x(0.02) + 3.0 * i as f32, stop + 28.0, y);
+    }
+    note(&mut to, on + 34.0, on + 92.0, keys - 10.0);
+    let step = x(0.09) - x(0.0);
+    for i in 0..4_u8 {
+        let from = x(0.02) + 6.0 + step * f32::from(i);
+        // the last one is cut by the stop. It is VOLUND that lets go of it
+        note(&mut to, from, if i == 3 { stop } else { from + step * 0.6 }, sent - 10.0 * f32::from(i % 3));
+    }
+    note(&mut to, on + 34.0, on + 92.0, sent - 10.0);
+    to.dot(at(stop, sent), 7.5);
+    for (at_x, name) in [(stop, Say("再生が止まる", "Playback stops")), (on, Say("Bypass に入る", "Bypass goes on")), (off, Say("切る", "off"))] {
+        to.line(&format!("M{at_x} 34V{}", sent + 14.0), THIN, 0.35);
+        to.note(name, at(at_x + 6.0, 34.0), Left);
+    }
+    to.flow(&format!("M{} {}V{}", on + 34.0, keys + 2.0, sent - 22.0), 5.0, 2.4, 0.0);
+    let y = sent + 38.0;
+    to.note(Say("製品が 1 音ずつ弾く", "The product plays them one by one"), at(x(0.0), y), Left);
+    to.note(Say("鍵がそのまま通る", "Keys go straight through"), at(on + 6.0, y), Left);
+    let y = y + 26.0;
+    to.dot(at(x(0.0) + 5.0, y - 4.0), 5.0);
+    to.note(Say("製品が忘れた音符を、VOLUND が離す", "VOLUND lets go of a note that the product forgot"), at(x(0.0) + 18.0, y), Left);
+
+    let (side, wide, row, top) = (170.0, 184.0, 44.0, 322.0);
+    to.head(Say("出した音符の、鍵 1 つ", "One key of the notes sent"), at(EDGE, top - 76.0), Left);
+    let calls = [
+        (Call::Press, Say("製品が押す", "The product\npresses it")),
+        (Call::Lift, Say("製品が離す", "The product\nreleases it")),
+        (Call::Forget, Say("止まる、飛ぶ、\nBypass、壊れた", "Stop, jump, Bypass,\nor a broken product")),
+    ];
+    assert_eq!(calls.map(|x| x.0), CALLS);
+    for (i, (_, what)) in calls.iter().enumerate() {
+        to.text(*what, at(EDGE + side + wide * i as f32, top - 50.0), BODY, 1.0, Left);
+    }
+    to.line(&format!("M{EDGE} {}H{}", top - 20.0, WIDE - EDGE), THIN, 0.5);
+    let ring = |to: &mut Paper, tone: Tone, x: f32, y: f32| match tone {
+        Tone::Ringing => to.line(&format!("M{x} {y}h27"), 5.0, 1.0),
+        Tone::Silent => to.line(&format!("M{x} {y}h27"), THIN, 0.4),
+    };
+    for (j, (tone, what)) in [(Tone::Silent, Say("静か", "Silent")), (Tone::Ringing, Say("鳴っている", "Ringing"))].into_iter().enumerate() {
+        assert_eq!(tone, TONES[j]);
+        let y = top + 12.0 + row * j as f32;
+        ring(&mut to, tone, EDGE, y);
+        to.text(what, at(EDGE + 40.0, y + 5.0), BODY, 1.0, Left);
+        for (i, (call, _)) in calls.iter().enumerate() {
+            let x = EDGE + side + wide * i as f32;
+            let (after, say) = crate::runtime::sending::next(tone, *call);
+            ring(&mut to, after, x, y);
+            let what = match say {
+                Heard::Nothing => Say("何も言わない", "Nothing is said"),
+                Heard::On => Say("押す", "Press"),
+                Heard::Off => Say("離す", "Release"),
+                Heard::Again => Say("離して、押す", "Release, then press"),
+            };
+            to.note(what, at(x + 38.0, y + 5.0), Left);
+        }
+    }
+    let y = to.tall - 18.0;
+    to.note(Say("太い線は鳴っている鍵。文字は、次の楽器に伝えること", "A bold line is a key that rings. The words are what the next instrument is told"), at(EDGE, y), Left);
+    (to, Say("音符を出す製品。出した音符は、必ず 1 回ずつ離れる", "A product that sends notes. Each one it sends is released, once"))
+}
+
 // ---- What a finger does to a single note (docs/design.md 7.7) ----
 
 /// All of it comes from the two tables that the real code looks up (reach() and next() in src/runtime/touch.rs)
@@ -1907,7 +1988,7 @@ fn knob(english: bool) -> (Paper, Say) {
 const MARKS_HEAD: Type = Type { size: 13.0, weight: 560.0, gap: 0.0 };
 
 type Figure = fn(bool) -> (Paper, Say);
-const FIGURES: [(&str, Figure); 36] = [("pieces", pieces), ("over", over), ("blueprint", blueprint), ("freeze", freeze), ("make", make), ("alone", alone), ("foot", foot), ("focus", focus), ("guard", guard), ("suite", suite), ("core", other), ("library", library), ("windowless", windowless), ("install", install), ("listen", listen), ("probe", probe), ("inside", inside), ("paths", paths), ("notes", notes), ("keys", keys), ("fingers", fingers), ("weight", weight), ("rests", rests), ("job", job), ("saved", saved), ("touch", touch), ("press", press), ("sounds", sounds), ("letters", letters_from), ("meters", meters), ("change", change), ("button", button), ("piece", piece), ("list", list), ("sheath", sheath), ("knob", knob)];
+const FIGURES: [(&str, Figure); 37] = [("pieces", pieces), ("over", over), ("blueprint", blueprint), ("freeze", freeze), ("make", make), ("alone", alone), ("foot", foot), ("focus", focus), ("guard", guard), ("suite", suite), ("core", other), ("library", library), ("windowless", windowless), ("install", install), ("listen", listen), ("probe", probe), ("inside", inside), ("paths", paths), ("notes", notes), ("keys", keys), ("fingers", fingers), ("sending", sending), ("weight", weight), ("rests", rests), ("job", job), ("saved", saved), ("touch", touch), ("press", press), ("sounds", sounds), ("letters", letters_from), ("meters", meters), ("change", change), ("button", button), ("piece", piece), ("list", list), ("sheath", sheath), ("knob", knob)];
 
 /// All the figures: (file name, contents)
 fn figures() -> Vec<(String, String)> {

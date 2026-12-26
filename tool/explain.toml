@@ -385,6 +385,23 @@ fn touch(&mut self, _: &Params, _: &Context, touch: &Touch) {
     self.voices.touch(touch);
 }"""
 
+[S21]
+title = ["出す音符が、決まらない", "The notes that are sent are not reliable"]
+why = [
+  "ブロックの長さや、流した回数で、出す音符か、その時刻が変わる。process() を呼ばれた回数や、時計、毎回違う乱数から決めているとき。または、audio.midi_out = true なのに、1 つも出していない。",
+  "The notes, or their times, change with the block length or from one pass to the next. They are decided by how often process() was called, by a clock, or by random numbers that differ each time. Or audio.midi_out is true and no note is ever sent.",
+]
+fix = [
+  "曲の位置（b.transport() と b.offset()）か、サンプルの数から決める。乱数は、段の番号や cx.grid() から作る。音符を出さないなら audio.midi_out を消す。何が出たかは volund listen で見られる（note-effect のとき）。",
+  "Decide them from the position in the song (b.transport() and b.offset()), or by counting samples. Make random numbers from the number of the step or from cx.grid(). If the product sends no notes, remove audio.midi_out. In a note-effect, volund listen shows what was sent.",
+]
+example = """
+let beats = b.transport().tempo / 60.0 / f64::from(b.rate());  // in one sample
+for i in 0..b.frames() {
+    let beat = b.transport().beat + (b.offset() + i) as f64 * beats;
+    // ...
+}"""
+
 [S19]
 title = ["窓のボタンを押したあとの動きがおかしい", "Pressing a button in the window does not work as it should"]
 why = [

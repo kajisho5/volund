@@ -50,9 +50,10 @@ pub fn code(seed: &str) -> String {
     [26, LETTERS.len(), LETTERS.len(), LETTERS.len()].map(&mut next).iter().collect()
 }
 
-/// The kind of the AU: effect, effect that also takes notes, instrument
+/// The kind of the AU: effect, effect that also takes notes, instrument, notes only
 fn au_type(project: &Project) -> &'static str {
     match (project.instrument, project.notes) {
+        _ if project.silent => "aumi",
         (true, _) => "aumu",
         (false, true) => "aumf",
         _ => "aufx",

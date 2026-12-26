@@ -393,6 +393,7 @@ impl Instance {
     /// It panicked while computing sound. Until the next activate(), it makes no more sound
     pub(crate) fn fail(&self, stage: &mut Stage) {
         stage.spoiled = true;
+        stage.engine.hang_up();
         self.active.store(false, Ordering::Relaxed);
         self.failed.store(true, Ordering::Relaxed);
         self.ask(ASK_REPORT);
@@ -656,6 +657,17 @@ impl Stage {
     }
     pub(crate) fn has_sounded(&self) -> bool {
         self.engine.has_sounded()
+    }
+
+    // ---- notes the product sent ----
+
+    #[inline]
+    pub(crate) fn has_sent(&self) -> bool {
+        self.engine.has_sent()
+    }
+    /// Tells them in the order of time, with `say(samples from the start of the block, message)`
+    pub(crate) fn tell_sent(&mut self, say: impl FnMut(usize, Message)) {
+        self.engine.tell_sent(say);
     }
 
     // ---- values the product gave to write(), and values moved in the window ----

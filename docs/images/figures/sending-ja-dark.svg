@@ -1,0 +1,61 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 454" width="760" height="454" fill="none" color="#eceef1" style="--alarm:#ff522e" font-family="Geist,'Hiragino Sans','Noto Sans JP','Noto Sans CJK JP','Yu Gothic UI',sans-serif" role="img">
+<title>音符を出す製品。出した音符は、必ず 1 回ずつ離れる</title>
+<style>@keyframes go{to{offset-distance:100%}}.go{offset-rotate:0deg;animation:go linear infinite}@media(prefers-reduced-motion:reduce){.go{display:none}}</style>
+<defs>
+</defs>
+<text x="20" y="67" font-size="13" font-weight="400" text-anchor="start" fill="currentColor">届いた鍵</text>
+<text x="20" y="137" font-size="13" font-weight="400" text-anchor="start" fill="currentColor">製品が出す音符</text>
+<path d="M200.88 52H413.84003" stroke="currentColor" stroke-width="5"/>
+<path d="M200.88 46v12" stroke="currentColor" stroke-width="1.2"/>
+<path d="M203.88 62H413.84003" stroke="currentColor" stroke-width="5"/>
+<path d="M203.88 56v12" stroke="currentColor" stroke-width="1.2"/>
+<path d="M206.88 72H413.84003" stroke="currentColor" stroke-width="5"/>
+<path d="M206.88 66v12" stroke="currentColor" stroke-width="1.2"/>
+<path d="M539.52 62H597.52" stroke="currentColor" stroke-width="5"/>
+<path d="M539.52 56v12" stroke="currentColor" stroke-width="1.2"/>
+<path d="M206.88 142H236.25601" stroke="currentColor" stroke-width="5"/>
+<path d="M206.88 136v12" stroke="currentColor" stroke-width="1.2"/>
+<path d="M255.84001 132H285.216" stroke="currentColor" stroke-width="5"/>
+<path d="M255.84001 126v12" stroke="currentColor" stroke-width="1.2"/>
+<path d="M304.80002 122H334.17603" stroke="currentColor" stroke-width="5"/>
+<path d="M304.80002 116v12" stroke="currentColor" stroke-width="1.2"/>
+<path d="M353.76 142H385.84003" stroke="currentColor" stroke-width="5"/>
+<path d="M353.76 136v12" stroke="currentColor" stroke-width="1.2"/>
+<path d="M539.52 132H597.52" stroke="currentColor" stroke-width="5"/>
+<path d="M539.52 126v12" stroke="currentColor" stroke-width="1.2"/>
+<circle cx="385.84003" cy="142" r="7.5" fill="currentColor"/>
+<path d="M385.84003 34V156" stroke="currentColor" stroke-width="1.2" stroke-opacity="0.35"/>
+<text x="391.84003" y="34" font-size="13" font-weight="400" text-anchor="start" fill="currentColor" fill-opacity="0.6">再生が止まる</text>
+<path d="M505.52 34V156" stroke="currentColor" stroke-width="1.2" stroke-opacity="0.35"/>
+<text x="511.52" y="34" font-size="13" font-weight="400" text-anchor="start" fill="currentColor" fill-opacity="0.6">Bypass に入る</text>
+<path d="M657.83997 34V156" stroke="currentColor" stroke-width="1.2" stroke-opacity="0.35"/>
+<text x="663.83997" y="34" font-size="13" font-weight="400" text-anchor="start" fill="currentColor" fill-opacity="0.6">切る</text>
+<circle class="go" r="5" fill="currentColor" style="offset-path:path('M539.52 74V120');animation-duration:2.4s;animation-delay:-0s"/>
+<text x="190" y="180" font-size="13" font-weight="400" text-anchor="start" fill="currentColor" fill-opacity="0.6">製品が 1 音ずつ弾く</text>
+<text x="511.52" y="180" font-size="13" font-weight="400" text-anchor="start" fill="currentColor" fill-opacity="0.6">鍵がそのまま通る</text>
+<circle cx="195" cy="202" r="5" fill="currentColor"/>
+<text x="208" y="206" font-size="13" font-weight="400" text-anchor="start" fill="currentColor" fill-opacity="0.6">製品が忘れた音符を、VOLUND が離す</text>
+<text x="20" y="246" font-size="15" font-weight="600" text-anchor="start" fill="currentColor">出した音符の、鍵 1 つ</text>
+<text x="190" y="272" font-size="13" font-weight="400" text-anchor="start" fill="currentColor">製品が押す</text>
+<text x="374" y="272" font-size="13" font-weight="400" text-anchor="start" fill="currentColor">製品が離す</text>
+<text x="558" y="272" font-size="13" font-weight="400" text-anchor="start" fill="currentColor">止まる、飛ぶ、</text>
+<text x="558" y="290" font-size="13" font-weight="400" text-anchor="start" fill="currentColor">Bypass、壊れた</text>
+<path d="M20 302H740" stroke="currentColor" stroke-width="1.2" stroke-opacity="0.5"/>
+<path d="M20 334h27" stroke="currentColor" stroke-width="1.2" stroke-opacity="0.4"/>
+<text x="60" y="339" font-size="13" font-weight="400" text-anchor="start" fill="currentColor">静か</text>
+<path d="M190 334h27" stroke="currentColor" stroke-width="5"/>
+<text x="228" y="339" font-size="13" font-weight="400" text-anchor="start" fill="currentColor" fill-opacity="0.6">押す</text>
+<path d="M374 334h27" stroke="currentColor" stroke-width="1.2" stroke-opacity="0.4"/>
+<text x="412" y="339" font-size="13" font-weight="400" text-anchor="start" fill="currentColor" fill-opacity="0.6">何も言わない</text>
+<path d="M558 334h27" stroke="currentColor" stroke-width="1.2" stroke-opacity="0.4"/>
+<text x="596" y="339" font-size="13" font-weight="400" text-anchor="start" fill="currentColor" fill-opacity="0.6">何も言わない</text>
+<path d="M20 378h27" stroke="currentColor" stroke-width="5"/>
+<text x="60" y="383" font-size="13" font-weight="400" text-anchor="start" fill="currentColor">鳴っている</text>
+<path d="M190 378h27" stroke="currentColor" stroke-width="5"/>
+<text x="228" y="383" font-size="13" font-weight="400" text-anchor="start" fill="currentColor" fill-opacity="0.6">離して、押す</text>
+<path d="M374 378h27" stroke="currentColor" stroke-width="1.2" stroke-opacity="0.4"/>
+<text x="412" y="383" font-size="13" font-weight="400" text-anchor="start" fill="currentColor" fill-opacity="0.6">離す</text>
+<path d="M558 378h27" stroke="currentColor" stroke-width="1.2" stroke-opacity="0.4"/>
+<text x="596" y="383" font-size="13" font-weight="400" text-anchor="start" fill="currentColor" fill-opacity="0.6">離す</text>
+<text x="20" y="436" font-size="13" font-weight="400" text-anchor="start" fill="currentColor" fill-opacity="0.6">太い線は鳴っている鍵。文字は、次の楽器に伝えること</text>
+</svg>

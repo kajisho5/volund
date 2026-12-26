@@ -10,6 +10,7 @@ mod buttons;
 mod check;
 mod clap;
 mod fingers;
+pub mod letters;
 mod library;
 mod listen;
 mod look;
@@ -62,19 +63,27 @@ fn open(b: &Bench) -> Done<Verdict> {
     Ok(passed(say!("つまみ {} 個、{}", "{} parameters, {}", b.params.len(), channels)))
 }
 
+/// The checks that compare sound. On silence they would pass without having looked at anything
+const SOUND: [&str; 16] = ["S01", "S02", "S03", "S04", "S05", "S06", "S08", "S09", "S10", "S12", "S13", "S14", "S15", "S17", "S18", "S20"];
+
 /// Checks one item, prints the result, and then closes the plug-in. Even if closing crashes, the result stays
 fn examine(path: &Path, code: &str, check: Check, options: Options) -> Done<()> {
     let is_vst3 = path.extension().is_some_and(|x| x == "vst3");
     let module = if is_vst3 { vst3::open(path, &options.which)? } else { clap::open(path, &options.which)? };
     let mut bench = Bench::new(&*module, options)?;
     bench.patient = !matches!(code, "S07" | "S11" | "R01");
-    print(code, &check(&bench)?);
+    let verdict = if bench.silent && SOUND.contains(&code) {
+        check::skipped(say!("この製品は音を出さない。音符は S21 が見る", "This product makes no sound. S21 looks at its notes"))
+    } else {
+        check(&bench)?
+    };
+    print(code, &verdict);
     Ok(())
 }
 
 /// The words of the command. None if they are not understood
 fn read(args: &[OsString]) -> Option<(OsString, &'static str, Check, Options)> {
-    let mut options = Options { which: Which::default(), rate: 48000.0, mix: None, frame: Vec::new(), limit: None, songs: PathBuf::new(), out: PathBuf::new(), new: None, actions: Vec::new(), saves: false, mpe: false, look: look::Wish::default() };
+    let mut options = Options { which: Which::default(), rate: 48000.0, mix: None, frame: Vec::new(), limit: None, songs: PathBuf::new(), out: PathBuf::new(), new: None, actions: Vec::new(), saves: false, mpe: false, silent: false, look: look::Wish::default() };
     let mut plain = Vec::new();
     let mut args = args.iter().cloned();
     while let Some(arg) = args.next() {
@@ -96,6 +105,7 @@ fn read(args: &[OsString]) -> Option<(OsString, &'static str, Check, Options)> {
             Some("--new") => options.new = Some(value()?),
             Some("--saves") => options.saves = true,
             Some("--mpe") => options.mpe = true,
+            Some("--silent") => options.silent = true,
             Some("--actions") => options.actions = value()?.split(',').map(str::to_string).collect(),
             Some("--set") => {
                 let text = value()?;
@@ -110,7 +120,7 @@ fn read(args: &[OsString]) -> Option<(OsString, &'static str, Check, Options)> {
     }
     let [path, code] = <[OsString; 2]>::try_from(plain).ok()?;
     let open: check::Items = &[("open", open)];
-    let mut items = [open, sound::ITEMS, replay::ITEMS, buttons::ITEMS, fingers::ITEMS, state::ITEMS, songs::ITEMS, safety::ITEMS, window::ITEMS, look::ITEMS, listen::ITEMS].into_iter().flatten();
+    let mut items = [open, sound::ITEMS, replay::ITEMS, buttons::ITEMS, fingers::ITEMS, letters::ITEMS, state::ITEMS, songs::ITEMS, safety::ITEMS, window::ITEMS, look::ITEMS, listen::ITEMS].into_iter().flatten();
     let (code, check) = items.find(|item| code == item.0)?;
     Some((path, code, *check, options))
 }

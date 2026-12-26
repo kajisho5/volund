@@ -1,6 +1,7 @@
 //! Reading what the official checkers say (docs/spec.md, chapter 15). Running them is checked by tests/temper.rs
 
-use crate::host::{Answer, Doubt};
+use crate::host::plugin::Letter;
+use crate::host::{Answer, Doubt, letters};
 use crate::temper::au_failures;
 
 /// The form in which auval writes, cut short
@@ -71,4 +72,29 @@ fn what_is_really_slow_is_told_soon() {
     let (answer, now) = weighed(2.0, 0.3, |now| 3.0 + (now * 7.0).sin());
     assert!(answer == Answer::Over && (20.0..21.0).contains(&now), "{answer:?} after {now:.1} s");
     assert_eq!(weighed(2.0, 6.0, |_| 3.0), (Answer::Over, 30.0));
+}
+
+/// S21 sees each way in which a note can be wrong. VOLUND prevents most of them, so no sample product can bring them up
+#[test]
+fn notes_in_turns() {
+    let letter = |time, key, on: bool| Letter { time, channel: 0, key, force: on.then_some(1.0), fits: true };
+    let (press, lift) = (|time, key| letter(time, key, true), |time, key| letter(time, key, false));
+    let title = |song: &[Letter], after: &[Letter]| letters::unpaired(song, after).map(|(title, ..)| title);
+
+    assert_eq!(title(&[], &[]), None);
+    assert_eq!(title(&[press(0, 60), press(0, 64), lift(9, 60), press(9, 60), lift(9, 64)], &[lift(0, 60)]), None);
+    assert_eq!(title(&[press(0, 60), Letter { channel: 1, ..press(0, 60) }, lift(5, 60), Letter { channel: 1, ..lift(5, 60) }], &[]), None);
+    assert_eq!(title(&[], &[press(0, 60), lift(5, 60), press(6, 62)]), None); // begun after the host has stopped
+
+    for (song, after, says) in [
+        (vec![press(0, 60), press(5, 60)], vec![], "pressed again"),
+        (vec![lift(0, 60)], vec![], "was not pressed"),
+        (vec![press(0, 60), Letter { channel: 1, ..lift(5, 60) }], vec![], "was not pressed"),
+        (vec![press(0, 60), press(0, 64), lift(5, 64)], vec![], "go on ringing"),
+        (vec![press(0, 60)], vec![press(0, 62), lift(5, 62)], "go on ringing"),
+        (vec![press(0, 60), Letter { fits: false, ..lift(5, 60) }], vec![], "outside the block"),
+    ] {
+        let found = title(&song, &after);
+        assert!(found.as_ref().is_some_and(|title| title.contains(says)), "{says}: {found:?}");
+    }
 }

@@ -20,6 +20,7 @@ pub(crate) mod replay;
 pub(crate) mod rest;
 pub(crate) mod room;
 pub(crate) mod samples;
+pub(crate) mod sending;
 pub mod sounds;
 pub(crate) mod state;
 #[cfg(any(test, target_os = "macos", volund_app))]

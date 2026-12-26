@@ -1,7 +1,7 @@
 //! A product whose sound is written in another language (docs/spec.md 6.9). The shapes here are those of `build/core.h`,
 //! which the tool makes from tool/core.h. Change them only together: src/tests/foreign.rs compares the two
 
-use crate::effect::{Block, Context, Effect, GRID, MAX_CHANNELS, Note, Setup, Touch, Transport};
+use crate::effect::{Block, Context, Effect, GRID, MAX_CHANNELS, Note, Setup, Touch, Transport, no_sender};
 use crate::glue::Knobs;
 use crate::memory::NoMemory;
 use crate::params::{Choice, Knob, Level, Range, Readout, Saved, Steps};
@@ -101,6 +101,7 @@ pub(crate) struct Door {
     pub progress: unsafe extern "C" fn(*const WiredContext, u32, f32),
     pub write: unsafe extern "C" fn(*const WiredContext, u32, f64),
     pub keep: unsafe extern "C" fn(*const WiredContext, *const WiredSaved, *const f32),
+    pub send: unsafe extern "C" fn(*const WiredContext, u32, *const WiredNote),
 }
 
 /// `volund_block`
@@ -258,10 +259,17 @@ impl<P: Wired> Foreign<P> {
         call(room.as_ptr())
     }
 
-    const DOOR: Door = Door { transport, grid, bend, wheel, show, pressed, progress: progress::<P>, write, keep };
+    const DOOR: Door = Door { transport, grid, bend, wheel, show, pressed, progress: progress::<P>, write, keep, send };
     #[inline]
     fn context(cx: &Context) -> WiredContext {
         WiredContext { door: const { &Self::DOOR }, inside: std::ptr::from_ref(cx).cast(), rate: cx.rate() }
+    }
+    /// After a call that can send notes
+    #[inline]
+    fn check(cx: &Context) {
+        if cx.misused.get() {
+            no_sender()
+        }
     }
 }
 
@@ -312,6 +320,7 @@ impl<P: Wired> Effect for Foreign<P> {
         if let Some(control) = self.table.and_then(|t| t.control) {
             // SAFETY: the same
             Self::lend(p, |p| unsafe { control(self.it, p, &Self::context(cx)) });
+            Self::check(cx);
         }
     }
     fn note(&mut self, p: &P, cx: &Context, note: &Note) {
@@ -319,6 +328,7 @@ impl<P: Wired> Effect for Foreign<P> {
             let note = WiredNote { hz: note.hz(), force: note.force, bend: note.bend, press: note.press, slide: note.slide, key: note.key, channel: note.channel, on: note.on };
             // SAFETY: the same
             Self::lend(p, |p| unsafe { play(self.it, p, &Self::context(cx), &note) });
+            Self::check(cx);
         }
     }
     fn touch(&mut self, p: &P, cx: &Context, touch: &Touch) {
@@ -326,6 +336,7 @@ impl<P: Wired> Effect for Foreign<P> {
             let touch = WiredTouch { bend: touch.bend, press: touch.press, slide: touch.slide, key: touch.key, channel: touch.channel };
             // SAFETY: the same
             Self::lend(p, |p| unsafe { follow(self.it, p, &Self::context(cx), &touch) });
+            Self::check(cx);
         }
     }
     #[inline]
@@ -344,6 +355,7 @@ impl<P: Wired> Effect for Foreign<P> {
         }
         // SAFETY: the same. Every pointer in block is good for `frames` samples until this returns, and input and output are never the same place
         Self::lend(p, |p| unsafe { process(self.it, p, &block) });
+        Self::check(b.cx);
     }
     fn latency(&self, p: &P) -> usize {
         // SAFETY: the same
@@ -413,6 +425,14 @@ unsafe extern "C" fn write(cx: *const WiredContext, slot: u32, x: f64) {
     }
 }
 
+unsafe extern "C" fn send(cx: *const WiredContext, i: u32, note: *const WiredNote) {
+    // SAFETY: the same, and the header says that `note` is a note
+    let (cx, WiredNote { force, key, channel, on, .. }) = unsafe { (inside(cx), *note) };
+    if cx.sender.is_none() {
+        return cx.misused.set(true);
+    }
+    cx.send_at(i as usize, &Note { channel, force, ..if on { Note::on(key, force) } else { Note::off(key) } });
+}
 unsafe extern "C" fn keep(cx: *const WiredContext, saved: *const WiredSaved, x: *const f32) {
     // SAFETY: the same, and the header says that `saved` is a member of `core_params` and that `x` has `count` numbers
     let (cx, now, x) = unsafe {

@@ -46,8 +46,16 @@ pub fn run(args: &Args, report: &mut Report) -> Done<()> {
     let items = |said: &Value| if let Value::Table(table) = said { table.items.clone() } else { Vec::new() };
     items(&now).into_iter().filter(|item| kept(&item.key)).for_each(|item| data.set(&item.key, without_spectrum(&item.value)));
     let is_instrument = !now.at("notes").list().is_empty();
-    report.summary = if is_instrument { instrument_in_short(&data) } else { effect_in_short(&data) };
-    let mut text = if is_instrument { instrument_lines(&data) } else { effect_lines(&data) };
+    report.summary = match () {
+        () if project.silent => sent_in_short(&data),
+        () if is_instrument => instrument_in_short(&data),
+        () => effect_in_short(&data),
+    };
+    let mut text = match () {
+        () if project.silent => sent_lines(&data),
+        () if is_instrument => instrument_lines(&data),
+        () => effect_lines(&data),
+    };
     if let (Some(before), Some(earlier)) = (&before, &earlier) {
         let changes = changes(&now, before);
         report.summary = match &changes[..] {
@@ -66,6 +74,9 @@ pub fn run(args: &Args, report: &mut Report) -> Done<()> {
     report.text = text.join("\n");
     report.extra = items(&data).into_iter().filter_map(|item| Some((KEYS.into_iter().find(|key| *key == item.key)?, item.value))).collect();
 
+    if project.silent {
+        return Ok(()); // there is no sound to draw
+    }
     let folder = folder(args);
     let spectrum = |said: &Value| -> Vec<f64> {
         let of = if is_instrument { said.at("notes").list().get(2).cloned().unwrap_or(Value::Null) } else { said.at("sine_1k_-18").clone() };
@@ -82,8 +93,8 @@ pub fn run(args: &Args, report: &mut Report) -> Done<()> {
 }
 
 /// Everything that can be in the answer, in the order in which it is there
-const KEYS: [&str; 16] = [
-    "settings", "rate", "level", "sides", "sine_1k_-18", "sine_1k_-6", "response_db", "alias_db", "intermod_db", "latency_samples", "pulse", "swing", "notes", "noise_dbfs", "compared_with", "differences",
+const KEYS: [&str; 17] = [
+    "settings", "rate", "level", "sides", "sine_1k_-18", "sine_1k_-6", "response_db", "alias_db", "intermod_db", "latency_samples", "pulse", "swing", "notes", "sent", "noise_dbfs", "compared_with", "differences",
 ];
 
 fn answer(words: Vec<OsString>, report: &mut Report) -> Done<Value> {
@@ -122,8 +133,8 @@ fn without_spectrum(value: &Value) -> Value {
 /// A WAV through the product. What comes out is written next to the images, and measured like any finished sound
 fn song(args: &Args, project: &Project, lock: &Lock, file: &Path, shared: Vec<OsString>, report: &mut Report) -> Done<()> {
     let (wave, name) = listen::load(args, "--input", report)?;
-    if project.instrument {
-        let title = pick("楽器には、音を通せない", "no sound can be sent through an instrument");
+    if project.instrument || project.silent {
+        let title = pick("音の入力がない製品には、音を通せない", "no sound can be sent through a product without an audio input");
         return report.stop(USAGE, Problem::new("usage", title).fix(pick("--input を外すと、音符を弾いて測る", "without --input, it plays notes and measures them")));
     }
     let folder = folder(args);
@@ -208,6 +219,21 @@ fn instrument_in_short(data: &Value) -> String {
     let lufs = level(data.at("level").at("out_lufs"));
     let less = if silent > 0 { say!("。高さの分からない音 {silent}", "; {silent} notes without a clear pitch") } else { String::new() };
     say!("音程のずれは {cents:.1} セントまで、{lufs} LUFS{less}", "in tune within {cents:.1} cents, {lufs} LUFS{less}")
+}
+fn sent_in_short(data: &Value) -> String {
+    let all = data.at("sent").list();
+    if all.is_empty() {
+        return pick("和音を 2 秒押さえても、音符が 1 つも出ない", "no notes come out while a chord is held for 2 seconds").into();
+    }
+    let keys: std::collections::BTreeSet<_> = all.iter().filter_map(|note| note.at("key").whole()).collect();
+    say!("和音を 2 秒押さえると、音符が {0} 個（高さは {1} 通り）", "{0} notes on {1} different keys while a chord is held for 2 seconds", all.len(), keys.len())
+}
+fn sent_lines(data: &Value) -> Vec<String> {
+    let one = |note: &Value| {
+        let long = note.at("long_ms").number().map_or(pick("鳴ったまま", "never released").into(), |ms| say!("{ms:.1} ms 鳴る", "{ms:.1} ms long"));
+        named(&format!("{:.1} ms", note.at("at_ms").number().unwrap_or(0.0)), &say!("鍵 {0}、強さ {1}、{long}", "key {0}, force {1}, {long}", note.at("key"), note.at("force")))
+    };
+    data.at("sent").list().iter().map(one).collect()
 }
 fn effect_lines(data: &Value) -> Vec<String> {
     let mut out = Vec::new();

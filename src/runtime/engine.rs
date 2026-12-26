@@ -121,6 +121,10 @@ pub(crate) struct Engine {
     replay: Option<Box<Replay>>, // the replay memory. Light products do not use it
     wire: Option<Arc<Wire>>,     // the wire that carries sound and values to the window
     watched: bool,               // whether the window watches this block
+    sends: bool,                 // whether the product sends notes
+    sent: bool,                  // whether there are any that the host has not been told yet
+    silent: bool,                // no sound comes out of the product, only notes. Then `sends` holds too, and with it `careful`
+    careful: bool,               // whether the window watches or notes are sent. Then there is something to look after in every cell
     drop: Option<usize>,         // the first of the readouts of gain reduction
     presses: Box<[u8]>,          // for each button, how many presses have not reached the product yet
     pressing: bool,              // whether there are any, or a finger moves on a key
@@ -129,7 +133,7 @@ pub(crate) struct Engine {
     touches: Option<Box<Touches>>, // only for products with audio.mpe
     notes: Vec<Note>,            // notes that have not reached the product yet. They are handed over just before the next sample. The room is taken at the beginning
     noted: bool,                 // whether there are any
-    sounding: u32,               // the number of keys whose release the product has not been told yet. While it is not 0, there is no rest
+    sounding: u32,               // the number of keys whose release the product has not been told yet, and of notes it sent and has not released. While it is not 0, there is no rest
     #[cfg(test)]
     pub(crate) short: [u32; 2], // the cells done by the short path, and the cells passed without computing
 }
@@ -162,12 +166,12 @@ impl Engine {
             });
         }
         Engine {
-            core, frame, homes, params, sidechain: info.sidechain, can_replay: info.replay && !info.notes && info.saved.is_empty(), plan: Plan::default(),
+            core, frame, homes, params, sidechain: info.sidechain, can_replay: info.replay && !info.notes && !info.sends && info.saved.is_empty(), plan: Plan::default(),
             rate: 48000.0, beats_per_sample: 0.0, channels: 2, phase: 0, quiet: 0, state: State::Running,
             grid_quiet: true, side_on: false, sounded: false, broken: false, cut: false, placed: false, trusted: true,
             bar: 0.0, song: 0, count: -1, transport: Transport::default(), stale: false, tail: 0.0, tail_tempo: 0.0, faults: 0,
             rows: Rows([[0.0; GRID]; MAX_CHANNELS * 2]), spare: Spare([[0.0; GRID]; MAX_CHANNELS]), replay: None,
-            wire: None, watched: false, drop, presses: vec![0; info.actions.len()].into(), pressing: false, handed: false,
+            wire: None, watched: false, sends: info.sends, sent: false, silent: info.silent, careful: false, drop, presses: vec![0; info.actions.len()].into(), pressing: false, handed: false,
             keys: info.notes.then(Keys::new), touches: (info.notes && info.mpe).then(|| Box::new(Touches::new())), notes: Vec::with_capacity(if info.notes { NOTES + 1 + MOST } else { 0 }), noted: false, sounding: 0,
             #[cfg(test)]
             short: [0; 2],
@@ -258,6 +262,26 @@ impl Engine {
     pub(crate) fn has_writes(&self) -> bool {
         self.phase == 0 && self.core.has_writes()
     }
+    /// Whether the product sent notes that the host has not been told yet
+    #[inline]
+    pub(crate) fn has_sent(&self) -> bool {
+        self.sent
+    }
+    /// The product panicked. The notes it sent are released
+    pub(crate) fn hang_up(&mut self) {
+        if let Some(sender) = self.core.sender() {
+            sender.forget();
+            self.sent = sender.has_news();
+        }
+    }
+    /// Tells them in the order of time: (samples from the start of the block, message)
+    pub(crate) fn tell_sent(&mut self, say: impl FnMut(usize, Message)) {
+        if let Some(sender) = self.core.sender() {
+            sender.tell(say);
+        }
+        self.sent = false;
+        self.count_sounding();
+    }
     /// A value the product gave to write(): (which parameter, host value). None when there are no more
     pub(crate) fn next_write(&mut self) -> Option<(usize, f64)> {
         let (knob, x) = self.core.next_write()?;
@@ -311,10 +335,13 @@ impl Engine {
         if is_for_all {
             self.core.wheels().take(message, self.rate);
         }
+        if let Some(sender) = self.core.sender() {
+            sender.hand_on(message);
+        }
         if self.notes.len() > NOTES {
             self.tell_notes(); // this many never come within one sample. Even so, hand them over early so that none is lost
         }
-        let bypass = self.state == State::Bypassed;
+        let bypass = self.state == State::Bypassed && !self.sends; // a product that sends notes lets them through during Bypass
         let Some(keys) = &mut self.keys else { return };
         let id = if let Message::On { id, .. } = message { id } else { -1 };
         keys.take(message, bypass, |note| {
@@ -323,14 +350,20 @@ impl Engine {
             }
             self.notes.push(note);
         });
-        self.sounding = keys.sounding();
+        self.count_sounding();
         self.noted = !self.notes.is_empty();
+    }
+    fn count_sounding(&mut self) {
+        self.sounding = self.keys.as_ref().map_or(0, Keys::sounding) + self.core.sender().map_or(0, |sender| sender.ringing());
     }
     #[cold]
     fn tell_notes(&mut self) {
         self.turn(Turn::Sound);
         if self.state != State::Running {
-            return self.forget_notes(Event::Bypass);
+            let Some(sender) = self.core.sender() else { return self.forget_notes(Event::Bypass) };
+            self.notes.drain(..).for_each(|note| sender.send(0, &note));
+            self.noted = false;
+            return;
         }
         for mut note in self.notes.drain(..) {
             if let Some(touches) = &mut self.touches {
@@ -345,8 +378,12 @@ impl Engine {
         self.notes.clear();
         if let Some(keys) = &mut self.keys {
             keys.all(event, self.state == State::Bypassed);
-            (self.noted, self.sounding) = (false, keys.sounding());
+            self.noted = false;
         }
+        if let Some(sender) = self.core.sender() {
+            sender.forget();
+        }
+        self.count_sounding();
         if let Some(touches) = &mut self.touches {
             touches.forget();
         }
@@ -601,6 +638,9 @@ impl Engine {
     }
     #[cold]
     fn empty(&mut self) {
+        if self.sends {
+            self.forget_notes(Event::Bypass); // those that went straight through during Bypass
+        }
         self.core.knobs.tell_all(true);
         self.core.start_over();
         if let Some(replay) = &mut self.replay {
@@ -635,7 +675,13 @@ impl Engine {
         let silent = std::array::from_fn(|c| if c < self.channels { &zeros[..self.phase] } else { &[][..] });
         let [l, r] = &mut self.spare.0;
         let out = [&mut l[..self.phase], if self.channels > 1 { &mut r[..self.phase] } else { &mut [] }];
+        if let Some(sender) = self.core.sender() {
+            sender.catch_up(true);
+        }
         self.core.process(silent, self.side_on.then_some(silent), out, 0);
+        if let Some(sender) = self.core.sender() {
+            sender.catch_up(false);
+        }
     }
 
     // ---- sound ----
@@ -671,7 +717,18 @@ impl Engine {
         if !CALM && self.watched {
             self.tell(io, at, phase, frames);
         }
+        if !CALM && self.sends {
+            self.sent_in(frames);
+        }
         self.pass(phase, frames);
+    }
+    /// A product that sends notes has computed `frames` samples
+    #[inline(never)]
+    fn sent_in(&mut self, frames: usize) {
+        if let Some(sender) = self.core.sender() {
+            sender.pass(frames);
+            self.sent = sender.has_news();
+        }
     }
     /// Moves the time on
     #[inline(always)]
@@ -708,7 +765,7 @@ impl Engine {
     }
 
     /// Computes from `from` to `to`. Returns how far it got.
-    /// When it reaches the time at which a value from write() takes effect, it stops there, even before `to`, so that the host can be told
+    /// When it reaches the time at which a value from write() takes effect, or the product has sent notes, it stops there, even before `to`, so that the host can be told
     pub(crate) fn run(&mut self, io: &Io, from: usize, to: usize) -> usize {
         let mut at = from;
         while at < to {
@@ -726,6 +783,10 @@ impl Engine {
             if done == 0 {
                 self.careful_step(io, at, frames);
                 done = frames;
+                if self.has_sent() {
+                    at += done;
+                    break;
+                }
             }
             at += done;
             if self.has_writes() {
@@ -737,12 +798,27 @@ impl Engine {
     /// Moves on in a way that is ready for anything. Mixed into run(), it would slow down even the times when nothing happens
     #[inline(never)]
     fn careful_step(&mut self, io: &Io, at: usize, frames: usize) {
+        if self.silent {
+            return self.silent_step(io, at, frames);
+        }
         self.step::<false>(io, at, self.phase, frames);
+    }
+    /// For a product that only sends notes. An output is there only for the hosts that want one, and stays silent
+    #[inline(never)]
+    fn silent_step(&mut self, io: &Io, at: usize, frames: usize) {
+        for c in 0..io.output.len() {
+            // SAFETY: within what Io::new() promised. Borrowed one at a time
+            if let Some(out) = unsafe { io.out(c, at, frames) } {
+                out.fill(0.0);
+            }
+        }
+        self.step::<false>(&Io { output: &[], ..*io }, at, self.phase, frames);
+        self.sounded = false;
     }
     /// At the start of the next cell, the knobs of the frame, jumps in the song position, the replay memory and the window need no attention
     #[inline]
     fn is_calm(&self) -> bool {
-        self.phase == 0 && !self.cut && !self.stale && !self.watched && self.replay.is_none() && self.frame.is_calm()
+        self.phase == 0 && !self.cut && !self.stale && !self.careful && self.replay.is_none() && self.frame.is_calm()
     }
     /// While running, goes through the cells in a row that can be done with [`Engine::is_calm`]. Returns the length it moved.
     /// The time after the sound stops and before the rest, while the tail still sounds, comes through here too
@@ -919,9 +995,20 @@ impl Engine {
             self.read_tail();
         }
     }
+    #[inline(never)]
+    fn begin_sending(&mut self) {
+        if let Some(sender) = self.core.sender() {
+            sender.begin();
+            self.sent = sender.has_news();
+        }
+    }
     pub(crate) fn begin_block(&mut self, frames: usize) {
         self.sounded = false;
         self.watched = self.wire.as_ref().is_some_and(|wire| wire.is_watched());
+        self.careful = self.watched | self.sends;
+        if self.sends {
+            self.begin_sending();
+        }
         if let Some(replay) = &mut self.replay {
             replay.begin_block(frames);
         }

@@ -1,5 +1,6 @@
 //! A plug-in as the checks see it. Everything below here hides the differences between .clap and .vst3
 
+use std::cell::{Cell, RefCell};
 use std::ffi::c_char;
 use std::ops::Deref;
 use std::ptr::NonNull;
@@ -98,7 +99,9 @@ pub struct Face {
     pub params: Vec<Param>,
     pub channels: usize,
     pub inputs: usize, // audio inputs. 0 for an instrument, otherwise the same as channels
+    pub outputs: usize, // audio outputs. 0 for a product that only sends notes (.clap)
     pub notes: bool,   // is there an input for notes?
+    pub sends: bool,   // is there an output for notes?
     pub side_channels: usize, // 0 if there is no sidechain input
     pub inspector: Option<NonNull<Inspector>>, // None if it was not made with VOLUND
 }
@@ -139,6 +142,9 @@ pub trait Plugin {
     /// Lets it read `piece` bytes at a time
     fn load(&mut self, data: &[u8], piece: usize) -> bool;
 
+    /// The notes it has sent since this was last asked. The times count from then
+    fn take_sent(&mut self) -> Vec<Letter>;
+
     /// Has it asked for a restart since this was last asked?
     fn take_restart(&self) -> bool;
     /// Has it reported an error since this was last asked? (always false for a format without a way to report)
@@ -166,6 +172,46 @@ impl Heard {
     }
     pub fn wrote(&self, param: usize) -> bool {
         self.0[param].1.load(Relaxed)
+    }
+}
+
+/// A note that the product sent
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub struct Letter {
+    pub time: usize,
+    pub channel: i16,
+    pub key: i16,
+    pub force: Option<f32>, // None if it was released
+    pub fits: bool,         // its time is within the block, and not earlier than the one before
+}
+
+/// Where the notes that the product sends arrive. That is in the middle of process(), so the room is made beforehand; beyond it, they are not kept
+pub struct Post {
+    all: RefCell<Vec<Letter>>,
+    start: Cell<usize>, // of this block
+    frames: Cell<usize>,
+    last: Cell<usize>, // the time of the one before, in this block
+}
+impl Post {
+    pub fn new() -> Self {
+        Post { all: RefCell::new(Vec::with_capacity(1 << 15)), start: Cell::default(), frames: Cell::default(), last: Cell::default() }
+    }
+    pub fn begin(&self, frames: usize) {
+        self.start.set(self.start.get() + self.frames.replace(frames));
+        self.last.set(0);
+    }
+    pub fn put(&self, time: i64, channel: i16, key: i16, force: Option<f32>) {
+        let (at, mut all) = (usize::try_from(time).unwrap_or(usize::MAX), self.all.borrow_mut());
+        let fits = at < self.frames.get() && at >= self.last.replace(at);
+        if all.len() < all.capacity() {
+            all.push(Letter { time: self.start.get().saturating_add(at), channel, key, force, fits });
+        }
+    }
+    pub fn take(&self) -> Vec<Letter> {
+        self.start.set(0);
+        self.frames.set(0);
+        let mut all = self.all.borrow_mut();
+        all.drain(..).collect()
     }
 }
 

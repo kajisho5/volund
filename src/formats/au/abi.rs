@@ -134,6 +134,10 @@ pub const CLUMP_NAME: u32 = 35;
 pub const PRESENT_PRESET: u32 = 36;
 pub const OFFLINE_RENDER: u32 = 37;
 pub const VALUE_FROM_STRING: u32 = 38;
+/// The names of the ways out for notes. There is one
+pub const MIDI_OUTPUTS: u32 = 47;
+/// Where the host wants to hear about the notes that are sent
+pub const MIDI_LISTENER: u32 = 48;
 pub const INSTRUMENT_COUNT: u32 = 1000;
 /// Only the tool for the checks uses it. From 64000 on, makers may use the numbers freely
 pub const INSPECTOR: u32 = 64_118;
@@ -253,6 +257,46 @@ pub struct HostCallbacks {
     pub bar: Option<unsafe extern "C" fn(user: *mut c_void, to_next_beat: *mut u32, numerator: *mut f32, denominator: *mut u32, bar: *mut f64) -> Answer>,
     pub playing: Option<Playing>,
     pub recording: Option<Recording>,
+}
+/// AUMIDIOutputCallbackStruct. `list` is a MIDIPacketList, whose packets follow each other without a gap (see [`Packets`])
+#[repr(C)]
+#[derive(Clone, Copy, Debug)]
+pub struct MidiListener {
+    pub hear: Option<unsafe extern "C" fn(user: *mut c_void, time: *const Time, output: u32, list: *const Packets) -> Answer>,
+    pub user: *mut c_void,
+}
+/// MIDI messages of 3 bytes or less, one after the other: how many there are, then for each the time (8 bytes), the length (2) and the bytes themselves.
+/// Apple's CPUs want each of them to begin at a multiple of 4, and Intel's do not leave a gap
+#[repr(C, align(8))]
+pub struct Packets {
+    count: u32,
+    list: [u8; Packets::ROOM],
+}
+impl Packets {
+    const MOST: u32 = 64;
+    const ROOM: usize = 16 * Self::MOST as usize;
+    const HEAD: usize = 10;
+    const STEP: usize = if cfg!(target_arch = "aarch64") { 4 } else { 1 };
+
+    pub fn new() -> Self {
+        Packets { count: 0, list: [0; Self::ROOM] }
+    }
+    pub fn is_empty(&self) -> bool {
+        self.count == 0
+    }
+    pub fn is_full(&self) -> bool {
+        self.count == Self::MOST
+    }
+    /// `at` is where the last one ended. Returns where this one ends
+    pub fn add(&mut self, at: usize, time: u64, bytes: &[u8]) -> usize {
+        let end = at + Self::HEAD + bytes.len();
+        let to = &mut self.list[at..end];
+        to[..8].copy_from_slice(&time.to_ne_bytes());
+        to[8..Self::HEAD].copy_from_slice(&(bytes.len() as u16).to_ne_bytes());
+        to[Self::HEAD..].copy_from_slice(bytes);
+        self.count += 1;
+        end.next_multiple_of(Self::STEP)
+    }
 }
 pub type Playing = unsafe extern "C" fn(
     user: *mut c_void, playing: *mut u8, changed: *mut u8, sample: *mut f64, cycling: *mut u8, cycle_start: *mut f64, cycle_end: *mut f64,
@@ -398,6 +442,7 @@ fn au_structs_are_laid_out_as_prescribed() {
         Channels { 4, input 0, output 2 }
         Preset { 16, number 0, name 8 }
         HostCallbacks { 40, user 0, beat 8, bar 16, playing 24, recording 32 }
+        MidiListener { 16, hear 0, user 8 }
         ParamInfo { 104, name 0, unit_name 56, clump 64, long_name 72, unit 80, min 84, max 88, default 92, flags 96 }
         StringFromValue { 24, param 0, value 8, text 16 }
         ValueFromString { 24, param 0, text 8, value 16 }

@@ -35,13 +35,13 @@ volund temper             # できたものを検査する。--quick なら短�
 | `plugin.version` | 必須 | `1.2.3` の形 |
 | `plugin.kind` | `"effect"` | 今は `effect` だけ |
 | `plugin.summary` | 必須 | 何をする製品か。200 文字まで |
-| `plugin.features` | 必須 | 分類。次から 1 つ以上：`analyzer` `filter` `phaser` `equalizer` `de-esser` `phase-vocoder` `granular` `frequency-shifter` `pitch-shifter` `distortion` `transient-shaper` `compressor` `expander` `gate` `limiter` `flanger` `chorus` `delay` `reverb` `tremolo` `glitch` `utility` `pitch-correction` `restoration` `multi-effects` `mixing` `mastering` `synthesizer` `sampler` `drum` `drum-machine`。終わりの 4 つのどれかがあると、楽器（音の入力がなく、音符を受け取って鳴らす）になる。Mix・Auto gain・Delta・サイドチェーンは付けられない |
+| `plugin.features` | 必須 | 分類。次から 1 つ以上：`analyzer` `filter` `phaser` `equalizer` `de-esser` `phase-vocoder` `granular` `frequency-shifter` `pitch-shifter` `distortion` `transient-shaper` `compressor` `expander` `gate` `limiter` `flanger` `chorus` `delay` `reverb` `tremolo` `glitch` `utility` `pitch-correction` `restoration` `multi-effects` `mixing` `mastering` `synthesizer` `sampler` `drum` `drum-machine` `note-effect`。最後の 1 つは、音がまったくない。音符を受け取り、音符を出す（アルペジエーターなど）。その前の 4 つのどれかがあると、楽器（音の入力がなく、音符を受け取って鳴らす）になる。どちらにも、Mix・Auto gain・Delta・サイドチェーンは付けられない |
 | `maker.name`・`maker.code` | 必須 | 作者の名前（64 文字まで）と、英数字 4 文字の印（大文字を 1 つ以上。公開したら変えない） |
 | `maker.url` | なし | `https://` で始まる。255 文字まで |
 | `formats.build` | `["clap", "vst3", "au"]` | 今の OS で作れないものは、理由を出して飛ばす。`"app"` を足すと、DAW なしで動くプログラムも作る（`build/app/`。仕様書 25 章） |
 | `build.core`、`build.linker` | `"rust"`、`"volund"` | `core = "c"`：音の計算を、`src/lib.rs` でなく C・C++・Zig で書く。`volund new key-duck --core c`（または `cpp`・`zig`）で始め、`volund docs spec 6.9` を読む。`linker = "system"` は、C や C++ のライブラリを取り込む製品だけ。この PC の道具（Linux なら gcc）でつなぐ |
 | `audio.layouts` | `["mono", "stereo"]` | 使えるチャンネル数。入力と出力は同じ数になる。`["stereo"]` なら、いつも 2 チャンネル |
-| `audio.sidechain`・`audio.midi_in`・`audio.mpe` | `false` | 2 つ目の入力（`b.side`）を付ける。エフェクトでも音符を受け取る（楽器には要らない）。1 音ごとに、高さ・押す強さ・すべらせを持つ |
+| `audio.sidechain`・`audio.midi_in`・`audio.midi_out`・`audio.mpe` | `false` | 2 つ目の入力（`b.side`）を付ける。エフェクトでも音符を受け取る（楽器には要らない）。`send()` で音符を出せる。1 音ごとに、高さ・押す強さ・すべらせを持つ |
 | `audio.replay` | `true` | 重い製品では、同じ所の 2 回目から、覚えた音を返す（4 章の「記憶」）。`false` で、いつも計算する |
 | `frame.mix`・`frame.output` | `false` | Mix（`volund.mix`、0〜100 %。初めは 100 %。`mix = 35` のように書けば、その値から）と、Output（`volund.output`、−24〜24 dB、初めは 0）を付ける |
 | `frame.autogain`・`frame.delta` | `false` | 処理の前と後で聞こえる大きさをそろえるスイッチ（`volund.autogain`）と、処理で変わった分だけを聴くスイッチ（`volund.delta`）を付ける |
@@ -119,7 +119,7 @@ Rust では、`id` の「.」が `_` になる（`filter.type` は `p.filter_typ
 | `cx.grid()` | 格子の番号。再生中は曲の頭から数える。自分で作る揺れや乱数は、ここから決める |
 | `b.transport()`・`cx.transport()` | 曲の位置。`playing`、`tempo`（1 分の拍数。分からなければ 0 なので、そのときの速さも決めておく）、`beat`（曲の頭からの拍）、`bar`（今の小節の頭の拍）、`numerator`・`denominator`（分からなければ 4/4）。拍は 4 分音符で数える |
 | `b.write(&p.trim, v)`・`cx.write(…)` | 製品が決めた値をつまみに入れ、ホストに記録させる。次の格子から効く。段階なら `cx.write(&p.shape, Shape::Hard)` |
-| `gain(db)` | dB をゲインに直す（−120〜+60 dB） |
+| `gain(db)`；`cx.send(&note)`・`b.send(i, &note)` | dB をゲインに直す（−120〜+60 dB）。`Note::on(key, force)` か `Note::off(key)` で作った音符を出す。`note()` の中ではその音符の時刻、`process()` の中では i サンプル目。`reset()` のとき鳴っているものは、VOLUND が離す |
 | `Job<In, Out>` | 長いフィルターの設計のような重い計算を、裏で行う。`prepare()` で `job.start(s, 問い, work)`、`control()` のたびに 1 回 `job.ask(cx, 問い)`。使う答えは `job.now()` で、問いの 20 ms あとに変わる。なめらかに移るには、`job.before()` が `Some` の間はそれでも計算し、`job.mix(b).at(i)`（0 → 1）で混ぜる。長い音をフィルターに使うときと直線位相の EQ は、`dsp::Convolution` がここまで全部する |
 
 ## 4. 守ること
@@ -277,7 +277,7 @@ volund::plugin!(KeyDuck);
 | `reset()` で消し忘れた、`prepare()` の 2 回目に前の値を使い続けた、つまみでない値（前の設定、聴いて覚えた値）が音を決めている | S05・S09・S10・S16・S18 |
 | 乱数や時刻で、書き出しのたびに音が変わる | S10・S18 |
 | `tempo` が 0 のときに割り算をした | S11 |
-| ボタンを `cx.pressed()` で聞いていない、押したあとが `process()` の回数で進む。`audio.mpe = true` なのに `touch.bend` を読まない | S19・S20 |
+| ボタンを `cx.pressed()` で聞いていない、押したあとが `process()` の回数で進む。`audio.mpe = true` なのに `touch.bend` を読まない。出す音符が `process()` の回数で決まる | S19・S20・S21 |
 | モノのときに `b.io(1)` を読んだ、`b.side(c)` が `Some` かどうかで動きを変えた | S12 |
 | `memory()` が短い、始めてからの時間で進む揺れがある（`cx.grid()` から計算する） | S16・S17・S18 |
 | 端の値で音が大きくなりすぎる（+24 dBFS まで）、NaN が出る | P01 |
@@ -295,6 +295,6 @@ volund::plugin!(KeyDuck);
 ## 8. まだできないこと
 
 - 自分で作る画面（`ui/index.html`）。DAW で開くのは、つまみを自動で並べた標準の画面。どんな画面になるかは、`volund look` が `build/look/` に描く絵で見られる。`--json` の `words` は、描いた文字の全部と、その場所。`ui.engine` は、書いても動かない。
-- 音符を出すこと、サンプルを鳴らす部品、3 チャンネル以上、64 ビットの音、録音スイッチ（`audio.live`）、操作卓の短い名前（`param.short`）。窓からファイルを読み込んで音声スレッドへ渡す口。要るものは自分で書く。
+- サンプルを鳴らす部品、3 チャンネル以上、64 ビットの音、録音スイッチ（`audio.live`）、操作卓の短い名前（`param.short`）。窓からファイルを読み込んで音声スレッドへ渡す口。要るものは自分で書く。
 - AAX、署名、配布、ライセンス認証（`[sign]`・`[ship]`・`[license]`）、利用者の AI とのつなぎ口（`[ai]`）。コマンドの `live`・`mcp`・`seal`・`ship`。検査の S15・P05・R02〜R04・U01・U03・U05・U06・F04〜F05。
 - Windows と macOS の DAW では、まだ動かして確かめていない（AU は、どこの DAW でも動かしていない）。人に渡す前に、その OS で `volund temper` をかける。

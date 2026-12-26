@@ -4,6 +4,7 @@ use crate::glue::SavedInfo;
 use crate::memory::{Buffer, NoMemory, Number};
 use crate::params::{Button, Saved, Shown, Writable};
 use crate::runtime::keys::Wheels;
+use crate::runtime::sending::Sender;
 use std::cell::Cell;
 
 /// The grid: a boundary every 32 samples. While playing it counts from the start of the song. Knob values and coefficients change only at the start of a cell
@@ -137,6 +138,14 @@ pub struct Touch {
 }
 
 impl Note {
+    /// A key goes down, to be sent with [`Context::send`] or [`Block::send`]. `force` is 0 to 1
+    pub fn on(key: u8, force: f32) -> Note {
+        Note { key, on: true, force, channel: 0, bend: 0.0, press: 0.0, slide: 0.0 }
+    }
+    /// A key is released
+    pub fn off(key: u8) -> Note {
+        Note { on: false, ..Note::on(key, 0.0) }
+    }
     /// The pitch. The A above middle C (69) is 440 Hz
     pub fn hz(&self) -> f32 {
         440.0 * 2.0_f32.powf((f32::from(self.key) - 69.0) / 12.0)
@@ -151,6 +160,7 @@ pub struct Context {
     pub(crate) grid: i64,
     pub(crate) counted: Cell<bool>, // has grid() ever been read?
     pub(crate) wrote: Cell<bool>, // there was a write()
+    pub(crate) misused: Cell<bool>, // a core in another language sent a note without midi_out. It is told after its call, because it cannot unwind
     pub(crate) deaf: Cell<bool>,  // write() and keep() are not accepted
     pub(crate) requests: Box<[Cell<Option<f64>>]>, // values asked for with write(), one per knob
     pub(crate) shown: Box<[Cell<f32>]>, // values given to show(), for this cell
@@ -162,6 +172,7 @@ pub struct Context {
     pub(crate) unsaved: Cell<u32>, // which of them are not in the vault yet
     pub(crate) lively: Cell<bool>, // the next control() has something to do with [[saved]]
     pub(crate) loading: Cell<bool>, // what is in kept was loaded, and the product has not been shown it yet
+    pub(crate) sender: Option<Box<Sender>>, // only for products that send notes
 }
 
 impl Context {
@@ -173,6 +184,7 @@ impl Context {
             grid: 0,
             counted: Cell::new(false),
             wrote: Cell::new(false),
+            misused: Cell::new(false),
             deaf: Cell::new(false),
             requests: (0..knobs).map(|_| Cell::new(None)).collect(),
             shown: (0..shown).map(|_| Cell::new(0.0)).collect(),
@@ -184,6 +196,7 @@ impl Context {
             unsaved: Cell::new(0),
             lively: Cell::new(false),
             loading: Cell::new(false),
+            sender: None,
         }
     }
 
@@ -242,6 +255,21 @@ impl Context {
         self.arrived.set(self.arrived.get() | 1 << slot);
         self.unsaved.set(self.unsaved.get() | 1 << slot);
         self.lively.set(true);
+    }
+    /// Sends a note to the instrument behind this product, right now: at the time of the note in `note()`, and at the start of the cell in `control()`.
+    /// `audio.midi_out = true` has to be in volund.toml. Every note that was pressed is released once, even if the product forgets to
+    #[track_caller]
+    pub fn send(&self, note: &Note) {
+        self.send_at(0, note);
+    }
+    #[inline]
+    #[track_caller]
+    pub(crate) fn send_at(&self, i: usize, note: &Note) {
+        match &self.sender {
+            Some(sender) if !self.deaf.get() => sender.send(i, note),
+            Some(_) => {}
+            None => no_sender(),
+        }
     }
     /// Whether a button in the window was pressed. One press makes this true once, in `control` of the next cell.
     /// A press while the product rests for lack of sound arrives when sound comes
@@ -386,6 +414,13 @@ impl<'a> Block<'a> {
     pub fn show(&self, to: &impl Shown, value: f32) {
         self.cx.show(to, value);
     }
+    /// Sends a note at sample `i` of this block. The rest is the same as [`Context::send`]
+    #[inline]
+    #[track_caller]
+    pub fn send(&self, i: usize, note: &Note) {
+        assert!(i < self.frames, "there is no sample {i} (frames() is {})", self.frames);
+        self.cx.send_at(i, note);
+    }
     /// The same as [`Context::write`]
     pub fn write<K: Writable>(&self, knob: &K, value: K::Value) {
         self.cx.write(knob, value);
@@ -396,6 +431,11 @@ impl<'a> Block<'a> {
     }
 }
 
+#[cold]
+#[track_caller]
+pub(crate) fn no_sender() -> ! {
+    panic!("send() needs midi_out = true under [audio] in volund.toml")
+}
 #[cold]
 #[track_caller]
 fn no_channel(channel: usize, channels: usize) -> ! {

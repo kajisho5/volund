@@ -29,7 +29,7 @@ pub(crate) enum Message {
     /// A controller that sets up the instrument (6, 100 and 101)
     Set { channel: u8, control: u8, to: u8 },
     /// 0 to 1
-    Wheel(f32),
+    Wheel { channel: u8, to: f32 },
     /// Puts the pedal, the bend and the wheel back to where they began
     Calm { channel: u8 },
 }
@@ -44,7 +44,7 @@ impl Message {
             (8 | 9, _) => Message::Off { channel: Some(channel), key: Some(a), force },
             (10, _) => Message::Move { channel: Some(channel), key: Some(a), id: None, axis: Axis::Press, to: force },
             (13, _) => Message::Lean { channel, axis: Axis::Press, to: f32::from(a) / 127.0 },
-            (11, 1) => Message::Wheel(force),
+            (11, 1) => Message::Wheel { channel, to: force },
             (11, 6 | 100 | 101) => Message::Set { channel, control: a, to: b },
             (11, 74) => Message::Lean { channel, axis: Axis::Slide, to: around(b.into(), 64) },
             (11, 64) => Message::Pedal { channel, down: b >= 64 },
@@ -53,6 +53,27 @@ impl Message {
             (11, 123..=127) => Message::Off { channel: Some(channel), key: None, force: 0.0 },
             (14, _) => Message::Bend { channel, to: around(i32::from(b) << 7 | i32::from(a), 8192) },
             _ => return None,
+        })
+    }
+
+    /// The way back. None if it takes more than one MIDI message, or none can say it
+    pub(crate) fn to_midi(self) -> Option<[u8; 3]> {
+        let seven = |x: f32| (within(x) * 127.0).round() as u8;
+        let away = |x: f32, middle: i32| middle + (x.clamp(-1.0, 1.0) * if x < 0.0 { middle } else { middle - 1 } as f32).round() as i32;
+        Some(match self {
+            Message::On { channel, key, force, .. } => [0x90 | channel, key, seven(force).max(1)], // 0 would release it
+            Message::Off { channel: Some(channel), key: Some(key), force } => [0x80 | channel, key, seven(force)],
+            Message::Pedal { channel, down } => [0xb0 | channel, 64, if down { 127 } else { 0 }],
+            Message::Bend { channel, to } => {
+                let x = away(to, 8192);
+                [0xe0 | channel, (x & 127) as u8, (x >> 7) as u8]
+            }
+            Message::Lean { channel, axis: Axis::Press, to } => [0xd0 | channel, seven(to), 0],
+            Message::Lean { channel, axis: Axis::Slide, to } => [0xb0 | channel, 74, away(to, 64) as u8],
+            Message::Wheel { channel, to } => [0xb0 | channel, 1, seven(to)],
+            Message::Set { channel, control, to } => [0xb0 | channel, control, to],
+            Message::Calm { channel } => [0xb0 | channel, 121, 0],
+            Message::Lean { axis: Axis::Bend, .. } | Message::Off { .. } | Message::Cut { .. } | Message::Move { .. } => return None,
         })
     }
 }
@@ -174,7 +195,7 @@ impl Keys {
             Message::Cut { channel, key } => (Event::Cut, channel, key, 0.0),
             Message::Pedal { channel, down: true } => (Event::PedalDown, Some(channel), None, 0.0),
             Message::Pedal { channel, down: false } | Message::Calm { channel } => (Event::PedalUp, Some(channel), None, 0.0),
-            Message::Bend { .. } | Message::Wheel(_) | Message::Lean { .. } | Message::Move { .. } | Message::Set { .. } => return,
+            Message::Bend { .. } | Message::Wheel { .. } | Message::Lean { .. } | Message::Move { .. } | Message::Set { .. } => return,
         };
         self.happen(event, bypass, channel, key, force, tell);
     }
@@ -208,7 +229,7 @@ impl Keys {
     }
 }
 
-fn within(force: f32) -> f32 {
+pub(super) fn within(force: f32) -> f32 {
     if force > 0.0 { force.min(1.0) } else { 0.0 } // NaN becomes 0 too
 }
 
@@ -256,7 +277,7 @@ impl Wheels {
     pub(crate) fn take(&mut self, message: Message, rate: f64) {
         match message {
             Message::Bend { to: x, .. } => self.bend.go(if x.abs() <= 1.0 { x * SPAN } else { 0.0 }, rate),
-            Message::Wheel(x) => self.wheel.go(within(x), rate),
+            Message::Wheel { to, .. } => self.wheel.go(within(to), rate),
             Message::Calm { .. } => {
                 self.bend.go(0.0, rate);
                 self.wheel.go(0.0, rate);

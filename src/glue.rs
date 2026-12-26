@@ -192,7 +192,9 @@ pub struct PluginInfo {
     pub sidechain: bool,
     pub notes: bool,       // takes notes (an instrument, or audio.midi_in)
     pub mpe: bool,         // each note has a pitch, a pressure and a slide of its own (audio.mpe)
+    pub sends: bool,       // sends notes (audio.midi_out)
     pub instrument: bool,  // has no audio input
+    pub silent: bool,      // has no sound at all, only notes (note-effect)
     pub live_bypass: bool, // bypasses while the recording switch is on (stage 4 in the design document; not used yet)
     pub replay: bool,      // does not compute the second time through (audio.replay)
     pub ui: UiInfo,

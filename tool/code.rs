@@ -42,7 +42,9 @@ fn unique<'a>(names: impl IntoIterator<Item = &'a str>) -> Vec<&'a str> {
 
 fn clap_features(project: &Project) -> Vec<&str> {
     let layouts = [("stereo", project.stereo), ("mono", project.mono)].into_iter().filter(|layout| layout.1).map(|layout| layout.0);
-    unique([if project.instrument { "instrument" } else { "audio-effect" }].into_iter().chain(project.features.iter().map(String::as_str)).chain(layouts))
+    let kind = if project.instrument { "instrument" } else if project.silent { "note-effect" } else { "audio-effect" };
+    let layouts = layouts.filter(|_| !project.silent);
+    unique([kind].into_iter().chain(project.features.iter().map(String::as_str)).chain(layouts))
 }
 
 fn vst3_features(project: &Project) -> String {
@@ -52,7 +54,8 @@ fn vst3_features(project: &Project) -> String {
         (false, true) => Some("Stereo"),
         _ => None,
     };
-    unique([if project.instrument { "Instrument" } else { "Fx" }].into_iter().chain(project.features.iter().filter_map(|name| vst3_feature(name))).chain(only)).join("|")
+    // VST3 has no category for products that only have notes. Hosts hand notes to instruments, so they go there
+    unique([if project.instrument || project.silent { "Instrument" } else { "Fx" }].into_iter().chain(project.features.iter().filter_map(|name| vst3_feature(name))).chain(only)).join("|")
 }
 
 fn step_names(p: &Param) -> Vec<String> {
@@ -262,7 +265,7 @@ pub fn code(project: &Project, lock: &Lock) -> String {
     });
     let sounds: String = sounds.collect();
 
-    let Project { id, name, version, summary, maker_name, maker_url, maker_code, mono, stereo, sidechain, notes, mpe, instrument, live_bypass, replay, size, zoom, dark, .. } = project;
+    let Project { id, name, version, summary, maker_name, maker_url, maker_code, mono, stereo, sidechain, notes, mpe, sends, instrument, silent, live_bypass, replay, size, zoom, dark, .. } = project;
     let features: Vec<String> = clap_features(project).into_iter().map(|name| format!("c{name:?}")).collect();
     let vst3: Vec<String> = lock.id("vst3").as_bytes().chunks(2).map(|two| format!("0x{}", String::from_utf8_lossy(two))).collect();
     let unused = if own.is_empty() { "            let _ = visit;\n" } else { "" };
@@ -309,7 +312,9 @@ const _: () = {{
             sidechain: {sidechain},
             notes: {notes},
             mpe: {mpe},
-            instrument: {instrument},
+            sends: {sends},
+            instrument: {no_input},
+            silent: {silent},
             live_bypass: {live_bypass},
             replay: {replay},
             ui: volund::glue::UiInfo {{ size: {size:?}, zoom: ({low:?}, {high:?}), dark: {dark:?} }},
@@ -323,6 +328,7 @@ const _: () = {{
 {held}    }}
 {foreign}}};
 ",
+        no_input = *instrument || *silent,
         low = zoom.0 / 100.0,
         high = zoom.1 / 100.0,
         toml = project::FILE,

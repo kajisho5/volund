@@ -111,7 +111,9 @@ pub struct Project {
     pub sidechain: bool,
     pub notes: bool,      // receives notes
     pub mpe: bool,        // and the movements of each finger
+    pub sends: bool,      // sends notes
     pub instrument: bool, // an instrument. It has no audio input
+    pub silent: bool,     // notes only (note-effect). It has no audio at all
     pub live_bypass: bool,
     pub replay: bool,        // does it use the system that gives back remembered sound?
     pub size: Option<(u16, u16)>, // of the window, at 100 %. None for what the parts need
@@ -157,7 +159,9 @@ fn frame_params() -> [(&'static str, Param); 5] {
 /// The CLAP features that an effect can give for itself
 pub const FEATURES: &str = "audio-effect analyzer filter phaser equalizer de-esser phase-vocoder granular frequency-shifter pitch-shifter \
     distortion transient-shaper compressor expander gate limiter flanger chorus delay reverb tremolo glitch utility pitch-correction \
-    restoration multi-effects mixing mastering mono stereo synthesizer sampler drum drum-machine";
+    restoration multi-effects mixing mastering mono stereo synthesizer sampler drum drum-machine note-effect";
+/// The feature of a product that receives notes and sends notes, and has no sound
+const NOTES_ONLY: &str = "note-effect";
 
 /// A feature that makes it an instrument? With even one of them it has no audio input, and it receives notes and plays them
 pub fn is_instrument(feature: &str) -> bool {
@@ -310,6 +314,7 @@ fn audio() -> Vec<Rule> {
         several("layouts", &["mono", "stereo"], &["mono", "stereo"]),
         flag("sidechain", false),
         flag("midi_in", false),
+        flag("midi_out", false),
         flag("mpe", false),
         choice("live", &["process", "bypass"]).or("process"),
         flag("replay", true),
@@ -430,6 +435,8 @@ fn check_features(source: &mut Source, plugin: &Section, found: &Value, layouts:
             (say!("分類の {name} が、audio.layouts と合わない", "feature {name} does not match audio.layouts"), fix)
         } else if name == "audio-effect" && found.list().iter().filter_map(Value::text).any(is_instrument) {
             (say!("楽器に audio-effect は付けられない", "an instrument cannot be an audio-effect"), say!("audio-effect を消す", "remove audio-effect"))
+        } else if name == NOTES_ONLY && found.list().iter().filter_map(Value::text).any(|other| other == "audio-effect" || is_instrument(other)) {
+            (say!("音のある製品に {name} は付けられない", "a product with sound cannot be a {name}"), say!("{name} を消して、audio.midi_out = true を書く", "remove {name}, and write audio.midi_out = true"))
         } else if known().any(|known| known == name) || private(name) {
             continue; // CLAP freely allows "namespace:feature"
         } else {
@@ -831,7 +838,26 @@ pub fn load(root: &Path, report: &mut Report) -> Done<Project> {
         }
     }
 
-    if is_on(a.at("mpe")) && !instrument && !is_on(a.at("midi_in")) {
+    let silent = p.at("features").list().iter().any(|one| one.text() == Some(NOTES_ONLY));
+    if silent && !instrument {
+        for (at, read, key) in [(5, &chosen, "mix"), (5, &chosen, "output"), (5, &chosen, "autogain"), (5, &chosen, "delta"), (4, &a, "sidechain")] {
+            if is_on(read.at(key)) || read.at(key).number().is_some() {
+                let label = tables[at].label(key);
+                let problem = Problem::new("", say!("{label} は、{NOTES_ONLY} では使えない", "{label} does not work in a {NOTES_ONLY}"))
+                    .why(pick("音の出入りがない", "it has no audio"))
+                    .fix(say!("{key} を消す", "remove {key}"));
+                source.bad(&tables[at], key, problem);
+            }
+        }
+        if strings(f.at("build")).iter().any(|format| format == "app") {
+            let problem = Problem::new("", say!("{NOTES_ONLY} は、app では作れない", "a {NOTES_ONLY} cannot be an app"))
+                .why(pick("音が出ず、DAW なしのプログラムは音符をまだ外へ出せない", "it has no sound, and a program without a DAW cannot send notes anywhere yet"))
+                .fix(pick("formats.build から \"app\" を消す", "remove \"app\" from formats.build"));
+            source.bad(&tables[2], "build", problem);
+        }
+    }
+
+    if is_on(a.at("mpe")) && !instrument && !silent && !is_on(a.at("midi_in")) {
         let problem = Problem::new("", say!("{0} は、音符を受け取る製品だけで使える", "{0} works only in a product that receives notes", tables[4].label("mpe")))
             .why(pick("1 音ごとの動きは、音符に付いて届く", "the movements belong to notes"))
             .fix(pick("audio.midi_in = true を書くか、plugin.features を楽器のものにする", "write audio.midi_in = true, or make plugin.features those of an instrument"));
@@ -905,9 +931,11 @@ pub fn load(root: &Path, report: &mut Report) -> Done<Project> {
         mono: has("mono"),
         stereo: has("stereo"),
         sidechain: is_on(a.at("sidechain")),
-        notes: instrument || is_on(a.at("midi_in")),
+        notes: instrument || silent || is_on(a.at("midi_in")),
         mpe: is_on(a.at("mpe")),
+        sends: silent || is_on(a.at("midi_out")),
         instrument,
+        silent,
         live_bypass: a.at("live").text() == Some("bypass"),
         replay: is_on(a.at("replay")),
         size: two(window.at("size")).map(|(width, height)| (width as u16, height as u16)),

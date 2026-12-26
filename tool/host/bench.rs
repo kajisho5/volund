@@ -231,6 +231,7 @@ pub struct Options {
     pub actions: Vec<String>, // the ids of the buttons in the window, in the same order as in the window
     pub saves: bool,          // the product has [[saved]]
     pub mpe: bool,            // the product receives the movements of each finger
+    pub silent: bool,         // the product only sends notes
     pub look: look::Wish,     // the window to draw
 }
 
@@ -354,6 +355,8 @@ pub struct Bench<'a> {
     pub side_channels: usize,
     pub inputs: usize, // audio inputs. 0 for an instrument
     pub notes: bool,
+    pub sends: bool,  // it sends notes
+    pub silent: bool, // it only sends notes. There is no sound to look at
     /// Whether a Job of the product waits for its answer, as in a bounce. The checks run much faster than the sound plays, so without it the sound would depend on the speed of the PC.
     /// Off for the checks that measure time or look at the audio thread itself
     pub patient: bool,
@@ -367,13 +370,15 @@ impl<'a> Bench<'a> {
     pub fn new(module: &'a dyn Module, options: Options) -> Done<Self> {
         let mut p = module.create()?;
         let (params, channels, side_channels) = (p.face().params.clone(), p.face().channels, p.face().side_channels);
-        let (inputs, notes) = (p.face().inputs, p.face().notes);
+        let (inputs, notes, sends) = (p.face().inputs, p.face().notes, p.face().sends);
         let mut bench = Bench {
             module,
             channels,
             side_channels,
             inputs,
             notes,
+            sends,
+            silent: options.silent || p.face().outputs == 0,
             patient: false,
             mix: params.iter().rposition(|p| Some(p.id) == options.mix),
             bypass: params.iter().rposition(|p| p.bypass),

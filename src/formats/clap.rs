@@ -272,6 +272,35 @@ impl Plugin {
         });
     }
 
+    /// Tells the host the notes the product sent. `last` is the last sample of the block
+    ///
+    /// # Safety
+    /// `out` is null or a correct one that the host prepared
+    #[inline(never)]
+    unsafe fn send_notes(&self, stage: &mut Stage, out: *const abi::OutputEvents, last: usize) {
+        // SAFETY: as the caller promised
+        let push = unsafe { out.as_ref() }.and_then(|out| out.try_push);
+        stage.tell_sent(|time, message| {
+            let Some(push) = push else { return };
+            let head = |size: usize, kind| abi::Header { size: size as u32, time: time.min(last) as u32, space: abi::CORE_SPACE, kind, flags: 0 };
+            let (kind, channel, key, force) = match message {
+                Message::On { channel, key, force, .. } => (abi::NOTE_ON, channel, key, force),
+                Message::Off { channel: Some(channel), key: Some(key), force } => (abi::NOTE_OFF, channel, key, force),
+                _ => {
+                    let Some(data) = message.to_midi() else { return };
+                    let midi = abi::MidiEvent { header: head(size_of::<abi::MidiEvent>(), abi::MIDI), port: 0, data };
+                    // SAFETY: the same. midi can be read for the length in its header
+                    unsafe { push(out, (&raw const midi).cast()) };
+                    return;
+                }
+            };
+            let header = head(size_of::<abi::NoteEvent>(), kind);
+            let note = abi::NoteEvent { header, note: -1, port: 0, channel: channel.into(), key: key.into(), velocity: force.into() };
+            // SAFETY: the same
+            unsafe { push(out, (&raw const note).cast()) };
+        });
+    }
+
     /// # Safety
     /// `b` is a correct one that the host prepared
     unsafe fn process(&self, b: &abi::Process) -> i32 {
@@ -284,6 +313,8 @@ impl Plugin {
         let status = shielded(|| unsafe { self.render(stage, told, b) });
         let status = status.unwrap_or_else(|_| {
             self.unit.it.fail(stage);
+            // SAFETY: the same
+            unsafe { self.send_notes(stage, b.out_events, b.frames.saturating_sub(1) as usize) };
             // SAFETY: the same
             for port in unsafe { list(b.outputs.cast_const(), b.output_count as usize) } {
                 // SAFETY: the same
@@ -322,6 +353,9 @@ impl Plugin {
             let run = |stage: &mut Stage, mut from, to| {
                 while from < to {
                     from = stage.run(&io, from, to);
+                    if stage.has_sent() {
+                        self.send_notes(stage, b.out_events, frames - 1);
+                    }
                     self.send_writes(stage, b.out_events, from.min(frames - 1));
                 }
             };
@@ -361,7 +395,7 @@ impl Plugin {
     fn port(&self, index: u32, input: bool) -> Option<abi::PortInfo> {
         let it = &self.unit.it;
         let side = input && index == 1 && it.side_channels() > 0;
-        if (index > 0 && !side) || (input && it.info().instrument) {
+        if (index > 0 && !side) || (input && it.info().instrument) || it.info().silent {
             return None;
         }
         let channels = if side { it.side_channels() } else { it.main_channels() };
@@ -378,6 +412,12 @@ impl Plugin {
             kind: kind_of(channels).as_ptr(),
             in_place_pair: pair,
         })
+    }
+
+    /// Whether notes come in (or go out, with `input` false)
+    fn has_notes(&self, input: bool) -> bool {
+        let info = self.unit.it.info();
+        if input { info.notes } else { info.sends }
     }
 
     /// Reads the layout the host asked for. Ports it did not ask about stay as they are. None for a layout that is not possible
@@ -400,6 +440,9 @@ impl Plugin {
                 (1, true) if side > 0 => side = channels,
                 _ => return None,
             }
+        }
+        if it.info().silent && count > 0 {
+            return None;
         }
         if it.info().instrument {
             input = output;
@@ -498,7 +541,7 @@ impl Plugin {
         if WINDOW && let Some((_, table)) = gui::tables().into_iter().find(|(name, _)| *name == id) {
             return table;
         }
-        if id == abi::NOTE_PORTS && self.unit.it.info().notes {
+        if id == abi::NOTE_PORTS && (self.unit.it.info().notes || self.unit.it.info().sends) {
             return at(&NOTE_PORTS);
         }
         if id == abi::GAIN_METERING && self.unit.it.info().readouts.iter().any(|r| matches!(r.reading, Reading::Drop { .. })) {
@@ -533,6 +576,7 @@ unsafe fn give<T>(to: *mut T, answer: Option<T>) -> bool {
 
 static PORTS: abi::AudioPorts = abi::AudioPorts {
     count: answer!(|me, input: bool| -> u32 { match input {
+        _ if me.unit.it.info().silent => 0,
         true if me.unit.it.info().instrument => 0,
         true if me.unit.it.side_channels() > 0 => 2,
         _ => 1,
@@ -544,11 +588,11 @@ static PORTS: abi::AudioPorts = abi::AudioPorts {
 };
 
 static NOTE_PORTS: abi::NotePorts = abi::NotePorts {
-    count: answer!(|_me, input: bool| -> u32 { input.into() }),
-    get: answer!(|_me, index: u32, input: bool, to: *mut abi::NotePortInfo| -> bool {
+    count: answer!(|me, input: bool| -> u32 { me.has_notes(input).into() }),
+    get: answer!(|me, index: u32, input: bool, to: *mut abi::NotePortInfo| -> bool {
         let port = abi::NotePortInfo { id: 0, dialects: abi::DIALECT_CLAP | abi::DIALECT_MIDI, preferred: abi::DIALECT_CLAP, name: text("Notes") };
         // SAFETY: as written above
-        unsafe { give(to, (index == 0 && input).then_some(port)) }
+        unsafe { give(to, (index == 0 && me.has_notes(input)).then_some(port)) }
     }),
 };
 

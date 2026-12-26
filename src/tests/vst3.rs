@@ -1315,6 +1315,67 @@ fn hand(host: &Host, channel: i16, controller: i16) -> Option<u32> {
     id
 }
 
+/// What a product sends arrives in the list of the host, at the same times whatever the blocks
+#[test]
+fn vst3_notes_are_sent() {
+    let whole = notes::sending::plain_run();
+    for length in [1, 64, 511, 4096] {
+        let mut host = Host::new(product_of::<notes::sending::Runner>(&notes::sending::RUNNING), &[]);
+        let count = |media, direction| call!(host.component => bus_count(media, direction));
+        assert_eq!([count(abi::AUDIO, abi::INPUT), count(abi::AUDIO, abi::OUTPUT), count(abi::EVENT, abi::INPUT), count(abi::EVENT, abi::OUTPUT)], [0, 1, 1, 1]);
+        let [bend, wheel, pedal] = [129, 1, 64].map(|controller| hand(&host, 0, controller).unwrap());
+        let mut all = Vec::new();
+        for at in (0..notes::sending::FRAMES).step_by(length) {
+            let frames = length.min(notes::sending::FRAMES - at);
+            let (mut list, mut queues): (Vec<abi::Event>, BTreeMap<u32, Points>) = Default::default();
+            for (when, message) in notes::SONG.iter().filter(|x| (at..at + frames).contains(&x.0)) {
+                let time = (when - at) as i32;
+                let mut point = |param, x| queues.entry(param).or_default().push((time, x));
+                match *message {
+                    Message::On { channel, key, force, .. } => list.push(abi::Event { time, ..abi::Event::key(true, channel, key, force) }),
+                    Message::Off { key, force, .. } => list.push(abi::Event { time, ..abi::Event::key(false, 0, key.unwrap(), force) }),
+                    Message::Pedal { down, .. } => point(pedal, f64::from(u8::from(down))),
+                    Message::Bend { to: x, .. } => point(bend, if x == 0.0 { 8192.0 / 16383.0 } else { f64::from(x) * 0.5 + 0.5 }),
+                    Message::Wheel { to, .. } => point(wheel, to.into()),
+                    _ => unreachable!(),
+                }
+            }
+            let (list, queues, sent) = (events(list), changes(queues), events(Vec::new()));
+            let mut out = Audio::noise(frames);
+            let mut to = out.0.each_mut().map(|c| c.as_mut_ptr());
+            let mut output = bus(2, to.as_mut_ptr());
+            host.process(&mut abi::ProcessData { output_count: 1, outputs: &mut output, in_changes: queues.object(), in_events: list.object(), out_events: sent.object(), ..blank(frames as i32) });
+            assert!(out.is_quiet(0..frames) && output.silence == 3, "this bus never has any sound");
+            all.extend(sent.data.borrow().iter().map(|e| (at + e.time as usize, sent_message(e))));
+        }
+        assert_eq!(all, whole, "{length}");
+    }
+}
+/// Reads what was sent the way a host does
+fn sent_message(e: &abi::Event) -> Message {
+    let (channel, key) = (e.channel as u8, e.key as u8);
+    match e.kind {
+        abi::NOTE_ON => {
+            assert_eq!(e.pressed_id(), -1);
+            Message::On { channel, key, force: e.b, id: -1 }
+        }
+        abi::NOTE_OFF => {
+            assert_eq!(e.b.to_bits() as i32, -1); // the number of the note is here when it is released
+            Message::Off { channel: Some(channel), key: Some(key), force: e.a }
+        }
+        abi::CONTROL_CHANGE => {
+            let ([which, channel], [x, more]) = (e.channel.to_ne_bytes(), e.key.to_ne_bytes());
+            let bytes = match which {
+                128 => [0xd0 | channel, x, 0],
+                129 => [0xe0 | channel, x, more],
+                _ => [0xb0 | channel, which, x],
+            };
+            Message::from_midi(bytes).unwrap()
+        }
+        _ => panic!("{}", e.kind),
+    }
+}
+
 #[test]
 fn vst3_notes_arrive() {
     let whole = notes::plain_song();
@@ -1334,7 +1395,7 @@ fn vst3_notes_arrive() {
                     Message::Off { key, force, .. } => list.push(note(abi::NOTE_OFF, key.unwrap(), force, 0.0)),
                     Message::Pedal { down, .. } => point(pedal, f64::from(u8::from(down))),
                     Message::Bend { to: x, .. } => point(bend, if x == 0.0 { 8192.0 / 16383.0 } else { f64::from(x) * 0.5 + 0.5 }),
-                    Message::Wheel(x) => point(wheel, x.into()),
+                    Message::Wheel { to, .. } => point(wheel, to.into()),
                     _ => unreachable!(),
                 }
             }

@@ -106,6 +106,7 @@ typedef struct volund_door {
     void (*progress)(const volund_context *cx, uint32_t button, float x);
     void (*write)(const volund_context *cx, uint32_t slot, double x);
     void (*keep)(const volund_context *cx, const volund_saved *saved, const float *x);
+    void (*send)(const volund_context *cx, uint32_t i, const volund_note *note);
 } volund_door;
 
 /* The tempo and the position in the song */
@@ -146,6 +147,18 @@ static inline void volund_write(const volund_context *cx, const volund_knob *kno
 /* Changes all the numbers of one [[saved]]: volund_keep(cx, &p->name, x), where x has p->name.count of them. Takes effect from the next cell */
 static inline void volund_keep(const volund_context *cx, const volund_saved *saved, const float *x) {
     cx->door->keep(cx, saved, x);
+}
+
+/* Sends a note, with audio.midi_out. `on`, `key`, `channel` and `force` are used:
+       volund_note note = {.key = 60, .force = 0.8f, .on = true};
+       volund_send(cx, &note);
+   In note() it goes out at the time of the note that came in, and in control() at the start of the cell. VOLUND releases whatever still rings when the host stops */
+static inline void volund_send(const volund_context *cx, const volund_note *note) {
+    cx->door->send(cx, 0, note);
+}
+/* The same at sample `i` of this stretch */
+static inline void volund_send_at(const volund_block *b, uint32_t i, const volund_note *note) {
+    b->cx->door->send(b->cx, i, note);
 }
 
 /* ---- The DSP parts: filters, compressors, reverb and so on ----

@@ -2,7 +2,7 @@
 
 use super::bench::Which;
 use super::library::Library;
-use super::plugin::{Block, CHANNELS, Done, ENDLESS, Face, Finger, Fixed, Heard, Key, Module, Param, Plugin, Point, read_text, refused};
+use super::plugin::{Block, Done, Face, Finger, Fixed, Heard, Key, Letter, Module, Param, Plugin, Point, Post, CHANNELS, ENDLESS, read_text, refused};
 use super::watch::Call;
 use std::ffi::{CStr, CString, c_char, c_void};
 use std::mem::MaybeUninit;
@@ -114,17 +114,29 @@ fn sender(events: &Vec<Event>) -> abi::InputEvents {
     abi::InputEvents { ctx: from_ref(events).cast_mut().cast(), size: Some(size), get: Some(get) }
 }
 /// The interface that receives, used only during the call
-fn receiver(heard: &Heard) -> abi::OutputEvents {
+fn receiver(ears: &Ears) -> abi::OutputEvents {
     unsafe extern "C" fn push(list: *const abi::OutputEvents, event: *const abi::Header) -> bool {
-        // SAFETY: as written above. If it is PARAM_VALUE, the whole has the form of ParamValue
+        // SAFETY: as written above. The whole has the form that belongs to the kind
         unsafe {
-            if (*event).space == abi::CORE_SPACE && (*event).kind == abi::PARAM_VALUE {
-                (*(*list).ctx.cast::<Heard>()).note((*event.cast::<abi::ParamValue>()).param);
+            let ears = &*(*list).ctx.cast::<Ears>();
+            match (*event).kind {
+                _ if (*event).space != abi::CORE_SPACE => {}
+                abi::PARAM_VALUE => ears.heard.note((*event.cast::<abi::ParamValue>()).param),
+                abi::NOTE_ON | abi::NOTE_OFF => {
+                    let note = *event.cast::<abi::NoteEvent>();
+                    ears.post.put(note.header.time.into(), note.channel, note.key, (note.header.kind == abi::NOTE_ON).then_some(note.velocity as f32));
+                }
+                _ => {}
             }
         }
         true
     }
-    abi::OutputEvents { ctx: from_ref(heard).cast_mut().cast(), try_push: Some(push) }
+    abi::OutputEvents { ctx: from_ref(ears).cast_mut().cast(), try_push: Some(push) }
+}
+/// What the product tells us
+struct Ears {
+    heard: Heard,
+    post: Post,
 }
 
 // ---- The plug-in -------------------------------------------------------------
@@ -148,7 +160,7 @@ struct ClapPlugin<'a> {
     face: Face,
     ranges: Vec<Range>,
     events: Vec<Event>,
-    heard: Heard,
+    ears: Ears,
     asked: Fixed<Asked>,
     _host: Fixed<abi::Host>,
     active: bool,
@@ -197,7 +209,7 @@ impl<'a> ClapPlugin<'a> {
             face: Face { inspector: find::<Inspector>(plugin, &inspector).map(NonNull::from), ..Face::default() },
             ranges: Vec::new(),
             events: Vec::new(),
-            heard: Heard::new(&[]),
+            ears: Ears { heard: Heard::new(&[]), post: Post::new() },
             plugin,
             asked,
             _host: host,
@@ -221,12 +233,16 @@ impl<'a> ClapPlugin<'a> {
             // SAFETY: if it is true, it has been written. It was all 0 before, so the value is valid even if something was left out
             call!(self.plugin, ports => get(index, input, info.as_mut_ptr())).then(|| unsafe { info.assume_init() }.channels as usize)
         };
-        let [main, back, side] = [(0, false), (0, true), (1, true)].map(|(index, input)| channels(index, input).unwrap_or(0));
-        let notes = find::<abi::NotePorts>(self.plugin, abi::NOTE_PORTS).is_some_and(|ports| call!(self.plugin, ports => count(true)) > 0);
+        let [mut main, back, side] = [(0, false), (0, true), (1, true)].map(|(index, input)| channels(index, input).unwrap_or(0));
+        let [notes, sends] = [true, false].map(|input| find::<abi::NotePorts>(self.plugin, abi::NOTE_PORTS).is_some_and(|ports| call!(self.plugin, ports => count(input)) > 0));
+        self.face.outputs = main;
+        if main == 0 && notes && sends {
+            main = CHANNELS; // there is no sound at all. The checks look at a silent one
+        }
         if !(1..=CHANNELS).contains(&main) || !(back == main || back == 0 && notes) || side > CHANNELS {
             return refused("audio-ports");
         }
-        (self.face.channels, self.face.inputs, self.face.notes, self.face.side_channels) = (main, back, notes, side);
+        (self.face.channels, self.face.inputs, self.face.notes, self.face.sends, self.face.side_channels) = (main, back, notes, sends, side);
         Ok(())
     }
     fn read_params(&mut self) -> Done<()> {
@@ -251,7 +267,7 @@ impl<'a> ClapPlugin<'a> {
             self.ranges.push(Range { min: info.min, max: info.max, cookie: info.cookie });
             self.face.params[i as usize].initial = self.position(i as usize, info.default);
         }
-        self.heard = Heard::new(&self.face.params);
+        self.ears.heard = Heard::new(&self.face.params);
         Ok(())
     }
 
@@ -346,7 +362,7 @@ impl Plugin for ClapPlugin<'_> {
         let points: Vec<_> = all.filter(|point| !self.face.params[point.param].read_only).collect();
         self.fill(&points);
         if let Some(params) = self.params {
-            call!(self.plugin, params => flush(&sender(&self.events), &receiver(&self.heard)));
+            call!(self.plugin, params => flush(&sender(&self.events), &receiver(&self.ears)));
         }
     }
 
@@ -389,22 +405,23 @@ impl Plugin for ClapPlugin<'_> {
         };
         self.fill(points);
         self.add_keys(keys);
-        let Face { channels, inputs: own, side_channels, .. } = self.face;
+        self.ears.post.begin(frames);
+        let Face { channels, inputs: own, outputs: outs, side_channels, .. } = self.face;
         let bus = |to: &mut [*mut f32; CHANNELS], channels: usize| {
             abi::AudioBuffer { data32: to.as_mut_ptr(), data64: null_mut(), channels: channels as u32, latency: 0, constant_mask: 0 }
         };
         let (mut main, mut key, mut out) = (places(input, channels), places(side.unwrap_or_default(), side_channels), output.map(<[f32]>::as_mut_ptr));
         let inputs = [bus(&mut main, channels), if side.is_some() { bus(&mut key, side_channels) } else { abi::AudioBuffer { data32: null_mut(), ..bus(&mut key, 0) } }];
         let mut outputs = bus(&mut out, channels);
-        let (in_events, out_events) = (sender(&self.events), receiver(&self.heard));
+        let (in_events, out_events) = (sender(&self.events), receiver(&self.ears));
         let process = abi::Process {
             steady_time: -1,
             frames: frames as u32,
             transport: &transport,
             inputs: inputs.as_ptr(),
-            outputs: &mut outputs,
+            outputs: if outs > 0 { &mut outputs } else { null_mut() },
             input_count: u32::from(own > 0) + u32::from(side_channels > 0),
-            output_count: 1,
+            output_count: u32::from(outs > 0),
             in_events: &in_events,
             out_events: &out_events,
         };
@@ -473,6 +490,9 @@ impl Plugin for ClapPlugin<'_> {
         self.state.is_some_and(|state| call!(self.plugin, state => load(&stream)))
     }
 
+    fn take_sent(&mut self) -> Vec<Letter> {
+        self.ears.post.take()
+    }
     fn take_restart(&self) -> bool {
         self.asked.restart.swap(false, Relaxed)
     }
@@ -483,7 +503,7 @@ impl Plugin for ClapPlugin<'_> {
         self.asked.complaint.swap(false, Relaxed)
     }
     fn wrote(&self, param: usize) -> bool {
-        self.heard.wrote(param)
+        self.ears.heard.wrote(param)
     }
 }
 impl Drop for ClapPlugin<'_> {

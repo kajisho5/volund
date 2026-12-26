@@ -303,6 +303,7 @@ pub(crate) struct Au {
     sources: [Shown<Source>; 2],
     watchers: Shown<Vec<(abi::Pull, *mut c_void)>>, // whom to tell before and after a render
     song: Shown<abi::HostCallbacks>,
+    listener: Shown<abi::MidiListener>, // hears the notes that are sent
     turned: Turned,
     struck: Struck,
     reset: AtomicBool, // at the start of the next block, forget reverb and the like
@@ -348,6 +349,7 @@ impl Au {
             sources: [Shown::new(), Shown::new()],
             watchers: Shown::new(),
             song: Shown::new(),
+            listener: Shown::new(),
             turned: Turned::new(params),
             struck: Struck::new(notes),
             reset: AtomicBool::new(false),
@@ -736,8 +738,9 @@ impl Au {
                 let input = input.as_ref().map_or(&[][..], |input| &input[..main]);
                 let side = side.as_ref().map_or(&[][..], |side| &side[..sides]);
                 let events = (&mut desk.moves, &mut desk.played);
-                shielded(|| self.run(stage, events, input, side, outs, frames)).map_err(|_| {
+                shielded(|| self.run(stage, events, input, side, outs, (time, frames))).map_err(|_| {
                     it.fail(stage);
+                    self.send_notes(stage, time, frames);
                     Answer::BROKEN
                 })
             });
@@ -756,7 +759,7 @@ impl Au {
     /// # Safety
     /// Call it while inside the room. `frames` samples can be read and written through every pointer that is not null
     #[inline]
-    unsafe fn run(&self, stage: &mut Stage, (moves, played): (&mut Vec<Move>, &mut Played), input: &[*const f32], side: &[*const f32], outs: &[*mut f32], frames: usize) -> bool {
+    unsafe fn run(&self, stage: &mut Stage, (moves, played): (&mut Vec<Move>, &mut Played), input: &[*const f32], side: &[*const f32], outs: &[*mut f32], (time, frames): (*const abi::Time, usize)) -> bool {
         let it = self.it();
         if self.reset.load(Ordering::Relaxed) && self.reset.swap(false, Ordering::Relaxed) {
             stage.reset(it);
@@ -776,6 +779,10 @@ impl Au {
         let run = |stage: &mut Stage, mut from, to| {
             while from < to {
                 from = stage.run(&io, from, to);
+                if stage.has_sent() {
+                    // SAFETY: the same
+                    unsafe { self.send_notes(stage, time, frames) };
+                }
                 if stage.has_writes() {
                     self.note_writes(stage);
                 }
@@ -808,6 +815,33 @@ impl Au {
         }
         stage.end(it);
         stage.has_sounded()
+    }
+
+    /// Tells the host the notes the product sent
+    ///
+    /// # Safety
+    /// Call it while inside the room. `time` is a correct one that the host prepared
+    #[inline(never)]
+    unsafe fn send_notes(&self, stage: &mut Stage, time: *const abi::Time, frames: usize) {
+        // SAFETY: as the caller promised
+        let Some(&abi::MidiListener { hear: Some(hear), user }) = (unsafe { self.listener.get() }) else {
+            return stage.tell_sent(|_, _| {});
+        };
+        let (mut packets, mut at) = (abi::Packets::new(), 0);
+        stage.tell_sent(|when, message| {
+            let Some(bytes) = message.to_midi() else { return };
+            let length = if bytes[0] >> 4 == 13 { 2 } else { 3 }; // the pressure of a channel is the only one with 2
+            at = packets.add(at, when.min(frames.saturating_sub(1)) as u64, &bytes[..length]);
+            if packets.is_full() {
+                // SAFETY: the same. The list is only read before this returns
+                unsafe { hear(user, time, 0, &packets) };
+                (packets, at) = (abi::Packets::new(), 0);
+            }
+        });
+        if !packets.is_empty() {
+            // SAFETY: the same
+            unsafe { hear(user, time, 0, &packets) };
+        }
     }
 
     #[cold]
@@ -1057,6 +1091,10 @@ impl Au {
                     let none = abi::HostCallbacks { user: null_mut(), beat: None, bar: None, playing: None, recording: None };
                     Ok(self.song.copy().unwrap_or(none))
                 }),
+                abi::MIDI_OUTPUTS if it.info().sends => one(reply, false, || Ok(mac.list(&[mac.text("Notes")]))),
+                abi::MIDI_LISTENER if it.info().sends => one(reply, true, || {
+                    Ok(self.listener.copy().unwrap_or(abi::MidiListener { hear: None, user: null_mut() }))
+                }),
                 abi::ELEMENT_NAME => Err(Answer::NOT_IN_USE),
                 abi::PRESENT_PRESET => one(reply, true, || {
                     let preset = lock(&self.preset);
@@ -1130,6 +1168,10 @@ impl Au {
                     let song = given(from, size, size_of::<*mut c_void>())?; // old hosts pass a shorter one
                     self.song.change(&self.unit.room, |_| Some(song));
                 }
+                abi::MIDI_LISTENER => {
+                    let listener: abi::MidiListener = given(from, size, size_of::<abi::MidiListener>())?;
+                    self.listener.change(&self.unit.room, |_| listener.hear.is_some().then_some(listener));
+                }
                 abi::PRESENT_PRESET => {
                     let preset: abi::Preset = given(from, size, size_of::<abi::Preset>())?;
                     let name = self.mac.text_of(preset.name).filter(|_| preset.number < 0); // from 0 on are the factory presets. There are none yet
@@ -1149,6 +1191,7 @@ impl Au {
         unsafe { self.read(id, scope, element, None)? };
         match id {
             abi::HOST_CALLBACKS => self.song.change(&self.unit.room, |_| None),
+            abi::MIDI_LISTENER => self.listener.change(&self.unit.room, |_| None),
             abi::MAKE_CONNECTION | abi::SET_RENDER_CALLBACK => self.set_source(element, None)?,
             _ => return Err(Answer::INVALID_VALUE),
         }

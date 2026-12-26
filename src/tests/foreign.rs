@@ -31,6 +31,7 @@ static OLD: Table = Table { header: 6, ..empty() };
 static LAME: Table = Table { process: None, ..empty() };
 static POOR: Table = Table { create: Some(create_none), ..empty() };
 static SAVES: Table = Table { control: Some(control_saved), process: Some(process_saved), ..empty() };
+static SENDS: Table = Table { note: Some(note_sent), process: Some(process_sent), ..empty() };
 static LATER: Table = Table { prepare: Some(prepare_none), ..empty() };
 
 unsafe extern "C" fn create() -> *mut c_void {
@@ -134,6 +135,26 @@ unsafe extern "C" fn note(it: *mut c_void, _: *const WiredKnob, _: *const WiredC
     let WiredNote { hz, force, bend, press, slide, key, channel, on } = unsafe { *note };
     state(it).seen.push(format!("note {hz} {force} {bend} {press} {slide} {key} {channel} {on}"));
 }
+/// Sends every key on, an octave higher
+unsafe extern "C" fn note_sent(_: *mut c_void, _: *const WiredKnob, cx: *const WiredContext, note: *const WiredNote) {
+    // SAFETY: good until this returns, and so are the functions in it
+    unsafe {
+        let note = WiredNote { key: (*note).key + 12, channel: 1, ..*note };
+        ((*(*cx).door).send)(cx, 0, &note);
+    }
+}
+/// Sends a key of its own at the sample 5 of the first call, and never releases it. Nobody hears the sound, so it writes none
+unsafe extern "C" fn process_sent(it: *mut c_void, _: *const WiredKnob, b: *const WiredBlock) {
+    // SAFETY: the same
+    unsafe {
+        let (b, it) = (&*b, state(it));
+        if it.at == 0 {
+            let note = WiredNote { hz: 0.0, force: 0.25, bend: 0.0, press: 0.0, slide: 0.0, key: 50, channel: 0, on: true };
+            ((*(*b.cx).door).send)(b.cx, 5, &note);
+        }
+        it.at += b.frames as usize;
+    }
+}
 unsafe extern "C" fn touch(it: *mut c_void, _: *const WiredKnob, _: *const WiredContext, touch: *const WiredTouch) {
     // SAFETY: good until this returns
     let WiredTouch { bend, press, slide, key, channel } = unsafe { *touch };
@@ -214,6 +235,7 @@ product!(Old OLD &INFO);
 product!(Lame LAME &INFO);
 product!(Poor POOR &INFO);
 product!(Later LATER &INFO);
+product!(Sends SENDS &notes::sending::RUNNING);
 
 /// The same with two rows of numbers that are saved
 struct Keeps(Params, Saved<3>, Saved<1>);
@@ -314,6 +336,31 @@ fn foreign_what_is_left_out_is_the_default() {
     assert!((it.memory(&p) - 0.15).abs() < 1.0e-12);
 }
 
+/// Notes go out at the time they were given, and VOLUND releases what is left when the host stops
+#[test]
+fn foreign_sends_notes() {
+    use crate::runtime::keys::Message::{self, Off, On};
+    let new = || Rig::new(Product { info: &notes::sending::RUNNING, create: make::<Foreign<Sends>> }, &[], 48000.0, 2);
+    let keys = [(0, On { channel: 0, key: 60, force: 1.0, id: -1 }), (100, Off { channel: Some(0), key: Some(60), force: 0.5 })];
+    let mut rig = new();
+    let song = notes::sending::sent_by_clap(&mut rig, 960, &keys, 480);
+    let wanted: [(usize, Message); 3] = [(0, On { channel: 1, key: 72, force: 1.0, id: -1 }), (5, On { channel: 0, key: 50, force: 0.25, id: -1 }), (100, Off { channel: Some(1), key: Some(72), force: 0.5 })];
+    assert_eq!(song, wanted);
+    // SAFETY: plugin is alive, and nothing else runs
+    unsafe { ((*rig.plugin).reset)(rig.plugin) };
+    let after = notes::sending::sent_by_clap(&mut rig, 32, &[], 32);
+    assert_eq!(after[0], (0, Off { channel: Some(0), key: Some(50), force: 0.0 }));
+    drop(rig);
+
+    // Without midi_out it is told so. The panic comes after the call, because it cannot go through another language
+    let (mut it, p, cx) = (Foreign::<Sends>::default(), Sends::new(), Context::new(4, 0, &[]));
+    let note = Note { key: 60, on: true, force: 1.0, channel: 0, bend: 0.0, press: 0.0, slide: 0.0 };
+    let said = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| it.note(&p, &cx, &note))).unwrap_err();
+    assert!(said.downcast_ref::<&str>().is_some_and(|text| text.contains("midi_out")));
+    drop(it);
+    assert_eq!(ALIVE.get(), 0);
+}
+
 /// Through a host: the same sound as the one in Rust, for every length of block, with knobs moving, in mono and with a side-chain
 #[test]
 fn foreign_sounds_the_same_as_rust() {
@@ -389,7 +436,7 @@ fn foreign_header_has_the_same_layout() {
         WiredTouch volund_touch: bend press slide key channel;
         WiredContext volund_context: door inside rate;
         WiredBlock volund_block: cx input side output frames channels offset;
-        Door volund_door: transport grid bend wheel show pressed progress write keep;
+        Door volund_door: transport grid bend wheel show pressed progress write keep send;
         Table volund_core: header create destroy prepare reset control note touch process latency tail memory;
     }
     code += "    return 0;\n}\n";

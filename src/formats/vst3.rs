@@ -104,7 +104,7 @@ fn hand_message(hand: u32, x: f64) -> Message {
     let bend = |channel| Message::Bend { channel, to: if (x - 0.5).abs() < 1.0 / 16383.0 { 0.0 } else { (x * 2.0 - 1.0) as f32 } };
     let seven = (x * 127.0).round() as u8;
     let Some((channel, (controller, _))) = each_hand(hand) else {
-        return if hand == 1 { Message::Wheel(x as f32) } else { bend(0) };
+        return if hand == 1 { Message::Wheel { channel: 0, to: x as f32 } } else { bend(0) };
     };
     match controller {
         abi::PITCH_BEND => bend(channel),
@@ -557,6 +557,7 @@ impl Component {
             abi::AUDIO if direction == abi::INPUT && self.unit.it.info().sidechain => 2,
             abi::AUDIO => 1,
             abi::EVENT if direction == abi::INPUT => self.unit.it.info().notes.into(),
+            abi::EVENT => self.unit.it.info().sends.into(),
             _ => 0,
         }
     }
@@ -624,6 +625,8 @@ impl Component {
                 heard = shielded(|| unsafe { self.run(d, frames, stage, feeds) }).is_ok();
                 if !heard {
                     it.fail(stage);
+                    // SAFETY: the same
+                    unsafe { self.send_notes(stage, d.out_events, frames - 1) };
                 }
             }
             if !heard {
@@ -660,6 +663,9 @@ impl Component {
             let run = |stage: &mut Stage, mut from, to| {
                 while from < to {
                     from = stage.run(&io, from, to);
+                    if stage.has_sent() {
+                        self.send_notes(stage, d.out_events, frames - 1);
+                    }
                     self.send_writes(stage, d.out_changes, from.min(frames - 1));
                 }
             };
@@ -694,6 +700,32 @@ impl Component {
                 (&raw mut (*d.outputs).silence).write(if stage.has_sounded() { 0 } else { all_silent(b.channels) });
             }
         }
+    }
+
+    /// Tells the host the notes the product sent. `last` is the last sample of the block
+    ///
+    /// # Safety
+    /// `out` is null or a correct one that the host prepared
+    #[inline(never)]
+    unsafe fn send_notes(&self, stage: &mut Stage, out: *mut Object<abi::Events>, last: usize) {
+        stage.tell_sent(|time, message| {
+            let event = match message {
+                Message::On { channel, key, force, .. } => abi::Event::key(true, channel, key, force),
+                Message::Off { channel: Some(channel), key: Some(key), force } => abi::Event::key(false, channel, key, force),
+                _ => match message.to_midi() {
+                    Some([status, a, b]) => match status >> 4 {
+                        14 => abi::Event::controller(abi::PITCH_BEND as u8, status & 15, a, b),
+                        13 => abi::Event::controller(abi::CHANNEL_PRESSURE as u8, status & 15, a, 0),
+                        _ => abi::Event::controller(a, status & 15, b, 0),
+                    },
+                    None => return,
+                },
+            };
+            if !out.is_null() {
+                // SAFETY: as the caller promised
+                unsafe { ((*(*out).table).add)(out.cast(), &mut abi::Event { time: time.min(last) as i32, ..event }) };
+            }
+        });
     }
 
     /// Tells the host the values the product decided by itself.

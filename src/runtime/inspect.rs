@@ -1,4 +1,4 @@
-//! The interface that only the checks (S12 and S16–S19 of volund temper) and volund look use. Hosts do not know this name, so products work the same
+//! The interface that only the checks (S12 and S16–S20 of volund temper) and volund look use. Hosts do not know this name, so products work the same
 
 use std::ffi::{c_char, c_int, c_void};
 

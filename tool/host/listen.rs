@@ -2,7 +2,7 @@
 
 use super::bench::{Bench, Sound, Values, play};
 use super::check::{Items, State, Verdict, failed, passed};
-use super::plugin::{Done, Key, Plugin};
+use super::plugin::{Done, Key, Letter, Plugin};
 use crate::probe::{self, Note, Probe, Way};
 use crate::sound::loudness;
 use crate::text::say;
@@ -51,7 +51,9 @@ fn measure(b: &Bench) -> Done<Verdict> {
     let (settings, late, tail) = about(b, &values)?;
     let mut more = vec![("settings", settings), ("rate", (b.rate() as usize).into())];
     let rate = b.rate() as u32;
-    if b.inputs == 0 {
+    if b.silent {
+        more.extend(sent(b, &values)?);
+    } else if b.inputs == 0 {
         more.extend(instrument(b, &values, rate, late, tail)?);
     } else {
         let probe = Way { rate, channels: b.channels, late, tail, send: &mut |sound| send(b, &values, sound, Vec::new()) }.probe()?;
@@ -117,6 +119,25 @@ fn effect(probe: &Probe, rate: u32, late: usize) -> Vec<(&'static str, Value)> {
 }
 
 /// An instrument gets notes: 4 single ones, then a phrase for the level
+/// A product that makes no sound: the notes it sends while a chord is held for 2 seconds, at tempo 120 from the start of the song
+fn sent(b: &Bench, values: &Values) -> Done<Vec<(&'static str, Value)>> {
+    let mut p = b.ready_for(values, 4096, true)?;
+    let mut take = b.take(b.silence(2.5));
+    let chord = [60, 64, 67];
+    take.keys = chord.map(|key| Key::press(0, key, 0.8)).into_iter().chain(chord.map(|key| Key::release(b.samples(2.0), key))).collect();
+    play(&mut *p, &take)?;
+    let all = p.take_sent();
+    let at = |time: usize| listen::round(b.seconds(time) * 1000.0, 3);
+    let one = |(i, note): (usize, &Letter)| {
+        let up = all[i..].iter().find(|x| x.force.is_none() && (x.channel, x.key) == (note.channel, note.key));
+        Some(table([
+            ("at_ms", at(note.time)), ("key", (note.key as usize).into()), ("channel", (note.channel as usize).into()), ("force", listen::round(note.force?.into(), 3)),
+            ("long_ms", up.map_or(Value::Null, |up| at(up.time - note.time))),
+        ]))
+    };
+    Ok(vec![("sent", Value::List(all.iter().enumerate().filter_map(one).collect()))])
+}
+
 fn instrument(b: &Bench, values: &Values, rate: u32, late: usize, tail: f64) -> Done<Vec<(&'static str, Value)>> {
     let mut notes = Vec::new();
     for key in [45_u8, 57, 69, 81] {

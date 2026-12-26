@@ -42,7 +42,7 @@ The name comes from the legendary smith who made famous swords. The names of the
 | Every format has its own manners | You write the DSP once. VOLUND takes care of the differences between formats |
 | You need a computer and development tools for each OS | All you need is Rust. One computer builds for every OS (D15) |
 | AAX is a world of its own | It is included from the start: fixed numbers, checks in advance, and the features that are missing (chapter 9) |
-| Bugs in the sound are first found in the user's DAW | 49 checks come with it from the start (chapter 12) |
+| Bugs in the sound are first found in the user's DAW | 50 checks come with it from the start (chapter 12) |
 | Bugs in which the block size changes the sound appear again and again | The design does not let them happen (chapter 7) |
 | The same product sounds slightly different on Windows and Mac | VOLUND has its own math functions, so the sound is bit-identical everywhere (7.5) |
 | An update breaks the automation and saved settings of the users | The tool manages the numbers, and a breaking change stops the build (chapter 8) |
@@ -320,6 +320,18 @@ This table is not a copy made for explaining (`next()` in `src/runtime/keys.rs`)
 - The last column but one came from a bug that was found while this was made: a note that was still ringing followed the finger to its next note, and its pitch jumped. The table had no column for it.
 - Only a product with `audio.mpe = true` has any of this. The others pay nothing for it.
 
+**Sending notes.** A product can also send notes, to the next instrument: an arpeggiator, a chord maker. There the danger lies on the other side. A note that was sent and never released hangs in an instrument that VOLUND does not even see. So VOLUND keeps track of what the product has sent, one key at a time:
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="images/figures/sending-en-dark.svg">
+  <img src="images/figures/sending-en-light.svg" width="760" alt="At the top, a clock with three keys that arrive and stay down. The product plays them one by one. When playback stops, the note that rings at that moment is released by VOLUND, because the product has forgotten it. While Bypass is on, a key goes straight through. Below, the table for one key of the notes sent, with the situations silent and ringing. The product presses it: it rings, and one that already rings is released first. The product releases it: it is silent, and nothing is said if it was silent already. Playback stops, the position jumps, Bypass goes on or off, or the product breaks: everything that rings is released">
+</picture>
+
+- The table is `next()` in `src/runtime/sending.rs`. The same 4 points as above hold for it.
+- `reset()` of the product only has to forget. Whatever still rings then is released.
+- The notes go out at exact samples and in order, the same in every format and at every block size.
+- Only a product with `audio.midi_out = true` or the category `note-effect` has any of this. The others pay nothing for it.
+
 ### 7.8 A budget for weight
 
 Weight is part of the design, not only behavior. Measuring time does not show when each new feature adds a little, because the same work can take twice as long on a busy machine. The number of instructions is the same every time. The counting uses the same build settings as a product, so adding something unrelated does not move it. The inside of system functions such as memcpy is not counted, because each processor gets a different version of them.
@@ -568,7 +580,7 @@ Out of 3 proposals shown as images, the one drawn with lines only was chosen. It
 | Group | Number | Examples |
 | --- | --- | --- |
 | C Settings and numbers | 7 | compatibility of the numbers, clashes between products of the same maker, missing AAX items, help texts |
-| S Sound | 20 | block size, measured latency, abnormal input, the recording switch, replayed sound, differences from the sound of previous versions |
+| S Sound | 21 | block size, measured latency, notes that hang, abnormal input, the recording switch, replayed sound, differences from the sound of previous versions |
 | P Parameters and saving | 6 | random settings, saved data cut short, loading old saved data |
 | R Real-time safety | 5 | 0 memory allocations on the audio thread, 0 data races |
 | U Window | 6 | opens without errors, 0 connections to the outside, keyboard use, the look of the two ways of drawing |
@@ -580,7 +592,7 @@ Out of 3 proposals shown as images, the one drawn with lines only was chosen. It
 - **The sound of songs from previous versions is protected.** At every release, songs and fingerprints of their sound are kept. If a change alters the sound of earlier songs it stops, and if you meant it, a person approves. Because the sound is bit-identical on every OS (chapter 7), one record works everywhere.
 - **The checks themselves are checked.** Each has an example that is broken on purpose. If it is not found, that is a failure of VOLUND.
 
-With the 3 checks of chapter 14 (S21, F06, F07) there will be 52. They are added when they are made.
+With the 3 checks of chapter 14 (S22, F06, F07) there will be 53. They are added when they are made.
 
 Many of these found real bugs in the products VOLUND grew out of (confirmed). Examples: endless loops on abnormal values, reverb that remains after a stop, results that change with every export, races that appear only on macOS on ARM.
 
@@ -612,7 +624,7 @@ What cannot be put in a table, such as a device that behaves differently from wh
 | What you gain | Why |
 | --- | --- |
 | People have less to fix | The AI checks the sound as numbers and the window as images, and fixes things before handing over |
-| Quality holds even if an AI does the work | Whoever makes it, the same 49 checks stop it. Relaxed limits leave a record |
+| Quality holds even if an AI does the work | Whoever makes it, the same 50 checks stop it. Relaxed limits leave a record |
 | More people can make plugins (estimate) | They can describe the sound they want in words and decide by looking at what was measured |
 | No dependence on a particular AI | The way in is ordinary commands and JSON. The connection also follows a widely used common standard (MCP) |
 
@@ -722,7 +734,7 @@ Inaudible sound is not bad in itself. Low sound you feel with your body, and ult
 - If the input has the same thing, nothing is done (sound put in for measuring, for example).
 - A product that does it on purpose writes the reason in `volund.toml`, and then nothing is removed. The user can also choose "do not remove" in the window. The user has the last word.
 - Ordinary sound does not change by a single bit. Where to measure is decided by the number of the grid cell, so two exports give the same result.
-- Check S21 fails a product that puts out loud DC, low sound or ultrasound that was not in the input. If it is declared, it passes. This also finds filters that run away and leaking DC.
+- Check S22 fails a product that puts out loud DC, low sound or ultrasound that was not in the input. If it is declared, it passes. This also finds filters that run away and leaking DC.
 - While ultrasound of about the same level lies on top of loud music, it cannot be told apart from the harmonics of the music. The check also plays quiet sound and silence to find it.
 - VOLUND does not claim that speakers are always protected. Where damage starts depends on the equipment.
 
@@ -733,7 +745,7 @@ What a prototype showed (2026-12-23, Linux):
 - Synthetic sound: all 5 kinds with DC or ultrasound mixed in were found. It did not react once to 12 kinds of proper sound and low sound felt with the body (5 rates from 44.1 to 192 kHz).
 - The 132 products of the original code base: with default and random settings, 3 rates and 2 kinds of sound, they were played 3,960 times in all. Only 1 product met the conditions for removal, 9 times, and that was a real bug: when the sound went slightly over 0 dBFS the computation overflowed, and DC at full level kept coming out. The unit tests so far had not found it.
 - Cost: about 16 ns for 64 stereo samples, which is about 20 % of one call of the current volume plugin (about 84 ns).
-- The limit for low sound is still rough. It also reacted to the tail of a sound that was stopped suddenly. This will be fixed when S21 is made.
+- The limit for low sound is still rough. It also reacted to the tail of a sound that was stopped suddenly. This will be fixed when S22 is made.
 
 ### 14.5 Protecting how a sound is made (planned)
 
@@ -841,7 +853,7 @@ As of 2026-12-25:
 | Stage | Done | Still to do |
 | --- | --- | --- |
 | 1 Skeleton | Everything, also with the DSP in C, C++ or Zig (specification 6.9). On 6 machines from GitHub (Windows, macOS and Linux, each on x86-64 and ARM64), the 2 examples and the example in the guide are built, pass both official validators, and sound bit-identical (G17). A Linux PC builds for Windows, macOS and Linux in one go | Running in DAWs on Windows and macOS. Building for the other systems on Windows and macOS PCs. Checking what Linux made on real Windows and macOS (G16) |
-| 2 Checks | `temper` (38 of 49 checks) and 40 examples broken on purpose. It stops when the sound of songs from previous versions changes. `look`. `listen` | `mcp`, the task collection, the remaining checks, all of chapter 14 |
+| 2 Checks | `temper` (39 of 50 checks) and 42 examples broken on purpose. It stops when the sound of songs from previous versions changes. `look`. `listen` | `mcp`, the task collection, the remaining checks, all of chapter 14 |
 | 3 AU and AAX | The AU interface. A Linux PC can build AU for the Mac. auval passes with every template on 2 Macs from GitHub, one with Apple silicon and one with Intel | Testing in DAWs on a real Mac. All of AAX |
 | 4 Speed, weight, latency | Replay memory (the part in RAM). It was made early to make sure that the promises of the API are enough. Instruments, and effects that receive notes. 35 DSP parts; those with latency also have a way of working with a latency of 0. The light window with the standard layout (CLAP, VST3 and AU; it opened and worked in Ardour on Linux), with 27 looks for the controls and 15 for the meters | The part on the SSD, managing the total of all plugins, opening the window in DAWs on Windows and macOS, the remaining parts, the recording switch, a convolution part |
 

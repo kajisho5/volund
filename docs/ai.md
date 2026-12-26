@@ -35,13 +35,13 @@ volund temper             # test the result; --quick runs only the short checks
 | `plugin.version` | required | In the form `1.2.3` |
 | `plugin.kind` | `"effect"` | Only `effect` for now |
 | `plugin.summary` | required | What the product does. Up to 200 characters |
-| `plugin.features` | required | Categories. One or more of: `analyzer` `filter` `phaser` `equalizer` `de-esser` `phase-vocoder` `granular` `frequency-shifter` `pitch-shifter` `distortion` `transient-shaper` `compressor` `expander` `gate` `limiter` `flanger` `chorus` `delay` `reverb` `tremolo` `glitch` `utility` `pitch-correction` `restoration` `multi-effects` `mixing` `mastering` `synthesizer` `sampler` `drum` `drum-machine`. Any of the last four makes it an instrument: no audio input, plays the notes it receives. It cannot have Mix, Auto gain, Delta or a side-chain |
+| `plugin.features` | required | Categories. One or more of: `analyzer` `filter` `phaser` `equalizer` `de-esser` `phase-vocoder` `granular` `frequency-shifter` `pitch-shifter` `distortion` `transient-shaper` `compressor` `expander` `gate` `limiter` `flanger` `chorus` `delay` `reverb` `tremolo` `glitch` `utility` `pitch-correction` `restoration` `multi-effects` `mixing` `mastering` `synthesizer` `sampler` `drum` `drum-machine` `note-effect`. The last one has no sound at all: notes in, notes out (an arpeggiator). Any of the four before it makes an instrument: no audio input, plays the notes it receives. Neither can have Mix, Auto gain, Delta or a side-chain |
 | `maker.name`, `maker.code` | required | The maker's name (up to 64 characters) and a code of 4 letters or digits (at least one capital; never change it after release) |
 | `maker.url` | none | Starts with `https://`. Up to 255 characters |
 | `formats.build` | `["clap", "vst3", "au"]` | Formats that cannot be built for the current OS are skipped, and you are told why. `"app"` adds a program that runs without a DAW (`build/app/`, chapter 25 of the specification) |
 | `build.core`, `build.linker` | `"rust"`, `"volund"` | `core = "c"`: the DSP is in C, C++ or Zig instead of `src/lib.rs`. Start with `volund new key-duck --core c` (or `cpp`, `zig`) and read `volund docs spec 6.9`. `linker = "system"` is only for products that bring in libraries of C or C++. They are linked with the tools of this computer (gcc on Linux) |
 | `audio.layouts` | `["mono", "stereo"]` | The channel counts you support. Input and output always have the same count. With `["stereo"]` there are always 2 channels |
-| `audio.sidechain`, `audio.midi_in`, `audio.mpe` | `false` | Adds a second input (`b.side`). Lets an effect receive notes as well (an instrument does not need it). Gives each note a pitch, a pressure and a slide of its own |
+| `audio.sidechain`, `audio.midi_in`, `audio.midi_out`, `audio.mpe` | `false` | Adds a second input (`b.side`). Lets an effect receive notes as well (an instrument does not need it). Lets the product send notes with `send()`. Gives each note a pitch, a pressure and a slide of its own |
 | `audio.replay` | `true` | In heavy products, sound is replayed from memory from the second pass over the same passage on ("Replay memory" in chapter 4). `false` always computes |
 | `frame.mix`, `frame.output` | `false` | Add Mix (`volund.mix`, 0 to 100 %; it starts at 100 %, or at the value given, as in `mix = 35`) and Output (`volund.output`, −24 to 24 dB, starts at 0) |
 | `frame.autogain`, `frame.delta` | `false` | Add a switch that matches the loudness before and after your processing (`volund.autogain`) and a switch that lets you hear only what your processing changed (`volund.delta`) |
@@ -119,7 +119,7 @@ Start with `use volund::prelude::*;` and `volund::params!();`. Give the struct `
 | `cx.grid()` | The number of the grid cell, counted from the start of the song during playback. Work out your own movement and random numbers from it |
 | `b.transport()`, `cx.transport()` | The position in the song: `playing`, `tempo` (beats per minute; 0 if unknown, so decide what speed to use then), `beat` (beats since the start of the song), `bar` (the beat where the current bar starts), `numerator` and `denominator` (4/4 if unknown). Beats are quarter notes |
 | `b.write(&p.trim, v)`, `cx.write(…)` | Sets a parameter to a value the product decided, and has the host record it. It takes effect at the next grid cell. For steps: `cx.write(&p.shape, Shape::Hard)` |
-| `gain(db)` | Turns dB into a gain (−120 to +60 dB) |
+| `gain(db)`; `cx.send(&note)`, `b.send(i, &note)` | Turns dB into a gain (−120 to +60 dB). Sends a note made with `Note::on(key, force)` or `Note::off(key)`: at the time of the note in `note()`, at sample i in `process()`. VOLUND releases what still rings at `reset()` |
 | `Job<In, Out>` | Heavy computing in the background, such as designing a long filter: `job.start(s, question, work)` in `prepare()`, `job.ask(cx, question)` once in every `control()`. `job.now()` is the answer to use, which changes 20 ms after the question. To go over smoothly, compute with `job.before()` too while it is `Some`, and mix with `job.mix(b).at(i)` (0 → 1). For a long sound as a filter, or a linear-phase EQ, `dsp::Convolution` does all of this |
 
 ## 4. Rules
@@ -277,7 +277,7 @@ volund::plugin!(KeyDuck);
 | Something `reset()` forgets to clear, an old value still in use after a second `prepare()`, or a value that is not a parameter (earlier settings, something learned by listening) deciding the sound | S05, S09, S10, S16, S18 |
 | Random numbers or the time of day change the sound from one export to the next | S10, S18 |
 | Dividing by `tempo` when it is 0 | S11 |
-| Not asking about a button with `cx.pressed()`, or advancing what follows a press by the number of `process()` calls. `audio.mpe = true` without reading `touch.bend` | S19, S20 |
+| Not asking about a button with `cx.pressed()`, or advancing what follows a press by the number of `process()` calls. `audio.mpe = true` without reading `touch.bend`. Notes decided by the number of `process()` calls | S19, S20, S21 |
 | Reading `b.io(1)` in mono, or changing behaviour on whether `b.side(c)` is `Some` | S12 |
 | `memory()` is too short, or an LFO runs on the time since the start (compute it from `cx.grid()`) | S16, S17, S18 |
 | The sound gets too loud at extreme settings (+24 dBFS is the limit), or NaN comes out | P01 |
@@ -295,6 +295,6 @@ The checks cannot tell that a parameter works the wrong way round or differently
 ## 8. What does not work yet
 
 - A window you design yourself (`ui/index.html`). What opens in the DAW is a standard window that lines up the parameters by itself. `volund look` draws what it is like into `build/look/`. `words` in `--json` is every text it drew, with its place. `ui.engine` can be written but does nothing.
-- Sending notes out, a part that plays samples, 3 or more channels, 64-bit audio, the recording switch (`audio.live`), and short names for control surfaces (`param.short`). A way to load a file from the window and hand it to the audio thread. Write what you need yourself.
+- A part that plays samples, 3 or more channels, 64-bit audio, the recording switch (`audio.live`), and short names for control surfaces (`param.short`). A way to load a file from the window and hand it to the audio thread. Write what you need yourself.
 - AAX, signing, distribution and license activation (`[sign]`, `[ship]`, `[license]`), and the connection to the user's own AI (`[ai]`). The commands `live`, `mcp`, `seal` and `ship`. The checks S15, P05, R02 to R04, U01, U03, U05, U06, and F04 to F05.
 - The results have not been tried in a DAW on Windows or macOS yet (AU has not been tried in any DAW). Before you give a product to anyone, run `volund temper` on that OS.
