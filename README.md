@@ -86,7 +86,7 @@ volund forge --target windows macos    # only the ones you pick
 
 You edit two files: `volund.toml` for the product and its knobs, and `src/lib.rs` for the DSP. It is an ordinary Rust project, so `cargo` and code completion in your editor work as usual.
 
-The DSP can also be in C, C++ or Zig: `volund new first-blade --core cpp` makes a project with `src/core.cpp`. Everything else stays the same, and so does the sound. The ready-made DSP parts can only be used from Rust for now.
+The DSP can also be in C, C++ or Zig: `volund new first-blade --core cpp` makes a project with `src/core.cpp`. Everything else stays the same, and so does the sound. A product like this cannot use the ready-made DSP parts yet.
 
 | Command | What it does |
 | --- | --- |
@@ -95,6 +95,7 @@ The DSP can also be in C, C++ or Zig: `volund new first-blade --core cpp` makes 
 | `volund forge` | Builds CLAP, VST3 and AU (AU is for macOS). `--install` puts them where your DAW looks. `--target` builds for other systems too |
 | `volund temper` | Runs 37 checks on the finished plugin. Runs `clap-validator` and `vst3-validator` as well if you have them, and `auval` on macOS |
 | `volund listen` | Sends test sounds through your plugin and returns level, distortion, frequency response, aliasing, latency, attack and release in numbers and images. `--compare` says what is different from an earlier build. `--file` measures a finished sound, with the exact place of every click, gap and clipped peak |
+| `volund library` | Makes a library of the DSP parts for programs in C, C++, Python, Swift or any language that can call C. The sound is the same to the last bit |
 | `volund explain` | Takes the code of a check and explains the cause and the fix |
 | `volund docs` | Looks up the documents for the version of the tool, by chapter or by word |
 | `volund doctor` | Tells you what this computer still needs, with the command that installs it |
@@ -103,7 +104,7 @@ The DSP can also be in C, C++ or Zig: `volund new first-blade --core cpp` makes 
 
 | Goal | Now |
 | --- | --- |
-| CLAP, VST3, AU and AAX from one code base | CLAP, VST3 and AU work (AU has not been tried in a DAW or with Apple's own check yet). AAX is still to come |
+| CLAP, VST3, AU and AAX from one code base | CLAP, VST3 and AU work (AU passes `auval`, Apple's own check, but has not been tried in a DAW yet). AAX is still to come |
 | Build for Windows, macOS and Linux on one machine | Works on a Linux PC. On Windows and macOS PCs, building for that system works; building for the others has not been tried yet |
 | The same sound, however the DAW splits the audio into blocks | Done |
 | Sound that is bit-identical on every OS and CPU | Done. Confirmed on Windows, macOS and Linux, on both x86 and ARM |

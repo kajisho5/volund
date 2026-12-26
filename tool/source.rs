@@ -42,6 +42,15 @@ const FILES: &[(&str, &[u8])] = files![
     "glue.rs"
     "job.rs"
     "lib.rs"
+    "library/held.rs"
+    "library/level.rs"
+    "library/measure.rs"
+    "library/mod.rs"
+    "library/motion.rs"
+    "library/room.rs"
+    "library/shape.rs"
+    "library/tone.rs"
+    "library/voice.rs"
     "math/atan.rs"
     "math/exp.rs"
     "math/log.rs"
@@ -138,7 +147,7 @@ const FILES: &[(&str, &[u8])] = files![
 /// The Cargo.toml of VOLUND as the product sees it
 pub fn manifest() -> String {
     format!(
-        "# Made by volund forge. The contents are inside the volund command\n[package]\nname = \"volund\"\nversion = \"{}\"\nedition = \"2024\"\nrust-version = \"{}\"\n\n[lints.rust]\nunexpected_cfgs = {{ level = \"warn\", check-cfg = [\"cfg(volund_kit)\"] }}\n",
+        "# Made by volund forge. The contents are inside the volund command\n[package]\nname = \"volund\"\nversion = \"{}\"\nedition = \"2024\"\nrust-version = \"{}\"\n\n[lints.rust]\nunexpected_cfgs = {{ level = \"warn\", check-cfg = [\"cfg(volund_kit)\", \"cfg(volund_library)\"] }}\n",
         env!("CARGO_PKG_VERSION"),
         env!("CARGO_PKG_RUST_VERSION")
     )

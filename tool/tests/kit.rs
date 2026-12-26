@@ -67,7 +67,7 @@ fn files_for_other_systems() {
         [head, b"PE\0\0".to_vec(), machine.to_le_bytes().to_vec()].concat()
     };
     let mach = [0xcf, 0xfa, 0xed, 0xfe, 7, 0, 0, 1].to_vec();
-    let files = [("windows", pe(0x8664)), ("windows-arm", pe(0xaa64)), ("macos", universal(std::slice::from_ref(&mach))), ("macos", mach), ("linux", elf(62)), ("linux-arm", elf(183))];
+    let files = [("windows", pe(0x8664)), ("windows-arm", pe(0xaa64)), ("macos", [vec![0xca, 0xfe, 0xba, 0xbe], vec![0; 28]].concat()), ("macos", mach), ("linux", elf(62)), ("linux-arm", elf(183))];
     for target in &TARGETS {
         for (name, head) in &files {
             assert_eq!(target.is_foreign(head), *name != target.name, "{} looks at one for {name}", target.name);
@@ -129,12 +129,14 @@ rust-lld: error: undefined symbol: missing
 fn two_kinds_of_mac() {
     let part = |cpu: u32, size: usize| [&0xfeed_facf_u32.to_le_bytes()[..], &cpu.to_le_bytes(), &3_u32.to_le_bytes(), &vec![7; size]].concat();
     let parts = [part(0x0100_0007, 20_000), part(0x0100_000c, 5)];
-    let both = universal(&parts);
+    let macos = TARGETS.iter().find(|target| target.name == "macos").unwrap();
+    let both = universal(macos, parts.to_vec());
+    assert_eq!(universal(macos, vec![vec![1, 2]]), [1, 2]);
     let number = |i: usize| u32::from_be_bytes(both[4 * i..4 * i + 4].try_into().unwrap());
     assert_eq!((number(0), number(1)), (0xcafe_babe, 2));
     for (i, at) in [(0, 1 << 14), (1, 3 << 14)] {
         let size = parts[i].len();
-        assert_eq!([2, 3, 4, 5, 6].map(|n| number(5 * i + n)), [[0x0100_0007, 0x0100_000c][i], 3, at, size as u32, 14]);
+        assert_eq!([2, 3, 4, 5, 6].map(|n| number(5 * i + n)), [[0x0100_0007, 0x0100_000c][i], [3, 0][i], at, size as u32, 14]);
         assert!(both[at as usize..at as usize + size] == parts[i]);
     }
     assert_eq!(cpu("aarch64-apple-darwin"), "aarch64");

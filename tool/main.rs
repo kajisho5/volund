@@ -1,5 +1,6 @@
 //! The volund command
 
+mod archive;
 mod check;
 mod cli;
 mod code;
@@ -15,6 +16,7 @@ mod host;
 mod install;
 mod json;
 mod kit;
+mod library;
 mod listen;
 mod lock;
 mod look;

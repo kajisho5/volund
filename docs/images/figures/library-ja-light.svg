@@ -1,0 +1,42 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 440" width="760" height="440" fill="none" color="#111317" style="--alarm:#ed3b17" font-family="Geist,'Hiragino Sans','Noto Sans JP','Noto Sans CJK JP','Yu Gothic UI',sans-serif" role="img">
+<title>音の部品のコードは 1 つだけ。Rust の製品からも、読み込むライブラリからも、組み込むライブラリからも、1 ビットも違わない音が出る</title>
+<style>@keyframes go{to{offset-distance:100%}}.go{offset-rotate:0deg;animation:go linear infinite}@media(prefers-reduced-motion:reduce){.go{display:none}}</style>
+<defs>
+<path id="n26" d="m87 0l0-124l126 0l0 124l-126 0m0-383l0-124l126 0l0 124l-126 0"/>
+<path id="n68" d="m265 12q-69 0-119-34q-50-34-77-96q-27-62-27-147q0-86 27-148q27-62 77-97q51-34 119-34q54 0 97 23q44 23 66 64l0-253l101 0l0 710l-93 0l-3-80q-22 43-67 68q-45 24-101 24m25-90q45 0 75-22q31-22 47-65q16-42 16-100q0-61-16-103q-16-42-47-64q-30-22-75-22q-65 0-103 50q-39 50-39 139q0 86 39 136q38 51 103 51"/>
+<path id="n76" d="m190 0q-52 0-83-26q-30-27-30-85l0-599l101 0l0 590q0 18 9 27q9 9 26 9l44 0l0 84l-67 0"/>
+<path id="n78" d="m77 0l0-532l92 0l4 141l-13-8q10-50 35-82q25-32 61-47q35-16 77-16q60 0 100 27q40 26 60 72q20 45 20 103l0 342l-102 0l0-311q0-47-10-80q-10-33-34-49q-23-18-61-18q-57 0-92 38q-36 37-36 109l0 311l-101 0"/>
+<path id="n79" d="m293 12q-76 0-132-34q-57-34-88-97q-31-62-31-146q0-85 31-148q31-62 88-96q56-35 132-35q75 0 132 35q56 34 87 96q31 63 31 148q0 84-31 146q-31 63-87 97q-57 34-132 34m0-90q68 0 107-50q38-50 38-137q0-89-38-139q-39-50-107-50q-69 0-107 50q-38 50-38 139q0 87 38 137q38 50 107 50"/>
+<path id="n80" d="m77 150l0-682l95 0l2 114l-12-6q20-59 66-89q46-31 107-31q78 0 129 39q50 38 75 101q25 64 25 139q0 73-25 136q-26 64-76 102q-50 39-128 39q-41 0-76-14q-35-14-60-39q-24-25-34-60l13-13l0 264l-101 0m241-228q65 0 102-50q38-49 38-137q0-90-38-139q-37-50-102-50q-43 0-75 21q-31 21-48 62q-17 43-17 106q0 61 17 104q16 41 48 63q32 20 75 20"/>
+<path id="n83" d="m279 12q-77 0-128-23q-51-23-78-64q-27-40-31-92l105-6q8 45 38 71q29 27 94 27q50 0 77-16q28-17 28-53q0-19-10-33q-9-13-35-22q-27-11-78-20q-77-14-120-35q-44-21-62-51q-17-31-17-74q0-72 55-118q53-47 156-47q73 0 119 24q46 25 71 65q24 40 28 85l-104 6q-2-25-14-46q-13-22-37-34q-25-13-65-13q-53 0-78 20q-26 21-26 53q0 25 10 40q10 16 36 25q25 10 68 18q80 13 126 33q45 20 64 50q19 31 19 74q0 75-59 115q-58 41-152 41"/>
+<path id="n85" d="m251 12q-80 0-127-54q-47-53-47-147l0-343l101 0l0 316q0 73 25 107q25 35 78 35q58 0 92-38q33-38 33-107l0-313l102 0l0 532l-96 0l0-137l14 6q-15 69-60 106q-45 37-115 37"/>
+<path id="n86" d="m215 0l-193-532l109 0l147 429l146-429l110 0l-194 532l-125 0"/>
+</defs>
+<path d="M152 196C238 196 172 70 238 70H540" stroke="currentColor" stroke-width="1.2"/>
+<circle class="go" r="5" fill="currentColor" style="offset-path:path('M152 196C238 196 172 70 238 70H540');animation-duration:4s;animation-delay:-0s"/>
+<circle cx="540" cy="70" r="6" fill="currentColor"/>
+<path d="M580 70.0L582 63.8L584 58.3L586 54.0L588 51.0L590 49.3L592 49.0L594 50.1L596 52.3L598 55.5L600 59.3L602 63.5L604 67.9L606 72.1L608 75.8L610 79.0L612 81.3L614 82.8L616 83.4L618 83.2L620 82.1L622 80.4L624 78.1L626 75.5L628 72.7L630 70.0L632 67.4L634 65.2L636 63.4L638 62.2L640 61.5L642 61.4L644 61.8L646 62.7L648 64.0L650 65.6L652 67.3L654 69.1L656 70.8L658 72.4L660 73.7L662 74.6L664 75.3L666 75.5L668 75.4L670 75.0L672 74.3L674 73.3L676 72.3L678 71.1L680 70.0L682 68.9L684 68.0L686 67.3L688 66.8L690 66.5L692 66.5L694 66.6L696 67.0L698 67.6L700 68.2L702 68.9L704 69.6L706 70.3L708 71.0L710 71.5L712 71.9L714 72.2L716 72.3L718 72.2L720 72.0L722 71.7L724 71.4L726 70.9L728 70.5L730 70.0L732 69.6L734 69.2L736 68.9L738 68.7L740 68.6" stroke="currentColor" stroke-width="6.5"/>
+<text x="246" y="56" font-size="15" font-weight="600" text-anchor="start" fill="currentColor">Rust で書いた製品</text>
+<g transform="translate(246 94)scale(0.013)" fill="currentColor" fill-opacity="0.6"><use href="#n86" x="0"/><use href="#n79" x="529"/><use href="#n76" x="1109"/><use href="#n85" x="1379"/><use href="#n78" x="1962"/><use href="#n68" x="2539"/><use href="#n26" x="3144"/><use href="#n26" x="3444"/><use href="#n68" x="3745"/><use href="#n83" x="4340"/><use href="#n80" x="4863"/></g>
+<path d="M152 196H540" stroke="currentColor" stroke-width="1.2"/>
+<circle class="go" r="5" fill="currentColor" style="offset-path:path('M152 196H540');animation-duration:4s;animation-delay:-1.3s"/>
+<circle cx="540" cy="196" r="6" fill="currentColor"/>
+<path d="M580 196.0L582 189.8L584 184.3L586 180.0L588 177.0L590 175.3L592 175.0L594 176.1L596 178.3L598 181.5L600 185.3L602 189.5L604 193.9L606 198.1L608 201.8L610 205.0L612 207.3L614 208.8L616 209.4L618 209.2L620 208.1L622 206.4L624 204.1L626 201.5L628 198.7L630 196.0L632 193.4L634 191.2L636 189.4L638 188.2L640 187.5L642 187.4L644 187.8L646 188.7L648 190.0L650 191.6L652 193.3L654 195.1L656 196.8L658 198.4L660 199.7L662 200.6L664 201.3L666 201.5L668 201.4L670 201.0L672 200.3L674 199.3L676 198.3L678 197.1L680 196.0L682 194.9L684 194.0L686 193.3L688 192.8L690 192.5L692 192.5L694 192.6L696 193.0L698 193.6L700 194.2L702 194.9L704 195.6L706 196.3L708 197.0L710 197.5L712 197.9L714 198.2L716 198.3L718 198.2L720 198.0L722 197.7L724 197.4L726 196.9L728 196.5L730 196.0L732 195.6L734 195.2L736 194.9L738 194.7L740 194.6" stroke="currentColor" stroke-width="6.5"/>
+<text x="246" y="182" font-size="15" font-weight="600" text-anchor="start" fill="currentColor">動かすときに読み込む</text>
+<text x="246" y="220" font-size="13" font-weight="400" text-anchor="start" fill="currentColor" fill-opacity="0.6">libvolund.so、libvolund.dylib、volund.dll</text>
+<text x="246" y="238" font-size="13" font-weight="400" text-anchor="start" fill="currentColor" fill-opacity="0.6">Python など、C を呼べる言語なら何でも</text>
+<path d="M152 196C238 196 172 322 238 322H540" stroke="currentColor" stroke-width="1.2"/>
+<circle class="go" r="5" fill="currentColor" style="offset-path:path('M152 196C238 196 172 322 238 322H540');animation-duration:4s;animation-delay:-2.6s"/>
+<circle cx="540" cy="322" r="6" fill="currentColor"/>
+<path d="M580 322.0L582 315.8L584 310.3L586 306.0L588 303.0L590 301.3L592 301.0L594 302.1L596 304.3L598 307.5L600 311.3L602 315.5L604 319.9L606 324.1L608 327.8L610 331.0L612 333.3L614 334.8L616 335.4L618 335.2L620 334.1L622 332.4L624 330.1L626 327.5L628 324.7L630 322.0L632 319.4L634 317.2L636 315.4L638 314.2L640 313.5L642 313.4L644 313.8L646 314.7L648 316.0L650 317.6L652 319.3L654 321.1L656 322.8L658 324.4L660 325.7L662 326.6L664 327.3L666 327.5L668 327.4L670 327.0L672 326.3L674 325.3L676 324.3L678 323.1L680 322.0L682 320.9L684 320.0L686 319.3L688 318.8L690 318.5L692 318.5L694 318.6L696 319.0L698 319.6L700 320.2L702 320.9L704 321.6L706 322.3L708 323.0L710 323.5L712 323.9L714 324.2L716 324.3L718 324.2L720 324.0L722 323.7L724 323.4L726 322.9L728 322.5L730 322.0L732 321.6L734 321.2L736 320.9L738 320.7L740 320.6" stroke="currentColor" stroke-width="6.5"/>
+<text x="246" y="308" font-size="15" font-weight="600" text-anchor="start" fill="currentColor">プログラムに組み込む</text>
+<text x="246" y="346" font-size="13" font-weight="400" text-anchor="start" fill="currentColor" fill-opacity="0.6">libvolund.a、volund.lib</text>
+<text x="246" y="364" font-size="13" font-weight="400" text-anchor="start" fill="currentColor" fill-opacity="0.6">C、C++、Swift など</text>
+<circle cx="152" cy="196" r="9" fill="currentColor"/>
+<text x="20" y="201" font-size="15" font-weight="600" text-anchor="start" fill="currentColor">音の部品</text>
+<text x="20" y="224" font-size="13" font-weight="400" text-anchor="start" fill="currentColor" fill-opacity="0.6">コードは</text>
+<text x="20" y="242" font-size="13" font-weight="400" text-anchor="start" fill="currentColor" fill-opacity="0.6">1 つだけ</text>
+<text x="246" y="398" font-size="13" font-weight="400" text-anchor="start" fill="currentColor" fill-opacity="0.6">中の名前は、全部 volund_ で始まる。</text>
+<text x="246" y="416" font-size="13" font-weight="400" text-anchor="start" fill="currentColor" fill-opacity="0.6">プログラムの sin は、そのまま</text>
+<text x="580" y="398" font-size="13" font-weight="400" text-anchor="start" fill="currentColor" fill-opacity="0.6">どれも、1 ビットも違わない</text>
+</svg>

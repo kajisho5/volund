@@ -107,6 +107,7 @@
 | D15 | どの OS 用も、1 台の PC から作る。つなぐのは、Rust に付いてくる道具と、VOLUND が持つ「OS の関数の名前と置き場所」の一覧だけ | OS ごとに PC と開発キットを用意する | Mac を持っていない人も、Mac 用を作れる。人が用意するものが Rust だけになり、AI も途中で止まらない。開発キットの中身を配らずに済む。作る PC で、できるものが変わりにくい |
 | D16 | 計算の関数（`sin`・`exp`・`pow` など）は、VOLUND が自分で持つ | OS のものを使う | OS のものは、OS・バージョン・CPU ごとに、答えの最後の桁が違う。戻して使う処理では、別の音になるまで広がる（7.5）。自分で持てば、作った PC と違う PC でも、同じ音が出て、同じ不具合が起きる |
 | D17 | 製品の音の計算は、C・C++・Zig でも書ける。`forge` が `volund.toml` からヘッダーを 1 つ作り、パラメータごとの名前と番号を入れる | Rust だけにする。どの製品にも同じヘッダーを使い、動いている間にパラメータを文字で探す | すでにある計算をそのまま持ってこられる。名前の間違いは、コンパイルのときに分かる。変えたのに計算の側を組み立て直していなければ、番号が違うので、別のパラメータを読む代わりに始まらない。VOLUND と、製品が自分で書かない所は、全部 Rust のまま |
+| D18 | 音の部品を、C の関数を持つライブラリとしても渡す。読み込む形と組み込む形の両方。名前は全部 `volund_` で始める | Rust だけにする。コンパイラが付けた名前のままにする | プラグインでないプログラムも、同じ音を使える。名前をそのままにすると、組み込んだプログラム全体の `sin` や `pow` が VOLUND のものに替わり、Rust で書いたライブラリを 2 つ入れることもできない。`volund library` が、組み立てたファイルの中の名前を付け替えるので、Rust のほかに何もいらない。関数は少なく単純で、部品は 1 つのポインターなので、どの言語からも呼べる |
 
 ## 6. 全体の形
 
@@ -749,7 +750,7 @@ AAX を段階 3 に置くのは、チャンネル構成と番号の決まりが 
 | --- | --- | --- | --- |
 | 1 普通に使える | 製品が自分で組み立てる窓、説明と読み上げ、auval、Windows と macOS の本物の DAW、最初の公開 | 入れるところから音色を残すところまで、3 つの OS で通る | [#29](https://github.com/kajisho5/volund/issues/29)・[#33](https://github.com/kajisho5/volund/issues/33)・[#36](https://github.com/kajisho5/volund/issues/36)・[#38](https://github.com/kajisho5/volund/issues/38) |
 | 2 できあがった音を測る（済） | 製品と、何で作った WAV ファイルでも測れる `listen`。大きさ、頂点、急な段差、音切れ、振り切れ、直流、高さごとの強さ、左右、2 つのファイルの差。見つけたものには、秒とサンプルで場所を付ける。測るだけで、良し悪しは言わない | わざと傷を入れた見本の傷を、正しい場所で見つける（まわりの音に隠れて見つからないと仕様書に書いたものを除く）。打楽器を含む正常な見本では、何も知らせない。3 分のステレオを 5 秒以内 | [#39](https://github.com/kajisho5/volund/issues/39) [#81](https://github.com/kajisho5/volund/issues/81) |
-| 3 ほかの言語 | 製品の音の処理を C・C++・Zig で書く（済）。音の部品をほかのプログラムに渡す、C のヘッダー付きのライブラリ（静的と動的） | Rust で書いたものと 1 ビットも違わない音 | [#40](https://github.com/kajisho5/volund/issues/40)・[#41](https://github.com/kajisho5/volund/issues/41) |
+| 3 ほかの言語（済） | 製品の音の処理を C・C++・Zig で書く。音の部品をほかのプログラムに渡す、C のヘッダー付きのライブラリ（静的と動的） | Rust で書いたものと 1 ビットも違わない音 | [#40](https://github.com/kajisho5/volund/issues/40)・[#41](https://github.com/kajisho5/volund/issues/41) |
 | 4 ほかのプログラムの中で | 窓を入れない組み立て。再生の記憶をホストから止める。複数の製品を 1 つのファイルに。DAW なしで動くプログラム | 音が 1 ビットも変わらない | [#47](https://github.com/kajisho5/volund/issues/47)・[#49](https://github.com/kajisho5/volund/issues/49)・[#50](https://github.com/kajisho5/volund/issues/50) |
 | 5 作れる製品を増やす | サンプルの再生、畳み込みと直線位相、音符の出力と音符ごとの変化（MPE）、複数の出力とサイドチェーン、指で動かせる曲線 | 種類ごとにひな形が 1 つあり、全部の検査に合格する | [#42](https://github.com/kajisho5/volund/issues/42)・[#43](https://github.com/kajisho5/volund/issues/43)・[#44](https://github.com/kajisho5/volund/issues/44)・[#45](https://github.com/kajisho5/volund/issues/45)・[#46](https://github.com/kajisho5/volund/issues/46) |
 | 6 作っている間 | `live`、`mcp`、録音スイッチ | 7 章と 10 章 | [#48](https://github.com/kajisho5/volund/issues/48)・[#51](https://github.com/kajisho5/volund/issues/51)・[#52](https://github.com/kajisho5/volund/issues/52) |

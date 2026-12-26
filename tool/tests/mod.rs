@@ -1,5 +1,6 @@
 //! Tests of the parts inside. The tests that run it as a command are in tests/
 
+mod archive;
 mod doctor;
 mod guide;
 mod header;

@@ -334,6 +334,44 @@ fn other(english: bool) -> (Paper, Say) {
     (to, Say("volund.toml から core.h と volund.rs ができる。音は VOLUND を通り、ほかの言語の関数へ渡る。2 つの番号が違えば始まらない", "volund.toml becomes core.h and volund.rs. The sound goes through VOLUND and on to the functions of the other language. If the numbers in the two differ, the product does not start"))
 }
 
+// ---- The parts in other programs (docs/spec.md, chapter 24) ----
+
+fn library(english: bool) -> (Paper, Say) {
+    let mut to = Paper::new(english, 440.0);
+    let (from, turn, out, wave) = (152.0, 238.0, 540.0, 580.0);
+    let (rows, middle) = ([70.0, 196.0, 322.0], 196.0);
+    // the same fading wave at the end of every way. Turned step by step, because the last digit of sin() differs by OS
+    let sound = |y: f32| -> String {
+        let (s, c) = (0.248_689_887_164_854_8, 0.968_583_161_128_631_1); // 1/25 of 360 degrees
+        let (mut sin, mut cos, mut size) = (0.0_f64, 1.0_f64, 26.0_f64);
+        (0..=80).map(|i| {
+            let now = format!("{}{} {:.1}", if i == 0 { "M" } else { "L" }, wave + 2.0 * i as f32, f64::from(y) - size * sin);
+            (sin, cos, size) = (sin * c + cos * s, cos * c - sin * s, size * 0.965);
+            now
+        }).collect()
+    };
+    let texts = [
+        (Say("Rust で書いた製品", "A product in Rust"), Say("volund::dsp", "volund::dsp")),
+        (Say("動かすときに読み込む", "Loaded when the program runs"), Say("libvolund.so、libvolund.dylib、volund.dll\nPython など、C を呼べる言語なら何でも", "libvolund.so, libvolund.dylib, volund.dll\nPython, or any language that can call C")),
+        (Say("プログラムに組み込む", "Built into the program"), Say("libvolund.a、volund.lib\nC、C++、Swift など", "libvolund.a, volund.lib\nC, C++, Swift and so on")),
+    ];
+    for (i, (y, (head, note))) in rows.into_iter().zip(texts).enumerate() {
+        let way = if y == middle { format!("M{from} {y}H{out}") } else { format!("M{from} {middle}C{turn} {middle} {} {y} {turn} {y}H{out}", from + 20.0) };
+        to.line(&way, THIN, 1.0);
+        to.flow(&way, 5.0, 4.0, i as f32 * 1.3);
+        to.dot(at(out, y), 6.0);
+        to.line(&sound(y), BOLD, 1.0);
+        to.head(head, at(turn + 8.0, y - 14.0), Left);
+        to.note(note, at(turn + 8.0, y + 24.0), Left);
+    }
+    to.dot(at(from, middle), 9.0);
+    to.head(Say("音の部品", "The DSP parts"), at(EDGE, middle + 5.0), Left);
+    to.note(Say("コードは\n1 つだけ", "One and the\nsame code"), at(EDGE, middle + 28.0), Left);
+    to.note(Say("中の名前は、全部 volund_ で始まる。\nプログラムの sin は、そのまま", "Every name inside begins with volund_.\nThe sin of your program stays yours"), at(turn + 8.0, 398.0), Left);
+    to.note(Say("どれも、1 ビットも違わない", "The same, down to the bit"), at(wave, 398.0), Left);
+    (to, Say("音の部品のコードは 1 つだけ。Rust の製品からも、読み込むライブラリからも、組み込むライブラリからも、1 ビットも違わない音が出る", "There is one code for the DSP parts. A product in Rust, the library that is loaded and the library that is built in all make the same sound, down to the bit"))
+}
+
 // ---- Numbers that are not knobs (docs/spec.md, 6.6) ----
 
 fn saved(english: bool) -> (Paper, Say) {
@@ -1309,7 +1347,7 @@ fn knob(english: bool) -> (Paper, Say) {
 const MARKS_HEAD: Type = Type { size: 13.0, weight: 560.0, gap: 0.0 };
 
 type Figure = fn(bool) -> (Paper, Say);
-const FIGURES: [(&str, Figure); 24] = [("make", make), ("core", other), ("install", install), ("listen", listen), ("probe", probe), ("inside", inside), ("paths", paths), ("notes", notes), ("keys", keys), ("weight", weight), ("rests", rests), ("job", job), ("saved", saved), ("touch", touch), ("press", press), ("sounds", sounds), ("letters", letters_from), ("meters", meters), ("change", change), ("button", button), ("piece", piece), ("list", list), ("sheath", sheath), ("knob", knob)];
+const FIGURES: [(&str, Figure); 25] = [("make", make), ("core", other), ("library", library), ("install", install), ("listen", listen), ("probe", probe), ("inside", inside), ("paths", paths), ("notes", notes), ("keys", keys), ("weight", weight), ("rests", rests), ("job", job), ("saved", saved), ("touch", touch), ("press", press), ("sounds", sounds), ("letters", letters_from), ("meters", meters), ("change", change), ("button", button), ("piece", piece), ("list", list), ("sheath", sheath), ("knob", knob)];
 
 /// All the figures: (file name, contents)
 fn figures() -> Vec<(String, String)> {

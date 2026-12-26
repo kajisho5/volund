@@ -1280,6 +1280,7 @@ Every command has `--help`, `--json`, `--quiet`, `--lang en|ja` and `-C <folder>
 | `look` | `--set drive=12`, `--theme light\|dark`, `--zoom 2`, `--page 2`, `--out <folder>` | Turns the window into an image (chapter 16) |
 | `explain <code>` | | Shows the cause, the fix and a corrected example |
 | `docs [<word>...]` | | Looks things up in the documents inside the tool (17.1) |
+| `library` | `--target` | Makes a library of the DSP parts, for programs in C, C++, Python, Swift and other languages (chapter 24) |
 | `mcp` | `--root` | Connects to AI apps (chapter 17) |
 | `seal` | `--target macos\|windows\|aax`, `--dry-run` | Signs and verifies |
 | `ship` | `--dry-run`, `--publish` | Makes what you distribute |
@@ -1798,3 +1799,53 @@ Included only when you write `[license]`.
 | All files of the window | 16 MB |
 | Terminal output | 60 lines |
 | Suggestions from an AI | One at a time, for 10 minutes |
+
+## 24. The library for other languages (`volund library`)
+
+The DSP parts of `volund::dsp`, for programs that are not made with VOLUND: a game, an app, a script, a tool, a plugin made in another way. They can be written in any language that can call C. The command works in any folder and needs no project.
+
+```bash
+volund library                                # for this computer
+volund library --target windows macos linux   # or all
+```
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="images/figures/library-en-dark.svg">
+  <img src="images/figures/library-en-light.svg" width="760" alt="There is one code for the DSP parts. A product in Rust, the library that is loaded and the library that is built in all make the same sound, down to the bit. Every name inside the last one begins with volund_, so the sin of the program stays its own">
+</picture>
+
+| In `build/library/` | What it is |
+| --- | --- |
+| `volund.h` | The header, for C and C++. It says what each function does, with the ranges and the units |
+| `linux/libvolund.so`, `macos/libvolund.dylib`, `windows/volund.dll` | The library that is loaded when the program runs |
+| `windows/volund.dll.lib` | What the linker wants in place of the DLL |
+| `linux/libvolund.a`, `macos/libvolund.a`, `windows/volund.lib` | The library that is built into the program |
+
+The folders for ARM are `linux-arm` and `windows-arm`. The files for macOS hold both kinds of CPU.
+
+```c
+#include "volund.h"
+
+static volund_ladder *cut;
+
+/* Once, before the sound starts. volund_free(cut) gives the memory back */
+void prepare(double rate) {
+    const volund_setup setup = {rate, 2, false, false}; /* rate, channels, offline, live */
+    cut = volund_ladder_new(&setup);
+    volund_ladder_set(cut, 1800.0f, 0.3f);
+}
+/* Again and again, on the audio thread */
+void process(const float *const *in, float *const *out, uint32_t frames) {
+    volund_ladder_run(cut, in, out, frames);
+}
+```
+
+- Whole programs in C++, Python and Swift are in [examples/library](../examples/library). They all write the same file.
+- **The sound is that of a product in Rust, down to the bit**, in every language, on every system and CPU, and however it is divided into calls. For the parts that move with the song, `volund_at()` says where in the song the next sample is.
+- `_new` takes the memory and `volund_free()` gives it back. No other function takes memory or waits, so all of them can be called on the audio thread. One part is for one thread at a time.
+- `in` and `out` point to one pointer for each channel, and can be the same. Where there is NULL, there is silence, or nothing is written.
+- What cannot be is taken gently. Values out of range are brought into it, and numbers that are not finite count as 0. If a setup is not possible or the memory is not enough, `_new` returns NULL, and a part that is NULL does nothing. If something goes wrong inside VOLUND, the function returns and the program goes on.
+- Every name that the static library shows begins with `volund_`, also those of the math functions (7.5 of the design document) and of the standard library of Rust that it brings. So the program keeps its own `sin`, and it can hold another library in Rust. `volund library` stops if any other name is left.
+- With the static library, a program for Windows also needs `ntdll.lib` and `synchronization.lib` from the Windows SDK. On macOS and Linux nothing else is needed.
+- Not in the library: `Voices` (it holds a voice written in Rust), the window, the replay memory and `Job`.
+- Confirmed on Linux with the programs above and with GCC and Clang, and with the static library in a program for Windows on Wine. The automatic tests run them on machines from GitHub.

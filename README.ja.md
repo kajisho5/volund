@@ -86,7 +86,7 @@ volund forge --target windows macos    # 選んで作る
 
 直す所は、製品の情報とつまみを書く `volund.toml` と、音の処理を書く `src/lib.rs` の 2 つ。ふつうの Rust のプロジェクトなので、`cargo` もエディターの補完も、そのまま使える。
 
-音の処理は、C・C++・Zig でも書ける。`volund new first-blade --core cpp` で、`src/core.cpp` のあるひな形ができる。ほかは何も変わらず、音も同じ。用意してある音の部品は、まだ Rust からしか使えない。
+音の処理は、C・C++・Zig でも書ける。`volund new first-blade --core cpp` で、`src/core.cpp` のあるひな形ができる。ほかは何も変わらず、音も同じ。この形の製品では、用意してある音の部品をまだ使えない。
 
 | コマンド | すること |
 | --- | --- |
@@ -95,6 +95,7 @@ volund forge --target windows macos    # 選んで作る
 | `volund forge` | CLAP・VST3・AU（Mac 用）をビルドする。`--install` で、DAW が探す場所に置く。`--target` で、ほかの OS 用も |
 | `volund temper` | できたプラグインを 37 項目で検査する。`clap-validator` と `vst3-validator` があれば一緒に流し、macOS では `auval` も流す |
 | `volund listen` | 試験の音をプラグインに通し、大きさ・歪み・周波数特性・折り返し雑音・遅延・アタックとリリースを、数字と絵で返す。`--compare` で、前のビルドと違う所も。`--file` は、できあがった音を測る。プチッ・音切れ・振り切れの正確な場所が分かる |
+| `volund library` | 音の部品を、C・C++・Python・Swift など、C を呼べる言語のプログラムから使えるライブラリにする。音は 1 ビットも違わない |
 | `volund explain` | 検査の番号から、原因と直し方を出す |
 | `volund docs` | 道具と同じバージョンの説明書を、章か言葉で引く |
 | `volund doctor` | この PC に足りないものを、入れるコマンドと一緒に知らせる |
@@ -103,7 +104,7 @@ volund forge --target windows macos    # 選んで作る
 
 | 目指すこと | 今 |
 | --- | --- |
-| 1 つのコードから CLAP・VST3・AU・AAX を作る | CLAP・VST3・AU はできた（AU は、DAW でも Apple の検査でも、まだ試していない）。AAX はこれから |
+| 1 つのコードから CLAP・VST3・AU・AAX を作る | CLAP・VST3・AU はできた（AU は、Apple の検査 `auval` に合格する。DAW ではまだ試していない）。AAX はこれから |
 | Windows・macOS・Linux 用を、1 台の PC から作る | Linux の PC で作れた。Windows と macOS の PC では、その OS 用を作れた。そこからほかの OS 用を作るのは、まだ試していない |
 | DAW が音を区切る長さが違っても、同じ音になる | できた |
 | OS と CPU が違っても、1 ビットも違わない音になる | できた。Windows・macOS・Linux の、x86 と ARM の両方で確かめた |

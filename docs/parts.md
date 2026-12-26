@@ -1,6 +1,6 @@
 # DSP parts
 
-Filters, distortion, level, reverb, modulation and measurement. They live in `volund::dsp`; what you do not use adds not a single byte to the plugin. They are all written in Rust and use nothing from outside. The sound is bit-identical on every OS and CPU.
+Filters, distortion, level, reverb, modulation and measurement. They live in `volund::dsp`; what you do not use adds not a single byte to the plugin. They are all written in Rust and use nothing from outside. The sound is bit-identical on every OS and CPU. Programs that are not made with VOLUND can use them too, from C, C++, Python, Swift and more (chapter 24 of the [specification](spec.md)).
 
 ## 1. How to use them
 

@@ -15,6 +15,7 @@ The first release.
 - Use 34 DSP parts: filters, distortion, compressor, reverb, echo, pitch, measurement, voices for a synth and more. The sound is the same to the last bit on every system.
 - Get a window made from your parameters, with more than 200 parts to choose from. It has presets, undo of a knob by a double press, a light and a dark look, and names in most languages.
 - Write the sound in C, C++ or Zig instead of Rust, with `volund new --core c`.
+- Use the DSP parts in programs that are not made with VOLUND, in C, C++, Python, Swift and more, with `volund library`.
 - Test the finished plugin with `volund temper`, and find out what to do about each problem with `volund explain`.
 - Measure how your plugin sounds, or any finished sound, with `volund listen`: level, distortion, frequency response, aliasing, clicks and more.
 - Put a plugin where your DAW looks with `volund forge --install`, and take it out again with `--uninstall`.

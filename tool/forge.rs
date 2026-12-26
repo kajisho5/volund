@@ -50,8 +50,9 @@ pub fn run(args: &Args, report: &mut Report) -> Done<()> {
     report.skipped.clear(); // the "skipped" of the checks. What is reported here is only the formats that cannot be built
     let goals = aim(&args.texts("--target"), args.has("--debug"), report)?;
     let formats = choose(&project, &args.texts("--format"), &goals, report)?;
-    let mut forge = Forge { build: build.clone(), project: &project, debug: args.has("--debug"), report };
-    let made = forge.make(&lock, &goals, &formats, args.has("--clean"))?;
+    let linking = if project.system_linker { Linking::System } else { Linking::Kit };
+    let mut forge = Forge { root: args.root.clone(), build: build.clone(), own_name: project.id.clone(), linking, debug: args.has("--debug"), report };
+    let made = forge.make(&project, &lock, &goals, &formats, args.has("--clean"))?;
     if args.has("--install") {
         let kinds = formats.iter().copied().filter(|format| has_format(goals[0].0, format));
         let made: Vec<_> = kinds.zip(made.iter().map(|one| one.1.clone())).collect();
@@ -201,19 +202,38 @@ fn info(project: &Project, lock: &Lock, format: &str) -> String {
 
 // ---- Building ----
 
-struct Forge<'a> {
-    project: &'a Project,
-    build: PathBuf,
-    debug: bool,
-    report: &'a mut Report,
+/// With what the machine code is joined into one file
+#[derive(Clone, Copy, PartialEq)]
+pub enum Linking {
+    /// The parts that VOLUND brings (tool/kit.rs)
+    Kit,
+    /// The tools of this computer
+    System,
+    /// Not at all: for a static library, the program that uses it does that
+    None,
+}
+
+pub struct Forge<'a> {
+    pub root: PathBuf,  // the folder of the Cargo.toml
+    pub build: PathBuf, // where everything that is made goes
+    pub own_name: String, // the name that the library gives itself on macOS
+    pub linking: Linking,
+    pub debug: bool,
+    pub report: &'a mut Report,
 }
 
 /// The name (in the form "windows/clap" when systems were chosen), the place, the size
 type Made = (String, PathBuf, usize);
 
 impl Forge<'_> {
+    /// Keeps others from building in the same place until what it returns is dropped
+    pub fn alone(&mut self) -> Done<File> {
+        let build = self.build.clone();
+        self.io(alone(&build))
+    }
+
     /// If a file cannot be read or written, puts the reason into report and stops
-    fn io<T>(&mut self, done: Result<T, Trouble>) -> Done<T> {
+    pub fn io<T>(&mut self, done: Result<T, Trouble>) -> Done<T> {
         done.or_else(|Trouble { file, why }| {
             if is_stopped() {
                 return Err(Stop(STOPPED));
@@ -223,23 +243,23 @@ impl Forge<'_> {
         })
     }
 
-    fn make(&mut self, lock: &Lock, goals: &[Goal], formats: &[&str], clean: bool) -> Done<Vec<Made>> {
-        let _alone = self.io(alone(&self.build))?;
+    fn make(&mut self, project: &Project, lock: &Lock, goals: &[Goal], formats: &[&str], clean: bool) -> Done<Vec<Made>> {
+        let _alone = self.alone()?;
         if clean {
             self.io(self.clean())?;
         }
         self.io(self.sweep())?;
-        self.io(self.prepare(lock))?;
-        let binaries = self.cargo(goals)?;
+        self.io(self.prepare(project, lock))?;
+        let binaries = self.binaries(goals)?;
         let mut made = Vec::new();
         for ((target, folder), binary) in goals.iter().zip(&binaries) {
             let out = self.build.join(folder);
             for format in formats.iter().filter(|format| has_format(target, format)) {
-                for (path, data) in bundle(target, self.project, lock, format, binary) {
+                for (path, data) in bundle(target, project, lock, format, binary) {
                     self.io(files::put(&out.join(path), &data, true))?;
                 }
                 let name = if folder.ends_with(target.name) { format!("{}/{format}", target.name) } else { format.to_string() };
-                made.push((name, out.join(format!("{}{}", self.project.name, suffix(format).unwrap_or_default())), binary.len()));
+                made.push((name, out.join(format!("{}{}", project.name, suffix(format).unwrap_or_default())), binary.len()));
             }
         }
         Ok(made)
@@ -271,40 +291,76 @@ impl Forge<'_> {
     }
 
     /// What the Cargo.toml and src/ of the product read. The contents of VOLUND are written here too, so the build and an IDE work with the product folder alone
-    fn prepare(&self, lock: &Lock) -> Result<(), Trouble> {
-        files::put(&self.build.join("volund.rs"), code::code(self.project, lock).as_bytes(), false)?;
+    fn prepare(&self, project: &Project, lock: &Lock) -> Result<(), Trouble> {
+        files::put(&self.build.join("volund.rs"), code::code(project, lock).as_bytes(), false)?;
         let header = self.build.join("core.h");
-        if self.project.foreign {
-            files::put(&header, header::finished(&header::header(self.project)).as_bytes(), false)?;
+        if project.foreign {
+            files::put(&header, header::finished(&header::header(project)).as_bytes(), false)?;
         } else {
             files::remove(&header)?;
         }
-        let library = self.build.join("volund");
-        files::put(&library.join("Cargo.toml"), source::manifest().as_bytes(), false)?;
-        let source = library.join("src");
-        let old = check::walk(&source, false).into_iter().flat_map(|folder| folder.files);
-        for path in old.filter(|path| !source::files().any(|(name, _)| *path == source.join(name))) {
-            files::remove(&path)?; // a file that only an earlier version of VOLUND had
-        }
-        for (name, data) in source::files() {
-            files::put(&source.join(name), data, false)?;
-        }
-        Ok(())
+        unpack(&self.build.join("volund"), &source::manifest())
     }
 
-    /// Runs cargo. Returns the contents of the library made for each system
-    fn cargo(&mut self, goals: &[Goal]) -> Done<Vec<Vec<u8>>> {
-        let (root, work) = (self.project.root.clone(), self.build.join("cargo"));
+    /// Builds the product for each system. Returns the contents of the library
+    fn binaries(&mut self, goals: &[Goal]) -> Done<Vec<Vec<u8>>> {
         let triples: Vec<&str> = goals.iter().flat_map(|goal| goal.0.triples).copied().collect();
-        self.io(forget_if_missed(&work, &triples))?;
+        let made = self.cargo(&["build"], &triples, |_| &[])?;
+        let mut binaries = Vec::new();
+        for (target, _) in goals {
+            let Some(parts) = self.collect(&made, target, target.suffix())? else {
+                let title = pick("Cargo.toml が、プラグインの形のライブラリを作らない", "Cargo.toml does not build a library that can be a plug-in");
+                let fix = pick("[lib] に crate-type = [\"cdylib\"] と書く", "write crate-type = [\"cdylib\"] in [lib]");
+                return self.report.stop(BUILD, Problem::new("cargo", title).at("Cargo.toml", None).fix(fix));
+            };
+            let binary = kit::universal(target, parts);
+            if !has(&binary, b"clap_entry") {
+                let fix = pick("src/lib.rs の終わりに 1 度だけ書く: volund::plugin!(製品の型);", "write it once at the end of src/lib.rs: volund::plugin!(YourType);");
+                let problem = Problem::new("link", pick("volund::plugin! がない", "volund::plugin! is missing")).at("src/lib.rs", None);
+                return self.report.stop(BUILD, problem.fix(fix));
+            }
+            binaries.push(binary);
+        }
+        Ok(binaries)
+    }
+
+    /// Of the files that cargo made, the contents of the one for each CPU of this system whose name ends in `suffix`. None if there is none
+    pub fn collect(&mut self, made: &[PathBuf], target: &Target, suffix: &str) -> Done<Option<Vec<Vec<u8>>>> {
+        let work = self.build.join("cargo");
+        let (mut parts, mut guessed) = (Vec::new(), BTreeSet::new());
+        for triple in target.triples {
+            let folder = work.join(triple);
+            let is_this = |path: &&PathBuf| path.starts_with(&folder) && path.to_string_lossy().ends_with(suffix);
+            let Some(library) = made.iter().find(is_this) else { return Ok(None) };
+            self.io(remember(&work, triple, library))?;
+            let data = self.io(fs::read(library).at(library))?;
+            if self.linking == Linking::Kit {
+                let names = self.io(kit::prepare(&work.join("kit").join(triple), triple))?.guessed;
+                guessed.extend(names.into_iter().filter(|name| has(&data, format!("{name}\0").as_bytes())));
+            }
+            parts.push(data);
+        }
+        if !guessed.is_empty() {
+            let title = pick("この Rust の標準ライブラリが、VOLUND の知らない名前を使う", "the standard library of this Rust uses names VOLUND does not know");
+            let fix = pick("新しい volund を入れる。今できたものは、その OS で volund temper をかけて確かめる", "install a newer volund; until then, run volund temper on that system");
+            self.report.problem(Problem::new("link", title).warning().found(Vec::from_iter(guessed).join(" ")).fix(fix));
+        }
+        Ok(Some(parts))
+    }
+
+    /// Runs cargo with these words, for these kinds of CPU and system. `more` is what rustc is told for each. Returns the files that it made of the package in root
+    pub fn cargo(&mut self, words: &[&str], triples: &[&str], more: fn(&str) -> &'static [&'static str]) -> Done<Vec<PathBuf>> {
+        let (root, work) = (self.root.clone(), self.build.join("cargo"));
+        self.io(forget_if_missed(&work, triples))?;
         let mut command = tool("CARGO", "cargo");
-        command.args(["build", "--message-format", "json", "--manifest-path"]).arg(root.join("Cargo.toml")).arg("--target-dir").arg(&work);
+        command.args(words).args(["--message-format", "json", "--manifest-path"]).arg(root.join("Cargo.toml")).arg("--target-dir").arg(&work);
         if !self.debug {
             command.arg("--release");
         }
         let sources = if self.debug { None } else { self.standard_sources() };
-        for triple in &triples {
-            let flags = self.io(self.flags(&work, triple, sources.as_deref()))?;
+        for triple in triples {
+            let mut flags = self.io(self.flags(&work, triple, sources.as_deref()))?;
+            flags.extend(more(triple).iter().map(|word| word.to_string()));
             command.args(["--target", triple, "--config"]).arg(format!("target.{triple}.rustflags = {}", Value::from(flags)));
         }
         if triples.iter().any(|triple| triple.contains("apple")) {
@@ -323,55 +379,21 @@ impl Forge<'_> {
                 break lines;
             }
             let told: Vec<&Value> = messages(&lines).collect();
-            if !self.io(learn(&work, &triples, &told))? {
-                self.check_targets(&triples, &told)?;
+            if !self.io(learn(&work, triples, &told))? {
+                self.check_targets(triples, &told)?;
                 return self.explain(&told, &text);
             }
         };
         let is_mine = |line: &&Value| {
-            let target = line.at("target").at("crate_types").list();
             let manifest = Path::new(line.at("manifest_path").text().unwrap_or_default());
-            line.at("reason").text() == Some("compiler-artifact") && target.contains(&"cdylib".into()) && manifest.parent() == Some(root.as_path())
+            line.at("reason").text() == Some("compiler-artifact") && manifest.parent() == Some(root.as_path())
         };
-        let made: Vec<&Path> = said.iter().filter(is_mine).flat_map(|line| line.at("filenames").list()).filter_map(Value::text).map(Path::new).collect();
-        let (mut binaries, mut guessed) = (Vec::new(), BTreeSet::new());
-        for (target, _) in goals {
-            let mut parts = Vec::new();
-            for triple in target.triples {
-                let folder = work.join(triple);
-                let is_this = |path: &&&Path| path.starts_with(&folder) && path.to_string_lossy().ends_with(target.suffix());
-                let Some(library) = made.iter().find(is_this) else {
-                    let title = pick("Cargo.toml が、プラグインの形のライブラリを作らない", "Cargo.toml does not build a library that can be a plug-in");
-                    let fix = pick("[lib] に crate-type = [\"cdylib\"] と書く", "write crate-type = [\"cdylib\"] in [lib]");
-                    return self.report.stop(BUILD, Problem::new("cargo", title).at("Cargo.toml", None).fix(fix));
-                };
-                self.io(remember(&work, triple, library))?;
-                let data = self.io(fs::read(library).at(library))?;
-                if !self.project.system_linker {
-                    let names = self.io(kit::prepare(&work.join("kit").join(triple), triple))?.guessed;
-                    guessed.extend(names.into_iter().filter(|name| has(&data, format!("{name}\0").as_bytes())));
-                }
-                parts.push(data);
-            }
-            let binary = if let [one] = &mut parts[..] { std::mem::take(one) } else { kit::universal(&parts) };
-            if !has(&binary, b"clap_entry") {
-                let fix = pick("src/lib.rs の終わりに 1 度だけ書く: volund::plugin!(製品の型);", "write it once at the end of src/lib.rs: volund::plugin!(YourType);");
-                let problem = Problem::new("link", pick("volund::plugin! がない", "volund::plugin! is missing")).at("src/lib.rs", None);
-                return self.report.stop(BUILD, problem.fix(fix));
-            }
-            binaries.push(binary);
-        }
-        if !guessed.is_empty() {
-            let title = pick("この Rust の標準ライブラリが、VOLUND の知らない名前を使う", "the standard library of this Rust uses names VOLUND does not know");
-            let fix = pick("新しい volund を入れる。今できたものは、その OS で volund temper をかけて確かめる", "install a newer volund; until then, run volund temper on that system");
-            self.report.problem(Problem::new("link", title).warning().found(Vec::from_iter(guessed).join(" ")).fix(fix));
-        }
-        Ok(binaries)
+        Ok(said.iter().filter(is_mine).flat_map(|line| line.at("filenames").list()).filter_map(Value::text).map(PathBuf::from).collect())
     }
 
     /// The place where the Rust in use is installed
     fn sysroot(&self) -> Option<PathBuf> {
-        sysroot(&self.project.root)
+        sysroot(&self.root)
     }
 
     /// On a computer with the source of the standard library installed, its place gets into the result. This setting turns it back into the original name, the same as on a computer without it
@@ -380,7 +402,7 @@ impl Forge<'_> {
         if !place.exists() {
             return None;
         }
-        let said = process::run(tool("RUSTC", "rustc").arg("-vV").current_dir(&self.project.root), Duration::from_secs(60)).ok()?;
+        let said = process::run(tool("RUSTC", "rustc").arg("-vV").current_dir(&self.root), Duration::from_secs(60)).ok()?;
         let commit = String::from_utf8_lossy(&said.out).lines().find_map(|line| line.strip_prefix("commit-hash: ").map(str::to_string))?;
         Some(format!("--remap-path-prefix={}=/rustc/{commit}", place.display()))
     }
@@ -398,14 +420,17 @@ impl Forge<'_> {
             // Places on this computer and the name of whoever built it do not go into the result. It comes out the same wherever it is built. When both match, the later one wins
             flags.extend(env::home_dir().map(|home| format!("--remap-path-prefix={}=~", home.display())));
             flags.extend(sources.map(str::to_string));
-            flags.push(format!("--remap-path-prefix={}=.", self.project.root.display()));
+            flags.push(format!("--remap-path-prefix={}=.", self.root.display()));
             if triple.contains("windows") {
                 flags.extend(["-Clink-arg=/DEBUG:NONE", "-Clink-arg=/BREPRO"].map(str::to_string)); // the time it was made, and the number derived from places, do not go in either
             }
         }
         // A library of macOS holds its own name. If it is not given, the place of the folder on this computer goes in
-        let own_name = format!("@rpath/{}", self.project.id);
-        if self.project.system_linker {
+        let own_name = format!("@rpath/{}", self.own_name);
+        if self.linking == Linking::None {
+            return Ok(flags);
+        }
+        if self.linking == Linking::System {
             if triple.contains("windows") {
                 flags.push("-Ctarget-feature=+crt-static".to_string()); // so that it also runs on computers without the Visual C++ runtime
             } else if triple.contains("linux") {
@@ -429,7 +454,7 @@ impl Forge<'_> {
     /// Runs cargo. Whether it worked, all of its messages, and the text for the log
     fn compile(&mut self, command: &mut Command) -> Done<(bool, Vec<Value>, String)> {
         let log = self.build.join("log").join("forge.log");
-        let name = from(&self.project.root, &log);
+        let name = from(&self.root, &log);
         let said = match process::run(command, Duration::MAX) {
             Ok(said) => said,
             Err(e) if e.kind() == ErrorKind::NotFound => {
@@ -445,6 +470,20 @@ impl Forge<'_> {
         self.report.files = vec![("log".to_string(), name)];
         Ok((said.status.success(), lines, text))
     }
+}
+
+/// Writes the VOLUND that is inside this tool to a folder, as a package of Rust
+pub fn unpack(library: &Path, manifest: &str) -> Result<(), Trouble> {
+    files::put(&library.join("Cargo.toml"), manifest.as_bytes(), false)?;
+    let source = library.join("src");
+    let old = check::walk(&source, false).into_iter().flat_map(|folder| folder.files);
+    for path in old.filter(|path| !source::files().any(|(name, _)| *path == source.join(name))) {
+        files::remove(&path)?; // a file that only an earlier version of VOLUND had
+    }
+    for (name, data) in source::files() {
+        files::put(&source.join(name), data, false)?;
+    }
+    Ok(())
 }
 
 fn has(data: &[u8], word: &[u8]) -> bool {
@@ -614,7 +653,7 @@ type Spot = Option<(String, Option<usize>)>;
 impl Forge<'_> {
     /// For a file inside the product, its place from the product folder. rustc writes places from the topmost workspace
     fn inside(&self, name: &str) -> Option<String> {
-        let root = &self.project.root;
+        let root = &self.root;
         let path = root.ancestors().map(|base| base.join(name)).find(|path| path.is_file())?;
         let (path, root) = (fs::canonicalize(path).ok()?, fs::canonicalize(root).ok()?);
         path.starts_with(&root).then(|| from(&root, &path)).filter(|name| !name.starts_with("build/volund/"))
@@ -641,7 +680,7 @@ impl Forge<'_> {
 
     /// Puts the reason for the failure into report and stops
     fn explain<T>(&mut self, told: &[&Value], text: &str) -> Done<T> {
-        let log = from(&self.project.root, &self.build.join("log").join("forge.log"));
+        let log = from(&self.root, &self.build.join("log").join("forge.log"));
         let mut errors: Vec<(&str, Spot, Option<String>, &Value)> = Vec::new();
         for message in told {
             let title = message.at("message").text().unwrap_or_default();
@@ -697,7 +736,7 @@ impl Forge<'_> {
 
     /// If Rust is too old, says how to fix it and stops
     fn check_rust(&mut self) -> Done<()> {
-        let said = process::run(tool("CARGO", "cargo").arg("--version").current_dir(&self.project.root), Duration::from_secs(60));
+        let said = process::run(tool("CARGO", "cargo").arg("--version").current_dir(&self.root), Duration::from_secs(60));
         let told = said.map(|said| String::from_utf8_lossy(&said.out).trim().to_string()).unwrap_or_default();
         match check_age(&told) {
             Some((problem, fix)) => self.report.stop(MISSING, problem.fix(fix)),
@@ -758,7 +797,7 @@ impl Forge<'_> {
                 continue; // the same reason, for another system
             }
             let mut problem = Problem::new("link", line);
-            if !self.project.system_linker && !line.contains("duplicate") {
+            if self.linking == Linking::Kit && !line.contains("duplicate") {
                 let fix = pick(
                     "名前が正しいか見る。C や C++ の部品を使うなら、volund.toml に [build] linker = \"system\" と書いて、この PC の道具でつなぐ",
                     "check the name; if it is from a C or C++ library, write [build] linker = \"system\" in volund.toml to link with the tools of this computer",

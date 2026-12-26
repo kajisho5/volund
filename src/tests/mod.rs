@@ -14,6 +14,7 @@ mod host;
 mod job;
 mod knobs;
 mod letters;
+mod library;
 mod math;
 mod figure;
 mod foreign;

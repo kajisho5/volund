@@ -2,7 +2,7 @@
 
 use crate::report::{Done, FAILED, OK, Problem, Report, STOPPED, Stop, USAGE};
 use crate::text::{nearest, pick, say, speak_english};
-use crate::{VERSION, check, docs, doctor, explain, forge, listen, look, new, process, temper};
+use crate::{VERSION, check, docs, doctor, explain, forge, library, listen, look, new, process, temper};
 use std::env;
 use std::ffi::{OsStr, OsString};
 use std::io::{ErrorKind, Write};
@@ -18,7 +18,7 @@ struct Command {
 /// The options of this command only, and its work
 type Does = (fn() -> Vec<Opt>, fn(&Args, &mut Report) -> Done<()>);
 
-const COMMANDS: [Command; 13] = {
+const COMMANDS: [Command; 14] = {
     const fn command(names: &'static [&'static str], ja: &'static str, en: &'static str, does: Option<Does>) -> Command {
         Command { names, about: (ja, en), does }
     }
@@ -32,6 +32,7 @@ const COMMANDS: [Command; 13] = {
         command(&["look"], "画面を画像にする", "render the window to an image", Some((look::options, look::run))),
         command(&["explain"], "検査の番号の、原因と直し方を出す", "explain a check code", Some((explain::options, explain::run))),
         command(&["docs"], "説明書を、章か言葉で引く", "look things up in the documents", Some((docs::options, docs::run))),
+        command(&["library"], "音の部品を、C などの言葉から使えるライブラリにする", "make a library of the DSP parts for C and other languages", Some((library::options, library::run))),
         command(&["mcp"], "AI アプリとつなぐ", "connect to an AI app", None),
         command(&["seal", "sign"], "署名する", "sign and notarize", None),
         command(&["ship", "release"], "配布物を作る", "make the files to hand out", None),

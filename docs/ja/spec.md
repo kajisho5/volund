@@ -1280,6 +1280,7 @@ AU（バージョン 2、種類は `aufx`）の決まり：
 | `look` | `--set drive=12`・`--theme light\|dark`・`--zoom 2`・`--page 2`・`--out <フォルダ>` | 画面を画像にする（16 章） |
 | `explain <番号>` | | 原因、直し方、直した例を出す |
 | `docs [<言葉>...]` | | 道具に入っている説明書を引く（17.1） |
+| `library` | `--target` | 音の部品を、C・C++・Python・Swift などのプログラムから使えるライブラリにする（24 章） |
 | `mcp` | `--root` | AI アプリとつなぐ（17 章） |
 | `seal` | `--target macos\|windows\|aax`・`--dry-run` | 署名し、確かめる |
 | `ship` | `--dry-run`・`--publish` | 配布物を作る |
@@ -1798,3 +1799,53 @@ dist/1.2.0/
 | 画面のファイル全体 | 16 MB |
 | 端末への出力 | 60 行 |
 | AI からの提案 | 同時に 1 つ、10 分 |
+
+## 24. ほかの言語のためのライブラリ（`volund library`）
+
+`volund::dsp` の音の部品を、VOLUND で作っていないプログラムで使う：ゲーム、アプリ、台本、道具、別の方法で作ったプラグイン。C を呼べる言語なら、何で書いてもよい。どのフォルダでも動き、プロジェクトはいらない。
+
+```bash
+volund library                                # この PC 用
+volund library --target windows macos linux   # all でもよい
+```
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="../images/figures/library-ja-dark.svg">
+  <img src="../images/figures/library-ja-light.svg" width="760" alt="音の部品のコードは 1 つだけ。Rust の製品からも、読み込むライブラリからも、組み込むライブラリからも、1 ビットも違わない音が出る。組み込むほうの中の名前は全部 volund_ で始まるので、プログラムの sin はそのまま">
+</picture>
+
+| `build/library/` の中 | 中身 |
+| --- | --- |
+| `volund.h` | C と C++ のヘッダー。関数ごとの働き、範囲、単位が書いてある |
+| `linux/libvolund.so`, `macos/libvolund.dylib`, `windows/volund.dll` | プログラムを動かすときに読み込むライブラリ |
+| `windows/volund.dll.lib` | つなぐ道具が、DLL の代わりに使うもの |
+| `linux/libvolund.a`, `macos/libvolund.a`, `windows/volund.lib` | プログラムに組み込むライブラリ |
+
+ARM 用のフォルダは `linux-arm` と `windows-arm`。macOS 用のファイルには、2 種類の CPU の分が入っている。
+
+```c
+#include "volund.h"
+
+static volund_ladder *cut;
+
+/* Once, before the sound starts. volund_free(cut) gives the memory back */
+void prepare(double rate) {
+    const volund_setup setup = {rate, 2, false, false}; /* rate, channels, offline, live */
+    cut = volund_ladder_new(&setup);
+    volund_ladder_set(cut, 1800.0f, 0.3f);
+}
+/* Again and again, on the audio thread */
+void process(const float *const *in, float *const *out, uint32_t frames) {
+    volund_ladder_run(cut, in, out, frames);
+}
+```
+
+- C++・Python・Swift のプログラムの全文は [examples/library](../../examples/library) にある。どれも同じファイルを書く。
+- **音は、Rust の製品と 1 ビットも違わない。** どの言語でも、どの OS と CPU でも、どう区切って呼んでも同じ。曲と一緒に動く部品には、次のサンプルが曲のどこかを `volund_at()` で伝える。
+- `_new` がメモリを取り、`volund_free()` が返す。ほかの関数はメモリを取らず、待たないので、全部を音声スレッドで呼べる。1 つの部品を同時に使えるのは、1 つのスレッドだけ。
+- `in` と `out` は、チャンネルごとに 1 つのポインターを指す。同じでもよい。NULL の所は無音とみなすか、何も書かない。
+- おかしな値は、穏やかに受け止める。範囲の外の値は範囲の中に直し、有限でない数は 0 とみなす。あり得ない条件か、メモリが足りないときは、`_new` が NULL を返す。NULL の部品は何もしない。VOLUND の中で思わぬ失敗が起きたら、関数は戻り、プログラムは続く。
+- 静的なライブラリで外から見える名前は、全部 `volund_` で始まる。計算の関数（設計書 7.5）も、一緒に入る Rust の標準ライブラリも同じ。だから、プログラムの `sin` はそのままで、Rust で書いた別のライブラリも一緒に入れられる。ほかの名前が残っていれば、`volund library` は止まる。
+- 静的なライブラリを使う Windows のプログラムには、Windows SDK の `ntdll.lib` と `synchronization.lib` も要る。macOS と Linux では、ほかに何もいらない。
+- ライブラリに入っていないもの：`Voices`（Rust で書いた声を持つため）、窓、記憶、`Job`。
+- 上のプログラムを、Linux の GCC と Clang で確かめた。静的なライブラリは、Windows 用のプログラムに入れて Wine でも確かめた。自動の試験が、GitHub の Windows・macOS・Linux の PC で同じことをする。
