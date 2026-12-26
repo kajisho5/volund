@@ -12,6 +12,7 @@ use crate::process::{self, Said};
 use crate::project::{self, Project};
 use crate::report::{Done, FAILED, PERSON, Problem, Report, STOPPED, Stop, USAGE};
 use crate::songs::{self, Record};
+use crate::suite::{self, Package, Part};
 use crate::text::{is_english, pick, say};
 use crate::value::{Value, table};
 use crate::{AS_HOST, check, forge, install};
@@ -97,34 +98,81 @@ pub fn run(args: &Args, report: &mut Report) -> Done<()> {
         None if args.has("--quick") => CODES.into_iter().filter(|code| code.starts_with('C') || QUICK.contains(code)).collect(),
         None => CODES.to_vec(),
     };
-    let (project, lock) = load(args, report)?;
-    let more = pick("ほかの製品との重なりは、volund check --all <フォルダ> で調べる", "use volund check --all <folder> to look for clashes with other products");
-    report.skip("C04", more);
+    let package = suite::load(&args.root, report).inspect_err(|_| not_tested(report))?;
+    if !package.is_suite {
+        let more = pick("ほかの製品との重なりは、volund check --all <フォルダ> で調べる", "use volund check --all <folder> to look for clashes with other products");
+        report.skip("C04", more);
+    }
     report.skipped.retain(|skipped| codes.contains(&skipped.0));
-    let limits = limits(&project, report)?;
-
-    let mut results = Vec::new();
+    let earlier = std::mem::take(&mut report.skipped); // from the settings
+    let mut parts = Vec::new();
+    for part in &package.parts {
+        let mut own = Report::new(&report.command);
+        match limits(&part.project, &mut own) {
+            Ok(limits) => parts.push((part, limits, own)),
+            Err(stop) => {
+                name_product(&package, part, &mut own.problems);
+                report.problems.append(&mut own.problems);
+                return Err(stop);
+            }
+        }
+    }
+    let mut files = Vec::new();
     if codes.iter().any(|code| !code.starts_with('C')) {
-        let mut files = built(&project, report)?;
-        files.extend(built_au(&project).filter(|_| codes.contains(&"F03")));
-        let mut session = Session { files, codes: &codes, limits, hints: hints(&project, &lock), only_bypass: project.params.len() == 1, au: au(&lock), report };
-        results = session.inspect();
+        files = built(&package, report)?;
+        files.extend(built_au(&package).filter(|_| codes.contains(&"F03")));
     }
-    if codes.contains(&"S14") {
-        report.problems.extend(touched(&project.root));
+    let missing = std::mem::take(&mut report.skipped); // formats
+
+    let (mut results, mut summaries) = (Vec::new(), Vec::new());
+    let mut skipped: Vec<(&'static str, String, Vec<&str>)> = Vec::new(); // the check, the reason, and the products
+    for (index, (part, limits, mut own)) in parts.into_iter().enumerate() {
+        let Part { project, lock, folder } = part;
+        own.skipped = [&earlier[..], &missing].concat();
+        if !files.is_empty() {
+            let (hints, au, only_bypass) = (hints(project, lock), au(lock), project.params.len() == 1);
+            let mut session = Session { files: files.clone(), codes: &codes, limits, hints, only_bypass, au, part: (&package, index), report: &mut own };
+            results.extend(session.inspect().into_iter().map(|one| Outcome { product: folder.clone(), ..one }));
+        }
+        if codes.contains(&"S14") {
+            own.problems.extend(touched(&project.root));
+        }
+        if process::is_stopped() {
+            return Ok(()); // results from only half of the way are not kept
+        }
+        let summary = summary(&codes, &own);
+        summaries.push(if package.is_suite { format!("{folder}: {summary}") } else { summary });
+        name_product(&package, part, &mut own.problems);
+        report.problems.append(&mut own.problems);
+        report.relaxed.append(&mut own.relaxed);
+        for (code, reason) in own.skipped {
+            match skipped.iter_mut().find(|one| one.0 == code && one.1 == reason) {
+                Some(same) => same.2.push(folder),
+                None => skipped.push((code, reason, vec![folder])),
+            }
+        }
     }
-    if process::is_stopped() {
-        return Ok(()); // results from only half of the way are not kept
+    for (code, reason, folders) in skipped {
+        let is_all = folders.len() == package.parts.len();
+        report.skip(code, if is_all { reason } else { format!("{}: {reason}", folders.join(", ")) });
     }
-    report.summary = summary(&codes, report);
-    write(&project, &results, report);
+    report.summary = summaries.join(" / ");
+    write(&package.root, &results, report);
     Ok(())
 }
+/// In a suite, the place of a problem begins with the folder of the product
+fn name_product(package: &Package, part: &Part, problems: &mut [Problem]) {
+    for problem in problems.iter_mut().filter(|_| package.is_suite) {
+        problem.file = Some(problem.file.take().map_or(part.folder.clone(), |file| format!("{}/{file}", part.folder)));
+    }
+}
 
-pub fn load(args: &Args, report: &mut Report) -> Done<(Project, Lock)> {
-    check::inspect(&args.root, report, false).inspect_err(|_| {
-        report.summary += pick("。直すまで、プラグインの検査はしない", "; the plug-in is not tested until they are fixed");
-    })
+pub fn load(args: &Args, report: &mut Report) -> Done<Package> {
+    let done = check::inspect(&args.root, report, false).inspect_err(|_| not_tested(report));
+    done.map(|(project, lock)| Package::single(project, lock))
+}
+fn not_tested(report: &mut Report) {
+    report.summary += pick("。直すまで、プラグインの検査はしない", "; the plug-in is not tested until they are fixed");
 }
 
 // ---- What to check ----
@@ -160,11 +208,11 @@ fn limits(project: &Project, report: &mut Report) -> Done<Vec<(&'static str, f64
 type Files = Vec<(&'static str, PathBuf)>;
 
 /// build/, or if it has nothing for this computer, build/<the name of this computer>/ (when it was made on another computer with forge --target)
-pub fn built(project: &Project, report: &mut Report) -> Done<Files> {
-    let wanted = ["clap", "vst3"].into_iter().filter(|format| project.formats.iter().any(|one| one == format));
-    let wanted: Vec<_> = wanted.map(|format| (format, format!("{}{}", project.name, forge::suffix(format).unwrap_or_default()))).collect();
+pub fn built(package: &Package, report: &mut Report) -> Done<Files> {
+    let wanted = ["clap", "vst3"].into_iter().filter(|format| package.formats.iter().any(|one| one == format));
+    let wanted: Vec<_> = wanted.map(|format| (format, format!("{}{}", package.name, forge::suffix(format).unwrap_or_default()))).collect();
     let own = Target::here().map(|target| format!("build/{}", target.name));
-    let is_here = |folder: &str, format: &str, name: &str| is_for_here(&project.root.join(folder), name, &project.name, format);
+    let is_here = |folder: &str, format: &str, name: &str| is_for_here(&package.root.join(folder), name, &package.name, format);
     let has_any = |folder: &String| wanted.iter().any(|(format, name)| is_here(folder, format, name));
     let folder = ["build".to_string()].into_iter().chain(own).find(has_any).unwrap_or("build".to_string());
     let (made, lost): (Vec<_>, Vec<_>) = wanted.iter().partition(|(format, name)| is_here(&folder, format, name));
@@ -180,14 +228,14 @@ pub fn built(project: &Project, report: &mut Report) -> Done<Files> {
         let why = say!("この PC 用の {place} がないので、この形式は検査していない", "this format was not tested because there is no {place} for this computer");
         report.skip(format, why);
     }
-    Ok(made.into_iter().map(|(format, place)| (format, project.root.join(place))).collect())
+    Ok(made.into_iter().map(|(format, place)| (format, package.root.join(place))).collect())
 }
 /// The AU, if there is one. The small host does not open it: only the official checker of macOS (F03) looks at it
-fn built_au(project: &Project) -> Option<(&'static str, PathBuf)> {
-    let name = format!("{}{}", project.name, forge::suffix("au")?);
+fn built_au(package: &Package) -> Option<(&'static str, PathBuf)> {
+    let name = format!("{}{}", package.name, forge::suffix("au")?);
     let folders = ["build".to_string()].into_iter().chain(Target::here().map(|target| format!("build/{}", target.name)));
-    let is_wanted = cfg!(target_os = "macos") && project.formats.iter().any(|one| one == "au");
-    let folder = folders.map(|folder| project.root.join(folder)).find(|folder| is_wanted && is_for_here(folder, &name, &project.name, "au"))?;
+    let is_wanted = cfg!(target_os = "macos") && package.formats.iter().any(|one| one == "au");
+    let folder = folders.map(|folder| package.root.join(folder)).find(|folder| is_wanted && is_for_here(folder, &name, &package.name, "au"))?;
     Some(("au", folder.join(name)))
 }
 /// Is file in folder for this computer? false if it is for another system or CPU. Whether it is broken shows when it is opened (F01 and F02)
@@ -205,6 +253,7 @@ fn hints(project: &Project, lock: &Lock) -> Vec<OsString> {
     let numbers = project.params.iter().filter(|p| p.frame).filter_map(|p| lock.numbers.get(&p.id));
     let numbers = numbers.map(i64::to_string).collect::<Vec<_>>().join(",");
     let mut hints: Vec<OsString> = vec!["--frame".into(), numbers.into(), "--songs".into(), project.root.join(songs::FOLDER).into()];
+    hints.extend(which(project, lock));
     if let Some(mix) = lock.numbers.get("volund.mix") {
         hints.extend(["--mix".into(), mix.to_string().into()]);
     }
@@ -218,6 +267,11 @@ fn hints(project: &Project, lock: &Lock) -> Vec<OsString> {
     hints
 }
 
+/// Which product in the file to open: the id for CLAP, and the number for VST3
+pub fn which(project: &Project, lock: &Lock) -> [OsString; 2] {
+    ["--plugin".into(), format!("{},{}", project.id, lock.id("vst3")).into()]
+}
+
 /// How auval is told which AU to look at: the kind, the code of the product and the code of the maker
 fn au(lock: &Lock) -> [String; 3] {
     ["au_type", "au_subtype", "maker"].map(|name| lock.id(name).to_string())
@@ -228,6 +282,7 @@ fn au(lock: &Lock) -> [String; 3] {
 /// The result of looking at one item with one format and rate
 #[derive(Clone)]
 struct Outcome {
+    product: String, // its folder in a suite. Empty for a product on its own
     code: &'static str,
     format: &'static str,
     rate: Option<u32>, // None for the official checkers
@@ -247,6 +302,9 @@ impl Outcome {
     }
     fn data(&self) -> Value {
         let mut out = table([("code", self.code.into()), ("format", self.format.into())]);
+        if !self.product.is_empty() {
+            out.set("product", self.product.as_str().into());
+        }
         if let Some(rate) = self.rate {
             out.set("rate", (rate as usize).into());
         }
@@ -289,6 +347,7 @@ struct Session<'a> {
     hints: Vec<OsString>,
     only_bypass: bool, // is Bypass the only knob?
     au: [String; 3],
+    part: (&'a Package, usize), // the file, and which product in it
     report: &'a mut Report,
 }
 
@@ -323,7 +382,7 @@ impl Session<'_> {
                 && let Some((_, file)) = self.files.iter().find(|file| file.0 == format)
                 && !closed.iter().any(|one| one.format == format)
             {
-                results.push(Outcome { code, format, rate: None, said: self.validate(code, format, file) });
+                results.push(Outcome { product: String::new(), code, format, rate: None, said: self.validate(code, format, file) });
             }
         }
         for code in CODES {
@@ -381,11 +440,17 @@ impl Session<'_> {
         let mut args: Vec<OsString> = vec![file.into(), code.into(), "--rate".into(), rate.to_string().into()];
         args.extend(self.hints.iter().cloned());
         args.extend(self.limit(code).into_iter().flat_map(|limit| ["--limit".into(), limit.to_string().into()]));
-        Outcome { code, format, rate: Some(rate), said: ask_host(args) }
+        Outcome { product: String::new(), code, format, rate: Some(rate), said: ask_host(args) }
     }
 
     /// F01 to F03: the official checkers
     fn validate(&self, code: &str, format: &str, file: &Path) -> Value {
+        let (package, index) = self.part;
+        if format == "vst3" && index > 0 {
+            // the official checker always looks at everything in the file
+            let title = say!("ファイル全体を 1 度に見るので、{} で調べた", "it looks at the whole file at once, which was done with {}", package.parts[0].folder);
+            return table([("state", "skipped".into()), ("title", title.into())]);
+        }
         let (variable, name) = (format!("VOLUND_{}_VALIDATOR", format.to_uppercase()), if format == "au" { "auval".into() } else { format!("{format}-validator") });
         // the folder it runs in changes below, so if the place of the tool is given from the current folder, it is resolved first
         let program = env::var_os(&variable).map_or(PathBuf::from(&name), PathBuf::from);
@@ -396,7 +461,14 @@ impl Session<'_> {
         let mut tool = Command::new(&program);
         tool.current_dir(folder);
         let ran = match format {
-            "clap" => run_tool(tool.args(["validate", "--json"]).arg(name_only)),
+            "clap" => {
+                if package.is_suite {
+                    tool.args(["validate", "--plugin-id", &package.parts[index].project.id, "--json"]);
+                } else {
+                    tool.args(["validate", "--json"]);
+                }
+                run_tool(tool.arg(name_only))
+            }
             "vst3" => run_tool(tool.arg(name_only)),
             // whether there is such a tool is looked at before anything is put into the folder of macOS
             _ => run_tool(Command::new(&program).arg("-h")).and_then(|_| run_auval(tool.arg("-v").args(&self.au), file)),
@@ -670,22 +742,23 @@ fn place(version: &str) -> String {
 
 /// --record: keeps the songs of the current version together with their sound. If the sound of songs from earlier versions changes, a person has to accept it
 fn record(args: &Args, report: &mut Report) -> Done<()> {
-    let (project, lock) = load(args, report)?;
+    let package = load(args, report)?;
+    let Part { project, lock, .. } = &package.parts[0];
     report.skipped.clear();
     if let Some(problem) = touched(&project.root) {
         return report.stop(FAILED, problem);
     }
-    let limits = limits(&project, report)?;
-    let files = built(&project, report)?;
+    let limits = limits(project, report)?;
+    let files = built(&package, report)?;
     let (version, out) = (&project.version, project.root.join("build/temper/states"));
     let is_new = !is_kept(&project.root, &place(version));
-    let mut hints = hints(&project, &lock);
+    let mut hints = hints(project, lock);
     hints.extend(["--out".into(), out.clone().into()]);
     if is_new {
         hints.extend(["--new".into(), version.into()]);
     }
 
-    let mut session = Session { files, codes: &BEFORE_RECORD, limits, hints, only_bypass: project.params.len() == 1, au: au(&lock), report };
+    let mut session = Session { files, codes: &BEFORE_RECORD, limits, hints, only_bypass: project.params.len() == 1, au: au(lock), part: (&package, 0), report };
     session.inspect();
     session.report.skipped.retain(|skipped| !BEFORE_RECORD.contains(&skipped.0)); // for example, there is no record yet
     session.passes(pick("直すまで、記録しない", "nothing is recorded until this is fixed"))?;
@@ -701,7 +774,7 @@ fn record(args: &Args, report: &mut Report) -> Done<()> {
         return session.report.stop(USAGE, Problem::new("usage", title).found(built).expected(version).fix("volund forge"));
     }
     let changes: Vec<&str> = said.text("measured").lines().collect();
-    accept(&project, is_new, &old, &changes, session.report)?;
+    accept(project, is_new, &old, &changes, session.report)?;
     for one in &made {
         let done = files::put(&project.root.join(place(&one.version)), one.content().as_bytes(), false);
         done.map(|_| ()).or_else(|trouble| cannot_write(&trouble, session.report))?;
@@ -782,12 +855,12 @@ fn summary(codes: &[&str], report: &Report) -> String {
 }
 
 /// The values measured in items that passed are kept too
-fn write(project: &Project, results: &[Outcome], report: &mut Report) {
+fn write(root: &Path, results: &[Outcome], report: &mut Report) {
     const NAME: &str = "build/temper/report.json";
     report.files.push(("report".to_string(), NAME.to_string()));
     let mut data = report.data();
     data.set("results", Value::List(results.iter().map(Outcome::data).collect()));
-    if let Err(trouble) = files::put(&project.root.join(NAME), format!("{}\n", data.pretty()).as_bytes(), false) {
+    if let Err(trouble) = files::put(&root.join(NAME), format!("{}\n", data.pretty()).as_bytes(), false) {
         report.files.pop();
         let problem = Problem::new("file", pick("結果のファイルを書けない", "cannot write the result file")).at(NAME, None);
         report.problem(problem.why(trouble.why.to_string()).warning());

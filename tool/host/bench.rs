@@ -197,8 +197,16 @@ pub struct Setting {
     pub values: Values,
 }
 
+/// Which product in the file to open. If the file holds only one, that one, whatever it is called
+#[derive(Clone, Default)]
+pub struct Which {
+    pub id: String,      // for CLAP
+    pub class: [u8; 16], // for VST3, in the order of volund.lock
+}
+
 #[derive(Clone)]
 pub struct Options {
+    pub which: Which,
     pub rate: f64,
     pub mix: Option<u32>,   // the number of the Mix knob
     pub frame: Vec<u32>,    // the numbers of the knobs of the common frame

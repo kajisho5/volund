@@ -13,6 +13,7 @@ pub mod foreign {
 }
 
 pub use crate::formats::clap::abi::Entry as ClapEntry;
+pub use crate::formats::{Member, Members};
 pub use crate::params::{Held, Seat};
 pub use crate::runtime::sounds::{self, SoundInfo};
 pub use crate::view::font::unexpected as unexpected_letter;
@@ -31,20 +32,29 @@ pub fn setup(rate: f64, channels: usize) -> crate::Setup {
     crate::Setup::new(rate, channels, true)
 }
 
+/// A product, for the list of what is in a file
+pub const fn member<E: Effect>() -> Member {
+    Member::of::<E>()
+}
+
 /// What is in `clap_entry` for CLAP
-pub const fn clap_entry<E: Effect>() -> ClapEntry {
-    clap::Mouth::<E>::ENTRY
+pub const fn clap_entry<M: Members>() -> ClapEntry {
+    clap::Mouth::<M>::ENTRY
 }
 
 /// What `GetPluginFactory` returns for VST3
-pub fn vst3_factory<E: Effect>() -> *mut c_void {
-    vst3::Mouth::<E>::factory()
+pub fn vst3_factory<M: Members>() -> *mut c_void {
+    vst3::Mouth::<M>::factory()
 }
 
-/// What `volund_au_factory` returns for AU. The name is written in Info.plist
+/// What `volund_au_factory` returns for AU. The name is written in Info.plist. `which` is what macOS passes: the kind, the product and the maker it asks for
+///
+/// # Safety
+/// `which` is null, or what macOS passed
 #[cfg(target_os = "macos")]
-pub fn au_factory<E: Effect>() -> *mut c_void {
-    au::factory::<E>()
+pub unsafe fn au_factory<M: Members>(which: *const c_void) -> *mut c_void {
+    // SAFETY: as the caller promised
+    unsafe { au::factory(M::ALL, which.cast()) }
 }
 
 /// The curve of a knob

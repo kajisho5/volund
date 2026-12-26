@@ -9,6 +9,7 @@ use crate::look::settings;
 use crate::project::Project;
 use crate::report::{Done, FAILED, Problem, Report, USAGE};
 use crate::sound::{compare, hear};
+use crate::suite::Part;
 use crate::temper::{ask_host, built, load};
 use crate::text::{pick, say};
 use crate::value::{Value, table};
@@ -19,12 +20,13 @@ use volund::glue::sheet::{FAINT, HINT, INK, MARKS, NAME, SOFT, Sheet, Side, UNIT
 use volund::glue::{Area, at, paint};
 
 pub fn run(args: &Args, report: &mut Report) -> Done<()> {
-    let (project, lock) = load(args, report)?;
-    let shared = settings(args, &project, &lock, report)?;
-    let Some((_, file)) = built(&project, report)?.into_iter().next() else { return Ok(()) };
+    let package = load(args, report)?;
+    let Part { project, lock, .. } = &package.parts[0];
+    let shared = settings(args, project, lock, report)?;
+    let Some((_, file)) = built(&package, report)?.into_iter().next() else { return Ok(()) };
     report.skipped.clear(); // which formats are not there matters to the checks and not here
     if args.has("--input") {
-        return song(args, &project, &lock, &file, shared, report);
+        return song(args, project, lock, &file, shared, report);
     }
     let ask = |file: &Path, report: &mut Report| -> Done<Value> { answer([vec![file.into(), "listen".into()], shared.clone()].concat(), report) };
     // What is asked for wrongly is said before the time is spent
@@ -39,7 +41,7 @@ pub fn run(args: &Args, report: &mut Report) -> Done<()> {
     let now = ask(&file, report)?;
     let before = earlier.as_ref().map(|earlier| ask(earlier, report)).transpose()?;
 
-    let mut data = table([("settings", named_settings(&now, &lock))]);
+    let mut data = table([("settings", named_settings(&now, lock))]);
     let kept = |key: &str| !["code", "state", "settings", "curve"].contains(&key);
     let items = |said: &Value| if let Value::Table(table) = said { table.items.clone() } else { Vec::new() };
     items(&now).into_iter().filter(|item| kept(&item.key)).for_each(|item| data.set(&item.key, without_spectrum(&item.value)));

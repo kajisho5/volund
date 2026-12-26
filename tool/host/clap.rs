@@ -1,5 +1,6 @@
 //! Opens a .clap and runs it
 
+use super::bench::Which;
 use super::library::Library;
 use super::plugin::{Block, CHANNELS, Done, ENDLESS, Face, Fixed, Heard, Key, Module, Param, Plugin, Point, read_text, refused};
 use super::watch::Call;
@@ -152,7 +153,7 @@ struct ClapPlugin<'a> {
 }
 
 impl<'a> ClapPlugin<'a> {
-    fn new(factory: &'a abi::PluginFactory) -> Done<Self> {
+    fn new(factory: &'a abi::PluginFactory, index: u32) -> Done<Self> {
         let asked = Fixed::new(Asked::default());
         let host = Fixed::new(abi::Host {
             version: abi::VERSION,
@@ -170,7 +171,7 @@ impl<'a> ClapPlugin<'a> {
             let _call = Call::new();
             // SAFETY: the table exists until the file of the plug-in is closed. host outlives the plug-in
             unsafe {
-                let about = (factory.descriptor)(factory, 0);
+                let about = (factory.descriptor)(factory, index);
                 if about.is_null() { null() } else { (factory.create)(factory, host.as_ptr(), (*about).id) }
             }
         };
@@ -489,12 +490,13 @@ pub fn places(from: [&[f32]; CHANNELS], channels: usize) -> [*mut f32; CHANNELS]
 struct ClapModule {
     entry: NonNull<abi::Entry>,
     factory: NonNull<abi::PluginFactory>,
+    index: u32, // of the product in the list
     _library: Library, // closed last
 }
 impl Module for ClapModule {
     fn create(&self) -> Done<Box<dyn Plugin + '_>> {
         // SAFETY: it exists until the file is closed
-        Ok(Box::new(ClapPlugin::new(unsafe { self.factory.as_ref() })?))
+        Ok(Box::new(ClapPlugin::new(unsafe { self.factory.as_ref() }, self.index)?))
     }
 }
 impl Drop for ClapModule {
@@ -504,7 +506,7 @@ impl Drop for ClapModule {
     }
 }
 
-pub fn open(path: &Path) -> Done<Box<dyn Module>> {
+pub fn open(path: &Path, which: &Which) -> Done<Box<dyn Module>> {
     let library = Library::open(path)?;
     // SAFETY: by the rules of CLAP, this name points to an Entry
     let entry = unsafe { library.find::<*mut abi::Entry>(c"clap_entry") }.and_then(NonNull::new);
@@ -517,7 +519,19 @@ pub fn open(path: &Path) -> Done<Box<dyn Module>> {
         (entry.as_ref().get_factory)(abi::PLUGIN_FACTORY.as_ptr())
     };
     match NonNull::new(factory.cast_mut().cast()) {
-        Some(factory) => Ok(Box::new(ClapModule { entry, factory, _library: library })),
+        Some(factory) => {
+            let mut it = ClapModule { entry, factory, index: 0, _library: library };
+            // SAFETY: the list exists until the file is closed, and the text of an id ends with a 0
+            let found = unsafe {
+                let list: &abi::PluginFactory = factory.as_ref();
+                let is_it = |i: &u32| (list.descriptor)(list, *i).as_ref().is_some_and(|about| !about.id.is_null() && CStr::from_ptr(about.id).to_bytes() == which.id.as_bytes());
+                let count = (list.count)(list);
+                if count > 1 { (0..count).find(is_it) } else { Some(0) }
+            };
+            let Some(index) = found else { return refused(&which.id) };
+            it.index = index;
+            Ok(Box::new(it))
+        }
         None => {
             // SAFETY: called only once, after init()
             unsafe { (entry.as_ref().deinit)() };

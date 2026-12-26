@@ -9,6 +9,7 @@
 | --- | --- |
 | 製品 | VOLUND で作るプラグイン 1 つ |
 | 格子 | 32 サンプルごとの区切り。再生中は曲の頭から数える（7.1） |
+| まとまり | 1 つのファイルにまとめた、複数の製品（13 章） |
 | 共通の枠 | Mix・Output・Bypass など、VOLUND が受け持つ処理 |
 | 番号 | ホストに渡すパラメータの番号。`volund.lock` が決める |
 | 値 | 人が読む単位の数（dB、Hz など） |
@@ -1397,6 +1398,42 @@ AU（バージョン 2、種類は `aufx`）の決まり：
 - C や C++ のライブラリを取り込む製品は `build.linker = "system"` にする。音の計算を C・C++・Zig で書くだけなら、要らない（6.9）。そのときは、相手の OS 用につなぐ道具を自分で用意する。
 - macOS 用には、動かすのに要る仮の署名だけが付く。配るための署名と公証は `seal` がする（19 章）。
 - 検査は、相手の OS の上でする。できたフォルダを `build/` ごと持っていけば、`temper` がその OS の分を見つける。
+
+### 複数の製品を 1 つのファイルに（まとまり）
+
+エフェクトが 10 個でも、ファイルを 10 個にしなくてよい。`volund.toml` に `[plugin]` の代わりに `[suite]` を書いたフォルダは、製品を形式ごとに 1 つのファイルへまとめる。どのホストの一覧にも、1 つずつ出る。
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="../images/figures/suite-ja-dark.svg">
+  <img src="../images/figures/suite-ja-light.svg" width="760" alt="製品のフォルダは 1 つずつ別のまま、1 つのファイルに入る。VOLUND はその中に 1 つだけで、DAW の一覧には全部の製品が出る。音は、1 つずつ作ったときと同じ">
+</picture>
+
+```toml
+[suite]
+id = "com.example.everything"
+name = "Example Everything"
+version = "1.0.0"
+products = ["first-blade", "../second-blade"]
+
+[formats]
+build = ["clap", "vst3", "au"]
+```
+
+| 項目 | 意味 |
+| --- | --- |
+| `suite.id` | 書き方は `plugin.id` と同じ。どの製品の ID とも違うものにする。macOS がファイルを見分けるのに使う |
+| `suite.name`, `suite.version` | ファイルの名前と、そのバージョン。製品の名前とバージョンは、製品ごとのまま |
+| `suite.products` | 製品のフォルダ。この `volund.toml` からの場所を `/` で区切って書く。ホストには、この順で渡る |
+| `formats.build` | 3 章と同じ。製品のほうではなく、こちらに書いたものを作る |
+
+- このフォルダで、`check`・`forge`・`temper` が、いつものオプションと一緒に使える。`look`・`listen`・`check --break`・`temper --record` は 1 つの製品にかけるもの。`-C first-blade` のように選ぶ。
+- 製品は、それぞれのプロジェクトのまま。フォルダの中は読むだけで、書くのは、`check` が新しい番号を `volund.lock` に足すときだけ。使ったほかのクレートのバージョンは、まとまりの `volund.toml` の隣の `Cargo.lock` に残る。
+- ID も番号も、製品だけのファイルと同じ。片方で保存したプロジェクトは、もう片方でも開く。入れるのは、どちらか 1 つにする。両方あると、DAW に同じ製品が 2 つあることになる。
+- VOLUND はファイルに 1 つだけ入る。ひな形の `drive`・`synth`・`delay` は、3 つのファイルなら 3,894 KB、1 つにまとめると 1,335 KB（CLAP、Linux、x64）。
+- `check` は、ホストが見分けられない製品がないかも調べる（C04）。
+- `temper` は、ファイルの中の製品ごとに全部の検査をかけ、結果に製品の名前を付ける。製品で録音した曲（15 章）は、まとめたファイルでも再生して比べる。`vst3-validator` はいつもファイル全体を見るので、1 度だけ動かす。
+- 製品のコードの `env!("CARGO_MANIFEST_DIR")` は、まとまりの中では別のフォルダになる。ソースからの場所で書く `include_bytes!("../sounds/a.wav")` は、どちらでも動く。製品の `Cargo.toml` の `[profile]` は使わない。`build.linker = "system"` の製品が 1 つでもあれば、ファイル全体をその方法でつなぐ。
+- まだできないこと：音を C・C++・Zig で書いた製品（6.9）を入れる。
 
 ### ゲームやほかのプログラムのために（`forge --no-window`）
 

@@ -1,5 +1,6 @@
 //! Opens a .vst3 and runs it. Looks only at those in which the audio side and the parameter side are one object
 
+use super::bench::Which;
 use super::clap::places;
 use super::library::Library;
 use super::plugin::{Block, CHANNELS, Done, Face, Fixed, Heard, Key, Module, Param, Plugin, Point, read_text, refused};
@@ -595,7 +596,7 @@ fn enter(library: &Library) -> bool {
     }
 }
 
-pub fn open(path: &Path) -> Done<Box<dyn Module>> {
+pub fn open(path: &Path, which: &Which) -> Done<Box<dyn Module>> {
     let library = Library::open(path)?;
     if !enter(&library) {
         return refused("ModuleEntry");
@@ -608,11 +609,14 @@ pub fn open(path: &Path) -> Done<Box<dyn Module>> {
         return refused("GetPluginFactory");
     }
     let mut it = Vst3Module { factory, class: abi::UNKNOWN, library };
-    let mut classes = (0..call!(factory => count())).filter_map(|i| ask::<abi::ClassInfo>(|to| call!(factory => class_info(i, to))));
-    match classes.find(|class| read_text(&class.category) == abi::AUDIO_EFFECT) {
-        Some(class) => it.class = class.id,
-        None => return refused(abi::AUDIO_EFFECT),
+    let classes = (0..call!(factory => count())).filter_map(|i| ask::<abi::ClassInfo>(|to| call!(factory => class_info(i, to))));
+    let ids: Vec<abi::Id> = classes.filter(|class| read_text(&class.category) == abi::AUDIO_EFFECT).map(|class| class.id).collect();
+    let wanted = abi::in_memory(which.class);
+    match ids[..] {
+        [] => return refused(abi::AUDIO_EFFECT),
+        [only] => it.class = only,
+        _ if ids.contains(&wanted) => it.class = wanted,
+        _ => return refused(&which.id),
     }
-    drop(classes);
     Ok(Box::new(it))
 }

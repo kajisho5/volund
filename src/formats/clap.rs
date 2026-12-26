@@ -2,7 +2,7 @@
 
 pub mod abi;
 
-use super::{REPLAY_SWITCH, ReplaySwitch, Unit, apart, complain, hush, list};
+use super::{Member, Members, REPLAY_SWITCH, ReplaySwitch, Unit, apart, complain, hush, list};
 use crate::effect::{Effect, Transport};
 use crate::glue::{Curve, Knobs, Reading, WINDOW};
 use crate::runtime::denormals::NoDenormals;
@@ -639,19 +639,63 @@ static REMOTE_CONTROLS: abi::RemoteControls = abi::RemoteControls {
 
 const MOST_FEATURES: usize = 16;
 
-/// The contents of the entry for one product. The host gets a pointer to the `plugins` inside
-#[repr(C)]
-struct Factory {
-    plugins: abi::PluginFactory,
+/// What CLAP shows of one product
+pub(crate) struct Listed {
     descriptor: abi::Descriptor,
     product: Product,
 }
 
+/// The list of all products in the file. The host gets a pointer to the `plugins` inside
+#[repr(C)]
+struct Factory {
+    plugins: abi::PluginFactory,
+    all: &'static [Member],
+}
+
 impl Factory {
+    const fn new(all: &'static [Member]) -> Self {
+        Factory { plugins: abi::PluginFactory { count: Self::count, descriptor: Self::descriptor, create: Self::create }, all }
+    }
+
+    /// # Safety
+    /// `this` is what `get_factory()` returned
+    unsafe fn all(this: *const abi::PluginFactory) -> &'static [Member] {
+        // SAFETY: as the caller promised. plugins is at the head of Factory
+        unsafe { (*this.cast::<Factory>()).all }
+    }
+
+    unsafe extern "C" fn count(this: *const abi::PluginFactory) -> u32 {
+        // SAFETY: the host passes what get_factory() returned. The same for the 2 below
+        unsafe { Self::all(this) }.len() as u32
+    }
+    unsafe extern "C" fn descriptor(this: *const abi::PluginFactory, index: u32) -> *const abi::Descriptor {
+        // SAFETY: the same
+        unsafe { Self::all(this) }.get(index as usize).map_or(null(), |one| &raw const one.clap.descriptor)
+    }
+    unsafe extern "C" fn create(this: *const abi::PluginFactory, host: *const abi::Host, wanted: *const c_char) -> *const abi::Plugin {
+        // SAFETY: what the host passes is correct unless it is null
+        if host.is_null() || wanted.is_null() || unsafe { (*host).version.major } < 1 {
+            return null();
+        }
+        // SAFETY: the same as count(). wanted is text that ends in 0
+        let (all, wanted) = unsafe { (Self::all(this), CStr::from_ptr(wanted)) };
+        let Some(one) = all.iter().map(|one| &one.clap).find(|one| one.product.info.id == wanted) else { return null() };
+        catch_panics();
+        shielded(|| one.make(host)).unwrap_or_else(|_| {
+            complain(&format!("{}: could not be created", one.product.info.name.to_string_lossy()));
+            null()
+        })
+    }
+}
+
+impl Listed {
+    /// From the type of the product
+    pub(crate) const fn of<E: Effect>() -> Self {
+        Self::new(Product::of::<E>(), Features::<E>::ALL)
+    }
     const fn new(product: Product, features: &'static [*const c_char; MOST_FEATURES]) -> Self {
         let i = product.info;
-        Factory {
-            plugins: abi::PluginFactory { count: Self::count, descriptor: Self::descriptor, create: Self::create },
+        Listed {
             descriptor: abi::Descriptor {
                 version: abi::VERSION,
                 id: i.id.as_ptr(),
@@ -667,27 +711,10 @@ impl Factory {
             product,
         }
     }
-
-    unsafe extern "C" fn count(_: *const abi::PluginFactory) -> u32 {
-        1
-    }
-    unsafe extern "C" fn descriptor(this: *const abi::PluginFactory, index: u32) -> *const abi::Descriptor {
-        // SAFETY: the host passes what get_factory() returned. plugins is at the head of Factory
-        if index == 0 { unsafe { &raw const (*this.cast::<Factory>()).descriptor } } else { null() }
-    }
-    unsafe extern "C" fn create(this: *const abi::PluginFactory, host: *const abi::Host, wanted: *const c_char) -> *const abi::Plugin {
-        // SAFETY: the same as descriptor()
-        let factory = unsafe { &*this.cast::<Factory>() };
-        let info = factory.product.info;
-        // SAFETY: what the host passes is correct unless it is null
-        if host.is_null() || wanted.is_null() || unsafe { (*host).version.major < 1 || CStr::from_ptr(wanted) != info.id } {
-            return null();
-        }
-        catch_panics();
-        shielded(|| factory.make(host)).unwrap_or_else(|_| {
-            complain(&format!("{}: could not be created", info.name.to_string_lossy()));
-            null()
-        })
+    /// For tests. From another description of the product
+    #[cfg(test)]
+    pub(crate) fn from(product: Product) -> Self {
+        Self::new(product, Box::leak(Box::new(std::array::from_fn(|i| product.info.features.get(i).map_or(null(), |f| f.as_ptr())))))
     }
 
     fn make(&self, host: *const abi::Host) -> *const abi::Plugin {
@@ -753,18 +780,16 @@ impl Factory {
     }
 }
 
-/// For tests. Makes the entry with another description of the product
+/// For tests. Makes the entry with these products
 #[cfg(test)]
-pub(crate) fn factory_of(product: Product) -> *const abi::PluginFactory {
-    let features = Box::leak(Box::new(std::array::from_fn(|i| product.info.features.get(i).map_or(null(), |f| f.as_ptr()))));
-    &raw const Box::leak(Box::new(Factory::new(product, features))).plugins
+pub(crate) fn factory_of(all: &'static [Member]) -> *const abi::PluginFactory {
+    &raw const Box::leak(Box::new(Factory::new(all))).plugins
 }
 
-/// Makes the entry from the type of the product
-pub struct Mouth<E: Effect>(PhantomData<E>);
+struct Features<E: Effect>(PhantomData<E>);
 
-impl<E: Effect> Mouth<E> {
-    const FEATURES: &'static [*const c_char; MOST_FEATURES] = &{
+impl<E: Effect> Features<E> {
+    const ALL: &'static [*const c_char; MOST_FEATURES] = &{
         let from = E::Params::INFO.features;
         assert!(from.len() < MOST_FEATURES, "too many features");
         let (mut to, mut i) = ([null(); MOST_FEATURES], 0); // the rest is null
@@ -774,7 +799,13 @@ impl<E: Effect> Mouth<E> {
         }
         to
     };
-    const FACTORY: &'static Factory = &Factory::new(Product::of::<E>(), Self::FEATURES);
+}
+
+/// Makes the entry from the list of the products in the file
+pub struct Mouth<M: Members>(PhantomData<M>);
+
+impl<M: Members> Mouth<M> {
+    const FACTORY: &'static Factory = &Factory::new(M::ALL);
 
     /// What the host sees under the name `clap_entry`
     pub const ENTRY: abi::Entry = {

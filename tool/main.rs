@@ -32,6 +32,7 @@ mod rules;
 mod songs;
 mod sound;
 mod source;
+mod suite;
 mod temper;
 mod text;
 mod through;

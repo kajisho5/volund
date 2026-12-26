@@ -8,11 +8,11 @@ use crate::header;
 use crate::install;
 use crate::json;
 use crate::kit::{self, TARGETS, Target};
-use crate::lock::Lock;
 use crate::process::{self, is_stopped, wait_for};
-use crate::project::{self, FORMATS, Project};
+use crate::project::{self, FORMATS};
 use crate::report::{BUILD, Done, MISSING, Problem, Report, STOPPED, Stop, USAGE};
 use crate::source;
+use crate::suite::{self, Package, Part};
 use crate::text::{pick, say};
 use crate::value::Value;
 use std::collections::BTreeSet;
@@ -39,25 +39,26 @@ pub fn options() -> Vec<Opt> {
 }
 
 pub fn run(args: &Args, report: &mut Report) -> Done<()> {
-    let (project, lock) = check::inspect(&args.root, report, false)?;
+    let package = suite::load(&args.root, report)?;
     let build = args.root.join("build");
     if args.has("--uninstall") {
         report.skipped.clear();
-        let gone = install::uninstall(&project, &build, &install::var, report)?;
+        let gone = install::uninstall(&package, &build, &install::var, report)?;
         let names = gone.iter().map(|path| path.display().to_string()).collect::<Vec<_>>().join(", ");
         report.summary = if gone.is_empty() { pick("置いてあるものはない", "nothing was installed").to_string() } else { say!("取り除いたもの: {names}", "removed {names}") };
         return Ok(());
     }
     report.skipped.clear(); // the "skipped" of the checks. What is reported here is only the formats that cannot be built
     let goals = aim(&args.texts("--target"), args.has("--debug"), report)?;
-    let formats = choose(&project, &args.texts("--format"), &goals, report)?;
-    let linking = if project.system_linker { Linking::System } else { Linking::Kit };
-    let mut forge = Forge { root: args.root.clone(), build: build.clone(), own_name: project.id.clone(), linking, debug: args.has("--debug"), window: !args.has("--no-window"), report };
-    let made = forge.make(&project, &lock, &goals, &formats, args.has("--clean"))?;
+    let formats = choose(&package, &args.texts("--format"), &goals, report)?;
+    let linking = if package.system_linker() { Linking::System } else { Linking::Kit };
+    let root = if package.is_suite { suite::workshop(&build) } else { args.root.clone() };
+    let mut forge = Forge { root, build: build.clone(), own_name: package.id.clone(), places: package.places(), linking, debug: args.has("--debug"), window: !args.has("--no-window"), report };
+    let made = forge.make(&package, &goals, &formats, args.has("--clean"))?;
     if args.has("--install") {
         let kinds = formats.iter().copied().filter(|format| has_format(goals[0].0, format));
         let made: Vec<_> = kinds.zip(made.iter().map(|one| one.1.clone())).collect();
-        let there = install::install(&project, &build, &made, &install::var, report)?;
+        let there = install::install(&package, &build, &made, &install::var, report)?;
         let names = there.iter().map(|(_, path)| path.display().to_string()).collect::<Vec<_>>().join(", ");
         report.summary = say!("置いたもの: {names}。DAW でプラグインを探し直すと出てくる", "installed {names}. Have your DAW scan its plug-ins again");
         report.files.extend(there.into_iter().map(|(format, path)| (format!("installed/{format}"), path.display().to_string())));
@@ -110,13 +111,13 @@ fn has_format(target: &Target, format: &str) -> bool {
 }
 
 /// The formats to build this time. For those that cannot be built, puts the reason into report and skips them
-fn choose(project: &Project, asked: &[String], goals: &[Goal], report: &mut Report) -> Done<Vec<&'static str>> {
-    if let Some(format) = asked.iter().find(|format| !project.formats.contains(format)) {
+fn choose(package: &Package, asked: &[String], goals: &[Goal], report: &mut Report) -> Done<Vec<&'static str>> {
+    if let Some(format) = asked.iter().find(|format| !package.formats.contains(format)) {
         let title = say!("{format} は、この製品の形式に入っていない", "{format} is not one of the formats of this product");
-        let problem = Problem::new("usage", title).at(project::FILE, None).found(project.formats.join(" "));
+        let problem = Problem::new("usage", title).at(project::FILE, None).found(package.formats.join(" "));
         return report.stop(USAGE, problem.fix(say!("[formats] の build に \"{format}\" を足す", "add \"{format}\" to build in [formats]")));
     }
-    let wanted = if asked.is_empty() { &project.formats } else { asked };
+    let wanted = if asked.is_empty() { &package.formats } else { asked };
     let can_make = |format: &&str| suffix(format).is_some() && goals.iter().any(|goal| has_format(goal.0, format));
     let (can, cannot): (Vec<_>, Vec<_>) = FORMATS.into_iter().filter(|format| wanted.iter().any(|one| one == format)).partition(can_make);
     for format in cannot {
@@ -134,14 +135,14 @@ fn choose(project: &Project, asked: &[String], goals: &[Goal], report: &mut Repo
 }
 
 /// The form a host reads: where to put it, and its contents. The library inside is the same in every format
-pub fn bundle(target: &Target, project: &Project, lock: &Lock, format: &str, binary: &[u8]) -> Vec<(PathBuf, Vec<u8>)> {
+pub fn bundle(target: &Target, package: &Package, format: &str, binary: &[u8]) -> Vec<(PathBuf, Vec<u8>)> {
     let mut files = Vec::new();
     if target.os == "macos" {
-        let contents = PathBuf::from(format!("{}{}", project.name, suffix(format).unwrap_or_default())).join("Contents");
-        files.push((contents.join("Info.plist"), info(project, lock, format).into_bytes()));
+        let contents = PathBuf::from(format!("{}{}", package.name, suffix(format).unwrap_or_default())).join("Contents");
+        files.push((contents.join("Info.plist"), info(package, format).into_bytes()));
         files.push((contents.join("PkgInfo"), b"BNDL????".to_vec()));
     }
-    files.push((program(target, &project.name, format), binary.to_vec()));
+    files.push((program(target, &package.name, format), binary.to_vec()));
     files
 }
 /// The file in the result that holds the program
@@ -157,24 +158,24 @@ pub fn program(target: &Target, name: &str, format: &str) -> PathBuf {
 }
 
 /// The Info.plist of macOS
-fn info(project: &Project, lock: &Lock, format: &str) -> String {
+fn info(package: &Package, format: &str) -> String {
     let entries = [
         ("CFBundleDevelopmentRegion", "en"),
-        ("CFBundleExecutable", &project.name),
-        ("CFBundleIdentifier", &format!("{}.{format}", project.id)),
+        ("CFBundleExecutable", &package.name),
+        ("CFBundleIdentifier", &format!("{}.{format}", package.id)),
         ("CFBundleInfoDictionaryVersion", "6.0"),
-        ("CFBundleName", &project.name),
+        ("CFBundleName", &package.name),
         ("CFBundlePackageType", "BNDL"),
-        ("CFBundleShortVersionString", &project.version),
+        ("CFBundleShortVersionString", &package.version),
         ("CFBundleSignature", "????"),
-        ("CFBundleVersion", &project.version),
+        ("CFBundleVersion", &package.version),
     ];
     let plain = |text: &str| text.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;");
     let rows = |entries: &[(&str, &str)], tabs: &str| -> String {
         entries.iter().map(|(key, value)| format!("{tabs}<key>{key}</key>\n{tabs}<string>{}</string>\n", plain(value))).collect()
     };
-    // macOS finds the AU through this table
-    let component = if format == "au" {
+    // macOS finds the AUs through this table
+    let component = |Part { project, lock, .. }: &Part| {
         let entries = [
             ("name", &*format!("{}: {}", project.maker_name, project.name)),
             ("description", if project.summary.is_empty() { &project.name } else { &project.summary }),
@@ -186,17 +187,19 @@ fn info(project: &Project, lock: &Lock, format: &str) -> String {
         // 1.2.3 is 0x010203. Each number goes up to 255
         let version = project.version.split('.').fold(0, |sum, part| sum << 8 | part.parse().unwrap_or(255).min(255_u32));
         format!(
-            "\t<key>AudioComponents</key>\n\t<array>\n\t\t<dict>\n{}\t\t\t<key>version</key>\n\t\t\t<integer>{version}</integer>\n\
-             \t\t\t<key>sandboxSafe</key>\n\t\t\t<true/>\n\t\t</dict>\n\t</array>\n",
+            "\t\t<dict>\n{}\t\t\t<key>version</key>\n\t\t\t<integer>{version}</integer>\n\t\t\t<key>sandboxSafe</key>\n\t\t\t<true/>\n\t\t</dict>\n",
             rows(&entries, "\t\t\t")
         )
+    };
+    let components = if format == "au" {
+        format!("\t<key>AudioComponents</key>\n\t<array>\n{}\t</array>\n", package.parts.iter().map(component).collect::<String>())
     } else {
         String::new()
     };
     format!(
         "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n\
          <!DOCTYPE plist PUBLIC \"-//Apple//DTD PLIST 1.0//EN\" \"http://www.apple.com/DTDs/PropertyList-1.0.dtd\">\n\
-         <plist version=\"1.0\">\n<dict>\n{}{component}\t<key>NSHighResolutionCapable</key>\n\t<true/>\n</dict>\n</plist>\n",
+         <plist version=\"1.0\">\n<dict>\n{}{components}\t<key>NSHighResolutionCapable</key>\n\t<true/>\n</dict>\n</plist>\n",
         rows(&entries, "\t")
     )
 }
@@ -218,6 +221,7 @@ pub struct Forge<'a> {
     pub root: PathBuf,  // the folder of the Cargo.toml
     pub build: PathBuf, // where everything that is made goes
     pub own_name: String, // the name that the library gives itself on macOS
+    pub places: Vec<(PathBuf, String)>, // folders of this computer that do not go into the result, and what is written instead
     pub linking: Linking,
     pub debug: bool,
     pub window: bool, // false leaves out everything that draws
@@ -245,23 +249,23 @@ impl Forge<'_> {
         })
     }
 
-    fn make(&mut self, project: &Project, lock: &Lock, goals: &[Goal], formats: &[&str], clean: bool) -> Done<Vec<Made>> {
+    fn make(&mut self, package: &Package, goals: &[Goal], formats: &[&str], clean: bool) -> Done<Vec<Made>> {
         let _alone = self.alone()?;
         if clean {
             self.io(self.clean())?;
         }
         self.io(self.sweep())?;
-        self.io(self.prepare(project, lock))?;
-        let binaries = self.binaries(goals, project.foreign)?;
+        self.io(self.prepare(package))?;
+        let binaries = self.binaries(goals, package)?;
         let mut made = Vec::new();
         for ((target, folder), binary) in goals.iter().zip(&binaries) {
             let out = self.build.join(folder);
             for format in formats.iter().filter(|format| has_format(target, format)) {
-                for (path, data) in bundle(target, project, lock, format, binary) {
+                for (path, data) in bundle(target, package, format, binary) {
                     self.io(files::put(&out.join(path), &data, true))?;
                 }
                 let name = if folder.ends_with(target.name) { format!("{}/{format}", target.name) } else { format.to_string() };
-                made.push((name, out.join(format!("{}{}", project.name, suffix(format).unwrap_or_default())), binary.len()));
+                made.push((name, out.join(format!("{}{}", package.name, suffix(format).unwrap_or_default())), binary.len()));
             }
         }
         Ok(made)
@@ -271,7 +275,7 @@ impl Forge<'_> {
     fn clean(&self) -> Result<(), Trouble> {
         for path in files::list(&self.build).at(&self.build)? {
             let name = path.file_name().unwrap_or_default().to_string_lossy();
-            let is_mine = matches!(&*name, "cargo" | "volund" | "volund.rs" | "core.h" | "volund.h" | "debug") || TARGETS.iter().any(|target| target.name == name);
+            let is_mine = matches!(&*name, "cargo" | "volund" | "volund.rs" | "core.h" | "volund.h" | "debug" | "suite") || TARGETS.iter().any(|target| target.name == name);
             if is_mine || FORMATS.into_iter().filter_map(suffix).any(|end| name.ends_with(end)) {
                 files::remove(&path)?;
             }
@@ -293,7 +297,11 @@ impl Forge<'_> {
     }
 
     /// What the Cargo.toml and src/ of the product read. The contents of VOLUND are written here too, so the build and an IDE work with the product folder alone
-    fn prepare(&self, project: &Project, lock: &Lock) -> Result<(), Trouble> {
+    fn prepare(&self, package: &Package) -> Result<(), Trouble> {
+        if package.is_suite {
+            return suite::write(package, &self.build);
+        }
+        let Part { project, lock, .. } = &package.parts[0];
         files::put(&self.build.join("volund.rs"), code::code(project, lock).as_bytes(), false)?;
         let (header, parts) = (self.build.join("core.h"), self.build.join("volund.h"));
         if project.foreign {
@@ -307,16 +315,22 @@ impl Forge<'_> {
     }
 
     /// Builds the product for each system. Returns the contents of the library
-    fn binaries(&mut self, goals: &[Goal], foreign: bool) -> Done<Vec<Vec<u8>>> {
+    fn binaries(&mut self, goals: &[Goal], package: &Package) -> Done<Vec<Vec<u8>>> {
         let triples: Vec<&str> = goals.iter().flat_map(|goal| goal.0.triples).copied().collect();
         let mut more = Vec::new();
-        if foreign {
+        if package.foreign() {
             more.push("--cfg=volund_parts");
+        }
+        if package.is_suite {
+            more.push("--cfg=volund_suite");
         }
         if !self.window {
             more.push("--cfg=volund_windowless");
         }
         let made = self.cargo(&["build"], &triples, &|_| more.clone())?;
+        if package.is_suite {
+            self.io(suite::keep(package, &self.build))?;
+        }
         let mut binaries = Vec::new();
         for (target, _) in goals {
             let Some(parts) = self.collect(&made, target, target.suffix())? else {
@@ -431,7 +445,7 @@ impl Forge<'_> {
             // Places on this computer and the name of whoever built it do not go into the result. It comes out the same wherever it is built. When both match, the later one wins
             flags.extend(env::home_dir().map(|home| format!("--remap-path-prefix={}=~", home.display())));
             flags.extend(sources.map(str::to_string));
-            flags.push(format!("--remap-path-prefix={}=.", self.root.display()));
+            flags.extend(self.places.iter().map(|(place, name)| format!("--remap-path-prefix={}={name}", place.display())));
             if triple.contains("windows") {
                 flags.extend(["-Clink-arg=/DEBUG:NONE", "-Clink-arg=/BREPRO"].map(str::to_string)); // the time it was made, and the number derived from places, do not go in either
             }

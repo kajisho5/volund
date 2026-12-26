@@ -9,6 +9,7 @@ use crate::presets;
 use crate::process::wait_for;
 use crate::project::{self, Project};
 use crate::report::{Done, FAILED, PERSON, Problem, Report, STOPPED, Stop, USAGE};
+use crate::suite;
 use crate::text::{pick, say};
 use std::ffi::{OsStr, OsString};
 use std::fs;
@@ -258,15 +259,24 @@ fn look_for_clashes(products: &[(String, Project, Lock)], report: &mut Report) -
 }
 
 fn check_all(top: &Path, report: &mut Report) -> Done<()> {
-    let mut folders: Vec<PathBuf> = walk(top, true).into_iter().filter(|folder| folder.path.join(project::FILE).is_file()).map(|folder| folder.path).collect();
+    let is_product = |folder: &PathBuf| folder.join(project::FILE).is_file() && !suite::is_suite(folder);
+    let mut folders: Vec<PathBuf> = walk(top, true).into_iter().map(|folder| folder.path).filter(is_product).collect();
     folders.sort();
     if folders.is_empty() {
         let problem = Problem::new("C01", say!("{} が 1 つもない", "no {} found", project::FILE)).at(top.display().to_string(), None);
         return report.stop(USAGE, problem.fix(pick("製品が入っているフォルダを指す", "point to the folder that holds the products")));
     }
+    let folders: Vec<_> = folders.into_iter().map(|folder| (if folder == top { ".".to_string() } else { from(top, &folder) }, folder)).collect();
+    let (_, bad) = several(&folders, report);
+    let (count, good) = (folders.len(), folders.len() - bad.len());
+    report.summary = say!("製品 {count} 個中 {good} 個合格", "{good} of {count} products passed");
+    Ok(())
+}
+
+/// Checks the products in these folders (the name in messages, and the place), and whether they clash. Returns those that can be used, and the names of the bad ones
+pub fn several(folders: &[(String, PathBuf)], report: &mut Report) -> (Vec<(String, Project, Lock)>, Vec<String>) {
     let (mut products, mut bad) = (Vec::new(), Vec::new());
-    for folder in &folders {
-        let name = if folder == top { ".".to_string() } else { from(top, folder) };
+    for (name, folder) in folders {
         let mut own = Report::new(&report.command);
         match inspect(folder, &mut own, false) {
             Ok((product, numbers)) => products.push((name.clone(), product, numbers)),
@@ -285,9 +295,7 @@ fn check_all(top: &Path, report: &mut Report) -> Done<()> {
     bad.extend(look_for_clashes(&products, report));
     bad.sort();
     bad.dedup();
-    let (count, good) = (folders.len(), folders.len() - bad.len());
-    report.summary = say!("製品 {count} 個中 {good} 個合格", "{good} of {count} products passed");
-    Ok(())
+    (products, bad)
 }
 
 /// The name of the product, and the messages about the changes that break compatibility. None if there are none
@@ -353,6 +361,14 @@ fn ask() -> Done<String> {
 pub fn run(args: &Args, report: &mut Report) -> Done<()> {
     if let Some(folder) = args.value("--all") {
         return check_all(Path::new(folder), report);
+    }
+    if suite::is_suite(&args.root) {
+        if args.has("--break") {
+            return suite::refuse(report); // what breaks is a product
+        }
+        let count = suite::load(&args.root, report)?.parts.len();
+        report.summary = say!("製品 {count} 個のまとまり：合格", "a suite of {count} products: passed");
+        return Ok(());
     }
     let force = args.has("--break") && confirm(&args.root, report)?;
     match inspect(&args.root, report, force) {

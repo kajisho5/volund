@@ -2,8 +2,9 @@
 
 use crate::files::{self, At, Trouble};
 use crate::forge::suffix;
-use crate::project::{FORMATS, Project};
+use crate::project::FORMATS;
 use crate::report::{BUILD, Done, Problem, Report, USAGE};
+use crate::suite::Package;
 use crate::text::{pick, say};
 use std::env::consts;
 use std::ffi::OsString;
@@ -67,10 +68,10 @@ fn mark(path: &Path) -> Option<u64> {
     let all = contents(path).ok()?;
     Some(fingerprint(&all.iter().flat_map(|(name, data)| [name.as_os_str().as_encoded_bytes(), data]).collect::<Vec<_>>().concat()))
 }
-/// Is it a build of the product with this id? The id is in every one, with a 0 at its end
-fn has_id(path: &Path, id: &str) -> bool {
-    let id = [id.as_bytes(), &[0]].concat();
-    contents(path).is_ok_and(|all| all.iter().any(|(_, data)| data.windows(id.len()).any(|part| part == id)))
+/// Does it hold one of the products in this package? The id of a product is in every build, with a 0 at its end
+fn is_ours(path: &Path, package: &Package) -> bool {
+    let mut ids = package.parts.iter().map(|part| [part.project.id.as_bytes(), &[0]].concat());
+    contents(path).is_ok_and(|all| ids.any(|id| all.iter().any(|(_, data)| data.windows(id.len()).any(|part| part == id))))
 }
 
 /// What an earlier --install put there
@@ -124,16 +125,16 @@ fn places(formats: &[&'static str], var: Var, report: &mut Report) -> Done<Vec<(
 }
 
 /// Copies what was built (format and place) to the folders. Returns where each one is now
-pub fn install(project: &Project, build: &Path, made: &[(&'static str, PathBuf)], var: Var, report: &mut Report) -> Done<Vec<(&'static str, PathBuf)>> {
+pub fn install(package: &Package, build: &Path, made: &[(&'static str, PathBuf)], var: Var, report: &mut Report) -> Done<Vec<(&'static str, PathBuf)>> {
     let formats: Vec<_> = made.iter().map(|one| one.0).collect();
     let goals: Vec<(&str, &Path, PathBuf)> =
         places(&formats, var, report)?.into_iter().zip(made).map(|((format, folder), (_, from))| (format, from.as_path(), folder.join(from.file_name().unwrap_or_default()))).collect();
     let mut record = Record::read(build);
     // look at all of them first, so that nothing is copied if one of them cannot be
-    let others: Vec<_> = goals.iter().map(|goal| &goal.2).filter(|to| is_there(to) && !record.has(to) && !has_id(to, &project.id)).collect();
+    let others: Vec<_> = goals.iter().map(|goal| &goal.2).filter(|to| is_there(to) && !record.has(to) && !is_ours(to, package)).collect();
     for to in &others {
-        let title = say!("{} という名前の、別のプラグインがもうある", "another plug-in named {} is already there", project.name);
-        let fix = pick("volund.toml の plugin.name を変えるか、そのプラグインを別の場所へ移す", "change plugin.name in volund.toml, or move that plug-in somewhere else");
+        let title = say!("{} という名前の、別のプラグインがもうある", "another plug-in named {} is already there", package.name);
+        let fix = pick("volund.toml の名前（name）を変えるか、そのプラグインを別の場所へ移す", "change the name in volund.toml, or move that plug-in somewhere else");
         report.problem(Problem::new("usage", title).at(to.display().to_string(), None).fix(fix));
     }
     if !others.is_empty() {
@@ -145,7 +146,7 @@ pub fn install(project: &Project, build: &Path, made: &[(&'static str, PathBuf)]
                 continue; // it is gone, or something else took its place
             }
             let is_same_kind = goals.iter().any(|goal| old.parent() == goal.2.parent());
-            if is_same_kind && old.file_stem().is_none_or(|name| name != project.name.as_str()) {
+            if is_same_kind && old.file_stem().is_none_or(|name| name != package.name.as_str()) {
                 files::remove(&old)?; // under an earlier name
             } else {
                 record.all.push((was, old));
@@ -185,13 +186,13 @@ pub fn lend<T>(au: &Path, var: Var, work: impl FnOnce() -> T) -> Result<T, Strin
 }
 
 /// Takes out what install() put there, and any build of this product under its present name. Returns what was taken out
-pub fn uninstall(project: &Project, build: &Path, var: Var, report: &mut Report) -> Done<Vec<PathBuf>> {
+pub fn uninstall(package: &Package, build: &Path, var: Var, report: &mut Report) -> Done<Vec<PathBuf>> {
     let formats: Vec<_> = FORMATS.into_iter().filter(|format| part(consts::OS, format).is_some()).collect();
     let mut record = Record::read(build);
     let mut all: Vec<PathBuf> = record.all.iter().map(|one| one.1.clone()).filter(|path| record.has(path)).collect();
     for (format, folder) in places(&formats, var, report)? {
-        let path = folder.join(format!("{}{}", project.name, suffix(format).unwrap_or_default()));
-        if !all.contains(&path) && has_id(&path, &project.id) {
+        let path = folder.join(format!("{}{}", package.name, suffix(format).unwrap_or_default()));
+        if !all.contains(&path) && is_ours(&path, package) {
             all.push(path);
         }
     }

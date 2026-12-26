@@ -9,6 +9,7 @@ The [design document](design.md) says why things were decided this way. This one
 | --- | --- |
 | Product | One plugin made with VOLUND |
 | Grid | The division of the audio into cells of 32 samples, counted from the start of the song during playback (7.1) |
+| Suite | Several products joined into one file (chapter 13) |
 | Frame | The processing VOLUND takes care of, such as Mix, Output and Bypass |
 | Number | The number of a parameter that is given to the host. `volund.lock` decides it |
 | Value | A number in the unit people read (dB, Hz and so on) |
@@ -1397,6 +1398,42 @@ One computer can build for every OS. You need neither a Mac nor Visual Studio.
 - Products that bring in libraries of C or C++ set `build.linker = "system"`. The DSP itself can be in C, C++ or Zig without it (6.9). You then have to provide the tools that link for the target OS.
 - For macOS, the file only gets the ad-hoc signature it needs to run. The signature and notarization for distribution are the job of `seal` (chapter 19).
 - Testing happens on the target OS. Take the whole `build/` folder there, and `temper` finds the part for that OS.
+
+### Several products in one file (a suite)
+
+Ten effects need not be ten files. A folder whose `volund.toml` has `[suite]` in place of `[plugin]` joins products into one file per format, and every host lists each of them.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="images/figures/suite-en-dark.svg">
+  <img src="images/figures/suite-en-light.svg" width="760" alt="The products stay in their own folders and go into one file. VOLUND is in there once, and the DAW lists every product. Each sounds the way it does on its own">
+</picture>
+
+```toml
+[suite]
+id = "com.example.everything"
+name = "Example Everything"
+version = "1.0.0"
+products = ["first-blade", "../second-blade"]
+
+[formats]
+build = ["clap", "vst3", "au"]
+```
+
+| Item | Meaning |
+| --- | --- |
+| `suite.id` | Written like `plugin.id`, and different from that of every product. macOS uses it to tell files apart |
+| `suite.name`, `suite.version` | The name of the file, and its version. Each product keeps its own name and version |
+| `suite.products` | The product folders, seen from this `volund.toml`, with `/` between names. Hosts get them in this order |
+| `formats.build` | As in chapter 3. This one counts, not those of the products |
+
+- `check`, `forge` and `temper` work in this folder with all their options. `look`, `listen`, `check --break` and `temper --record` are for one product: use `-C first-blade`.
+- A product stays a project of its own. Its folder is only read, except that `check` writes new numbers to its `volund.lock`. Which versions of other crates were used is kept in `Cargo.lock` next to the `volund.toml` of the suite.
+- The ids and numbers are the same as in the file of the product alone, so a project saved with one opens with the other. Install only one of the two: a DAW that finds both has the same product twice.
+- VOLUND is in the file once. The templates `drive`, `synth` and `delay` are 3,894 KB as three files and 1,335 KB as one (CLAP, Linux, x64).
+- `check` also looks for products that a host could not tell apart (C04).
+- `temper` runs all checks on each product in the file, and the results name the product. The songs recorded with a product (chapter 15) are played back with the suite too. `vst3-validator` always looks at the whole file, so it runs once.
+- In a suite, `env!("CARGO_MANIFEST_DIR")` in the code of a product is another folder. `include_bytes!("../sounds/a.wav")`, which starts from the source file, works in both. `[profile]` in the `Cargo.toml` of a product is not used. If one product has `build.linker = "system"`, the whole file is linked that way.
+- Not yet: products whose DSP is in C, C++ or Zig (6.9).
 
 ### For a game or another program (`forge --no-window`)
 

@@ -269,9 +269,27 @@ fn query<T, U>(from: *mut Object<T>, id: &abi::Id) -> Option<*mut Object<U>> {
     // SAFETY: from is alive
     ask(|to| unsafe { (table.query)(from.cast(), id, to) }).map(<*mut c_void>::cast)
 }
+/// The name, the maker and the number of every product in the entry, as each of the 3 kinds of description tells it
+pub(super) fn classes(factory: *mut Object<abi::Factory>) -> Vec<(String, String, abi::Id)> {
+    let count = call!(factory => count());
+    assert!([-1, count].iter().all(|i| ask::<abi::ClassInfo>(|to| call!(factory => class_info(*i, to))).is_none()));
+    let one = |i| {
+        let info = ask::<abi::ClassInfo2>(|to| call!(factory => class_info_2(i, to))).unwrap();
+        let (first, wide) = (ask::<abi::ClassInfo>(|to| call!(factory => class_info(i, to))).unwrap(), ask::<abi::ClassInfoW>(|to| call!(factory => class_info_unicode(i, to))).unwrap());
+        assert_eq!([first.id, wide.id], [info.id; 2]);
+        let text = |from: &[c_char]| from.iter().take_while(|c| **c != 0).map(|c| char::from(*c as u8)).collect();
+        (text(&info.name), text(&info.vendor), info.id)
+    };
+    (0..count).map(one).collect()
+}
+/// Does the entry make the product with this number?
+pub(super) fn makes(factory: *mut Object<abi::Factory>, class: &abi::Id) -> bool {
+    let made: Option<*mut c_void> = ask(|to| call!(factory => create(class, &abi::COMPONENT, to)));
+    made.is_some_and(|it| call!(it.cast::<Object<abi::Component>>() => base.unknown.release()) == 0)
+}
 /// From the entry, makes an object of the shape named by the number
 fn create(product: Product, id: &abi::Id) -> Option<*mut Object<abi::Component>> {
-    let factory = factory_of(product);
+    let factory = factory_of(Member::only(product));
     assert_eq!(call!(factory => count()), 1);
     let class = ask::<abi::ClassInfo>(|to| call!(factory => class_info(0, to))).unwrap().id;
     ask(|to| call!(factory => create(&class, id, to))).map(<*mut c_void>::cast)
@@ -1046,7 +1064,7 @@ fn vst3_goes_away_when_the_last_reference_is_released() {
     assert_eq!(first.refs.load(Ordering::Relaxed), 1); // even if it is dropped without a call to terminate(), it gives it back
 
     assert!(create(product, &abi::STREAM).is_none());
-    let factory = factory_of(product);
+    let factory = factory_of(Member::only(product));
     assert!(ask::<*mut c_void>(|to| call!(factory => create(&abi::COMPONENT, &abi::COMPONENT, to))).is_none()); // the number of an unknown product
     assert_eq!(ALIVE.get(), 0);
 }
@@ -1063,7 +1081,7 @@ fn vst3_panic_while_making_the_product_answers_cannot_be_made() {
         type Params = Params;
         fn process(&mut self, _: &Params, _: &mut Block) {}
     }
-    let factory = factory_of(Product::of::<Refuses>());
+    let factory = factory_of(Member::only(Product::of::<Refuses>()));
     let mut made = factory.cast();
     assert_ne!(call!(factory => create(&abi::class_id(&INFO), &abi::COMPONENT, &mut made)), Answer::OK);
     assert!(made.is_null());

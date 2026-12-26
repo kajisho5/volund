@@ -162,7 +162,7 @@ fn host_never_gets_a_panic_from_making_or_starting_a_product() {
     LATE.set(0);
     assert!(hooked.start(48000.0));
 
-    let factory = factory_of(Product::of::<Refuses>());
+    let factory = factory_of(Member::only(Product::of::<Refuses>()));
     // SAFETY: factory is there forever. Making it fails, so host is not used after this
     unsafe { assert!(((*factory).create)(factory, &raw const (*hooked.desk).host, INFO.id.as_ptr()).is_null()) };
 }

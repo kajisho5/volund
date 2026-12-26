@@ -4,6 +4,7 @@ use crate::names::{self, TAKEN};
 use crate::presets::Preset;
 use crate::report::{Done, Problem, Report, Stop, USAGE};
 use crate::rules::{Later, Rule, Section, Source, choice, flag, is_text, outside, shown, text};
+use crate::suite;
 use crate::text::{half, nearest, pick, say};
 use crate::value::Value;
 use std::collections::HashMap;
@@ -250,7 +251,7 @@ pub fn plugin_name() -> Rule {
 pub fn maker_name() -> Rule {
     text("name", 64, "Example Audio").need()
 }
-fn version() -> Rule {
+pub fn version() -> Rule {
     let number = |part: &str| part == "0" || (!part.is_empty() && !part.starts_with('0') && part.bytes().all(|b| b.is_ascii_digit()));
     let test = fits(move |text| text.len() <= 32 && text.split('.').count() == 3 && text.split('.').all(number));
     let repair = |text: &str| text.trim_start_matches(['v', 'V']).to_string() + &".0".repeat(2_usize.saturating_sub(text.matches('.').count()));
@@ -297,7 +298,7 @@ fn maker() -> Vec<Rule> {
     vec![maker_name(), maker_code(), url()]
 }
 pub const FORMATS: [&str; 4] = ["clap", "vst3", "au", "aax"];
-fn formats() -> Vec<Rule> {
+pub fn formats() -> Vec<Rule> {
     vec![several("build", &FORMATS, &FORMATS[..3])]
 }
 fn build() -> Vec<Rule> {
@@ -797,6 +798,9 @@ pub fn load(root: &Path, report: &mut Report) -> Done<Project> {
         }
     };
     let (mut source, top) = Source::open(FILE, &raw, report, "C01", None)?;
+    if top.has("suite") {
+        return suite::refuse(report);
+    }
     let source = &mut source;
     source.later = NOT_YET.to_vec();
     let known = tables();

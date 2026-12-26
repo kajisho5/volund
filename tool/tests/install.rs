@@ -4,7 +4,9 @@ use super::good;
 use super::scene::{SPEC, between, example};
 use crate::files;
 use crate::install::{folder, install, lend, uninstall};
+use crate::lock;
 use crate::report::Report;
+use crate::suite::Package;
 use std::env::consts::OS;
 use std::ffi::OsString;
 use std::fs;
@@ -85,6 +87,9 @@ fn there_and_back() {
     let (build, home) = (top.join("build"), top.join("home"));
     let var = |_: &str| Some(home.clone().into_os_string());
     let project = good(example());
+    let lock = lock::update(&project, &mut Report::new("check"), false).unwrap_or_else(|_| panic!());
+    let package = Package::single(project, lock);
+    let project = &package.parts[0].project;
     let formats: &[&'static str] = if cfg!(target_os = "macos") { &["clap", "vst3", "au"] } else { &["clap", "vst3"] };
     let suffix = |format: &str| crate::forge::suffix(format).unwrap();
     let make = |text: &str| -> Vec<(&'static str, PathBuf)> {
@@ -100,7 +105,7 @@ fn there_and_back() {
     let mut report = Report::default();
     for text in ["one", "two"] {
         let made = make(text);
-        let there = install(&project, &build, &made, &var, &mut report).unwrap_or_else(|_| panic!("{text}"));
+        let there = install(&package, &build, &made, &var, &mut report).unwrap_or_else(|_| panic!("{text}"));
         assert_eq!(there.len(), formats.len());
         for ((format, to), (_, from)) in there.iter().zip(&made) {
             assert_eq!(*to, folder(OS, format, &var).unwrap().join(from.file_name().unwrap()));
@@ -109,8 +114,8 @@ fn there_and_back() {
     }
     let theirs = folder(OS, "vst3", &var).unwrap().join("Other.vst3");
     fs::write(&theirs, "of someone else").unwrap();
-    let gone = uninstall(&project, &build, &var, &mut report).unwrap_or_else(|_| panic!());
+    let gone = uninstall(&package, &build, &var, &mut report).unwrap_or_else(|_| panic!());
     assert!(gone.len() == formats.len() && gone.iter().all(|path| !path.exists()) && theirs.exists());
-    assert!(uninstall(&project, &build, &var, &mut report).is_ok_and(|gone| gone.is_empty()));
+    assert!(uninstall(&package, &build, &var, &mut report).is_ok_and(|gone| gone.is_empty()));
     fs::remove_dir_all(&top).unwrap();
 }

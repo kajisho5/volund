@@ -3,9 +3,8 @@
 pub mod abi;
 mod view;
 
-use super::{REPLAY_SWITCH, ReplaySwitch, Unit, apart, complain, hush, list};
-use crate::effect::Effect;
-use crate::glue::{Curve, Knobs, ParamInfo, WINDOW};
+use super::{Member, Members, REPLAY_SWITCH, ReplaySwitch, Unit, apart, complain, hush, list};
+use crate::glue::{Curve, ParamInfo, PluginInfo, WINDOW};
 use crate::runtime::denormals::NoDenormals;
 use crate::runtime::engine::{Io, Place};
 use crate::runtime::inspect::{INSPECTOR, Inspector};
@@ -1081,11 +1080,11 @@ static SWITCH_TABLE: abi::Switch = abi::Switch { unknown: unknown::<SWITCH>(), r
 
 // ---- Entry --------------------------------------------------------------------
 
-/// The contents of the entry for one product. There for as long as the file is loaded
+/// The list of all products in the file. There for as long as the file is loaded
 #[repr(C)]
 struct Factory {
     table: *const abi::Factory,
-    product: Product,
+    all: &'static [Member],
 }
 
 static FACTORY_TABLE: abi::Factory = abi::Factory {
@@ -1102,9 +1101,17 @@ static FACTORY_TABLE: abi::Factory = abi::Factory {
 impl Factory {
     /// # Safety
     /// `this` is what `Mouth::factory()` returned
-    unsafe fn product(this: *mut c_void) -> Product {
+    unsafe fn all(this: *mut c_void) -> &'static [Member] {
         // SAFETY: as the caller promised
-        unsafe { (*this.cast::<Factory>()).product }
+        unsafe { (*this.cast::<Factory>()).all }
+    }
+    /// The description of the product with this number. None if there is none
+    ///
+    /// # Safety
+    /// The same as all()
+    unsafe fn listed(this: *mut c_void, index: i32) -> Option<&'static PluginInfo> {
+        // SAFETY: as the caller promised
+        unsafe { Self::all(this) }.get(usize::try_from(index).ok()?).map(|one| one.product.info)
     }
 
     unsafe extern "system" fn query(this: *mut c_void, id: *const abi::Id, to: *mut *mut c_void) -> Answer {
@@ -1118,29 +1125,28 @@ impl Factory {
     unsafe extern "system" fn one(_: *mut c_void) -> u32 {
         1
     }
-    unsafe extern "system" fn count(_: *mut c_void) -> i32 {
-        1
+    unsafe extern "system" fn count(this: *mut c_void) -> i32 {
+        // SAFETY: this is the correct one that the host passes
+        unsafe { Self::all(this) }.len() as i32
     }
     unsafe extern "system" fn info(this: *mut c_void, to: *mut abi::FactoryInfo) -> Answer {
         // SAFETY: this and to are correct ones that the host passes. The same for the 3 below
         unsafe {
-            let i = Self::product(this).info;
-            give(to, Some(abi::FactoryInfo { vendor: narrow(&i.vendor.to_string_lossy()), url: narrow(&i.url.to_string_lossy()), email: [0; 128], flags: abi::IS_UNICODE }))
+            // the maker of the file is that of the first one. Each product tells its own as well
+            give(to, Self::listed(this, 0).map(|i| abi::FactoryInfo { vendor: narrow(&i.vendor.to_string_lossy()), url: narrow(&i.url.to_string_lossy()), email: [0; 128], flags: abi::IS_UNICODE }))
         }
     }
     unsafe extern "system" fn class_info(this: *mut c_void, index: i32, to: *mut abi::ClassInfo) -> Answer {
         // SAFETY: the same as info()
         unsafe {
-            let i = Self::product(this).info;
-            let info = || abi::ClassInfo { id: abi::class_id(i), cardinality: abi::MANY, category: narrow(abi::AUDIO_EFFECT), name: narrow(&i.name.to_string_lossy()) };
-            give(to, (index == 0).then(info))
+            let info = |i: &PluginInfo| abi::ClassInfo { id: abi::class_id(i), cardinality: abi::MANY, category: narrow(abi::AUDIO_EFFECT), name: narrow(&i.name.to_string_lossy()) };
+            give(to, Self::listed(this, index).map(info))
         }
     }
     unsafe extern "system" fn class_info_2(this: *mut c_void, index: i32, to: *mut abi::ClassInfo2) -> Answer {
         // SAFETY: the same as info()
         unsafe {
-            let i = Self::product(this).info;
-            let info = || abi::ClassInfo2 {
+            let info = |i: &PluginInfo| abi::ClassInfo2 {
                 id: abi::class_id(i),
                 cardinality: abi::MANY,
                 category: narrow(abi::AUDIO_EFFECT),
@@ -1151,14 +1157,13 @@ impl Factory {
                 version: narrow(&i.version.to_string_lossy()),
                 sdk_version: narrow(abi::SDK),
             };
-            give(to, (index == 0).then(info))
+            give(to, Self::listed(this, index).map(info))
         }
     }
     unsafe extern "system" fn class_info_unicode(this: *mut c_void, index: i32, to: *mut abi::ClassInfoW) -> Answer {
         // SAFETY: the same as info()
         unsafe {
-            let i = Self::product(this).info;
-            let info = || abi::ClassInfoW {
+            let info = |i: &PluginInfo| abi::ClassInfoW {
                 id: abi::class_id(i),
                 cardinality: abi::MANY,
                 category: narrow(abi::AUDIO_EFFECT),
@@ -1169,7 +1174,7 @@ impl Factory {
                 version: wide(&i.version.to_string_lossy()),
                 sdk_version: wide(abi::SDK),
             };
-            give(to, (index == 0).then(info))
+            give(to, Self::listed(this, index).map(info))
         }
     }
     unsafe extern "system" fn set_host(_: *mut c_void, _host: *mut c_void) -> Answer {
@@ -1178,11 +1183,9 @@ impl Factory {
     unsafe extern "system" fn create(this: *mut c_void, class: *const abi::Id, id: *const abi::Id, to: *mut *mut c_void) -> Answer {
         // SAFETY: all of them are correct ones that the host passes
         unsafe {
-            let product = Self::product(this);
             to.write(null_mut());
-            if class.read_unaligned() != abi::class_id(product.info) {
-                return Answer::NO_INTERFACE;
-            }
+            let class = class.read_unaligned();
+            let Some(product) = Self::all(this).iter().map(|one| one.product).find(|one| abi::class_id(one.info) == class) else { return Answer::NO_INTERFACE };
             catch_panics();
             let Ok(component) = shielded(|| Component::make(product)) else {
                 complain(&format!("{}: could not be created", product.info.name.to_string_lossy()));
@@ -1195,21 +1198,20 @@ impl Factory {
     }
 }
 
-/// For tests. Makes the entry with another description of the product
+/// For tests. Makes the entry with these products
 #[cfg(test)]
-pub(crate) fn factory_of(product: Product) -> *mut Object<abi::Factory> {
-    Box::into_raw(Box::new(Factory { table: &raw const FACTORY_TABLE, product })).cast()
+pub(crate) fn factory_of(all: &'static [Member]) -> *mut Object<abi::Factory> {
+    Box::into_raw(Box::new(Factory { table: &raw const FACTORY_TABLE, all })).cast()
 }
 
-/// Makes the entry from the type of the product
-pub struct Mouth<E: Effect>(PhantomData<E>);
+/// Makes the entry from the list of the products in the file
+pub struct Mouth<M: Members>(PhantomData<M>);
 
-impl<E: Effect> Mouth<E> {
-    const FACTORY: &'static Factory = &Factory { table: &raw const FACTORY_TABLE, product: Product::of::<E>() };
+impl<M: Members> Mouth<M> {
+    const FACTORY: &'static Factory = &Factory { table: &raw const FACTORY_TABLE, all: M::ALL };
 
     /// What the function named `GetPluginFactory` returns
     pub fn factory() -> *mut c_void {
-        const { assert!(E::Params::INFO.params.len() <= 4096, "too many knobs") };
         std::ptr::from_ref(Self::FACTORY).cast_mut().cast()
     }
 }

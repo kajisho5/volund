@@ -84,18 +84,42 @@ macro_rules! core {
 }
 
 /// Shows the product to the host as a CLAP, VST3 and AU plugin. Write it once in a product
+#[cfg(not(volund_suite))]
 #[macro_export]
 macro_rules! plugin {
     ($effect:ty) => {
+        $crate::suite!($crate::glue::member::<$effect>());
+    };
+}
+/// In a suite (docs/spec.md, chapter 13), the product is one in the list of the whole file
+#[cfg(volund_suite)]
+#[macro_export]
+macro_rules! plugin {
+    ($effect:ty) => {
+        #[doc(hidden)]
+        pub const VOLUND: $crate::glue::Member = $crate::glue::member::<$effect>();
+    };
+}
+
+/// Shows these products to the host, all from one file. `volund forge` writes it for a suite
+#[doc(hidden)]
+#[macro_export]
+macro_rules! suite {
+    ($($member:expr),+ $(,)?) => {
         const _: () = {
+            struct All;
+            impl $crate::glue::Members for All {
+                const ALL: &'static [$crate::glue::Member] = &[$($member),+];
+            }
+
             // apart from the one for AU, the names are set by CLAP and VST3
             #[unsafe(no_mangle)]
             #[allow(non_upper_case_globals)]
-            pub static clap_entry: $crate::glue::ClapEntry = $crate::glue::clap_entry::<$effect>();
+            pub static clap_entry: $crate::glue::ClapEntry = $crate::glue::clap_entry::<All>();
 
             #[unsafe(no_mangle)]
             pub extern "system" fn GetPluginFactory() -> *mut ::std::ffi::c_void {
-                $crate::glue::vst3_factory::<$effect>()
+                $crate::glue::vst3_factory::<All>()
             }
             #[cfg(target_os = "windows")]
             #[unsafe(no_mangle)]
@@ -109,8 +133,9 @@ macro_rules! plugin {
             }
             #[cfg(target_os = "macos")]
             #[unsafe(no_mangle)]
-            pub extern "C" fn volund_au_factory(_: *const ::std::ffi::c_void) -> *mut ::std::ffi::c_void {
-                $crate::glue::au_factory::<$effect>()
+            pub unsafe extern "C" fn volund_au_factory(which: *const ::std::ffi::c_void) -> *mut ::std::ffi::c_void {
+                // SAFETY: only macOS calls it, with the description of the one it wants
+                unsafe { $crate::glue::au_factory::<All>(which) }
             }
             #[cfg(target_os = "macos")]
             #[unsafe(no_mangle)]

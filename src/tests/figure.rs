@@ -372,6 +372,34 @@ fn library(english: bool) -> (Paper, Say) {
     (to, Say("音の部品のコードは 1 つだけ。Rust の製品からも、読み込むライブラリからも、組み込むライブラリからも、1 ビットも違わない音が出る", "There is one code for the DSP parts. A product in Rust, the library that is loaded and the library that is built in all make the same sound, down to the bit"))
 }
 
+// ---- Several products in one file (docs/spec.md, chapter 13) ----
+
+fn suite(english: bool) -> (Paper, Say) {
+    let mut to = Paper::new(english, 376.0);
+    let (start, left, spine, right, end) = (190.0, 300.0, 380.0, 460.0, 570.0);
+    let (rows, top, low) = ([112.0, 192.0, 272.0], 62.0, 322.0);
+    let names = [Say("first-blade", "first-blade"), Say("second-blade", "second-blade"), Say("my-synth", "my-synth")];
+    let listed = [Say("First Blade", "First Blade"), Say("Second Blade", "Second Blade"), Say("My Synth", "My Synth")];
+    to.line(&format!("M{left} {top}H{right}V{low}H{left}Z"), THIN, 1.0); // the file
+    to.line(&format!("M{spine} {}V{}", top + 22.0, low - 22.0), BOLD, 1.0); // VOLUND, which all of them share
+    for (i, (y, (name, shown))) in rows.into_iter().zip(names.into_iter().zip(listed)).enumerate() {
+        let way = format!("M{start} {y}H{end}");
+        to.line(&way, THIN, 1.0);
+        to.flow(&way, 5.0, 4.0, i as f32 * 1.3);
+        to.dot(at(start, y), 9.0);
+        to.dot(at(end, y), 6.0);
+        to.head(name, at(EDGE, y + 5.0), Left);
+        to.head(shown, at(end + 18.0, y + 5.0), Left);
+    }
+    to.note(Say("製品のフォルダ", "The product folders"), at(EDGE, 40.0), Left);
+    to.note(Say("1 つのファイル", "One file"), at(spine, 40.0), Middle);
+    to.note(Say("DAW の一覧", "The list in the DAW"), at(end + 18.0, 40.0), Left);
+    to.note(Say("番号も、録音した曲も、\n製品ごとのまま", "Each keeps its own numbers\nand recorded songs"), at(EDGE, 322.0), Left);
+    to.note(Say("VOLUND は 1 つだけ入る", "VOLUND is in there once"), at(spine, 350.0), Middle);
+    to.note(Say("音は、1 つずつ作った\nときと同じ", "Each sounds the way\nit does on its own"), at(end + 18.0, 322.0), Left);
+    (to, Say("製品のフォルダは 1 つずつ別のまま、1 つのファイルに入る。VOLUND はその中に 1 つだけで、DAW の一覧には全部の製品が出る。音は、1 つずつ作ったときと同じ", "The products stay in their own folders and go into one file. VOLUND is in there once, and the DAW lists every product. Each sounds the way it does on its own"))
+}
+
 // ---- For another program that runs the plugin (docs/spec.md, chapter 13) ----
 
 fn windowless(english: bool) -> (Paper, Say) {
@@ -1384,7 +1412,7 @@ fn knob(english: bool) -> (Paper, Say) {
 const MARKS_HEAD: Type = Type { size: 13.0, weight: 560.0, gap: 0.0 };
 
 type Figure = fn(bool) -> (Paper, Say);
-const FIGURES: [(&str, Figure); 26] = [("make", make), ("core", other), ("library", library), ("windowless", windowless), ("install", install), ("listen", listen), ("probe", probe), ("inside", inside), ("paths", paths), ("notes", notes), ("keys", keys), ("weight", weight), ("rests", rests), ("job", job), ("saved", saved), ("touch", touch), ("press", press), ("sounds", sounds), ("letters", letters_from), ("meters", meters), ("change", change), ("button", button), ("piece", piece), ("list", list), ("sheath", sheath), ("knob", knob)];
+const FIGURES: [(&str, Figure); 27] = [("make", make), ("suite", suite), ("core", other), ("library", library), ("windowless", windowless), ("install", install), ("listen", listen), ("probe", probe), ("inside", inside), ("paths", paths), ("notes", notes), ("keys", keys), ("weight", weight), ("rests", rests), ("job", job), ("saved", saved), ("touch", touch), ("press", press), ("sounds", sounds), ("letters", letters_from), ("meters", meters), ("change", change), ("button", button), ("piece", piece), ("list", list), ("sheath", sheath), ("knob", knob)];
 
 /// All the figures: (file name, contents)
 fn figures() -> Vec<(String, String)> {

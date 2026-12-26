@@ -32,6 +32,7 @@ mod screen;
 mod song;
 mod sounds;
 mod state;
+mod suite;
 mod taste;
 mod values;
 mod kit;
@@ -42,6 +43,7 @@ mod words;
 pub(crate) mod window;
 
 use crate::effect::{Block, Context, Effect, Setup, Transport};
+use crate::formats::Member;
 use crate::formats::clap::{abi, factory_of};
 use crate::glue::{Curve, Knobs, ParamInfo, PluginInfo, Seat, UiInfo};
 use crate::memory::Buffer;
@@ -601,6 +603,10 @@ impl Front {
 
 impl Rig {
     fn new(product: Product, settings: &[(u32, f64)], rate: f64, channels: usize) -> Rig {
+        Rig::of(Member::only(product), INFO.id, settings, rate, channels)
+    }
+    /// The product with this id in a file that holds all of these
+    fn of(all: &'static [Member], id: &CStr, settings: &[(u32, f64)], rate: f64, channels: usize) -> Rig {
         unsafe extern "C" fn extension(_: *const abi::Host, id: *const c_char) -> *const c_void {
             unsafe extern "C" fn log(host: *const abi::Host, _: i32, text: *const c_char) {
                 // SAFETY: valid, passed by the plugin
@@ -630,11 +636,11 @@ impl Rig {
             request_restart: Some(restart), request_process: None, request_callback: Some(callback),
         };
         let desk = Box::into_raw(Box::new(Desk { host, restarts: AtomicUsize::new(0), callbacks: AtomicUsize::new(0), dirty: AtomicUsize::new(0), log: Mutex::default() }));
-        let factory = factory_of(product);
+        let factory = factory_of(all);
         // SAFETY: factory is always there. desk lives longer than the plugin. The same holds everywhere in this function
         let plugin = unsafe {
             (*desk).host.data = desk.cast();
-            ((*factory).create)(factory, &raw const (*desk).host, INFO.id.as_ptr())
+            ((*factory).create)(factory, &raw const (*desk).host, id.as_ptr())
         };
         assert!(!plugin.is_null());
         // SAFETY: the same

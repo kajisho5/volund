@@ -3,6 +3,7 @@
 use super::good;
 use super::scene::{Scene, changed, replaced};
 use crate::kit::TARGETS;
+use crate::suite::Package;
 use crate::names::{TAKEN, is_usable, step_name, type_name};
 use crate::{code, files, forge, json, lock, report, source};
 use std::collections::BTreeSet;
@@ -136,13 +137,15 @@ fn features() {
 fn bundles() {
     let project = good(&replaced(&changed("First Blade", "A & B"), "0.1.0", "1.20.300"));
     let lock = lock::update(&project, &mut report::Report::new("check"), false).unwrap_or_else(|_| panic!());
+    let package = Package::single(project, lock);
+    let summary = &*package.parts[0].project.summary;
     let target = |name: &str| TARGETS.iter().find(|target| target.name == name).unwrap();
-    let places = |name, format| forge::bundle(target(name), &project, &lock, format, b"library").into_iter().map(|(path, _)| path.to_str().unwrap().replace('\\', "/")).collect::<Vec<_>>();
+    let places = |name, format| forge::bundle(target(name), &package, format, b"library").into_iter().map(|(path, _)| path.to_str().unwrap().replace('\\', "/")).collect::<Vec<_>>();
     for (name, inside) in [("linux", "x86_64-linux/A & B.so"), ("linux-arm", "aarch64-linux/A & B.so"), ("windows", "x86_64-win/A & B.vst3"), ("windows-arm", "arm64-win/A & B.vst3")] {
         assert_eq!((places(name, "clap"), places(name, "vst3")), (vec!["A & B.clap".to_string()], vec![format!("A & B.vst3/Contents/{inside}")]));
     }
     for (format, end) in [("clap", "clap"), ("vst3", "vst3"), ("au", "component")] {
-        let made = forge::bundle(target("macos"), &project, &lock, format, b"library");
+        let made = forge::bundle(target("macos"), &package, format, b"library");
         let top = format!("A & B.{end}/Contents");
         assert_eq!(places("macos", format), [format!("{top}/Info.plist"), format!("{top}/PkgInfo"), format!("{top}/MacOS/A & B")]);
         assert_eq!((&*made[1].1, &*made[2].1), (&b"BNDL????"[..], &b"library"[..]));
@@ -153,7 +156,7 @@ fn bundles() {
         // macOS finds the AU with this table. The numbers are the same as those in volund.lock and in the code
         let list = info.split_once("<key>AudioComponents</key>").map(|(_, rest)| rest.split_once("</array>").unwrap().0.split_whitespace().collect::<Vec<_>>().join(" "));
         let row = |key: &str, value: &str| format!("<key>{key}</key> {value} ");
-        let words = [("name", "Example Audio: A &amp; B"), ("description", &*project.summary), ("type", "aufx"), ("subtype", "McAJ"), ("manufacturer", "Exmp"), ("factoryFunction", "volund_au_factory")];
+        let words = [("name", "Example Audio: A &amp; B"), ("description", summary), ("type", "aufx"), ("subtype", "McAJ"), ("manufacturer", "Exmp"), ("factoryFunction", "volund_au_factory")];
         let rows = words.map(|(key, text)| row(key, &format!("<string>{text}</string>"))).concat() + &row("version", "<integer>70911</integer>") + &row("sandboxSafe", "<true/>");
         assert_eq!(list, (format == "au").then(|| format!("<array> <dict> {rows}</dict>")));
     }

@@ -24,7 +24,7 @@ mod window;
 
 use crate::text::{pick, say, speak_english};
 use crate::value::table;
-use bench::{Bench, Options};
+use bench::{Bench, Options, Which};
 use check::{Check, State, Verdict, failed, passed, stopped};
 use plugin::{Done, Stop};
 use std::ffi::OsString;
@@ -62,7 +62,7 @@ fn open(b: &Bench) -> Done<Verdict> {
 /// Checks one item, prints the result, and then closes the plug-in. Even if closing crashes, the result stays
 fn examine(path: &Path, code: &str, check: Check, options: Options) -> Done<()> {
     let is_vst3 = path.extension().is_some_and(|x| x == "vst3");
-    let module = if is_vst3 { vst3::open(path)? } else { clap::open(path)? };
+    let module = if is_vst3 { vst3::open(path, &options.which)? } else { clap::open(path, &options.which)? };
     let mut bench = Bench::new(&*module, options)?;
     bench.patient = !matches!(code, "S07" | "S11" | "R01");
     print(code, &check(&bench)?);
@@ -71,12 +71,18 @@ fn examine(path: &Path, code: &str, check: Check, options: Options) -> Done<()> 
 
 /// The words of the command. None if they are not understood
 fn read(args: &[OsString]) -> Option<(OsString, &'static str, Check, Options)> {
-    let mut options = Options { rate: 48000.0, mix: None, frame: Vec::new(), limit: None, songs: PathBuf::new(), out: PathBuf::new(), new: None, actions: Vec::new(), saves: false, look: look::Wish::default() };
+    let mut options = Options { which: Which::default(), rate: 48000.0, mix: None, frame: Vec::new(), limit: None, songs: PathBuf::new(), out: PathBuf::new(), new: None, actions: Vec::new(), saves: false, look: look::Wish::default() };
     let mut plain = Vec::new();
     let mut args = args.iter().cloned();
     while let Some(arg) = args.next() {
         let mut value = || args.next()?.into_string().ok();
         match arg.to_str() {
+            Some("--plugin") => {
+                let text = value()?;
+                let (id, class) = text.split_once(',')?;
+                let class: Vec<u8> = (0..32).step_by(2).map(|i| u8::from_str_radix(class.get(i..i + 2)?, 16).ok()).collect::<Option<_>>()?;
+                options.which = Which { id: id.to_string(), class: class.try_into().ok()? };
+            }
             Some("--rate") => options.rate = value()?.parse().ok()?,
             Some("--mix") => options.mix = Some(value()?.parse().ok()?),
             Some("--limit") => options.limit = Some(value()?.parse().ok()?),

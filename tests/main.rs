@@ -16,6 +16,7 @@ mod look;
 mod new;
 mod project;
 mod scene;
+mod suite;
 mod temper;
 #[cfg(target_os = "linux")]
 mod terminal;

@@ -5,14 +5,10 @@ pub(crate) mod mac;
 #[cfg(target_os = "macos")]
 mod view;
 
-use super::{ReplaySwitch, Unit, apart, complain, hush, list};
-#[cfg(target_os = "macos")]
-use crate::effect::Effect;
-#[cfg(target_os = "macos")]
-use crate::glue::Knobs;
+use super::{Member, ReplaySwitch, Unit, apart, complain, hush, list};
 #[cfg(target_os = "macos")]
 use crate::glue::WINDOW;
-use crate::glue::{Curve, ParamInfo};
+use crate::glue::{Curve, ParamInfo, PluginInfo};
 use crate::memory::Buffer;
 use crate::runtime::atom::{AtomicBool, AtomicI32, AtomicPtr, AtomicU32, AtomicU64};
 use crate::runtime::denormals::NoDenormals;
@@ -24,7 +20,7 @@ use crate::runtime::room::Room;
 use crate::runtime::text::copy_text;
 use abi::Answer;
 use mac::{Mac, Ref};
-use std::ffi::c_void;
+use std::ffi::{CStr, c_void};
 use std::ptr::{NonNull, null, null_mut};
 use std::sync::atomic::Ordering;
 use std::sync::{Arc, Mutex, OnceLock, Weak};
@@ -1275,7 +1271,7 @@ impl Au {
     /// A dictionary in the form macOS prescribes. Our own state, the same in every format, goes into `data`
     fn save(&self) -> Ref {
         let (mac, info) = (self.mac, self.it().info());
-        let code = |x: &std::ffi::CStr| mac.number(abi::four(x.to_bytes()));
+        let code = |x: &CStr| mac.number(abi::four(x.to_bytes()));
         mac.table([
             ("version", mac.number(0)),
             ("type", code(info.au_type)),
@@ -1497,11 +1493,29 @@ pub(crate) fn make(product: Product, mac: Option<&'static Mac>) -> *mut c_void {
     }
 }
 
-/// Makes one from the type of the product. This is what the function named `volund_au_factory` returns
+/// The one that macOS asks for: it passes what is in the list of Info.plist
+///
+/// # Safety
+/// `wanted` is null, or points to a correct one
+#[cfg(any(test, target_os = "macos"))]
+pub(crate) unsafe fn wanted(all: &'static [Member], wanted: *const abi::Component) -> Option<Product> {
+    // SAFETY: as the caller promised
+    let wanted = unsafe { wanted.as_ref() }.map(|one| (one.kind, one.subtype, one.maker));
+    let code = |text: &CStr| abi::four(text.to_bytes());
+    let is_it = |info: &PluginInfo| Some((code(info.au_type), code(info.au_subtype), code(info.au_maker))) == wanted;
+    match all {
+        [one] => Some(one.product), // there is nothing to choose
+        _ => all.iter().map(|one| one.product).find(|one| is_it(one.info)),
+    }
+}
+/// What the function named `volund_au_factory` returns
+///
+/// # Safety
+/// The same as wanted()
 #[cfg(target_os = "macos")]
-pub(crate) fn factory<E: Effect>() -> *mut c_void {
-    const { assert!(E::Params::INFO.params.len() <= 4096, "too many knobs") };
-    make(Product::of::<E>(), Mac::here())
+pub(crate) unsafe fn factory(all: &'static [Member], which: *const abi::Component) -> *mut c_void {
+    // SAFETY: as the caller promised
+    unsafe { wanted(all, which) }.map_or(null_mut(), |product| make(product, Mac::here()))
 }
 
 /// For tests, runs one at a time: causing a fault and ringing the bell, and handling it.

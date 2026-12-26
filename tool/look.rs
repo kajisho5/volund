@@ -5,6 +5,7 @@ use crate::files::from;
 use crate::lock::Lock;
 use crate::project::Project;
 use crate::report::{Done, FAILED, Problem, Report, USAGE};
+use crate::suite::Part;
 use crate::temper::{ask_host, built, load};
 use crate::text::{nearest, pick, say};
 use crate::value::Value;
@@ -70,7 +71,8 @@ pub fn run(args: &Args, report: &mut Report) -> Done<()> {
         let title = say!("--zoom に {zoom} は使えない", "--zoom cannot be {zoom}");
         return report.stop(USAGE, Problem::new("usage", title).expected(pick("0.5〜4 の数", "a number from 0.5 to 4")));
     }
-    let (project, lock) = load(args, report)?;
+    let package = load(args, report)?;
+    let Part { project, lock, .. } = &package.parts[0];
     let mut shared: Vec<OsString> = vec!["--zoom".into(), zoom.into()];
     if let Some(wanted) = args.text("--page") {
         let names: Vec<&str> = project.pages.iter().map(|page| page.name.as_str()).collect();
@@ -82,8 +84,8 @@ pub fn run(args: &Args, report: &mut Report) -> Done<()> {
         };
         shared.extend(["--page".into(), page.to_string().into()]);
     }
-    shared.extend(settings(args, &project, &lock, report)?);
-    let Some((_, file)) = built(&project, report)?.into_iter().next() else { return Ok(()) };
+    shared.extend(settings(args, project, lock, report)?);
+    let Some((_, file)) = built(&package, report)?.into_iter().next() else { return Ok(()) };
     let folder = args.value("--out").map_or(project.root.join("build/look"), |folder| args.root.join(PathBuf::from(folder)));
     let mut looks = Vec::new();
     for theme in THEMES.iter().filter(|theme| args.text("--theme").is_none_or(|wanted| wanted == **theme)) {

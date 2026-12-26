@@ -37,6 +37,17 @@ impl Default for Answer {
     }
 }
 
+/// The kind, the product and the maker, by which macOS tells one AU from another. In the header it is AudioComponentDescription
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct Component {
+    pub kind: u32,
+    pub subtype: u32,
+    pub maker: u32,
+    pub flags: u32,
+    pub mask: u32,
+}
+
 /// Turns 4 characters into one number
 pub const fn four(text: &[u8]) -> u32 {
     let (mut all, mut i) = (0, 0);

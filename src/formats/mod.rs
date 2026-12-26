@@ -5,7 +5,8 @@ pub(crate) mod au;
 pub(crate) mod clap;
 pub(crate) mod vst3;
 
-use crate::glue::WINDOW;
+use crate::effect::Effect;
+use crate::glue::{Knobs, WINDOW};
 use crate::runtime::inspect::{Inspector, Look, Place, Word};
 use crate::runtime::instance::{Instance, Product, Stage, last_panic, shielded};
 use crate::runtime::room::Room;
@@ -27,6 +28,35 @@ pub struct ReplaySwitch {
     pub this: *mut c_void,
     /// From the next start on. 0 turns it off, and anything else back on. Any thread may call it
     pub set: unsafe extern "C" fn(this: *mut c_void, on: c_int),
+}
+
+/// One product, as the list of what is in a file holds it
+pub struct Member {
+    pub(crate) product: Product,
+    pub(crate) clap: clap::Listed,
+}
+
+impl Member {
+    /// From the type of the product
+    pub(crate) const fn of<E: Effect>() -> Self {
+        const { assert!(E::Params::INFO.params.len() <= 4096, "too many knobs") };
+        Member { product: Product::of::<E>(), clap: clap::Listed::of::<E>() }
+    }
+    /// For tests. A list with one, made from another description of the product
+    #[cfg(test)]
+    pub(crate) fn only(product: Product) -> &'static [Self] {
+        Box::leak(Box::new([Self::from(product)]))
+    }
+    #[cfg(test)]
+    pub(crate) fn from(product: Product) -> Self {
+        Member { product, clap: clap::Listed::from(product) }
+    }
+}
+
+/// All products in a file. `volund::plugin!` lists one, and `volund::suite!` those of a whole suite
+pub trait Members {
+    /// At least one. Hosts show them in this order
+    const ALL: &'static [Member];
 }
 
 /// The contents of one plugin. `T` is what the interface of that format uses on the audio thread
