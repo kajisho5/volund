@@ -16,7 +16,7 @@ if [ ${#made[@]} -gt 1 ]; then lipo -create "${made[@]}" -output "$out/volund"; 
 cp LICENSE NOTICE README.md README.ja.md "$out/"
 for from in third_party/*/*; do cp "$from" "$out/licenses/$(basename "$(dirname "$from")").txt"; done
 cp "$(rustc --print sysroot)/share/doc/rust/COPYRIGHT-library.html" "$out/licenses/rust-standard-library.html"
-[ "$(find "$out/licenses" -type f | wc -l)" = 4 ] || { echo "a license is missing"; ls -la "$out/licenses"; exit 1; }
+[ "$(find "$out/licenses" -type f | wc -l)" -eq 4 ] || { echo "a license is missing"; ls -la "$out/licenses"; exit 1; }
 
 if [[ $name == linux-* ]]; then # the newest glibc the program asks for
   newest=$(objdump -T "$out/volund" | grep -oE 'GLIBC_[0-9.]+' | sort -uV | tail -1)
