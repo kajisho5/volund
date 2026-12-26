@@ -139,7 +139,8 @@ An unknown item is an error, so that a typo is never missed.
 | `maker.code` | ○ | | 4 letters or digits, at least one capital. Used by AU and AAX |
 | `maker.url` | | | Starts with `https://` |
 | `formats.build` | | `clap`, `vst3`, `au` | Add `aax` to make AAX as well. Formats that cannot be built for the OS are skipped, with the reason |
-| `build.linker` | | `volund` | `volund` links with the tools that come with Rust. `system` links with the tools of this computer, for products that use C or C++ code (chapter 13) |
+| `build.linker` | | `volund` | `volund` links with the tools that come with Rust. `system` links with the tools of this computer, for products that bring in libraries of C or C++ (chapter 13) |
+| `build.core` | | `rust` | The language of the DSP. `c`: a language that can make C functions, such as C, C++ or Zig (6.9) |
 | `audio.layouts` | | `mono`, `stereo` | Input and output have the same count |
 | `audio.sidechain` | | `false` | `true` adds a second input |
 | `audio.midi_in` | | `false` | `true` lets an effect receive notes too. An instrument receives them without it (5.6) |
@@ -620,6 +621,107 @@ Use the f32 and f64 functions of the standard library, such as `sin`, `exp` and 
 | Position | Movement and random numbers depend on `cx.grid()`. The same place always sounds the same |
 | Recording switch | With `Setup::live`, `latency()` is 0 (8.2) |
 | Extreme values | Settings are brought into their range before use. NaN counts as the lowest value |
+
+### 6.9 The sound in another language
+
+The DSP can be written in any language that can make C functions: C, C++, Zig and others. VOLUND itself stays the same: knobs, saving, bypass, the window, the formats and the checks need no code in that language.
+
+`volund new NAME --core c` (or `cpp`, `zig`) makes a product to start from. It differs from a product in Rust in 4 places:
+
+| File | Content |
+| --- | --- |
+| `volund.toml` | `core = "c"` under `[build]` |
+| `src/lib.rs` | One line: `volund::core!();`. It takes the place of `volund::params!()` and `volund::plugin!()` |
+| `src/core.c` | The DSP |
+| `build.rs` | Runs the compiler of that language. Cargo runs it before the product. It is yours to change: more files, other flags, a library made elsewhere |
+
+`forge` writes `build/core.h` from `volund.toml`. It holds the types below, and one member of `core_params` for each parameter and each `[[saved]]`. People do not edit it.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="images/figures/core-en-dark.svg">
+  <img src="images/figures/core-en-light.svg" width="760" alt="volund.toml becomes core.h, which the other language reads, and volund.rs, which VOLUND reads. Both hold the same number. The sound goes through VOLUND and on to your functions. If the numbers differ, the product does not start and says why">
+</picture>
+
+
+```c
+#include "../build/core.h"
+#include <math.h>
+#include <stdlib.h>
+
+struct core {
+    float a, z[2];
+};
+
+static core *create(void) {
+    return calloc(1, sizeof(core));
+}
+static void destroy(core *it) {
+    free(it);
+}
+static void reset(core *it) {
+    it->z[0] = it->z[1] = 0.0f;
+}
+
+/* Once every 32 samples. Coefficients are computed here */
+static void control(core *it, const core_params *p, const volund_context *cx) {
+    it->a = 1.0f - expf(-6.2831853f * p->tone.now / cx->rate);
+}
+
+static void process(core *it, const core_params *p, const volund_block *b) {
+    const bool hard = p->shape.step == SHAPE_HARD;
+    for (uint32_t c = 0; c < b->channels; c++) {
+        for (uint32_t i = 0; i < b->frames; i++) {
+            const float x = b->input[c][i] * p->drive.gain[i];
+            const float bent = hard ? fminf(fmaxf(x, -1.0f), 1.0f) : tanhf(x);
+            it->z[c] += it->a * (bent - it->z[c]);
+            b->output[c][i] = it->z[c];
+        }
+    }
+}
+
+const volund_core *volund_core_entry(void) {
+    static const volund_core table = {
+        .header = VOLUND_HEADER,
+        .create = create,
+        .destroy = destroy,
+        .reset = reset,
+        .control = control,
+        .process = process,
+    };
+    return &table;
+}
+```
+
+`volund_core_entry()` returns the table of your functions. They are the ones in 6.3, called at the same times and on the same threads. `header`, `create`, `destroy` and `process` are required. What you leave out is NULL and does what the table in 6.3 says for the default.
+
+| Function | What differs from Rust |
+| --- | --- |
+| `create()`, `destroy(it)` | Make and free the state. NULL from `create()` means that there is not enough memory |
+| `prepare(it, p, s)` | Allocate here. `false` means that there is not enough memory |
+| `reset`, `control`, `note`, `process`, `latency`, `tail`, `memory` | The same |
+
+| You write | What it is |
+| --- | --- |
+| `p->drive.at[i]`, `p->drive.gain[i]` | The value at sample `i`, only inside `process()`. `gain` is NULL unless `unit = "dB"` |
+| `p->tone.now`, `p->tone.target`, `p->tone.changed` | As in 6.2 |
+| `p->shape.step == SHAPE_HARD` | The current step. A step whose name has no letters or digits of ASCII is numbered: `SHAPE_2` |
+| `b->input[c][i]`, `b->output[c][i]`, `b->side[c]` | Input, output and side-chain. A channel that does not exist, and a side-chain with nothing connected, is NULL |
+| `b->frames`, `b->channels`, `b->offset`, `b->cx` | As in 6.3 |
+| `volund_transport_of(cx)`, `volund_grid_of(cx)`, `volund_bend_of(cx, i)`, `volund_wheel_of(cx, i)` | As in 6.2 |
+| `volund_show(cx, SHOW_GR, x)` | A value for a meter in the window (5.4) |
+| `volund_pressed(cx, BUTTON_LEARN)`, `volund_progress(cx, BUTTON_LEARN, x)` | A button in the window (5.5) |
+| `volund_write(cx, &p->drive, x)` | The product decides a value itself (7.5) |
+| `p->profile.now[k]`, `p->profile.changed`, `PROFILE_COUNT` | The numbers of a `[[saved]]` (6.6): what they are now, whether they changed, how many there are |
+| `volund_keep(cx, &p->profile, x)` | Changes all of them. `x` points to `PROFILE_COUNT` numbers |
+
+- What a compiler guarantees in Rust is up to you here. If the code reads outside its memory, the DAW can go down with it. C++ exceptions must not leave your functions.
+- `it` moves between threads, but only one of them uses it at a time.
+- `sinf`, `expf`, `powf` and the other math functions (6.7) are those of VOLUND, so C, C++ and Rust give the same sound on every OS. This holds with `build.linker = "volund"`. Math that the language brings itself, such as that of the Zig standard library, is outside this promise.
+- `volund_core` begins with the number of the header it was compiled with. If `volund.toml` changed and the core was not compiled again, the product does not start and says so, rather than reading the wrong knobs.
+- `forge --target` works when the compiler can build for that system. The `build.rs` of the template uses `zig cc` for that, because it brings the headers of every system.
+- Not yet available outside Rust: the parts in `volund::dsp` (filters, reverb and so on) and background work with a `Job` (6.6).
+- A core that needs the standard library of C++, or other functions that `linker = "volund"` does not know, sets `build.linker = "system"` (chapter 13).
+- The checks see the core from the outside, the same as one in Rust: allocations on the audio thread (R01), the sound at other block sizes (S01), what remains after `reset()` (S05) and so on.
 
 ## 7. Order of processing
 
@@ -1255,7 +1357,7 @@ One computer can build for every OS. You need neither a Mac nor Visual Studio.
 - If the standard library for a target is missing, it stops with exit code 3 and shows the command that installs it (`rustup target add …`). It never installs anything by itself.
 - For linking it uses only the tool that comes with Rust (`rust-lld`) and VOLUND's own list of the names of OS functions and the libraries they are in. It neither uses nor contains anything from the OS vendors' development kits.
 - If the standard library of a newer Rust uses a name that is not in the list, its place is inferred, the name is added, and you get a warning. Unknown names used by the product and names of math functions (6.7) are not added but are errors.
-- Products that use C or C++ code set `build.linker = "system"`. You then have to provide the tools that link for the target OS.
+- Products that bring in libraries of C or C++ set `build.linker = "system"`. The DSP itself can be in C, C++ or Zig without it (6.9). You then have to provide the tools that link for the target OS.
 - For macOS, the file only gets the ad-hoc signature it needs to run. The signature and notarization for distribution are the job of `seal` (chapter 19).
 - Testing happens on the target OS. Take the whole `build/` folder there, and `temper` finds the part for that OS.
 

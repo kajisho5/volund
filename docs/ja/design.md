@@ -106,6 +106,7 @@
 | D14 | 聞こえない音は、止めずに知らせる。取り除くのは、直流と、超音波ばかりのときだけ | 20 Hz より下と 20 kHz より上を、全部止める | 体で感じる低い音や超音波を、わざと使う音楽がある。全部止める試作では、土台の低音を作る製品まで「異常」になった（確認済み） |
 | D15 | どの OS 用も、1 台の PC から作る。つなぐのは、Rust に付いてくる道具と、VOLUND が持つ「OS の関数の名前と置き場所」の一覧だけ | OS ごとに PC と開発キットを用意する | Mac を持っていない人も、Mac 用を作れる。人が用意するものが Rust だけになり、AI も途中で止まらない。開発キットの中身を配らずに済む。作る PC で、できるものが変わりにくい |
 | D16 | 計算の関数（`sin`・`exp`・`pow` など）は、VOLUND が自分で持つ | OS のものを使う | OS のものは、OS・バージョン・CPU ごとに、答えの最後の桁が違う。戻して使う処理では、別の音になるまで広がる（7.5）。自分で持てば、作った PC と違う PC でも、同じ音が出て、同じ不具合が起きる |
+| D17 | 製品の音の計算は、C・C++・Zig でも書ける。`forge` が `volund.toml` からヘッダーを 1 つ作り、パラメータごとの名前と番号を入れる | Rust だけにする。どの製品にも同じヘッダーを使い、動いている間にパラメータを文字で探す | すでにある計算をそのまま持ってこられる。名前の間違いは、コンパイルのときに分かる。変えたのに計算の側を組み立て直していなければ、番号が違うので、別のパラメータを読む代わりに始まらない。VOLUND と、製品が自分で書かない所は、全部 Rust のまま |
 
 ## 6. 全体の形
 
@@ -731,7 +732,7 @@ SW AUDIO 側のコードは、この作業では変えない。
 
 | 段階 | できたこと | まだのこと |
 | --- | --- | --- |
-| 1 骨組み | 全部。GitHub の PC 6 台（Windows・macOS・Linux の、x86-64 と ARM64）で、見本 2 つと説明書の例を作れて、両方の公式検査に合格し、1 ビットも違わない音になる（G17）。Linux の PC から、Windows・macOS・Linux 用を 1 回で作れる | Windows と macOS の DAW で動かす。Windows と macOS の PC から、ほかの OS 用を作る。Linux で作ったものを、本物の Windows と macOS で検査する（G16） |
+| 1 骨組み | 全部。音の計算を C・C++・Zig で書くことも（仕様書 6.9）。GitHub の PC 6 台（Windows・macOS・Linux の、x86-64 と ARM64）で、見本 2 つと説明書の例を作れて、両方の公式検査に合格し、1 ビットも違わない音になる（G17）。Linux の PC から、Windows・macOS・Linux 用を 1 回で作れる | Windows と macOS の DAW で動かす。Windows と macOS の PC から、ほかの OS 用を作る。Linux で作ったものを、本物の Windows と macOS で検査する（G16） |
 | 2 検査 | `temper`（48 項目のうち 37）、わざと壊した見本 39 個。前のバージョンの曲の音が変わったら止まる。`look`。`listen` | `mcp`、課題集、残りの項目、14 章の全部 |
 | 3 AU と AAX | AU の口。Linux の PC から、Mac 用の AU を作れる。GitHub の Mac 2 台（Apple シリコンと Intel）で、全部のひな形が auval に合格する | 本物の Mac の DAW で確かめる。AAX の全部 |
 | 4 速さ・軽さ・遅延 | 記憶（メモリの分）。先に作って、API の約束が足りることを確かめた。楽器と、音符を受け取るエフェクト。音の部品 34 個。遅延のあるものは、遅延 0 の動きも持つ。標準の画面を描く軽い窓（CLAP・VST3・AU。Linux の Ardour で開いて動いた）。つまみなどの見た目 27 種類と、メーター 15 種類を選べる | SSD に置く分、全プラグインの合計での管理、Windows と macOS の DAW で窓を開く、残りの部品、録音スイッチ、畳み込みの部品 |
@@ -747,8 +748,8 @@ AAX を段階 3 に置くのは、チャンネル構成と番号の決まりが 
 | 順番 | 作るもの | 終わりの条件 | イシュー |
 | --- | --- | --- | --- |
 | 1 普通に使える | 製品が自分で組み立てる窓、説明と読み上げ、auval、Windows と macOS の本物の DAW、最初の公開 | 入れるところから音色を残すところまで、3 つの OS で通る | [#29](https://github.com/kajisho5/volund/issues/29)・[#33](https://github.com/kajisho5/volund/issues/33)・[#36](https://github.com/kajisho5/volund/issues/36)・[#38](https://github.com/kajisho5/volund/issues/38) |
-| 2 できあがった音を測る | 製品と、何で作った WAV ファイルでも測れる `listen`。大きさ、頂点、急な段差、音切れ、振り切れ、直流、高さごとの強さ、左右、2 つのファイルの差。見つけたものには、秒とサンプルで場所を付ける。測るだけで、良し悪しは言わない | わざと傷を入れた見本の傷を、正しい場所で見つける（まわりの音に隠れて見つからないと仕様書に書いたものを除く）。打楽器を含む正常な見本では、何も知らせない。3 分のステレオを 5 秒以内 | [#39](https://github.com/kajisho5/volund/issues/39) [#81](https://github.com/kajisho5/volund/issues/81) |
-| 3 ほかの言語 | 製品の音の処理を C・C++・Zig で書く。音の部品をほかのプログラムに渡す、C のヘッダー付きのライブラリ（静的と動的） | Rust で書いたものと 1 ビットも違わない音 | [#40](https://github.com/kajisho5/volund/issues/40)・[#41](https://github.com/kajisho5/volund/issues/41) |
+| 2 できあがった音を測る（済） | 製品と、何で作った WAV ファイルでも測れる `listen`。大きさ、頂点、急な段差、音切れ、振り切れ、直流、高さごとの強さ、左右、2 つのファイルの差。見つけたものには、秒とサンプルで場所を付ける。測るだけで、良し悪しは言わない | わざと傷を入れた見本の傷を、正しい場所で見つける（まわりの音に隠れて見つからないと仕様書に書いたものを除く）。打楽器を含む正常な見本では、何も知らせない。3 分のステレオを 5 秒以内 | [#39](https://github.com/kajisho5/volund/issues/39) [#81](https://github.com/kajisho5/volund/issues/81) |
+| 3 ほかの言語 | 製品の音の処理を C・C++・Zig で書く（済）。音の部品をほかのプログラムに渡す、C のヘッダー付きのライブラリ（静的と動的） | Rust で書いたものと 1 ビットも違わない音 | [#40](https://github.com/kajisho5/volund/issues/40)・[#41](https://github.com/kajisho5/volund/issues/41) |
 | 4 ほかのプログラムの中で | 窓を入れない組み立て。再生の記憶をホストから止める。複数の製品を 1 つのファイルに。DAW なしで動くプログラム | 音が 1 ビットも変わらない | [#47](https://github.com/kajisho5/volund/issues/47)・[#49](https://github.com/kajisho5/volund/issues/49)・[#50](https://github.com/kajisho5/volund/issues/50) |
 | 5 作れる製品を増やす | サンプルの再生、畳み込みと直線位相、音符の出力と音符ごとの変化（MPE）、複数の出力とサイドチェーン、指で動かせる曲線 | 種類ごとにひな形が 1 つあり、全部の検査に合格する | [#42](https://github.com/kajisho5/volund/issues/42)・[#43](https://github.com/kajisho5/volund/issues/43)・[#44](https://github.com/kajisho5/volund/issues/44)・[#45](https://github.com/kajisho5/volund/issues/45)・[#46](https://github.com/kajisho5/volund/issues/46) |
 | 6 作っている間 | `live`、`mcp`、録音スイッチ | 7 章と 10 章 | [#48](https://github.com/kajisho5/volund/issues/48)・[#51](https://github.com/kajisho5/volund/issues/51)・[#52](https://github.com/kajisho5/volund/issues/52) |

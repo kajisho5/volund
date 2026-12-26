@@ -4,6 +4,7 @@ use crate::check;
 use crate::cli::{Args, Opt};
 use crate::code;
 use crate::files::{self, At, Trouble, from};
+use crate::header;
 use crate::install;
 use crate::json;
 use crate::kit::{self, TARGETS, Target};
@@ -248,7 +249,7 @@ impl Forge<'_> {
     fn clean(&self) -> Result<(), Trouble> {
         for path in files::list(&self.build).at(&self.build)? {
             let name = path.file_name().unwrap_or_default().to_string_lossy();
-            let is_mine = matches!(&*name, "cargo" | "volund" | "volund.rs" | "debug") || TARGETS.iter().any(|target| target.name == name);
+            let is_mine = matches!(&*name, "cargo" | "volund" | "volund.rs" | "core.h" | "debug") || TARGETS.iter().any(|target| target.name == name);
             if is_mine || FORMATS.into_iter().filter_map(suffix).any(|end| name.ends_with(end)) {
                 files::remove(&path)?;
             }
@@ -272,6 +273,12 @@ impl Forge<'_> {
     /// What the Cargo.toml and src/ of the product read. The contents of VOLUND are written here too, so the build and an IDE work with the product folder alone
     fn prepare(&self, lock: &Lock) -> Result<(), Trouble> {
         files::put(&self.build.join("volund.rs"), code::code(self.project, lock).as_bytes(), false)?;
+        let header = self.build.join("core.h");
+        if self.project.foreign {
+            files::put(&header, header::finished(&header::header(self.project)).as_bytes(), false)?;
+        } else {
+            files::remove(&header)?;
+        }
         let library = self.build.join("volund");
         files::put(&library.join("Cargo.toml"), source::manifest().as_bytes(), false)?;
         let source = library.join("src");

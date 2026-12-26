@@ -34,6 +34,7 @@ compile_error!("VOLUND does not work with panic = \"abort\" in Cargo.toml: remov
 
 pub mod dsp;
 mod effect;
+mod foreign;
 mod formats;
 mod job;
 mod math;
@@ -67,6 +68,16 @@ pub use params::{Button, Choice, Level, Range, Readout, Saved, Shown, Steps, Wri
 macro_rules! params {
     () => {
         include!(concat!(env!("CARGO_MANIFEST_DIR"), "/build/volund.rs"));
+    };
+}
+
+/// The whole product, when its sound is written in another language (docs/spec.md 6.9). Takes the place of `params!()` and `plugin!()`.
+/// The functions of that language come from `volund_core_entry()`, which it writes with `build/core.h`
+#[macro_export]
+macro_rules! core {
+    () => {
+        $crate::params!();
+        $crate::plugin!($crate::glue::foreign::Foreign<Params>);
     };
 }
 

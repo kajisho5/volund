@@ -10,6 +10,7 @@ mod files;
 mod forge;
 mod git;
 mod hash;
+mod header;
 mod host;
 mod install;
 mod json;

@@ -301,6 +301,39 @@ fn job(english: bool) -> (Paper, Say) {
     (to, Say("重い計算は裏で行い、答えは 20 ms あとに届き、20 ms かけて移る", "Heavy computing runs in the background, its answer arrives after 20 ms, and the sound goes over to it in 20 ms"))
 }
 
+// ---- The sound in another language (docs/spec.md, 6.9) ----
+
+fn other(english: bool) -> (Paper, Say) {
+    let mut to = Paper::new(english, 384.0);
+    let (top, sound, ours, yours, edge) = (70.0, 284.0, 200.0, 590.0, 395.0); // edge: where the calls go over to the other language
+    let bend = 40.0;
+    // volund.toml becomes two files, and each ends up on its side of the edge
+    let ours_way = format!("M{EDGE} {top}H{}Q{ours} {top} {ours} {}V{sound}", ours - bend, top + bend);
+    let yours_way = format!("M{EDGE} {top}H{}Q{yours} {top} {yours} {}V{sound}", yours - bend, top + bend);
+    to.line(&yours_way, THIN, 1.0);
+    to.line(&format!("M{} {top}Q{ours} {top} {ours} {}V{sound}", ours - bend, top + bend), THIN, 1.0);
+    to.head(Say("volund.toml", "volund.toml"), at(EDGE, 54.0), Left);
+    to.head(Say("build/core.h", "build/core.h"), at(300.0, 54.0), Left);
+    to.note(Say("型、つまみと段階の名前、番号", "Types, names of knobs and steps, a number"), at(300.0, 92.0), Left);
+    to.head(Say("build/volund.rs", "build/volund.rs"), at(ours + 16.0, 144.0), Left);
+    to.note(Say("同じつまみと、同じ番号", "The same knobs, the same number"), at(ours + 16.0, 164.0), Left);
+    to.head(Say("src/core.c", "src/core.c"), at(yours + 16.0, 144.0), Left);
+    to.note(Say("C、C++、Zig など。\nbuild.rs が組み立てる", "C, C++, Zig and so on.\nbuild.rs compiles it"), at(yours + 16.0, 164.0), Left);
+    to.line(&format!("M{edge} 246V318"), THIN, 0.5);
+    to.note(Say("番号が違えば始まらず、\n理由を知らせる", "If the numbers differ, it does\nnot start and says why"), at(edge, 216.0), Middle);
+    let way = format!("M{EDGE} {sound}H{}", WIDE - EDGE);
+    to.line(&way, BOLD, 1.0);
+    for (path, r, seconds, late) in [(&way, 7.5, 5.0, 0.0), (&way, 7.5, 5.0, 2.5), (&ours_way, 4.0, 5.0, 1.0), (&yours_way, 4.0, 7.0, 1.0)] {
+        to.flow(path, r, seconds, late);
+    }
+    [ours, yours].into_iter().for_each(|x| to.dot(at(x, sound), 8.0));
+    to.head(Say("VOLUND", "VOLUND"), at(ours, 326.0), Middle);
+    to.note(Say("格子、つまみ、保存、\nBypass、窓、形式", "Grid, knobs, saving,\nBypass, window, formats"), at(ours, 346.0), Middle);
+    to.head(Say("あなたの関数", "Your functions"), at(yours, 326.0), Middle);
+    to.note(Say("32 サンプルごとの control() と、\n音を作る process()", "control() every 32 samples, and\nprocess(), which makes the sound"), at(yours, 346.0), Middle);
+    (to, Say("volund.toml から core.h と volund.rs ができる。音は VOLUND を通り、ほかの言語の関数へ渡る。2 つの番号が違えば始まらない", "volund.toml becomes core.h and volund.rs. The sound goes through VOLUND and on to the functions of the other language. If the numbers in the two differ, the product does not start"))
+}
+
 // ---- Numbers that are not knobs (docs/spec.md, 6.6) ----
 
 fn saved(english: bool) -> (Paper, Say) {
@@ -1276,7 +1309,7 @@ fn knob(english: bool) -> (Paper, Say) {
 const MARKS_HEAD: Type = Type { size: 13.0, weight: 560.0, gap: 0.0 };
 
 type Figure = fn(bool) -> (Paper, Say);
-const FIGURES: [(&str, Figure); 23] = [("make", make), ("install", install), ("listen", listen), ("probe", probe), ("inside", inside), ("paths", paths), ("notes", notes), ("keys", keys), ("weight", weight), ("rests", rests), ("job", job), ("saved", saved), ("touch", touch), ("press", press), ("sounds", sounds), ("letters", letters_from), ("meters", meters), ("change", change), ("button", button), ("piece", piece), ("list", list), ("sheath", sheath), ("knob", knob)];
+const FIGURES: [(&str, Figure); 24] = [("make", make), ("core", other), ("install", install), ("listen", listen), ("probe", probe), ("inside", inside), ("paths", paths), ("notes", notes), ("keys", keys), ("weight", weight), ("rests", rests), ("job", job), ("saved", saved), ("touch", touch), ("press", press), ("sounds", sounds), ("letters", letters_from), ("meters", meters), ("change", change), ("button", button), ("piece", piece), ("list", list), ("sheath", sheath), ("knob", knob)];
 
 /// All the figures: (file name, contents)
 fn figures() -> Vec<(String, String)> {

@@ -3,6 +3,7 @@
 mod check;
 mod cli;
 mod code;
+mod core;
 mod docs;
 mod doctor;
 mod english;

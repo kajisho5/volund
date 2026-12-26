@@ -93,6 +93,14 @@ impl Range {
     pub(crate) fn flat(&self) -> bool {
         self.knob.flat
     }
+    #[inline]
+    pub(crate) fn knob(&self) -> &Knob {
+        &self.knob
+    }
+    #[inline]
+    pub(crate) fn line(&self) -> &Line {
+        &self.line
+    }
 }
 
 /// A continuous value whose unit is dB. It reads like [`Range`] and also holds the values turned into gains
@@ -117,6 +125,10 @@ impl Level {
     #[track_caller]
     pub fn gain(&self, i: usize) -> f32 {
         self.gains[i]
+    }
+    #[inline]
+    pub(crate) fn gains(&self) -> &Line {
+        &self.gains
     }
 }
 
@@ -162,6 +174,10 @@ impl<E: Steps> Choice<E> {
     #[inline]
     pub fn changed(&self) -> bool {
         self.knob.changed
+    }
+    #[inline]
+    pub(crate) fn knob(&self) -> &Knob {
+        &self.knob
     }
 }
 

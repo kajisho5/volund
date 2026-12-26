@@ -104,6 +104,7 @@ pub struct Project {
     pub maker_url: String,
     pub formats: Vec<String>,
     pub system_linker: bool, // are the tools of this computer used for linking?
+    pub foreign: bool,       // is the sound written in another language?
     pub mono: bool,
     pub stereo: bool,
     pub sidechain: bool,
@@ -300,7 +301,7 @@ fn formats() -> Vec<Rule> {
     vec![several("build", &FORMATS, &FORMATS[..3])]
 }
 fn build() -> Vec<Rule> {
-    vec![choice("linker", &["volund", "system"]).or("volund")]
+    vec![choice("core", &["rust", "c"]).or("rust"), choice("linker", &["volund", "system"]).or("volund")]
 }
 fn audio() -> Vec<Rule> {
     vec![
@@ -887,6 +888,7 @@ pub fn load(root: &Path, report: &mut Report) -> Done<Project> {
         maker_url: string(m.at("url")),
         formats: strings(f.at("build")),
         system_linker: build.at("linker").text() == Some("system"),
+        foreign: build.at("core").text() == Some("c"),
         mono: has("mono"),
         stereo: has("stereo"),
         sidechain: is_on(a.at("sidechain")),

@@ -31,9 +31,10 @@ ws2_32.dll:
     freeaddrinfo getaddrinfo getpeername getsockname getsockopt ioctlsocket listen recv recvfrom select send sendto setsockopt shutdown
 
 ucrtbase.dll:
-    _CxxThrowException __CxxFrameHandler3 _finite _isnan abort copysign copysignf fabs fdim fdimf fmax fmaxf fmin fminf fmod fmodf frexp
-    ilogb ilogbf ldexp llrint llrintf llround llroundf logb logbf lrint lrintf lround lroundf memchr memcmp memcpy memmove memset modf modff
-    nextafter nextafterf remainder remainderf remquo remquof scalbln scalblnf scalbn scalbnf sqrt sqrtf strlen wcslen
+    _CxxThrowException __CxxFrameHandler3 _aligned_free _aligned_malloc _finite _isnan abort bsearch calloc copysign copysignf fabs fdim
+    fdimf fmax fmaxf fmin fminf fmod fmodf free frexp ilogb ilogbf ldexp llrint llrintf llround llroundf logb logbf lrint lrintf lround
+    lroundf malloc memchr memcmp memcpy memmove memset modf modff nextafter nextafterf qsort realloc remainder remainderf remquo remquof
+    scalbln scalblnf scalbn scalbnf sqrt sqrtf strcat strchr strcmp strcpy strlen strncmp strncpy strstr wcslen
 
 # ここから下は、窓（src/window/win32.rs）が使う
 

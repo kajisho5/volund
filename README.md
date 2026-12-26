@@ -86,9 +86,11 @@ volund forge --target windows macos    # only the ones you pick
 
 You edit two files: `volund.toml` for the product and its knobs, and `src/lib.rs` for the DSP. It is an ordinary Rust project, so `cargo` and code completion in your editor work as usual.
 
+The DSP can also be in C, C++ or Zig: `volund new first-blade --core cpp` makes a project with `src/core.cpp`. Everything else stays the same, and so does the sound. The ready-made DSP parts can only be used from Rust for now.
+
 | Command | What it does |
 | --- | --- |
-| `volund new` | Creates a project from a template. `--template` offers 15 kinds, including an EQ, a compressor, a reverb, a delay and a synth |
+| `volund new` | Creates a project from a template. `--template` offers 15 kinds, including an EQ, a compressor, a reverb, a delay and a synth. `--core` picks the language of the DSP |
 | `volund check` | Checks the settings and the numbering of the knobs in a few seconds |
 | `volund forge` | Builds CLAP, VST3 and AU (AU is for macOS). `--install` puts them where your DAW looks. `--target` builds for other systems too |
 | `volund temper` | Runs 37 checks on the finished plugin. Runs `clap-validator` and `vst3-validator` as well if you have them, and `auval` on macOS |

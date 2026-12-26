@@ -86,9 +86,11 @@ volund forge --target windows macos    # 選んで作る
 
 直す所は、製品の情報とつまみを書く `volund.toml` と、音の処理を書く `src/lib.rs` の 2 つ。ふつうの Rust のプロジェクトなので、`cargo` もエディターの補完も、そのまま使える。
 
+音の処理は、C・C++・Zig でも書ける。`volund new first-blade --core cpp` で、`src/core.cpp` のあるひな形ができる。ほかは何も変わらず、音も同じ。用意してある音の部品は、まだ Rust からしか使えない。
+
 | コマンド | すること |
 | --- | --- |
-| `volund new` | ひな形を作る。`--template` で、EQ・コンプ・リバーブ・ディレイ・シンセなど 15 種類から選べる |
+| `volund new` | ひな形を作る。`--template` で、EQ・コンプ・リバーブ・ディレイ・シンセなど 15 種類から選べる。`--core` で、音の処理を書く言語を選べる |
 | `volund check` | 設定とつまみの番号を、数秒で確かめる |
 | `volund forge` | CLAP・VST3・AU（Mac 用）をビルドする。`--install` で、DAW が探す場所に置く。`--target` で、ほかの OS 用も |
 | `volund temper` | できたプラグインを 37 項目で検査する。`clap-validator` と `vst3-validator` があれば一緒に流し、macOS では `auval` も流す |

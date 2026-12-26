@@ -2,6 +2,7 @@
 
 mod doctor;
 mod guide;
+mod header;
 mod install;
 mod kit;
 mod lock;

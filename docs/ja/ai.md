@@ -39,7 +39,7 @@ volund temper             # できたものを検査する。--quick なら短�
 | `maker.name`・`maker.code` | 必須 | 作者の名前（64 文字まで）と、英数字 4 文字の印（大文字を 1 つ以上。公開したら変えない） |
 | `maker.url` | なし | `https://` で始まる。255 文字まで |
 | `formats.build` | `["clap", "vst3", "au"]` | 今の OS で作れないものは、理由を出して飛ばす |
-| `build.linker` | `"volund"` | C や C++ の部品を使う製品だけ `"system"` にする。この PC の道具（Linux なら gcc）でつなぐ |
+| `build.core`、`build.linker` | `"rust"`、`"volund"` | `core = "c"`：音の計算を、`src/lib.rs` でなく C・C++・Zig で書く。`volund new key-duck --core c`（または `cpp`・`zig`）で始め、`volund docs spec 6.9` を読む。`linker = "system"` は、C や C++ のライブラリを取り込む製品だけ。この PC の道具（Linux なら gcc）でつなぐ |
 | `audio.layouts` | `["mono", "stereo"]` | 使えるチャンネル数。入力と出力は同じ数になる。`["stereo"]` なら、いつも 2 チャンネル |
 | `audio.sidechain`・`audio.midi_in` | `false` | 2 つ目の入力（`b.side`）を付ける。エフェクトでも音符を受け取る（楽器には要らない） |
 | `audio.replay` | `true` | 重い製品では、同じ所の 2 回目から、覚えた音を返す（4 章の「記憶」）。`false` で、いつも計算する |

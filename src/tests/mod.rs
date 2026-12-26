@@ -16,6 +16,7 @@ mod knobs;
 mod letters;
 mod math;
 mod figure;
+mod foreign;
 mod order;
 mod plate;
 mod button;

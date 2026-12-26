@@ -1,0 +1,171 @@
+// @NOTE@
+#ifndef VOLUND_CORE_H
+#define VOLUND_CORE_H
+
+#include <stdbool.h>
+#include <stddef.h>
+#include <stdint.h>
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+/* ---- What you are given. Every pointer is good until your function returns ---- */
+
+/* One knob */
+typedef struct volund_knob {
+    const float *at;   /* the value at each sample of this stretch, inside process(). NULL if it has steps */
+    const float *gain; /* the same as a gain. NULL unless the unit is dB */
+    float now;         /* the value at the start of this cell */
+    float target;      /* where it is going */
+    uint32_t step;     /* which step it is on, from 0 */
+    uint32_t slot;     /* for volund_write() */
+    bool changed;      /* since the last control() */
+} volund_knob;
+
+/* Numbers that are saved with the project and are not a knob. Change them with volund_keep() */
+typedef struct volund_saved {
+    const float *now; /* the numbers. They do not change in the middle of a cell */
+    uint32_t count;   /* how many there are */
+    uint32_t slot;
+    bool changed;     /* since the last control(): you kept them, or a project was loaded */
+} volund_saved;
+
+/* The conditions when the sound starts */
+typedef struct volund_setup {
+    double rate;       /* sample rate (Hz) */
+    uint32_t channels; /* 1 or 2 */
+    bool offline;      /* the host is bouncing */
+    bool live;         /* the recording switch is on: latency() returns 0 */
+} volund_setup;
+
+/* The tempo and the position in the song, at the start of the cell. What the host does not tell is 0 (the time signature is 4/4) */
+typedef struct volund_transport {
+    double tempo; /* beats per minute */
+    double beat;  /* beats from the start of the song */
+    double bar;   /* the beat at the start of the current bar */
+    uint32_t numerator;
+    uint32_t denominator;
+    bool playing;
+} volund_transport;
+
+/* A key was pressed or released */
+typedef struct volund_note {
+    float hz;        /* the pitch */
+    float force;     /* 0 to 1 */
+    uint8_t key;     /* 60 is middle C */
+    uint8_t channel; /* 0 to 15 */
+    bool on;         /* pressed or released */
+} volund_note;
+
+typedef struct volund_context {
+    const struct volund_door *door; /* use the functions below */
+    const void *inside;
+    float rate; /* sample rate (Hz) */
+} volund_context;
+
+/* One stretch of audio */
+typedef struct volund_block {
+    const volund_context *cx;
+    const float *input[2]; /* NULL for a channel that does not exist */
+    const float *side[2];  /* the side-chain. NULL if nothing is connected */
+    float *output[2];      /* never the same place as the input */
+    uint32_t frames;       /* 1 to 32 */
+    uint32_t channels;     /* 1 or 2 */
+    uint32_t offset;       /* where in the cell it starts (0 to 31) */
+} volund_block;
+
+/* If this line does not compile, the compiler lays the types out differently from VOLUND: it is for a system that VOLUND does not know */
+typedef char volund_layout[sizeof(void *) == 8 && sizeof(bool) == 1 && sizeof(volund_knob) == 40 && sizeof(volund_saved) == 24 && sizeof(volund_setup) == 16 &&
+                                   sizeof(volund_transport) == 40 && sizeof(volund_note) == 12 && sizeof(volund_context) == 24 && sizeof(volund_block) == 72
+                               ? 1
+                               : -1];
+
+/* ---- What you can ask for ---- */
+
+typedef struct volund_door {
+    void (*transport)(const volund_context *cx, volund_transport *to);
+    int64_t (*grid)(const volund_context *cx);
+    float (*bend)(const volund_context *cx, uint32_t i);
+    float (*wheel)(const volund_context *cx, uint32_t i);
+    void (*show)(const volund_context *cx, uint32_t which, float x);
+    bool (*pressed)(const volund_context *cx, uint32_t button);
+    void (*progress)(const volund_context *cx, uint32_t button, float x);
+    void (*write)(const volund_context *cx, uint32_t slot, double x);
+    void (*keep)(const volund_context *cx, const volund_saved *saved, const float *x);
+} volund_door;
+
+/* The tempo and the position in the song */
+static inline volund_transport volund_transport_of(const volund_context *cx) {
+    volund_transport t;
+    cx->door->transport(cx, &t);
+    return t;
+}
+/* The number of this cell. If movement and random numbers depend on it, the same place in the song always sounds the same */
+static inline int64_t volund_grid_of(const volund_context *cx) {
+    return cx->door->grid(cx);
+}
+/* Pitch bend at sample i, in semitones from -2 to +2 */
+static inline float volund_bend_of(const volund_context *cx, uint32_t i) {
+    return cx->door->bend(cx, i);
+}
+/* Modulation wheel at sample i, 0 to 1 */
+static inline float volund_wheel_of(const volund_context *cx, uint32_t i) {
+    return cx->door->wheel(cx, i);
+}
+/* Shows a value on a meter in the window: SHOW_... below */
+static inline void volund_show(const volund_context *cx, uint32_t which, float x) {
+    cx->door->show(cx, which, x);
+}
+/* Was a button in the window pressed? BUTTON_... below. True once for each press */
+static inline bool volund_pressed(const volund_context *cx, uint32_t button) {
+    return cx->door->pressed(cx, button);
+}
+/* How far the work of a button has come, 0 to 1 */
+static inline void volund_progress(const volund_context *cx, uint32_t button, float x) {
+    cx->door->progress(cx, button, x);
+}
+/* Sets a knob yourself and has the host record it: volund_write(cx, &p->name, x). Takes effect from the next cell */
+static inline void volund_write(const volund_context *cx, const volund_knob *knob, double x) {
+    cx->door->write(cx, knob->slot, x);
+}
+
+/* Changes all the numbers of one [[saved]]: volund_keep(cx, &p->name, x), where x has p->name.count of them. Takes effect from the next cell */
+static inline void volund_keep(const volund_context *cx, const volund_saved *saved, const float *x) {
+    cx->door->keep(cx, saved, x);
+}
+
+/* ---- This product ---- */
+
+@PRODUCT@
+
+/* ---- What you write ---- */
+
+/* The state of your sound. Write what is inside: struct core { ... }; */
+typedef struct core core;
+
+/* What you leave out is NULL */
+typedef struct volund_core {
+    uint64_t header; /* write VOLUND_HEADER */
+    core *(*create)(void); /* NULL means that there is not enough memory */
+    void (*destroy)(core *it);
+    bool (*prepare)(core *it, const core_params *p, const volund_setup *s); /* allocate here. false means that there is not enough memory */
+    void (*reset)(core *it); /* back to how it was after prepare() */
+    void (*control)(core *it, const core_params *p, const volund_context *cx); /* the start of a cell, every 32 samples */
+    void (*note)(core *it, const core_params *p, const volund_context *cx, const volund_note *note);
+    void (*process)(core *it, const core_params *p, const volund_block *b);
+    uint32_t (*latency)(const core *it, const core_params *p); /* in samples */
+    double (*tail)(const core *it, const core_params *p); /* seconds until the sound has fallen by 80 dB after the input stops */
+    double (*memory)(const core *it, const core_params *p); /* seconds back to the oldest sound that still matters */
+} volund_core;
+
+/* Everything but create, destroy and prepare runs on the audio thread: no allocation, no locks, no files */
+const volund_core *volund_core_entry(void);
+
+/* Says which header you compiled with */
+#define VOLUND_HEADER @HEADER@ULL
+
+#ifdef __cplusplus
+}
+#endif
+#endif

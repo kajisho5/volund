@@ -27,6 +27,7 @@ const FILES: &[(&str, &[u8])] = files![
     "dsp/time.rs"
     "dsp/voice.rs"
     "effect.rs"
+    "foreign.rs"
     "formats/au.rs"
     "formats/au/abi.rs"
     "formats/au/mac.rs"

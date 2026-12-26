@@ -39,7 +39,7 @@ volund temper             # test the result; --quick runs only the short checks
 | `maker.name`, `maker.code` | required | The maker's name (up to 64 characters) and a code of 4 letters or digits (at least one capital; never change it after release) |
 | `maker.url` | none | Starts with `https://`. Up to 255 characters |
 | `formats.build` | `["clap", "vst3", "au"]` | Formats that cannot be built for the current OS are skipped, and you are told why |
-| `build.linker` | `"volund"` | Use `"system"` only for products that contain C or C++ code. They are linked with the tools of this computer (gcc on Linux) |
+| `build.core`, `build.linker` | `"rust"`, `"volund"` | `core = "c"`: the DSP is in C, C++ or Zig instead of `src/lib.rs`. Start with `volund new key-duck --core c` (or `cpp`, `zig`) and read `volund docs spec 6.9`. `linker = "system"` is only for products that bring in libraries of C or C++. They are linked with the tools of this computer (gcc on Linux) |
 | `audio.layouts` | `["mono", "stereo"]` | The channel counts you support. Input and output always have the same count. With `["stereo"]` there are always 2 channels |
 | `audio.sidechain`, `audio.midi_in` | `false` | Adds a second input (`b.side`). Lets an effect receive notes as well (an instrument does not need it) |
 | `audio.replay` | `true` | In heavy products, sound is replayed from memory from the second pass over the same passage on ("Replay memory" in chapter 4). `false` always computes |

@@ -1,0 +1,55 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 384" width="760" height="384" fill="none" color="#eceef1" style="--alarm:#ff522e" font-family="Geist,'Hiragino Sans','Noto Sans JP','Noto Sans CJK JP','Yu Gothic UI',sans-serif" role="img">
+<title>volund.toml から core.h と volund.rs ができる。音は VOLUND を通り、ほかの言語の関数へ渡る。2 つの番号が違えば始まらない</title>
+<style>@keyframes go{to{offset-distance:100%}}.go{offset-rotate:0deg;animation:go linear infinite}@media(prefers-reduced-motion:reduce){.go{display:none}}</style>
+<defs>
+<path id="b14" d="m39 0l0-140l146 0l0 140l-146 0"/>
+<path id="b15" d="m35 110l295-860l126 0l-296 860l-125 0"/>
+<path id="b36" d="m80 0l0-710l237 0q170 0 261 92q92 93 92 264q0 170-90 262q-90 92-257 92l-243 0m130-113l107 0q110 0 164-60q54-60 54-181q0-124-54-183q-54-60-164-60l-107 0l0 484"/>
+<path id="b44" d="m80 0l0-710l130 0l0 670l-71-73l408 0l0 113l-467 0"/>
+<path id="b46" d="m80 0l0-710l153 0l305 534l0-534l130 0l0 710l-156 0l-302-519l0 519l-130 0"/>
+<path id="b47" d="m382 16q-106 0-182-45q-76-45-116-127q-41-84-41-198q0-114 41-198q40-84 116-129q76-45 181-45q107 0 183 45q75 45 116 129q41 84 41 198q0 114-41 198q-41 82-116 127q-76 45-182 45m-1-113q65 0 111-31q46-31 70-87q25-58 25-139q0-81-25-139q-25-58-71-89q-45-31-110-31q-63 0-109 31q-46 31-70 89q-24 58-24 139q0 81 24 139q24 56 70 87q46 31 109 31"/>
+<path id="b53" d="m349 16q-87 0-151-33q-64-33-98-93q-35-61-35-144l0-456l130 0l0 456q0 75 40 116q41 41 114 41q75 0 115-41q40-41 40-116l0-456l130 0l0 456q0 83-35 144q-35 60-98 93q-64 33-152 33"/>
+<path id="b54" d="m276 0l-257-710l137 0l199 565l199-565l136 0l-257 710l-157 0"/>
+<path id="b66" d="m357 12q-55 0-97-24q-43-24-65-67l-4 79l-120 0l0-710l128 0l0 251q20-36 62-62q41-25 96-25q69 0 119 35q50 34 78 96q28 63 28 148q0 85-28 147q-28 63-78 98q-50 34-119 34m-29-104q55 0 88-46q34-47 34-129q0-83-33-129q-33-47-88-47q-41 0-70 21q-30 20-45 60q-15 39-15 95q0 54 15 93q15 40 44 61q30 21 70 21"/>
+<path id="b67" d="m302 12q-80 0-139-34q-59-35-91-98q-33-63-33-147q0-85 33-147q32-62 91-97q59-35 139-35q68 0 121 24q53 24 87 69q33 45 41 108l-132 7q-8-51-39-78q-32-26-78-26q-62 0-96 46q-34 46-34 129q0 83 34 129q34 46 96 46q46 0 79-27q31-28 38-84l132 6q-7 64-40 111q-33 47-87 72q-53 26-122 26"/>
+<path id="b68" d="m260 12q-68 0-117-34q-50-34-77-97q-27-63-27-148q0-86 27-148q27-62 77-97q51-34 117-34q56 0 99 23q42 23 63 64l0-251l129 0l0 710l-121 0l-3-79q-22 43-67 67q-44 24-100 24m39-104q40 0 68-20q27-20 42-59q13-40 13-96q0-58-13-96q-15-39-42-59q-28-21-68-21q-58 0-93 47q-34 48-34 129q0 80 34 127q35 48 93 48"/>
+<path id="b69" d="m301 12q-80 0-139-34q-58-35-90-98q-33-63-33-147q0-85 33-147q32-62 90-97q58-35 136-35q77 0 134 34q57 34 88 98q32 64 32 154l0 28l-380 0q4 71 38 106q35 35 92 35q43 0 72-19q27-19 40-54l130 8q-21 78-86 123q-65 45-157 45m-129-329l247 0q-4-65-37-97q-33-31-84-31q-51 0-85 33q-33 32-41 95"/>
+<path id="b72" d="m71 0l0-710l128 0l0 298l-17-1q9-45 33-75q23-29 59-43q35-15 77-15q58 0 99 26q40 25 61 71q20 46 20 105l0 344l-128 0l0-312q0-65-22-98q-22-33-69-33q-52 0-83 35q-30 34-30 99l0 309l-128 0"/>
+<path id="b73" d="m71 0l0-534l128 0l0 534l-128 0m-2-606l0-112l132 0l0 112l-132 0"/>
+<path id="b76" d="m199 0q-59 0-94-30q-34-30-34-97l0-583l128 0l0 570q0 21 10 31q10 9 29 9l40 0l0 100l-79 0"/>
+<path id="b77" d="m71 0l0-534l116 0l4 131l-13-6q10-43 32-73q23-31 55-48q32-16 71-16q68 0 110 39q42 38 54 105l-18 0q8-47 31-79q22-32 55-48q34-17 76-17q55 0 95 23q40 24 61 69q22 45 22 110l0 344l-128 0l0-310q0-66-22-99q-22-34-69-34q-31 0-52 17q-22 16-34 46q-12 30-12 73l0 307l-118 0l0-307q0-65-21-100q-20-36-69-36q-31 0-52 17q-22 16-35 46q-11 31-11 73l0 307l-128 0"/>
+<path id="b78" d="m71 0l0-534l116 0l4 149l-15-6q8-55 33-89q25-35 61-50q36-16 79-16q59 0 100 25q40 26 61 72q21 45 21 105l0 344l-128 0l0-302q0-45-9-76q-9-32-29-48q-21-17-55-17q-52 0-81 37q-30 36-30 104l0 302l-128 0"/>
+<path id="b79" d="m302 12q-79 0-138-34q-60-35-92-98q-33-63-33-147q0-85 33-148q32-62 92-96q59-35 138-35q79 0 138 35q59 34 91 96q33 63 33 148q0 84-33 147q-32 63-91 98q-59 34-138 34m0-104q61 0 96-46q34-46 34-129q0-83-34-129q-35-47-96-47q-62 0-96 47q-34 46-34 129q0 83 34 129q34 46 96 46"/>
+<path id="b82" d="m71 0l0-534l119 0l5 148l-10-3q12-76 45-111q33-34 91-34l49 0l0 109l-49 0q-42 0-69 13q-26 12-40 37q-13 25-13 68l0 307l-128 0"/>
+<path id="b83" d="m288 12q-82 0-136-23q-53-23-81-64q-28-41-32-93l131-6q7 42 34 65q27 23 84 23q45 0 68-14q25-15 25-46q0-18-9-30q-9-13-33-21q-25-10-72-18q-81-15-127-35q-46-20-64-52q-19-31-19-76q0-75 58-121q57-47 169-47q76 0 126 24q49 25 75 65q25 41 29 90l-129 6q-2-25-13-45q-11-20-33-31q-22-12-57-12q-46 0-69 18q-24 19-24 48q0 22 10 36q9 14 32 22q23 10 63 16q82 12 131 32q47 22 68 53q20 32 20 76q0 77-61 118q-61 42-164 42"/>
+<path id="b84" d="m284 0q-80 0-118-37q-37-37-37-116l0-506l128 0l0 494q0 37 16 51q17 14 50 14l75 0l0 100l-114 0m-238-435l0-99l352 0l0 99l-352 0"/>
+<path id="b85" d="m246 12q-81 0-128-54q-47-53-47-148l0-344l128 0l0 312q0 67 22 98q21 32 68 32q52 0 81-34q28-35 28-101l0-307l128 0l0 534l-117 0l-3-146l17 4q-13 76-58 115q-45 39-119 39"/>
+<path id="b86" d="m216 0l-195-534l136 0l135 405l136-405l136 0l-196 534l-152 0"/>
+</defs>
+<path d="M20 70H550Q590 70 590 110V284" stroke="currentColor" stroke-width="1.2"/>
+<path d="M160 70Q200 70 200 110V284" stroke="currentColor" stroke-width="1.2"/>
+<g transform="translate(20 54)scale(0.015)" fill="currentColor"><use href="#b86" x="0"/><use href="#b79" x="559"/><use href="#b76" x="1157"/><use href="#b85" x="1445"/><use href="#b78" x="2041"/><use href="#b68" x="2630"/><use href="#b14" x="3251"/><use href="#b84" x="3476"/><use href="#b79" x="3887"/><use href="#b77" x="4481"/><use href="#b76" x="5359"/></g>
+<g transform="translate(300 54)scale(0.015)" fill="currentColor"><use href="#b66" x="0"/><use href="#b85" x="611"/><use href="#b73" x="1194"/><use href="#b76" x="1454"/><use href="#b68" x="1744"/><use href="#b15" x="2355"/><use href="#b67" x="2821"/><use href="#b79" x="3392"/><use href="#b82" x="3985"/><use href="#b69" x="4354"/><use href="#b14" x="4945"/><use href="#b72" x="5170"/></g>
+<text x="300" y="92" font-size="13" font-weight="400" text-anchor="start" fill="currentColor" fill-opacity="0.6">型、つまみと段階の名前、番号</text>
+<g transform="translate(216 144)scale(0.015)" fill="currentColor"><use href="#b66" x="0"/><use href="#b85" x="611"/><use href="#b73" x="1194"/><use href="#b76" x="1454"/><use href="#b68" x="1744"/><use href="#b15" x="2355"/><use href="#b86" x="2822"/><use href="#b79" x="3381"/><use href="#b76" x="3979"/><use href="#b85" x="4267"/><use href="#b78" x="4863"/><use href="#b68" x="5452"/><use href="#b14" x="6073"/><use href="#b82" x="6298"/><use href="#b83" x="6668"/></g>
+<text x="216" y="164" font-size="13" font-weight="400" text-anchor="start" fill="currentColor" fill-opacity="0.6">同じつまみと、同じ番号</text>
+<g transform="translate(606 144)scale(0.015)" fill="currentColor"><use href="#b83" x="0"/><use href="#b82" x="544"/><use href="#b67" x="913"/><use href="#b15" x="1484"/><use href="#b67" x="1950"/><use href="#b79" x="2520"/><use href="#b82" x="3113"/><use href="#b69" x="3483"/><use href="#b14" x="4073"/><use href="#b67" x="4298"/></g>
+<text x="606" y="164" font-size="13" font-weight="400" text-anchor="start" fill="currentColor" fill-opacity="0.6">C、C++、Zig など。</text>
+<text x="606" y="182" font-size="13" font-weight="400" text-anchor="start" fill="currentColor" fill-opacity="0.6">build.rs が組み立てる</text>
+<path d="M395 246V318" stroke="currentColor" stroke-width="1.2" stroke-opacity="0.5"/>
+<text x="395" y="216" font-size="13" font-weight="400" text-anchor="middle" fill="currentColor" fill-opacity="0.6">番号が違えば始まらず、</text>
+<text x="395" y="234" font-size="13" font-weight="400" text-anchor="middle" fill="currentColor" fill-opacity="0.6">理由を知らせる</text>
+<path d="M20 284H740" stroke="currentColor" stroke-width="6.5"/>
+<circle class="go" r="7.5" fill="currentColor" style="offset-path:path('M20 284H740');animation-duration:5s;animation-delay:-0s"/>
+<circle class="go" r="7.5" fill="currentColor" style="offset-path:path('M20 284H740');animation-duration:5s;animation-delay:-2.5s"/>
+<circle class="go" r="4" fill="currentColor" style="offset-path:path('M20 70H160Q200 70 200 110V284');animation-duration:5s;animation-delay:-1s"/>
+<circle class="go" r="4" fill="currentColor" style="offset-path:path('M20 70H550Q590 70 590 110V284');animation-duration:7s;animation-delay:-1s"/>
+<circle cx="200" cy="284" r="8" fill="currentColor"/>
+<circle cx="590" cy="284" r="8" fill="currentColor"/>
+<g transform="translate(169.12 326)scale(0.015)" fill="currentColor"><use href="#b54" x="0"/><use href="#b47" x="676"/><use href="#b44" x="1429"/><use href="#b53" x="1967"/><use href="#b46" x="2681"/><use href="#b36" x="3409"/></g>
+<text x="200" y="346" font-size="13" font-weight="400" text-anchor="middle" fill="currentColor" fill-opacity="0.6">格子、つまみ、保存、</text>
+<text x="200" y="364" font-size="13" font-weight="400" text-anchor="middle" fill="currentColor" fill-opacity="0.6">Bypass、窓、形式</text>
+<text x="590" y="326" font-size="15" font-weight="600" text-anchor="middle" fill="currentColor">あなたの関数</text>
+<text x="590" y="346" font-size="13" font-weight="400" text-anchor="middle" fill="currentColor" fill-opacity="0.6">32 サンプルごとの control() と、</text>
+<text x="590" y="364" font-size="13" font-weight="400" text-anchor="middle" fill="currentColor" fill-opacity="0.6">音を作る process()</text>
+</svg>

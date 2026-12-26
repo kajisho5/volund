@@ -76,6 +76,7 @@ fn same_code(kind: &str, ja: &str, en: &str) -> bool {
     let comment = match kind {
         "rust" | "js" => "//",
         "toml" | "bash" => "#",
+        "c" => "/*",
         _ => "\0",
     };
     let parts = |line: &str| {

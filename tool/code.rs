@@ -1,5 +1,6 @@
 //! Makes build/volund.rs, the code that volund::params!() of the product takes in. Its form follows src/glue.rs
 
+use crate::header;
 use crate::lock::{self, Lock};
 use crate::names::{member, step_name, type_name};
 use crate::project::{self, Action, Param, Project, Readout};
@@ -179,6 +180,43 @@ fn guard(project: &Project) -> String {
     )
 }
 
+/// Joins the product to the functions of the other language (src/foreign.rs)
+fn foreign(project: &Project, own: &[&Param]) -> String {
+    if !project.foreign {
+        return String::new();
+    }
+    let knobs: Vec<_> = own.iter().map(|p| format!("Wire::wire(&self.{})", member(&p.id))).collect();
+    let saved: Vec<_> = project.saved.iter().map(|saved| format!("self.{}.wire()", member(&saved.id))).collect();
+    let saved = if saved.is_empty() {
+        String::new()
+    } else {
+        format!("        fn wire_saved(&self, to: &mut [volund::glue::foreign::WiredSaved]) {{\n            to.copy_from_slice(&[{}]);\n        }}\n", saved.join(", "))
+    };
+    format!(
+        "
+    use volund::glue::foreign::{{Table, Wire, Wired, WiredKnob}};
+    unsafe extern \"C\" {{
+        fn volund_core_entry() -> *const Table;
+    }}
+    // SAFETY: the number in the table says whether it was compiled with the build/core.h made together with this file
+    unsafe impl Wired for Params {{
+        const HEADER: u64 = {:#018x};
+        fn table() -> *const Table {{
+            // SAFETY: written with the declaration in build/core.h
+            unsafe {{ volund_core_entry() }}
+        }}
+        fn wire(&self, to: &mut [WiredKnob]) {{
+            let knobs: [WiredKnob; {}] = [{}];
+            knobs.into_iter().zip(to).for_each(|(knob, to)| *to = knob);
+        }}
+{saved}    }}
+",
+        header::number(&header::header(project)),
+        knobs.len(),
+        knobs.join(", ")
+    )
+}
+
 pub fn code(project: &Project, lock: &Lock) -> String {
     let own: Vec<&Param> = project.params.iter().filter(|p| !p.frame).collect();
     let number = |id: &str| lock.numbers.get(id).copied().unwrap_or_default();
@@ -282,7 +320,7 @@ const _: () = {{
         fn each(&mut self, visit: &mut dyn FnMut(Seat<'_>)) {{
 {seats}{unused}        }}
 {held}    }}
-}};
+{foreign}}};
 ",
         low = zoom.0 / 100.0,
         high = zoom.1 / 100.0,
@@ -300,6 +338,7 @@ const _: () = {{
         pages = pages.collect::<String>(),
         auto_pages = project.auto_pages,
         news = all(&|p| format!("                {}: volund::{}::new({}),\n", member(&p.id), kind(p), slot(p).unwrap_or_default())) + &makes.chain(made).chain(shelves).collect::<String>(),
+        foreign = foreign(project, &own),
         seats = all(&|p| format!("            visit(self.{}.seat());\n", member(&p.id))),
     )
 }

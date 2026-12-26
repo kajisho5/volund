@@ -139,7 +139,8 @@ size = [560, 320]
 | `maker.code` | ○ | | 英数字 4 文字、大文字を 1 つ以上。AU と AAX で使う |
 | `maker.url` | | | `https://` で始まる |
 | `formats.build` | | `clap`・`vst3`・`au` | `aax` を足すと AAX も作る。その OS で作れない形式は理由を出して飛ばす |
-| `build.linker` | | `volund` | `volund` は、Rust に付いてくる道具でつなぐ。`system` は、この PC の道具でつなぐ。C や C++ の部品を使う製品のため（13 章） |
+| `build.linker` | | `volund` | `volund` は、Rust に付いてくる道具でつなぐ。`system` は、この PC の道具でつなぐ。C や C++ のライブラリを取り込む製品のため（13 章） |
+| `build.core` | | `rust` | 音の計算を書く言語。`c`：C・C++・Zig など、C の関数を作れる言語（6.9） |
 | `audio.layouts` | | `mono`・`stereo` | 入力と出力は同じ数 |
 | `audio.sidechain` | | `false` | `true` で 2 つ目の入力を付ける |
 | `audio.midi_in` | | `false` | `true` で、エフェクトも音符を受け取る。楽器は、書かなくても受け取る（5.6） |
@@ -620,6 +621,107 @@ IR のような、使う人が選ぶファイルは、選ぶための窓と一�
 | 位置 | 揺れと乱数は `cx.grid()` から決める。同じ所は、いつも同じ音になる |
 | 録音スイッチ | `Setup::live` のとき、`latency()` は 0 になる（8.2） |
 | 端の値 | 設定は範囲に入れてから使う。NaN は、いちばん小さい値とみなす |
+
+### 6.9 ほかの言語で書いた音の計算
+
+音の計算は、C の関数を作れる言語なら何でも書ける：C・C++・Zig など。VOLUND のほうは変わらない。つまみ・保存・Bypass・窓・形式・検査に、その言語のコードは要らない。
+
+`volund new 名前 --core c`（または `cpp`・`zig`）が、始めるための製品を作る。Rust の製品と違うのは 4 か所：
+
+| ファイル | 中身 |
+| --- | --- |
+| `volund.toml` | `[build]` に `core = "c"` |
+| `src/lib.rs` | 1 行だけ：`volund::core!();`。`volund::params!()` と `volund::plugin!()` の代わり |
+| `src/core.c` | 音の計算 |
+| `build.rs` | その言語のコンパイラを動かす。Cargo が、製品の前に実行する。自由に変えてよい：ファイルを増やす、指定を変える、別の所で作ったライブラリを使う |
+
+`forge` は、`volund.toml` から `build/core.h` を作る。下の型と、パラメータと `[[saved]]` ごとに 1 つずつのメンバーを持つ `core_params` が入っている。人は直さない。
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="../images/figures/core-ja-dark.svg">
+  <img src="../images/figures/core-ja-light.svg" width="760" alt="volund.toml から、ほかの言語が読む core.h と、VOLUND が読む volund.rs ができる。どちらにも同じ番号が入る。音は VOLUND を通り、あなたの関数へ渡る。番号が違えば、始まらずに理由を知らせる">
+</picture>
+
+
+```c
+#include "../build/core.h"
+#include <math.h>
+#include <stdlib.h>
+
+struct core {
+    float a, z[2];
+};
+
+static core *create(void) {
+    return calloc(1, sizeof(core));
+}
+static void destroy(core *it) {
+    free(it);
+}
+static void reset(core *it) {
+    it->z[0] = it->z[1] = 0.0f;
+}
+
+/* 32 サンプルに 1 回。係数はここで計算する */
+static void control(core *it, const core_params *p, const volund_context *cx) {
+    it->a = 1.0f - expf(-6.2831853f * p->tone.now / cx->rate);
+}
+
+static void process(core *it, const core_params *p, const volund_block *b) {
+    const bool hard = p->shape.step == SHAPE_HARD;
+    for (uint32_t c = 0; c < b->channels; c++) {
+        for (uint32_t i = 0; i < b->frames; i++) {
+            const float x = b->input[c][i] * p->drive.gain[i];
+            const float bent = hard ? fminf(fmaxf(x, -1.0f), 1.0f) : tanhf(x);
+            it->z[c] += it->a * (bent - it->z[c]);
+            b->output[c][i] = it->z[c];
+        }
+    }
+}
+
+const volund_core *volund_core_entry(void) {
+    static const volund_core table = {
+        .header = VOLUND_HEADER,
+        .create = create,
+        .destroy = destroy,
+        .reset = reset,
+        .control = control,
+        .process = process,
+    };
+    return &table;
+}
+```
+
+`volund_core_entry()` が、書いた関数の表を返す。関数は 6.3 と同じもので、呼ばれる時もスレッドも同じ。必ず要るのは `header`・`create`・`destroy`・`process`。書かなかったものは NULL になり、6.3 の表の既定のとおりに動く。
+
+| 関数 | Rust と違うところ |
+| --- | --- |
+| `create()`、`destroy(it)` | 状態を作る、片付ける。`create()` が NULL を返すと、メモリが足りないという意味 |
+| `prepare(it, p, s)` | メモリの確保はここでする。`false` は、メモリが足りないという意味 |
+| `reset`、`control`、`note`、`process`、`latency`、`tail`、`memory` | 同じ |
+
+| 書き方 | 中身 |
+| --- | --- |
+| `p->drive.at[i]`、`p->drive.gain[i]` | サンプル `i` での値。`process()` の中だけ。`gain` は、`unit = "dB"` でなければ NULL |
+| `p->tone.now`、`p->tone.target`、`p->tone.changed` | 6.2 と同じ |
+| `p->shape.step == SHAPE_HARD` | 今の段階。名前に ASCII の英数字がない段階は、番号になる：`SHAPE_2` |
+| `b->input[c][i]`、`b->output[c][i]`、`b->side[c]` | 入力・出力・サイドチェーン。ないチャンネルと、何もつながっていないサイドチェーンは NULL |
+| `b->frames`、`b->channels`、`b->offset`、`b->cx` | 6.3 と同じ |
+| `volund_transport_of(cx)`、`volund_grid_of(cx)`、`volund_bend_of(cx, i)`、`volund_wheel_of(cx, i)` | 6.2 と同じ |
+| `volund_show(cx, SHOW_GR, x)` | 窓のメーターに出す値（5.4） |
+| `volund_pressed(cx, BUTTON_LEARN)`、`volund_progress(cx, BUTTON_LEARN, x)` | 窓のボタン（5.5） |
+| `volund_write(cx, &p->drive, x)` | 製品が自分で値を決める（7.5） |
+| `p->profile.now[k]`、`p->profile.changed`、`PROFILE_COUNT` | `[[saved]]` の数（6.6）：今の値、変わったか、いくつあるか |
+| `volund_keep(cx, &p->profile, x)` | 全部を書き換える。`x` は `PROFILE_COUNT` 個の数を指す |
+
+- Rust ならコンパイラが守ることを、ここでは書く人が守る。メモリの外を読むと、DAW ごと落ちることがある。C++ の例外を、関数の外に出してはいけない。
+- `it` は、別のスレッドへ移ることがある。同時に使うのは、いつも 1 本だけ。
+- `sinf`・`expf`・`powf` などの計算の関数（6.7）は、VOLUND のものが使われる。だから、C でも C++ でも Rust でも、どの OS でも同じ音になる。これは `build.linker = "volund"` のとき。Zig の標準ライブラリのように、言語が自分で持っている計算は、この約束の外。
+- `volund_core` の初めには、コンパイルに使ったヘッダーの番号が入る。`volund.toml` を変えたのに計算の側をコンパイルし直していないときは、違うつまみを読む代わりに、始まらず、その理由を知らせる。
+- `forge --target` は、コンパイラがその OS 用に作れるときに使える。ひな形の `build.rs` は、そのときに `zig cc` を使う。どの OS のヘッダーも入っているため。
+- まだ Rust からしか使えないもの：`volund::dsp` の部品（フィルターや残響など）と、`Job` での裏の計算（6.6）。
+- C++ の標準ライブラリや、`linker = "volund"` が知らない関数を使うときは、`build.linker = "system"` にする（13 章）。
+- 検査は、Rust で書いたものと同じように、外側から見る：音声スレッドでのメモリの確保（R01）、ブロックの長さを変えたときの音（S01）、`reset()` のあとに残るもの（S05）など。
 
 ## 7. 処理の順番
 
@@ -1255,7 +1357,7 @@ AU（バージョン 2、種類は `aufx`）の決まり：
 - 相手の OS 用の標準ライブラリがなければ、終了コード 3 で、入れるコマンド（`rustup target add …`）を出す。勝手に入れない。
 - つなぐのに使うのは、Rust に付いてくる道具（`rust-lld`）と、VOLUND が持っている「OS の関数の名前と、それが入っているライブラリ」の一覧だけ。OS の開発キットの中身は使わず、含めない。
 - 新しい Rust の標準ライブラリが、一覧にない名前を使うときは、置き場所を推し量って足し、警告で知らせる。製品が使った知らない名前と、計算の関数の名前（6.7）は足さず、エラーにする。
-- C や C++ の部品を使う製品は `build.linker = "system"` にする。そのときは、相手の OS 用につなぐ道具を自分で用意する。
+- C や C++ のライブラリを取り込む製品は `build.linker = "system"` にする。音の計算を C・C++・Zig で書くだけなら、要らない（6.9）。そのときは、相手の OS 用につなぐ道具を自分で用意する。
 - macOS 用には、動かすのに要る仮の署名だけが付く。配るための署名と公証は `seal` がする（19 章）。
 - 検査は、相手の OS の上でする。できたフォルダを `build/` ごと持っていけば、`temper` がその OS の分を見つける。
 

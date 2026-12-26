@@ -43,6 +43,48 @@ macro_rules! templates {
 }
 templates!("drive" "eq" "compressor" "limiter" "gate" "deesser" "multiband" "delay" "reverb" "chorus" "phaser" "pitch" "crusher" "stereo" "synth");
 
+/// A language other than Rust for the sound (docs/spec.md 6.9)
+struct Core {
+    name: &'static str,
+    language: &'static str,
+    file: &'static str,   // where the sound is
+    source: &'static str, // what is in it. The same sound as the template drive
+    build: &'static str,  // build.rs, which runs the compiler
+}
+const CORES: [Core; 3] = [
+    Core { name: "c", language: "C", file: "src/core.c", source: include_str!("template/core/core.c"), build: include_str!("template/core/build-c.rs") },
+    Core { name: "cpp", language: "C++", file: "src/core.cpp", source: include_str!("template/core/core.cpp"), build: include_str!("template/core/build-cpp.rs") },
+    Core { name: "zig", language: "Zig", file: "src/core.zig", source: include_str!("template/core/core.zig"), build: include_str!("template/core/build-zig.rs") },
+];
+const LANGUAGES: [&str; 4] = ["rust", CORES[0].name, CORES[1].name, CORES[2].name];
+const CORE_LIB: &str = include_str!("template/core/lib.rs");
+const CORE_RULES: [&str; 2] = [include_str!("template/core/rules.ja.md"), include_str!("template/core/rules.md")];
+
+/// AGENTS.md, for a sound in another language
+fn agents(text: &str, core: &Core) -> String {
+    let text = text.replace("音の処理は Rust。", &format!("音の処理は {}。", core.language)).replace("is written in Rust", &format!("is written in {}", core.language));
+    let row = format!("| `{}` | {} |\n| `build.rs` | {} |\n| `src/lib.rs` | {} |\n", core.file, pick("音の処理", "The DSP"),
+        pick("その言語のコンパイラを動かす。ファイルを足したら、ここも直す", "Runs the compiler of that language. If you add files, change it"),
+        pick("1 行だけ。直さない", "One line. Leave it alone"));
+    let parts = pick(
+        "フィルターや残響などの部品（`volund docs parts --lang ja`）は、まだ Rust からしか使えない。ほかは、`volund docs latency --lang ja` のように言葉で引く。\n",
+        "Filters, reverb and the other parts (`volund docs parts`) can only be used from Rust for now. Look anything else up by word, as in `volund docs latency`.\n",
+    );
+    let each = |line| match line {
+        "volund docs guide\n" => "volund docs guide\nvolund docs spec 6.9\n",
+        "volund docs guide --lang ja\n" => "volund docs guide --lang ja\nvolund docs spec 6.9 --lang ja\n",
+        _ if line.starts_with("| `src/lib.rs`") => &row,
+        _ if line.contains("`volund docs parts") => parts,
+        _ => line,
+    };
+    let text: String = text.split_inclusive('\n').map(each).collect();
+    // the rules are the list below the heading that speaks of the DSP
+    let from = text.find(pick("## 音の処理の決まり", "## Rules for the DSP")).expect("AGENTS.md has the rules");
+    let from = from + text[from..].find("\n- ").expect("the rules are a list") + 1;
+    let to = from + text[from..].find("\n## ").expect("another chapter follows") + 1;
+    format!("{}{}\n{}", &text[..from], pick(CORE_RULES[0], CORE_RULES[1]), &text[to..])
+}
+
 /// Keeps only one side of `{{Japanese|English}}`
 fn one_language(text: &str) -> String {
     let (mut out, mut rest) = (String::new(), text);
@@ -64,6 +106,7 @@ pub fn options() -> Vec<Opt> {
     vec![
         Opt::flag("NAME", name),
         Opt::choice("--template", "KIND", NAMES, pick(JAPANESE, ENGLISH)),
+        Opt::choice("--core", "LANGUAGE", &LANGUAGES, pick("音の計算を書く言語。書かなければ rust：rust c cpp zig", "language of the DSP; rust by default: rust c cpp zig")),
         Opt::value("--id", "ID", pick("製品の id。書かなければ com.example.NAME", "product id; com.example.NAME by default")),
         Opt::value("--maker", "MAKER", pick("作者の名前。書かなければ Example Audio", "maker name; Example Audio by default")),
     ]
@@ -122,6 +165,7 @@ pub fn run(args: &Args, report: &mut Report) -> Done<()> {
     let id = args.text("--id").unwrap_or(format!("com.example.{slug}"));
     let template = args.text("--template").unwrap_or(NAMES[0].to_string());
     let template = TEMPLATES.iter().find(|one| one.name == template).expect("the option was checked when it was read");
+    let core = CORES.iter().find(|one| args.text("--core").is_some_and(|name| name == one.name));
     let maker = args.text("--maker").unwrap_or("Example Audio".to_string());
     if is_good(&slug) {
         check(report, "--id", &id, &project::plugin_id(), &format!("com.example.{slug}"));
@@ -136,6 +180,11 @@ pub fn run(args: &Args, report: &mut Report) -> Done<()> {
             "lower-case letters, digits and -, starting with a letter, up to 64 characters; not a name Windows or volund uses, such as con or build",
         );
         check(report, "NAME", &slug, &Rule::new("", expected, "", |_| false), &suggested(&slug));
+    }
+    if let Some(core) = core.filter(|_| template.name != NAMES[0]) {
+        let title = say!("--core {} では、ひな形は {} だけ", "with --core {}, the only template is {}", core.name, NAMES[0]);
+        let fix = pick("--template を外す。ほかの種類は rust だけにある", "leave out --template; the other kinds are for rust only");
+        report.problem(Problem::new("usage", title).found(format!("--template {}", template.name)).fix(fix));
     }
     check(report, "--maker", &maker, &project::maker_name(), "\"Example Audio\"");
     if !report.problems.is_empty() {
@@ -161,22 +210,30 @@ pub fn run(args: &Args, report: &mut Report) -> Done<()> {
     ];
     // made in a folder with another name and then moved, so that nothing half-made is left if it fails halfway
     let (root, work) = (args.root.join(&slug), args.root.join(format!(".{slug}.{}", std::process::id())));
-    if let Err(Trouble { why, .. }) = write(&work, &root, template, &values) {
+    if let Err(Trouble { why, .. }) = write(&work, &root, template, core, &values) {
         let _ = files::remove(&work); // even if this cannot be deleted, the first failure is the one to report
         return report.stop(USAGE, Problem::new("file", say!("{slug} を作れない", "cannot create {slug}")).why(why.to_string()));
     }
     let settings = format!("{slug}/{}", project::FILE);
     report.summary = say!("{slug} を作った。次は: cd {slug} && volund check && volund forge", "created {slug}. next: cd {slug} && volund check && volund forge");
-    report.files = [("source", format!("{slug}/src/lib.rs")), ("settings", settings), ("root", slug)].map(|(name, path)| (name.to_string(), path)).into();
+    report.files = [("source", format!("{slug}/{}", core.map_or("src/lib.rs", |core| core.file))), ("settings", settings), ("root", slug)].map(|(name, path)| (name.to_string(), path)).into();
     report.files.reverse();
     Ok(())
 }
 
-fn write(work: &Path, root: &Path, template: &Template, values: &[(&str, &str)]) -> Result<(), Trouble> {
+fn write(work: &Path, root: &Path, template: &Template, core: Option<&Core>, values: &[(&str, &str)]) -> Result<(), Trouble> {
     let (about, rest) = template.settings.split_once("\n\n").expect("the settings of a template have an empty line");
-    let settings = one_language(&SETTINGS.replace("@ABOUT@", &format!("{about}\n")).replace("@REST@", rest));
-    let own = [("volund.toml", settings), ("src/lib.rs", one_language(template.source))];
-    for (name, text) in own.into_iter().chain(COMMON.map(|(name, ja, en)| (name, pick(ja, en).to_string()))) {
+    let mut settings = one_language(&SETTINGS.replace("@ABOUT@", &format!("{about}\n")).replace("@REST@", rest));
+    let mut own = COMMON.map(|(name, ja, en)| (name, pick(ja, en).to_string())).to_vec();
+    if let Some(core) = core {
+        settings += &format!("\n[build]\ncore = \"c\" # {}\n", pick("音の計算は、C の関数で呼ぶ", "the DSP is called through C functions"));
+        own.extend([("src/lib.rs", one_language(&CORE_LIB.replace("@FILE@", core.file))), (core.file, one_language(core.source)), ("build.rs", one_language(core.build))]);
+        own.iter_mut().filter(|(name, _)| *name == "AGENTS.md").for_each(|(_, text)| *text = agents(text, core));
+    } else {
+        own.push(("src/lib.rs", one_language(template.source)));
+    }
+    own.push(("volund.toml", settings));
+    for (name, text) in own {
         let content = values.iter().fold(text, |content, (mark, value)| content.replace(mark, value));
         files::put(&work.join(name), content.as_bytes(), false)?;
     }

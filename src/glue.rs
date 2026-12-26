@@ -7,6 +7,11 @@ pub mod abi {
     pub use crate::runtime::inspect::{INSPECTOR, Inspector, KINDS, Look, Place, Word};
 }
 
+/// A product whose sound is written in another language
+pub mod foreign {
+    pub use crate::foreign::{Foreign, Table, Wire, Wired, WiredKnob, WiredSaved};
+}
+
 pub use crate::formats::clap::abi::Entry as ClapEntry;
 pub use crate::params::{Held, Seat};
 pub use crate::runtime::sounds::{self, SoundInfo};

@@ -192,24 +192,30 @@ impl Context {
     }
     /// The product sets the value of a knob itself and has the host record it (a learn button, for example). It takes effect from the next cell
     pub fn write<K: Writable>(&self, knob: &K, value: K::Value) {
+        let (slot, value) = knob.request(value);
+        self.request(slot, value);
+    }
+    pub(crate) fn request(&self, slot: usize, value: f64) {
         if self.deaf.get() {
             return;
         }
-        let (slot, value) = knob.request(value);
         self.requests[slot].set(Some(value));
         self.wrote.set(true);
     }
     /// Changes numbers that are saved with the product (`[[saved]]`): what it learned, for example. They take effect from the next cell.
     /// A number that is NaN or infinite is left as it was
     pub fn keep<const N: usize>(&self, to: &Saved<N>, values: &[f32; N]) {
+        self.keep_all(to.slot(), to.now(), values);
+    }
+    pub(crate) fn keep_all(&self, slot: usize, now: &[f32], values: &[f32]) {
         if self.deaf.get() || self.loading.get() {
             return; // it was decided from what is about to go away
         }
-        for ((cell, x), old) in self.kept[to.slot()].iter().zip(values).zip(to.now()) {
+        for ((cell, x), old) in self.kept[slot].iter().zip(values).zip(now) {
             cell.set(if x.is_finite() { *x } else { *old });
         }
-        self.arrived.set(self.arrived.get() | 1 << to.slot());
-        self.unsaved.set(self.unsaved.get() | 1 << to.slot());
+        self.arrived.set(self.arrived.get() | 1 << slot);
+        self.unsaved.set(self.unsaved.get() | 1 << slot);
         self.lively.set(true);
     }
     /// Whether a button in the window was pressed. One press makes this true once, in `control` of the next cell.
