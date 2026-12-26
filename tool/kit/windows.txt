@@ -38,8 +38,8 @@ ucrtbase.dll:
 # ここから下は、窓（src/window/win32.rs）が使う
 
 user32.dll:
-    ClientToScreen CreateWindowExW DefWindowProcW DestroyWindow GetClientRect GetDC GetFocus GetKeyState GetMessageTime GetWindowLongPtrW
-    IsWindow LoadCursorW LogicalToPhysicalPointForPerMonitorDPI PhysicalToLogicalPointForPerMonitorDPI RegisterClassExW ReleaseCapture
+    ClientToScreen CreateWindowExW DefWindowProcW DestroyWindow GetClientRect GetDC GetFocus GetKeyState GetMessageTime GetParent
+    GetWindowLongPtrW IsWindow LoadCursorW LogicalToPhysicalPointForPerMonitorDPI PhysicalToLogicalPointForPerMonitorDPI RegisterClassExW ReleaseCapture
     ReleaseDC ScreenToClient SetCapture SetFocus SetTimer SetWindowLongPtrW SetWindowPos ShowWindow UnregisterClassW ValidateRect
 
 gdi32.dll:
