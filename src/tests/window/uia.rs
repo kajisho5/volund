@@ -27,7 +27,7 @@ struct Point {
 }
 #[link(name = "ole32")]
 unsafe extern "system" {
-    fn CoInitializeEx(nothing: Object, how: u32) -> i32;
+    fn CoInitializeEx(nothing: *const c_void, how: u32) -> i32;
     fn CoUninitialize();
     fn CoCreateInstance(class: *const Id, outer: Object, context: u32, id: *const Id, to: *mut Object) -> i32;
 }
@@ -112,7 +112,7 @@ impl Client {
         let mut to = null_mut();
         // SAFETY: everything that is passed lives until the call ends. 0: the threads are free. 1: in this program
         unsafe {
-            assert!(CoInitializeEx(null_mut(), 0) >= 0);
+            assert!(CoInitializeEx(null(), 0) >= 0);
             assert_eq!(CoCreateInstance(&CLASS, null_mut(), 1, &AUTOMATION, &raw mut to), 0);
         }
         let automation = Kept(to);

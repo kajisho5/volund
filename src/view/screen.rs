@@ -1264,9 +1264,9 @@ impl Screen {
     }
     #[cfg(any(windows, target_os = "macos", test))]
     fn row_area(&self, open: &Open, i: usize) -> Area {
-        let (rows, wide) = (grid(&self.face, open.rows.len()).1, column_width(&self.face, &open.rows));
-        let (x, y) = (MARGIN - 6.0 + ((i / rows) as f32 - open.slide.at) * wide, HEAD + (i % rows) as f32 * ROW);
-        Area { x0: x, y0: y, x1: x + wide, y1: y + ROW }
+        let Grid { high, rows, wide, .. } = Grid::of(&self.face, open);
+        let (x, y) = (MARGIN - 6.0 + ((i / rows) as f32 - open.slide.at) * wide, HEAD + (i % rows) as f32 * high);
+        Area { x0: x, y0: y, x1: x + wide, y1: y + high }
     }
     /// The row at that place in the opened list
     fn row(&self, p: Point) -> Option<usize> {

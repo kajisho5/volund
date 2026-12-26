@@ -5,6 +5,7 @@ use super::press::ACTIONS;
 use super::view::{SAMPLE, defaults};
 use crate::glue::{ActionInfo, Curve, PageInfo, ParamInfo, PlaceInfo, PluginInfo, ReadoutInfo, Reading, What};
 use crate::runtime::wire::News;
+use crate::view::foot::{Column, Entry, Want};
 use crate::view::kit::meter;
 use crate::view::line::at;
 use crate::view::parts::Kind;
@@ -215,6 +216,54 @@ fn aloud_lists_and_fields() {
     assert_eq!((desk.item(knob).value, desk.told().focus), (SAMPLE.params[param].format(SAMPLE.params[param].parse("12").unwrap()), Some(knob)));
 }
 
+/// In a program without a DAW, the row for the devices is there as well: which one is chosen, what else there is, and why something did not work
+#[test]
+fn aloud_the_foot() {
+    let mut desk = Desk::new(with_pad());
+    let before = desk.told().items.len();
+    desk.screen.stand_alone();
+    let show = |desk: &mut Desk, column, text: &str, unit, gone| desk.screen.foot().unwrap().show(column, Entry { text: text.into(), unit, gone });
+    show(&mut desk, Column::Output, "Studio Interface", "", false);
+    show(&mut desk, Column::Input, "Webcam", "", true);
+    show(&mut desk, Column::Rate, "48", "kHz", false);
+    show(&mut desk, Column::Delay, "12", "ms", false);
+    desk.settle();
+    let told = desk.told();
+    let foot: Vec<_> = told.items[before..].iter().map(|item| (item.title(), item.is, item.keys)).collect();
+    let one = |title: &str| (title.to_string(), Is::Button, true);
+    assert_eq!(foot, [one("Output: Studio Interface"), one("Input: Webcam, not plugged in"), one("Rate: 48 kHz"), ("Delay: 12 ms".into(), Is::Meter, false)]);
+    let (output, delay) = (Who::Foot(0), Who::Foot(3));
+    // A press in the middle of what is told opens that very list
+    let [left, top, right, bottom] = desk.item(output).area;
+    let p = desk.screen.place((left + right) * 0.5, (top + bottom) * 0.5);
+    desk.touch(Phase::Down, p.x, p.y);
+    desk.touch(Phase::Up, p.x, p.y);
+    assert_eq!(desk.screen.foot().unwrap().wants(), [Want::Rows(Column::Output)]);
+    desk.key(Key::Escape);
+    // So does the reader. Each row lies where a press chooses it
+    desk.grant(output, Wish::Press);
+    assert_eq!(desk.screen.foot().unwrap().wants(), [Want::Rows(Column::Output)]);
+    desk.screen.unfold_foot(Column::Output, ["None", "Studio Interface", "Headset"].map(String::from).to_vec(), 1);
+    desk.settle();
+    let rows = desk.told();
+    assert_eq!((rows.items.len(), rows.focus), (3, Some(Who::Row(1))));
+    let [left, top, right, bottom] = rows.items[2].area;
+    let p = desk.screen.place((left + right) * 0.5, (top + bottom) * 0.5);
+    desk.touch(Phase::Down, p.x, p.y);
+    desk.touch(Phase::Up, p.x, p.y);
+    assert_eq!(desk.screen.foot().unwrap().wants(), [Want::Take(Column::Output, 2)]);
+    // What does not open is told where the reader is
+    desk.grant(output, Wish::Focus);
+    assert_eq!(desk.told().focus, Some(output));
+    desk.screen.foot().unwrap().refuse(Column::Output, "Headset".into(), "Does not open");
+    assert_eq!(desk.item(output).title(), "Output: Headset, does not open");
+    // The delay can only be read
+    for wish in [Wish::Focus, Wish::Press, Wish::Put(1.0)] {
+        assert_eq!(desk.grant(delay, wish), []);
+        assert!(desk.told().focus == Some(output) && desk.screen.foot().unwrap().wants().is_empty());
+    }
+}
+
 /// Whatever is asked of whatever thing, at any moment: nothing breaks, no knob stays held, and what is not there is passed over
 #[test]
 fn aloud_any_wish_at_any_moment() {
@@ -223,13 +272,16 @@ fn aloud_any_wish_at_any_moment() {
         seed = seed.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
         (seed >> 8) as usize % n
     };
-    for info in [explained(), with_pad()] {
+    for (info, is_alone) in [(explained(), false), (with_pad(), false), (with_pad(), true)] {
         let mut desk = Desk::new(info);
+        if is_alone {
+            desk.screen.stand_alone();
+        }
         let (mut held, mut moved) = (0_i32, 0);
         for _ in 0..3000 {
             let all = desk.told().items;
             // One time in 8, something that is not there now
-            let who = if dice(8) == 0 { [Who::Row(2), Who::Text(9), Who::Part(200), Who::Own(7, 3), Who::Page(9), Who::Meter(0)][dice(6)] } else { all[dice(all.len())].who };
+            let who = if dice(8) == 0 { [Who::Row(2), Who::Text(9), Who::Part(200), Who::Own(7, 3), Who::Page(9), Who::Meter(0), Who::Foot(3), Who::Foot(9)][dice(8)] } else { all[dice(all.len())].who };
             let wish = [Wish::Focus, Wish::Press, Wish::Step(1), Wish::Step(-1), Wish::Put(dice(140) as f64 - 20.0), Wish::Write("3".into()), Wish::Write("ü\u{0}\n".into())][dice(7)].clone();
             let mut acts = Vec::new();
             match dice(12) {
@@ -255,6 +307,11 @@ fn aloud_any_wish_at_any_moment() {
             assert!((0..=2).contains(&held), "{who:?} {wish:?}");
             desk.screen.step(&desk.values, FRAME);
             desk.screen.wants();
+            for want in desk.screen.foot().map_or(Vec::new(), |foot| foot.wants()) {
+                if let Want::Rows(column) = want {
+                    desk.screen.unfold_foot(column, vec!["None".into(), "Studio Interface".into()], 0);
+                }
+            }
             let told = desk.told();
             assert!(!told.items.is_empty() && told.focus.is_none_or(|who| told.find(who).is_some()), "{who:?} {wish:?}");
         }

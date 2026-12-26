@@ -173,6 +173,19 @@ impl Foot {
         false
     }
 
+    /// For a screen reader, every column from the left: its title, what it says, whether something can be chosen there, and its place
+    pub(crate) fn says(&self) -> impl Iterator<Item = (&'static str, String, bool, Area)> + '_ {
+        self.cells.iter().map(|Cell { column, area, entry }| {
+            let refused = self.refused.as_ref().filter(|(about, ..)| about == column);
+            let says = match refused {
+                Some((_, why, what, _)) => format!("{what}, {}", why.to_lowercase()),
+                None if entry.gone => format!("{}, not plugged in", entry.text),
+                None => [entry.text.as_str(), entry.unit].join(" ").trim().into(),
+            };
+            (column.title(), says, *column != Column::Delay, *area)
+        })
+    }
+
     // ---- Touching ----
 
     pub(crate) fn is_open(&self) -> bool {

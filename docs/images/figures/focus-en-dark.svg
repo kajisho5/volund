@@ -1,5 +1,5 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 342" width="760" height="342" fill="none" color="#eceef1" style="--alarm:#ff522e" font-family="Geist,'Hiragino Sans','Noto Sans JP','Noto Sans CJK JP','Yu Gothic UI',sans-serif" role="img">
-<title>Where the keys of the keyboard go. Across, two situations in a DAW and four as a program of its own. Down the side, six things that happen. In a DAW, the window takes the keys only while something is typed, and returns them. As a program, it takes all that the frame gets. If the frame had them first, it takes them once it is shown. When the window is closed, it stops the typing and returns the keys</title>
+<title>Where the keys of the keyboard go. Across, two situations in a DAW and four as a program of its own. Down the side, six things that happen. In a DAW, the window takes the keys only while something is typed or a screen reader calls for them, and returns them. As a program, it takes all that the frame gets. If the frame had them first, it takes them once it is shown. When the window is closed, it stops the typing and returns the keys</title>
 <style></style>
 <defs>
 <path id="b33" d="m19 0l256-710l159 0l256 710l-136 0l-59-169l-281 0l-58 169l-137 0m233-280l205 0l-102-298l-103 298"/>
@@ -106,7 +106,8 @@
 <path d="M660 162h20v-16h-20z" stroke="currentColor" stroke-width="1" stroke-opacity="0.3"/>
 <path d="M664.5 158h11v-8h-11z" stroke="currentColor" stroke-width="1" stroke-opacity="0.3"/>
 <path d="M668.2 154a1.8 1.8 0 1 0 3.6 0a1.8 1.8 0 1 0 -3.6 0" stroke="currentColor" stroke-width="3.6" stroke-opacity="0.3"/>
-<g transform="translate(20 195)scale(0.013)" fill="currentColor"><use href="#n52" x="0"/><use href="#n89" x="518"/><use href="#n80" x="1044"/><use href="#n73" x="1639"/><use href="#n78" x="1899"/><use href="#n71" x="2476"/><use href="#n66" x="3324"/><use href="#n69" x="3919"/><use href="#n71" x="4482"/><use href="#n73" x="5073"/><use href="#n78" x="5333"/><use href="#n83" x="5910"/></g>
+<g transform="translate(20 186)scale(0.013)" fill="currentColor"><use href="#n52" x="0"/><use href="#n89" x="518"/><use href="#n80" x="1044"/><use href="#n73" x="1639"/><use href="#n78" x="1899"/><use href="#n71" x="2476"/><use href="#n66" x="3324"/><use href="#n69" x="3919"/><use href="#n71" x="4482"/><use href="#n73" x="5073"/><use href="#n78" x="5333"/><use href="#n83" x="5910"/><use href="#n12" x="6443"/><use href="#n79" x="6897"/><use href="#n82" x="7472"/><use href="#n65" x="8107"/></g>
+<g transform="translate(20 204)scale(0.013)" fill="currentColor"><use href="#n83" x="0"/><use href="#n67" x="523"/><use href="#n82" x="1073"/><use href="#n69" x="1425"/><use href="#n69" x="1987"/><use href="#n78" x="2550"/><use href="#n82" x="3383"/><use href="#n69" x="3734"/><use href="#n65" x="4307"/><use href="#n68" x="4862"/><use href="#n69" x="5457"/><use href="#n82" x="6020"/><use href="#n67" x="6655"/><use href="#n65" x="7215"/><use href="#n76" x="7767"/><use href="#n76" x="8037"/><use href="#n83" x="8309"/></g>
 <path d="M216 198h20v-16h-20z" stroke="currentColor" stroke-width="1"/>
 <path d="M220.5 194h11v-8h-11z" stroke="currentColor" stroke-width="1"/>
 <path d="M224.2 190a1.8 1.8 0 1 0 3.6 0a1.8 1.8 0 1 0 -3.6 0" stroke="currentColor" stroke-width="3.6"/>
@@ -122,7 +123,7 @@
 <path d="M660 198h20v-16h-20z" stroke="currentColor" stroke-width="1" stroke-opacity="0.3"/>
 <path d="M664.5 194h11v-8h-11z" stroke="currentColor" stroke-width="1" stroke-opacity="0.3"/>
 <path d="M668.2 190a1.8 1.8 0 1 0 3.6 0a1.8 1.8 0 1 0 -3.6 0" stroke="currentColor" stroke-width="3.6" stroke-opacity="0.3"/>
-<g transform="translate(20 231)scale(0.013)" fill="currentColor"><use href="#n52" x="0"/><use href="#n89" x="518"/><use href="#n80" x="1044"/><use href="#n73" x="1639"/><use href="#n78" x="1899"/><use href="#n71" x="2476"/><use href="#n73" x="3324"/><use href="#n83" x="3568"/><use href="#n79" x="4345"/><use href="#n86" x="4904"/><use href="#n69" x="5433"/><use href="#n82" x="5996"/></g>
+<g transform="translate(20 231)scale(0.013)" fill="currentColor"><use href="#n52" x="0"/><use href="#n72" x="537"/><use href="#n65" x="1116"/><use href="#n84" x="1629"/><use href="#n73" x="2279"/><use href="#n83" x="2523"/><use href="#n79" x="3300"/><use href="#n86" x="3859"/><use href="#n69" x="4388"/><use href="#n82" x="4951"/></g>
 <path d="M216 234h20v-16h-20z" stroke="currentColor" stroke-width="1" stroke-opacity="0.3"/>
 <path d="M220.5 230h11v-8h-11z" stroke="currentColor" stroke-width="1" stroke-opacity="0.3"/>
 <path d="M302 234h20v-16h-20z" stroke="currentColor" stroke-width="1"/>

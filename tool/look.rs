@@ -224,7 +224,7 @@ pub fn run(args: &Args, report: &mut Report) -> Done<()> {
         }
         if args.has("--places") {
             let file = folder.join("places.toml");
-            let written = places(&project, look, parts.list());
+            let written = places(project, look, parts.list());
             if let Err(files::Trouble { file, why }) = files::put(&file, written.as_bytes(), false) {
                 let problem = Problem::new("file", pick("ファイルを読み書きできない", "cannot read or write a file"));
                 return report.stop(FAILED, problem.at(file.display().to_string(), None).why(why.to_string()));

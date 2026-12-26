@@ -549,11 +549,11 @@ Pressing a button is the same (`next()` in `src/view/button.rs`). It decides onl
   <img src="images/figures/press-en-light.svg" width="760" alt="Down the side, seven things: pressed with a finger, Enter pressed, kept pressed, released, leaving or the window hiding, 0.9 seconds passing, and the product finishing its work. Across, the two situations of a button that decides on release and the four of a button that decides when held. All 42 cells hold the next situation and whether it decides. A press is not lost if the product finishes at that very moment">
 </picture>
 
-The keys of the keyboard are in one table too (`next()` in `src/window/focus.rs`). In a DAW, the space bar and the rest belong to the DAW, so the window takes them only while something is typed. In a program of its own, whatever the frame gets belongs to the window in it:
+The keys of the keyboard are in one table too (`next()` in `src/window/focus.rs`). In a DAW, the space bar and the rest belong to the DAW, so the window takes them only while something is typed, or while a screen reader has brought them to a part. In a program of its own, whatever the frame gets belongs to the window in it:
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="images/figures/focus-en-dark.svg">
-  <img src="images/figures/focus-en-light.svg" width="760" alt="Where the keys of the keyboard go. Across, two situations in a DAW and four as a program of its own. Down the side, six things that happen. In a DAW, the window takes the keys only while something is typed, and returns them. As a program, it takes all that the frame gets. If the frame had them first, it takes them once it is shown. When the window is closed, it stops the typing and returns the keys">
+  <img src="images/figures/focus-en-light.svg" width="760" alt="Where the keys of the keyboard go. Across, two situations in a DAW and four as a program of its own. Down the side, six things that happen. In a DAW, the window takes the keys only while something is typed or a screen reader calls for them, and returns them. As a program, it takes all that the frame gets. If the frame had them first, it takes them once it is shown. When the window is closed, it stops the typing and returns the keys">
 </picture>
 
 There are only so many situations a window and a system can be in together, so a test visits all of them, however long the way, and shows the shortest way to one that is wrong. The keys must never end up in a frame that has no use for them, nor in a window that nobody sees.

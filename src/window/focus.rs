@@ -28,9 +28,9 @@ pub(crate) enum Turn {
     Frame,
     /// This window is shown in its place
     Show,
-    /// Something is being typed
+    /// Something is being typed, or a screen reader has brought the keys to a part
     Write,
-    /// Nothing is being typed
+    /// Nothing of that any more
     Rest,
     /// This window has lost the keys, and does not have them now either
     Gone,

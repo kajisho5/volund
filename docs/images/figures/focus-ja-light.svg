@@ -1,5 +1,5 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 342" width="760" height="342" fill="none" color="#111317" style="--alarm:#ed3b17" font-family="Geist,'Hiragino Sans','Noto Sans JP','Noto Sans CJK JP','Yu Gothic UI',sans-serif" role="img">
-<title>キーボードのキーがどこへ行くか。横は、DAW の中の 2 つの様子と、1 つのプログラムとしての 4 つの様子。縦は、起こること 6 つ。DAW の中では、文字を打つあいだだけ受け取って、返す。プログラムとしては、枠に来たキーをいつも受け取る。枠に先に来ていたら、窓が出たときに受け取る。窓が閉じるときは、打ちかけのものをやめて返す</title>
+<title>キーボードのキーがどこへ行くか。横は、DAW の中の 2 つの様子と、1 つのプログラムとしての 4 つの様子。縦は、起こること 6 つ。DAW の中では、文字を打つか、読み上げソフトが呼んでいるあいだだけ受け取って、返す。プログラムとしては、枠に来たキーをいつも受け取る。枠に先に来ていたら、窓が出たときに受け取る。窓が閉じるときは、打ちかけのものをやめて返す</title>
 <style></style>
 <defs>
 </defs>
@@ -66,7 +66,8 @@
 <path d="M660 162h20v-16h-20z" stroke="currentColor" stroke-width="1" stroke-opacity="0.3"/>
 <path d="M664.5 158h11v-8h-11z" stroke="currentColor" stroke-width="1" stroke-opacity="0.3"/>
 <path d="M668.2 154a1.8 1.8 0 1 0 3.6 0a1.8 1.8 0 1 0 -3.6 0" stroke="currentColor" stroke-width="3.6" stroke-opacity="0.3"/>
-<text x="20" y="195" font-size="13" font-weight="400" text-anchor="start" fill="currentColor">文字を打ち始める</text>
+<text x="20" y="186" font-size="13" font-weight="400" text-anchor="start" fill="currentColor">文字を打ち始める、</text>
+<text x="20" y="204" font-size="13" font-weight="400" text-anchor="start" fill="currentColor">読み上げソフトが呼ぶ</text>
 <path d="M216 198h20v-16h-20z" stroke="currentColor" stroke-width="1"/>
 <path d="M220.5 194h11v-8h-11z" stroke="currentColor" stroke-width="1"/>
 <path d="M224.2 190a1.8 1.8 0 1 0 3.6 0a1.8 1.8 0 1 0 -3.6 0" stroke="currentColor" stroke-width="3.6"/>
@@ -82,7 +83,7 @@
 <path d="M660 198h20v-16h-20z" stroke="currentColor" stroke-width="1" stroke-opacity="0.3"/>
 <path d="M664.5 194h11v-8h-11z" stroke="currentColor" stroke-width="1" stroke-opacity="0.3"/>
 <path d="M668.2 190a1.8 1.8 0 1 0 3.6 0a1.8 1.8 0 1 0 -3.6 0" stroke="currentColor" stroke-width="3.6" stroke-opacity="0.3"/>
-<text x="20" y="231" font-size="13" font-weight="400" text-anchor="start" fill="currentColor">打ち終わる</text>
+<text x="20" y="231" font-size="13" font-weight="400" text-anchor="start" fill="currentColor">それが終わる</text>
 <path d="M216 234h20v-16h-20z" stroke="currentColor" stroke-width="1" stroke-opacity="0.3"/>
 <path d="M220.5 230h11v-8h-11z" stroke="currentColor" stroke-width="1" stroke-opacity="0.3"/>
 <path d="M302 234h20v-16h-20z" stroke="currentColor" stroke-width="1"/>

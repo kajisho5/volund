@@ -1404,6 +1404,7 @@ On Windows the window answers UI Automation, on macOS the accessibility interfac
 | The name of a page | Tab | Radio button | Its name, and whether it is shown | A press |
 | `[[readout]]` | Text | Text | Its name, and what it shows now if that can be said in words | |
 | A row of a list that is open | List item | Radio button | Its name, whether it is marked, and on Windows which one of how many it is | To be marked, or a press |
+| The row for the devices, in a program without a DAW (chapter 25) | Button, and Text for the delay | Button, and Text for the delay | The name of the column, and what is chosen there. Also that it is not plugged in, or that what was just chosen does not open | A press, which opens the list |
 | What is being typed | Edit | Text field | What it is for, what was typed, and in its help what Enter and Escape do | Another text, or on macOS a press for Enter |
 
 - A part of the product itself (11.2) is there once for each parameter it moves.

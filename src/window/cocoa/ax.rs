@@ -2,7 +2,7 @@
 //! written down ([`Aloud`]). The objects are made when the first reader asks
 
 use super::{Area, Cocoa, Id, Inside, Method, Name, Spot, send, with};
-use crate::formats::au::mac::borrowed;
+use crate::runtime::borrowed::borrowed;
 use crate::runtime::instance::shielded;
 use crate::view::screen::aloud::{Aloud, Is, Item, Who, Wish};
 use std::cell::RefCell;
