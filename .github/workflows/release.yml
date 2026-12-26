@@ -94,6 +94,8 @@ jobs:
             *) tar xzf volund-${{ matrix.name }}.tar.gz -C "$bin" volund ;;
           esac
           volund --version
+          # A Mac builds for both of its CPUs, and Rust brings only the one it runs on. The doctor says so, and then this is what a person does
+          [ "$RUNNER_OS" != macOS ] || volund doctor || rustup target add aarch64-apple-darwin x86_64-apple-darwin
           volund doctor
           volund new first-blade
           cd first-blade
