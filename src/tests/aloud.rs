@@ -340,6 +340,11 @@ fn aloud_news() {
     let news = aloud.news();
     assert_eq!((news.changed, news.focus, news.values), (false, None, vec![knob]));
     assert!(aloud.news().is_empty() && aloud.wishes().is_empty());
+    // Once. After that the knob moves by automation again, and there is nothing to say
+    desk.values[param] = 0.25;
+    desk.settle();
+    aloud.tell(desk.told());
+    assert!(aloud.news().is_empty());
     // The keys go somewhere, and a list opens
     desk.grant(room, Wish::Focus);
     aloud.tell(desk.told());

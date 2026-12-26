@@ -19,6 +19,12 @@ struct Variant {
     nothing: [u16; 3],
     what: [u64; 2],
 }
+#[repr(C)]
+#[derive(Clone, Copy)]
+struct Point {
+    x: i32,
+    y: i32,
+}
 #[link(name = "ole32")]
 unsafe extern "system" {
     fn CoInitializeEx(nothing: Object, how: u32) -> i32;
@@ -34,6 +40,14 @@ unsafe extern "system" {
 #[link(name = "user32")]
 unsafe extern "system" {
     fn ClientToScreen(window: Object, point: *mut [i32; 2]) -> i32;
+    fn WindowFromPoint(point: Point) -> Object;
+}
+
+fn on_screen(window: usize, x: f32, y: f32) -> Point {
+    let mut at = [x as i32, y as i32];
+    // SAFETY: the window is alive
+    unsafe { ClientToScreen(std::ptr::without_provenance_mut(window), &raw mut at) };
+    Point { x: at[0], y: at[1] }
 }
 
 // As they lie in memory
@@ -47,14 +61,19 @@ const TOGGLE: i32 = 10015;
 
 /// Calls the function at that place in the table of an object
 macro_rules! call {
-    ($object:expr, $place:literal $(, $arg:expr => $t:ty)*) => {{
-        let object: Object = $object;
-        // SAFETY: the object is alive, and the place and the types are those in the header of Windows
-        unsafe {
-            let at = *(*object.cast::<*const *const c_void>()).add($place);
-            std::mem::transmute::<*const c_void, unsafe extern "system" fn(Object $(, $t)*) -> i32>(at)(object $(, $arg)*)
+    ($object:expr, $place:literal $(, $arg:expr => $t:ty)*) => {
+        // With `let`, an object that was only just asked for would be given back before the call
+        match $object {
+            object => {
+                let object: Object = object;
+                // SAFETY: the object is alive, and the place and the types are those in the header of Windows
+                unsafe {
+                    let at = *(*object.cast::<*const *const c_void>()).add($place);
+                    std::mem::transmute::<*const c_void, unsafe extern "system" fn(Object $(, $t)*) -> i32>(at)(object $(, $arg)*)
+                }
+            }
         }
-    }};
+    };
 }
 /// The object that a function gave, or None
 macro_rules! given {
@@ -118,8 +137,15 @@ impl Client {
     fn find(&self, name: &str) -> Kept {
         self.items().into_iter().find(|item| Self::text(item, 30005) == name).unwrap_or_else(|| panic!("there is no {name}"))
     }
+    /// What it can do. UI Automation gives an object that only knows its own kind; the functions are behind the interface with this name
     fn pattern(item: &Kept, what: i32) -> Option<Kept> {
-        given!(item.0, 16, what => i32)
+        let id = match what {
+            RANGE => [0x5921_3f4f, 0x49e5_7346, 0x5580_20b1, 0x48a1_8759],
+            TEXT => [0xa94c_d8b1, 0x4cd6_0844, 0x0564_2d9d, 0xe939_ab37],
+            INVOKE => [0xfb37_7fbe, 0x46d5_8ea6, 0x9964_739c, 0x5930_2d64],
+            _ => [0x94cf_8058, 0x4ab9_9b8d, 0xd04c_fd8b, 0x708c_3ca3],
+        };
+        given!(item.0, 16, what => i32).map(|pattern| interface(&pattern, id).expect("a pattern without its functions"))
     }
 }
 
@@ -150,9 +176,7 @@ impl Reader {
     }
     /// Everything in the window, in order
     pub(super) fn all(&self) -> Vec<Found> {
-        let mut corner = [0; 2];
-        // SAFETY: the window is alive
-        unsafe { ClientToScreen(std::ptr::without_provenance_mut(self.0), &raw mut corner) };
+        let corner = on_screen(self.0, 0.0, 0.0);
         ask(self.0, |client| {
             let one = |item: Kept| {
                 let mut area = [0_i32; 4];
@@ -174,7 +198,7 @@ impl Reader {
                     assert_eq!(call!(toggle.0, 4, &raw mut on => *mut i32), 0);
                     on == 1
                 });
-                let area = [area[0] - corner[0], area[1] - corner[1], area[2] - corner[0], area[3] - corner[1]].map(|x| x as f32);
+                let area = [area[0] - corner.x, area[1] - corner.y, area[2] - corner.x, area[3] - corner.y].map(|x| x as f32);
                 Found { name: Client::text(&item, 30005), help: Client::text(&item, 30013), value, number, on, area }
             };
             client.items().into_iter().map(one).collect()
@@ -211,12 +235,13 @@ impl Reader {
     pub fn focused(&self) -> Option<String> {
         ask(self.0, |client| client.items().iter().find(|item| Client::property(item, 30008).what[0] as u16 != 0).map(|item| Client::text(item, 30005)))
     }
-    /// What is at that pixel of the window
-    pub fn at(&self, x: f32, y: f32) -> String {
-        let mut at = [x as i32, y as i32];
-        // SAFETY: the window is alive
-        unsafe { ClientToScreen(std::ptr::without_provenance_mut(self.0), &raw mut at) };
-        ask(self.0, |client| given!(client.automation.0, 7, at => [i32; 2]).map(|item| Client::text(&item, 30005)).unwrap_or_default())
+    /// What is at that pixel of the window. None if a window of another program lies over it
+    pub fn at(&self, x: f32, y: f32) -> Option<String> {
+        let at = on_screen(self.0, x, y);
+        // SAFETY: it may be asked at any time
+        let on_top = unsafe { WindowFromPoint(at) };
+        let ask = || ask(self.0, |client| given!(client.automation.0, 7, at => Point).map(|item| Client::text(&item, 30005)).unwrap_or_default());
+        (on_top.addr() == self.0).then(ask)
     }
     /// What the reader is told while that happens: what the keys went to, and what changed
     pub fn hears(&self, what: impl FnOnce()) -> Option<Vec<String>> {
@@ -287,7 +312,10 @@ unsafe extern "system" fn count(_this: Object) -> u32 {
 }
 unsafe extern "system" fn focused(_this: Object, item: Object) -> i32 {
     let item = std::mem::ManuallyDrop::new(Kept(item));
-    HEARD.lock().unwrap().push(format!("focus {}", Client::text(&item, 30005)));
+    // The keys of the whole computer are told here, also those of other programs
+    if Client::property(&item, 30002).what[0] as u32 == std::process::id() {
+        HEARD.lock().unwrap().push(format!("focus {}", Client::text(&item, 30005)));
+    }
     0
 }
 unsafe extern "system" fn changed(_this: Object, item: Object, what: i32, now: Variant) -> i32 {
@@ -346,7 +374,16 @@ fn window_every_interface_for_screen_readers_answers() {
     assert_eq!((call!(root.0, 3, &raw mut options => *mut i32), options), (0, 2));
     assert!(given!(root.0, 6).is_some(), "the window has nobody behind it");
     assert_eq!((said_text(&root, 30005), said(&root, 30003).what[0]), (told.title.to_string(), 50033));
-    assert!(interface(&root, ROOT).is_some() && step(&root, 0).is_none() && step(&root, 1).is_none());
+    assert!(step(&root, 0).is_none() && step(&root, 1).is_none());
+
+    // What lies at a place of the screen
+    let whole = interface(&root, ROOT).unwrap();
+    for item in &told.items {
+        let [left, top, right, bottom] = item.area;
+        let at = on_screen(peer.parent, (left + right) * 0.5, (top + bottom) * 0.5);
+        let found = given!(whole.0, 3, at.x.into() => f64, at.y.into() => f64).unwrap();
+        assert_eq!(said_text(&interface(&found, SIMPLE).unwrap(), 30005), item.title());
+    }
 
     // Forward and backward it is the same row
     let forward: Vec<Kept> = std::iter::successors(step(&root, 3), |item| step(item, 1)).collect();
@@ -431,6 +468,6 @@ fn window_every_interface_for_screen_readers_answers() {
     }
     assert!(FAILURE.contains(&call!(toggle.0, 3)) && aloud.wishes().is_empty());
     // Every count was given back, so nothing of it stays in memory
-    drop((toggle, forward, root, reader));
+    drop((toggle, forward, whole, root, reader));
     assert_eq!(Arc::strong_count(&aloud), 1);
 }

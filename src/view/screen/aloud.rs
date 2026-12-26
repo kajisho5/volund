@@ -162,7 +162,7 @@ pub(crate) struct Aloud {
     told: Mutex<Told>,
     wishes: Mutex<Vec<(Who, Wish)>>,
     news: Mutex<News>,
-    last: Mutex<Option<Who>>, // what the reader asked about last. It waits to hear what became of it
+    last: Mutex<Option<Who>>, // what the reader asked about last. It waits to hear what became of it, once
     heard: AtomicBool,
     closed: AtomicBool,
 }
@@ -205,19 +205,20 @@ impl Aloud {
     /// Writes down what is there now, and keeps what has to be told
     pub(crate) fn tell(&self, now: Told) {
         let before = std::mem::replace(&mut *lock(&self.told), now.clone());
-        let last = *lock(&self.last);
+        let mut last = lock(&self.last);
         let mut news = lock(&self.news);
         news.changed |= !before.items.iter().map(|item| item.who).eq(now.items.iter().map(|item| item.who));
         if now.focus != before.focus {
             news.focus = now.focus;
         }
         // Of the others, a reader does not want to hear every movement: with automation there are 60 a second
-        for item in now.items.iter().filter(|item| Some(item.who) == now.focus || Some(item.who) == last) {
+        for item in now.items.iter().filter(|item| Some(item.who) == now.focus || Some(item.who) == *last) {
             let is_new = before.find(item.who).is_some_and(|old| old.value != item.value || old.way != item.way || old.on != item.on);
             if is_new && !news.values.contains(&item.who) {
                 news.values.push(item.who);
             }
         }
+        last.take_if(|last| news.values.contains(last));
     }
     /// The window goes away. Whoever still holds something of it finds nothing any more
     pub(crate) fn close(&self) {

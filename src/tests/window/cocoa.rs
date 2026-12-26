@@ -515,7 +515,7 @@ impl Reader {
         assert!(all.is_empty() && now == Peer::view(self.window) || all == [now]);
         all.first().map(|item| self.name(*item))
     }
-    pub fn at(&self, x: f32, y: f32) -> String {
+    pub fn at(&self, x: f32, y: f32) -> Option<String> {
         let (view, height) = (Peer::view(self.window), self.height());
         // SAFETY: as written above
         unsafe {
@@ -524,7 +524,7 @@ impl Reader {
             let at = if window.is_null() { at } else { send!(self.mac, window, c"convertPointToScreen:", at => Spot; Spot) };
             let found = send!(self.mac, view, c"accessibilityHitTest:", at => Spot; Id);
             assert!({ let (a, b) = (self.middle(found), at); (a.x - b.x).abs() < 1.0 && (a.y - b.y).abs() < 1.0 });
-            self.name(found)
+            Some(self.name(found))
         }
     }
 }
