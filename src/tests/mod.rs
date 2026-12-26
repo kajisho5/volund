@@ -23,6 +23,7 @@ mod figure;
 mod foreign;
 mod order;
 mod plate;
+mod blueprint;
 mod button;
 mod notes;
 mod press;

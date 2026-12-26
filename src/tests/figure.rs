@@ -1,6 +1,7 @@
 //! Draws the figures of the design document with the same lines and typeface as the window parts (SVG). Only one path per figure is bold, the rest is thin.
 //! The figure of the order is made from the result of running the steps in order.rs, so when the steps change, the figure changes too
 
+use super::blueprint::{HOLDS, Hold, TURNS as PUSHED};
 use super::button::{PUSHES, TURNS as PRESSES};
 use super::cost::{BUDGET, Case};
 use super::focus::TURNS as MOVES;
@@ -490,6 +491,93 @@ fn alone(english: bool) -> (Paper, Say) {
     to.note(Say("どちらも、1 ビットも違わない", "The same, down to the bit"), at(wave + 160.0, 206.0), Right);
     (to, Say("製品は、DAW の中でも、1 つのプログラムとしても、同じ窓で、同じ音を出す。プログラムは、音の機器と鍵盤を自分で開き、設定を自分のファイルに残す。入力と出力が別の機器のときは、時計の進み方の違いを、あいだの小さな予備で受ける", "A product has the same window and makes the same sound in a DAW and as a program. The program opens the sound devices and the keyboard by itself, and keeps what you set in a file of its own. If the input and the output are two devices, a small supply between them takes up the difference between their clocks"))
 }
+// ---- How to write a blueprint (docs/blueprint.md) ----
+
+fn blueprint(english: bool) -> (Paper, Say) {
+    let mut to = Paper::new(english, 286.0);
+    let (x, y, wide, tall) = (232.0, 62.0, 32.0, 26.0); // the table: 4 columns and 4 rows
+    let (right, middle, turn, end) = (x + 4.0 * wide, y + 2.0 * tall, 470.0, 548.0);
+    let idea = format!("M{EDGE} {middle}H{x}");
+    to.line(&idea, BOLD, 1.0);
+    to.head(Say("考え", "An idea"), at(EDGE, middle - 16.0), Left);
+    to.head(Say("表", "The table"), at(x, y - 18.0), Left);
+    for i in 0..5 {
+        to.line(&format!("M{} {y}V{}", x + i as f32 * wide, y + 4.0 * tall), THIN, 1.0);
+        to.line(&format!("M{x} {}H{right}", y + i as f32 * tall), THIN, 1.0);
+    }
+    // every cell is decided: either something happens, or it is written down that nothing does
+    for cell in 0..15 {
+        let (across, down) = (x + ((cell % 4) as f32 + 0.5) * wide, y + ((cell / 4) as f32 + 0.5) * tall);
+        if cell % 3 == 0 { to.dot(at(across, down), 4.0) } else { to.line(&format!("M{} {down}h8", across - 4.0), THIN, 0.5) }
+    }
+    let missing = (right - 0.5 * wide, y + 3.5 * tall);
+    to.red(&format!("M{} {}h{}v{}h-{}z", missing.0 - 0.5 * wide, missing.1 - 0.5 * tall, wide, tall, wide), 2.5, 1.0);
+    for (row, what, how) in [
+        (44.0, Say("コード", "The code"), Say("表を引く", "asks the table")),
+        (middle, Say("図", "The figure"), Say("表から描く", "is drawn from it")),
+        (184.0, Say("試験", "The tests"), Say("全部のマスをたどる", "go through every cell")),
+    ] {
+        let path = format!("M{right} {middle}C{turn} {middle} {} {row} {end} {row}", turn - 60.0);
+        to.line(&path, THIN, 1.0);
+        to.head(what, at(end + 16.0, row - 2.0), Left);
+        to.note(how, at(end + 16.0, row + 17.0), Left);
+        to.flow(&path, 5.0, 4.0, row / 60.0);
+    }
+    let back = format!("M{end} 252H{}C{} 252 {} 252 {} {}", missing.0 + 90.0, missing.0 + 30.0, missing.0, missing.0, y + 4.0 * tall + 6.0);
+    to.red(&back, THIN, 1.0);
+    to.head(Say("不具合が見つかった", "A bug is found"), at(end + 16.0, 250.0), Left);
+    to.note(Say("先に、無かったマスを足す", "add the missing cell first"), at(end + 16.0, 269.0), Left);
+    to.flow(&idea, 7.5, 4.0, 0.0);
+    (to, Say("考えが 1 つの表になり、コード・図・試験が、同じ表を読む。不具合が見つかったら、表に戻って、無かったマスを足す", "An idea becomes one table. The code, the figure and the tests all read that table. When a bug is found, it goes back to the table, and the cell that was missing is added"))
+}
+
+/// The example in the same book: every cell of the button that holds the sound (src/tests/blueprint.rs)
+fn freeze(english: bool) -> (Paper, Say) {
+    let (row, top) = (54.0, 118.0);
+    let mut to = Paper::new(english, top + row * 4.0 - 14.0);
+    let left = |i: usize| 300.0 + 160.0 * i as f32;
+    let mark = |to: &mut Paper, hold: Hold, x: f32, y: f32, shade: f32| {
+        let quarters = |n: usize| {
+            let ends = [(11.0, 0.0), (0.0, 11.0), (-11.0, 0.0), (0.0, -11.0)];
+            ends[..n].iter().fold(format!("M{} {}", x + 11.0, y - 16.0), |path, (across, down)| format!("{path}A11 11 0 0 1 {} {}", x + 11.0 + across, y - 5.0 + down))
+        };
+        to.line(&quarters(4), THIN, shade * 0.5);
+        match hold {
+            Hold::Off => {}
+            Hold::Filling => to.line(&quarters(2), 4.0, shade),
+            Hold::Full => to.line(&quarters(4), 4.0, shade),
+        }
+    };
+    for (i, hold) in HOLDS.iter().enumerate() {
+        mark(&mut to, *hold, left(i), 42.0, 1.0);
+        let name = match hold {
+            Hold::Off => Say("切れている", "Off"),
+            Hold::Filling => Say("ためている", "Filling"),
+            Hold::Full => Say("いっぱい", "Full"),
+        };
+        to.head(name, at(left(i), 74.0), Left);
+    }
+    to.line(&format!("M{EDGE} 88H{}", WIDE - EDGE), THIN, 0.5);
+    for (j, turn) in PUSHED.iter().enumerate() {
+        let y = top + row * j as f32;
+        let name = match turn {
+            super::blueprint::Turn::Press => Say("ボタンを押す", "The button is pressed"),
+            super::blueprint::Turn::Filled => Say("いっぱいになる", "The memory is full"),
+            super::blueprint::Turn::Stop => Say("再生が止まる", "Playback stops"),
+            super::blueprint::Turn::Release => Say("ボタンを離す", "The button is released"),
+        };
+        to.text(name, at(EDGE, y + 5.0), BODY, 1.0, Left);
+        for (i, hold) in HOLDS.iter().enumerate() {
+            let next = super::blueprint::next(*hold, *turn);
+            mark(&mut to, next, left(i), y + 5.0, if next == *hold { 0.3 } else { 1.0 });
+            if (*hold, *turn) == (Hold::Full, super::blueprint::Turn::Stop) {
+                to.note(Say("記憶は空。\nためなおす", "Empty now,\nso it fills again"), at(left(i) + 36.0, y - 4.0), Left);
+            }
+        }
+    }
+    (to, Say("音をためるボタンの、全部のマス。横は 3 つの様子：切れている、ためている、いっぱい。縦は 4 つの出来事：押す、いっぱいになる、再生が止まる、離す。いっぱいのときに再生が止まると、またためるところから始まる", "Every cell of a button that holds the sound. Across, three states: off, filling and full. Down the side, four things that happen: pressed, the memory is full, playback stops, released. When playback stops while it is full, it goes back to filling"))
+}
+
 /// Where the keys go: every cell of its table (src/window/focus.rs)
 fn focus(english: bool) -> (Paper, Say) {
     let (side, row, top) = (196.0, 36.0, 122.0);
@@ -1611,7 +1699,7 @@ fn knob(english: bool) -> (Paper, Say) {
 const MARKS_HEAD: Type = Type { size: 13.0, weight: 560.0, gap: 0.0 };
 
 type Figure = fn(bool) -> (Paper, Say);
-const FIGURES: [(&str, Figure); 31] = [("make", make), ("alone", alone), ("foot", foot), ("focus", focus), ("guard", guard), ("suite", suite), ("core", other), ("library", library), ("windowless", windowless), ("install", install), ("listen", listen), ("probe", probe), ("inside", inside), ("paths", paths), ("notes", notes), ("keys", keys), ("weight", weight), ("rests", rests), ("job", job), ("saved", saved), ("touch", touch), ("press", press), ("sounds", sounds), ("letters", letters_from), ("meters", meters), ("change", change), ("button", button), ("piece", piece), ("list", list), ("sheath", sheath), ("knob", knob)];
+const FIGURES: [(&str, Figure); 33] = [("blueprint", blueprint), ("freeze", freeze), ("make", make), ("alone", alone), ("foot", foot), ("focus", focus), ("guard", guard), ("suite", suite), ("core", other), ("library", library), ("windowless", windowless), ("install", install), ("listen", listen), ("probe", probe), ("inside", inside), ("paths", paths), ("notes", notes), ("keys", keys), ("weight", weight), ("rests", rests), ("job", job), ("saved", saved), ("touch", touch), ("press", press), ("sounds", sounds), ("letters", letters_from), ("meters", meters), ("change", change), ("button", button), ("piece", piece), ("list", list), ("sheath", sheath), ("knob", knob)];
 
 /// All the figures: (file name, contents)
 fn figures() -> Vec<(String, String)> {
@@ -1638,11 +1726,11 @@ fn figures_match_the_code() {
         }
     }
     let read = |path: &str| std::fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join(path)).unwrap();
-    let texts = ["docs/ja", "docs"].map(|folder| ["design.md", "window.md", "spec.md"].map(|name| read(&format!("{folder}/{name}"))).concat());
+    let texts = ["docs/ja", "docs"].map(|folder| ["design.md", "window.md", "spec.md", "blueprint.md"].map(|name| read(&format!("{folder}/{name}"))).concat());
     let old: Vec<&str> = figures.iter().filter(|(name, svg)| std::fs::read_to_string(folder.join(name)).ok().as_ref() != Some(svg)).map(|(name, _)| name.as_str()).collect();
     assert!(old.is_empty(), "the figures are out of date: {old:?}. Write them again with VOLUND_FIGURES=write cargo test --lib figures_, and check the text of the design document too");
     for (name, _) in &figures {
-        assert!(texts[usize::from(name.contains("-en-"))].contains(&format!("images/figures/{name}")), "{name} is neither in the design document nor in the guide to the window parts");
+        assert!(texts[usize::from(name.contains("-en-"))].contains(&format!("images/figures/{name}")), "{name} is in none of the documents");
     }
     let known: BTreeSet<_> = figures.iter().map(|(name, _)| name.clone()).collect();
     let there: BTreeSet<_> = std::fs::read_dir(&folder).unwrap().map(|file| file.unwrap().file_name().into_string().unwrap()).collect();

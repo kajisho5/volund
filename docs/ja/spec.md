@@ -1754,8 +1754,8 @@ typedef struct volund_replay {
 
 | 書き方 | 出すもの |
 | --- | --- |
-| `volund docs` | 5 冊の章の一覧 |
-| `volund docs guide` | 1 冊の全部。`guide` は AI 用の説明書、`parts` は音の部品、`window` は窓の部品、`looks` は look に書ける名前の続き、`spec` はこの仕様書 |
+| `volund docs` | 6 冊の章の一覧 |
+| `volund docs guide` | 1 冊の全部。`guide` は AI 用の説明書、`parts` は音の部品、`window` は窓の部品、`looks` は look に書ける名前の続き、`blueprint` は設計図の書き方、`spec` はこの仕様書 |
 | `volund docs spec 5.5` | その章だけ。`5` と書けば、5.1 から後ろも一緒に出す |
 | `volund docs hold` | その言葉がある所 |
 | `volund docs spec tail` | その 1 冊の中だけで探す |

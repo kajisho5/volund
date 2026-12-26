@@ -1,0 +1,51 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 286" width="760" height="286" fill="none" color="#eceef1" style="--alarm:#ff522e" font-family="Geist,'Hiragino Sans','Noto Sans JP','Noto Sans CJK JP','Yu Gothic UI',sans-serif" role="img">
+<title>考えが 1 つの表になり、コード・図・試験が、同じ表を読む。不具合が見つかったら、表に戻って、無かったマスを足す</title>
+<style>@keyframes go{to{offset-distance:100%}}.go{offset-rotate:0deg;animation:go linear infinite}@media(prefers-reduced-motion:reduce){.go{display:none}}</style>
+<defs>
+</defs>
+<path d="M20 114H232" stroke="currentColor" stroke-width="6.5"/>
+<text x="20" y="98" font-size="15" font-weight="600" text-anchor="start" fill="currentColor">考え</text>
+<text x="232" y="44" font-size="15" font-weight="600" text-anchor="start" fill="currentColor">表</text>
+<path d="M232 62V166" stroke="currentColor" stroke-width="1.2"/>
+<path d="M232 62H360" stroke="currentColor" stroke-width="1.2"/>
+<path d="M264 62V166" stroke="currentColor" stroke-width="1.2"/>
+<path d="M232 88H360" stroke="currentColor" stroke-width="1.2"/>
+<path d="M296 62V166" stroke="currentColor" stroke-width="1.2"/>
+<path d="M232 114H360" stroke="currentColor" stroke-width="1.2"/>
+<path d="M328 62V166" stroke="currentColor" stroke-width="1.2"/>
+<path d="M232 140H360" stroke="currentColor" stroke-width="1.2"/>
+<path d="M360 62V166" stroke="currentColor" stroke-width="1.2"/>
+<path d="M232 166H360" stroke="currentColor" stroke-width="1.2"/>
+<circle cx="248" cy="75" r="4" fill="currentColor"/>
+<path d="M276 75h8" stroke="currentColor" stroke-width="1.2" stroke-opacity="0.5"/>
+<path d="M308 75h8" stroke="currentColor" stroke-width="1.2" stroke-opacity="0.5"/>
+<circle cx="344" cy="75" r="4" fill="currentColor"/>
+<path d="M244 101h8" stroke="currentColor" stroke-width="1.2" stroke-opacity="0.5"/>
+<path d="M276 101h8" stroke="currentColor" stroke-width="1.2" stroke-opacity="0.5"/>
+<circle cx="312" cy="101" r="4" fill="currentColor"/>
+<path d="M340 101h8" stroke="currentColor" stroke-width="1.2" stroke-opacity="0.5"/>
+<path d="M244 127h8" stroke="currentColor" stroke-width="1.2" stroke-opacity="0.5"/>
+<circle cx="280" cy="127" r="4" fill="currentColor"/>
+<path d="M308 127h8" stroke="currentColor" stroke-width="1.2" stroke-opacity="0.5"/>
+<path d="M340 127h8" stroke="currentColor" stroke-width="1.2" stroke-opacity="0.5"/>
+<circle cx="248" cy="153" r="4" fill="currentColor"/>
+<path d="M276 153h8" stroke="currentColor" stroke-width="1.2" stroke-opacity="0.5"/>
+<path d="M308 153h8" stroke="currentColor" stroke-width="1.2" stroke-opacity="0.5"/>
+<path d="M328 140h32v26h-32z" stroke="var(--alarm)" stroke-width="2.5"/>
+<path d="M360 114C470 114 410 44 548 44" stroke="currentColor" stroke-width="1.2"/>
+<text x="564" y="42" font-size="15" font-weight="600" text-anchor="start" fill="currentColor">コード</text>
+<text x="564" y="61" font-size="13" font-weight="400" text-anchor="start" fill="currentColor" fill-opacity="0.6">表を引く</text>
+<circle class="go" r="5" fill="currentColor" style="offset-path:path('M360 114C470 114 410 44 548 44');animation-duration:4s;animation-delay:-0.73333335s"/>
+<path d="M360 114C470 114 410 114 548 114" stroke="currentColor" stroke-width="1.2"/>
+<text x="564" y="112" font-size="15" font-weight="600" text-anchor="start" fill="currentColor">図</text>
+<text x="564" y="131" font-size="13" font-weight="400" text-anchor="start" fill="currentColor" fill-opacity="0.6">表から描く</text>
+<circle class="go" r="5" fill="currentColor" style="offset-path:path('M360 114C470 114 410 114 548 114');animation-duration:4s;animation-delay:-1.9s"/>
+<path d="M360 114C470 114 410 184 548 184" stroke="currentColor" stroke-width="1.2"/>
+<text x="564" y="182" font-size="15" font-weight="600" text-anchor="start" fill="currentColor">試験</text>
+<text x="564" y="201" font-size="13" font-weight="400" text-anchor="start" fill="currentColor" fill-opacity="0.6">全部のマスをたどる</text>
+<circle class="go" r="5" fill="currentColor" style="offset-path:path('M360 114C470 114 410 184 548 184');animation-duration:4s;animation-delay:-3.0666666s"/>
+<path d="M548 252H434C374 252 344 252 344 172" stroke="var(--alarm)" stroke-width="1.2"/>
+<text x="564" y="250" font-size="15" font-weight="600" text-anchor="start" fill="currentColor">不具合が見つかった</text>
+<text x="564" y="269" font-size="13" font-weight="400" text-anchor="start" fill="currentColor" fill-opacity="0.6">先に、無かったマスを足す</text>
+<circle class="go" r="7.5" fill="currentColor" style="offset-path:path('M20 114H232');animation-duration:4s;animation-delay:-0s"/>
+</svg>

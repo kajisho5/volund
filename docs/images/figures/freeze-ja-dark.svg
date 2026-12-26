@@ -1,0 +1,40 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 320" width="760" height="320" fill="none" color="#eceef1" style="--alarm:#ff522e" font-family="Geist,'Hiragino Sans','Noto Sans JP','Noto Sans CJK JP','Yu Gothic UI',sans-serif" role="img">
+<title>音をためるボタンの、全部のマス。横は 3 つの様子：切れている、ためている、いっぱい。縦は 4 つの出来事：押す、いっぱいになる、再生が止まる、離す。いっぱいのときに再生が止まると、またためるところから始まる</title>
+<style></style>
+<defs>
+</defs>
+<path d="M311 26A11 11 0 0 1 322 37A11 11 0 0 1 311 48A11 11 0 0 1 300 37A11 11 0 0 1 311 26" stroke="currentColor" stroke-width="1.2" stroke-opacity="0.5"/>
+<text x="300" y="74" font-size="15" font-weight="600" text-anchor="start" fill="currentColor">切れている</text>
+<path d="M471 26A11 11 0 0 1 482 37A11 11 0 0 1 471 48A11 11 0 0 1 460 37A11 11 0 0 1 471 26" stroke="currentColor" stroke-width="1.2" stroke-opacity="0.5"/>
+<path d="M471 26A11 11 0 0 1 482 37A11 11 0 0 1 471 48" stroke="currentColor" stroke-width="4"/>
+<text x="460" y="74" font-size="15" font-weight="600" text-anchor="start" fill="currentColor">ためている</text>
+<path d="M631 26A11 11 0 0 1 642 37A11 11 0 0 1 631 48A11 11 0 0 1 620 37A11 11 0 0 1 631 26" stroke="currentColor" stroke-width="1.2" stroke-opacity="0.5"/>
+<path d="M631 26A11 11 0 0 1 642 37A11 11 0 0 1 631 48A11 11 0 0 1 620 37A11 11 0 0 1 631 26" stroke="currentColor" stroke-width="4"/>
+<text x="620" y="74" font-size="15" font-weight="600" text-anchor="start" fill="currentColor">いっぱい</text>
+<path d="M20 88H740" stroke="currentColor" stroke-width="1.2" stroke-opacity="0.5"/>
+<text x="20" y="123" font-size="13" font-weight="400" text-anchor="start" fill="currentColor">ボタンを押す</text>
+<path d="M311 107A11 11 0 0 1 322 118A11 11 0 0 1 311 129A11 11 0 0 1 300 118A11 11 0 0 1 311 107" stroke="currentColor" stroke-width="1.2" stroke-opacity="0.5"/>
+<path d="M311 107A11 11 0 0 1 322 118A11 11 0 0 1 311 129" stroke="currentColor" stroke-width="4"/>
+<path d="M471 107A11 11 0 0 1 482 118A11 11 0 0 1 471 129A11 11 0 0 1 460 118A11 11 0 0 1 471 107" stroke="currentColor" stroke-width="1.2" stroke-opacity="0.15"/>
+<path d="M471 107A11 11 0 0 1 482 118A11 11 0 0 1 471 129" stroke="currentColor" stroke-width="4" stroke-opacity="0.3"/>
+<path d="M631 107A11 11 0 0 1 642 118A11 11 0 0 1 631 129A11 11 0 0 1 620 118A11 11 0 0 1 631 107" stroke="currentColor" stroke-width="1.2" stroke-opacity="0.15"/>
+<path d="M631 107A11 11 0 0 1 642 118A11 11 0 0 1 631 129A11 11 0 0 1 620 118A11 11 0 0 1 631 107" stroke="currentColor" stroke-width="4" stroke-opacity="0.3"/>
+<text x="20" y="177" font-size="13" font-weight="400" text-anchor="start" fill="currentColor">いっぱいになる</text>
+<path d="M311 161A11 11 0 0 1 322 172A11 11 0 0 1 311 183A11 11 0 0 1 300 172A11 11 0 0 1 311 161" stroke="currentColor" stroke-width="1.2" stroke-opacity="0.15"/>
+<path d="M471 161A11 11 0 0 1 482 172A11 11 0 0 1 471 183A11 11 0 0 1 460 172A11 11 0 0 1 471 161" stroke="currentColor" stroke-width="1.2" stroke-opacity="0.5"/>
+<path d="M471 161A11 11 0 0 1 482 172A11 11 0 0 1 471 183A11 11 0 0 1 460 172A11 11 0 0 1 471 161" stroke="currentColor" stroke-width="4"/>
+<path d="M631 161A11 11 0 0 1 642 172A11 11 0 0 1 631 183A11 11 0 0 1 620 172A11 11 0 0 1 631 161" stroke="currentColor" stroke-width="1.2" stroke-opacity="0.15"/>
+<path d="M631 161A11 11 0 0 1 642 172A11 11 0 0 1 631 183A11 11 0 0 1 620 172A11 11 0 0 1 631 161" stroke="currentColor" stroke-width="4" stroke-opacity="0.3"/>
+<text x="20" y="231" font-size="13" font-weight="400" text-anchor="start" fill="currentColor">再生が止まる</text>
+<path d="M311 215A11 11 0 0 1 322 226A11 11 0 0 1 311 237A11 11 0 0 1 300 226A11 11 0 0 1 311 215" stroke="currentColor" stroke-width="1.2" stroke-opacity="0.15"/>
+<path d="M471 215A11 11 0 0 1 482 226A11 11 0 0 1 471 237A11 11 0 0 1 460 226A11 11 0 0 1 471 215" stroke="currentColor" stroke-width="1.2" stroke-opacity="0.15"/>
+<path d="M471 215A11 11 0 0 1 482 226A11 11 0 0 1 471 237" stroke="currentColor" stroke-width="4" stroke-opacity="0.3"/>
+<path d="M631 215A11 11 0 0 1 642 226A11 11 0 0 1 631 237A11 11 0 0 1 620 226A11 11 0 0 1 631 215" stroke="currentColor" stroke-width="1.2" stroke-opacity="0.5"/>
+<path d="M631 215A11 11 0 0 1 642 226A11 11 0 0 1 631 237" stroke="currentColor" stroke-width="4"/>
+<text x="656" y="222" font-size="13" font-weight="400" text-anchor="start" fill="currentColor" fill-opacity="0.6">記憶は空。</text>
+<text x="656" y="240" font-size="13" font-weight="400" text-anchor="start" fill="currentColor" fill-opacity="0.6">ためなおす</text>
+<text x="20" y="285" font-size="13" font-weight="400" text-anchor="start" fill="currentColor">ボタンを離す</text>
+<path d="M311 269A11 11 0 0 1 322 280A11 11 0 0 1 311 291A11 11 0 0 1 300 280A11 11 0 0 1 311 269" stroke="currentColor" stroke-width="1.2" stroke-opacity="0.15"/>
+<path d="M471 269A11 11 0 0 1 482 280A11 11 0 0 1 471 291A11 11 0 0 1 460 280A11 11 0 0 1 471 269" stroke="currentColor" stroke-width="1.2" stroke-opacity="0.5"/>
+<path d="M631 269A11 11 0 0 1 642 280A11 11 0 0 1 631 291A11 11 0 0 1 620 280A11 11 0 0 1 631 269" stroke="currentColor" stroke-width="1.2" stroke-opacity="0.5"/>
+</svg>

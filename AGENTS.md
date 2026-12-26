@@ -40,7 +40,7 @@ A framework for audio plugins. All of it is written in Rust (1.91 or later), wit
 | `src/platform/` | The small pieces that are missing when linking without an OS development kit (added only by `volund forge`) |
 | `tool/` | The `volund` command. `host/` is the host for the checks, `kit/` lists the names of OS functions and where they are, `template/` holds the templates, `explain.toml` explains the check codes, `tests/` tests the parts inside. It carries all of `src/` within it, so when you add a file there, add it to `source.rs` too |
 | `tests/` | Tests that run `volund` the way people do. `temper/products/` holds samples that are broken on purpose |
-| `docs/ai.md`, `docs/parts.md`, `docs/window.md`, `docs/looks.md` | The guide for AI agents that make products, the list of DSP parts, how to choose and make window parts, and the names of the parts added since (the last one is written from the code). When you change a setting, a command, a check or a part, correct them (the `guide` tests find what disagrees) |
+| `docs/ai.md`, `docs/parts.md`, `docs/window.md`, `docs/looks.md`, `docs/blueprint.md` | The guide for AI agents that make products, the list of DSP parts, how to choose and make window parts, the names of the parts added since (written from the code), and how to write a blueprint. When you change a setting, a command, a check or a part, correct them (the `guide` tests find what disagrees) |
 
 ## How to check
 

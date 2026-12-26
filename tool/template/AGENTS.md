@@ -9,6 +9,8 @@ volund docs guide
 
 Filters, distortion, compressors, reverb and other parts are in `volund docs parts`: look there before you write your own. Look anything else up by word, as in `volund docs latency`.
 
+Before you make something new, or add something that moves between states (a button that stays on, a recording, a voice), write its blueprint first. How to do it is in `volund docs blueprint`.
+
 ## Where to make changes
 
 | File | Contents |

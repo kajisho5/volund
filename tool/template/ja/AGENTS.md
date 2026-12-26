@@ -9,6 +9,8 @@ volund docs guide --lang ja
 
 フィルター・歪み・コンプ・残響などの部品は `volund docs parts --lang ja` にあるので、自分で書く前に探す。ほかは、`volund docs latency --lang ja` のように言葉で引く。
 
+新しいものを作る前や、様子が変わるもの（入ったままのボタン、録音、声など）を足す前に、先に設計図を書く。書き方は `volund docs blueprint --lang ja` にある。
+
 ## 直す場所
 
 | ファイル | 中身 |

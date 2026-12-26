@@ -4,11 +4,12 @@ use crate::scene::{Scene, between};
 use crate::{has_japanese, json, only, summary, text, texts, value::Value};
 
 /// Name, Japanese, English
-const BOOKS: [(&str, &str, &str); 5] = [
+const BOOKS: [(&str, &str, &str); 6] = [
     ("guide", include_str!("../docs/ja/ai.md"), include_str!("../docs/ai.md")),
     ("parts", include_str!("../docs/ja/parts.md"), include_str!("../docs/parts.md")),
     ("window", include_str!("../docs/ja/window.md"), include_str!("../docs/window.md")),
     ("looks", include_str!("../docs/ja/looks.md"), include_str!("../docs/looks.md")),
+    ("blueprint", include_str!("../docs/ja/blueprint.md"), include_str!("../docs/blueprint.md")),
     ("spec", include_str!("../docs/ja/spec.md"), include_str!("../docs/spec.md")),
 ];
 

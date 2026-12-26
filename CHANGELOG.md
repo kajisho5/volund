@@ -21,6 +21,7 @@ The first release.
 - Put several products into one file per format. Every host lists each of them, and the file is hardly larger than that of one product.
 - Leave the window out for games and other programs with `volund forge --no-window`. The file gets about 40 % smaller, and the sound is the same.
 - Make a program that runs without a DAW, for Windows, macOS and Linux, with `volund forge --format app`. It has the same window and the same sound as the plugin, and a row below the window for choosing the devices.
+- Write a blueprint before the code: `volund docs blueprint` shows how, with tables that leave no case out and a test that visits them all.
 - Put a plugin where your DAW looks with `volund forge --install`, and take it out again with `--uninstall`.
 
 **What to know before you use it**

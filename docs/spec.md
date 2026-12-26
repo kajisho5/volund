@@ -1754,8 +1754,8 @@ The documents are inside `volund` as well. You always read the text for the vers
 
 | Command | What it prints |
 | --- | --- |
-| `volund docs` | The chapters of the five books |
-| `volund docs guide` | A whole book. `guide` is the guide for AI agents, `parts` the DSP parts, `window` the window parts, `looks` more names for look, `spec` this specification |
+| `volund docs` | The chapters of the six books |
+| `volund docs guide` | A whole book. `guide` is the guide for AI agents, `parts` the DSP parts, `window` the window parts, `looks` more names for look, `blueprint` how to write a blueprint, `spec` this specification |
 | `volund docs spec 5.5` | Only that chapter. With `5`, 5.1 and the rest come along |
 | `volund docs hold` | The places with that word |
 | `volund docs spec tail` | Searches inside one book |

@@ -5,7 +5,7 @@ use crate::scene::{Scene, between};
 use std::fs;
 use std::path::Path;
 
-const PAIRS: [(&str, &str, &str, &str); 9] = [
+const PAIRS: [(&str, &str, &str, &str); 10] = [
     ("docs/ja/ai.md", include_str!("../docs/ja/ai.md"), "docs/ai.md", include_str!("../docs/ai.md")),
     ("docs/ja/spec.md", include_str!("../docs/ja/spec.md"), "docs/spec.md", include_str!("../docs/spec.md")),
     ("docs/ja/parts.md", include_str!("../docs/ja/parts.md"), "docs/parts.md", include_str!("../docs/parts.md")),
@@ -15,6 +15,7 @@ const PAIRS: [(&str, &str, &str, &str); 9] = [
     ("AGENTS.ja.md", include_str!("../AGENTS.ja.md"), "AGENTS.md", include_str!("../AGENTS.md")),
     ("CONTRIBUTING.ja.md", include_str!("../CONTRIBUTING.ja.md"), "CONTRIBUTING.md", include_str!("../CONTRIBUTING.md")),
     ("CHANGELOG.ja.md", include_str!("../CHANGELOG.ja.md"), "CHANGELOG.md", include_str!("../CHANGELOG.md")),
+    ("docs/ja/blueprint.md", include_str!("../docs/ja/blueprint.md"), "docs/blueprint.md", include_str!("../docs/blueprint.md")),
 ];
 const README: (&str, &str) = (include_str!("../README.ja.md"), include_str!("../README.md"));
 

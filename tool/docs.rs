@@ -7,11 +7,12 @@ use crate::value::{Value, table};
 use std::collections::BTreeSet;
 
 /// Name, Japanese, English
-const BOOKS: [(&str, &str, &str); 5] = [
+const BOOKS: [(&str, &str, &str); 6] = [
     ("guide", include_str!("../docs/ja/ai.md"), include_str!("../docs/ai.md")),
     ("parts", include_str!("../docs/ja/parts.md"), include_str!("../docs/parts.md")),
     ("window", include_str!("../docs/ja/window.md"), include_str!("../docs/window.md")),
     ("looks", include_str!("../docs/ja/looks.md"), include_str!("../docs/looks.md")),
+    ("blueprint", include_str!("../docs/ja/blueprint.md"), include_str!("../docs/blueprint.md")),
     ("spec", include_str!("../docs/ja/spec.md"), include_str!("../docs/spec.md")),
 ];
 /// The number of chapters shown by a search
@@ -20,7 +21,7 @@ const SHOWN: usize = 8;
 const LONG: usize = 12;
 
 pub fn options() -> Vec<Opt> {
-    vec![Opt::flag("WORD", pick("guide・parts・window・looks・spec と章の番号か、探す言葉", "guide, parts, window, looks or spec and a chapter, or words to look for")).many()]
+    vec![Opt::flag("WORD", pick("guide・parts・window・looks・blueprint・spec と章の番号か、探す言葉", "guide, parts, window, looks, blueprint or spec and a chapter, or words to look for")).many()]
 }
 
 /// A stretch that begins at a heading with a number. For the part before the first chapter, the number is empty
