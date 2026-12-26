@@ -1,6 +1,7 @@
 //! volund temper (docs/spec.md, chapter 15). Do the samples broken on purpose fail with the intended code, and do the correct ones all pass?
 //!
-//! F01 and F02 are tried only when the official checkers are found in PATH or through VOLUND_CLAP_VALIDATOR and VOLUND_VST3_VALIDATOR
+//! F01 and F02 are tried only when the official checkers are found in PATH or through VOLUND_CLAP_VALIDATOR and VOLUND_VST3_VALIDATOR. F03 is tried on macOS,
+//! and tests/guide.rs does so with every kind of product
 
 use crate::scene::{Scene, replaced};
 #[cfg(target_os = "linux")]
@@ -412,6 +413,25 @@ fn the_official_vst3_check() {
     }
 }
 
+/// An AU that macOS cannot open. auval says so, and nothing stays in the folder of the user
+#[cfg(target_os = "macos")]
+#[test]
+fn the_official_au_check() {
+    let parent = Scene::new();
+    parent.json(&["new", "dull-blade"], 0);
+    let product = Scene { root: parent.path("dull-blade") };
+    product.json(&["forge"], 0);
+    assert_eq!(product.json(&["temper", "--only", "F03"], 0).at("skipped").list(), []);
+    let list = "build/Dull Blade.component/Contents/Info.plist";
+    let now = product.text(list);
+    let entry = crate::scene::between(now.split_once("factoryFunction</key>").unwrap().1, "<string>", "</string>");
+    product.put(list, replaced(&now, &format!("<string>{entry}</string>"), "<string>NoSuchFunction</string>"));
+    let data = product.json(&["temper", "--only", "F03"], 1);
+    assert!(text(only(&data), "found").starts_with("AU: "), "{}", data.pretty());
+    let there = Path::new(&env::var_os("HOME").unwrap()).join("Library/Audio/Plug-Ins/Components/Dull Blade.component");
+    assert!(!there.exists());
+}
+
 // ---- The commands ----
 
 /// A product with the sample name placed in build/ as if forge had made it
@@ -451,7 +471,7 @@ fn build(scene: &Scene, name: &str) {
 }
 fn without_validators(scene: &Scene, words: &[&str]) -> Value {
     let mut command = scene.volund(&[&["temper", "--json"], words].concat());
-    told(command.env("VOLUND_CLAP_VALIDATOR", "/nowhere").env("VOLUND_VST3_VALIDATOR", "/nowhere"), 0)
+    told(command.env("VOLUND_CLAP_VALIDATOR", "/nowhere").env("VOLUND_VST3_VALIDATOR", "/nowhere").env("VOLUND_AU_VALIDATOR", "/nowhere"), 0)
 }
 
 #[test]

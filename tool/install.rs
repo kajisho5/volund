@@ -54,6 +54,14 @@ fn contents(path: &Path) -> Result<Vec<(PathBuf, Vec<u8>)>, Trouble> {
     }
     Ok(all)
 }
+/// Copies a bundle, or the one file
+fn copy(from: &Path, to: &Path) -> Result<(), Trouble> {
+    for (file, data) in contents(from)? {
+        let inside = file.strip_prefix(from).unwrap_or(Path::new(""));
+        files::put(&if inside.as_os_str().is_empty() { to.to_path_buf() } else { to.join(inside) }, &data, true)?;
+    }
+    Ok(())
+}
 /// The fingerprint of what is there. None if there is nothing, or if it cannot be read
 fn mark(path: &Path) -> Option<u64> {
     let all = contents(path).ok()?;
@@ -144,11 +152,7 @@ pub fn install(project: &Project, build: &Path, made: &[(&'static str, PathBuf)]
             }
         }
         for (_, from, to) in &goals {
-            for (file, data) in contents(from)? {
-                let inside = file.strip_prefix(from).unwrap_or(Path::new(""));
-                let to = if inside.as_os_str().is_empty() { to.clone() } else { to.join(inside) };
-                files::put(&to, &data, true)?;
-            }
+            copy(from, to)?;
             record.forget(to);
             record.all.extend(mark(to).map(|mark| (mark, to.clone())));
         }
@@ -158,6 +162,26 @@ pub fn install(project: &Project, build: &Path, made: &[(&'static str, PathBuf)]
         Ok(()) => Ok(goals.into_iter().map(|(format, _, to)| (format, to)).collect()),
         Err(why) => trouble(report, why),
     }
+}
+
+/// macOS opens an AU only from the folders it looks in. So it is there for as long as `work` takes, and then it is taken out again.
+/// If the same one is there already it stays, and another one is not touched. Err says why nothing was done, or what was left behind
+pub fn lend<T>(au: &Path, var: Var, work: impl FnOnce() -> T) -> Result<T, String> {
+    let name = au.file_name().unwrap_or_default();
+    let own = folder("macos", "au", var).ok_or_else(|| say!("環境変数 HOME がない", "the environment variable HOME is missing"))?;
+    let (own, shared) = (own.join(name), Path::new("/Library/Audio/Plug-Ins/Components").join(name));
+    let inside = |path: &Path| contents(path).map(|all| all.into_iter().map(|(file, data)| (file.strip_prefix(path).map(Path::to_path_buf), data)).collect::<Vec<_>>());
+    let is_same = |path: &Path| matches!((inside(au), inside(path)), (Ok(new), Ok(old)) if new == old);
+    if let Some(old) = [&shared, &own].into_iter().find(|path| is_there(path) && !is_same(path)) {
+        return Err(say!("{0} に、別のビルドが入っている。volund forge --install で新しくする", "{0} is another build; volund forge --install brings it up to date", old.display()));
+    }
+    if is_there(&shared) || is_there(&own) {
+        return Ok(work());
+    }
+    let bad = |Trouble { file, why }: Trouble| say!("{0} を読み書きできない（{why}）", "cannot read or write {0} ({why})", file.display());
+    let done = copy(au, &own).map(|()| work());
+    files::remove(&own).map_err(bad)?;
+    done.map_err(bad)
 }
 
 /// Takes out what install() put there, and any build of this product under its present name. Returns what was taken out

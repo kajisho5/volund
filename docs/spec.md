@@ -1397,6 +1397,7 @@ Only what matters for reading the results is written here.
 - R05: it fails if memory keeps growing every time after the 50th.
 - U04: reads back every text the window drew, with its place. Values are the defaults, both ends, two points in between and every step; all pages and the opened lists are included. Overlap is judged only between different parts.
 - F01: for products whose only parameter is Bypass, `param-set-events` and `param-set-no-cookies` are not counted. These two always send the value that is already set and then complain that nothing changed, so no such product can pass them.
+- F03: macOS opens an AU only from the folders it looks in. So `temper` puts the build into `~/Library/Audio/Plug-Ins/Components`, runs `auval`, and takes it out again. If the same build is there already, it stays. If another build is there, or in the folder for all users, nothing is touched and the check is skipped: `volund forge --install` brings it up to date. macOS remembers the build that was there before, and `auval` would pass that one. So `AudioComponentRegistrar`, the program that keeps the list, is stopped first. It starts by itself and reads the folders again. Only one AU is looked at at a time.
 - If a single call takes more than 10 seconds, or one check more than 600, it is taken as never ending and stopped.
 - Only checks whose limit is a single number can be relaxed with `temper.allow`.
 

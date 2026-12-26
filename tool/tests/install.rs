@@ -3,7 +3,7 @@
 use super::good;
 use super::scene::{SPEC, between, example};
 use crate::files;
-use crate::install::{folder, install, uninstall};
+use crate::install::{folder, install, lend, uninstall};
 use crate::report::Report;
 use std::env::consts::OS;
 use std::ffi::OsString;
@@ -39,6 +39,42 @@ fn no_home() {
             assert_eq!(folder(os, "vst3", &|_| value.map(OsString::from)), None);
         }
     }
+}
+
+/// auval finds the AU while it looks at it, and afterwards the folder is as it was. What the user has there is never touched
+#[test]
+fn lending_an_au() {
+    let top = std::env::temp_dir().join(format!("volund 貸す {}", std::process::id()));
+    let _ = fs::remove_dir_all(&top);
+    let home = top.join("home");
+    let var = |_: &str| Some(home.clone().into_os_string());
+    // With the separators of this OS, as in the message
+    let (au, there) = (top.join("build/One.component"), folder("macos", "au", &var).unwrap().join("One.component"));
+    assert_eq!(there, home.join("Library/Audio/Plug-Ins/Components/One.component"));
+    let put = |at: &Path, text: &str| {
+        for name in ["Contents/Info.plist", "Contents/MacOS/One"] {
+            files::put(&at.join(name), format!("{name} {text}").as_bytes(), true).unwrap_or_else(|_| panic!("{at:?}"));
+        }
+    };
+    let read = || ["Contents/Info.plist", "Contents/MacOS/One"].map(|name| fs::read_to_string(there.join(name)).unwrap_or_default());
+    let new = ["Contents/Info.plist new", "Contents/MacOS/One new"].map(str::to_string);
+    put(&au, "new");
+    assert_eq!(lend(&au, &var, read), Ok(new.clone()));
+    assert!(!there.exists() && au.exists());
+
+    put(&there, "new"); // the same one was installed: it stays
+    assert_eq!(lend(&au, &var, read), Ok(new));
+    assert!(there.exists());
+
+    put(&there, "old"); // an older one: nothing is done
+    let why = lend(&au, &var, || panic!("it was looked at")).unwrap_err();
+    assert!(why.contains(there.to_str().unwrap()) && why.contains("volund forge --install"), "{why}");
+    assert_eq!(read(), ["Contents/Info.plist old", "Contents/MacOS/One old"]);
+
+    assert!(lend(&au, &|_| None, || ()).unwrap_err().contains("HOME"));
+    fs::remove_dir_all(&there).unwrap();
+    assert!(lend(&top.join("none.component"), &var, || ()).is_err());
+    fs::remove_dir_all(&top).unwrap();
 }
 
 /// On every OS: puts it there, replaces it, leaves what others put there, and takes it out

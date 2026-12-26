@@ -14,16 +14,16 @@ use crate::report::{Done, FAILED, PERSON, Problem, Report, STOPPED, Stop, USAGE}
 use crate::songs::{self, Record};
 use crate::text::{is_english, pick, say};
 use crate::value::{Value, table};
-use crate::{AS_HOST, check, forge};
+use crate::{AS_HOST, check, forge, install};
 use std::env;
 use std::ffi::OsString;
-use std::fs::File;
+use std::fs::{File, TryLockError};
 use std::io::{self, ErrorKind, Read as _};
 use std::path::{self, Path, PathBuf};
 use std::process::Command;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::thread;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 const CODES: [&str; 48] = [
     "C01", "C02", "C03", "C04", "C05", "C06", "C07", //
@@ -44,13 +44,13 @@ const SOUND: [&str; 20] = [
 /// These measure time, so they do not run at the same time as other items
 const TIMED: [&str; 2] = ["S07", "S11"];
 /// The items whose limit is a single number
-const NUMERIC: [&str; 22] = [
+const NUMERIC: [&str; 23] = [
     "S01", "S02", "S03", "S04", "S05", "S07", "S08", "S09", "S10", "S11", "S13", "S14", "S16", "S17", "S18", "S19", "P01", "P02", "R01", "R05",
-    "F01", "F02",
+    "F01", "F02", "F03",
 ];
 /// What must pass before recording: the same song always sounds the same, the values are finite, and earlier songs can be opened
 const BEFORE_RECORD: [&str; 3] = ["S10", "P01", "P04"];
-const VALIDATORS: [(&str, &str); 2] = [("F01", "clap"), ("F02", "vst3")];
+const VALIDATORS: [(&str, &str); 3] = [("F01", "clap"), ("F02", "vst3"), ("F03", "au")];
 const PATIENCE: u64 = 600; // if one item does not end within this many seconds, it is cut off
 
 /// When Bypass is the only knob, clap-validator always sends the same value as now and says "it does not change". Every product would fail, so these are not counted
@@ -71,7 +71,7 @@ pub fn not_yet(code: &str) -> Option<&'static str> {
     Some(match code {
         "S15" => pick("録音スイッチを、まだ作っていない", "the recording switch is not implemented yet"),
         "F03" if !cfg!(target_os = "macos") => pick("auval は macOS にしかない", "auval exists only on macOS"),
-        "P05" | "R02" | "R03" | "R04" | "F03" => pick("この検査を、まだ作っていない", "this check is not implemented yet"),
+        "P05" | "R02" | "R03" | "R04" => pick("この検査を、まだ作っていない", "this check is not implemented yet"),
         "F04" | "F05" => pick("AAX を作る部分は、まだない", "building AAX is not implemented yet"),
         "U01" | "U06" => pick("自分で書く画面（ui/index.html）を、まだ作っていない", "your own window (ui/index.html) is not implemented yet"),
         "U03" | "U05" => pick("この検査を、まだ作っていない", "this check is not implemented yet"),
@@ -105,8 +105,9 @@ pub fn run(args: &Args, report: &mut Report) -> Done<()> {
 
     let mut results = Vec::new();
     if codes.iter().any(|code| !code.starts_with('C')) {
-        let files = built(&project, report)?;
-        let mut session = Session { files, codes: &codes, limits, hints: hints(&project, &lock), only_bypass: project.params.len() == 1, report };
+        let mut files = built(&project, report)?;
+        files.extend(built_au(&project).filter(|_| codes.contains(&"F03")));
+        let mut session = Session { files, codes: &codes, limits, hints: hints(&project, &lock), only_bypass: project.params.len() == 1, au: au(&lock), report };
         results = session.inspect();
     }
     if codes.contains(&"S14") {
@@ -160,7 +161,7 @@ type Files = Vec<(&'static str, PathBuf)>;
 
 /// build/, or if it has nothing for this computer, build/<the name of this computer>/ (when it was made on another computer with forge --target)
 pub fn built(project: &Project, report: &mut Report) -> Done<Files> {
-    let wanted = VALIDATORS.map(|one| one.1).into_iter().filter(|format| project.formats.iter().any(|one| one == format));
+    let wanted = ["clap", "vst3"].into_iter().filter(|format| project.formats.iter().any(|one| one == format));
     let wanted: Vec<_> = wanted.map(|format| (format, format!("{}{}", project.name, forge::suffix(format).unwrap_or_default()))).collect();
     let own = Target::here().map(|target| format!("build/{}", target.name));
     let is_here = |folder: &str, format: &str, name: &str| is_for_here(&project.root.join(folder), name, &project.name, format);
@@ -180,6 +181,14 @@ pub fn built(project: &Project, report: &mut Report) -> Done<Files> {
         report.skip(format, why);
     }
     Ok(made.into_iter().map(|(format, place)| (format, project.root.join(place))).collect())
+}
+/// The AU, if there is one. The small host does not open it: only the official checker of macOS (F03) looks at it
+fn built_au(project: &Project) -> Option<(&'static str, PathBuf)> {
+    let name = format!("{}{}", project.name, forge::suffix("au")?);
+    let folders = ["build".to_string()].into_iter().chain(Target::here().map(|target| format!("build/{}", target.name)));
+    let is_wanted = cfg!(target_os = "macos") && project.formats.iter().any(|one| one == "au");
+    let folder = folders.map(|folder| project.root.join(folder)).find(|folder| is_wanted && is_for_here(folder, &name, &project.name, "au"))?;
+    Some(("au", folder.join(name)))
 }
 /// Is file in folder for this computer? false if it is for another system or CPU. Whether it is broken shows when it is opened (F01 and F02)
 fn is_for_here(folder: &Path, file: &str, name: &str, format: &str) -> bool {
@@ -207,6 +216,11 @@ fn hints(project: &Project, lock: &Lock) -> Vec<OsString> {
         hints.extend(["--actions".into(), ids.into()]);
     }
     hints
+}
+
+/// How auval is told which AU to look at: the kind, the code of the product and the code of the maker
+fn au(lock: &Lock) -> [String; 3] {
+    ["au_type", "au_subtype", "maker"].map(|name| lock.id(name).to_string())
 }
 
 // ---- Checking ----
@@ -274,6 +288,7 @@ struct Session<'a> {
     limits: Vec<(&'static str, f64)>, // the relaxed limits
     hints: Vec<OsString>,
     only_bypass: bool, // is Bypass the only knob?
+    au: [String; 3],
     report: &'a mut Report,
 }
 
@@ -337,7 +352,8 @@ impl Session<'_> {
         if needed.is_empty() {
             return Vec::new();
         }
-        let mut results = self.ask_all(&self.files.iter().map(|file| ("open", file.0, RATES[0])).collect::<Vec<_>>());
+        let formats = self.files.iter().map(|file| file.0).filter(|format| *format != "au");
+        let mut results = self.ask_all(&formats.map(|format| ("open", format, RATES[0])).collect::<Vec<_>>());
         let opened: Vec<&str> = results.iter().filter(|one| !one.is("failed")).map(|one| one.format).collect();
         let jobs: Vec<Job> = needed.into_iter().flat_map(|code| opened.iter().map(move |format| (code, *format, RATES[0]))).collect();
         results.extend(self.ask_all(&jobs));
@@ -368,28 +384,37 @@ impl Session<'_> {
         Outcome { code, format, rate: Some(rate), said: ask_host(args) }
     }
 
-    /// F01 and F02: the official checkers
+    /// F01 to F03: the official checkers
     fn validate(&self, code: &str, format: &str, file: &Path) -> Value {
-        let (variable, name) = (format!("VOLUND_{}_VALIDATOR", format.to_uppercase()), format!("{format}-validator"));
+        let (variable, name) = (format!("VOLUND_{}_VALIDATOR", format.to_uppercase()), if format == "au" { "auval".into() } else { format!("{format}-validator") });
         // the folder it runs in changes below, so if the place of the tool is given from the current folder, it is resolved first
         let program = env::var_os(&variable).map_or(PathBuf::from(&name), PathBuf::from);
         let program = if program.components().count() > 1 { path::absolute(&program).unwrap_or(program) } else { program };
-        let mut tool = Command::new(program);
-        if format == "clap" {
-            tool.args(["validate", "--json"]);
-        }
         // vst3-validator on Windows can only open places written in plain letters and digits. So it runs from right next to the file and gets only the name
         let folder = file.parent().filter(|folder| !folder.as_os_str().is_empty()).unwrap_or(Path::new("."));
-        let file = file.file_name().unwrap_or(file.as_os_str());
-        let (out, failure) = match run_tool(tool.current_dir(folder).arg(file)) {
+        let name_only = file.file_name().unwrap_or(file.as_os_str());
+        let mut tool = Command::new(&program);
+        tool.current_dir(folder);
+        let ran = match format {
+            "clap" => run_tool(tool.args(["validate", "--json"]).arg(name_only)),
+            "vst3" => run_tool(tool.arg(name_only)),
+            // whether there is such a tool is looked at before anything is put into the folder of macOS
+            _ => run_tool(Command::new(&program).arg("-h")).and_then(|_| run_auval(tool.arg("-v").args(&self.au), file)),
+        };
+        let (out, failure) = match ran {
             Ok(said) => said,
+            Err(e) if e.kind() == ErrorKind::ResourceBusy => return table([("state", "skipped".into()), ("title", e.to_string().into())]),
             Err(e) if e.kind() == ErrorKind::NotFound => {
                 let title = say!("{name} がない。環境変数 {variable} で場所を指定できる", "{name} not found; {variable} can point to it");
                 return table([("state", "skipped".into()), ("title", title.into())]);
             }
             Err(e) => (String::new(), e.to_string()),
         };
-        let failures = if format == "clap" { clap_failures(&out) } else { vst3_failures(&out) };
+        let failures = match format {
+            "clap" => clap_failures(&out),
+            "vst3" => vst3_failures(&out),
+            _ => au_failures(&out),
+        };
         let Some(mut failures) = failures.filter(|failures| failure.is_empty() || !failures.is_empty()) else {
             let found = if failure.is_empty() { say!("知らない形の結果", "an unknown form of result") } else { failure };
             return failed(say!("{name} の結果を読み取れない", "cannot read the result of {name}"), found, say!("最後まで動く", "a run to the end"));
@@ -529,8 +554,34 @@ fn run_tool(command: &mut Command) -> io::Result<(String, String)> {
     Ok((out, err.trim().lines().next_back().map_or_else(|| status.to_string(), |last| say!("{status}（{last}）", "{status} ({last})"))))
 }
 
+/// Puts the AU where macOS finds it, and lets auval look at it. ResourceBusy if another build is in the way
+fn run_auval(tool: &mut Command, au: &Path) -> io::Result<(String, String)> {
+    const LOST: &str = "didn't find the component";
+    // The list of AUs belongs to the whole computer, so only one is looked at at a time
+    let key = File::create(env::temp_dir().join("volund-auval.lock"))?;
+    process::wait_for(|| match key.try_lock() {
+        Ok(()) => Ok(Some(())),
+        Err(TryLockError::WouldBlock) => Ok(None),
+        Err(TryLockError::Error(e)) => Err(e),
+    })?;
+    let ask = || {
+        let start = Instant::now();
+        loop {
+            // The program that keeps the list still knows the build that was here before, and auval would pass that one. It reads the folders again
+            // when it starts, which it does by itself. If it is not running there is nothing to stop, so how this ends does not matter
+            process::run(Command::new("killall").args(["-9", "AudioComponentRegistrar"]), Duration::from_secs(10))?;
+            let said = run_tool(tool)?;
+            if !said.0.contains(LOST) || start.elapsed() > Duration::from_secs(30) {
+                return Ok(said);
+            }
+            thread::sleep(Duration::from_secs(1)); // it has not read them yet
+        }
+    };
+    install::lend(au, &install::var, ask).map_err(|why| io::Error::new(ErrorKind::ResourceBusy, why))?
+}
+
 /// (name, reason) of what failed. None if it cannot be read
-type Failures = Option<Vec<(String, String)>>;
+pub(crate) type Failures = Option<Vec<(String, String)>>;
 
 fn clap_failures(out: &str) -> Failures {
     let said = json::read(out)?;
@@ -545,6 +596,32 @@ fn clap_failures(out: &str) -> Failures {
         }
     }
     Some(failures)
+}
+
+/// Each part has a title below a line of ----, then the text with lines of ERROR:, then * * PASS or * * FAIL. A FATAL ERROR: ends it at once
+pub(crate) fn au_failures(out: &str) -> Failures {
+    let (mut failures, mut name, mut why, mut is_title) = (Vec::new(), "auval", "", false);
+    for line in out.lines().map(str::trim).filter(|line| !line.is_empty()) {
+        if line.starts_with("-----") {
+            is_title = true;
+            continue;
+        }
+        if line == "* * FAIL" {
+            failures.push((name.to_string(), why.to_string()));
+        } else if let Some(text) = line.strip_prefix("FATAL ERROR:") {
+            failures.push((name.to_string(), text.trim().to_string()));
+        } else if let Some(text) = line.strip_prefix("ERROR:").filter(|_| why.is_empty()) {
+            why = text.trim();
+        } else if is_title {
+            (name, why) = (line.trim_end_matches(':'), "");
+        }
+        is_title = false;
+    }
+    let (good, bad) = (out.contains("AU VALIDATION SUCCEEDED"), out.contains("AU VALIDATION FAILED"));
+    if bad && failures.is_empty() {
+        failures.push((name.to_string(), why.to_string()));
+    }
+    (good || !failures.is_empty()).then_some(failures)
 }
 
 /// They come in this order: [name], text, then [Succeeded] or [XXXXXXX Failed]
@@ -608,7 +685,7 @@ fn record(args: &Args, report: &mut Report) -> Done<()> {
         hints.extend(["--new".into(), version.into()]);
     }
 
-    let mut session = Session { files, codes: &BEFORE_RECORD, limits, hints, only_bypass: project.params.len() == 1, report };
+    let mut session = Session { files, codes: &BEFORE_RECORD, limits, hints, only_bypass: project.params.len() == 1, au: au(&lock), report };
     session.inspect();
     session.report.skipped.retain(|skipped| !BEFORE_RECORD.contains(&skipped.0)); // for example, there is no record yet
     session.passes(pick("直すまで、記録しない", "nothing is recorded until this is fixed"))?;
