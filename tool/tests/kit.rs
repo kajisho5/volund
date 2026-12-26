@@ -127,8 +127,10 @@ rust-lld: error: undefined symbol: missing
 /// A macOS file that holds the ones for 2 kinds of CPU
 #[test]
 fn two_kinds_of_mac() {
-    let part = |cpu: u32, size: usize| [&0xfeed_facf_u32.to_le_bytes()[..], &cpu.to_le_bytes(), &3_u32.to_le_bytes(), &vec![7; size]].concat();
-    let parts = [part(0x0100_0007, 20_000), part(0x0100_000c, 5)];
+    let part = |kind: [u32; 2], size: usize| [&0xfeed_facf_u32.to_le_bytes()[..], &kind[0].to_le_bytes(), &kind[1].to_le_bytes(), &vec![7; size]].concat();
+    // A program for x86-64 has a bit more in its kind than a plugin has. macOS does not start it unless the list at the front says the same
+    let kinds = [[0x0100_0007, 0x8000_0003], [0x0100_000c, 0]];
+    let parts = [part(kinds[0], 20_000), part(kinds[1], 5)];
     let macos = TARGETS.iter().find(|target| target.name == "macos").unwrap();
     let both = universal(macos, parts.to_vec());
     assert_eq!(universal(macos, vec![vec![1, 2]]), [1, 2]);
@@ -136,8 +138,11 @@ fn two_kinds_of_mac() {
     assert_eq!((number(0), number(1)), (0xcafe_babe, 2));
     for (i, at) in [(0, 1 << 14), (1, 3 << 14)] {
         let size = parts[i].len();
-        assert_eq!([2, 3, 4, 5, 6].map(|n| number(5 * i + n)), [[0x0100_0007, 0x0100_000c][i], [3, 0][i], at, size as u32, 14]);
+        assert_eq!([2, 3, 4, 5, 6].map(|n| number(5 * i + n)), [kinds[i][0], kinds[i][1], at, size as u32, 14]);
         assert!(both[at as usize..at as usize + size] == parts[i]);
     }
+    // a static library does not say its kind at the front
+    let both = universal(macos, vec![b"!<arch>\n, 1".to_vec(), b"!<arch>\n, 2".to_vec()]);
+    assert_eq!([2, 3, 7, 8].map(|i| u32::from_be_bytes(both[4 * i..4 * i + 4].try_into().unwrap())), [0x0100_0007, 3, 0x0100_000c, 0]);
     assert_eq!(cpu("aarch64-apple-darwin"), "aarch64");
 }

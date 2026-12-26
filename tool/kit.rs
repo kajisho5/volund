@@ -355,7 +355,12 @@ pub fn universal(target: &Target, mut parts: Vec<Vec<u8>>) -> Vec<u8> {
     let mut all: Vec<u8> = [0xcafe_babe, parts.len() as u32].into_iter().flat_map(u32::to_be_bytes).collect();
     let mut at = PAGE;
     for (part, triple) in parts.iter().zip(target.triples) {
-        let kind = if cpu(triple) == "x86_64" { [0x0100_0007, 3] } else { [0x0100_000c, 0] };
+        // The part itself says its kind of CPU. macOS starts a program only if the list says exactly the same. A static library does not say it
+        let kind = match part.first_chunk::<12>().map(|head| head.as_chunks::<4>().0) {
+            Some([magic, kind, more]) if u32::from_le_bytes(*magic) == 0xfeed_facf => [*kind, *more].map(u32::from_le_bytes),
+            _ if cpu(triple) == "x86_64" => [0x0100_0007, 3],
+            _ => [0x0100_000c, 0],
+        };
         // the 2 numbers of the CPU kind, place, size, alignment
         all.extend([kind[0], kind[1], at as u32, part.len() as u32, PAGE.trailing_zeros()].into_iter().flat_map(u32::to_be_bytes));
         at = (at + part.len()).next_multiple_of(PAGE);
