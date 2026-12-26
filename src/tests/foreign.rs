@@ -389,6 +389,7 @@ fn foreign_header_has_the_same_layout() {
     std::fs::create_dir_all(&folder).unwrap();
     let product = "typedef struct core_params {\n    volund_knob gain;\n    volund_saved profile;\n} core_params;\n";
     std::fs::write(folder.join("core.h"), include_str!("../../tool/core.h").replace("@PRODUCT@\n", product).replace("@HEADER@", "0x7")).unwrap();
+    std::fs::write(folder.join("volund.h"), include_str!("../../tool/library.h")).unwrap();
     for (compiler, name, standard) in [("cc", "place.c", "-std=c99"), ("cc", "place.c", "-std=c17"), ("c++", "place.cpp", "-std=c++11"), ("c++", "place.cpp", "-std=c++20")] {
         std::fs::write(folder.join(name), &code).unwrap();
         let strict = ["-Wall", "-Wextra", "-Wpedantic", "-Wconversion", "-Wshadow", "-Werror", "-o", "place"];
