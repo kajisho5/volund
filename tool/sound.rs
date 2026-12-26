@@ -395,9 +395,13 @@ fn octaves(sound: &[Vec<f32>], rate: u32) -> Vec<(f64, f64)> {
 }
 /// 1 the same shape, 0 unrelated, −1 opposite. None if one of them is silent: that is like nothing, and not unlike it either
 pub fn likeness(a: &[f32], b: &[f32]) -> Option<f64> {
-    let sum = |a: &[f32], b: &[f32]| a.iter().zip(b).map(|(a, b)| f64::from(*a) * f64::from(*b)).sum::<f64>();
-    let size = (sum(a, a) * sum(b, b)).sqrt();
-    (size > 0.0).then(|| (sum(a, b) / size).clamp(-1.0, 1.0))
+    likeness_of(&[(a, b)])
+}
+/// The same for the pairs one after another, as if each side were one sound
+fn likeness_of(pairs: &[(&[f32], &[f32])]) -> Option<f64> {
+    let sum = |one: fn(f64, f64) -> f64| pairs.iter().flat_map(|(a, b)| a.iter().zip(*b)).map(|(a, b)| one(f64::from(*a), f64::from(*b))).sum::<f64>();
+    let size = (sum(|a, _| a * a) * sum(|_, b| b * b)).sqrt();
+    (size > 0.0).then(|| (sum(|a, b| a * b) / size).clamp(-1.0, 1.0))
 }
 
 // ---- Two files ----
@@ -466,10 +470,7 @@ pub fn compare(a: &Wave, b: &Wave) -> Difference {
     }
     let [one, two] = [0, 1].map(|k| sizes.iter().map(|size| size[k] * size[k]).sum::<f64>().sqrt());
     let there: Vec<bool> = pairs.iter().map(|(a, b)| count > 0 && apart(a[at], b[at]) >= largest).collect();
-    let alike = {
-        let [all_a, all_b]: [Vec<f32>; 2] = [pairs.iter().flat_map(|two| two.0.iter().copied()).collect(), pairs.iter().flat_map(|two| two.1.iter().copied()).collect()];
-        likeness(&all_a, &all_b)
-    };
+    let alike = likeness_of(&pairs);
     Difference {
         same, long, inverted, silent, alike, largest,
         both: count,

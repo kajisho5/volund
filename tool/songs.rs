@@ -1,7 +1,7 @@
 //! The songs saved with released versions, and the fingerprints of their sound (tests/states/<version>.toml). The rules are in docs/spec.md, chapter 15
 
 use crate::files;
-use crate::hash::sha256;
+use crate::hash::Sha256;
 use crate::text::{pick, say};
 use crate::toml;
 use crate::value::Value;
@@ -63,7 +63,7 @@ impl Dice {
 impl Print {
     pub fn of(sound: &[Vec<f32>]) -> Print {
         let (mut sums, mut counts) = ([[0.0_f64; SUMS]; PARTS], [0_usize; PARTS]);
-        let (mut data, mut dice) = (Vec::new(), Dice(0));
+        let (mut hash, mut dice) = (Sha256::default(), Dice(0));
         for channel in sound {
             for (i, x) in channel.iter().enumerate() {
                 let x = if x.abs() < 1e-30 { 0.0 } else { *x }; // the sign of 0 and very small numbers differ between CPUs
@@ -72,11 +72,11 @@ impl Print {
                     *sum += if roll >> k & 1 == 0 { f64::from(x) } else { -f64::from(x) };
                 }
                 counts[part] += 1;
-                data.extend(x.to_le_bytes());
+                hash.add(&x.to_le_bytes());
             }
         }
         let sums = sums.iter().zip(counts).flat_map(|(sums, count)| sums.map(|sum| (sum / (count.max(1) as f64).sqrt()) as f32));
-        Print { bits: sha256(&data)[..8].iter().map(|byte| format!("{byte:02x}")).collect(), sums: sums.collect() }
+        Print { bits: hash.end()[..8].iter().map(|byte| format!("{byte:02x}")).collect(), sums: sums.collect() }
     }
 
     /// An estimate of the average size of the difference in each part (0 dBFS = 1.0)
