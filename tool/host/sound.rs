@@ -451,6 +451,7 @@ enum Kind {
     Usual,
     Unusual(String),
 }
+thread_local! { static RAW: std::cell::RefCell<String> = const { std::cell::RefCell::new(String::new()) }; }
 struct Lap {
     take: usize,
     kind: Kind,
@@ -482,7 +483,9 @@ impl Laps {
             let (y, spent) = timed(p, take, &[self.block])?;
             is_finite &= y.top().is_finite();
             lap.best = lap.best.min(spent as f64);
+            RAW.with_borrow_mut(|raw| raw.push_str(&format!("{}{spent} ", match lap.kind { Kind::Warm => "w", Kind::Usual => "u", Kind::Unusual(_) => "" })));
         }
+        RAW.with_borrow_mut(|raw| raw.push('\n'));
         Ok(is_finite)
     }
     /// How many times the usual stretches the most expensive one costs. None where the clock does not move
@@ -512,6 +515,20 @@ impl Laps {
             let Some((ratio, name)) = self.worst() else {
                 return Ok(Err(skipped(say!("ここでは、CPU を使った時間を測れない", "CPU time cannot be measured here"))));
             };
+            let laps = std::env::var("LAPS").ok();
+            if laps.is_some() && round < 4 * PATIENCE && self.laps.len() > 30 {
+                continue;
+            }
+            RAW.with_borrow_mut(|raw| {
+                use std::io::Write;
+                if let Some(folder) = laps {
+                    let path = format!("{folder}/{}.txt", std::process::id());
+                    let mut f = std::fs::OpenOptions::new().append(true).create(true).open(path).unwrap();
+                    let at = std::env::current_dir().unwrap_or_default();
+                    let _ = f.write_all(format!("# {setting} | {}\n{raw}", at.display()).as_bytes());
+                }
+                raw.clear();
+            });
             if round < ROUNDS || (ratio > limit && round < PATIENCE && Instant::now() <= until) {
                 continue;
             }

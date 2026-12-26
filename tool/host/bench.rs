@@ -296,6 +296,9 @@ pub fn play_in(p: &mut dyn Plugin, take: &Take, blocks: &[usize]) -> Done<Sound>
 pub fn timed(p: &mut dyn Plugin, take: &Take, blocks: &[usize]) -> Done<(Sound, u64)> {
     let total = take.input.frames();
     let mut out = Sound::silence(p.face().channels, total);
+    if std::env::var_os("WARM").is_some() {
+        out.channels.iter_mut().for_each(|x| std::hint::black_box(x).fill(1.0));
+    }
     let mut automation = Automation::new(&take.curves, p.draws_lines(), take.from);
     let (mut points, mut keys, mut spent, mut at) = (Vec::new(), Vec::new(), 0, 0);
     let mut left = &take.keys[..];

@@ -1,0 +1,29 @@
+name: try
+on:
+  push:
+    branches: [claude/try-auval]
+permissions:
+  contents: read
+jobs:
+  windows:
+    strategy:
+      fail-fast: false
+      matrix:
+        mode: [plain, warm]
+    runs-on: windows-2025
+    timeout-minutes: 40
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v7
+      - run: rustup toolchain install 1.100.1 --profile minimal && rustup default 1.100.1
+      - run: rustup target add x86_64-pc-windows-msvc aarch64-pc-windows-msvc x86_64-apple-darwin aarch64-apple-darwin x86_64-unknown-linux-gnu aarch64-unknown-linux-gnu
+      - run: |
+          mkdir -p "$RUNNER_TEMP/laps"
+          echo "LAPS=$RUNNER_TEMP/laps" >> "$GITHUB_ENV"
+          if [ "${{ matrix.mode }}" = warm ]; then echo "WARM=1" >> "$GITHUB_ENV"; fi
+      - run: cargo test --test all || true
+      - run: cat "$RUNNER_TEMP"/laps/*.txt > laps-${{ matrix.mode }}.txt && ls -la laps-*.txt && python laps.py laps-${{ matrix.mode }}.txt
+        env:
+          PYTHONIOENCODING: utf-8
