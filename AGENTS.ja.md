@@ -65,7 +65,7 @@ cargo test --test all                          # コマンド。`cargo test --te
 - 公式の検査は、`VOLUND_CLAP_VALIDATOR`・`VOLUND_VST3_VALIDATOR` で場所を教えると、一緒に動く。
 - 検査を足したら、それで落ちる見本を `tests/temper/products/` に足す。
 - PR を出すと、GitHub の PC 6 台（Windows・macOS・Linux の、x86 と ARM）で全部流れる（`.github/workflows/check.yml`）。全部通ってから main に入れる。main では、同じ中身をもう一度は試験しない。
-- 製品をビルドする試験は、`tests/scene.rs` の `Bench` からフォルダを借りる。こうすると、VOLUND のコンパイルは製品ごとではなく 1 回で済む。変更がないのにコンパイルし直すと、試験が落ちる。
+- 製品をビルドする試験は、`tests/bench.rs` の `Bench` からフォルダを借りる。こうすると、VOLUND のコンパイルは製品ごとではなく 1 回で済む。変更がないのにコンパイルし直すと、試験が落ちる。
 
 ## 公開のしかた
 

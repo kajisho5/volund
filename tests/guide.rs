@@ -1,7 +1,8 @@
 //! Does the guide for AI agents (docs/ai.md) match the current tool (docs/spec.md 17.1)? Makes its example and the samples in examples/ by its steps, and checks them
 
 use crate::new::kinds;
-use crate::scene::{Bench, SPEC, Scene, between, chapter, ticked};
+use crate::bench::Bench;
+use crate::scene::{SPEC, Scene, between, chapter, ticked};
 use crate::temper::{UNCOUNTED, has_validator};
 use crate::{json, text, texts};
 use std::collections::BTreeSet;
