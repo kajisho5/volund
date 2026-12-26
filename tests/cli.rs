@@ -175,7 +175,7 @@ fn explains_every_check() {
     let chapter = between(SPEC, "\n## 15. ", "\n## 16. ");
     let is_code = |word: &str| word.len() == 3 && word.starts_with(|c| "CSPRUF".contains(c)) && word[1..].parse::<u8>().is_ok();
     let codes: Vec<&str> = chapter.lines().filter_map(|line| line.strip_prefix("| ")?.split(' ').next()).filter(|word| is_code(word)).collect();
-    assert_eq!(codes.len(), 48);
+    assert_eq!(codes.len(), 50);
     let scene = Scene::new();
     for code in codes {
         for (lang, off) in [("ja", "今は動かない: "), ("en", "Does not run now: ")] {
