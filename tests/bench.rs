@@ -7,7 +7,8 @@ use std::path::{Path, PathBuf};
 use std::thread::sleep;
 use std::time::{Duration, SystemTime};
 
-/// A place where products are built one after another. cargo's folder and VOLUND's own source stay, so VOLUND is compiled once per place and not once per product
+/// A place where products with the same id are built one after another. cargo's folder and VOLUND's own source stay, so VOLUND is compiled once per place and not once per product.
+/// The id has to be the same: for macOS it is part of what rustc is told, and VOLUND is compiled again for another one
 pub struct Bench {
     place: PathBuf,
     before: (Vec<(PathBuf, SystemTime)>, Vec<Vec<u8>>),
@@ -31,7 +32,7 @@ impl Bench {
         }
     }
     /// An empty product folder. Always at the same path, because the path is part of what rustc is told
-    pub fn empty(&self) -> ManuallyDrop<Scene> {
+    fn empty(&self) -> ManuallyDrop<Scene> {
         let root = self.place.join("product");
         let kept = ["cargo", "volund"].map(|part| (root.join("build").join(part), self.place.join(part)));
         for (inside, outside) in &kept {

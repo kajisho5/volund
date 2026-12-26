@@ -146,8 +146,9 @@ fn the_example_with_parts() {
 }
 /// Makes it with `volund new`, then overwrites the 2 files shown in the guide
 fn a_new_product(name: &str, from: &str, unread: &[&str]) {
-    let bench = Bench::borrow();
-    let product = bench.new_product(&[name]);
+    let parent = Scene::new();
+    parent.json(&["new", name], 0);
+    let product = Scene { root: parent.path(name) };
     assert_eq!(product.files("src"), ["lib.rs"]);
     let [settings, source] = ["toml", "rust"].map(|kind| between(from, &format!("```{kind}\n"), "```"));
     let made = product.text("volund.toml");
@@ -179,8 +180,7 @@ fn every_part() {
 
 fn an_example(name: &str) {
     let from = Path::new(env!("CARGO_MANIFEST_DIR")).join("examples").join(name);
-    let bench = Bench::borrow();
-    let product = bench.empty();
+    let product = Scene::new();
     for file in ["Cargo.toml", "Cargo.lock", "volund.toml", "volund.lock", "src/lib.rs", "tests/states/0.1.0.toml"] {
         product.put(file, fs::read(from.join(file)).unwrap());
     }
