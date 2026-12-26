@@ -18,6 +18,7 @@ mod look;
 mod new;
 mod project;
 mod scene;
+mod strict;
 mod suite;
 mod temper;
 #[cfg(target_os = "linux")]
@@ -70,6 +71,7 @@ impl Scene {
 fn told(command: &mut Command, code: i32) -> Value {
     let said = finish(command);
     assert_eq!(said.code, Some(code), "{command:?}\n{}{}", said.out, said.err);
+    strict::check(&said.out).unwrap_or_else(|rest| panic!("{command:?}\nnot JSON from here on: {rest}"));
     let data = json::read(&said.out).unwrap_or_else(|| panic!("not JSON: {}", said.out));
     assert_eq!(data.at("ok").flag(), Some(code == 0));
     data

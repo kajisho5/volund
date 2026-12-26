@@ -5,6 +5,7 @@ use super::scene::{Scene, changed, replaced};
 use crate::kit::TARGETS;
 use crate::suite::Package;
 use crate::names::{TAKEN, is_usable, step_name, type_name};
+use crate::value::Value;
 use crate::{code, files, forge, json, lock, report, source};
 use std::collections::BTreeSet;
 use std::fs;
@@ -193,6 +194,10 @@ fn json() {
     for text in ["", "[", "[1,]", "{\"a\"}", "{a:1}", "\"a", "nul", "1 2", "\"\\ud83d\"", "\"\\x\""] {
         assert_eq!(read(text), None, "{text}");
     }
+    // JSON has neither ∞ nor a value that is not a number. TOML has both
+    let odd = Value::List([f64::NAN, f64::INFINITY, -f64::INFINITY, 0.5].map(Value::Number).into());
+    assert_eq!((odd.line(), read(&odd.pretty())), ("[null, null, null, 0.5]".into(), Some("[null,null,null,0.5]".into())));
+    assert_eq!(odd.to_string(), "[nan, inf, -inf, 0.5]");
     assert_eq!(json::read(&"[".repeat(1_000_000)), None); // does not crash even if it is nested too deep
 }
 

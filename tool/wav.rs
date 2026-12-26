@@ -8,11 +8,13 @@ pub struct Wave {
     pub rate: u32,
     pub sound: Vec<Vec<f32>>,
     pub format: &'static str,
+    pub said: Option<usize>, // how many samples the header promises. None if it does not say
+    pub rest: usize,         // bytes at the end that are not a whole sample
 }
 impl Wave {
-    #[cfg(test)]
     pub fn new(rate: u32, sound: Vec<Vec<f32>>) -> Wave {
-        Wave { rate, sound, format: "" }
+        let said = sound.first().map(Vec::len);
+        Wave { rate, sound, format: "", said, rest: 0 }
     }
     /// In samples
     pub fn len(&self) -> usize {
@@ -64,16 +66,17 @@ pub fn read(data: &[u8]) -> Result<Wave, String> {
             form = Some((kind, channels.ok_or_else(broken)? as usize, whole::<4>(data, from + 4).ok_or_else(broken)? as u32, bits.ok_or_else(broken)?));
         } else if name == b"data" {
             let (kind, channels, rate, bits) = form.ok_or_else(broken)?;
-            // A program that was stopped while writing leaves 0 or a length that is too large
-            let rest = data.len() - from;
-            let data = &data[from..][..if long == 0 { rest } else { long.min(rest) }];
-            return samples(data, kind, channels, rate, bits);
+            // A program that was stopped while writing leaves 0 or a length that is too large. One that writes into a pipe leaves 0 or the largest there is
+            let there = data.len() - from;
+            let is_known = long != u32::MAX as usize && (long > 0 || there == 0);
+            let data = &data[from..][..if long == 0 { there } else { long.min(there) }];
+            return samples(data, is_known.then_some(long), kind, channels, rate, bits);
         }
         at = from + long + long % 2;
     }
 }
 
-fn samples(data: &[u8], kind: u64, channels: usize, rate: u32, bits: u64) -> Result<Wave, String> {
+fn samples(data: &[u8], long: Option<usize>, kind: u64, channels: usize, rate: u32, bits: u64) -> Result<Wave, String> {
     type Make = fn(&[u8]) -> f32;
     let (format, wide, make): (_, _, Make) = match (kind, bits) {
         (1, 16) => ("16-bit", 2, |b| f32::from(i16::from_le_bytes([b[0], b[1]])) / 32768.0),
@@ -89,12 +92,12 @@ fn samples(data: &[u8], kind: u64, channels: usize, rate: u32, bits: u64) -> Res
     if !(8000..=768_000).contains(&rate) {
         return Err(say!("サンプルレートが {rate} Hz。測れるのは 8,000〜768,000 Hz", "its sample rate is {rate} Hz; from 8,000 to 768,000 Hz can be measured"));
     }
-    let count = data.len() / (wide * channels);
-    let mut sound = vec![Vec::with_capacity(count); channels];
-    for frame in data.chunks_exact(wide * channels) {
+    let one = wide * channels;
+    let mut sound = vec![Vec::with_capacity(data.len() / one); channels];
+    for frame in data.chunks_exact(one) {
         for (channel, bytes) in sound.iter_mut().zip(frame.chunks_exact(wide)) {
             channel.push(make(bytes));
         }
     }
-    Ok(Wave { rate, sound, format })
+    Ok(Wave { rate, sound, format, said: long.map(|long| long / one), rest: data.len() % one })
 }

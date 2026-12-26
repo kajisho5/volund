@@ -54,7 +54,7 @@ fn print(code: &str, it: &Verdict) {
             out.set(name, text.as_str().into());
         }
         it.more.iter().for_each(|(name, value)| out.set(name, value.clone()));
-        println!("{out}");
+        println!("{}", out.line());
     });
 }
 
