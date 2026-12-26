@@ -118,7 +118,7 @@ volund forge --target windows macos    # 選んで作る
 | 知らない作者のプラグインでも、中身を自分で確かめられる | 設計だけ |
 | 署名、配布、更新までコマンドで済ませる | これから |
 
-直すたびに、GitHub の PC 6 台（Windows・macOS・Linux の、x86 と ARM）で試している。どの PC でも、見本をその場で作れて、VOLUND の検査と、CLAP と VST3 の公式の検査に合格し、音は Linux で録っておいたものと 1 ビットも違わない。DAW で音を出したのは、Linux の Ardour だけ。Mac 用の AU は、macOS の代わりをする部品を相手にした試験だけに通っている。
+直すたびに、GitHub の PC 6 台（Windows・macOS・Linux の、x86 と ARM）で試している。どの PC でも、見本をその場で作れて、VOLUND の検査と、CLAP と VST3 の公式の検査に合格し、音は Linux で録っておいたものと 1 ビットも違わない。AU は、どちらの種類の Mac でも、Apple の検査 `auval` に合格する。DAW で音を出したのは、Linux の Ardour だけ。AU を DAW で開いた人は、まだいない。
 
 ## 文書
 

@@ -242,6 +242,56 @@ fn convolution_speed() {
     }
 }
 
+/// The heaviest block of every length, with one long sound and while it goes over to another. Both sides. Run it by itself: `cargo test --release --lib convolution_blocks -- --ignored --nocapture`
+#[test]
+#[ignore = "measures the time"]
+fn convolution_blocks() {
+    const ROUND: usize = 65_536; // 8 of the longest stretches. A change is over long before that
+    const ROUNDS: usize = 12;
+    for count in [4096, 48_000, 240_000] {
+        let sounds = [1, 2].map(|seed| ring(seed, count));
+        let mut part = Convolution::default();
+        part.prepare(&Setup::new(FS, 2, false), count as f64 / FS, 0_u32, move |n| Impulse::new(sounds[n as usize % 2].clone()));
+        let sides = [3, 4].map(|seed| noise(seed, ROUND).iter().map(|x| x[0]).collect::<Vec<f32>>());
+        let (mut cx, mut cell, mut out) = (context(FS), 0, vec![0.0; GRID]);
+        for size in [32, 64, 128, 256, 512, 1024, 2048] {
+            let found = [false, true].map(|changes| {
+                // The same block of every round does the same work. The shortest of its times is that of the work, the longest has whatever else the computer did
+                let (mut blocks, mut longest) = (vec![f64::INFINITY; ROUND / size], 0.0_f64);
+                let mut went = 0;
+                for round in 0..ROUNDS {
+                    for (block, least) in blocks.iter_mut().enumerate() {
+                        let mut time = 0.0;
+                        for at in (block * size..(block + 1) * size).step_by(GRID) {
+                            let began = std::time::Instant::now();
+                            went += usize::from(part.ask(&cx, if changes { round as u32 % 2 } else { 0 }));
+                            for (c, x) in sides.iter().enumerate() {
+                                part.pass(c, 0, std::hint::black_box(&x[at..at + GRID]), &mut out);
+                                std::hint::black_box(&out);
+                            }
+                            time += began.elapsed().as_secs_f64() * 1e6;
+                            cell += 1;
+                            super::at(&mut cx, cell);
+                            if at == 0 {
+                                std::thread::sleep(std::time::Duration::from_millis(60)); // the new sound is designed in the background
+                            }
+                        }
+                        // The first two rounds are for warming up, and for the change back to the first sound
+                        if round >= 2 {
+                            (*least, longest) = (least.min(time), longest.max(time));
+                        }
+                    }
+                }
+                assert!(if changes { went >= ROUNDS - 1 } else { went <= 1 }, "{went}");
+                let room = size as f64 / FS * 1e6;
+                let (heaviest, mean) = (blocks.iter().copied().fold(0.0, f64::max), blocks.iter().sum::<f64>() / blocks.len() as f64);
+                format!("mean {mean:7.2} µs, heaviest {heaviest:7.2} µs ({:.2} % of its time), longest seen {longest:7.1} µs", 100.0 * heaviest / room)
+            });
+            println!("{count} samples, blocks of {size:4}: {}\n{:>33}: {}", found[0], "while it changes", found[1]);
+        }
+    }
+}
+
 /// A room that was recorded at one rate sounds the same at every other
 #[test]
 fn a_recording_at_another_rate_sounds_the_same() {

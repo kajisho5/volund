@@ -39,7 +39,7 @@ first-blade/
 | --- | --- |
 | `drive` | Pushes the input into distortion and rounds off the highs. The one you get by default |
 | `eq` | Cuts the lows and lifts or lowers four places |
-| `linear-eq` | Lifts or lowers three places and leaves the shape of the sound alone (linear phase) |
+| `linear-eq` | Lifts or lowers three places and leaves the shape of the sound alone (linear phase). For that it has a latency of 85 ms |
 | `compressor` | Turns the loud parts down to even out the sound. With a side-chain |
 | `limiter` | Keeps every sample under the ceiling |
 | `gate` | Silences the noise while nothing is played. With a side-chain |
@@ -915,6 +915,8 @@ The order is: input → the product → Auto gain → Mix → Output → Delta �
 - Bypass switches over in 10 ms. It does not change the latency.
 
 ### 8.2 The recording switch
+
+The switch itself is still to come: nothing sets `Setup.live` yet, so every product has the latency that it reports. The parts and the templates are ready for it.
 
 | Item | Rules |
 | --- | --- |

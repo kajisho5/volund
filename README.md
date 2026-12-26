@@ -118,7 +118,7 @@ The DSP can also be in C, C++ or Zig: `volund new first-blade --core cpp` makes 
 | You can check for yourself what is inside a plugin by someone you don't know | Design only |
 | Signing, distribution and updates, all from the command line | Still to come |
 
-Every change is tested on 6 machines from GitHub: Windows, macOS and Linux, each on x86 and ARM. On all of them the example plugins are built, pass VOLUND's checks and the official CLAP and VST3 validators, and sound exactly the same as when they were recorded on Linux, down to the last bit. In a DAW they have only been played on Linux, in Ardour. The AU build has only passed tests against a stand-in for macOS.
+Every change is tested on 6 machines from GitHub: Windows, macOS and Linux, each on x86 and ARM. On all of them the example plugins are built, pass VOLUND's checks and the official CLAP and VST3 validators, and sound exactly the same as when they were recorded on Linux, down to the last bit. On both kinds of Mac, the AU builds pass Apple's `auval` too. In a DAW they have only been played on Linux, in Ardour: nobody has opened the AU in a DAW yet.
 
 ## Documentation
 

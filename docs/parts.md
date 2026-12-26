@@ -19,7 +19,7 @@ Put the parts in your product's struct. They are all called the same way.
 - For parts that take left and right together (`next([l, r])`) in mono, pass the same sound twice and use one side.
 - Parts that move, and random numbers, take `cx` in `control()`. They depend on the position in the song, so the same place sounds the same wherever playback starts and however often you export.
 - While the speed of a movement or the interval of an echo keeps moving, everything since it began decides the sound. `memory()` grows for that time only.
-- While the recording switch is on, parts with latency change to a design with latency 0.
+- While the recording switch is on, parts with latency change to a design with latency 0. The switch itself is still to come ([8.2 of the specification](spec.md)).
 
 Every template (`--template reverb` and so on, 18 kinds) is made of these parts, except the arpeggiator, which has no sound. Starting from the closest one is the quickest way.
 
