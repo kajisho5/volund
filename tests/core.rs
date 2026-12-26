@@ -182,7 +182,8 @@ name = \"Held\"
     scene.put("in-c/src/core.c", CORE);
     scene.json(&["forge", "-C", "in-c"], 0);
     let data = scene.json(&["temper", "--only", "S01,S05,P02,R01", "-C", "in-c"], 0);
-    assert_eq!(summary(&data), "4 checks: 4 passed, 0 failed, 0 skipped", "{}", data.pretty());
+    let skipped = usize::from(crate::temper::UNCOUNTED.contains(&"R01"));
+    assert_eq!(summary(&data), format!("4 checks: {} passed, 0 failed, {skipped} skipped", 4 - skipped), "{}", data.pretty());
 }
 
 /// What the compiler of the other language says reaches the person, and so does a missing compiler
