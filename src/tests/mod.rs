@@ -2,6 +2,7 @@
 #![allow(clippy::needless_range_loop)] // computing sound reads better when written with the numbers of channels and positions
 
 mod alloc;
+mod aloud;
 mod au;
 mod cost;
 mod dsp;
@@ -17,8 +18,10 @@ mod letters;
 mod math;
 mod figure;
 mod order;
+mod place;
 mod plate;
 mod button;
+mod note;
 mod notes;
 mod press;
 mod realtime;

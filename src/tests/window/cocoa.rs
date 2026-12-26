@@ -3,12 +3,12 @@
 //! With `cargo test --lib -- --test-threads=1` the tests run on the main thread, so it is put in a real window
 
 use super::super::{LEVEL, Rig, Scope, product_of};
-use super::{INFO, check, fresh_of, middle};
+use super::{Found, INFO, check, fresh_of, middle};
 use crate::formats::au::mac::{Mac, borrowed};
 use crate::formats::au::{abi, make};
 use crate::window::TICKS;
 use crate::window::cocoa::{Area, Cocoa, Id, Spot, send};
-use std::ffi::{CString, c_char, c_void};
+use std::ffi::{CStr, CString, c_char, c_void};
 use std::ptr::{null, null_mut};
 use std::sync::OnceLock;
 use std::time::{Duration, Instant};
@@ -184,21 +184,26 @@ impl Peer {
     }
     /// A line break is Enter
     pub fn type_in(&mut self, window: usize, text: &str) {
-        let mac = self.mac;
         for c in text.chars() {
-            let (code, text) = if c == '\n' { (36_u16, self.text("\r")) } else { (0, self.text(&c.to_string())) };
-            // SAFETY: as written above
-            unsafe {
-                let e = send!(
-                    mac, mac.class(c"NSEvent"),
-                    c"keyEventWithType:location:modifierFlags:timestamp:windowNumber:context:characters:charactersIgnoringModifiers:isARepeat:keyCode:",
-                    10 => usize, Spot::default() => Spot, 0 => usize, 1.0 => f64, 0 => isize, null_mut() => Id, text => Id, text => Id, false => bool,
-                    code => u16; Id
-                );
-                assert!(!e.is_null());
-                send!(mac, Self::view(window), c"keyDown:", e => Id; ());
-            }
+            if c == '\n' { self.key(window, 36, "\r") } else { self.key(window, 0, &c.to_string()) }
         }
+    }
+    fn key(&self, window: usize, code: u16, text: &str) {
+        let (mac, text) = (self.mac, self.text(text));
+        // SAFETY: as written above
+        unsafe {
+            let e = send!(
+                mac, mac.class(c"NSEvent"),
+                c"keyEventWithType:location:modifierFlags:timestamp:windowNumber:context:characters:charactersIgnoringModifiers:isARepeat:keyCode:",
+                10 => usize, Spot::default() => Spot, 0 => usize, 1.0 => f64, 0 => isize, null_mut() => Id, text => Id, text => Id, false => bool,
+                code => u16; Id
+            );
+            assert!(!e.is_null());
+            send!(mac, Self::view(window), c"keyDown:", e => Id; ());
+        }
+    }
+    pub fn escape(&mut self, window: usize) {
+        self.key(window, 53, "\u{1b}");
     }
     /// Where the keys go
     pub fn focus(&mut self) -> usize {
@@ -368,5 +373,157 @@ fn window_au_drag_moves_the_value_and_either_may_be_dropped_first() {
         }
         run_until(Duration::from_millis(100), || false);
         drop(pool); // the NSView that was still remembered goes away here
+    }
+}
+
+// ---- What a screen reader does. It asks AppKit, and AppKit asks the window ----
+
+pub struct Reader {
+    mac: &'static Cocoa,
+    window: usize,
+}
+// SAFETY (from here down): the selectors and their shapes are as the rules of AppKit say. The window is alive
+impl Reader {
+    pub fn new(window: usize) -> Self {
+        Reader { mac: Cocoa::here().unwrap(), window }
+    }
+    fn text(&self, of: Id, what: &CStr) -> Option<String> {
+        // SAFETY: as written above
+        unsafe {
+            let text = send!(self.mac, of, what; Id);
+            if text.is_null() {
+                return None;
+            }
+            assert!(send!(self.mac, text, c"isKindOfClass:", self.mac.class(c"NSString") => Id; i8) != 0, "{what:?} is not a text");
+            Some(CStr::from_ptr(send!(self.mac, text, c"UTF8String"; *const c_char)).to_str().unwrap().to_string())
+        }
+    }
+    fn number(&self, of: Id, what: &CStr) -> f64 {
+        // SAFETY: as written above
+        unsafe { send!(self.mac, send!(self.mac, of, what; Id), c"doubleValue"; f64) }
+    }
+    fn allows(&self, item: Id, what: &CStr) -> bool {
+        // SAFETY: as written above
+        unsafe { send!(self.mac, item, c"isAccessibilitySelectorAllowed:", self.mac.name(what) => *const c_void; i8) != 0 }
+    }
+    fn items(&self) -> Vec<Id> {
+        // SAFETY: as written above
+        unsafe {
+            let all = send!(self.mac, Peer::view(self.window), c"accessibilityChildren"; Id);
+            (0..send!(self.mac, all, c"count"; usize)).map(|i| send!(self.mac, all, c"objectAtIndex:", i => usize; Id)).collect()
+        }
+    }
+    /// The name, or for a text what it says
+    fn name(&self, item: Id) -> String {
+        self.text(item, c"accessibilityLabel").or_else(|| self.text(item, c"accessibilityValue")).unwrap_or_default()
+    }
+    fn find(&self, name: &str) -> Id {
+        self.items().into_iter().find(|item| self.name(*item) == name).unwrap_or_else(|| panic!("there is no {name}"))
+    }
+    pub fn title(&self) -> String {
+        self.text(Peer::view(self.window), c"accessibilityLabel").unwrap()
+    }
+    /// What is told goes to other apps, so from in here it cannot be heard
+    pub fn hears(&self, what: impl FnOnce()) -> Option<Vec<String>> {
+        what();
+        None
+    }
+    /// The middle of an item, from the bottom left of the screen
+    fn middle(&self, item: Id) -> Spot {
+        let mut frame = Area::default();
+        // SAFETY: as written above. The answer of a selector that returns an area comes in another way on each CPU, so NSValue is asked to do it
+        unsafe {
+            send!(self.mac, send!(self.mac, item, c"valueForKey:", self.words("accessibilityFrame") => Id; Id), c"getValue:", &raw mut frame => *mut Area; ());
+        }
+        Spot { x: frame.at.x + frame.width * 0.5, y: frame.at.y + frame.height * 0.5 }
+    }
+    fn words(&self, text: &str) -> Id {
+        let text = CString::new(text).unwrap();
+        // SAFETY: as written above
+        unsafe { send!(self.mac, self.mac.class(c"NSString"), c"stringWithUTF8String:", text.as_ptr() => *const c_char; Id) }
+    }
+    /// From the screen (or, outside a window, from the outermost view) to the view
+    fn off_screen(&self, at: Spot) -> Spot {
+        let view = Peer::view(self.window);
+        // SAFETY: as written above
+        unsafe {
+            let window = send!(self.mac, view, c"window"; Id);
+            let at = if window.is_null() { at } else { send!(self.mac, window, c"convertPointFromScreen:", at => Spot; Spot) };
+            send!(self.mac, view, c"convertPoint:fromView:", at => Spot, null_mut() => Id; Spot)
+        }
+    }
+    fn height(&self) -> f64 {
+        let mut frame = Area::default();
+        // SAFETY: as written above
+        unsafe { send!(self.mac, send!(self.mac, Peer::view(self.window), c"valueForKey:", self.words("frame") => Id; Id), c"getValue:", &raw mut frame => *mut Area; ()) };
+        frame.height
+    }
+    pub(super) fn all(&self) -> Vec<Found> {
+        let height = self.height();
+        let one = |item: Id| {
+            // SAFETY: as written above
+            assert_eq!(unsafe { send!(self.mac, item, c"accessibilityParent"; Id) }, Peer::view(self.window));
+            let mut frame = Area::default();
+            // SAFETY: as in middle()
+            unsafe { send!(self.mac, send!(self.mac, item, c"valueForKey:", self.words("accessibilityFrame") => Id; Id), c"getValue:", &raw mut frame => *mut Area; ()) };
+            let corner = self.off_screen(frame.at);
+            let area = [corner.x, height - corner.y - frame.height, corner.x + frame.width, height - corner.y].map(|x| x as f32);
+            let role = self.text(item, c"accessibilityRole").unwrap();
+            let is_value = role == "AXSlider";
+            assert_eq!([c"accessibilityPerformIncrement", c"accessibilityMaxValue"].map(|what| self.allows(item, what)), [is_value; 2], "{role}");
+            Found {
+                name: self.name(item),
+                help: self.text(item, c"accessibilityHelp").unwrap_or_default(),
+                value: self.text(item, c"accessibilityValueDescription"),
+                number: is_value.then(|| (self.number(item, c"accessibilityValue"), self.number(item, c"accessibilityMaxValue"))),
+                on: (role == "AXCheckBox").then(|| self.number(item, c"accessibilityValue") != 0.0),
+                area,
+            }
+        };
+        self.items().into_iter().map(one).collect()
+    }
+    pub fn press(&self, name: &str) {
+        // SAFETY: as written above
+        assert!(unsafe { send!(self.mac, self.find(name), c"accessibilityPerformPress"; i8) } != 0);
+        wait_for_clock();
+    }
+    pub fn put(&self, name: &str, to: f64) {
+        // SAFETY: as written above
+        unsafe {
+            let to = send!(self.mac, self.mac.class(c"NSNumber"), c"numberWithDouble:", to => f64; Id);
+            send!(self.mac, self.find(name), c"setAccessibilityValue:", to => Id; ());
+        }
+        wait_for_clock();
+    }
+    pub fn write(&self, name: &str, words: &str) {
+        // SAFETY: as written above
+        unsafe { send!(self.mac, self.find(name), c"setAccessibilityValue:", self.words(words) => Id; ()) };
+        wait_for_clock();
+    }
+    pub fn focus(&self, name: &str) {
+        // SAFETY: as written above
+        unsafe { send!(self.mac, self.find(name), c"setAccessibilityFocused:", 1 => i8; ()) };
+        wait_for_clock();
+    }
+    pub fn focused(&self) -> Option<String> {
+        // SAFETY: as written above
+        let now = unsafe { send!(self.mac, Peer::view(self.window), c"accessibilityFocusedUIElement"; Id) };
+        // SAFETY: the same
+        let has_keys = |item: &Id| unsafe { send!(self.mac, *item, c"isAccessibilityFocused"; i8) } != 0;
+        let all: Vec<Id> = self.items().into_iter().filter(has_keys).collect();
+        assert!(all.is_empty() && now == Peer::view(self.window) || all == [now]);
+        all.first().map(|item| self.name(*item))
+    }
+    pub fn at(&self, x: f32, y: f32) -> Option<String> {
+        let (view, height) = (Peer::view(self.window), self.height());
+        // SAFETY: as written above
+        unsafe {
+            let at = send!(self.mac, view, c"convertPoint:toView:", Spot { x: x.into(), y: height - f64::from(y) } => Spot, null_mut() => Id; Spot);
+            let window = send!(self.mac, view, c"window"; Id);
+            let at = if window.is_null() { at } else { send!(self.mac, window, c"convertPointToScreen:", at => Spot; Spot) };
+            let found = send!(self.mac, view, c"accessibilityHitTest:", at => Spot; Id);
+            assert!({ let (a, b) = (self.middle(found), at); (a.x - b.x).abs() < 1.0 && (a.y - b.y).abs() < 1.0 });
+            Some(self.name(found))
+        }
     }
 }

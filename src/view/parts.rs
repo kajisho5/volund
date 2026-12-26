@@ -1,6 +1,6 @@
 //! The standard screen. From the list of knobs, decides how the parts are lined up and how they are drawn. Sizes are in pixels at 100 %
 
-use crate::glue::{Curve, ParamInfo, PluginInfo};
+use crate::glue::{Curve, OwnInfo, ParamInfo, PlaceInfo, PluginInfo, Reading, What};
 use crate::runtime::inspect::Place;
 use crate::runtime::sounds::counts;
 use crate::runtime::taste::{CYCLE, Wave};
@@ -13,6 +13,7 @@ use crate::view::latch::{Flip, Latch};
 use crate::view::line::{Area, Point, at};
 use crate::view::look::{Look, is_switch};
 use crate::view::motion::Leap;
+use crate::view::own;
 use crate::view::piece::Piece;
 use crate::view::sheet::{ALARM, BOLD, FAINT, INK, MARKS, NAME, PLAIN, SOFT, Shade, Sheet, Side, THIN, TITLE, Theme, UNIT, VALUE, between};
 
@@ -22,10 +23,12 @@ const STEP: f32 = 126.0; // the width up to the next part
 pub(crate) const HEAD: f32 = 58.0; // the row of the product's name
 const TABS: f32 = 54.0; // the row of the page names. Not there if there is only one page
 const TALL: f32 = 660.0; // the height up to which everything is shown on one sheet when lined up automatically
-const KNOB: f32 = 142.0; // the height of a row of knobs
+pub(crate) const KNOB: f32 = 142.0; // the height of a row of knobs
 const ROW: f32 = 58.0; // the height of a row of choices
 const PRESS: (f32, f32) = (36.0, 48.0); // the height of a button, and how far to the next row
-const NAMED: (f32, f32) = (124.0, 224.0); // how wide the name of the sound may be in the top row, at least and at most
+/// The least width of the name of the sound
+pub const SOUNDS_WIDTH: f32 = 124.0;
+const NAMED: (f32, f32) = (SOUNDS_WIDTH, 224.0); // how wide the name of the sound may be in the top row, at least and at most
 const FOOT: f32 = 8.0;
 const CAPTION: f32 = 20.0; // the row of a meter's name
 const COLUMNS: usize = 6;
@@ -43,6 +46,40 @@ pub(crate) struct Paper {
     pub theme: Theme,
     pub zoom: f32,
     pub shift: Point, // how far to move towards the middle when the shape of the window does not match (pixels at 100 %)
+}
+
+/// From where in the window a part grows, and how many times as large it is. The part itself counts as if it were at 100 %
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct Lens {
+    corner: Point,
+    scale: f32,
+}
+
+impl Lens {
+    pub const PLAIN: Lens = Lens { corner: at(0.0, 0.0), scale: 1.0 };
+
+    /// From a place in the window to the same place as the part counts
+    pub(crate) fn near(self, p: Point) -> Point {
+        if self.scale == 1.0 {
+            return p;
+        }
+        at(self.corner.x + (p.x - self.corner.x) / self.scale, self.corner.y + (p.y - self.corner.y) / self.scale)
+    }
+    /// The area as it is seen in the window
+    pub(crate) fn real(self, area: Area) -> Area {
+        let far = |x: f32, corner: f32| corner + (x - corner) * self.scale;
+        Area { x0: far(area.x0, self.corner.x), y0: far(area.y0, self.corner.y), x1: far(area.x1, self.corner.x), y1: far(area.y1, self.corner.y) }
+    }
+    pub(crate) fn paper(self, paper: &Paper) -> Paper {
+        if self.scale == 1.0 {
+            return *paper;
+        }
+        let shift = |shift: f32, corner: f32| (corner + shift) / self.scale - corner;
+        Paper { zoom: paper.zoom * self.scale, shift: at(shift(paper.shift.x, self.corner.x), shift(paper.shift.y, self.corner.y)), ..*paper }
+    }
+    pub(crate) fn scale(self) -> f32 {
+        self.scale
+    }
 }
 
 /// A number in the middle of being typed
@@ -80,13 +117,48 @@ pub(crate) struct Part {
     pub param: usize, // the index in `PluginInfo::params`
     pub page: Option<usize>, // None if it can be seen on every page
     pub area: Area,
+    pub lens: Lens,
 }
 
-/// Where a measured value is shown
-#[derive(Clone, Copy, Debug)]
+/// Where a measured value is shown, or a part from the code of the product
+#[derive(Clone, Debug)]
 pub(crate) struct Meter {
-    pub readout: usize, // the index in `PluginInfo::readouts`
-    pub area: Area,     // below the row of the name
+    pub shows: Shows,
+    pub area: Area, // for a measured value, below the row of the name
+    pub page: Option<usize>,
+    pub lens: Lens,
+}
+#[derive(Clone, Debug)]
+pub(crate) enum Shows {
+    /// The index in `PluginInfo::readouts`
+    Readout(usize),
+    /// The part, and the knobs it moves (the indexes in `PluginInfo::params`)
+    Own(&'static OwnInfo, Vec<usize>),
+}
+impl Meter {
+    /// What reaches it
+    pub(crate) fn readout(&self) -> Option<usize> {
+        match &self.shows {
+            Shows::Readout(readout) => Some(*readout),
+            Shows::Own(own, _) => own.readout,
+        }
+    }
+    /// The knobs it moves
+    pub(crate) fn moves(&self) -> &[usize] {
+        match &self.shows {
+            Shows::Readout(_) => &[],
+            Shows::Own(_, moves) => moves,
+        }
+    }
+}
+
+/// Where a button is
+#[derive(Clone, Debug)]
+pub(crate) struct Press {
+    pub action: usize, // the index in `PluginInfo::actions`
+    pub area: Area,
+    pub page: Option<usize>,
+    pub lens: Lens,
 }
 
 /// How one part is moving
@@ -152,15 +224,16 @@ pub(crate) struct Face {
     pub width: f32,
     pub height: f32,
     pub parts: Vec<Part>,
-    /// Can be seen on every page
     pub meters: Vec<Meter>,
-    /// The places of the buttons. In the same order as `PluginInfo::actions`. They can be seen on every page
-    pub buttons: Vec<Area>,
+    pub buttons: Vec<Press>,
     /// The name of the sound. None for a product without knobs
     pub bar: Option<Area>,
-    top: f32, // where the knobs, or the row of the page names, begin
+    pub bar_lens: Lens,
+    /// Where the name of the product begins, and how wide it may get
+    title: Option<(Point, f32, Lens)>,
     /// The names of the pages, with their left ends and widths. Empty if there is only one
     pub tabs: Vec<Word>,
+    row: (Area, Lens), // where the names of the pages are
 }
 
 /// A name put side by side with others, with its left end and width
@@ -168,13 +241,39 @@ type Word = (&'static str, f32, f32);
 
 /// The part for a knob with steps, and how many columns it uses. Choices too wide for one use up to two; if still too wide, they open as a list
 pub(crate) fn stepped(steps: &[&str]) -> (Kind, usize) {
-    let need = steps.iter().map(|step| font::width(step, NAME)).sum::<f32>() + 14.0 * (steps.len() as f32 - 1.0);
-    match need {
+    match need(steps) {
         _ if is_switch(steps) => (Kind::Switch, 1),
         need if need <= WIDE => (Kind::Pick, 1),
         need if need <= WIDE + STEP && steps.len() <= 4 => (Kind::Pick, 2),
         _ => (Kind::List, 1),
     }
+}
+
+/// Can a knob with these steps and this look be given a width? Not those that look the same at any width
+pub fn takes_width(steps: &[&str], look: Option<&Look>) -> bool {
+    !steps.is_empty() && !is_switch(steps) && !matches!(look, Some(Look::Dial(_)))
+}
+/// The least width in which all the names can be put side by side
+fn need(steps: &[&str]) -> f32 {
+    steps.iter().map(|step| font::width(step, NAME)).sum::<f32>() + 14.0 * (steps.len() as f32 - 1.0)
+}
+/// The part for a knob, and its width and height. `width` is the one that was asked for
+fn shape(info: &ParamInfo, width: Option<f32>) -> (Kind, f32, f32) {
+    if info.is_bypass() {
+        return (Kind::Switch, WIDE, 32.0);
+    }
+    if info.curve != Curve::Step || turns(info) {
+        return (if turns(info) { Kind::Turn } else { Kind::Knob }, WIDE, KNOB - 28.0);
+    }
+    let (kind, span) = stepped(info.steps);
+    match width.filter(|_| kind != Kind::Switch) {
+        None => (kind, WIDE + STEP * (span - 1) as f32, ROW - 14.0),
+        Some(width) => (if need(info.steps) <= width { Kind::Pick } else { Kind::List }, width, ROW - 14.0),
+    }
+}
+/// The width of a button. Long names use two columns
+fn press_width(name: &str) -> f32 {
+    if font::width(name, NAME) + 20.0 > WIDE { WIDE + STEP } else { WIDE }
 }
 
 /// The size that fits in the width `most`. Never smaller than NAME
@@ -210,7 +309,7 @@ fn rows(info: &PluginInfo, shown: &[usize], columns: usize, page: Option<usize>,
     for row in knobs.chunks(columns) {
         for (i, &param) in row.iter().enumerate() {
             let kind = if turns(&info.params[param]) { Kind::Turn } else { Kind::Knob };
-            parts.push(Part { kind, param, page, area: Area::of(MARGIN + STEP * i as f32, y, WIDE, KNOB - 28.0) });
+            parts.push(Part { kind, param, page, area: Area::of(MARGIN + STEP * i as f32, y, WIDE, KNOB - 28.0), lens: Lens::PLAIN });
         }
         y += KNOB;
     }
@@ -220,7 +319,7 @@ fn rows(info: &PluginInfo, shown: &[usize], columns: usize, page: Option<usize>,
         if column + span > columns {
             (column, y) = (0, y + ROW);
         }
-        parts.push(Part { kind, param, page, area: Area::of(MARGIN + STEP * column as f32, y, WIDE + STEP * (span - 1) as f32, ROW - 14.0) });
+        parts.push(Part { kind, param, page, area: Area::of(MARGIN + STEP * column as f32, y, WIDE + STEP * (span - 1) as f32, ROW - 14.0), lens: Lens::PLAIN });
         column += span;
     }
     if picks.is_empty() { (parts, y, None) } else { (parts, y + ROW, Some((column, y))) }
@@ -252,7 +351,8 @@ fn shelf(info: &PluginInfo, columns: usize) -> (Vec<Meter>, f32) {
             let span = span_of(it.look) + if broad == Some(i) { columns.saturating_sub(used) } else { 0 };
             let wide = STEP * span as f32 - (STEP - WIDE);
             let h = it.look.gauge(it, wide).size().1;
-            meters.push(Meter { readout: i, area: Area::of(MARGIN + STEP * column as f32, y + CAPTION, wide, h) });
+            let area = Area::of(MARGIN + STEP * column as f32, y + CAPTION, wide, h);
+            meters.push(Meter { shows: Shows::Readout(i), area, page: None, lens: Lens::PLAIN });
             (column, high) = (column + span, high.max(CAPTION + h + 8.0));
         }
         y += high;
@@ -262,17 +362,18 @@ fn shelf(info: &PluginInfo, columns: usize) -> (Vec<Meter>, f32) {
 
 /// Puts the buttons in line with the columns of the knobs. Long names use two columns. Returns the places and the bottom edge.
 /// If they all fit to the right of the choices, they go there (the text and the line below it line up). If not, they go in the bottom row
-fn bottom(info: &PluginInfo, columns: usize, top: f32, room: Room) -> (Vec<Area>, f32) {
-    let span_of = |name| if font::width(name, NAME) + 20.0 > WIDE { 2 } else { 1 };
+fn bottom(info: &PluginInfo, columns: usize, top: f32, room: Room) -> (Vec<Press>, f32) {
+    let span_of = |name| if press_width(name) > WIDE { 2 } else { 1 };
     let need: usize = info.actions.iter().map(|action| span_of(action.name)).sum();
     let room = room.filter(|(column, _)| column + need <= columns);
     let (mut areas, (mut column, mut y)) = (Vec::new(), room.map_or((0, top + 2.0), |(column, y)| (column, y - 4.0)));
-    for action in info.actions {
+    for (i, action) in info.actions.iter().enumerate() {
         let span = span_of(action.name);
         if column + span > columns {
             (column, y) = (0, y + PRESS.1);
         }
-        areas.push(Area::of(MARGIN + STEP * column as f32, y, WIDE + STEP * (span - 1) as f32, PRESS.0));
+        let area = Area::of(MARGIN + STEP * column as f32, y, WIDE + STEP * (span - 1) as f32, PRESS.0);
+        areas.push(Press { action: i, area, page: None, lens: Lens::PLAIN });
         column += span;
     }
     (areas, if info.actions.is_empty() || room.is_some() { top } else { y + PRESS.1 + 2.0 })
@@ -297,13 +398,82 @@ fn side_by_side(names: impl Iterator<Item = &'static str> + Clone, room: f32) ->
 }
 
 impl Face {
+    /// The screen as `[[place]]` says, or the standard one without any
+    pub(crate) fn new(info: &'static PluginInfo) -> Self {
+        if info.ui.places.is_empty() { Face::standard(info) } else { Face::placed(info) }
+    }
+
+    /// The screen in which only what is written stands, just where it is written
+    fn placed(info: &'static PluginInfo) -> Self {
+        let empty = (Area::of(0.0, 0.0, 0.0, 0.0), Lens::PLAIN);
+        let mut face = Face { info, width: 0.0, height: 0.0, parts: Vec::new(), meters: Vec::new(), buttons: Vec::new(), bar: None, bar_lens: Lens::PLAIN, title: None, tabs: Vec::new(), row: empty };
+        let mut end = at(0.0, 0.0);
+        for place in info.ui.places {
+            let PlaceInfo { at: (x, y), scale, width, page, .. } = *place;
+            let lens = Lens { corner: at(x, y), scale };
+            let area = |wide: f32, high: f32| Area::of(x, y, width.unwrap_or(wide), high);
+            let whole = match &place.what {
+                What::Param(n) => {
+                    let Some(param) = info.params.iter().position(|p| p.n == *n) else { continue };
+                    let (kind, wide, high) = shape(&info.params[param], width);
+                    let area = Area::of(x, y, wide, high);
+                    face.parts.push(Part { kind, param, page, area, lens });
+                    area
+                }
+                What::Readout(readout) => {
+                    let look = info.readouts[*readout].look;
+                    let natural = STEP * span_of(look) as f32 - (STEP - WIDE);
+                    let wide = width.filter(|_| look.is_broad()).unwrap_or(natural);
+                    let high = look.gauge(&info.readouts[*readout], wide).size().1;
+                    face.meters.push(Meter { shows: Shows::Readout(*readout), area: Area::of(x, y + CAPTION, wide, high), page, lens });
+                    Area::of(x, y, wide, CAPTION + high)
+                }
+                What::Own(own) => {
+                    let (wide, high) = own::make(info, own).size();
+                    let moves = own.params.iter().filter_map(|n| info.params.iter().position(|p| p.n == *n)).collect();
+                    let area = Area::of(x, y, wide, high);
+                    face.meters.push(Meter { shows: Shows::Own(own, moves), area, page, lens });
+                    area
+                }
+                What::Action(action) => {
+                    let area = area(press_width(info.actions[*action].name), PRESS.0);
+                    face.buttons.push(Press { action: *action, area, page, lens });
+                    area
+                }
+                What::Title => {
+                    let area = area(font::width(info.name.to_str().unwrap_or_default(), TITLE) + 0.5, 24.0);
+                    face.title = Some((at(x, y + 18.0), area.x1 - area.x0, lens));
+                    area
+                }
+                What::Sounds => {
+                    let area = area(NAMED.1, 34.0);
+                    if info.params.iter().any(|p| counts(p.id)) {
+                        (face.bar, face.bar_lens) = (Some(area), lens);
+                    }
+                    area
+                }
+                What::Pages => {
+                    let names = || info.pages.iter().map(|page| page.name);
+                    let area = area(names().map(|name| font::width(name, NAME) + 26.0).sum(), 34.0);
+                    (face.tabs, face.row) = (side_by_side(names(), area.x1 - area.x0), (area, lens));
+                    area
+                }
+            };
+            let whole = lens.real(whole);
+            end = at(end.x.max(whole.x1), end.y.max(whole.y1));
+        }
+        let (width, height) = info.ui.size.map_or((end.x + MARGIN, end.y + MARGIN), |(width, height)| (width.into(), height.into()));
+        Face { width, height, ..face }
+    }
+
     /// The standard screen. Knobs go at the top and choices below, and Bypass goes on the right of the row of the name
     pub(crate) fn standard(info: &'static PluginInfo) -> Self {
-        let find = |&n: &u32| info.params.iter().position(|p| p.n == n && !p.is_bypass());
+        let is_hidden = |i: usize| info.ui.hidden.contains(&info.params[i].n);
+        let find = |&n: &u32| info.params.iter().position(|p| p.n == n && !p.is_bypass()).filter(|&i| !is_hidden(i));
         let pages: Vec<Vec<usize>> = info.pages.iter().map(|page| page.params.iter().filter_map(find).collect()).collect();
         let mut every = pages.concat();
         if every.is_empty() {
-            let is_shown = |own: bool| move |&i: &usize| info.params[i].slot.is_some() == own && !info.params[i].is_bypass();
+            let is_shown = |own: bool| move |&i: &usize| info.params[i].slot.is_some() == own && !info.params[i].is_bypass() && !is_hidden(i);
             every = (0..info.params.len()).filter(is_shown(true)).chain((0..info.params.len()).filter(is_shown(false))).collect();
         }
         let own = columns(info, &every);
@@ -330,35 +500,56 @@ impl Face {
             (buttons, end) = self::bottom(info, count, height, None); // into the row below, so that they are seen in the same place on every page
         }
         let width = across(count);
-        if let Some(param) = info.params.iter().position(ParamInfo::is_bypass) {
-            parts.push(Part { kind: Kind::Switch, param, page: None, area: Area::of(width - MARGIN - WIDE, 14.0, WIDE, 32.0) });
+        if let Some(param) = info.params.iter().position(ParamInfo::is_bypass).filter(|&i| !is_hidden(i)) {
+            parts.push(Part { kind: Kind::Switch, param, page: None, area: Area::of(width - MARGIN - WIDE, 14.0, WIDE, 32.0), lens: Lens::PLAIN });
         }
         // In the middle of the window, as long as it does not touch what is on either side
         let (from, till) = (MARGIN + title + 16.0, width - MARGIN - WIDE - 16.0);
         let wide = (till - from).clamp(NAMED.0, NAMED.1);
         let x = (0.5 * (width - wide)).min(till - wide).max(from.min(till - wide));
         let bar = named.then(|| Area::of(x, 14.0, wide, 34.0));
-        Face { info, width, height: end + FOOT, parts, meters, buttons, bar, top, tabs }
+        // The name of the sound is on the right of the title, or else Bypass
+        let most = bar.map_or(width - MARGIN * 3.0 - WIDE, |bar| bar.x0 - 16.0 - MARGIN);
+        let row = (Area::of(MARGIN, top - 4.0, width - MARGIN * 2.0, 34.0), Lens::PLAIN);
+        Face { info, width, height: end + FOOT, parts, meters, buttons, bar, bar_lens: Lens::PLAIN, title: Some((at(MARGIN, 36.0), most, Lens::PLAIN)), tabs, row }
     }
 
+    /// The parts of the screen, one after another: knobs, meters and parts of the product, buttons, and then the names (of the product, the sound, the pages)
     pub(crate) fn place(&self, index: usize) -> Option<Place> {
-        let Some(part) = self.parts.get(index) else {
-            let index = index - self.parts.len();
-            if let Some((button, a)) = index.checked_sub(self.meters.len()).map(|i| (i, self.buttons.get(i))) {
-                let a = a?;
-                return Some(Place { kind: 4, param: button as u32, page: -1, x: a.x0, y: a.y0, width: a.x1 - a.x0, height: a.y1 - a.y0 });
-            }
-            let Meter { readout, area: a } = self.meters[index];
-            return Some(Place { kind: 3, param: readout as u32, page: -1, x: a.x0, y: a.y0 - CAPTION, width: a.x1 - a.x0, height: a.y1 - a.y0 + CAPTION });
+        let put = |kind: i32, param: usize, page: Option<usize>, a: Area| {
+            let page = page.map_or(-1, |page| page as i32);
+            Place { kind, param: param as u32, page, x: a.x0, y: a.y0, width: a.x1 - a.x0, height: a.y1 - a.y0, ..Place::default() }
         };
-        let kind = match part.kind {
-            Kind::Knob => 0,
-            Kind::Switch => 1,
-            Kind::Turn | Kind::Pick | Kind::List => 2,
-        };
-        let a = part.area;
-        let page = part.page.map_or(-1, |page| page as i32);
-        Some(Place { kind, param: self.info.params[part.param].n, page, x: a.x0, y: a.y0, width: a.x1 - a.x0, height: a.y1 - a.y0 })
+        if let Some(part) = self.parts.get(index) {
+            let kind = match part.kind {
+                Kind::Knob => 0,
+                Kind::Switch => 1,
+                Kind::Turn | Kind::Pick | Kind::List => 2,
+            };
+            return Some(put(kind, self.info.params[part.param].n as usize, part.page, part.lens.real(part.area)));
+        }
+        let index = index - self.parts.len();
+        if let Some(meter) = self.meters.get(index) {
+            let area = meter.lens.real(meter.area);
+            return Some(match &meter.shows {
+                Shows::Readout(readout) => put(3, *readout, meter.page, Area { y0: area.y0 - CAPTION * meter.lens.scale, ..area }),
+                Shows::Own(own, _) => {
+                    let which = self.info.ui.places.iter().position(|place| matches!(&place.what, What::Own(other) if std::ptr::eq(other, *own)));
+                    let mut place = put(5, which.unwrap_or_default(), meter.page, area);
+                    place.count = own.params.len().min(own::MOST) as i32;
+                    place.params.iter_mut().zip(own.params).for_each(|(to, n)| *to = *n);
+                    place
+                }
+            });
+        }
+        let index = index - self.meters.len();
+        if let Some(press) = self.buttons.get(index) {
+            return Some(put(4, press.action, press.page, press.lens.real(press.area)));
+        }
+        let title = self.title.map(|(p, most, lens)| (6, lens.real(Area::of(p.x, p.y - 18.0, most, 24.0))));
+        let bar = self.bar.map(|area| (7, self.bar_lens.real(area)));
+        let row = (!self.tabs.is_empty()).then(|| (8, self.row.1.real(self.row.0)));
+        [title, bar, row].into_iter().flatten().nth(index - self.buttons.len()).map(|(kind, area)| put(kind, 0, None, area))
     }
 
     /// Where the thick line is going (start and end)
@@ -384,13 +575,13 @@ impl Face {
     pub(crate) fn pose(&self, part: &Part, values: &[f64], wave: impl Fn() -> Wave) -> Pose {
         let (info, value) = (&self.info.params[part.param], values[part.param]);
         match look_of(info) {
-            Some(Look::Gait(gait)) => {
+            Some(Look::Gait(gait)) if part.kind == Kind::Pick => {
                 let places: Vec<Ends> = words(info, part.area).map(|(_, x, wide)| (x, x + wide)).collect();
                 Pose::Walk { walk: Walk::new(gait, places, part.area.x1 - part.area.x0, value as usize), wave: Box::new(Heard::new(wave())) }
             }
             Some(Look::Dial(dial)) => Pose::Dial { dial, turn: Box::new(Turn::new(value as f32, zero_of(info) as f32, info.steps.len())) },
             Some(Look::Latch(latch)) => Pose::Latch { latch, flip: Box::new(latch.start(value >= 0.5)) },
-            None => Pose::Leap(Leap::at(self.goal(part, values))),
+            Some(Look::Gait(_)) | None => Pose::Leap(Leap::at(self.goal(part, values))),
         }
     }
 
@@ -405,39 +596,61 @@ impl Face {
 
     /// The name of the product
     pub(crate) fn title(&self, paper: &Paper) -> Vec<Mark> {
-        // The name of the sound is on the right, or else Bypass
-        let most = self.bar.map_or(self.width - MARGIN * 3.0 - WIDE, |bar| bar.x0 - 16.0 - MARGIN);
-        paper.draw(|to| to.fitted(self.info.name.to_str().unwrap_or_default(), at(MARGIN, 36.0), TITLE, INK, Side::Left, most))
+        let Some((from, most, lens)) = self.title else { return Vec::new() };
+        lens.paper(paper).draw(|to| to.fitted(self.info.name.to_str().unwrap_or_default(), from, TITLE, INK, Side::Left, most))
     }
 
     /// One meter, and its name
-    pub(crate) fn meter(&self, index: usize, paper: &Paper, piece: &dyn Piece) -> Vec<Mark> {
-        let Meter { readout, area } = self.meters[index];
-        paper.draw(|to| {
-            to.fitted(self.info.readouts[readout].name, at(area.x0, area.y0 - 6.0), NAME, INK, Side::Left, area.x1 - area.x0);
+    pub(crate) fn meter(&self, index: usize, paper: &Paper, piece: &dyn Piece, focus: bool) -> Vec<Mark> {
+        let Meter { shows, area, lens, .. } = &self.meters[index];
+        lens.paper(paper).draw(|to| {
+            if let Shows::Readout(readout) = shows {
+                to.fitted(self.info.readouts[*readout].name, at(area.x0, area.y0 - 6.0), NAME, INK, Side::Left, area.x1 - area.x0);
+            }
             let from = self.meter_from(index);
             to.shifted(from.x, from.y, |to| piece.draw(to));
+            if focus {
+                let (x, y) = (area.x0 - 9.0, (area.y0 + area.y1) * 0.5);
+                to.line(at(x, y - 7.0), at(x, y + 7.0), 3.0, INK);
+            }
         })
     }
     /// The place of (0, 0) as the meter itself counts
     pub(crate) fn meter_from(&self, index: usize) -> Point {
-        let Meter { readout, area } = self.meters[index];
-        at(area.x0 - self.info.readouts[readout].look.area.0, area.y0)
+        let Meter { shows, area, .. } = &self.meters[index];
+        match shows {
+            Shows::Readout(readout) => at(area.x0 - self.info.readouts[*readout].look.area.0, area.y0),
+            Shows::Own(..) => at(area.x0, area.y0),
+        }
     }
-    /// The button at that place. It may be off by a little
-    pub(crate) fn button(&self, p: Point) -> Option<usize> {
-        self.buttons.iter().position(|area| area.grown(6.0).has(p))
+    /// What the meter is about
+    pub(crate) fn reading(&self, index: usize) -> Option<Reading> {
+        self.meters[index].readout().map(|readout| self.info.readouts[readout].reading)
     }
-    /// The meter at that place
-    pub(crate) fn over(&self, p: Point) -> Option<usize> {
-        self.meters.iter().position(|meter| meter.area.has(p))
+    pub(crate) fn piece(&self, index: usize) -> Box<dyn Piece> {
+        let Meter { shows, area, .. } = &self.meters[index];
+        match shows {
+            Shows::Readout(readout) => self.info.readouts[*readout].look.gauge(&self.info.readouts[*readout], area.x1 - area.x0),
+            Shows::Own(own, _) => own::make(self.info, own),
+        }
+    }
+    /// The button at that place on that page. It may be off by a little. Of several on top of each other, the last one is at the front
+    pub(crate) fn button(&self, page: usize, p: Point) -> Option<usize> {
+        self.buttons.iter().rposition(|press| press.page.is_none_or(|own| own == page) && press.lens.real(press.area).grown(6.0).has(p))
+    }
+    /// The meter, or part of the product, at that place on that page. Knobs and buttons stand in front of them
+    pub(crate) fn over(&self, page: usize, p: Point) -> Option<usize> {
+        if self.hit(page, p, 0.0).is_some() || self.buttons.iter().any(|press| press.page.is_none_or(|own| own == page) && press.lens.real(press.area).has(p)) {
+            return None;
+        }
+        self.meters.iter().rposition(|meter| meter.page.is_none_or(|own| own == page) && meter.lens.real(meter.area).has(p))
     }
 
     /// The list of what to draw for one part. `values` are host values, in the same order as `params`
     pub(crate) fn shapes(&self, index: usize, paper: &Paper, values: &[f64], pose: &Pose, mood: Mood) -> Vec<Mark> {
         let part = &self.parts[index];
         let (info, value) = (&self.info.params[part.param], values[part.param]);
-        paper.draw(|to| {
+        part.lens.paper(paper).draw(|to| {
             match pose {
                 Pose::Leap(leap) => match (part.kind, leap.ends()) {
                     (Kind::Knob | Kind::Turn, ends) => {
@@ -476,35 +689,41 @@ impl Face {
         &self.info.params[self.parts[index].param]
     }
 
-    /// The part at that place on that page. It may be off by a little
-    pub(crate) fn hit(&self, page: usize, p: Point) -> Option<usize> {
-        self.parts.iter().position(|part| part.page.is_none_or(|own| own == page) && part.area.grown(8.0).has(p))
+    /// The part at that place on that page. It may be off by `spare`
+    pub(crate) fn hit(&self, page: usize, p: Point, spare: f32) -> Option<usize> {
+        self.parts.iter().rposition(|part| part.page.is_none_or(|own| own == page) && part.lens.real(part.area).grown(spare).has(p))
     }
     /// The row of the page names. The thick line is under the current page
     pub(crate) fn tabs(&self, paper: &Paper, line: &Leap) -> Vec<Mark> {
-        paper.draw(|to| to.names(self.tab_area(), &self.tabs, line.ends(), line.thick()))
-    }
-    fn tab_area(&self) -> Area {
-        Area::of(MARGIN, self.top - 4.0, self.width - MARGIN * 2.0, 34.0)
+        self.row.1.paper(paper).draw(|to| to.names(self.row.0, &self.tabs, line.ends(), line.thick()))
     }
     pub(crate) fn tab_line(&self, page: usize) -> (f32, f32) {
         self.tabs.get(page).map_or((0.0, 0.0), |(_, x, wide)| (*x, x + wide))
     }
     /// The name of the page at that place
     pub(crate) fn tab(&self, p: Point) -> Option<usize> {
-        let area = self.tab_area();
+        let (area, lens) = self.row;
+        let p = lens.near(p);
         if self.tabs.is_empty() || !(area.y0..area.y1).contains(&p.y) {
             return None;
         }
         self.tabs.iter().position(|(_, x, wide)| (area.x0 + x - 8.0..area.x0 + x + wide + 8.0).contains(&p.x))
     }
+    /// Where the name of a page is
+    #[cfg(any(windows, target_os = "macos", test))]
+    pub(crate) fn tab_area(&self, page: usize) -> Option<Area> {
+        let ((area, lens), &(_, x, wide)) = (self.row, self.tabs.get(page)?);
+        Some(lens.real(Area { x0: area.x0 + x - 8.0, x1: area.x0 + x + wide + 8.0, ..area }))
+    }
     /// Is it the row of a knob's name? Pressing it lets you type a number
     pub(crate) fn is_label(&self, index: usize, p: Point) -> bool {
-        self.parts[index].kind == Kind::Knob && p.y > self.parts[index].area.y0 + LABEL
+        let part = &self.parts[index];
+        part.kind == Kind::Knob && part.lens.near(p).y > part.area.y0 + LABEL
     }
     /// The nearest of the names side by side
     pub(crate) fn word(&self, index: usize, p: Point) -> usize {
-        let area = self.parts[index].area;
+        let Part { area, lens, .. } = self.parts[index];
+        let p = lens.near(p);
         let away = |(_, x, wide): (&str, f32, f32)| (p.x - area.x0 - x - wide * 0.5).abs() - wide * 0.5;
         words(self.param(index), area).map(away).enumerate().min_by(|a, b| a.1.total_cmp(&b.1)).map_or(0, |(i, _)| i)
     }

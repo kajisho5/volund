@@ -51,7 +51,9 @@ fn without_japanese(code: &str) -> String {
 #[test]
 fn the_window_guide() {
     let guide = include_str!("../../docs/window.md");
-    assert_eq!(between(guide, "```rust\n", "```"), without_japanese(include_str!("../../src/view/kit/more/tilt.rs")));
+    let mut code = guide.split("```rust\n").skip(1).map(|rest| rest.split("```").next().unwrap());
+    assert_eq!(code.next().unwrap(), include_str!("../../tests/temper/parts.rs"));
+    assert_eq!(code.next().unwrap(), without_japanese(include_str!("../../src/view/kit/more/tilt.rs")));
     let show = between(guide, "```rust\nshow! {", "```");
     assert!(without_japanese(include_str!("../../src/view/kit/more/pendulums.rs")).contains(show), "{show}");
     for (item, count) in [("[[param]]", look::NAMES.len()), ("[[readout]]", gauge::BASE.len()), ("[[action]]", beat::NAMES.len())] {

@@ -24,7 +24,7 @@ first-blade/
   volund.toml        the product; written by a person (or an AI)
   Cargo.toml         an ordinary Rust project, so any IDE can open it
   src/lib.rs         the DSP
-  ui/index.html      optional; without it you get the standard window
+  src/parts.rs       optional; parts of your own for the window (11.2)
   presets/           optional; the sounds that come with the product (chapter 10)
   tests/states/      songs of each released version, and fingerprints of their sound (chapter 15)
   AGENTS.md          rules and commands for AI agents
@@ -176,10 +176,19 @@ An unknown item is an error, so that a typo is never missed.
 | `saved.id` | yes | | Same rules as `param.id`. Its name in Rust must not repeat that of a parameter either. Never changes after release |
 | `saved.count` | | `1` | How many numbers. A whole number from 1 to 4096 |
 | `saved.default` | | `0.0` | What each of them is at first. A finite number |
-| `ui.size` | | automatic | Width and height at 100 %, 200 to 4000. The parts are drawn in the middle, as large as they fit |
+| `ui.size` | | automatic | Width and height at 100 %, 200 to 4000. The parts are drawn in the middle, as large as they fit. With `[[place]]`, they stay where they were put |
 | `ui.theme` | | `auto` | `light`, `dark`, or `auto`, which follows the setting of the OS (11.5) |
-| `ui.engine` | | `auto` | `light` is the light window, `web` the WebView. `auto` chooses (11.4) |
+| `ui.engine` | | `auto` | `auto` and `light` are the light window, `web` the free window in a WebView (11.4) |
 | `ui.zoom` | | `[75, 300]` | Lowest and highest scale (%). 100 must be between them |
+| `ui.hidden` | | | Ids of parameters that are not in the window on purpose. They can still be moved in the DAW |
+| `place.id` | ○ | | What goes there: the id of a parameter, a `[[readout]]` or an `[[action]]`, or `volund.title`, `volund.sounds`, `volund.pages` (11.2). Not together with `own` |
+| `place.own` | ○ | | A part of your own: a function in the code of the product, such as `parts::pad`. Not together with `id` |
+| `place.params` | | | With `own`: the ids of the parameters it moves. Up to 16 |
+| `place.readout` | | | With `own`: the id of the `[[readout]]` it hears |
+| `place.at` | ○ | | `[left, top]` in pixels at 100 %, 0 to 4000. For a meter, the top left of its name |
+| `place.scale` | | `1.0` | How many times as large. 0.5 to 4 |
+| `place.width` | | what it needs | In pixels before `scale`, 20 to 4000. For names side by side, buttons, wide meters, and the rows of the frame |
+| `place.page` | | every page | The `name` of a `[[page]]` |
 | `temper.allow` | | none | Relaxes the limit of a check. `check`, `value` and `reason` are required |
 | `ai.connect` | | `true` | `false` removes the connection to the user's AI (17.3) |
 | `sign`, `ship`, `license` | | none | Chapters 19 and 20 |
@@ -826,27 +835,17 @@ The easiest way to make one is to save it in the window, then copy the file from
 
 ### 11.1 Parts
 
-```html
-<v-panel>
-  <v-knob param="drive"></v-knob>
-  <v-knob param="tone"></v-knob>
-  <v-switch param="shape"></v-switch>
-  <v-knob param="volund.mix"></v-knob>
-  <v-knob param="volund.output"></v-knob>
-  <v-meter source="output"></v-meter>
-</v-panel>
-```
+Without a word about the window in `volund.toml`, everything lines up by itself. The names on the left are what `volund look` calls the parts:
 
 | Part | Use |
 | --- | --- |
-| `v-knob`, `v-slider`, `v-number` | Continuous values |
+| `v-knob` | Continuous values, and steps that are turned |
 | `v-switch`, `v-select` | Steps |
 | `v-meter` | `[[readout]]` (5.4) |
-| `v-graph` | Curves (rows of values) |
 | `v-button` | `[[action]]` (5.5) |
-| `v-panel`, `v-label` | Layout and text |
+| `v-own` | A part from the code of the product (11.2) |
 
-Every part with a value can be dragged, turned with the wheel, set to its default with a double click, typed into, and moved with the arrow keys. The `help` text is shown as an explanation and also serves as the name for screen readers.
+Every part with a value can be dragged, turned with the wheel, set to its default with a double click, typed into, and moved with the arrow keys. Its `help` comes up along the edge of the window when the mouse has rested on it for 0.7 seconds, or when the Tab key came to it, and goes when the part is used. The `help` of a button is shown the same way.
 
 | Action | Knobs | Steps |
 | --- | --- | --- |
@@ -1065,7 +1064,70 @@ The names in [More window parts](looks.md) work too.
 
 `loudness`, `spectrum`, `spectrogram`, `history`, `overlay`, `difference`, `ghost`, `residue` and `trace` are wide, and spread into what is free in their row.
 
-### 11.2 JavaScript
+### 11.2 Putting the window together yourself
+
+With one or more `[[place]]`, only what they name is in the window, right where they say. Nothing in VOLUND itself has to change:
+
+```toml
+[ui]
+size   = [460, 380]
+hidden = ["volund.output"]   # not in the window on purpose
+
+[[place]]
+id = "volund.title"
+at = [28, 18]
+
+[[place]]
+id    = "drive"
+at    = [28, 70]
+scale = 1.5
+
+[[place]]
+own    = "parts::pad"        # a part of your own
+params = ["tone", "volund.mix"]
+at     = [260, 70]
+```
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="images/figures/place-en-dark.svg">
+  <img src="images/figures/place-en-light.svg" width="760" alt="Each [[place]] in volund.toml puts a knob or a part of your own in the window. The part moves its parameters with values() and hears where they are with set()">
+</picture>
+
+- **Start from what you have.** `volund look --places` writes where everything is now to `build/look/places.toml`. With that in `volund.toml`, the window stays the same to the pixel. Move things from there.
+- Three rows belong to the frame: `volund.title` (the name of the product), `volund.sounds` (the name of the sound, chapter 10) and `volund.pages` (the names of the pages). A part with `page` is seen on that page only, and then `volund.pages` is needed too.
+- Meters and parts of your own are behind, knobs and buttons in front, whatever the order in `volund.toml`. A press goes to what is in front.
+- `scale` makes a part larger as a whole. Dragging still takes 200 pixels from end to end.
+- A parameter that is neither placed nor in `ui.hidden` is reported by `volund check` (U02). `volund temper` also stops when one is partly outside the window.
+- The same parameter can be in the window more than once. All of them follow.
+
+**A part of your own** is a function in the code of the product. It gets the parameters named in `params` and returns a `Piece`: something that draws itself with lines and text. `use volund::draw::*;` brings in all that is needed. A complete example is in 1.1 of [Window parts](window.md).
+
+| What | How |
+| --- | --- |
+| Values | From 0 to 1, in the order of `params`, like the way of a knob. `Knob::text(x)` is the value in words, `Knob::place(x)` the place of a value in the unit people read |
+| From the DAW | `set(values)` is called before the window opens, and whenever a parameter moves elsewhere. Not in the middle of a press on the part. Before the first picture, the part has up to 1 second of `step()` to get there |
+| To the DAW | `values()` is read after every touch and key. What changed goes to the DAW. "Grabbed" and "let go" are sent in pairs by VOLUND, also when the window disappears during a press |
+| Steps | The value sent is the nearest step. On letting go, `set` tells the part where the parameter really is |
+| Back to the default | A double click or Delete sets all of its parameters to their defaults, and `reset()` is called |
+| Keys | Tab stops at it if it has `params`. `key()` returns `true` for the keys it uses |
+| Sound | With `readout`, `hear()`, or `weigh()` for `kind = "change"` |
+| A mistake in it | If it panics, its name is shown in red in its place. The rest of the window, the sound and the DAW go on |
+
+### 11.3 Rules
+
+- It looks at the values about 60 times a second and draws only what changed. While the window is closed, 0 times.
+- Drawing takes at most 40 % of the time. A window that needs more than 6.4 ms per frame is drawn less often instead (about 30 times a second at 10 ms). Its motion keeps the same speed, and a touch changes the value just as fast.
+- Its memory is returned when the window closes.
+
+### 11.4 The free window (not yet)
+
+Some windows cannot be made of lines and text: a page in HTML, with JavaScript of its own. For those, `ui.engine = "web"` will show `ui/index.html` in the WebView of the OS.
+
+| | Light window (now) | Free window (not yet) |
+| --- | --- | --- |
+| Made with | `[[place]]` and parts in Rust | HTML, CSS and JavaScript |
+| Drawn by | VOLUND (on the CPU) | The OS's WebView |
+| Sharing the browser | Not used | One for all plugins of the same maker on Windows, one per DAW on Linux. macOS has not been checked |
 
 ```js
 const drive = volund.param("drive");
@@ -1077,30 +1139,10 @@ volund.readout("gr");              // the value of a [[readout]]
 volund.action("learn", "start");   // calls an [[action]]
 ```
 
-Only this API is promised. The text that the page and VOLUND exchange is not.
-
-### 11.3 Rules
-
-- It looks at the values about 60 times a second and draws only what changed. While the window is closed, 0 times.
-- Drawing takes at most 40 % of the time. A window that needs more than 6.4 ms per frame is drawn less often instead (about 30 times a second at 10 ms). Its motion keeps the same speed, and a touch changes the value just as fast.
+- Only this API will be promised. The text that the page and VOLUND exchange is not.
 - Traffic to the outside is stopped by the settings of the page (`default-src 'none'` in the Content-Security-Policy).
 - Whatever comes from the page is checked for length, number and range before it is used. Up to 1 MB at a time.
-- To try out a window, use `volund live --ui`. It opens in a browser and runs with made-up values.
-
-### 11.4 Two ways of drawing
-
-| | Light window (`light`) | Free window (`web`) |
-| --- | --- | --- |
-| Chosen when | `ui/index.html` contains only `v-` parts and variables such as colors, or there is no file | Everything else |
-| Drawn by | VOLUND (on the CPU) | The OS's WebView |
-| Japanese text input | The OS's input field is laid on top | As is |
-| Screen readers | The parts are registered with the OS | Left to the WebView |
-| Sharing the browser | Not used | One for all plugins of the same maker on Windows, one per DAW on Linux. macOS has not been checked |
-
-- Both return their memory when the window closes.
-- `forge` tells you which one it chose. When it chose `web`, it also shows the line that was the reason.
-- If `ui.engine = "light"` is set but something cannot be drawn in the light window, it is an error.
-- What exists now is the light window with the standard layout. `ui/index.html`, `ui.engine`, Japanese text input, screen readers and showing `help` are still to come.
+- Japanese text input is still to come in the light window too.
 
 ### 11.5 How hosts open the window
 
@@ -1131,6 +1173,33 @@ Only this API is promised. The text that the page and VOLUND exchange is not.
 - Letters with marks may also be written in parts, as macOS does in the names of files. `e` and `´` become é, and so it goes for the voiced letters of Japanese and the syllables of Korean.
 - What can be typed into the window is what one key gives, such as é or ж. Input methods, which turn several keys into a letter of Japanese or Chinese, are not supported yet. A sound can be given such a name by renaming its file.
 - Languages that join their letters, that run from right to left, or that stack marks (Arabic, Hebrew, Thai, Hindi and others) and emoji are shown as □. `volund check` warns about them (U04), and U04 of `volund temper` fails. The answer does not depend on the typefaces of the computer that checks.
+
+### 11.7 Screen readers
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="images/figures/aloud-en-dark.svg">
+  <img src="images/figures/aloud-en-light.svg" width="760" alt="Every frame the window writes down what is there, and the screen reader reads that. What it asks for is done at the next frame, the same as with the keys. It is told only where the keys went and what changed there">
+</picture>
+
+On Windows the window answers UI Automation, on macOS the accessibility interface of AppKit. The product has nothing to do for it, except to write `help`. On Linux there is nothing yet.
+
+| What | Windows | macOS | What it says | What can be asked of it |
+| --- | --- | --- | --- | --- |
+| A knob, and a choice from steps | Slider | Slider | Its name, its `help`, the value in words such as `6.0 dB`, and where it stands: 0 to 100, or the number of the step | A number, or the value in words. On macOS also one step up or down, and a press |
+| Off and On | Check box | Checkbox | Its name, its `help`, and whether it is on | A press |
+| An `[[action]]`, and the name of the sound | Button | Button | Its name and its `help`. For the sound, also which one it is and whether it was changed | A press |
+| The name of a page | Tab | Radio button | Its name, and whether it is shown | A press |
+| `[[readout]]` | Text | Text | Its name, and what it shows now if that can be said in words | |
+| A row of a list that is open | List item | Radio button | Its name, whether it is marked, and on Windows which one of how many it is | To be marked, or a press |
+| What is being typed | Edit | Text field | What it is for, what was typed, and in its help what Enter and Escape do | Another text, or on macOS a press for Enter |
+
+- A part of the product itself (11.2) is there once for each parameter it moves.
+- While a list is open there are only its rows, and while something is typed there is only the field. Of the pages, only the one that is shown is there.
+- What is asked is done at the next frame, about 16 ms later, in the same way as with the keys: the host gets it as grabbed, moved and released. During a press of the mouse nothing is done.
+- When the reader brings the keys to a part, they stay in the window. Then Tab, the arrows, Enter and Escape work as written in 11.1, and Space presses. Escape, or a press of the mouse, gives the keys back to the host. Without a reader, Space always belongs to the host.
+- The reader is told where the keys went, and what changed there. Of something it moved without going there, it is told the result, once. What automation moves elsewhere is not told.
+- When a number cannot be read, or a sound of that name is already there, the field changes its name to say so.
+- Until a reader asks for the first time, nothing is written down and nothing is loaded for it. From then on the plugin file stays loaded until the host ends, because a reader may hold on to what it was given.
 
 ## 12. Support by format
 
@@ -1361,11 +1430,11 @@ The shape of `--json` is the same for all commands. Standard output contains thi
 | Code | What is checked | Passes when |
 | --- | --- | --- |
 | U01 | Opening | 0 errors, 0 connections to the outside |
-| U02 | The link between parts and parameters | 0 parts without a parameter, 0 parameters that cannot be moved in the window |
+| U02 | The link between parts and parameters | 0 parameters that are neither in the window nor in `ui.hidden`, 0 that are partly outside it |
 | U03 | Using only the keyboard | Every value can be moved and has a name |
 | U04 | The text in the window (75 to 200 %) | 0 texts cut off, 0 letters that not every computer can show (11.6), 0 that overflow or overlap. `volund check` already warns about the letters |
 | U05 | First start, no presets, error screens | Each of them shows something |
-| U06 | The look of the light window and the WebView | Parts are at most 1 pixel apart |
+| U06 | The free window (11.4) in the WebView of each OS | Parts are at most 1 pixel apart |
 
 ### F Formats (5)
 
@@ -1461,11 +1530,12 @@ Has the finished plugin draw its own window into a PNG, and returns a list of it
 | `--theme light\|dark` | Background. Both if left out |
 | `--zoom 2` | Size, 0.5 to 4 |
 | `--page 2` | Which page. The name in `[[page]]` works too. 1 if left out |
+| `--places` | Also writes where everything is now to `places.toml`, as `[[place]]` tables to start from (11.2). Not when `volund.toml` already has one |
 | `--out <folder>` | Where to put the images. `build/look` if left out |
 
-In `--json`, each of the `parts` has `kind` (the names in 11.1), `param` (id; a meter has `readout` and a button has `action` instead), `page` (which page it is on; `null` if it shows on every page), `name`, `text` (what it shows now; not for meters and buttons), `x`, `y`, `width` and `height` (pixels at 100 %). The size of the image is in `width` and `height`.
+In `--json`, each of the `parts` has `kind` (the names in 11.1), `param` (id; a meter has `readout`, a button `action`, and a part of your own `own` and `params` instead), `page` (which page it is on; `null` if it shows on every page), `name`, `text` (what it shows now; not for meters and buttons), `x`, `y`, `width` and `height` (pixels at 100 %). The rows of the frame are in `names`. The size of the image is in `width` and `height`.
 
-`words` is all the text that was drawn, so you know what can be read and where without looking at the image. Each has `text` (exactly as drawn), `of` (the id of the part; `null` for the names of the product and the pages), `x`, `y`, `width` and `height` (from the top of the capitals to the baseline, pixels at 100 %), `cut` (`true` if it did not fit and was cut off) and `missing` (how many letters are □ in this image, because neither VOLUND nor this computer has them). Text that is cut off or shown as □ is also reported as a U04 warning.
+`words` is all the text that was drawn, so you know what can be read and where without looking at the image. Each has `text` (exactly as drawn), `of` (the id of the part; `null` for the names of the product and the pages), `x`, `y`, `width` and `height` (from the top of the capitals to the baseline, pixels at 100 %), `cut` (`true` if it did not fit and was cut off) and `missing` (how many letters are □ in this image, because neither VOLUND nor this computer has them). Text that is cut off or shown as □ is also reported as a U04 warning, and a part that runs over the edge of the window as a U02 warning.
 
 If there are meters, a sample sound (3 seconds of a drum and three notes) is run through the product, and the image shows how it looks at the end. It is the same image every time.
 

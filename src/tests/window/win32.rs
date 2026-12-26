@@ -30,6 +30,7 @@ unsafe extern "system" {
     fn PeekMessageW(to: *mut Message, window: Handle, first: u32, last: u32, how: u32) -> i32;
     fn DispatchMessageW(message: *const Message) -> isize;
     fn GetFocus() -> Handle;
+    fn SetFocus(window: Handle) -> Handle;
     fn ClientToScreen(window: Handle, point: *mut [i32; 2]) -> i32;
     fn GetDC(window: Handle) -> Handle;
     fn ReleaseDC(window: Handle, dc: Handle) -> i32;
@@ -79,7 +80,10 @@ impl Peer {
             CreateWindowExW(0, wide("STATIC").as_ptr(), null(), SHOWN, 0, 0, 1300, 900, null_mut(), null_mut(), null_mut(), null_mut())
         };
         assert!(!parent.is_null());
-        Peer { parent: parent.addr() }
+        let mut peer = Peer { parent: parent.addr() };
+        // As in a DAW that is being used: the keys go to its window
+        peer.give_keys(peer.parent);
+        peer
     }
     /// The windows inside the parent
     pub fn children(&mut self) -> Vec<usize> {
@@ -144,6 +148,28 @@ impl Peer {
             }
             Self::tell(window, 0x102, if c == '\n' { 0x0d } else { c as usize }, 0);
         }
+    }
+    pub fn escape(&mut self, window: usize) {
+        Self::tell(window, 0x100, 0x1b, 0);
+    }
+    /// The keys go to that window from now on, without the window having asked for it
+    pub fn give_keys(&mut self, window: usize) {
+        // SAFETY: as written above
+        unsafe { SetFocus(handle(window)) };
+    }
+    /// Another window inside the parent, that can have the keys
+    pub fn add_field(&mut self) -> usize {
+        const SHOWN: u32 = 0x4000_0000 | 0x1000_0000;
+        // SAFETY: as written above
+        let field = unsafe {
+            CreateWindowExW(0, wide("STATIC").as_ptr(), null(), SHOWN, 1200, 0, 90, 20, handle(self.parent), null_mut(), null_mut(), null_mut())
+        };
+        assert!(!field.is_null());
+        field.addr()
+    }
+    pub fn close_field(&mut self, field: usize) {
+        // SAFETY: as written above
+        assert_ne!(unsafe { DestroyWindow(handle(field)) }, 0);
     }
     /// Whether the keys have somewhere to go
     pub fn has_focus(&self) -> bool {
