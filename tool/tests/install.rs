@@ -48,7 +48,9 @@ fn lending_an_au() {
     let _ = fs::remove_dir_all(&top);
     let home = top.join("home");
     let var = |_: &str| Some(home.clone().into_os_string());
-    let (au, there) = (top.join("build/One.component"), home.join("Library/Audio/Plug-Ins/Components/One.component"));
+    // With the separators of this OS, as in the message
+    let (au, there) = (top.join("build/One.component"), folder("macos", "au", &var).unwrap().join("One.component"));
+    assert_eq!(there, home.join("Library/Audio/Plug-Ins/Components/One.component"));
     let put = |at: &Path, text: &str| {
         for name in ["Contents/Info.plist", "Contents/MacOS/One"] {
             files::put(&at.join(name), format!("{name} {text}").as_bytes(), true).unwrap_or_else(|_| panic!("{at:?}"));
