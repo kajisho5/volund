@@ -104,6 +104,152 @@ fn against_another_file() {
     assert!(text(only(&said), "found").contains("1 channel") && text(only(&said), "expected").contains("2 channel"));
 }
 
+/// What `--compare` says of two mono files, as data and in words
+fn compared(scene: &Scene, first: &str, second: &str) -> (Value, Value, String) {
+    let words = ["listen", "--file", first, "--compare", second];
+    let said = scene.json(&words, 0);
+    // Japanese has the same data
+    let other = scene.json(&[&words[..], &["--lang", "ja"]].concat(), 0);
+    assert_eq!((said.at("difference"), said.at("file")), (other.at("difference"), other.at("file")));
+    assert!(has_japanese(summary(&other)) && !has_japanese(summary(&said)));
+    let words = summary(&said).to_string();
+    (said.at("difference").clone(), said, words)
+}
+/// The value of every key but these
+fn without(value: &Value, keys: &[&str]) -> Vec<(String, Value)> {
+    let Value::Table(table) = value else { panic!("{value}") };
+    table.items.iter().filter(|item| !keys.contains(&&*item.key)).map(|item| (item.key.clone(), item.value.clone())).collect()
+}
+
+/// A value that is not a number counts as 0 in both files, as it does when one is measured alone. So the difference is that of a file with 0 in its place, and where the values are is told
+#[test]
+fn against_a_file_with_values_that_are_not_numbers() {
+    let scene = Scene::new();
+    const AT: usize = 12_000;
+    let mut sound = vec![notes(1.0)[0].clone()];
+    sound[0][AT] = 0.5;
+    let with = |value: f32, late: usize| {
+        let mut other = sound.clone();
+        other[0][AT] = value;
+        other[0].splice(..0, vec![0.0; late]).for_each(drop);
+        other
+    };
+    scene.put("good.wav", wav::bytes(RATE, &sound, 32));
+    for late in [0, 7] {
+        scene.put("zero.wav", wav::bytes(RATE, &with(0.0, late), 32));
+        let control = [compared(&scene, "good.wav", "zero.wav").0, compared(&scene, "zero.wav", "good.wav").0];
+        for (value, bits) in [f32::INFINITY, f32::NEG_INFINITY, f32::NAN].into_iter().flat_map(|value| [(value, 32), (value, 64)]) {
+            scene.put("bad.wav", wav::bytes(RATE, &with(value, late), bits));
+            for (order, control) in [["good.wav", "bad.wav"], ["bad.wav", "good.wav"]].iter().zip(&control) {
+                let (difference, said, words) = compared(&scene, order[0], order[1]);
+                let own = ["path", "not_numbers"];
+                assert_eq!(without(&difference, &own), without(control, &own), "{value} {bits} {order:?}");
+                near(number(&difference, &["largest_dbfs"]), -6.02, 0.0);
+                assert_eq!(difference.at("first_sample").whole(), difference.at("at_sample").whole());
+                // Which of the two has it, and where in that file
+                let is_second = order[1] == "bad.wav";
+                let (bad, good) = if is_second { (&difference, &said) } else { (&said, &difference) };
+                assert_eq!((count(bad, "not_numbers"), count(good, "not_numbers")), (1, 0));
+                assert_eq!(at(bad.at("not_numbers"), 0, "at_sample"), (AT + late) as i64);
+                let told = if is_second { "0 in the first file, 1 in this one" } else { "1 in the first file, 0 in this one" };
+                assert!(words.contains(told), "{words}");
+            }
+        }
+    }
+    // Where the good file is silent, taking it as 0 leaves no difference. It is still told
+    let silent = |value: f32| { let mut all = with(0.0, 0); all[0][AT] = value; all };
+    scene.put("zero.wav", wav::bytes(RATE, &silent(0.0), 32));
+    scene.put("bad.wav", wav::bytes(RATE, &silent(f32::NAN), 32));
+    let (difference, _, words) = compared(&scene, "zero.wav", "bad.wav");
+    assert_eq!((difference.at("same").flag(), difference.at("largest_dbfs"), count(&difference, "not_numbers")), (Some(false), &Value::Null, 1));
+    assert!(words.contains("0 in the first file, 1 in this one"), "{words}");
+    // The largest numbers there are
+    let huge = |value: f32| vec![vec![value; 4800]];
+    scene.put("up.wav", wav::bytes(RATE, &huge(f32::MAX), 32));
+    scene.put("down.wav", wav::bytes(RATE, &huge(-f32::MAX), 32));
+    let (difference, ..) = compared(&scene, "up.wav", "down.wav");
+    near(number(&difference, &["largest_dbfs"]), 20.0 * (2.0 * f64::from(f32::MAX)).log10(), 0.01);
+}
+
+/// How long each of the two is, and what one has and the other does not
+#[test]
+fn against_a_file_of_another_length() {
+    let scene = Scene::new();
+    let sound = notes(1.0)[0].clone();
+    let late = |by: usize, long: usize| [vec![0.0; by], sound.clone()].concat()[..long].to_vec();
+    let noise: Vec<f32> = (0..30_000_u32).map(|i| (i.wrapping_mul(2_654_435_761) >> 8) as f32 / 16_777_216.0 - 0.5).collect();
+    for (name, data) in [
+        ("whole", sound.clone()), ("half", sound[..24_000].to_vec()), ("tail", sound[24_000 - 10_000..].to_vec()), ("moved", late(3, 48_003)), ("pushed", late(3, 48_000)),
+        ("empty", vec![]), ("quiet", vec![0.0; 48_000]), ("noise", noise),
+    ] {
+        scene.put(&format!("{name}.wav"), wav::bytes(RATE, &[data], 32));
+    }
+    let ends = |value: &Value| ["before", "after"].map(|key| value.at(key).whole());
+    // the two files; same; shift; samples of the second, and in both; missing, extra; in words
+    let none = [None, None];
+    let at = |before: i64, after: i64| [Some(before), Some(after)];
+    for (first, second, same, shift, [samples, both], missing, extra, part) in [
+        ("whole", "whole", true, Some(0), [48_000, 48_000], at(0, 0), at(0, 0), "whole.wav is the same in every sample"),
+        ("whole", "half", false, Some(0), [24_000, 24_000], at(0, 24_000), at(0, 0), "half.wav is not shifted, and the 24,000 samples that both have are the same; the last 24,000 samples (500.000 ms) of the first file are not in it"),
+        ("half", "whole", false, Some(0), [48_000, 24_000], at(0, 0), at(0, 24_000), "whole.wav is not shifted, and the 24,000 samples that both have are the same; after the end of the first file it goes on for 24,000 samples (500.000 ms)"),
+        ("whole", "moved", false, Some(3), [48_003, 48_000], at(0, 0), at(3, 0), "moved.wav is 3 samples (0.062 ms) later, and otherwise the same"),
+        ("moved", "whole", false, Some(-3), [48_000, 48_000], at(3, 0), at(0, 0), "whole.wav is 3 samples (0.062 ms) earlier, and otherwise the same"),
+        ("whole", "pushed", false, Some(3), [48_000, 47_997], at(0, 3), at(3, 0), "pushed.wav is 3 samples (0.062 ms) later, and the 47,997 samples that both have are the same; the last 3 samples (0.062 ms) of the first file are not in it"),
+        ("whole", "tail", false, Some(-14_000), [34_000, 34_000], at(14_000, 0), at(0, 0), "tail.wav is 14000 samples (291.667 ms) earlier, and otherwise the same"),
+        ("whole", "empty", false, None, [0, 0], none, none, "nothing to compare: the first file has 48,000 samples, and empty.wav has 0"),
+        ("empty", "whole", false, None, [48_000, 0], none, none, "nothing to compare: the first file has 0 samples, and whole.wav has 48,000"),
+        ("empty", "empty", true, None, [0, 0], none, none, "nothing to compare: neither file has a sample"),
+        ("quiet", "quiet", true, Some(0), [48_000, 48_000], at(0, 0), at(0, 0), "quiet.wav is the same in every sample"),
+        ("whole", "noise", false, None, [30_000, 30_000], none, none, "noise.wav is a different sound"),
+    ] {
+        let (difference, said, words) = compared(&scene, &format!("{first}.wav"), &format!("{second}.wav"));
+        let found = (difference.at("same").flag(), difference.at("shift_samples").whole(), difference.at("samples").whole());
+        assert_eq!(found, (Some(same), shift, Some(samples)), "{first} {second}");
+        // Two different sounds are laid over each other wherever they fit best, and that says nothing
+        let laid = difference.at("both_samples").whole().unwrap();
+        assert!(laid == both || (second == "noise" && (1..both).contains(&laid)), "{first} {second} {laid}");
+        assert_eq!([ends(difference.at("missing_samples")), ends(difference.at("extra_samples"))], [missing, extra], "{first} {second}");
+        assert!(words.contains(part), "{words}");
+        // Nothing is said to be alike when there is nothing to compare
+        assert_eq!(difference.at("alike").number().is_some(), both > 0, "{first} {second}");
+        assert!(!words.contains("otherwise the same") || said.at("difference").at("largest_dbfs") == &Value::Null);
+    }
+    let (_, _, words) = compared(&scene, "whole.wav", "noise.wav");
+    assert!(words.contains("30,000 samples and not 48,000"), "{words}");
+}
+
+/// A recording that was cut off is still read as far as it goes, and that something is missing is told
+#[test]
+fn a_file_that_was_cut_off() {
+    let scene = Scene::new();
+    let whole = wav::bytes(RATE, &[notes(1.0)[0].clone()], 32);
+    let (cut, unknown) = (&whole[..whole.len() - 96_001], [0_u32, u32::MAX].map(|long| {
+        let mut data = whole.clone();
+        data[40..44].copy_from_slice(&long.to_le_bytes());
+        data
+    }));
+    scene.put("whole.wav", whole.clone());
+    scene.put("cut.wav", cut);
+    let keys = |data: &Value| ["samples", "header_samples", "rest_bytes"].map(|key| data.at(key).whole());
+    let (difference, said, words) = compared(&scene, "whole.wav", "cut.wav");
+    assert_eq!((keys(said.at("file")), keys(&difference)), ([Some(48_000), Some(48_000), Some(0)], [Some(23_999), Some(48_000), Some(3)]));
+    let told = "cut.wav is cut off: 23,999 of the 48,000 samples that its header promises are there, and 3 bytes of the next one";
+    assert!(words.contains(told) && words.contains("the last 24,001 samples"), "{words}");
+    let (difference, said, words) = compared(&scene, "cut.wav", "whole.wav");
+    assert_eq!((keys(said.at("file")), keys(&difference)), ([Some(23_999), Some(48_000), Some(3)], [Some(48_000), Some(48_000), Some(0)]));
+    assert!(words.contains(told), "{words}");
+    // alone, for people
+    let plain = scene.run(&["listen", "--file", "cut.wav"]).out;
+    assert!(plain.contains(told), "{plain}");
+    // A header that does not say how long the sound is, as from a program that writes into a pipe, is not a fault
+    for data in unknown {
+        scene.put("pipe.wav", data);
+        let (difference, _, words) = compared(&scene, "whole.wav", "pipe.wav");
+        assert_eq!((keys(&difference), difference.at("header_samples"), difference.at("same").flag()), ([Some(48_000), None, Some(0)], &Value::Null, Some(true)));
+        assert!(!words.contains("cut off"), "{words}");
+    }
+}
+
 #[test]
 fn what_cannot_be_measured() {
     let scene = Scene::new();

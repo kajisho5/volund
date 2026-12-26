@@ -188,7 +188,7 @@ fn through(b: &Bench) -> Done<Verdict> {
     sound.iter_mut().for_each(|x| x.resize(count + after, 0.0));
     let mut out = send(b, &values, sound, Vec::new())?;
     out.iter_mut().for_each(|x| drop(x.drain(..late)));
-    if let Err(trouble) = files::put(&b.options.out, &wav::write(&Wave { rate: wave.rate, sound: out, format: "" }), false) {
+    if let Err(trouble) = files::put(&b.options.out, &wav::write(&Wave::new(wave.rate, out)), false) {
         return cannot(format!("{}: {}", trouble.file.display(), trouble.why));
     }
     Ok(Verdict { more: vec![("settings", settings), ("latency_samples", late.into())], state: State::Passed, ..passed("") })

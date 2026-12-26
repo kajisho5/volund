@@ -70,13 +70,15 @@ pub fn run(args: &Args, report: &mut Report) -> Done<()> {
     let place = Places { rate: f64::from(wave.rate) };
     let mut text = lines(&wave, &name, &heard, &place);
     report.extra = data(&wave, &name, &heard, &place);
-    report.summary = found(&heard);
+    report.summary = [Some(found(&heard)), cut_off(&wave, &name)].into_iter().flatten().collect::<Vec<_>>().join(pick("。", ". "));
     if let Some((other, second)) = &other {
         let difference = compare(&wave, other);
-        let said = told(&difference, second, &place);
+        let said = [Some(told(&difference, second, &place, false)), cut_off(other, second)].into_iter().flatten().collect::<Vec<_>>().join(pick("。", ". "));
         report.summary = say!("{0}。{said}", "{0}. {said}", report.summary);
         text.push(named(pick("違い", "difference"), &said));
-        report.extra.push(("difference", difference_data(&difference, second, &place)));
+        let mut data = difference_data(&difference, second, &place);
+        written(other).into_iter().for_each(|(key, value)| data.set(key, value));
+        report.extra.push(("difference", data));
     }
     report.text = text.join("\n");
 
@@ -127,6 +129,10 @@ fn listed<T>(all: &[T], one: impl Fn(&T) -> Value) -> Value {
     table([("count", all.len().into()), ("list", Value::List(all.iter().take(MOST).map(one).collect()))])
 }
 
+/// What the header promises, and what is left over
+fn written(wave: &Wave) -> [(&'static str, Value); 2] {
+    [("header_samples", wave.said.map_or(Value::Null, Value::from)), ("rest_bytes", wave.rest.into())]
+}
 pub fn data(wave: &Wave, name: &str, heard: &Heard, place: &Places) -> Vec<(&'static str, Value)> {
     let long = |at: usize, side: Option<Side>, long: usize| place.one(at, side, [("samples", long.into()), ("ms", place.ms(long))]);
     let mut clips = listed(&heard.clips, |clip| place.one(clip.at, Some(clip.side), [("samples", clip.long.into()), ("dbfs", db(clip.level))]));
@@ -134,12 +140,14 @@ pub fn data(wave: &Wave, name: &str, heard: &Heard, place: &Places) -> Vec<(&'st
     let sides = [("left_dbfs", 0), ("right_dbfs", 1)].map(|(key, c)| (key, heard.sides.get(c).map_or(Value::Null, |size| db(*size))));
     let mut sides = table(sides);
     sides.set("alike", if heard.sides.len() == 2 { round(heard.alike, 4) } else { Value::Null });
+    let mut file = table([
+        ("path", name.into()), ("format", wave.format.into()), ("rate", (wave.rate as usize).into()), ("channels", wave.sound.len().into()),
+        ("samples", wave.len().into()), ("seconds", place.seconds(wave.len())),
+    ]);
+    written(wave).into_iter().for_each(|(key, value)| file.set(key, value));
     let octaves = heard.octaves.iter().map(|(hz, power)| table([("hz", if hz.fract() == 0.0 { (*hz as usize).into() } else { (*hz).into() }), ("dbfs", level(10.0 * power.log10()))]));
     vec![
-        ("file", table([
-            ("path", name.into()), ("format", wave.format.into()), ("rate", (wave.rate as usize).into()), ("channels", wave.sound.len().into()),
-            ("samples", wave.len().into()), ("seconds", place.seconds(wave.len())),
-        ])),
+        ("file", file),
         ("level", table([
             ("lufs", level(heard.lufs)), ("loudest_lufs", level(heard.loudest)), ("true_peak_dbtp", db(heard.true_peak)), ("peak_dbfs", db(heard.peak)),
             ("rms_dbfs", db(heard.rms)),
@@ -152,18 +160,24 @@ pub fn data(wave: &Wave, name: &str, heard: &Heard, place: &Places) -> Vec<(&'st
         ("silences", listed(&heard.silences, |silence| long(silence.0, None, silence.1))),
         ("clips", clips),
         ("dc", Value::List(heard.dc.iter().map(|dc| round(*dc, 6)).collect())),
-        ("not_numbers", listed(&heard.wrong, |(at, side)| place.one(*at, Some(*side), []))),
+        ("not_numbers", not_numbers(&heard.wrong, place)),
         ("print", heard.print.as_str().into()),
         ("parts", Value::List(heard.parts.iter().map(|(at, rms, peak)| place.one(*at, None, [("rms_dbfs", db(*rms)), ("peak_dbfs", db(*peak))])).collect())),
     ]
 }
+fn not_numbers(all: &[(usize, Side)], place: &Places) -> Value {
+    listed(all, |(at, side)| place.one(*at, Some(*side), []))
+}
 pub fn difference_data(difference: &Difference, name: &str, place: &Places) -> Value {
-    let mut out = table([("path", name.into()), ("same", difference.same.into())]);
+    let mut out = table([("path", name.into()), ("same", difference.same.into()), ("samples", difference.long[1].into()), ("both_samples", difference.both.into())]);
     if let Some(shift) = difference.shift {
         out.set("shift_samples", Value::Whole(shift));
         out.set("shift_ms", round(shift as f64 * 1000.0 / place.rate, 3));
+        for (key, ends) in [("missing_samples", difference.missing), ("extra_samples", difference.extra)] {
+            out.set(key, table([("before", ends.before.into()), ("after", ends.after.into())]));
+        }
     }
-    out.set("alike", round(difference.alike, 6));
+    out.set("alike", difference.alike.map_or(Value::Null, |alike| round(alike, 6)));
     out.set("largest_dbfs", db(difference.largest));
     if difference.largest > 0.0 {
         out.set("at_sample", difference.at.into());
@@ -173,6 +187,7 @@ pub fn difference_data(difference: &Difference, name: &str, place: &Places) -> V
     out.set("first_sample", difference.first.map_or(Value::Null, Value::from));
     out.set("rms_dbfs", db(difference.rms));
     out.set("louder_db", difference.louder.map_or(Value::Null, |louder| round(louder, 2)));
+    out.set("not_numbers", not_numbers(&difference.wrong[1], place));
     out
 }
 
@@ -191,12 +206,38 @@ pub fn found(heard: &Heard) -> String {
     let there: Vec<String> = kinds.iter().filter(|kind| kind.0 > 0).map(|(n, name)| say!("{name} {n}", "{name}: {n}")).collect();
     if there.is_empty() { pick("段差・音切れ・振り切れ・直流は、見つからなかった", "no sudden steps, gaps, clipping or DC").into() } else { there.join(pick("、", ", ")) }
 }
-pub fn told(difference: &Difference, name: &str, place: &Places) -> String {
+/// If the file ends before its header says
+fn cut_off(wave: &Wave, name: &str) -> Option<String> {
+    let bytes = if wave.rest > 0 { say!("と、次の 1 つの {} バイト", ", and {} bytes of the next one", wave.rest) } else { String::new() };
+    let there = many(wave.len());
+    match wave.said {
+        Some(said) if said > wave.len() => Some(say!("{name} は途中で切れている：見出しでは {0} サンプルで、あるのは {there} サンプル{bytes}", "{name} is cut off: {there} of the {0} samples that its header promises are there{bytes}", many(said))),
+        _ if wave.rest > 0 => Some(say!("{name} の終わりの {0} バイトは、1 サンプルに足りない", "the last {0} bytes of {name} are not a whole sample", wave.rest)),
+        _ => None,
+    }
+}
+fn many(n: usize) -> String {
+    count(n as f64)
+}
+/// How the second differs, for every case in the table of docs/spec.md 16.1
+pub fn told(difference: &Difference, name: &str, place: &Places, is_filled: bool) -> String {
+    let [first, second] = difference.long;
+    let Some(alike) = difference.alike else {
+        return match (first, second) {
+            (0, 0) => pick("比べられる所がない：どちらにもサンプルがない", "nothing to compare: neither file has a sample").into(),
+            _ => say!("比べられる所がない：1 つ目は {0} サンプル、{name} は {1} サンプル", "nothing to compare: the first file has {0} samples, and {name} has {1}", many(first), many(second)),
+        };
+    };
     if difference.same {
         return say!("{name} は全部のサンプルが同じ", "{name} is the same in every sample");
     }
+    let wrong = match [0, 1].map(|k| difference.wrong[k].len()) {
+        [0, 0] => String::new(),
+        [first, this] => say!("。数でない値は 0 として比べた（1 つ目に {first}、こちらに {this}）", "; values that are not numbers were taken as 0 ({first} in the first file, {this} in this one)"),
+    };
     let Some(shift) = difference.shift else {
-        return say!("{name} は別の音（似かた {:.2}）", "{name} is a different sound (alike {:.2})", difference.alike);
+        let long = if first == second { String::new() } else { say!("。長さも {0} サンプルで、{1} ではない", ", with {0} samples and not {1}", many(second), many(first)) };
+        return say!("{name} は別の音（似かた {alike:.2}）{long}{wrong}", "{name} is a different sound (alike {alike:.2}){long}{wrong}");
     };
     let ms = shift.abs() as f64 * 1000.0 / place.rate;
     let late = match shift {
@@ -204,11 +245,22 @@ pub fn told(difference: &Difference, name: &str, place: &Places) -> String {
         1.. => say!("{name} は {shift} サンプル（{ms:.3} ms）遅い", "{name} is {shift} samples ({ms:.3} ms) later"),
         _ => say!("{name} は {} サンプル（{ms:.3} ms）早い", "{name} is {} samples ({ms:.3} ms) earlier", -shift),
     };
+    // What one has before the other begins is the shift. What is left at the end is told apart
+    let ms = |long: usize| long as f64 * 1000.0 / place.rate;
+    let end = match (difference.missing.after, difference.extra.after) {
+        (0, 0) => String::new(),
+        _ if is_filled => String::new(),
+        (0, more) => say!("。1 つ目が終わったあとも、{0} サンプル（{1:.3} ms）続く", "; after the end of the first file it goes on for {0} samples ({1:.3} ms)", many(more), ms(more)),
+        (less, _) => say!("。1 つ目の最後の {0} サンプル（{1:.3} ms）は、ここにない", "; the last {0} samples ({1:.3} ms) of the first file are not in it", many(less), ms(less)),
+    };
     if difference.largest == 0.0 {
-        return say!("{late}。そのほかは同じ", "{late}, and otherwise the same");
+        return match &end[..] {
+            "" => say!("{late}。そのほかは同じ{wrong}", "{late}, and otherwise the same{wrong}"),
+            _ => say!("{late}。重なる {0} サンプルは同じ{end}{wrong}", "{late}, and the {0} samples that both have are the same{end}{wrong}", many(difference.both)),
+        };
     }
     let (size, at) = (20.0 * difference.largest.log10(), difference.at as f64 / place.rate);
-    say!("{late}。一番大きな差は {at:.6} 秒で {size:.1} dBFS", "{late}; the largest difference is {size:.1} dBFS at {at:.6} s")
+    say!("{late}。一番大きな差は {at:.6} 秒で {size:.1} dBFS{end}{wrong}", "{late}; the largest difference is {size:.1} dBFS at {at:.6} s{end}{wrong}")
 }
 
 /// The name in a column of its own. A Japanese letter is as wide as two others
@@ -224,6 +276,11 @@ pub fn lines(wave: &Wave, name: &str, heard: &Heard, place: &Places) -> Vec<Stri
     let mut line = |name: &str, text: String| out.push(named(name, &text));
     let long = seconds(wave.len());
     line(pick("ファイル", "file"), say!("{name}：{0}:{1:06.3}、{2} Hz、{3} チャンネル、{4}", "{name}: {0}:{1:06.3}, {2} Hz, {3} channel(s), {4}", (long / 60.0) as usize, long % 60.0, wave.rate, wave.sound.len(), wave.format));
+    if let Some(cut) = cut_off(wave, name) {
+        line("", cut);
+    } else if wave.said.is_none() {
+        line("", pick("見出しに長さが書かれていないので、ファイルの終わりまで読んだ", "the header does not say how long it is, so it was read to the end of the file").into());
+    }
     let level = [number(heard.lufs), number(heard.loudest), size(heard.true_peak), size(heard.peak), size(heard.rms)];
     let [lufs, loudest, between, peak, mean] = level;
     line(pick("大きさ", "level"), say!("{lufs} LUFS（一番大きい 3 秒は {loudest}）、頂点 {between} dBTP・{peak} dBFS、平均 {mean} dBFS", "{lufs} LUFS (loudest 3 seconds {loudest}), peak {between} dBTP, {peak} dBFS, average {mean} dBFS"));

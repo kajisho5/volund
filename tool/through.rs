@@ -161,7 +161,7 @@ fn song(args: &Args, project: &Project, lock: &Lock, file: &Path, shared: Vec<Os
     let difference = compare(&before, &out);
 
     let mut text = listen::lines(&out, &shown, &heard, &place);
-    let said_of_it = listen::told(&difference, &shown, &place);
+    let said_of_it = listen::told(&difference, &shown, &place, true);
     text.push(named(pick("元との違い", "from before"), &said_of_it));
     report.summary = say!("{0}。{said_of_it}", "{0}. {said_of_it}", listen::found(&heard));
     report.text = text.join("\n");
