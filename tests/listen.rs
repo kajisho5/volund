@@ -195,13 +195,12 @@ fn a_product_that_distorts() {
 #[test]
 fn an_earlier_build() {
     let scene = product("known");
-    let file = scene.files("build").into_iter().find(|file| file.starts_with("Temper Test.clap")).unwrap(); // a folder on macOS
     let copy = |from: &Scene, to: &str| {
-        let place = scene.path(&file.replacen("Temper Test.clap", to, 1));
-        fs::create_dir_all(place.parent().unwrap()).unwrap();
-        fs::copy(from.path(&format!("build/{file}")), place).unwrap();
-        if cfg!(target_os = "macos") {
-            fs::copy(from.path("build/Temper Test.clap/Contents/Info.plist"), scene.path(&format!("{to}/Contents/Info.plist"))).unwrap();
+        for file in from.files("build").iter().filter(|file| file.starts_with("Temper Test.clap")) {
+            // more than one on macOS, where it is a folder
+            let place = scene.path(&file.replacen("Temper Test.clap", to, 1));
+            fs::create_dir_all(place.parent().unwrap()).unwrap();
+            fs::copy(from.path(&format!("build/{file}")), place).unwrap();
         }
     };
     copy(&scene, "same.clap");
