@@ -25,8 +25,7 @@ struct Setup {
 type Part = *mut c_void;
 type From = *const *const f32;
 type To = *const *mut f32;
-#[cfg_attr(not(shared), link(name = "volund", kind = "static"))]
-#[cfg_attr(shared, link(name = "volund.dll"))] // with volund.dll.lib, on Windows
+#[cfg_attr(shared, link(name = "volund.dll"))] // with volund.dll.lib, on Windows. The one that is built in comes by its whole path
 unsafe extern "C" {
     fn volund_free(it: Part);
     fn volund_osc_new(turn: f32) -> Part;

@@ -1881,6 +1881,7 @@ void process(const float *const *in, float *const *out, uint32_t frames) {
 - `in` と `out` は、チャンネルごとに 1 つのポインターを指す。同じでもよい。NULL の所は無音とみなすか、何も書かない。
 - おかしな値は、穏やかに受け止める。範囲の外の値は範囲の中に直し、有限でない数は 0 とみなす。あり得ない条件か、メモリが足りないときは、`_new` が NULL を返す。NULL の部品は何もしない。VOLUND の中で思わぬ失敗が起きたら、関数は戻り、プログラムは続く。
 - 静的なライブラリで外から見える名前は、全部 `volund_` で始まる。計算の関数（設計書 7.5）も、一緒に入る Rust の標準ライブラリも同じ。だから、プログラムの `sin` はそのままで、Rust で書いた別のライブラリも一緒に入れられる。ほかの名前が残っていれば、`volund library` は止まる。
+- 静的なライブラリは、`build/library/macos/libvolund.a` のように、ファイルの場所でリンカーに渡す。`-lvolund` と書くと、macOS と Linux は、同じフォルダにある、読み込むほうを選ぶ。
 - 静的なライブラリを使う Windows のプログラムには、Windows SDK の `ntdll.lib` と `synchronization.lib` も要る。macOS と Linux では、ほかに何もいらない。
 - ライブラリに入っていないもの：`Voices`（Rust で書いた声を持つため）、窓、記憶、`Job`。
 - 上のプログラムを、Linux の GCC と Clang で確かめた。静的なライブラリは、Windows 用のプログラムに入れて Wine でも確かめた。自動の試験が、GitHub の Windows・macOS・Linux の PC で同じことをする。

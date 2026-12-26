@@ -42,7 +42,9 @@ fn every_language_makes_the_same_sound() {
     scene.put("own.rs", include_str!("library/own.rs"));
     let place = scene.path(&fixed).parent().unwrap().to_str().unwrap().to_string();
     for way in if cfg!(windows) { &["own", "shared"][..] } else { &["own"] } {
-        works(scene.command("rustc").args(["--edition", "2024", "-O", "own.rs", "--cfg", way, "-L", &format!("native={place}"), "-o", &format!("{place}/{way}.exe")]));
+        // by its name alone, the linker of macOS takes the one that is loaded, which is in the same folder
+        let from = if *way == "own" { format!("-Clink-arg={}", scene.path(&fixed).display()) } else { format!("-Lnative={place}") };
+        works(scene.command("rustc").args(["--edition", "2024", "-O", "own.rs", "--cfg", way, &from, "-o", &format!("{place}/{way}.exe")]));
         assert_eq!(works(&mut scene.command(format!("{place}/{way}.exe"))).trim(), "42 42 42 42");
         is_the_note(&scene, "note.raw", 0);
     }

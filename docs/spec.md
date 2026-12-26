@@ -1881,6 +1881,7 @@ void process(const float *const *in, float *const *out, uint32_t frames) {
 - `in` and `out` point to one pointer for each channel, and can be the same. Where there is NULL, there is silence, or nothing is written.
 - What cannot be is taken gently. Values out of range are brought into it, and numbers that are not finite count as 0. If a setup is not possible or the memory is not enough, `_new` returns NULL, and a part that is NULL does nothing. If something goes wrong inside VOLUND, the function returns and the program goes on.
 - Every name that the static library shows begins with `volund_`, also those of the math functions (7.5 of the design document) and of the standard library of Rust that it brings. So the program keeps its own `sin`, and it can hold another library in Rust. `volund library` stops if any other name is left.
+- Give the linker the whole path of the static library, as in `build/library/macos/libvolund.a`. With `-lvolund`, macOS and Linux take the one that is loaded, because both are in the same folder.
 - With the static library, a program for Windows also needs `ntdll.lib` and `synchronization.lib` from the Windows SDK. On macOS and Linux nothing else is needed.
 - Not in the library: `Voices` (it holds a voice written in Rust), the window, the replay memory and `Job`.
 - Confirmed on Linux with the programs above and with GCC and Clang, and with the static library in a program for Windows on Wine. The automatic tests run them on machines from GitHub.
