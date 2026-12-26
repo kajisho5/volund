@@ -1480,7 +1480,7 @@ The image goes to `build/listen/<name of the file>.png`, or into the folder of `
 | Aliasing | `alias_db` | 7 kHz at −6 dBFS: what comes out where the harmonics above half the sample rate come back, up to the 60th |
 | Intermodulation | `intermod_db` | 19 and 20 kHz, each at −12 dBFS: the 1 kHz that comes out |
 | Latency | `latency_samples` | What the product reports |
-| Pulse | `pulse` | One sample of 0.5: when something comes out (`first_sample`), when the largest (`largest_sample`), when the rest is 60 dB down (`falls_60_db_ms`, `null` after 20 seconds), and up to 8 `arrivals` that are at least 5 ms apart |
+| Pulse | `pulse` | One sample of 0.5: when something comes out (`first_sample`), when the largest (`largest_sample`), when the rest is 60 dB down (`falls_60_db_ms`, `null` after 20 seconds), and up to 8 `arrivals` that are at least 5 ms apart. The time of the latency is counted too. If nothing comes out, as when the product keeps only every tenth sample, the numbers are `null` |
 | Loud and quiet | `swing` | 1 kHz that jumps from −30 to −6 dBFS and back: how much each is turned up or down (`quiet_db`, `loud_db`), and how long it takes for 63 % of the way in dB (`attack_ms`, `release_ms`) |
 | Noise | `noise_dbfs` | What comes out of silence |
 

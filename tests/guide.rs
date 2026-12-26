@@ -115,23 +115,30 @@ fn every_kind_of_product() {
             if cfg!(target_os = "macos") {
                 assert_eq!(product.json(&["temper", "--only", "F03"], 0).at("skipped").list(), [], "{kind}");
             }
-            listen(&product, *kind == "synth");
+            listen(&product, kind);
         }
     };
     thread::scope(|all| (0..3).for_each(|_| drop(all.spawn(work))));
 }
 /// What volund listen says of a template. The numbers themselves are checked in tests/listen.rs
-fn listen(product: &Scene, is_instrument: bool) {
+fn listen(product: &Scene, kind: &str) {
     let said = product.json(&["listen"], 0);
     let level = said.at("level").at("out_lufs").number().unwrap_or_else(|| panic!("{}", said.pretty()));
     assert!((-40.0..0.0).contains(&level), "{level}");
-    if is_instrument {
+    if kind == "synth" {
         let notes = said.at("notes").list();
         assert_eq!(notes.len(), 4);
         assert!(notes.iter().all(|note| note.at("cents").number().is_some_and(|cents| cents.abs() < 10.0)), "{}", said.pretty());
-    } else {
-        assert!(said.at("sine_1k_-18").at("out_dbfs").number().is_some() && said.at("pulse").at("first_sample").whole() == Some(0), "{}", said.pretty());
+        return;
     }
+    assert!(said.at("sine_1k_-18").at("out_dbfs").number().is_some(), "{}", said.pretty());
+    let first = said.at("pulse").at("first_sample").whole();
+    let is_right = match kind {
+        "crusher" => first.is_none(), // it keeps only some of the samples, and not the one that was sent
+        "pitch" => first > Some(0),   // it plays pieces from a little earlier
+        _ => first.is_some() && first == said.at("latency_samples").whole(),
+    };
+    assert!(is_right, "{kind}: {}", said.pretty());
 }
 #[test]
 fn the_example_with_parts() {

@@ -1480,7 +1480,7 @@ AU（バージョン 2、種類は `aufx`）の決まり：
 | 折り返し雑音 | `alias_db` | −6 dBFS の 7 kHz：サンプルレートの半分を超える倍音（60 倍まで）が、折り返した所に出る音 |
 | 相互変調 | `intermod_db` | −12 dBFS の 19 kHz と 20 kHz：そこから出てくる 1 kHz |
 | 遅延 | `latency_samples` | 製品が報告した値 |
-| パルス | `pulse` | 0.5 の 1 サンプル：何かが出た所（`first_sample`）、一番大きい所（`largest_sample`）、残りが 60 dB 下がる所（`falls_60_db_ms`。20 秒を超えたら `null`）、5 ms 以上離れた強い所を 8 つまで（`arrivals`） |
+| パルス | `pulse` | 0.5 の 1 サンプル：何かが出た所（`first_sample`）、一番大きい所（`largest_sample`）、残りが 60 dB 下がる所（`falls_60_db_ms`。20 秒を超えたら `null`）、5 ms 以上離れた強い所を 8 つまで（`arrivals`）。報告している遅れの分も数える。10 サンプルに 1 つしか使わない製品のように何も出なければ、数は `null` |
 | 大小 | `swing` | −30 から −6 dBFS へ急に上げ、また戻す 1 kHz：それぞれを何 dB 上げ下げしたか（`quiet_db`・`loud_db`）と、dB で 63 % まで動く時間（`attack_ms`・`release_ms`） |
 | 雑音 | `noise_dbfs` | 無音を入れたときに出る音 |
 
