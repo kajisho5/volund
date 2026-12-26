@@ -1,7 +1,7 @@
 //! Does the guide for AI agents (docs/ai.md) match the current tool (docs/spec.md 17.1)? Makes its example and the samples in examples/ by its steps, and checks them
 
 use crate::new::kinds;
-use crate::scene::{SPEC, Scene, between, chapter, ticked};
+use crate::scene::{Bench, SPEC, Scene, between, chapter, ticked};
 use crate::temper::{UNCOUNTED, has_validator};
 use crate::{json, text, texts};
 use std::collections::BTreeSet;
@@ -104,13 +104,12 @@ fn every_kind_of_product() {
     let next = AtomicUsize::new(1); // number 0, drive, is the same as First Blade in examples/
     let work = || {
         while let Some(kind) = kinds.get(next.fetch_add(1, Ordering::Relaxed)) {
-            let parent = Scene::new();
-            parent.json(&["new", "worn-blade", "--template", kind], 0);
+            let bench = Bench::borrow();
+            let product = bench.new_product(&["worn-blade", "--template", kind]);
             let mut unread = vec!["S03", "S14", "P04"]; // the latency cannot be read from a sound that spreads out. There is no previous version either
             if *kind == "synth" {
                 unread.push("S16"); // products that receive notes do not use replay
             }
-            let product = Scene { root: parent.path("worn-blade") };
             make(&product, &["--quick"], &unread);
             if cfg!(target_os = "macos") {
                 assert_eq!(product.json(&["temper", "--only", "F03"], 0).at("skipped").list(), [], "{kind}");
@@ -146,9 +145,8 @@ fn the_example_with_parts() {
 }
 /// Makes it with `volund new`, then overwrites the 2 files shown in the guide
 fn a_new_product(name: &str, from: &str, unread: &[&str]) {
-    let parent = Scene::new();
-    parent.json(&["new", name], 0);
-    let product = Scene { root: parent.path(name) };
+    let bench = Bench::borrow();
+    let product = bench.new_product(&[name]);
     assert_eq!(product.files("src"), ["lib.rs"]);
     let [settings, source] = ["toml", "rust"].map(|kind| between(from, &format!("```{kind}\n"), "```"));
     let made = product.text("volund.toml");
@@ -180,7 +178,8 @@ fn every_part() {
 
 fn an_example(name: &str) {
     let from = Path::new(env!("CARGO_MANIFEST_DIR")).join("examples").join(name);
-    let product = Scene::new();
+    let bench = Bench::borrow();
+    let product = bench.empty();
     for file in ["Cargo.toml", "Cargo.lock", "volund.toml", "volund.lock", "src/lib.rs", "tests/states/0.1.0.toml"] {
         product.put(file, fs::read(from.join(file)).unwrap());
     }
