@@ -90,7 +90,7 @@ The DSP can also be in C, C++ or Zig: `volund new first-blade --core cpp` makes 
 
 | Command | What it does |
 | --- | --- |
-| `volund new` | Creates a project from a template. `--template` offers 15 kinds, including an EQ, a compressor, a reverb, a delay and a synth. `--core` picks the language of the DSP |
+| `volund new` | Creates a project from a template. `--template` offers 17 kinds, including an EQ, a compressor, a reverb, a delay and a synth. `--core` picks the language of the DSP |
 | `volund check` | Checks the settings and the numbering of the knobs in a few seconds |
 | `volund forge` | Builds CLAP, VST3 and AU (AU is for macOS). `--install` puts them where your DAW looks. `--target` builds for other systems too. `--format app` makes a program that runs without a DAW |
 | `volund temper` | Runs 37 checks on the finished plugin. Runs `clap-validator` and `vst3-validator` as well if you have them, and `auval` on macOS |
@@ -109,7 +109,7 @@ The DSP can also be in C, C++ or Zig: `volund new first-blade --core cpp` makes 
 | The same sound, however the DAW splits the audio into blocks | Done |
 | Sound that is bit-identical on every OS and CPU | Done. Confirmed on Windows, macOS and Linux, on both x86 and ARM |
 | A new version of your plugin does not change the sound of existing songs | Done. If the sound changes, the test stops you. If you meant it, a person has to approve it |
-| No need to write filters and reverbs from scratch | 34 DSP parts are done: filters, distortion, compressor, reverb, echo, modulation, measurement, voices for a synth and more. Convolution is still to come |
+| No need to write filters and reverbs from scratch | 35 DSP parts are done: filters, distortion, compressor, reverb, convolution, linear-phase EQ, echo, modulation, measurement, voices for a synth and more |
 | Heavy processing is not computed again when the same passage plays a second time | Done for results kept in memory. Keeping them on the SSD is still to come |
 | An AI agent can build a plugin and check its own work | The guide, the checks and `volund look`, which draws the window into an image, are done. `volund listen` tells it in numbers how the plugin sounds, and what is in a finished sound. Connecting it to an AI app is still to come |
 | Save a sound under a name, and get it back in any DAW | Done: the window has the list, and a product can come with sounds of its own. Confirmed in one DAW on Linux |

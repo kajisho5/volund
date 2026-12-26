@@ -218,20 +218,30 @@ fn unit(x: u64) -> f64 {
 }
 
 /// Random numbers. They depend on the position in the song, so the same place always gives the same value
-#[derive(Clone, Debug, Default)]
+#[derive(Clone, Debug)]
 pub struct Random {
     seed: u64,
     state: [u64; MAX_CHANNELS],
 }
+impl Default for Random {
+    fn default() -> Self {
+        Random { seed: 0, state: Random::start(0, 0) }
+    }
+}
 impl Random {
     /// A different `seed` gives a different sequence
     pub fn new(seed: u32) -> Self {
-        Random { seed: scatter(seed.into()), state: [0; MAX_CHANNELS] }
+        let seed = scatter(seed.into());
+        Random { seed, state: Random::start(seed, 0) }
     }
-    /// Lines up with the song position. Call it in `control()` every time
+    fn start(seed: u64, grid: i64) -> [u64; MAX_CHANNELS] {
+        let start = scatter(seed ^ grid as u64);
+        [start, scatter(start ^ 1)]
+    }
+    /// Lines up with the song position. Call it in `control()` every time. Where there is no song, such as in the design of an
+    /// [`Impulse`](crate::dsp::Impulse), leave it out: then it is the same row every time
     pub fn follow(&mut self, cx: &Context) {
-        let start = scatter(self.seed ^ cx.grid() as u64);
-        self.state = [start, scatter(start ^ 1)];
+        self.state = Random::start(self.seed, cx.grid());
     }
     /// The next value. −1 to 1. Left and right are different sequences
     #[inline]
@@ -242,7 +252,7 @@ impl Random {
 }
 impl Part for Random {
     fn reset(&mut self) {
-        self.state = [0; MAX_CHANNELS];
+        self.state = Random::start(self.seed, 0);
     }
     fn tail(&self) -> f64 {
         0.0

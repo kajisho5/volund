@@ -1,0 +1,35 @@
+summary  = "{{式で作った部屋の響き|A room made by a formula}}"
+features = ["reverb"]
+
+[frame]
+mix    = 25
+output = true
+
+[[param]]
+id      = "decay"
+name    = "Decay"
+help    = "{{響きが消えるまでの長さ|How long the sound rings}}"
+unit    = "s"
+min     = 0.2
+max     = 6.0
+default = 1.5
+curve   = "log"
+
+[[param]]
+id      = "bright"
+name    = "Brightness"
+help    = "{{響きの明るさ。下げるほど、柔らかい部屋になる|How bright the room is. Lower is softer}}"
+unit    = "Hz"
+min     = 500.0
+max     = 16000.0
+default = 6000.0
+curve   = "log"
+
+[[param]]
+id      = "wait"
+name    = "Pre-delay"
+help    = "{{響き始めるまでの間。空けると、元の音がはっきりする|Gap before the room answers. Longer keeps the dry sound clear}}"
+unit    = "ms"
+min     = 0.0
+max     = 200.0
+default = 10.0

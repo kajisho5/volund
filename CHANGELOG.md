@@ -10,9 +10,9 @@ The first release.
 
 **What you can do**
 
-- Make an effect or an instrument, starting from one of 15 templates, and get CLAP, VST3 and AU from one project.
+- Make an effect or an instrument, starting from one of 17 templates, and get CLAP, VST3 and AU from one project.
 - Build for Windows, macOS and Linux on one computer. Rust 1.91 or later is all you need.
-- Use 34 DSP parts: filters, distortion, compressor, reverb, echo, pitch, measurement, voices for a synth and more. The sound is the same to the last bit on every system.
+- Use 35 DSP parts: filters, distortion, compressor, reverb, convolution, linear-phase EQ, echo, pitch, measurement, voices for a synth and more. The sound is the same to the last bit on every system.
 - Get a window made from your parameters, with more than 200 parts to choose from. It has presets, undo of a knob by a double press, a light and a dark look, and names in most languages.
 - Write the sound in C, C++ or Zig instead of Rust, with `volund new --core c`. The DSP parts can be used there too.
 - Use the DSP parts in programs that are not made with VOLUND, in C, C++, Python, Swift and more, with `volund library`.

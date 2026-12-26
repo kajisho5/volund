@@ -1,0 +1,78 @@
+summary  = "{{波の形を変えずに、3 か所を上げ下げする EQ|An EQ that lifts or lowers three places and leaves the shape of the sound alone}}"
+features = ["equalizer"]
+
+[frame]
+output   = true
+autogain = true
+
+[[param]]
+id      = "low.gain"
+name    = "Low"
+help    = "{{低い音の量。上げると太く、下げるとすっきりする|Amount of lows. Up is fuller, down is cleaner}}"
+unit    = "dB"
+min     = -15.0
+max     = 15.0
+default = 0.0
+
+[[param]]
+id      = "low.hz"
+name    = "Low Freq"
+help    = "{{どこから下を、低い音とみなすか|Where the lows begin}}"
+unit    = "Hz"
+min     = 30.0
+max     = 500.0
+default = 100.0
+curve   = "log"
+
+[[param]]
+id      = "mid.gain"
+name    = "Mid"
+help    = "{{中音の量。上げると、声や楽器が前に出る|Amount of mids. Up brings voices and instruments forward}}"
+unit    = "dB"
+min     = -15.0
+max     = 15.0
+default = 0.0
+
+[[param]]
+id      = "mid.hz"
+name    = "Mid Freq"
+help    = "{{中音の、どこを動かすか|Which part of the mids to move}}"
+unit    = "Hz"
+min     = 100.0
+max     = 10000.0
+default = 1000.0
+curve   = "log"
+
+[[param]]
+id      = "mid.q"
+name    = "Mid Q"
+help    = "{{中音を動かす幅。上げるほど、狭い所だけを動かす|Width of the mid band. Higher is narrower}}"
+min     = 0.3
+max     = 6.0
+default = 1.0
+curve   = "log"
+
+[[param]]
+id      = "high.gain"
+name    = "High"
+help    = "{{高い音の量。上げると、空気感が出る|Amount of highs. Up adds air}}"
+unit    = "dB"
+min     = -15.0
+max     = 15.0
+default = 0.0
+
+[[param]]
+id      = "high.hz"
+name    = "High Freq"
+help    = "{{どこから上を、高い音とみなすか|Where the highs begin}}"
+unit    = "Hz"
+min     = 2000.0
+max     = 18000.0
+default = 9000.0
+curve   = "log"
+
+[[readout]] # {{窓に出すメーター。測るのは窓の側で、音の処理は重くならない|a meter in the window. The window does the measuring, so the sound costs no more}}
+id   = "spectrum"
+name = "Spectrum"
+kind = "output"
+look = "spectrum"

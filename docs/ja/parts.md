@@ -21,7 +21,7 @@
 - 揺れの速さや、こだまの間隔を動かし続けている間は、動き始めからの全部が今の音を決める。その間だけ `memory()` が伸びる。
 - 録音スイッチが入っているときは、遅延のある部品も遅延 0 の作り方に替わる。
 
-どの種類のひな形（`--template reverb` など。15 種類）も、ここの部品でできている。近いものから始めるのが早い。
+どの種類のひな形（`--template reverb` など。17 種類）も、ここの部品でできている。近いものから始めるのが早い。
 
 繰り返すたびに暗くなる、少し歪んだこだまの例。`volund new worn-echo` が作った 2 つのファイルに上書きすれば、ビルドできる。
 
@@ -184,6 +184,35 @@ volund::plugin!(WornEcho);
 | `Phaser` | `set(cx, hz, low, high, stages, feedback)` | `(c, x)` | 打ち消す場所をゆっくり動かす |
 | `Pitch` | `set(cx, semitones)` | `(c, x)` | 音の高さを変える。声や 1 本の楽器に向く |
 
+### 長い音をフィルターに使う
+
+`Convolution` は、入ってくる 1 サンプルごとに、長い音を鳴らし直したように響く。部屋の録音、アンプの箱、EQ に使う。60 秒までのどんな長さでも、どんなブロックでも、この部品の遅延は 0（[設計書の 7.9](design.md)）。1 サンプルずつではなく、ブロックごとに渡す：
+
+```rust
+fn prepare(&mut self, p: &Params, s: &Setup) {
+    self.room.prepare(s, 8.0, Shape::of(p), Shape::design); // 長くても 8 秒。最初の響きは、ここで作る
+}
+fn control(&mut self, p: &Params, cx: &Context) {
+    self.room.ask(cx, Shape::of(p)); // 毎回呼ぶ。同じ形なら何もしない
+}
+fn process(&mut self, _: &Params, b: &mut Block) {
+    self.room.run(b);
+}
+```
+
+- `Shape` は、長い音を決める値を持つ自分の構造体（`Clone`・`Copy`・`PartialEq`）。値は `target()` で取る。`Shape::design` が、それを裏で `Impulse` にする（[`Job`](spec.md)、6.6）。形が変わると、切れ目なく新しい音へ移り、鳴っている響きはそのまま鳴り続ける。新しい形は、20 ミリ秒と設計にかかる時間のあとに聞こえ、長い響きの終わりのほうは、最大 1 秒ほど遅れて続く。
+- `run(b)` は、ブロックの音を置き換える。`pass(c, offset, x, y)` は 1 チャンネルを `x` から `y` へ。`offset` には `b.offset()` を渡す。
+- `prepare` の答えが、`latency()` にもなる。次の `prepare` まで変わらない。
+- `Convolution` のある製品は、`Job` を持つので、記憶を使わない。
+
+| `Impulse` の作り方 | 使いみち |
+| --- | --- |
+| `Impulse::new(sound)`、`Impulse::stereo(left, right)` | 自分で用意した音。ホストのサンプルレートで。別のレートで作った音なら、`.resample(48000.0, s.rate)` を付ける |
+| `Impulse::even(rate, size, gain)` | 波の形を変えない EQ（直線位相）。`gain` は、Hz を受けて何倍にするかを返す。`Filter` の `band.response(hz)` がそのまま使える。遅延は `size` の半分 |
+| `Impulse::quick(rate, size, gain)` | 同じ EQ を、遅延なしで（最小位相） |
+
+できた音のことは、`latency()`・`len()`・`is_empty()` で分かる。`--template convolution` と `--template linear-eq` は、このまま使える製品になっている。
+
 ## 6. 左右
 
 | 部品 | すること |
@@ -240,4 +269,8 @@ VOLUND の試験（`src/tests/dsp/`）が毎回確かめている、正しさの
 | `Limiter` | 決めた大きさを 1 サンプルも超えない。200 Hz を 12 dB 押し込んだときのひずみは、2 ミリ秒の先読みで −150 dB、先読みなしで −60 dB |
 | `Loudness` | 放送の規格の試験（EBU Tech 3341 の 1〜5）に、±0.1 LUFS で合う |
 | `TruePeak` | 誤差は 0.01 dB まで |
+| `Convolution` | そのまま掛け算したものと、−125 dB かそれより小さい差（26,000 サンプルまでの 15 通りの長さ）。どんなブロックの分け方でも、音が替わる途中でも、1 ビットも違わない。正反対の音に替えても、段差が出ない |
+| `Impulse::even` | 1 kHz で +12 dB の曲線と ±0.05 dB で合う（4,096 サンプル）。低い音は `size` しだい：100 Hz を +15 dB にする山（Q 1）は、4,096 サンプルで 0.75 dB、8,192 で 0.23 dB、16,384 で 0.06 dB ずれる |
+| `Impulse::quick` | 同じ曲線と ±0.05 dB で合う。100 Hz の山のずれは、4,096 サンプルで 0.01 dB 未満 |
+| `Impulse::resample` | 44.1・48・88.2・96・192 kHz のあいだで、19 kHz まで ±0.02 dB |
 | `Reverb` | 響きの長さは、まん中の高さで、決めた秒数の 0.94〜0.98 倍。0.3〜12 秒で、響きの大きさの差は 1.5 dB まで |

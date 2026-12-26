@@ -41,19 +41,23 @@
 //! }
 //! ```
 
+pub(crate) mod convolution;
 mod filter;
+mod four;
 mod level;
 mod measure;
 mod motion;
 mod over;
 mod room;
 mod shape;
+mod spin;
 mod stereo;
 mod time;
 mod voice;
 
 use crate::effect::GRID;
 
+pub use convolution::{Convolution, Impulse};
 pub use filter::{Dc, Filter, Ladder, Pole, Quadrature, Shift, Slope, Split};
 pub use level::{Compressor, Follower, Gate, Limiter, Smooth, Transient};
 pub use measure::{Fft, Loudness, Together, TruePeak};

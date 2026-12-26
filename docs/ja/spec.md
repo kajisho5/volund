@@ -39,6 +39,7 @@ first-blade/
 | --- | --- |
 | `drive` | 入力を持ち上げて歪ませ、高い音を丸める。書かないときはこれ |
 | `eq` | 低い音を切り、4 か所を上げ下げする |
+| `linear-eq` | 波の形を変えずに、3 か所を上げ下げする（直線位相） |
 | `compressor` | 大きい音を下げて、音をそろえる。サイドチェーン付き |
 | `limiter` | 決めた大きさを 1 サンプルも超えさせない |
 | `gate` | 鳴っていない間の雑音を消す。サイドチェーン付き |
@@ -46,6 +47,7 @@ first-blade/
 | `multiband` | 低・中・高に分けて、別々に音をそろえる |
 | `delay` | 曲の速さに合う、暗くなっていくこだま |
 | `reverb` | 小さな部屋から大聖堂までの響き |
+| `convolution` | 式で作った部屋の響き。録音した響きは、ここに入れる |
 | `chorus` | 何人かで鳴らしているように広げる |
 | `phaser` | 打ち消す場所を動かして、うねらせる |
 | `pitch` | 音の高さだけを変える |
@@ -1949,7 +1951,7 @@ void process(const float *const *in, float *const *out, uint32_t frames) {
 - 静的なライブラリで外から見える名前は、全部 `volund_` で始まる。計算の関数（設計書 7.5）も、一緒に入る Rust の標準ライブラリも同じ。だから、プログラムの `sin` はそのままで、Rust で書いた別のライブラリも一緒に入れられる。ほかの名前が残っていれば、`volund library` は止まる。
 - 静的なライブラリは、`build/library/macos/libvolund.a` のように、ファイルの場所でリンカーに渡す。`-lvolund` と書くと、macOS と Linux は、同じフォルダにある、読み込むほうを選ぶ。
 - 静的なライブラリを使う Windows のプログラムには、Windows SDK の `ntdll.lib` と `synchronization.lib` も要る。macOS と Linux では、ほかに何もいらない。
-- ライブラリに入っていないもの：`Voices`（Rust で書いた声を持つため）、窓、記憶、`Job`。
+- ライブラリに入っていないもの：`Voices`（Rust で書いた声を持つため）、窓、記憶、`Job`。`volund_convolution` は、作ったときの音のまま変わらない。替えるときは、別のスレッドで新しく作る。
 - 上のプログラムを、Linux の GCC と Clang で確かめた。静的なライブラリは、Windows 用のプログラムに入れて Wine でも確かめた。自動の試験が、GitHub の Windows・macOS・Linux の PC で同じことをする。
 
 ## 25. DAW なしで動くプログラム（`forge --format app`）

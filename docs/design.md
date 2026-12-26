@@ -323,6 +323,38 @@ One block (64 samples in stereo) has an upper limit of instructions. They are co
 - To raise a limit, the pull request has to say what the extra work is for. Nothing gets heavier unnoticed.
 - Counting works on Linux with x86-64 only. Other systems and processors run the same code, so growth is similar, but the numbers differ.
 
+### 7.9 A long sound as a filter
+
+A room, the cabinet of an amplifier, an equalizer that leaves the shape of the sound alone: each is a long sound that every sample of the input sets off again (convolution). Five seconds of a room are 240,000 multiplications for every sample. In large portions the work is hundreds of times less, but a portion has to be complete before it can be computed, and that is heard as latency. So only what comes late in the long sound is done in large portions:
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="images/figures/pieces-en-dark.svg">
+  <img src="images/figures/pieces-en-light.svg" width="760" alt="The long sound is divided into 5 parts. The first 32 samples are multiplied as they are. The rest has stretches of 32, 256, 2,048 and 8,192 samples, longer toward the end. Below, the part with 256 as an example: a stretch arrives, is computed in 8 equal shares during the next one, and is heard after that. This part begins at sample 512, so it is just in time">
+</picture>
+
+- **There is no latency**, at any length and any block size. Every part begins 2 stretches after the start, which is exactly the time it takes for a stretch to arrive and to be computed.
+- **The work is spread out.** Every grid cell of 32 samples gets a share of about the same size. There is no moment at which a large portion is due, and no second thread whose lateness could be heard, so the sound is the same every time.
+- **Nothing is computed twice.** Sound has no imaginary part, and the usual way throws away half of what it computes. Here every sample is turned by a growing angle first, up to a quarter of a circle. Then the first half of the answer comes back in the real part and the second half in the imaginary part (`src/dsp/spin.rs`).
+- Four neighboring values are computed at once, with the instructions that every x86-64 and every ARM64 processor has. They round in the same way, so the sound does not differ.
+
+**When the long sound changes**, because a knob moved, the new one is designed in the background (`Job`), and the sound goes over without a gap. Each part does so by itself, at the beginning of a stretch of its own. What is kept of the past is the input, which does not depend on the long sound, so what is ringing keeps ringing:
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="images/figures/over-en-dark.svg">
+  <img src="images/figures/over-en-light.svg" width="760" alt="How the 5 parts go over when the long sound changes. Each goes over in a straight line from the old sound to the new one, at the beginning of a stretch of its own. The shorter the stretch, the sooner. The part with the longest, 8,192, is the last">
+</picture>
+
+| Now | A new sound is there | No new sound |
+| --- | --- | --- |
+| Old | Warm | Old |
+| Warm: both are computed, the old one is heard | Fade | Old |
+| Fade: from the old one to the new one | Fade, or New at the end | Old |
+| New | New | Old: the new one is the old one from here on |
+
+The figure is drawn from this table (`next()` in `src/dsp/convolution.rs`). A stretch is warm once because the second half of its answer is only heard in the next one. The change is over when every part has reached New, and only then the next one begins.
+
+- An equalizer can be designed in two ways. `Impulse::even` delays every frequency by the same time, half of its length, and the product reports that latency. `Impulse::quick` has none, and delays the frequencies around a bend in the curve a little, as analog circuits do.
+
 ## 8. Formats and numbers
 
 | Format | How it is made | OS |
@@ -799,7 +831,7 @@ As of 2026-12-25:
 | 1 Skeleton | Everything, also with the DSP in C, C++ or Zig (specification 6.9). On 6 machines from GitHub (Windows, macOS and Linux, each on x86-64 and ARM64), the 2 examples and the example in the guide are built, pass both official validators, and sound bit-identical (G17). A Linux PC builds for Windows, macOS and Linux in one go | Running in DAWs on Windows and macOS. Building for the other systems on Windows and macOS PCs. Checking what Linux made on real Windows and macOS (G16) |
 | 2 Checks | `temper` (37 of 48 checks) and 39 examples broken on purpose. It stops when the sound of songs from previous versions changes. `look`. `listen` | `mcp`, the task collection, the remaining checks, all of chapter 14 |
 | 3 AU and AAX | The AU interface. A Linux PC can build AU for the Mac. auval passes with every template on 2 Macs from GitHub, one with Apple silicon and one with Intel | Testing in DAWs on a real Mac. All of AAX |
-| 4 Speed, weight, latency | Replay memory (the part in RAM). It was made early to make sure that the promises of the API are enough. Instruments, and effects that receive notes. 34 DSP parts; those with latency also have a way of working with a latency of 0. The light window with the standard layout (CLAP, VST3 and AU; it opened and worked in Ardour on Linux), with 27 looks for the controls and 15 for the meters | The part on the SSD, managing the total of all plugins, opening the window in DAWs on Windows and macOS, the remaining parts, the recording switch, a convolution part |
+| 4 Speed, weight, latency | Replay memory (the part in RAM). It was made early to make sure that the promises of the API are enough. Instruments, and effects that receive notes. 35 DSP parts; those with latency also have a way of working with a latency of 0. The light window with the standard layout (CLAP, VST3 and AU; it opened and worked in Ardour on Linux), with 27 looks for the controls and 15 for the meters | The part on the SSD, managing the total of all plugins, opening the window in DAWs on Windows and macOS, the remaining parts, the recording switch, a convolution part |
 
 G14 is checked at every stage, at every change that affects speed.
 AAX is in stage 3 because the rules for channel layouts and numbers affect the shape of the API. Changing it later would be expensive.

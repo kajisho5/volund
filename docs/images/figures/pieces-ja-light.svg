@@ -1,0 +1,102 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 470" width="760" height="470" fill="none" color="#111317" style="--alarm:#ed3b17" font-family="Geist,'Hiragino Sans','Noto Sans JP','Noto Sans CJK JP','Yu Gothic UI',sans-serif" role="img">
+<title>長い音を 5 つの部分に分ける。はじめの 32 サンプルはそのまま掛ける。残りは、区間の長さが 32・256・2,048・8,192 と、後ろへ行くほど長い。下は 256 の部分の例：区間が届き、次の区間のあいだに 8 つに等しく分けて計算し、その次から聞こえる。この部分は 512 サンプル目から始まるので、ちょうど間に合う</title>
+<style></style>
+<defs>
+<path id="n12" d="m47 156l50-156l-55 0l0-124l126 0l0 110l-63 170l-58 0"/>
+<path id="n16" d="m305 16q-83 0-143-45q-59-45-91-128q-33-83-33-197q0-114 33-198q32-83 91-129q60-45 143-45q84 0 143 45q60 46 92 129q31 83 31 198q0 114-31 197q-32 83-92 128q-59 45-143 45m0-95q80 0 119-72q40-71 40-203q0-133-40-205q-39-72-119-72q-79 0-119 72q-40 72-40 205q0 132 40 203q40 72 119 72"/>
+<path id="n17" d="m100 0l0-95l410 0l0 95l-410 0m158 0l0-510l-158 0l0-84l68 0q41 0 65-11q25-10 35-36q11-25 11-69l83 0l0 710l-104 0"/>
+<path id="n18" d="m51 0q0-80 23-141q24-63 83-117q58-54 161-109q48-26 78-46q30-22 43-46q13-23 13-57q0-34-14-59q-15-26-44-40q-29-16-73-16q-69 0-109 38q-40 37-51 106l-107-8q11-106 81-169q68-62 186-62q75 0 129 26q53 26 82 73q28 48 28 109q0 55-18 94q-18 39-60 72q-42 33-114 72q-94 49-141 98q-47 49-51 87l384 0l0 95l-509 0"/>
+<path id="n19" d="m301 16q-122 0-188-57q-66-57-71-149l107-6q6 62 47 89q41 28 105 28q43 0 79-12q36-13 58-39q22-27 22-71q0-66-43-97q-44-31-116-31l-59 0l0-92l59 0q58 0 97-23q38-24 38-81q0-51-32-78q-33-28-99-28q-67 0-100 26q-33 26-40 70l-106-7q10-82 73-133q63-51 173-51q75 0 128 24q54 23 82 66q28 44 28 104q0 65-41 105q-42 42-121 56l0-17q87 10 137 61q50 51 50 129q0 68-34 116q-33 48-94 73q-60 25-139 25"/>
+<path id="n20" d="m389 0l0-149l-358 0l0-89l346-472l116 0l0 465l87 0l0 96l-87 0l0 149l-104 0m-239-245l239 0l0-318l-239 318"/>
+<path id="n21" d="m305 16q-79 0-135-25q-56-25-88-71q-31-46-36-106l107-6q8 55 48 83q40 29 104 29q70 0 111-39q42-41 42-111q0-47-19-81q-18-35-53-53q-35-19-83-19q-48 0-85 21q-38 20-53 55l-108 0l47-403l413 0l0 95l-320 0l-30 248l-17-16q16-29 42-49q26-20 61-31q34-10 74-10q71 0 125 31q54 32 84 87q29 54 29 125q0 73-33 128q-32 56-91 87q-59 31-136 31"/>
+<path id="n22" d="m306 16q-83 0-141-37q-57-37-87-109q-30-72-30-173q0-89 15-165q15-77 50-135q33-57 87-90q55-33 134-33q96 0 150 47q55 48 76 126l-104 8q-12-39-39-63q-29-23-84-23q-84 0-131 71q-48 71-51 217l-19-4q11-34 38-63q26-29 66-47q40-18 90-18q71 0 124 30q54 30 83 84q30 54 30 125q0 79-33 135q-32 56-90 87q-58 30-134 30m2-94q65 0 107-42q42-42 42-115q0-46-18-80q-18-34-50-53q-32-18-75-18q-45 0-80 18q-36 19-56 53q-21 34-21 80q0 46 19 81q18 36 52 56q34 20 80 20"/>
+<path id="n23" d="m204 0q0-110 30-217q29-109 84-209q55-101 132-189l-400 0l0-95l510 0l0 89q-86 97-141 193q-56 97-82 202q-27 104-27 226l-106 0"/>
+<path id="n24" d="m305 16q-80 0-141-24q-62-24-96-71q-35-47-35-116q0-77 48-128q46-50 125-68l2 20q-64-16-102-55q-39-39-39-105q0-56 30-100q29-44 82-70q52-25 126-25q73 0 126 25q54 26 82 70q29 44 29 100q0 66-38 105q-37 39-102 55l2-20q80 18 126 68q46 51 46 128q0 69-34 116q-34 47-95 71q-62 24-142 24m0-96q74 0 120-31q44-31 44-94q0-57-41-94q-39-35-123-35q-83 0-124 35q-40 37-40 94q0 63 44 94q44 31 120 31m0-340q61 0 96-27q34-27 34-80q0-47-33-75q-33-29-97-29q-64 0-97 29q-33 28-33 75q0 53 34 80q33 27 96 27"/>
+<path id="n25" d="m283 16q-91 0-147-44q-58-44-79-115l105-7q12 34 42 52q31 19 79 19q85 0 130-67q44-67 45-218l20 6q-25 62-75 97q-51 34-120 34q-69 0-122-31q-53-30-84-86q-30-56-30-129q0-78 32-135q33-57 90-87q57-31 130-31q91 0 150 41q58 41 86 115q28 75 28 178q0 89-15 165q-14 75-48 129q-32 54-86 84q-53 30-131 30m13-335q46 0 81-18q34-18 54-53q20-33 20-82q0-46-18-83q-18-36-52-57q-34-20-80-20q-46 0-79 20q-32 20-51 56q-17 36-17 82q0 48 18 82q19 35 50 54q32 19 74 19"/>
+</defs>
+<text x="20" y="24" font-size="15" font-weight="600" text-anchor="start" fill="currentColor">長い音（部屋の響きなど）</text>
+<path d="M20 126L22 100.46476L24 107.57643L26 64.54394L28 53.99596L30 75.39184L32 47.32222L34 51.036762L36 86L38 72.17273L40 89.43715L42 58.659706L44 58.816162L46 89.37848L48 72.56386L50 86L52 52.79686L54 49.68858L56 76.15455L58 56.63611L60 66.53873L62 105.34697L64 98.822L66 121.052155L68 98.67071L70 104.8931L72 67.21953L74 57.997723L76 76.721886L78 52.184875L80 55.444447L82 86L84 73.925476L86 89.00025L88 62.144554L90 62.29068L92 88.94545L94 74.290794L96 86L98 57.088387L100 54.39506L102 77.43426L104 60.463634L106 69.08266L108 102.810776L110 97.13637L112.00001 116.43086L114 96.9954L116.00001 102.38788L118 69.717L120.00001 61.732323L122 77.962875L124.00001 56.72099L126 59.555275L128 86L130 75.55949L132 88.59304L134 65.391914L136 65.52772L138 88.542114L140 75.89899L142 86L144 61.083054L146 58.775L148 78.624916L150 64.02399L152 71.44849L154 100.45269L156 95.56947L158 112.13611L160 95.438835L162 100.060776L164 72.03636L166 65.199745L168 79.114815L170 60.930553L172 63.36925L174 86L176 77.074745L178 88.215515L180 68.401794L182 68.527275L184 88.168465L186 77.38844L188 86L190 64.78087L192 62.828392L194 79.72652L196 67.31717L198 73.63619L200 98.27273L202 94.12132L204.00002 108.1679L206 94.00101L208 97.91178L210 74.17761L212.00002 68.399994L214 80.1777L216 64.81358L218 66.88636L220.00002 86L222 78.47127L224 87.867676L226 71.17419L228.00002 71.28934L230 87.82449L232 78.75915L234 86L236.00002 68.18182L238 66.555244L240 80.73906L242 70.343185L244.00002 75.64579L245.99998 96.270874L248 92.791916L250 104.52624L252 92.68193L253.99998 95.94091L256 76.14074L258 71.333084L260 81.15152L262 68.370056L264 70.10662L266 86L268 79.74905L270 87.54952L272 73.70909L274 73.81392L276 87.510216L278 80.01111L280 86L282 71.28591L284 69.95556L286 81.662544L288 73.10202L290 77.47727L292 94.447136L294 91.58125L296 101.21111L298 91.48159L300 94.14815L302 77.92576L304 73.99899L306 82.03628L308 71.6L310 73.03002L312 86L314 80.90808L316 87.261055L318 76.00651L320 76.101006L322 87.22562L324 81.14433L326 86L328 74.093155L330 73.02932L332 82.49697L334 75.59369L336 79.13064L338 92.80151L340 90.48934L342 98.222534L344 90.4L346 92.5335L348 79.53266L350 76.39773L352 82.831985L354 74.503395L356 75.65657L358 86L360 81.94837L362 87.00227L364 78.066444L366 78.15062L368 86.9707L370 82.15881L372 86L374 76.60354L376 75.77654L378 83.24234L380 77.818184L381.99997 80.605896L384 91.33401L386 89.51616L388.00003 95.56049L390 89.43715L392 91.09697L394 80.96145L396 78.52929L397.99997 83.538635L400 77.080246L402 77.98625L404.00003 86L406 82.86992L408 86.77318L410 79.888885L412 79.96274L413.99997 86.74548L416 83.05454L418 86L420.00003 78.81706L422 78.19722L424 83.89865L426 79.775505L428 81.90303L429.99997 90.04462L432 88.66173L434 93.225L436.00003 88.59304L438 89.838554L440 82.21212L442 80.393684L444 84.15623L445.99997 79.33055L448 80.01908L450 86L452.00003 83.67273L454 86.57377L456 81.47385L458 81.53738L460 86.54994L461.99997 83.831535L464 86L466 80.73373L468.00003 80.29136L470 84.46591L471.99997 81.46565L474 83.02206L476 88.933334L478.00003 87.92604L480 91.21605L482 87.867676L484 88.75825L486 83.28468L487.99997 81.990906L490 84.68476L492 81.25432L494.00003 81.75505L496 86L498 84.35679L500 86.40404L502 82.82133L503.99997 82.87452L506 86.384094L508 84.489784L510.00003 86L512 82.35354L514 82.05895L516 84.94411L518 82.88863L520 83.96296L522 88.00017L524 87.30909L526 89.53364L528 87.261055L530 87.856064L532 84.17912L534 83.32096L536 85.124245L538 82.85155L540 83.19416L542 86L544 84.92211L546 86.264L548 83.93131L550 83.97418L552 86.247925L554 85.02929L556 86L558 83.67649L560 83.5L562 85.33325L564 84.04444L566 84.72575L568 87.24512L570 86.81089L572 88.17778L574 86.77318L576 87.13199L578 84.895454L580 84.383835L582 85.47466L584 84.12222L586 84.33642L588 86L590 85.36869L592 86.15365L594 84.80382L596 84.836365L598 86.14144L600 85.45006L602 86L604 84.70258L606 84.61451L608 85.63333L610 84.93308L612 85.31044L614 86.66818L616 86.43143L618 87.14846L620 86.40404L622 86.58603L624 85.43367L626 85.17954L628 85.73603L630 85.06636L632 85.181816L634 86L636 85.69652L638 86.07298L640 85.438835L642 85.46105L644 86.064644L646 85.752075L648 86L650 85.431816L652 85.402466L654 85.84436L656 85.55454L658 85.717L660 86.26936L662 86.17071L664 86.44568L666 86.15365L668 86.218185L670 85.79377L672 85.708084L674 85.90833L676 85.68395L678 85.73036L680 86L682 85.90561L684 86.021996L686 85.836365L688 85.84826L690 86.01754L692 85.935356L694 86L696 85.8642L698 85.86389L700 85.96633L702 85.90884L704 85.94546L706 86.04865L708 86.02873L710 86.06944L712 86.021996L714 86.02845L716 85.97575L718 85.969444L720 85.991585L722 85.975L724 85.98204L726 86L728 85.99596L730 86.0007L732 85.99641L734 85.99798L736 86.000114L738 85.999886L740 86" stroke="currentColor" stroke-width="1.2"/>
+<path d="M20 44V206" stroke="currentColor" stroke-width="1.2" stroke-opacity="0.3"/>
+<g transform="translate(26 142)scale(0.013)" fill="currentColor" fill-opacity="0.6"><use href="#n16" x="0"/></g>
+<rect x="24" y="166" width="136" height="12" fill="currentColor"/>
+<path d="M164 44V206" stroke="currentColor" stroke-width="1.2" stroke-opacity="0.3"/>
+<g transform="translate(170 142)scale(0.013)" fill="currentColor" fill-opacity="0.6"><use href="#n19" x="0"/><use href="#n18" x="610"/></g>
+<rect x="168" y="166" width="7.0666666" height="12" fill="currentColor"/>
+<rect x="177.06667" y="166" width="7.0666666" height="12" fill="currentColor"/>
+<rect x="186.13333" y="166" width="7.0666666" height="12" fill="currentColor"/>
+<rect x="195.2" y="166" width="7.0666666" height="12" fill="currentColor"/>
+<rect x="204.26666" y="166" width="7.0666666" height="12" fill="currentColor"/>
+<rect x="213.33333" y="166" width="7.0666666" height="12" fill="currentColor"/>
+<rect x="222.4" y="166" width="7.0666666" height="12" fill="currentColor"/>
+<rect x="231.46667" y="166" width="7.0666666" height="12" fill="currentColor"/>
+<rect x="240.53333" y="166" width="7.0666666" height="12" fill="currentColor"/>
+<rect x="249.6" y="166" width="7.0666666" height="12" fill="currentColor"/>
+<rect x="258.66666" y="166" width="7.0666666" height="12" fill="currentColor"/>
+<rect x="267.73334" y="166" width="7.0666666" height="12" fill="currentColor"/>
+<rect x="276.8" y="166" width="7.0666666" height="12" fill="currentColor"/>
+<rect x="285.86667" y="166" width="7.0666666" height="12" fill="currentColor"/>
+<rect x="294.93335" y="166" width="7.0666666" height="12" fill="currentColor"/>
+<g transform="translate(168 202)scale(0.013)" fill="currentColor"><use href="#n19" x="0"/><use href="#n18" x="610"/></g>
+<path d="M308 44V206" stroke="currentColor" stroke-width="1.2" stroke-opacity="0.3"/>
+<g transform="translate(314 142)scale(0.013)" fill="currentColor" fill-opacity="0.6"><use href="#n21" x="0"/><use href="#n17" x="610"/><use href="#n18" x="1219"/></g>
+<rect x="312" y="166" width="7.714286" height="12" fill="currentColor"/>
+<rect x="321.7143" y="166" width="7.714286" height="12" fill="currentColor"/>
+<rect x="331.42856" y="166" width="7.714286" height="12" fill="currentColor"/>
+<rect x="341.14285" y="166" width="7.714286" height="12" fill="currentColor"/>
+<rect x="350.85715" y="166" width="7.714286" height="12" fill="currentColor"/>
+<rect x="360.57144" y="166" width="7.714286" height="12" fill="currentColor"/>
+<rect x="370.2857" y="166" width="7.714286" height="12" fill="currentColor"/>
+<rect x="380" y="166" width="7.714286" height="12" fill="currentColor"/>
+<rect x="389.7143" y="166" width="7.714286" height="12" fill="currentColor"/>
+<rect x="399.4286" y="166" width="7.714286" height="12" fill="currentColor"/>
+<rect x="409.14285" y="166" width="7.714286" height="12" fill="currentColor"/>
+<rect x="418.85715" y="166" width="7.714286" height="12" fill="currentColor"/>
+<rect x="428.5714" y="166" width="7.714286" height="12" fill="currentColor"/>
+<rect x="438.2857" y="166" width="7.714286" height="12" fill="currentColor"/>
+<g transform="translate(312 202)scale(0.013)" fill="currentColor"><use href="#n18" x="0"/><use href="#n21" x="610"/><use href="#n22" x="1219"/></g>
+<path d="M452 44V206" stroke="currentColor" stroke-width="1.2" stroke-opacity="0.3"/>
+<g transform="translate(458 142)scale(0.013)" fill="currentColor" fill-opacity="0.6"><use href="#n20" x="0"/><use href="#n12" x="610"/><use href="#n16" x="820"/><use href="#n25" x="1430"/><use href="#n22" x="2039"/></g>
+<rect x="456" y="166" width="20.666666" height="12" fill="currentColor"/>
+<rect x="478.66666" y="166" width="20.666666" height="12" fill="currentColor"/>
+<rect x="501.33334" y="166" width="20.666666" height="12" fill="currentColor"/>
+<rect x="524" y="166" width="20.666666" height="12" fill="currentColor"/>
+<rect x="546.6667" y="166" width="20.666666" height="12" fill="currentColor"/>
+<rect x="569.3333" y="166" width="20.666666" height="12" fill="currentColor"/>
+<g transform="translate(456 202)scale(0.013)" fill="currentColor"><use href="#n18" x="0"/><use href="#n12" x="610"/><use href="#n16" x="820"/><use href="#n20" x="1430"/><use href="#n24" x="2039"/></g>
+<path d="M596 44V206" stroke="currentColor" stroke-width="1.2" stroke-opacity="0.3"/>
+<g transform="translate(602 142)scale(0.013)" fill="currentColor" fill-opacity="0.6"><use href="#n17" x="0"/><use href="#n22" x="610"/><use href="#n12" x="1219"/><use href="#n19" x="1430"/><use href="#n24" x="2039"/><use href="#n20" x="2649"/></g>
+<rect x="600" y="166" width="20.666666" height="12" fill="currentColor"/>
+<rect x="622.6667" y="166" width="20.666666" height="12" fill="currentColor"/>
+<rect x="645.3333" y="166" width="20.666666" height="12" fill="currentColor"/>
+<rect x="668" y="166" width="20.666666" height="12" fill="currentColor"/>
+<rect x="690.6667" y="166" width="20.666666" height="12" fill="currentColor"/>
+<rect x="713.3333" y="166" width="20.666666" height="12" fill="currentColor"/>
+<g transform="translate(600 202)scale(0.013)" fill="currentColor"><use href="#n24" x="0"/><use href="#n12" x="610"/><use href="#n17" x="820"/><use href="#n25" x="1430"/><use href="#n18" x="2039"/></g>
+<text x="24" y="202" font-size="13" font-weight="400" text-anchor="start" fill="currentColor">そのまま掛ける</text>
+<text x="168" y="226" font-size="13" font-weight="400" text-anchor="start" fill="currentColor" fill-opacity="0.6">区間の長さ（サンプル）。後ろへ行くほど長い</text>
+<path d="M20 252H740" stroke="currentColor" stroke-width="1.2" stroke-opacity="0.5"/>
+<text x="20" y="311" font-size="15" font-weight="600" text-anchor="start" fill="currentColor">1 区間が届く</text>
+<path d="M224 306H728" stroke="currentColor" stroke-width="1.2" stroke-opacity="0.3"/>
+<path d="M224 306H392" stroke="currentColor" stroke-width="6.5"/>
+<text x="20" y="361" font-size="15" font-weight="600" text-anchor="start" fill="currentColor">次の区間のあいだに計算</text>
+<path d="M224 356H728" stroke="currentColor" stroke-width="1.2" stroke-opacity="0.3"/>
+<rect x="393.5" y="349" width="18" height="14" fill="currentColor"/>
+<rect x="414.5" y="349" width="18" height="14" fill="currentColor"/>
+<rect x="435.5" y="349" width="18" height="14" fill="currentColor"/>
+<rect x="456.5" y="349" width="18" height="14" fill="currentColor"/>
+<rect x="477.5" y="349" width="18" height="14" fill="currentColor"/>
+<rect x="498.5" y="349" width="18" height="14" fill="currentColor"/>
+<rect x="519.5" y="349" width="18" height="14" fill="currentColor"/>
+<rect x="540.5" y="349" width="18" height="14" fill="currentColor"/>
+<text x="20" y="411" font-size="15" font-weight="600" text-anchor="start" fill="currentColor">その次から聞こえる</text>
+<path d="M224 406H728" stroke="currentColor" stroke-width="1.2" stroke-opacity="0.3"/>
+<path d="M560 406H728" stroke="currentColor" stroke-width="6.5"/>
+<path d="M224 284V428" stroke="currentColor" stroke-width="1.2" stroke-opacity="0.3"/>
+<g transform="translate(220.04 446)scale(0.013)" fill="currentColor" fill-opacity="0.6"><use href="#n16" x="0"/></g>
+<path d="M392 284V428" stroke="currentColor" stroke-width="1.2" stroke-opacity="0.3"/>
+<g transform="translate(380.11 446)scale(0.013)" fill="currentColor" fill-opacity="0.6"><use href="#n18" x="0"/><use href="#n21" x="610"/><use href="#n22" x="1219"/></g>
+<path d="M560 284V428" stroke="currentColor" stroke-width="1.2" stroke-opacity="0.3"/>
+<g transform="translate(548.11 446)scale(0.013)" fill="currentColor" fill-opacity="0.6"><use href="#n21" x="0"/><use href="#n17" x="610"/><use href="#n18" x="1219"/></g>
+<path d="M728 284V428" stroke="currentColor" stroke-width="1.2" stroke-opacity="0.3"/>
+<g transform="translate(716.11 446)scale(0.013)" fill="currentColor" fill-opacity="0.6"><use href="#n23" x="0"/><use href="#n22" x="610"/><use href="#n24" x="1219"/></g>
+</svg>

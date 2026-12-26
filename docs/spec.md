@@ -39,6 +39,7 @@ first-blade/
 | --- | --- |
 | `drive` | Pushes the input into distortion and rounds off the highs. The one you get by default |
 | `eq` | Cuts the lows and lifts or lowers four places |
+| `linear-eq` | Lifts or lowers three places and leaves the shape of the sound alone (linear phase) |
 | `compressor` | Turns the loud parts down to even out the sound. With a side-chain |
 | `limiter` | Keeps every sample under the ceiling |
 | `gate` | Silences the noise while nothing is played. With a side-chain |
@@ -46,6 +47,7 @@ first-blade/
 | `multiband` | Splits the sound into low, mid and high, and evens out each |
 | `delay` | Echoes that follow the tempo and darken |
 | `reverb` | From a small room to a cathedral |
+| `convolution` | A room made by a formula. The place to put a recorded one |
 | `chorus` | Spreads the sound as if several people were playing |
 | `phaser` | Moves the notches so that the sound swirls |
 | `pitch` | Changes only the pitch |
@@ -1949,7 +1951,7 @@ void process(const float *const *in, float *const *out, uint32_t frames) {
 - Every name that the static library shows begins with `volund_`, also those of the math functions (7.5 of the design document) and of the standard library of Rust that it brings. So the program keeps its own `sin`, and it can hold another library in Rust. `volund library` stops if any other name is left.
 - Give the linker the whole path of the static library, as in `build/library/macos/libvolund.a`. With `-lvolund`, macOS and Linux take the one that is loaded, because both are in the same folder.
 - With the static library, a program for Windows also needs `ntdll.lib` and `synchronization.lib` from the Windows SDK. On macOS and Linux nothing else is needed.
-- Not in the library: `Voices` (it holds a voice written in Rust), the window, the replay memory and `Job`.
+- Not in the library: `Voices` (it holds a voice written in Rust), the window, the replay memory and `Job`. `volund_convolution` keeps the sound it was made with; to change it, make a new one on another thread.
 - Confirmed on Linux with the programs above and with GCC and Clang, and with the static library in a program for Windows on Wine. The automatic tests run them on machines from GitHub.
 
 ## 25. A program without a DAW (`forge --format app`)

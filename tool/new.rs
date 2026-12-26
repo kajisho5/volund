@@ -41,7 +41,7 @@ macro_rules! templates {
         }),*];
     };
 }
-templates!("drive" "eq" "compressor" "limiter" "gate" "deesser" "multiband" "delay" "reverb" "chorus" "phaser" "pitch" "crusher" "stereo" "synth");
+templates!("drive" "eq" "linear-eq" "compressor" "limiter" "gate" "deesser" "multiband" "delay" "reverb" "convolution" "chorus" "phaser" "pitch" "crusher" "stereo" "synth");
 
 /// A language other than Rust for the sound (docs/spec.md 6.9)
 struct Core {

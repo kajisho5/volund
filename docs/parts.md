@@ -21,7 +21,7 @@ Put the parts in your product's struct. They are all called the same way.
 - While the speed of a movement or the interval of an echo keeps moving, everything since it began decides the sound. `memory()` grows for that time only.
 - While the recording switch is on, parts with latency change to a design with latency 0.
 
-Every template (`--template reverb` and so on, 15 kinds) is made of these parts. Starting from the closest one is the quickest way.
+Every template (`--template reverb` and so on, 17 kinds) is made of these parts. Starting from the closest one is the quickest way.
 
 An example: a slightly worn echo that gets darker each time. Overwrite the two files made by `volund new worn-echo` and it builds.
 
@@ -184,6 +184,35 @@ All of these return only the effect. Leave mixing with the original sound to `mi
 | `Phaser` | `set(cx, hz, low, high, stages, feedback)` | `(c, x)` | Slowly moves the places that cancel out |
 | `Pitch` | `set(cx, semitones)` | `(c, x)` | Changes the pitch. Best for a voice or a single instrument |
 
+### Using a long sound as a filter
+
+`Convolution` sounds as if every sample of the input set off a long sound again: a recording of a room, the cabinet of an amplifier, or an equalizer. It has no latency of its own, at any length up to 60 seconds and any block size ([7.9 of the design document](design.md)). It takes whole blocks instead of single samples:
+
+```rust
+fn prepare(&mut self, p: &Params, s: &Setup) {
+    self.room.prepare(s, 8.0, Shape::of(p), Shape::design); // at most 8 seconds. The first room is made right here
+}
+fn control(&mut self, p: &Params, cx: &Context) {
+    self.room.ask(cx, Shape::of(p)); // every time. The same shape again costs nothing
+}
+fn process(&mut self, _: &Params, b: &mut Block) {
+    self.room.run(b);
+}
+```
+
+- `Shape` is a struct of your own (`Clone`, `Copy`, `PartialEq`) with the values that decide the long sound, taken with `target()`. `Shape::design` turns it into an `Impulse`, in the background ([`Job`](spec.md), 6.6). When the shape changes, the sound goes over to the new one without a gap, and what is ringing keeps ringing. A new shape is heard after 20 milliseconds and the time it takes to design it; the end of a long room follows up to a second later.
+- `run(b)` replaces the sound of the block. `pass(c, offset, x, y)` does one channel, from `x` to `y`, with `b.offset()` as the offset.
+- The answer to `prepare` is also `latency()`. It stays the same until the next `prepare`.
+- A product with a `Convolution` does not use the replay memory, because it has a `Job`.
+
+| Making an `Impulse` | What it is for |
+| --- | --- |
+| `Impulse::new(sound)`, `Impulse::stereo(left, right)` | A sound of your own, at the sample rate of the host. If it was made at another one, add `.resample(48000.0, s.rate)` |
+| `Impulse::even(rate, size, gain)` | An equalizer that leaves the shape of the sound alone (linear phase). `gain` takes a frequency in Hz and returns how many times as loud it becomes, as in `band.response(hz)` of a `Filter`. The latency is half of `size` |
+| `Impulse::quick(rate, size, gain)` | The same equalizer without latency (minimum phase) |
+
+`latency()`, `len()` and `is_empty()` tell about the finished one. `--template convolution` and `--template linear-eq` are complete products.
+
 ## 6. Left and right
 
 | Part | What it does |
@@ -240,4 +269,8 @@ How accurate the parts are, checked every time by VOLUND's own tests (`src/tests
 | `Limiter` | Not one sample passes the ceiling. Distortion of 200 Hz pushed by 12 dB is −150 dB with 2 milliseconds of look-ahead and −60 dB without |
 | `Loudness` | Meets the test cases of the broadcast standard (EBU Tech 3341, 1 to 5) within ±0.1 LUFS |
 | `TruePeak` | Within 0.01 dB |
+| `Convolution` | The same as multiplying every sample as it is, to −125 dB or better, at 15 lengths up to 26,000 samples. Bit-identical at every block size, also while the sound changes. A change of a sound to its opposite makes no step |
+| `Impulse::even` | Within 0.05 dB of a curve with +12 dB at 1 kHz (4,096 samples). In the lows it depends on `size`: a bell of +15 dB at 100 Hz (Q 1) is off by 0.75 dB with 4,096 samples, 0.23 dB with 8,192 and 0.06 dB with 16,384 |
+| `Impulse::quick` | Within 0.05 dB of the same curve. The bell at 100 Hz is off by less than 0.01 dB with 4,096 samples |
+| `Impulse::resample` | Between 44.1, 48, 88.2, 96 and 192 kHz, within 0.02 dB up to 19 kHz |
 | `Reverb` | At middle frequencies the length is 0.94 to 0.98 times the seconds you set. From 0.3 to 12 seconds the level differs by up to 1.5 dB |

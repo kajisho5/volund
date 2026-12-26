@@ -1,5 +1,6 @@
 //! DSP parts. The promises every part keeps, and how well each part does
 
+mod convolution;
 mod level;
 mod measure;
 mod motion;
@@ -217,6 +218,7 @@ fn all() -> Vec<(&'static str, Box<dyn Run>)> {
                 Reverb::next,
             ),
         ),
+        ("Convolution", rig::<Room>(Room::prepare, |p, cx, _| _ = p.part.ask(cx, 0), Room::next)),
         ("Widen", rig::<Widen>(Widen::prepare, |p, _, k| p.set(k), Widen::next)),
         (
             "Lfo",
@@ -239,6 +241,41 @@ fn all() -> Vec<(&'static str, Box<dyn Run>)> {
             }),
         ),
     ]
+}
+
+/// A convolution takes blocks, so here is one that takes 1 sample at a time. It waits for its answers, because the test must not depend on how fast the computer is
+#[derive(Default)]
+struct Room {
+    part: Convolution<u32>,
+    at: usize,
+}
+impl Room {
+    fn prepare(&mut self, s: &Setup) {
+        let sound = |seed: u32| (0..15000).map(|i| 0.1 * (-(i as f32) / 2000.0).exp() * noise(seed, 1)[0][i % 2]).collect::<Vec<f32>>();
+        let sound = Impulse::stereo(sound(3), sound(4));
+        self.part.prepare(&Setup::new(s.rate, s.channels, true), 0.5, 0, move |_| sound.clone());
+    }
+    fn next(&mut self, x: [f32; 2]) -> [f32; 2] {
+        let mut y = [0.0; 2];
+        (0..2).for_each(|c| self.part.pass(c, self.at % GRID, &x[c..=c], &mut y[c..=c]));
+        self.at += 1;
+        y
+    }
+}
+impl Part for Room {
+    fn reset(&mut self) {
+        self.at = 0;
+        self.part.reset();
+    }
+    fn latency(&self) -> usize {
+        self.part.latency()
+    }
+    fn tail(&self) -> f64 {
+        self.part.tail()
+    }
+    fn memory(&self) -> f64 {
+        self.part.memory()
+    }
 }
 
 /// Sends sound through, from cell `from`
@@ -323,7 +360,7 @@ fn memory_is_as_stated_even_while_a_knob_moves() {
 /// The target of `Smooth` is cleared, because it is not a setting but a value computed from the sound
 #[test]
 fn settings_stay_after_a_reset() {
-    const EVERY_TIME: [&str; 9] = ["Smooth", "Shift", "Crush", "Chorus", "Phaser", "Pitch", "Reverb", "Lfo", "Noise"];
+    const EVERY_TIME: [&str; 10] = ["Convolution", "Smooth", "Shift", "Crush", "Chorus", "Phaser", "Pitch", "Reverb", "Lfo", "Noise"];
     for ((name, mut before), (_, mut after)) in all().into_iter().zip(all()).filter(|(one, _)| !EVERY_TIME.contains(&one.0)) {
         let (cx, x) = (context(FS), noise(1, 24000));
         for (rig, first) in [(&mut before, true), (&mut after, false)] {

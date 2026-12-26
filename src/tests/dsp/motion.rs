@@ -112,3 +112,17 @@ fn random_numbers_and_noise_follow_the_song_position_without_bias() {
         assert!((-20.0..-6.0).contains(&level), "{level}");
     }
 }
+
+/// In a place without a song position, such as the design of a long sound
+#[test]
+fn random_numbers_without_a_song() {
+    let row = |mut random: Random, c: usize| (0..64).map(|_| random.next(c)).collect::<Vec<_>>();
+    let rows = [row(Random::new(1), 0), row(Random::new(1), 1), row(Random::new(2), 0), row(Random::default(), 0), row(Random::default(), 1)];
+    for (i, one) in rows.iter().enumerate() {
+        assert!(rows[..i].iter().all(|other| other != one), "row {i}");
+    }
+    let mut used = Random::new(1);
+    used.next(0);
+    used.reset();
+    assert_eq!(row(used, 0), rows[0]);
+}

@@ -10,6 +10,8 @@ use super::notes::{EVENTS, situations};
 use super::order::{self, Chip, Step, Way};
 use super::rest::{STATES, TURNS};
 use super::sounds::{STANDS, TURNS as BAR};
+use crate::GRID;
+use crate::dsp::convolution::{PIECES, Stage, fades, next as goes_on};
 use crate::runtime::keys::{Event, Key, Now, Tell, next};
 use crate::runtime::rest::{self, Do, State, Turn};
 use crate::view::bar::{self, Stand};
@@ -303,6 +305,109 @@ fn job(english: bool) -> (Paper, Say) {
     to.head(Say("再生中の音", "While playing"), at(EDGE, 345.0), Left);
     sound(&mut to, 340.0, late);
     (to, Say("重い計算は裏で行い、答えは 20 ms あとに届き、20 ms かけて移る", "Heavy computing runs in the background, its answer arrives after 20 ms, and the sound goes over to it in 20 ms"))
+}
+
+// ---- A long sound as a filter (docs/design.md, 7.9) ----
+
+fn thousands(n: usize) -> &'static str {
+    match n {
+        32 => "32",
+        256 => "256",
+        512 => "512",
+        2048 => "2,048",
+        4096 => "4,096",
+        8192 => "8,192",
+        16384 => "16,384",
+        _ => panic!("write {n} here"),
+    }
+}
+/// The pieces of the long sound, and when the work for one of them is done
+fn pieces(english: bool) -> (Paper, Say) {
+    let mut to = Paper::new(english, 470.0);
+    // each piece is as wide as the others, though each is much longer than the one before
+    let step = (WIDE - 2.0 * EDGE) / 5.0;
+    let left = |n: usize| EDGE + step * n as f32;
+    let (sound, row) = (86.0, 172.0);
+    let wave: String = (0..=360).map(|i| {
+        let t = i as f32 / 360.0;
+        let y = 40.0 * (1.0 - t).powi(2) * ((i * i * 7 % 23) as f32 / 11.0 - 1.0);
+        format!("{}{} {}", if i == 0 { "M" } else { "L" }, EDGE + (WIDE - 2.0 * EDGE) * t, sound - y)
+    }).collect();
+    to.head(Say("長い音（部屋の響きなど）", "The long sound, such as a room"), at(EDGE, 24.0), Left);
+    to.line(&wave, THIN, 1.0);
+    for n in 0..5 {
+        let x = left(n);
+        to.line(&format!("M{x} 44V{}", row + 34.0), THIN, 0.3);
+        to.note(match n { 0 => Say("0", "0"), _ => { let from = thousands(PIECES[n - 1].0); Say(from, from) } }, at(x + 6.0, 142.0), Left);
+        if n == 0 {
+            to.block(x + 4.0, row - 6.0, step - 8.0, 12.0);
+            continue;
+        }
+        let (from, size) = PIECES[n - 1];
+        let count = PIECES.get(n).map_or(6, |next| (next.0 - from) / size);
+        let wide = (step - 8.0) / count as f32;
+        (0..count).for_each(|i| to.block(x + 4.0 + wide * i as f32, row - 6.0, (wide - 2.0).max(1.4), 12.0));
+        to.text(Say(thousands(size), thousands(size)), at(x + 4.0, row + 30.0), BODY, 1.0, Left);
+    }
+    to.text(Say("そのまま掛ける", "as it is"), at(left(0) + 4.0, row + 30.0), BODY, 1.0, Left);
+    to.note(Say("区間の長さ（サンプル）。後ろへ行くほど長い", "The length of a stretch in samples. The later, the longer"), at(left(1) + 4.0, row + 54.0), Left);
+    to.line(&format!("M{EDGE} 252H{}", WIDE - EDGE), THIN, 0.5);
+    // one stretch of the second piece on its way
+    let (_, size) = PIECES[1];
+    let (from, long, lines) = (224.0, 168.0, [306.0, 356.0, 406.0]);
+    let names = [Say("1 区間が届く", "A stretch arrives"), Say("次の区間のあいだに計算", "Computed during the next"), Say("その次から聞こえる", "Heard after that")];
+    for (i, (y, name)) in lines.into_iter().zip(names).enumerate() {
+        to.head(name, at(EDGE, y + 5.0), Left);
+        to.line(&format!("M{from} {y}H{}", from + 3.0 * long), THIN, 0.3);
+        let x = from + long * i as f32;
+        match i {
+            1 => (0..size / GRID).for_each(|g| to.block(x + long * (g * GRID) as f32 / size as f32 + 1.5, y - 7.0, long * GRID as f32 / size as f32 - 3.0, 14.0)),
+            _ => to.line(&format!("M{x} {y}H{}", x + long), BOLD, 1.0),
+        }
+    }
+    for i in 0..4 {
+        let x = from + long * i as f32;
+        to.line(&format!("M{x} 284V428"), THIN, 0.3);
+        to.note(match i { 0 => Say("0", "0"), 1 => Say("256", "256"), 2 => Say("512", "512"), _ => Say("768", "768") }, at(x, 446.0), Middle);
+    }
+    (to, Say("長い音を 5 つの部分に分ける。はじめの 32 サンプルはそのまま掛ける。残りは、区間の長さが 32・256・2,048・8,192 と、後ろへ行くほど長い。下は 256 の部分の例：区間が届き、次の区間のあいだに 8 つに等しく分けて計算し、その次から聞こえる。この部分は 512 サンプル目から始まるので、ちょうど間に合う", "The long sound is divided into 5 parts. The first 32 samples are multiplied as they are. The rest has stretches of 32, 256, 2,048 and 8,192 samples, longer toward the end. Below, the part with 256 as an example: a stretch arrives, is computed in 8 equal shares during the next one, and is heard after that. This part begins at sample 512, so it is just in time"))
+}
+/// How each piece goes over to a new sound, by asking the table of the real code
+fn over(english: bool) -> (Paper, Say) {
+    let (from, top, row) = (150.0, 96.0, 56.0);
+    let mut to = Paper::new(english, top + row * 5.0 + 10.0);
+    let ms = |samples: usize| from + (WIDE - EDGE - from) * samples as f32 / 44000.0;
+    to.head(Say("区間の長さ", "Stretch"), at(EDGE, 48.0), Left);
+    // the new sound arrives in the middle of a long stretch
+    let arrives = 3000;
+    to.text(Say("新しい音ができる", "The new sound is ready"), at(ms(arrives) + 8.0, 30.0), BODY, 1.0, Left);
+    to.line(&format!("M{} 18V{}", ms(arrives), top + row * 4.0 + 24.0), THIN, 0.3);
+    for (j, size) in [GRID].into_iter().chain(PIECES.map(|piece| piece.1)).enumerate() {
+        let y = top + row * j as f32;
+        let name = match j {
+            0 => Say("そのまま", "As it is"),
+            _ => Say(thousands(size), thousands(size)),
+        };
+        to.head(name, at(EDGE, y + 5.0), Left);
+        // The direct part and the first piece are heard at once, the others one stretch after they were computed
+        let late = if j < 2 { 0 } else { size };
+        let (mut stage, mut at_sample, mut line) = (Stage::Old, arrives.next_multiple_of(size), vec![(0, 9.0)]);
+        while stage != Stage::New {
+            stage = goes_on(stage, true, fades(size));
+            if let Stage::Fade(left) = stage {
+                let done = f32::from(fades(size) - left) / f32::from(fades(size));
+                line.push((at_sample + late, 9.0 - 18.0 * done));
+            }
+            at_sample += size;
+        }
+        line.push((at_sample - size + late, -9.0));
+        line.push((44000, -9.0));
+        let path: String = line.iter().enumerate().map(|(i, (x, up))| format!("{}{} {}", if i == 0 { "M" } else { "L" }, ms(*x), y + up)).collect();
+        to.line(&path, 4.0, 1.0);
+        to.flow(&path, 6.5, 6.0, 0.4 * j as f32);
+    }
+    to.note(Say("上の線が新しい音、下が前の音", "The high line is the new sound, the low one the old"), at(WIDE - EDGE, 48.0), Right);
+    (to, Say("長い音が替わるときの、5 つの部分の動き。どの部分も、自分の区間の頭で、前の音から新しい音へまっすぐに移る。区間が短いほど早く、いちばん長い 8,192 の部分は最後に移る", "How the 5 parts go over when the long sound changes. Each goes over in a straight line from the old sound to the new one, at the beginning of a stretch of its own. The shorter the stretch, the sooner. The part with the longest, 8,192, is the last"))
 }
 
 // ---- The sound in another language (docs/spec.md, 6.9) ----
@@ -1699,7 +1804,7 @@ fn knob(english: bool) -> (Paper, Say) {
 const MARKS_HEAD: Type = Type { size: 13.0, weight: 560.0, gap: 0.0 };
 
 type Figure = fn(bool) -> (Paper, Say);
-const FIGURES: [(&str, Figure); 33] = [("blueprint", blueprint), ("freeze", freeze), ("make", make), ("alone", alone), ("foot", foot), ("focus", focus), ("guard", guard), ("suite", suite), ("core", other), ("library", library), ("windowless", windowless), ("install", install), ("listen", listen), ("probe", probe), ("inside", inside), ("paths", paths), ("notes", notes), ("keys", keys), ("weight", weight), ("rests", rests), ("job", job), ("saved", saved), ("touch", touch), ("press", press), ("sounds", sounds), ("letters", letters_from), ("meters", meters), ("change", change), ("button", button), ("piece", piece), ("list", list), ("sheath", sheath), ("knob", knob)];
+const FIGURES: [(&str, Figure); 35] = [("pieces", pieces), ("over", over), ("blueprint", blueprint), ("freeze", freeze), ("make", make), ("alone", alone), ("foot", foot), ("focus", focus), ("guard", guard), ("suite", suite), ("core", other), ("library", library), ("windowless", windowless), ("install", install), ("listen", listen), ("probe", probe), ("inside", inside), ("paths", paths), ("notes", notes), ("keys", keys), ("weight", weight), ("rests", rests), ("job", job), ("saved", saved), ("touch", touch), ("press", press), ("sounds", sounds), ("letters", letters_from), ("meters", meters), ("change", change), ("button", button), ("piece", piece), ("list", list), ("sheath", sheath), ("knob", knob)];
 
 /// All the figures: (file name, contents)
 fn figures() -> Vec<(String, String)> {

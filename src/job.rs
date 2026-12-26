@@ -78,6 +78,10 @@ impl<In: Copy + PartialEq + Send + 'static, Out: Send + 'static> Job<In, Out> {
     /// If it changes again before the answer is there, the latest question is the one that is handed over next.
     /// True when a new answer has just arrived
     pub fn ask(&mut self, cx: &Context, question: In) -> bool {
+        self.ask_unless(cx, question, false)
+    }
+    /// While `held`, the old answer stays and no new one arrives
+    pub(crate) fn ask_unless(&mut self, cx: &Context, question: In, held: bool) -> bool {
         // while the sound is being forgotten, there is nothing to change slowly
         if cx.deaf.get() {
             self.faded = self.turn;
@@ -89,11 +93,11 @@ impl<In: Copy + PartialEq + Send + 'static, Out: Send + 'static> Job<In, Out> {
             self.faded = self.turn.min(self.faded + 1);
         }
         let worker = self.worker.as_mut().expect(EARLY);
-        if self.faded == self.turn && self.spent.is_none() {
+        if self.faded == self.turn && self.spent.is_none() && !held {
             self.spent = self.before.take();
         }
         let mut arrived = false;
-        if self.busy && self.since >= self.turn {
+        if self.busy && self.since >= self.turn && self.before.is_none() {
             if self.patient {
                 worker.wait();
             }

@@ -2,7 +2,8 @@
 
 use super::held::{Held, both, each, from, keep, run, set, to};
 use super::{shown, volund_setup};
-use crate::dsp::{Chorus, Delay, Echo, Phaser, Pitch, Reverb, Widen, pan};
+use crate::dsp::convolution::Still;
+use crate::dsp::{Chorus, Delay, Echo, Impulse, Phaser, Pitch, Reverb, Widen, pan};
 
 shown! {
     #![doc = " Space and time"]
@@ -16,6 +17,8 @@ shown! {
         type volund_echo = Held<Echo>;
         /// A reverb. It moves with the song
         type volund_reverb = Held<Reverb, [f32; 3]>;
+        /// Uses a long sound as a filter: a recording of a room, the cabinet of an amplifier. It has no latency at any length
+        type volund_convolution = Held<Still>;
         /// Widens sound as if several people were playing. It moves with the song
         type volund_chorus = Held<Chorus, ([f32; 4], u32)>;
         /// Cancels out a few frequencies and slowly moves them. It moves with the song
@@ -93,6 +96,23 @@ shown! {
     }
     fn volund_reverb_run(it: *mut volund_reverb, in_: *const *const f32, out: *const *mut f32, frames: u32) {
         both(it, in_, out, frames, Reverb::next)
+    }
+
+    /// left and right have count samples each, at the sample rate of setup, and are copied. With right at NULL, left is used for both sides.
+    /// Anything after 60 seconds is left out. To change the sound, make a new part
+    fn volund_convolution_new(setup: *const volund_setup, left: *const f32, right: *const f32, count: u32) -> *mut volund_convolution {
+        let side = |from: *const f32| if from.is_null() { Vec::new() } else { std::slice::from_raw_parts(from, count as usize).to_vec() };
+        Held::make(setup, (), None, |s| {
+            let sound = if right.is_null() { Impulse::new(side(left)) } else { Impulse::stereo(side(left), side(right)) };
+            Still::new(s, &sound)
+        })
+    }
+    fn volund_convolution_run(it: *mut volund_convolution, in_: *const *const f32, out: *const *mut f32, frames: u32) {
+        run(it, from(it, in_), to(it, out), frames, |it, x, y: &mut [_; 2], count| {
+            for (c, y) in y.iter_mut().take(it.channels).enumerate() {
+                it.part.pass(c, &x[c][..count], &mut y[..count]);
+            }
+        })
     }
 
     /// Starts with 0.5 Hz, 10 and 4 ms, no feedback and 2 voices

@@ -150,13 +150,13 @@ fn library_names_all_begin_the_same() {
     assert!(names.iter().all(|name| name.starts_with("volund_")), "{names:?}");
     let once: std::collections::BTreeSet<_> = names.iter().collect();
     assert_eq!(once.len(), names.len());
-    // every part has a way to begin, and every part of volund::dsp is here, except the one that is generic over your own type
+    // every part has a way to begin, and every part of volund::dsp is here, except the one that is generic over your own type and what is not a part
     for (part, _) in ALL.iter().flat_map(|chapter| chapter.parts) {
         assert!(names.contains(&format!("{part}_new").as_str()), "{part}");
     }
     let there = include_str!("../dsp/mod.rs").lines().filter_map(|line| line.strip_prefix("pub use ")?.split_once('{')).flat_map(|(_, list)| list.trim_end_matches("};").split(", "));
     let missing: Vec<_> = there
-        .filter(|name| name.starts_with(|c: char| c.is_ascii_uppercase()) && !["Voice", "Voices", "Wave"].contains(name))
+        .filter(|name| name.starts_with(|c: char| c.is_ascii_uppercase()) && !["Impulse", "Voice", "Voices", "Wave"].contains(name))
         .map(|name| name.chars().flat_map(|c| if c.is_uppercase() { vec!['_', c.to_ascii_lowercase()] } else { vec![c] }).collect::<String>())
         .filter(|name| !names.contains(&format!("volund{name}").as_str()))
         .collect();
@@ -558,6 +558,43 @@ fn library_sounds_as_in_a_product_down_to_the_bit() {
     }
 }
 
+#[test]
+fn library_convolution_is_the_same_too() {
+    let row = |seed: u64, count: usize| { let mut dice = Dice(seed); (0..count).map(|_| dice.unit() as f32 - 0.5).collect::<Vec<f32>>() };
+    let (left, right, sides) = (row(1, 9000), row(2, 9000), [row(3, 30000), row(4, 30000)]);
+    let mut part = dsp::Convolution::<u32>::default();
+    let sound = dsp::Impulse::stereo(left.clone(), right.clone());
+    part.prepare(&Setup::new(48000.0, 2, true), 0.5, 0, move |_| sound.clone());
+    let mut want = [vec![0.0_f32; 30000], vec![0.0_f32; 30000]];
+    for (c, want) in want.iter_mut().enumerate() {
+        for (x, y) in sides[c].chunks(GRID).zip(want.chunks_mut(GRID)) {
+            part.pass(c, 0, x, y);
+        }
+    }
+    let setup = volund_setup { rate: 48000.0, channels: 2, offline: false, live: false };
+    // SAFETY: the pointers have room for what the header asks for, and the part is used by nobody else
+    unsafe {
+        let it = volund_convolution_new(&setup, left.as_ptr(), right.as_ptr(), 9000);
+        for cut in [1, 500, 30000] {
+            let mut y = [vec![0.0_f32; 30000], vec![0.0_f32; 30000]];
+            for at in (0..30000).step_by(cut) {
+                let count = cut.min(30000 - at) as u32;
+                let from = [0, 1].map(|c| sides[c][at..].as_ptr());
+                let to = y.each_mut().map(|y| y[at..].as_mut_ptr());
+                volund_convolution_run(it, from.as_ptr(), to.as_ptr(), count);
+            }
+            assert!((0..2).all(|c| (0..30000).all(|i| y[c][i].to_bits() == want[c][i].to_bits())), "divided by {cut}");
+            volund_reset(it.cast());
+        }
+        volund_free(it.cast());
+        // nothing at all is silence
+        let it = volund_convolution_new(&setup, std::ptr::null(), std::ptr::null(), 5);
+        let mut y = [1.0_f32; 40];
+        volund_convolution_run(it, [sides[0].as_ptr(); 2].as_ptr(), [y.as_mut_ptr(), std::ptr::null_mut()].as_ptr(), 40);
+        assert_eq!(y, [0.0; 40]);
+        volund_free(it.cast());
+    }
+}
 /// The programs in examples/library, as a product
 #[derive(Default)]
 struct Note {

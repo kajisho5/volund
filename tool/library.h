@@ -258,6 +258,8 @@ typedef struct volund_delay volund_delay;
 typedef struct volund_echo volund_echo;
 /* A reverb. It moves with the song */
 typedef struct volund_reverb volund_reverb;
+/* Uses a long sound as a filter: a recording of a room, the cabinet of an amplifier. It has no latency at any length */
+typedef struct volund_convolution volund_convolution;
 /* Widens sound as if several people were playing. It moves with the song */
 typedef struct volund_chorus volund_chorus;
 /* Cancels out a few frequencies and slowly moves them. It moves with the song */
@@ -291,6 +293,11 @@ void volund_reverb_wait(volund_reverb *it, float milliseconds);
 /* How many times as long it lasts below low_hz and above high_hz (0.1 to 2) */
 void volund_reverb_tone(volund_reverb *it, float low, float low_hz, float high, float high_hz);
 void volund_reverb_run(volund_reverb *it, const float *const *in, float *const *out, uint32_t frames);
+
+/* left and right have count samples each, at the sample rate of setup, and are copied. With right at NULL, left is used for both sides.
+   Anything after 60 seconds is left out. To change the sound, make a new part */
+volund_convolution *volund_convolution_new(const volund_setup *setup, const float *left, const float *right, uint32_t count);
+void volund_convolution_run(volund_convolution *it, const float *const *in, float *const *out, uint32_t frames);
 
 /* Starts with 0.5 Hz, 10 and 4 ms, no feedback and 2 voices */
 volund_chorus *volund_chorus_new(const volund_setup *setup);
