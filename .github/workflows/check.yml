@@ -1,0 +1,125 @@
+# Tests on real Linux, Windows and macOS machines, on both x86 and ARM
+name: check
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+  actions: read # to find the pull request that passed
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  RUST: 1.100.1 # the Rust to test with. The oldest one supported is rust-version in Cargo.toml
+  CLAP_VALIDATOR: 0.4.1
+  VST3_SDK: v3.8.0_build_66
+  CARGO_INCREMENTAL: 0
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  # When main gets exactly the files that passed in a pull request, they are not tested a second time. A run started again by hand tests everything
+  same:
+    if: github.event_name == 'push' && github.run_attempt == 1
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      passed: ${{ steps.look.outputs.passed }}
+    steps:
+      - id: look
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TREE: ${{ github.event.head_commit.tree_id }}
+          BEFORE: ${{ github.event.before }}
+        run: |
+          at="repos/$GITHUB_REPOSITORY"
+          # A pull request that passed with the same tree, which is a hash of every file. Those from forks do not count
+          head=$(gh api "$at/actions/workflows/check.yml/runs?event=pull_request&status=success&per_page=100" --jq "
+            [.workflow_runs[] | select(.head_commit.tree_id == \"$TREE\" and .head_repository.full_name == \"$GITHUB_REPOSITORY\")][0].head_sha // empty") || true
+          # A pull request is tested together with main. If it already had all of the main before it, that is the same content
+          behind=$([ -z "$head" ] || gh api "$at/compare/$BEFORE...$head" --jq .behind_by) || true
+          if [ "$behind" = 0 ]; then
+            echo "The same files passed as $head"
+            echo passed=true >> "$GITHUB_OUTPUT"
+          fi
+
+  check:
+    needs: same
+    if: ${{ !cancelled() && needs.same.outputs.passed != 'true' }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, ubuntu-24.04-arm, windows-2025, windows-11-arm, macos-26, macos-26-intel]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 75 # the slowest, macos-26-intel, usually takes 31 to 36 minutes, and 1.5 times that on some machines
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Rust
+        run: |
+          rustup toolchain install "$RUST" --profile minimal --component clippy
+          rustup default "$RUST"
+          rustup target add x86_64-pc-windows-msvc aarch64-pc-windows-msvc x86_64-apple-darwin aarch64-apple-darwin x86_64-unknown-linux-gnu aarch64-unknown-linux-gnu
+
+      - name: Official validators (built before)
+        id: validators
+        uses: actions/cache@v6
+        with:
+          path: ~/validators
+          key: validators-${{ matrix.os }}-${{ env.CLAP_VALIDATOR }}-${{ env.VST3_SDK }}
+      - name: Build the official validators
+        if: steps.validators.outputs.cache-hit != 'true'
+        run: .github/validators.sh
+      - name: Where the official validators are
+        run: |
+          home=$HOME; [ "$RUNNER_OS" = Windows ] && { home=$(cygpath -m "$HOME"); exe=.exe; }
+          echo "VOLUND_CLAP_VALIDATOR=$home/validators/clap-validator$exe" >> "$GITHUB_ENV"
+          echo "VOLUND_VST3_VALIDATOR=$home/validators/vst3-validator$exe" >> "$GITHUB_ENV"
+
+      - name: A screen for the window tests, and what a program needs to make a sound
+        if: runner.os == 'Linux'
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq --no-install-recommends xvfb xdotool libasound2t64
+
+      - name: Style
+        run: cargo clippy --all-targets -- -D warnings
+      - name: Audio core
+        run: cargo test --lib
+      - name: Windows (on the main thread, inside a real window)
+        if: always() && runner.os == 'macOS'
+        run: cargo test --lib -- --test-threads=1 window_
+      - name: Audio core (optimised)
+        if: always()
+        run: cargo test --release --lib
+      - name: Weight budget (instructions in one block)
+        if: always() && matrix.os == 'ubuntu-24.04'
+        run: cargo test --profile weight --lib weight_ -- --ignored --nocapture
+      - name: Parts inside the tool
+        if: always()
+        run: cargo test --bin volund
+      - name: Commands
+        if: always()
+        run: cargo test --test all
+
+  # Whether it builds with the oldest Rust
+  oldest:
+    needs: same
+    if: ${{ !cancelled() && needs.same.outputs.passed != 'true' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - run: |
+          rust=$(sed -n 's/^rust-version = "\(.*\)"/\1/p' Cargo.toml)
+          rustup toolchain install "$rust" --profile minimal
+          cargo "+$rust" build

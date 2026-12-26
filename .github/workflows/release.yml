@@ -1,0 +1,131 @@
+# Makes the programs that people download, and puts them in a draft release. Nobody sees a draft until a person presses "Publish release"
+#   1. `version` in Cargo.toml, and the same version with the day at the top of CHANGELOG.md and CHANGELOG.ja.md
+#   2. Actions > release > Run workflow, on main
+#   3. Releases > the draft > Publish release. This also makes the tag
+# A pull request that changes this file or the change log makes and tries the programs as well, without the draft
+name: release
+
+on:
+  workflow_dispatch:
+  pull_request:
+    paths: [.github/workflows/release.yml, .github/pack.sh, CHANGELOG.md, CHANGELOG.ja.md]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  RUST: 1.100.1 # the same as in check.yml
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  # The program runs on the systems named in chapter 22 of docs/spec.md, not only on the machine that made it
+  pack:
+    strategy:
+      matrix:
+        include:
+          # An old Linux, so that the program does not ask for a newer glibc than 2.28 (2018)
+          - { name: linux-x64, os: ubuntu-24.04, container: quay.io/pypa/manylinux_2_28_x86_64, targets: x86_64-unknown-linux-gnu }
+          - { name: linux-arm64, os: ubuntu-24.04-arm, container: quay.io/pypa/manylinux_2_28_aarch64, targets: aarch64-unknown-linux-gnu }
+          - { name: macos, os: macos-26, targets: aarch64-apple-darwin x86_64-apple-darwin }
+          # The C runtime goes inside, so that Windows needs no other installer
+          - { name: windows-x64, os: windows-2025, targets: x86_64-pc-windows-msvc, flags: -Ctarget-feature=+crt-static }
+          - { name: windows-arm64, os: windows-11-arm, targets: aarch64-pc-windows-msvc, flags: -Ctarget-feature=+crt-static }
+    runs-on: ${{ matrix.os }}
+    container: ${{ matrix.container }}
+    timeout-minutes: 30
+    env:
+      MACOSX_DEPLOYMENT_TARGET: '11.0'
+      RUSTFLAGS: ${{ matrix.flags }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Rust
+        run: |
+          command -v rustup || { curl -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal --default-toolchain none; echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"; export PATH="$HOME/.cargo/bin:$PATH"; }
+          rustup toolchain install "$RUST" --profile minimal
+          rustup default "$RUST"
+          rustup target add ${{ matrix.targets }}
+      - name: Build and pack
+        run: .github/pack.sh ${{ matrix.name }} ${{ matrix.targets }}
+      - uses: actions/upload-artifact@v7
+        with:
+          name: volund-${{ matrix.name }}
+          path: dist/*
+          if-no-files-found: error
+
+  # On another machine, without the source: from unpacking to a plugin that passes the checks
+  try:
+    needs: pack
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: linux-x64, os: ubuntu-24.04 }
+          - { name: linux-arm64, os: ubuntu-24.04-arm }
+          - { name: macos, os: macos-26 }
+          - { name: macos, os: macos-26-intel }
+          - { name: windows-x64, os: windows-2025 }
+          - { name: windows-arm64, os: windows-11-arm }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: volund-${{ matrix.name }}
+      - name: Rust
+        run: |
+          rustup toolchain install "$RUST" --profile minimal
+          rustup default "$RUST"
+      - name: From unpacking to a tested plugin
+        run: |
+          bin=$HOME/.cargo/bin; [ "$RUNNER_OS" = Windows ] && bin=$(cygpath "$USERPROFILE")/.cargo/bin
+          mkdir -p "$bin" # Rust from Homebrew does not make it
+          export PATH=$bin:$PATH
+          case ${{ matrix.name }} in
+            windows-*) "$(cygpath "$SYSTEMROOT")/System32/tar.exe" -xf volund-${{ matrix.name }}.zip -C "$(cygpath -w "$bin")" volund.exe ;; # the one that comes with Windows
+            *) tar xzf volund-${{ matrix.name }}.tar.gz -C "$bin" volund ;;
+          esac
+          volund --version
+          # A Mac builds for both of its CPUs, and Rust brings only the one it runs on. The doctor says so, and then this is what a person does
+          [ "$RUNNER_OS" != macOS ] || volund doctor || rustup target add aarch64-apple-darwin x86_64-apple-darwin
+          volund doctor
+          volund new first-blade
+          cd first-blade
+          volund forge
+          volund temper --quick
+
+  draft:
+    needs: [pack, try]
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write # to put the draft where a person can publish it
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v8
+        with:
+          path: dist
+          merge-multiple: true
+      - name: Draft
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          version=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml)
+          (cd dist && sha256sum volund-* > SHA256SUMS.txt)
+          for log in CHANGELOG.md CHANGELOG.ja.md; do
+            grep -qE "^## $version: 20[0-9]{2}-[0-9]{2}-[0-9]{2}$" "$log" || { echo "$log does not name the day of $version"; exit 1; }
+          done
+          section() { awk -v v="## $version:" 'index($0, v) == 1 { on = 1; next } /^## / { on = 0 } on' "$1"; }
+          { section CHANGELOG.md; echo; echo "---"; section CHANGELOG.ja.md; } > notes.md
+          gh release create "v$version" dist/* --draft --target "$GITHUB_SHA" --title "VOLUND $version" --notes-file notes.md
