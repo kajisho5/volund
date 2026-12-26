@@ -73,7 +73,7 @@ pub(crate) struct Sound<T> {
 
 impl<T> Sound<T> {
     #[inline]
-    fn both(&mut self) -> (&mut Stage, &mut T) {
+    pub(crate) fn both(&mut self) -> (&mut Stage, &mut T) {
         (&mut self.stage, &mut self.own)
     }
 }

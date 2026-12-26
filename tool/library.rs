@@ -39,7 +39,7 @@ pub fn run(args: &Args, report: &mut Report) -> Done<()> {
     }
     let (out, work) = (args.root.join("build").join("library"), args.root.join("build").join(".library"));
     let root = work.join("volund");
-    let mut forge = Forge { root: root.clone(), build: work.clone(), own_name: "libvolund.dylib".to_string(), places: vec![(root.clone(), ".".to_string())], linking: Linking::Kit, debug: false, window: false, report };
+    let mut forge = Forge { root: root.clone(), build: work.clone(), own_name: "libvolund.dylib".to_string(), places: vec![(root.clone(), ".".to_string())], linking: Linking::Kit, debug: false, window: false, program: false, report };
     let _alone = forge.alone()?;
     let triples: Vec<&str> = targets.iter().flat_map(|target| target.triples).copied().collect();
     let mut made = Vec::new();

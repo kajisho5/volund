@@ -8,6 +8,7 @@ use crate::view::bar::{self, Bar, Spot as On, Stand, Want};
 use crate::view::button::Button;
 use crate::view::canvas::{Canvas, Mark, Said, TILE, Tile};
 use crate::view::font;
+use crate::view::foot::{self, Column, Foot};
 use crate::view::hand::{self, Do, Hand, Spot, Turn};
 use crate::view::line::{Area, Point, at};
 use crate::view::motion::{Leap, Spring, ease, mix, span};
@@ -21,6 +22,7 @@ const LONG: f64 = 200.0; // dragging this far moves it from end to end
 const FINE: f64 = 0.125; // how fine it is while Shift is pressed
 const CLICK: f32 = 4.0; // if it moves no more than this, it counts as just a press
 const ROW: f32 = 26.0; // the height of one row in an opened list
+const AIRY: f32 = 36.0; // the same, for the few names of a list of the foot
 const COLUMN: f32 = 112.0; // the least width of one column in an opened list
 const MOST: usize = 24; // how many characters can be typed
 
@@ -49,6 +51,8 @@ enum Hold {
     Button(usize),
     /// On the name of the sound, or beside it
     Bar(On),
+    /// On a column of the foot
+    Foot(Column),
     /// On an opened list
     Choose,
 }
@@ -56,15 +60,24 @@ impl Hold {
     fn hand(self) -> Hand {
         match self {
             Hold::Drag { .. } => Hand::Drag,
-            Hold::Press(_) | Hold::Page(_) | Hold::Bar(_) | Hold::Choose => Hand::Press,
+            Hold::Press(_) | Hold::Page(_) | Hold::Bar(_) | Hold::Foot(_) | Hold::Choose => Hand::Press,
             Hold::Meter(_) | Hold::Button(_) => Hand::Pass,
         }
     }
 }
 
+/// What a list belongs to
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Whose {
+    Part(usize),
+    Sounds,
+    #[cfg_attr(not(any(test, volund_app)), allow(dead_code, reason = "only a program without a DAW has a foot"))]
+    Foot(Column),
+}
+
 /// An opened list
 struct Open {
-    part: Option<usize>, // None for the sounds
+    whose: Whose,
     rows: Vec<String>,
     lead: usize, // how many rows at the top are not choices but things to do
     from: Area, // what it opens from
@@ -73,6 +86,11 @@ struct Open {
     mark: Spring,
     slide: Spring, // when it does not fit, how many columns it has scrolled
     closing: bool,
+}
+impl Open {
+    fn new(whose: Whose, rows: Vec<String>, lead: usize, from: Area, now: usize) -> Self {
+        Open { whose, rows, lead, from, over: now, way: Spring::new(0.0), mark: Spring::new(now as f32), slide: Spring::new(0.0), closing: false }
+    }
 }
 
 /// Given host values, returns one cycle of the chosen sound. None if it cannot be sounded
@@ -105,26 +123,28 @@ pub(crate) struct Screen {
     typing: Option<Typing>,
     bar: Option<Bar>, // the name of the sound
     wants: Vec<Want>, // what was asked about the sounds and has not been handed over yet
+    foot: Option<Foot>, // only in a program without a DAW
     pub canvas: Canvas,
 }
 
-/// The size of the window at 100 %: `ui.size`, or what the parts need
-pub(crate) fn natural(face: &Face) -> (f32, f32) {
-    face.info().ui.size.map_or((face.width, face.height), |(width, height)| (width.into(), height.into()))
+/// The size of the window at 100 %: `ui.size`, or what the parts need. The foot is as large as the parts are, and comes below
+fn natural(face: &Face, foot: f32) -> (f32, f32) {
+    let (width, height) = face.info().ui.size.map_or((face.width, face.height), |(width, height)| (width.into(), height.into()));
+    (width, height + foot * zoom_for(face, 0.0, width, height))
 }
 
 /// The size that fits when the ratio of width to height is different
-pub(crate) fn zoom_for(face: &Face, width: f32, height: f32) -> f32 {
-    (width / face.width).min(height / face.height)
+fn zoom_for(face: &Face, foot: f32, width: f32, height: f32) -> f32 {
+    (width / face.width).min(height / (face.height + foot))
 }
 
 impl Screen {
     /// The first picture is already the shape after moving
     pub(crate) fn new(info: &'static PluginInfo, theme: Theme, zoom: f32, values: &[f64]) -> Self {
         let face = Face::standard(info);
-        let own = natural(&face);
+        let own = natural(&face, 0.0);
         let size = ((own.0 * zoom).ceil() as usize, (own.1 * zoom).ceil() as usize);
-        let zoom = zoom * zoom_for(&face, own.0, own.1);
+        let zoom = zoom * zoom_for(&face, 0.0, own.0, own.1);
         let poses = face.parts.iter().map(|part| face.pose(part, values, sine)).collect();
         let stale = vec![true; face.parts.len() + face.buttons.len() + 1];
         let bar = face.bar.map(Bar::new);
@@ -133,7 +153,7 @@ impl Screen {
         let buttons = info.actions.iter().zip(&face.buttons).map(|(action, &area)| Button::new(action.name, action.look, action.feel, area)).collect();
         let mut screen = Screen {
             face, width: 0, height: 0, paper: Paper { theme, zoom, shift: at(0.0, 0.0) }, poses, meters, buttons, pressed: Vec::new(), over: None, page: 0, slide: Spring::new(0.0), tab, taste: None, shown: values.into(), turned: false, stale, hold: None, open: None,
-            focus: None, typing: None, bar, wants: Vec::new(), canvas: Canvas::new(0, 0, theme.ground),
+            focus: None, typing: None, bar, wants: Vec::new(), foot: None, canvas: Canvas::new(0, 0, theme.ground),
         };
         screen.lay(size, zoom);
         screen
@@ -156,17 +176,37 @@ impl Screen {
         self.redraw();
     }
 
+    /// Puts the row for the devices below everything else
+    #[cfg(any(test, volund_app))]
+    pub(crate) fn stand_alone(&mut self) {
+        let info = self.face.info();
+        self.foot = Some(Foot::new((self.face.width, self.face.height), !info.instrument, info.notes));
+        let (width, height) = self.natural();
+        self.resize(width.ceil() as usize, height.ceil() as usize);
+    }
+    /// Is it the window of a program without a DAW?
+    pub(crate) fn is_alone(&self) -> bool {
+        self.foot.is_some()
+    }
+    fn foot_high(&self) -> f32 {
+        self.foot.as_ref().map_or(0.0, |foot| foot.high)
+    }
+    /// The size at 100 %
+    pub(crate) fn natural(&self) -> (f32, f32) {
+        natural(&self.face, self.foot_high())
+    }
     /// Changes the size and draws everything again
     pub(crate) fn resize(&mut self, width: usize, height: usize) {
-        self.lay((width, height), zoom_for(&self.face, width as f32, height as f32));
+        self.lay((width, height), zoom_for(&self.face, self.foot_high(), width as f32, height as f32));
     }
     fn lay(&mut self, (width, height): (usize, usize), zoom: f32) {
         (self.width, self.height) = (width, height);
+        let high = self.face.height + self.foot_high();
         let spare = |size: usize, own: f32| ((size as f32 / zoom - own) * 0.5).max(0.0);
-        let shift = if width as f32 - self.face.width * zoom < 1.0 && height as f32 - self.face.height * zoom < 1.0 {
+        let shift = if width as f32 - self.face.width * zoom < 1.0 && height as f32 - high * zoom < 1.0 {
             at(0.0, 0.0) // a remainder of less than one pixel does not shift the lines
         } else {
-            at(spare(width, self.face.width), spare(height, self.face.height))
+            at(spare(width, self.face.width), spare(height, high))
         };
         self.paper = Paper { zoom, shift, ..self.paper };
         self.canvas = Canvas::new(width, height, self.paper.theme.ground);
@@ -174,6 +214,9 @@ impl Screen {
         self.canvas.show(1, self.tabs());
         self.show_meters();
         self.stale.fill(true);
+        if let Some(foot) = &mut self.foot {
+            foot.stale = true;
+        }
         self.redraw();
     }
     fn tabs(&self) -> Vec<Mark> {
@@ -266,7 +309,12 @@ impl Screen {
     /// Is the list of sounds open, and not closing?
     #[cfg(test)]
     pub(crate) fn is_listing(&self) -> bool {
-        self.open.as_ref().is_some_and(|open| open.part.is_none() && !open.closing)
+        self.open.as_ref().is_some_and(|open| open.whose == Whose::Sounds && !open.closing)
+    }
+    /// The same for the list of a column of the foot
+    #[cfg(test)]
+    pub(crate) fn is_listing_foot(&self) -> bool {
+        self.open.as_ref().is_some_and(|open| matches!(open.whose, Whose::Foot(_)) && !open.closing)
     }
     #[cfg(test)]
     pub(crate) fn page(&self) -> usize {
@@ -361,15 +409,20 @@ impl Screen {
             *self.stale.last_mut().unwrap_or(&mut false) |= gone;
             moving |= waits;
         }
+        if let Some(foot) = &mut self.foot {
+            moving |= foot.step(seconds);
+        }
         if let Some(open) = &mut self.open {
-            let (columns, rows) = grid(&self.face, open.rows.len());
-            let fit = shown_columns(&self.face);
+            let Grid { columns, rows, fit, .. } = Grid::of(&self.face, open);
             let column = open.over / rows;
             let slide = (column as f32 - fit as f32 + 1.0).max(0.0).min((columns.max(fit) - fit) as f32);
             let mut went = open.way.go(f32::from(!open.closing), 0.05, 0.002, seconds);
             went |= open.mark.go(open.over as f32, 0.03, 0.004, seconds);
             went |= open.slide.go(slide, 0.06, 0.002, seconds);
             let gone = open.closing && !went;
+            if let (Some(foot), Whose::Foot(_)) = (&mut self.foot, open.whose) {
+                foot.stale |= went || gone;
+            }
             if gone {
                 self.open = None;
             }
@@ -408,6 +461,14 @@ impl Screen {
             let marks = self.paper.draw(|to| bar.draw(to, self.focus == Some(from + self.buttons.len())));
             self.canvas.show(3 + from + self.meters.len() + self.buttons.len(), marks);
         }
+        let focus = self.focus.and_then(|i| self.foot_at(i));
+        if let Some(foot) = &mut self.foot
+            && std::mem::take(&mut foot.stale)
+        {
+            let open = self.open.as_ref().and_then(|open| if let Whose::Foot(column) = open.whose { Some((column, open.way.at)) } else { None });
+            let marks = self.paper.draw(|to| foot.draw(to, open, focus));
+            self.canvas.show(4 + from + self.meters.len() + self.buttons.len(), marks);
+        }
     }
 
     /// Draws the opened list again
@@ -433,29 +494,40 @@ impl Screen {
         })
     }
 
-    /// The list. The line under the name grows to the width of the window, and the names line up below it
+    /// The list. The line under the name grows to the width of the window, and the names line up below it.
+    /// The list of a column of the foot comes up from there, and the line stays under the column
     fn list(&self, open: &Open) -> Vec<Mark> {
-        let (_, rows) = grid(&self.face, open.rows.len());
-        let (t, wide) = (open.way.at.clamp(0.0, 1.0), column_width(&self.face, &open.rows));
+        let Grid { high, rows, wide, edge, .. } = Grid::of(&self.face, open);
+        let t = open.way.at.clamp(0.0, 1.0);
+        let from_below = matches!(open.whose, Whose::Foot(_));
         let (width, height) = (self.face.width, self.face.height);
         self.paper.draw(|to| {
             let top = HEAD - 8.0;
             to.faded(span(t, 0.0, 0.45), |to| to.block(Area { x0: 0.0, y0: top - 6.0, x1: width, y1: height }, GROUND));
-            let y = mix(open.from.y0 + 32.0, top, ease(t));
-            let (x0, x1) = (mix(open.from.x0, MARGIN, ease(t)), mix(open.from.x1, width - MARGIN, ease(t)));
-            to.line(at(x0, y), at(x1, y), mix(THIN, 4.0, t), INK.times(mix(0.5, 1.0, t)));
+            if !from_below {
+                let y = mix(open.from.y0 + 32.0, top, ease(t));
+                let (x0, x1) = (mix(open.from.x0, MARGIN, ease(t)), mix(open.from.x1, width - MARGIN, ease(t)));
+                to.line(at(x0, y), at(x1, y), mix(THIN, 4.0, t), INK.times(mix(0.5, 1.0, t)));
+            }
+            if edge {
+                let (x, y) = (-self.paper.shift.x, HEAD + high * (open.mark.at + 0.5));
+                to.line(at(x + 3.5, y - 10.0 * t), at(x + 3.5, y + 10.0 * t), 7.0, INK.times(t));
+            }
             to.within(Area { x0: MARGIN - 14.0, y0: top, x1: width - MARGIN + 14.0, y1: height }, |to| {
                 for (i, step) in open.rows.iter().enumerate() {
                     let (column, row) = (i / rows, i % rows);
                     let come = span(t, 0.2 + 0.05 * row as f32, 0.6 + 0.05 * row as f32);
                     let on = (1.0 - (open.mark.at - i as f32).abs()).clamp(0.0, 1.0);
                     let x = MARGIN + (column as f32 - open.slide.at) * wide;
-                    let y = HEAD + 17.0 + ROW * row as f32;
+                    let y = HEAD + high * (row as f32 + 0.5) + 4.0;
                     if x < -wide || x > width {
                         continue;
                     }
-                    to.fitted(step, at(x + 13.0 * on, y - 8.0 * (1.0 - ease(come))), NAME, INK.times((0.6 + 0.4 * on) * come), Side::Left, wide - 18.0);
-                    to.line(at(x, y - 4.5 - 7.0 * on), at(x, y - 4.5 + 7.0 * on), 4.0, INK.times(on * come));
+                    let (aside, away) = (if edge { 0.0 } else { 13.0 * on }, if from_below { 8.0 } else { -8.0 });
+                    to.fitted(step, at(x + aside, y + away * (1.0 - ease(come))), NAME, INK.times((0.6 + 0.4 * on) * come), Side::Left, wide - 18.0);
+                    if !edge {
+                        to.line(at(x, y - 4.5 - 7.0 * on), at(x, y - 4.5 + 7.0 * on), 4.0, INK.times(on * come));
+                    }
                     if i + 1 == open.lead {
                         to.line(at(x, y + 8.5), at(x + wide - 18.0, y + 8.5), THIN, HINT.times(come)); // what can be done, and below it the choices
                     }
@@ -523,7 +595,7 @@ impl Screen {
 
     /// Something else was touched. Settles the number that was being typed, and the keys no longer go to the part
     fn settle_keys(&mut self, p: Point, acts: &mut Vec<Act>) {
-        if self.open.as_ref().is_some_and(|open| !open.closing) {
+        if self.is_covered() {
             return;
         }
         if !self.finish_typing(acts) {
@@ -534,10 +606,20 @@ impl Screen {
         }
         self.look_at(None);
     }
+    /// Does a list lie over the parts, or has one been asked for that is about to come?
+    fn is_covered(&self) -> bool {
+        let is_coming = self.bar.as_ref().is_some_and(|bar| bar.stand == Stand::Open) || self.foot.as_ref().is_some_and(Foot::is_open);
+        is_coming || self.open.as_ref().is_some_and(|open| !open.closing)
+    }
     /// What would be pressed by pressing here
     fn aim(&self, p: Point) -> Option<Hold> {
-        if self.open.as_ref().is_some_and(|open| !open.closing) {
-            return Some(Hold::Choose);
+        let column = self.foot.as_ref().and_then(|foot| foot.spot(p)).map(Hold::Foot);
+        if self.is_covered() {
+            // From the list of one column straight to that of another
+            return column.filter(|_| self.foot.as_ref().is_some_and(Foot::is_open)).or(Some(Hold::Choose));
+        }
+        if column.is_some() {
+            return column;
         }
         if let Some(on) = self.bar.as_ref().and_then(|bar| bar.spot(p)) {
             return Some(Hold::Bar(on));
@@ -609,6 +691,7 @@ impl Screen {
         match hold {
             Hold::Page(page) if self.face.tab(touch.at) == Some(page) => self.leaf(page),
             Hold::Bar(on) if self.bar.as_ref().and_then(|bar| bar.spot(touch.at)) == Some(on) => self.press_bar(on),
+            Hold::Foot(column) if self.foot.as_ref().and_then(|foot| foot.spot(touch.at)) == Some(column) => self.press_foot(column),
             Hold::Press(part) if self.hit(touch.at) == Some(part) => {
                 let param = self.face.parts[part].param;
                 match self.face.parts[part].kind {
@@ -665,7 +748,7 @@ impl Screen {
             return true;
         }
         if let Some(open) = self.open.as_mut().filter(|open| !open.closing) {
-            let (last, rows) = (open.rows.len() - 1, grid(&self.face, open.rows.len()).1);
+            let (last, rows) = (open.rows.len() - 1, Grid::of(&self.face, open).rows);
             match key {
                 Key::Up => open.over = open.over.saturating_sub(1),
                 Key::Down => open.over = (open.over + 1).min(last),
@@ -682,9 +765,22 @@ impl Screen {
             }
             return true;
         }
+        if self.is_covered() {
+            // The list comes with the next frame. Until then, no key is meant for what is below it
+            if key == Key::Escape {
+                self.shut();
+            }
+            return true;
+        }
         if key == Key::Tab {
-            let count = self.face.parts.len() + self.buttons.len() + usize::from(self.bar.is_some());
-            let next = self.focus.map_or(if fine { count - 1 } else { 0 }, |i| (i + if fine { count - 1 } else { 1 }) % count);
+            // The parts, the buttons, the name of the sound, the columns of the foot
+            let bar = self.face.parts.len() + self.buttons.len();
+            let count = bar + 1 + self.foot.as_ref().map_or(0, |foot| foot.choices().count());
+            let step = |i: usize| (i + if fine { count - 1 } else { 1 }) % count;
+            let mut next = self.focus.map_or(if fine { count - 1 } else { 0 }, step);
+            if next == bar && self.bar.is_none() {
+                next = step(next);
+            }
             if let Some(page) = self.face.parts.get(next).and_then(|part| part.page) {
                 self.leaf(page);
             }
@@ -692,6 +788,14 @@ impl Screen {
             return true;
         }
         let Some(part) = self.focus else { return false };
+        if let Some(column) = self.foot_at(part) {
+            match key {
+                Key::Enter => self.press_foot(column),
+                Key::Escape => self.look_at(None),
+                _ => return false,
+            }
+            return true;
+        }
         if let Some(i) = part.checked_sub(self.face.parts.len()) {
             if i == self.buttons.len() {
                 match key {
@@ -733,6 +837,10 @@ impl Screen {
 
     fn look_at(&mut self, part: Option<usize>) {
         for i in [std::mem::replace(&mut self.focus, part), part].into_iter().flatten() {
+            if let (Some(_), Some(foot)) = (self.foot_at(i), &mut self.foot) {
+                foot.stale = true;
+                continue;
+            }
             self.stale[i] = true;
             if let Some(button) = i.checked_sub(self.face.parts.len()).and_then(|i| self.buttons.get_mut(i)) {
                 button.leave(); // a hold that was started with Enter
@@ -786,8 +894,7 @@ impl Screen {
         let Some(bar) = self.bar.as_mut().filter(|bar| bar.stand == Stand::Open) else { return };
         (bar.all, bar.back) = (all, back);
         let (rows, lead, from) = (bar.rows(), bar.lead(), bar.area);
-        let over = now.map_or(0, |now| lead + now);
-        self.open = Some(Open { part: None, rows, lead, from, over, way: Spring::new(0.0), mark: Spring::new(over as f32), slide: Spring::new(0.0), closing: false });
+        self.open = Some(Open::new(Whose::Sounds, rows, lead, from, now.map_or(0, |now| lead + now)));
     }
     fn refresh_bar(&mut self, change: impl FnOnce(&mut Bar) -> bool) {
         if let (Some(bar), Some(stale)) = (&mut self.bar, self.stale.last_mut()) {
@@ -858,6 +965,33 @@ impl Screen {
         }
     }
 
+    // ---- The foot ----
+
+    /// The column that is meant by a number for the keys
+    fn foot_at(&self, focus: usize) -> Option<Column> {
+        self.foot.as_ref()?.choices().nth(focus.checked_sub(self.face.parts.len() + self.buttons.len() + 1)?)
+    }
+    fn press_foot(&mut self, column: Column) {
+        if self.foot.as_mut().is_some_and(|foot| foot.press(column) == foot::Do::Fold) {
+            self.fold();
+        }
+    }
+    #[cfg(any(test, volund_app))]
+    pub(crate) fn foot(&mut self) -> Option<&mut Foot> {
+        self.foot.as_mut()
+    }
+    /// The answer to [`foot::Want::Rows`]: opens the list
+    #[cfg(any(test, volund_app))]
+    pub(crate) fn unfold_foot(&mut self, column: Column, rows: Vec<String>, now: usize) {
+        const COVERED: f32 = 0.45; // from here on, nothing can be seen through the list
+        let Some(foot) = self.foot.as_mut().filter(|foot| foot.waits_for(column)) else { return };
+        let Some(from) = foot.area(column) else { return };
+        foot.stale = true;
+        let before = self.open.take().filter(|open| matches!(open.whose, Whose::Foot(_)));
+        let open = self.open.insert(Open::new(Whose::Foot(column), rows, 0, from, now));
+        open.way = Spring::new(before.map_or(0.0, |before| before.way.at.min(COVERED))); // from one to another, the parts do not come into view
+    }
+
     // ---- Typing numbers ----
 
     fn type_into(&mut self, part: usize, text: &str) {
@@ -909,13 +1043,15 @@ impl Screen {
     fn unfold(&mut self, part: usize) {
         let now = self.shown[self.face.parts[part].param] as usize;
         let rows = self.face.param(part).steps.iter().map(|step| step.to_string()).collect();
-        self.open = Some(Open { part: Some(part), rows, lead: 0, from: self.face.parts[part].area, over: now, way: Spring::new(0.0), mark: Spring::new(now as f32), slide: Spring::new(0.0), closing: false });
+        self.open = Some(Open::new(Whose::Part(part), rows, 0, self.face.parts[part].area, now));
     }
     /// Closes it without choosing
     fn shut(&mut self) {
-        match &self.open {
-            Some(Open { part: None, .. }) => _ = self.turn_bar(bar::Turn::Away),
-            _ => self.fold(),
+        if self.bar.as_ref().is_some_and(|bar| bar.stand == Stand::Open) {
+            self.turn_bar(bar::Turn::Away);
+        } else {
+            _ = self.foot.as_mut().map(|foot| foot.turn(foot::Turn::Away));
+            self.fold();
         }
     }
     fn fold(&mut self) {
@@ -926,21 +1062,22 @@ impl Screen {
     fn choose(&mut self, row: usize, acts: &mut Vec<Act>) {
         if let Some(open) = &mut self.open {
             open.over = row;
-            match open.part {
-                Some(part) => self.set(self.face.parts[part].param, row as f64, acts),
-                None => self.choose_sound(row),
+            match open.whose {
+                Whose::Part(part) => self.set(self.face.parts[part].param, row as f64, acts),
+                Whose::Sounds => self.choose_sound(row),
+                Whose::Foot(_) => _ = self.foot.as_mut().map(|foot| foot.choose(row)),
             }
         }
         self.fold();
     }
     fn on_list(&self, p: Point) -> bool {
-        p.y > HEAD - 8.0
+        p.y > HEAD - 8.0 && (self.foot.is_none() || p.y < self.face.height)
     }
     /// The row at that place in the opened list
     fn row(&self, p: Point) -> Option<usize> {
         let open = self.open.as_ref().filter(|open| !open.closing)?;
-        let (_, rows) = grid(&self.face, open.rows.len());
-        let (column, row) = (((p.x - MARGIN + 6.0) / column_width(&self.face, &open.rows) + open.slide.at).floor(), ((p.y - HEAD) / ROW).floor());
+        let Grid { high, rows, wide, .. } = Grid::of(&self.face, open);
+        let (column, row) = (((p.x - MARGIN + 6.0) / wide + open.slide.at).floor(), ((p.y - HEAD) / high).floor());
         if column < 0.0 || !(0.0..rows as f32).contains(&row) || !(0.0..self.face.width).contains(&p.x) {
             return None;
         }
@@ -984,20 +1121,29 @@ impl Screen {
     }
 }
 
-/// How many columns and rows an opened list has. As many rows as fit in the height of the window, then the next column
-fn grid(face: &Face, count: usize) -> (usize, usize) {
-    let rows = (((face.height - HEAD - 6.0) / ROW) as usize).max(1);
-    (count.div_ceil(rows), rows)
+/// How the rows of an opened list are laid out
+struct Grid {
+    high: f32,      // the height of one row
+    rows: usize,    // in one column
+    columns: usize,
+    fit: usize,     // how many columns can be seen at once
+    wide: f32,      // the width of one column
+    edge: bool,     // the mark is at the edge of the window, not beside the name
 }
-fn shown_columns(face: &Face) -> usize {
-    (((face.width - MARGIN * 2.0) / COLUMN) as usize).max(1)
-}
-/// If the names are long, the columns get wider. If there is only one column, it may use up to the width of the window
-fn column_width(face: &Face, names: &[String]) -> f32 {
-    let (columns, _) = grid(face, names.len());
-    let most = (face.width - MARGIN * 2.0) / columns.min(shown_columns(face)) as f32;
-    let need = names.iter().map(|step| font::width(step, NAME)).fold(0.0, f32::max) + 34.0;
-    need.clamp(COLUMN.min(most), most)
+impl Grid {
+    /// As many rows as fit in the height of the window, then the next column. If the names are long, the columns get wider.
+    /// If there is only one column, it may use up to the width of the window. The few names of a list of the foot have more room around them
+    fn of(face: &Face, open: &Open) -> Grid {
+        let (names, is_foot) = (&open.rows, matches!(open.whose, Whose::Foot(_)));
+        let room = face.height - HEAD - 6.0;
+        let high = if is_foot && names.len() as f32 * AIRY <= room { AIRY } else { ROW };
+        let rows = ((room / high) as usize).max(1);
+        let (columns, fit) = (names.len().div_ceil(rows), (((face.width - MARGIN * 2.0) / COLUMN) as usize).max(1));
+        let most = (face.width - MARGIN * 2.0) / columns.min(fit) as f32;
+        let edge = is_foot && columns == 1;
+        let need = names.iter().map(|step| font::width(step, NAME)).fold(0.0, f32::max) + 34.0;
+        Grid { high, rows, columns, fit, wide: if edge { most } else { need.clamp(COLUMN.min(most), most) }, edge }
+    }
 }
 
 /// Drawing without opening a window
@@ -1028,7 +1174,7 @@ impl Screen {
     /// Reads back all the text drawn now with its place (pixels at 100 %). The first number is that of Face::place(), or None for the names of the product, the sound and the pages
     pub(crate) fn words(&self) -> Vec<(Option<usize>, Said)> {
         let list = 2 + self.face.parts.len() + self.meters.len() + self.buttons.len();
-        let of = |group: usize| if group >= list { self.open.as_ref().filter(|_| group == list).and_then(|open| open.part) } else { group.checked_sub(2) };
+        let of = |group: usize| if group >= list { self.open.as_ref().filter(|_| group == list).and_then(|open| if let Whose::Part(part) = open.whose { Some(part) } else { None }) } else { group.checked_sub(2) };
         self.canvas.words().map(|(group, said)| (of(group), Said { area: self.near(said.area), ..said })).collect()
     }
     fn near(&self, area: Area) -> Area {

@@ -381,6 +381,48 @@ fn window_clap_takes_the_keys_only_while_a_number_is_typed() {
     clap.close();
 }
 
+/// The host moves the window to another parent, or hides it and shows it again, in the middle of typing a number. What was typed is given up, and
+/// the next time the keys come again
+#[test]
+fn window_clap_takes_the_keys_again_after_it_was_moved_while_typing() {
+    let _server = Server::start();
+    let mut peer = Peer::new();
+    let (x, y) = middle(LEVEL);
+    let mut rig = rig::<Scope>(&[]);
+    for moved in [false, true] {
+        let clap = Clap::open(&mut rig, peer.parent);
+        let start = clap.rig.value(LEVEL);
+        let window = peer.children()[0];
+        let ask = |peer: &mut Peer, window: usize| {
+            peer.press(window, x, y + 56.0);
+            peer.release(window, x, y + 56.0);
+            clap.beat();
+            assert!(!peer.has_focus() || peer.focus() == window, "moved: {moved}");
+        };
+        ask(&mut peer, window);
+        peer.type_in(window, "0.7");
+        clap.beat();
+        // SAFETY: the same as in Clap::open()
+        unsafe {
+            if moved {
+                assert!((clap.gui.set_parent)(clap.rig.plugin, &abi::Window { kind: KIND.0.as_ptr(), handle: std::ptr::without_provenance_mut(peer.parent) }));
+            } else {
+                assert!((clap.gui.hide)(clap.rig.plugin));
+            }
+            assert!((clap.gui.show)(clap.rig.plugin));
+        }
+        let window = peer.children()[0];
+        clap.beat();
+        assert!((clap.rig.value(LEVEL) - start).abs() < 1e-9, "a number that was not finished counts for nothing: {}", clap.rig.value(LEVEL));
+        ask(&mut peer, window);
+        peer.type_in(window, "0.25\n");
+        clap.beat();
+        clap.beat();
+        assert!((clap.rig.value(LEVEL) - 0.25).abs() < 1e-9, "moved: {moved}: {}", clap.rig.value(LEVEL));
+        clap.close();
+    }
+}
+
 /// While a knob is held, the host hides the window or moves it to another parent. No release will come, so it lets go by itself
 #[test]
 fn window_clap_hidden_or_moved_does_not_leave_a_knob_held() {

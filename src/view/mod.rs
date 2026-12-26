@@ -5,6 +5,7 @@ pub mod beat;
 pub(crate) mod canvas;
 pub mod dial;
 pub(crate) mod font;
+pub(crate) mod foot;
 pub mod gait;
 pub mod button;
 pub mod gauge;

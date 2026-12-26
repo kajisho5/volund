@@ -3,6 +3,7 @@
 
 use super::button::{PUSHES, TURNS as PRESSES};
 use super::cost::{BUDGET, Case};
+use super::focus::TURNS as MOVES;
 use super::hand::{HANDS, TURNS as TOUCHES};
 use super::notes::{EVENTS, situations};
 use super::order::{self, Chip, Step, Way};
@@ -13,6 +14,8 @@ use crate::runtime::rest::{self, Do, State, Turn};
 use crate::view::bar::{self, Stand};
 use crate::view::button::{self, Feel, Push};
 use crate::view::font::{self, Type, letters, outline, width};
+use crate::view::foot;
+use crate::window::focus::{self, Home, Keys};
 use crate::view::hand::{self, Hand, Spot};
 use crate::view::line::{Point, at};
 use crate::view::sheet::Side::{Left, Middle, Right};
@@ -444,6 +447,159 @@ fn guard(english: bool) -> (Paper, Say) {
     to.note(Say("forge", "forge"), at(wall, 40.0), Middle);
     to.note(Say("ファイルの中", "In the file"), at(end + 20.0, 40.0), Left);
     (to, Say("作る人からファイルへ入るとき、式の求め方と、ソースのファイル名は、作る人の手元に残る。大事な関数は、秘密の数で崩した形で入り、音は同じ。プラグインにできることは、だれでも読めるまま入る", "On its way from the maker into the file, how a formula was found and the names of the source files stay with the maker. An important function goes in scrambled by a secret number, and gives the same sound. What the plugin is able to do goes in as it is, for everyone to read"))
+}
+fn alone(english: bool) -> (Paper, Say) {
+    let mut to = Paper::new(english, 452.0);
+    let (start, supply, body, out, wave) = (216.0, 268.0, 392.0, 512.0, 580.0);
+    for (row, y) in [104.0, 300.0].into_iter().enumerate() {
+        to.line(&format!("M{start} {y}H{}M{} {y}H{out}", body - 50.0, body + 50.0), THIN, 1.0);
+        to.flow(&format!("M{start} {y}H{}", body - 50.0), 5.0, 2.0, 0.0);
+        to.flow(&format!("M{} {y}H{out}", body + 50.0), 5.0, 2.0, 0.0);
+        [start, out].into_iter().for_each(|x| to.dot(at(x, y), 6.0));
+        // the window of the product around it: the same in both
+        to.line(&format!("M{} {}H{}V{}H{}Z", body - 50.0, y - 44.0, body + 50.0, y + 44.0, body - 50.0), THIN, 1.0);
+        to.line(&format!("M{} {}A20 20 0 1 1 {} {}", body - 14.0, y + 14.0, body + 14.0, y + 14.0), BOLD, 1.0);
+        // the same sound comes out. 40 steps, going up and down by a rule without sin(), whose last digit differs by OS
+        let sound: String = (0..=40).map(|i| {
+            let (turn, side) = ((i % 10) as f32 / 10.0, if i / 10 % 2 == 0 { -1.0 } else { 1.0 });
+            format!("{}{} {:.1}", if i == 0 { "M" } else { "L" }, wave + 4.0 * i as f32, y + side * 4.0 * turn * (1.0 - turn) * (24.0 - 0.5 * i as f32))
+        }).collect();
+        to.line(&sound, BOLD, 1.0);
+        if row == 0 {
+            // the DAW is around everything
+            to.line(&format!("M{} {}H{}V{}H{}Z", start - 26.0, y - 76.0, out + 26.0, y + 76.0, start - 26.0), THIN, 1.0);
+        } else {
+            // the supply between two clocks: full marks, and one more that may be left out or played twice
+            (0..5).for_each(|i| to.line(&format!("M{} {}v28", supply + 9.0 * i as f32, y - 14.0), if i == 4 { BOLD } else { 2.5 }, 1.0));
+            // keys come in from below, and what was set goes down into a file
+            to.line(&format!("M{start} {}H{}V{}", y + 84.0, body - 24.0, y + 44.0), THIN, 1.0);
+            to.dot(at(start, y + 84.0), 6.0);
+            to.line(&format!("M{} {}V{}", body + 24.0, y + 44.0, y + 84.0), THIN, 1.0);
+            to.dot(at(body + 24.0, y + 84.0), 6.0);
+        }
+    }
+    to.head(Say("DAW の中", "In a DAW"), at(EDGE, 109.0), Left);
+    to.note(Say("DAW が機器を開き、\n設定を残す", "The DAW opens the\ndevices and keeps\nwhat you set"), at(EDGE, 132.0), Left);
+    to.head(Say("プログラムとして", "As a program"), at(EDGE, 305.0), Left);
+    to.note(Say("どちらも自分で行う", "It does both by itself"), at(EDGE, 328.0), Left);
+    to.note(Say("入力", "Input"), at(start - 4.0, 280.0), Left);
+    to.note(Say("予備", "Supply"), at(supply, 336.0), Left);
+    to.note(Say("出力", "Output"), at(out - 4.0, 280.0), Left);
+    to.note(Say("鍵盤", "Keyboard"), at(start - 4.0, 408.0), Left);
+    to.note(Say("設定のファイル", "The file with what you set"), at(body + 38.0, 389.0), Left);
+    to.note(Say("どちらも、1 ビットも違わない", "The same, down to the bit"), at(wave + 160.0, 206.0), Right);
+    (to, Say("製品は、DAW の中でも、1 つのプログラムとしても、同じ窓で、同じ音を出す。プログラムは、音の機器と鍵盤を自分で開き、設定を自分のファイルに残す。入力と出力が別の機器のときは、時計の進み方の違いを、あいだの小さな予備で受ける", "A product has the same window and makes the same sound in a DAW and as a program. The program opens the sound devices and the keyboard by itself, and keeps what you set in a file of its own. If the input and the output are two devices, a small supply between them takes up the difference between their clocks"))
+}
+/// Where the keys go: every cell of its table (src/window/focus.rs)
+fn focus(english: bool) -> (Paper, Say) {
+    let (side, row, top) = (196.0, 36.0, 122.0);
+    let mut to = Paper::new(english, top + row * 6.0 + 4.0);
+    // The states that are possible in each home
+    let columns = [(Home::Daw, Keys::Away), (Home::Daw, Keys::Here), (Home::Frame, Keys::Out), (Home::Frame, Keys::Early), (Home::Frame, Keys::Away), (Home::Frame, Keys::Here)];
+    let left = |i: usize| EDGE + side + 86.0 * i as f32 + if i >= 2 { 14.0 } else { 0.0 };
+    // A frame with the window in it, and a dot where the keys go: outside, on the frame, or in the window
+    let mark = |to: &mut Paper, keys: Keys, x: f32, y: f32, shade: f32| {
+        to.line(&format!("M{x} {y}h20v-16h-20z"), 1.0, shade);
+        if matches!(keys, Keys::Away | Keys::Here) {
+            to.line(&format!("M{} {}h11v-8h-11z", x + 4.5, y - 4.0), 1.0, shade);
+        }
+        let at = match keys {
+            Keys::Out | Keys::Away => return,
+            Keys::Early => (x + 10.0, y - 1.0),
+            Keys::Here => (x + 10.0, y - 8.0),
+        };
+        to.line(&format!("M{} {}a1.8 1.8 0 1 0 3.6 0a1.8 1.8 0 1 0 -3.6 0", at.0 - 1.8, at.1), 3.6, shade);
+    };
+    to.head(Say("DAW の中", "In a DAW"), at(left(0), 24.0), Left);
+    to.head(Say("1 つのプログラムとして", "As a program of its own"), at(left(2), 24.0), Left);
+    for (i, (_, keys)) in columns.iter().enumerate() {
+        mark(&mut to, *keys, left(i), 58.0, 1.0);
+        let name = match keys {
+            Keys::Out => Say("窓は\nまだない", "No window\nyet"),
+            Keys::Early => Say("枠が\n先に持つ", "The frame\nhas them"),
+            Keys::Away => Say("ほかの\n窓にある", "Elsewhere"),
+            Keys::Here => Say("この窓に\nある", "Here"),
+        };
+        to.note(name, at(left(i), 76.0), Left);
+    }
+    to.line(&format!("M{EDGE} {}H{}", top - 22.0, WIDE - EDGE), THIN, 0.5);
+    for (j, turn) in MOVES.iter().enumerate() {
+        let y = top + row * j as f32;
+        let name = match turn {
+            focus::Turn::Frame => Say("枠にキーが来る", "The frame gets the keys"),
+            focus::Turn::Show => Say("窓が出る", "The window is shown"),
+            focus::Turn::Write => Say("文字を打ち始める", "Typing begins"),
+            focus::Turn::Rest => Say("打ち終わる", "Typing is over"),
+            focus::Turn::Gone => Say("キーがほかへ移った", "The keys have gone elsewhere"),
+            focus::Turn::Leave => Say("窓が隠れる、移る、閉じる", "It is hidden, moved or closed"),
+        };
+        to.text(name, at(EDGE, y + 1.0), BODY, 1.0, Left);
+        for (i, (home, keys)) in columns.iter().enumerate() {
+            let (next, act) = focus::next(*home, *keys, *turn);
+            mark(&mut to, next, left(i), y + 4.0, if next == *keys && act == focus::Do::Nothing { 0.3 } else { 1.0 });
+            let act = match act {
+                focus::Do::Nothing => continue,
+                focus::Do::Take => Say("受け取る", "takes"),
+                focus::Do::Back => Say("返す", "returns"),
+                focus::Do::Stop => Say("やめる", "stops"),
+                focus::Do::Quit => Say("やめて\n返す", "stops,\nreturns"),
+            };
+            let lift = if act.1.contains('\n') { -8.0 } else { 0.0 };
+            to.note(act, at(left(i) + 27.0, y + lift), Left);
+        }
+    }
+    (to, Say(
+        "キーボードのキーがどこへ行くか。横は、DAW の中の 2 つの様子と、1 つのプログラムとしての 4 つの様子。縦は、起こること 6 つ。DAW の中では、文字を打つあいだだけ受け取って、返す。プログラムとしては、枠に来たキーをいつも受け取る。枠に先に来ていたら、窓が出たときに受け取る。窓が閉じるときは、打ちかけのものをやめて返す",
+        "Where the keys of the keyboard go. Across, two situations in a DAW and four as a program of its own. Down the side, six things that happen. In a DAW, the window takes the keys only while something is typed, and returns them. As a program, it takes all that the frame gets. If the frame had them first, it takes them once it is shown. When the window is closed, it stops the typing and returns the keys",
+    ))
+}
+/// The row of the devices: every cell of its table (src/view/foot.rs)
+fn foot(english: bool) -> (Paper, Say) {
+    let (side, step, row, top) = (300.0, 210.0, 34.0, 92.0);
+    let mut to = Paper::new(english, top + row * 4.0 + 10.0);
+    // The window, small: with its ring, or with the rows of a list in its place, and the row of the devices below
+    let mark = |to: &mut Paper, stand: foot::Stand, x: f32, y: f32, shade: f32| {
+        to.line(&format!("M{x} {y}h18v-13h-18z M{x} {}h18", y - 4.0), 1.0, shade);
+        match stand {
+            foot::Stand::Shut => to.line(&format!("M{} {}a2.5 2.5 0 1 1 4 0", x + 7.0, y - 6.0), 1.2, shade),
+            foot::Stand::Open => to.line(&format!("M{} {}h7M{} {}h7M{} {}h6", x + 3.0, y - 10.5, x + 3.0, y - 7.0, x + 3.0, y - 1.5), 1.2, shade),
+        }
+    };
+    let stands = [foot::Stand::Shut, foot::Stand::Open];
+    for (i, stand) in stands.iter().enumerate() {
+        let x = EDGE + side + step * i as f32;
+        mark(&mut to, *stand, x, 34.0, 1.0);
+        let name = match stand {
+            foot::Stand::Shut => Say("つまみが見える", "The knobs\ncan be seen"),
+            foot::Stand::Open => Say("一覧が開いている", "The list of a\ncolumn is open"),
+        };
+        to.text(name, at(x + 28.0, 28.0), BODY, 1.0, Left);
+    }
+    to.line(&format!("M{EDGE} {}H{}", top - 26.0, WIDE - EDGE), THIN, 0.5);
+    for (j, turn) in [foot::Turn::Column, foot::Turn::Same, foot::Turn::Row, foot::Turn::Away].iter().enumerate() {
+        let y = top + row * j as f32;
+        let name = match turn {
+            foot::Turn::Column => Say("段の列を押す", "Presses a column of the row"),
+            foot::Turn::Same => Say("一覧が開いている列を押す", "Presses the column of the open list"),
+            foot::Turn::Row => Say("一覧から選ぶ", "Chooses in the list"),
+            foot::Turn::Away => Say("Escape か、ほかの所を押す", "Presses Escape, or elsewhere"),
+        };
+        to.text(name, at(EDGE, y + 1.0), BODY, 1.0, Left);
+        for (i, now) in stands.iter().enumerate() {
+            let x = EDGE + side + step * i as f32;
+            let (next, act) = foot::next(*now, *turn);
+            let still = act == foot::Do::Nothing;
+            mark(&mut to, next, x, y + 3.0, if still { 0.3 } else { 1.0 });
+            let act = match act {
+                foot::Do::Nothing => continue,
+                foot::Do::Unfold => Say("その列の一覧を開く", "opens its list"),
+                foot::Do::Fold => Say("閉じる。何も変わらない", "closes it, no change"),
+                foot::Do::Take => Say("その機器で鳴らす", "plays through it"),
+            };
+            to.text(act, at(x + 28.0, y + 1.0), BODY, 1.0, Left);
+        }
+    }
+    (to, Say("窓の下の段で、何をすると何が起きるか。列を押すと、つまみの場所に、その列の一覧が開く。選ぶと、その機器で鳴る。Escape か、ほかの所を押すと、何も変えずに閉じる", "What each action does in the row below the window. Pressing a column opens its list in the place of the knobs. Choosing a device plays through it. Escape, or a press elsewhere, closes the list and changes nothing"))
 }
 fn windowless(english: bool) -> (Paper, Say) {
     let mut to = Paper::new(english, 404.0);
@@ -1455,7 +1611,7 @@ fn knob(english: bool) -> (Paper, Say) {
 const MARKS_HEAD: Type = Type { size: 13.0, weight: 560.0, gap: 0.0 };
 
 type Figure = fn(bool) -> (Paper, Say);
-const FIGURES: [(&str, Figure); 28] = [("make", make), ("guard", guard), ("suite", suite), ("core", other), ("library", library), ("windowless", windowless), ("install", install), ("listen", listen), ("probe", probe), ("inside", inside), ("paths", paths), ("notes", notes), ("keys", keys), ("weight", weight), ("rests", rests), ("job", job), ("saved", saved), ("touch", touch), ("press", press), ("sounds", sounds), ("letters", letters_from), ("meters", meters), ("change", change), ("button", button), ("piece", piece), ("list", list), ("sheath", sheath), ("knob", knob)];
+const FIGURES: [(&str, Figure); 31] = [("make", make), ("alone", alone), ("foot", foot), ("focus", focus), ("guard", guard), ("suite", suite), ("core", other), ("library", library), ("windowless", windowless), ("install", install), ("listen", listen), ("probe", probe), ("inside", inside), ("paths", paths), ("notes", notes), ("keys", keys), ("weight", weight), ("rests", rests), ("job", job), ("saved", saved), ("touch", touch), ("press", press), ("sounds", sounds), ("letters", letters_from), ("meters", meters), ("change", change), ("button", button), ("piece", piece), ("list", list), ("sheath", sheath), ("knob", knob)];
 
 /// All the figures: (file name, contents)
 fn figures() -> Vec<(String, String)> {

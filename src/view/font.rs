@@ -121,8 +121,7 @@ impl Font {
         self.order.binary_search_by_key(&code, |&i| self.glyphs[usize::from(i)].code).ok().map(|at| self.order[at])
     }
     fn find(&self, c: char) -> Option<&Glyph> {
-        // The minus sign is made a line as wide as a digit
-        let i = self.number(if c == '-' { '\u{2212}' } else { c })?;
+        let i = self.number(c)?;
         Some(&self.glyphs[usize::from(i)])
     }
     fn kern(&self, l: &Glyph, r: &Glyph) -> f32 {
@@ -172,11 +171,20 @@ pub(crate) fn count() -> usize {
     FONT.glyphs.len()
 }
 
-/// Letters and marks that are written one after the other become one, as é. The Finder of macOS writes the names of files that way
+/// Letters and marks that are written one after the other become one, as é. The Finder of macOS writes the names of files that way.
+/// The line in “Built-in” and “3-band” is short. Everywhere else it is a minus sign, as wide as a digit
 fn joined(text: &str) -> impl Iterator<Item = char> {
     let mut rest = text.chars().peekable();
+    let mut last = ' ';
     std::iter::from_fn(move || {
         let mut c = rest.next()?;
+        let before = std::mem::replace(&mut last, c);
+        if c == '-' {
+            let next = rest.peek().copied().unwrap_or(' ');
+            let is_letter = |c: char| c.is_ascii_alphabetic() || c >= 'À'; // as good as the tables of Unicode here, and those are 2.6 KB
+            let is_inside = is_letter(before) && (is_letter(next) || next.is_ascii_digit()) || before.is_ascii_digit() && is_letter(next);
+            return Some(if is_inside { c } else { '\u{2212}' });
+        }
         while let Some(whole) = rest.peek().filter(|&&mark| mark >= '\u{300}').and_then(|&mark| FONT.join(c, mark).or_else(|| outside::join(c, mark))) {
             c = whole;
             rest.next();

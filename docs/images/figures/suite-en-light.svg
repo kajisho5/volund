@@ -2,7 +2,7 @@
 <title>The products stay in their own folders and go into one file. VOLUND is in there once, and the DAW lists every product. Each sounds the way it does on its own</title>
 <style>@keyframes go{to{offset-distance:100%}}.go{offset-rotate:0deg;animation:go linear infinite}@media(prefers-reduced-motion:reduce){.go{display:none}}</style>
 <defs>
-<path id="b105" d="m40-236l0-107l456 0l0 107l-456 0"/>
+<path id="b13" d="m39-238l0-108l340 0l0 108l-340 0"/>
 <path id="b34" d="m80 0l0-710l266 0q130 0 198 46q67 46 67 146q0 45-19 78q-18 34-54 53q-35 19-85 21l0-3q90 4 139 50q49 47 49 123q0 99-67 148q-68 48-192 48l-302 0m130-111l166 0q61 0 97-25q36-24 36-74q0-48-36-74q-35-26-97-26l-166 0l0 199m0-301l133 0q63 0 100-24q36-25 36-70q0-48-35-71q-36-23-101-23l-133 0l0 188"/>
 <path id="b38" d="m80 0l0-710l476 0l0 113l-417 0l71-73l0 326l-71-59l399 0l0 111l-399 0l71-58l0 350l-130 0"/>
 <path id="b45" d="m80 0l0-710l175 0l196 550l196-550l176 0l0 710l-131 0l0-490l-178 488l-126 0l-178-488l0 490l-130 0"/>
@@ -61,19 +61,19 @@
 <circle class="go" r="5" fill="currentColor" style="offset-path:path('M190 112H570');animation-duration:4s;animation-delay:-0s"/>
 <circle cx="190" cy="112" r="9" fill="currentColor"/>
 <circle cx="570" cy="112" r="6" fill="currentColor"/>
-<g transform="translate(20 117)scale(0.015)" fill="currentColor"><use href="#b70" x="0"/><use href="#b73" x="391"/><use href="#b82" x="666"/><use href="#b83" x="1036"/><use href="#b84" x="1560"/><use href="#b105" x="1988"/><use href="#b66" x="2524"/><use href="#b76" x="3140"/><use href="#b65" x="3437"/><use href="#b68" x="4010"/><use href="#b69" x="4621"/></g>
+<g transform="translate(20 117)scale(0.015)" fill="currentColor"><use href="#b70" x="0"/><use href="#b73" x="391"/><use href="#b82" x="666"/><use href="#b83" x="1036"/><use href="#b84" x="1560"/><use href="#b13" x="1959"/><use href="#b66" x="2377"/><use href="#b76" x="2993"/><use href="#b65" x="3291"/><use href="#b68" x="3863"/><use href="#b69" x="4475"/></g>
 <g transform="translate(588 117)scale(0.015)" fill="currentColor"><use href="#b38" x="0"/><use href="#b73" x="580"/><use href="#b82" x="855"/><use href="#b83" x="1225"/><use href="#b84" x="1749"/><use href="#b34" x="2412"/><use href="#b76" x="3096"/><use href="#b65" x="3394"/><use href="#b68" x="3967"/><use href="#b69" x="4578"/></g>
 <path d="M190 192H570" stroke="currentColor" stroke-width="1.2"/>
 <circle class="go" r="5" fill="currentColor" style="offset-path:path('M190 192H570');animation-duration:4s;animation-delay:-1.3s"/>
 <circle cx="190" cy="192" r="9" fill="currentColor"/>
 <circle cx="570" cy="192" r="6" fill="currentColor"/>
-<g transform="translate(20 197)scale(0.015)" fill="currentColor"><use href="#b83" x="0"/><use href="#b69" x="544"/><use href="#b67" x="1124"/><use href="#b79" x="1695"/><use href="#b78" x="2288"/><use href="#b68" x="2877"/><use href="#b105" x="3498"/><use href="#b66" x="4034"/><use href="#b76" x="4650"/><use href="#b65" x="4948"/><use href="#b68" x="5521"/><use href="#b69" x="6132"/></g>
+<g transform="translate(20 197)scale(0.015)" fill="currentColor"><use href="#b83" x="0"/><use href="#b69" x="544"/><use href="#b67" x="1124"/><use href="#b79" x="1695"/><use href="#b78" x="2288"/><use href="#b68" x="2877"/><use href="#b13" x="3498"/><use href="#b66" x="3916"/><use href="#b76" x="4533"/><use href="#b65" x="4830"/><use href="#b68" x="5403"/><use href="#b69" x="6014"/></g>
 <g transform="translate(588 197)scale(0.015)" fill="currentColor"><use href="#b51" x="0"/><use href="#b69" x="681"/><use href="#b67" x="1261"/><use href="#b79" x="1832"/><use href="#b78" x="2425"/><use href="#b68" x="3014"/><use href="#b34" x="3871"/><use href="#b76" x="4555"/><use href="#b65" x="4853"/><use href="#b68" x="5425"/><use href="#b69" x="6037"/></g>
 <path d="M190 272H570" stroke="currentColor" stroke-width="1.2"/>
 <circle class="go" r="5" fill="currentColor" style="offset-path:path('M190 272H570');animation-duration:4s;animation-delay:-2.6s"/>
 <circle cx="190" cy="272" r="9" fill="currentColor"/>
 <circle cx="570" cy="272" r="6" fill="currentColor"/>
-<g transform="translate(20 277)scale(0.015)" fill="currentColor"><use href="#b77" x="0"/><use href="#b89" x="858"/><use href="#b105" x="1428"/><use href="#b83" x="1964"/><use href="#b89" x="2491"/><use href="#b78" x="3037"/><use href="#b84" x="3599"/><use href="#b72" x="4011"/></g>
+<g transform="translate(20 277)scale(0.015)" fill="currentColor"><use href="#b77" x="0"/><use href="#b89" x="858"/><use href="#b13" x="1418"/><use href="#b83" x="1836"/><use href="#b89" x="2364"/><use href="#b78" x="2909"/><use href="#b84" x="3472"/><use href="#b72" x="3884"/></g>
 <g transform="translate(588 277)scale(0.015)" fill="currentColor"><use href="#b45" x="0"/><use href="#b89" x="893"/><use href="#b51" x="1698"/><use href="#b89" x="2350"/><use href="#b78" x="2895"/><use href="#b84" x="3457"/><use href="#b72" x="3870"/></g>
 <g transform="translate(20 40)scale(0.013)" fill="currentColor" fill-opacity="0.6"><use href="#n52" x="0"/><use href="#n72" x="537"/><use href="#n69" x="1114"/><use href="#n80" x="1930"/><use href="#n82" x="2525"/><use href="#n79" x="2877"/><use href="#n68" x="3451"/><use href="#n85" x="4036"/><use href="#n67" x="4610"/><use href="#n84" x="5141"/><use href="#n70" x="5791"/><use href="#n79" x="6157"/><use href="#n76" x="6737"/><use href="#n68" x="7009"/><use href="#n69" x="7604"/><use href="#n82" x="8167"/><use href="#n83" x="8518"/></g>
 <g transform="translate(356.58 40)scale(0.013)" fill="currentColor" fill-opacity="0.6"><use href="#n47" x="0"/><use href="#n78" x="749"/><use href="#n69" x="1326"/><use href="#n70" x="2142"/><use href="#n73" x="2513"/><use href="#n76" x="2758"/><use href="#n69" x="3031"/></g>

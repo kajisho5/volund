@@ -279,7 +279,8 @@ impl Instance {
         }
         if self.failed.swap(false, Ordering::Relaxed) {
             let why = lock(&LAST_PANIC).take().map_or(String::new(), |why| format!(" ({why})"));
-            return Some(format!("{name}: something went wrong while computing the audio, so it was stopped{why}. Insert the plugin again in the host to bring it back"));
+            let cure = if cfg!(volund_app) { "It starts again by itself" } else { "Insert the plugin again in the host to bring it back" };
+            return Some(format!("{name}: something went wrong while computing the audio, so it was stopped{why}. {cure}"));
         }
         let faults = self.faults.swap(0, Ordering::Relaxed);
         (faults > 0).then(|| format!("{name}: the audio had broken values (NaN or infinity) {faults} times, and those stretches were silenced"))

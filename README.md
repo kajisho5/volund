@@ -92,7 +92,7 @@ The DSP can also be in C, C++ or Zig: `volund new first-blade --core cpp` makes 
 | --- | --- |
 | `volund new` | Creates a project from a template. `--template` offers 15 kinds, including an EQ, a compressor, a reverb, a delay and a synth. `--core` picks the language of the DSP |
 | `volund check` | Checks the settings and the numbering of the knobs in a few seconds |
-| `volund forge` | Builds CLAP, VST3 and AU (AU is for macOS). `--install` puts them where your DAW looks. `--target` builds for other systems too |
+| `volund forge` | Builds CLAP, VST3 and AU (AU is for macOS). `--install` puts them where your DAW looks. `--target` builds for other systems too. `--format app` makes a program that runs without a DAW |
 | `volund temper` | Runs 37 checks on the finished plugin. Runs `clap-validator` and `vst3-validator` as well if you have them, and `auval` on macOS |
 | `volund listen` | Sends test sounds through your plugin and returns level, distortion, frequency response, aliasing, latency, attack and release in numbers and images. `--compare` says what is different from an earlier build. `--file` measures a finished sound, with the exact place of every click, gap and clipped peak |
 | `volund library` | Makes a library of the DSP parts for programs in C, C++, Python, Swift or any language that can call C. The sound is the same to the last bit |

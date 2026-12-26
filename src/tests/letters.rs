@@ -352,3 +352,13 @@ fn letters_from_this_computer() {
         assert!((0.6..1.1).contains(&wide), "{c} {wide}");
     }
 }
+#[test]
+fn letters_hyphen_is_shorter_than_a_minus_sign() {
+    let shape = |text: &str| font::letters(text, NAME);
+    for (written, meant) in [("-6", "−6"), ("0 to -6", "0 to −6"), ("5-10", "5−10"), ("L-", "L−"), ("-", "−"), ("a -b", "a −b")] {
+        assert_eq!(shape(written), shape(meant), "{written}");
+    }
+    for (written, minus) in [("Built-in", "Built−in"), ("3-band", "3−band"), ("Keys-61", "Keys−61"), ("Übergröße-Ä", "Übergröße−Ä"), ("До-ре", "До−ре")] {
+        assert!(font::width(written, NAME) < font::width(minus, NAME) - 1.5, "{written}");
+    }
+}

@@ -1,5 +1,6 @@
 //! Tests that run the volund command the way its users do. The tests of single parts inside it are in tool/tests/
 
+mod app;
 mod bench;
 mod check;
 mod cli;

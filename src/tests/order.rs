@@ -9,7 +9,7 @@
 use super::Late;
 use super::au::mac;
 use super::press::{Louder, SHORT};
-use crate::formats::au::{Struck, Turned, rehearse};
+use crate::formats::au::{Turned, rehearse};
 use crate::runtime::atom::watched::{Act, seen};
 use crate::runtime::core::make;
 use crate::runtime::desk::{Next, Worker};
@@ -17,6 +17,7 @@ use crate::runtime::instance::{ASK_REPORT, Instance, Product};
 use crate::runtime::keys::Message;
 use crate::runtime::reels::Pipe;
 use crate::runtime::room::Room;
+use crate::runtime::struck::Struck;
 use crate::runtime::wire::Ring;
 use std::collections::HashSet;
 use std::sync::atomic::Ordering;
@@ -308,7 +309,7 @@ fn order_mark_of_a_turned_knob_is_not_left_behind() {
     same("take", TAKE, &turned.spots(), || turned.take(&mut stage, &it, &mut Vec::new()));
 }
 
-/// `Struck` in au.rs. Places: the mark that some notes could not be taken (0), is anyone in the room (1), is the pressed note in the list (2, an ordinary variable).
+/// `Struck` in struck.rs. Places: the mark that some notes could not be taken (0), is anyone in the room (1), is the pressed note in the list (2, an ordinary variable).
 /// After the press the list was full, and the release could not be taken. If the press waits for the next block, the mark must wait too, or the note rings on
 #[test]
 fn order_mark_of_a_lost_note_does_not_go_before_the_press() {

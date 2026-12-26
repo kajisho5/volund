@@ -77,6 +77,10 @@ pub(super) const SONG: &[(usize, Message)] = &[
 pub(super) fn plain_song() -> Vec<f32> {
     Deck::new().play(64000, SONG, 64000)
 }
+/// The same at another rate
+pub(super) fn plain_song_at(rate: f64) -> Vec<f32> {
+    Deck::at::<Chimes>(&SYNTH, rate).play(64000, SONG, 64000)
+}
 
 struct Deck {
     engine: Engine,
@@ -87,8 +91,11 @@ impl Deck {
         Self::with::<Chimes>(&SYNTH)
     }
     fn with<E: Effect>(info: &'static PluginInfo) -> Self {
+        Self::at::<E>(info, 48000.0)
+    }
+    fn at<E: Effect>(info: &'static PluginInfo, rate: f64) -> Self {
         let mut engine = Engine::new(info, make::<E>());
-        engine.prepare(48000.0, 2, false, &SYNTH.params.iter().map(|p| p.default_host()).collect::<Vec<_>>()).unwrap();
+        engine.prepare(rate, 2, false, &SYNTH.params.iter().map(|p| p.default_host()).collect::<Vec<_>>()).unwrap();
         Deck { engine, at: 0 }
     }
     /// Moves on by `frames` without looking at the sound that comes out. `x` is the level of the sound that keeps going in

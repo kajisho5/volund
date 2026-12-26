@@ -3,8 +3,9 @@
 
 #[cfg(target_os = "macos")]
 pub(crate) mod cocoa;
+pub(crate) mod focus;
 #[cfg(windows)]
-mod win32;
+pub(crate) mod win32;
 #[cfg(target_os = "linux")]
 pub(crate) mod x11;
 
@@ -14,10 +15,11 @@ use crate::runtime::wire::Watch;
 use crate::view::bar::Want;
 use crate::view::line::at;
 use crate::view::piece::{Key, Phase, Touch};
-use crate::view::screen::{Act, Screen, natural};
+use crate::view::screen::{Act, Screen};
 use crate::view::sheet::{DARK, LIGHT};
 #[cfg(target_os = "macos")]
 use cocoa::Surface;
+use focus::{Do, Home, Keys, Turn};
 use std::ffi::{CStr, c_void};
 use std::time::{Duration, Instant};
 #[cfg(windows)]
@@ -85,7 +87,7 @@ pub(crate) enum Event {
     /// While pressing, the mouse was handed over to another window
     #[cfg_attr(not(windows), expect(dead_code, reason = "on other systems the release always arrives"))]
     Taken,
-    /// The keyboard focus moved to another window
+    /// The keyboard focus moved to another window. It may have come back since
     KeysGone,
     /// A hidden place came into view. The OS does not keep the picture, so it is drawn again
     #[cfg_attr(target_os = "macos", expect(dead_code, reason = "on macOS the picture is remembered and handed over whenever asked for"))]
@@ -124,25 +126,62 @@ pub(crate) struct Window {
     pressed: Option<Event>, // the previous press
     taps: u32,
     whole: bool, // draw everything again
-    keys: bool,  // holds the keyboard focus
+    keys: Keys,  // where the keys of the keyboard go
 }
 
 impl Window {
     /// Does not open the OS window yet
     pub(crate) fn new(it: &Instance) -> Self {
+        Self::with(it, |_| {})
+    }
+    /// With the row for the devices below. For a program without a DAW
+    #[cfg(any(test, volund_app))]
+    #[cfg_attr(test, allow(dead_code, reason = "used by the program itself"))]
+    pub(crate) fn alone(it: &Instance) -> Self {
+        Self::with(it, Screen::stand_alone)
+    }
+    #[cfg(any(test, volund_app))]
+    #[cfg_attr(test, allow(dead_code, reason = "used by the program itself"))]
+    pub(crate) fn screen(&mut self) -> &mut Screen {
+        &mut self.screen
+    }
+    /// The number of the OS window, for the frame around it
+    #[cfg(all(target_os = "linux", any(test, volund_app)))]
+    #[cfg_attr(test, allow(dead_code, reason = "used by the program itself"))]
+    pub(crate) fn number(&self) -> Option<u32> {
+        self.surface.as_ref().map(|surface| surface.window)
+    }
+    /// The frame of a program without a DAW has got the keys. true if they are to be brought to this window
+    #[cfg(any(test, volund_app))]
+    #[cfg_attr(test, allow(dead_code, reason = "used by the program itself"))]
+    pub(crate) fn framed(&mut self) -> bool {
+        self.turn_keys(Turn::Frame) == Do::Take
+    }
+    /// Something has happened to the keys. What to do is in the table of [`focus::next`]
+    fn turn_keys(&mut self, turn: Turn) -> Do {
+        let home = if self.screen.is_alone() { Home::Frame } else { Home::Daw };
+        let (keys, act) = focus::next(home, self.keys, turn);
+        self.keys = keys;
+        if matches!(act, Do::Stop | Do::Quit) {
+            self.screen.leave();
+        }
+        act
+    }
+    fn with(it: &Instance, change: impl FnOnce(&mut Screen)) -> Self {
         #[allow(clippy::let_unit_value, reason = "in a build without a window, this is where it ends")]
         let _built = built();
         let (values, ui) = (values_of(it), it.info().ui);
         let theme = if ui.dark.unwrap_or_else(Surface::dark) { DARK } else { LIGHT };
         let mut screen = Screen::new(it.info(), theme, 1.0, &values);
+        change(&mut screen);
         screen.listen(|| it.taste());
         let now = it.sounds();
         screen.name(&now.sound.name, now.is_changed(it.info(), |i| values[i]));
         drop(now);
-        let own = natural(&screen.face);
+        let own = screen.natural();
         let chosen = it.zoom().unwrap_or(1.0).clamp(ui.zoom.0, ui.zoom.1);
         let size = (screen.width as u32, screen.height as u32);
-        let mut window = Window { _built, screen, own, zoom: 1.0, chosen, size, dots: 1.0, surface: None, values, watch: None, last: None, pace: Pace::default(), pressed: None, taps: 0, whole: true, keys: false };
+        let mut window = Window { _built, screen, own, zoom: 1.0, chosen, size, dots: 1.0, surface: None, values, watch: None, last: None, pace: Pace::default(), pressed: None, taps: 0, whole: true, keys: Keys::Out };
         // Until the host tells it, the scale the user chose in the OS
         if !window.scale(Surface::scale().unwrap_or(1.0)) {
             window.lay_out();
@@ -225,12 +264,17 @@ impl Window {
     }
     pub(crate) fn show(&mut self) {
         self.reveal(true);
+        let act = self.turn_keys(Turn::Show);
+        if let Some(surface) = &mut self.surface && bring(surface, act) {
+            let _ = surface.flush();
+        }
         self.whole = true;
     }
     /// Hides it. Returns what to tell the host
     pub(crate) fn hide(&mut self) -> Vec<Act> {
+        let acts = self.lost();
         self.reveal(false);
-        self.lost()
+        acts
     }
     fn reveal(&mut self, on: bool) {
         if let Some(surface) = &mut self.surface {
@@ -262,6 +306,10 @@ impl Window {
         if surface.poll(|e| events.push(e)).is_err() {
             return self.lost();
         }
+        // The news may be older than the keys: a frame that got them has given them back since. So it is not believed, but looked up
+        if events.iter().any(|e| matches!(e, Event::KeysGone)) && surface.has_keys() {
+            events.retain(|e| !matches!(e, Event::KeysGone));
+        }
         let mut acts = Vec::new();
         for (i, e) in events.iter().enumerate() {
             // Of movements in a row, only the last one is looked at
@@ -269,14 +317,11 @@ impl Window {
                 self.receive(*e, &mut acts);
             }
         }
-        if self.keys != self.screen.writes() {
-            self.keys = !self.keys;
-            surface.take_keys(self.keys);
-            // Even in a frame that skips drawing, so that keys arrive from the next one typed
-            if surface.flush().is_err() {
-                acts.extend(self.lost());
-                return acts;
-            }
+        // Even in a frame that skips drawing, so that keys arrive from the next one typed
+        let act = self.turn_keys(if self.screen.writes() { Turn::Write } else { Turn::Rest });
+        if bring(&mut surface, act) && surface.flush().is_err() {
+            acts.extend(self.lost());
+            return acts;
         }
         // Touches are told at once even while pausing. The drawing is left to the next frame
         let resting = self.pace.is_resting(now);
@@ -379,9 +424,13 @@ impl Window {
         }
     }
 
-    /// The window is gone. Lets go of the knob that was held
+    /// The window goes away. Lets go of the knob that was held, and of the keys
     pub(crate) fn lost(&mut self) -> Vec<Act> {
         self.watch = None;
+        let act = self.turn_keys(Turn::Leave);
+        if let Some(surface) = &mut self.surface && bring(surface, act) {
+            let _ = surface.flush();
+        }
         let mut acts = Vec::new();
         self.screen.touch(&Touch { phase: Phase::Leave, at: at(0.0, 0.0), from: at(0.0, 0.0), turn: at(0.0, 0.0), taps: 0, fine: false }, &mut acts);
         acts
@@ -405,8 +454,8 @@ impl Window {
             }
             Event::Taken => (Phase::Leave, 0.0, 0.0, at(0.0, 0.0), false),
             Event::KeysGone => {
-                self.keys = false;
-                return self.screen.leave();
+                self.turn_keys(Turn::Gone);
+                return;
             }
             Event::Expose => {
                 self.whole = true;
@@ -419,6 +468,16 @@ impl Window {
         };
         self.screen.touch(&Touch { phase, at: self.screen.place(x, y), from, turn, taps: self.taps, fine }, acts);
     }
+}
+
+/// Moves the keys as the table says. false if they stay where they are
+fn bring(surface: &mut Surface, act: Do) -> bool {
+    match act {
+        Do::Take => surface.take_keys(true),
+        Do::Back | Do::Quit => surface.take_keys(false),
+        Do::Nothing | Do::Stop => return false,
+    }
+    true
 }
 
 /// The size counted in pixels

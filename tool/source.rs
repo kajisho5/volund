@@ -15,6 +15,17 @@ pub fn files() -> impl Iterator<Item = (&'static str, &'static [u8])> {
     FILES.iter().chain(MORE).copied()
 }
 const FILES: &[(&str, &[u8])] = files![
+    "app/choice.rs"
+    "app/cocoa.rs"
+    "app/columns.rs"
+    "app/line.rs"
+    "app/linux.rs"
+    "app/macos.rs"
+    "app/mod.rs"
+    "app/player.rs"
+    "app/win32.rs"
+    "app/windows.rs"
+    "app/x11.rs"
     "dsp/filter.rs"
     "dsp/level.rs"
     "dsp/measure.rs"
@@ -66,6 +77,7 @@ const FILES: &[(&str, &[u8])] = files![
     "platform/windows.rs"
     "runtime/atom.rs"
     "runtime/board.rs"
+    "runtime/borrowed.rs"
     "runtime/core.rs"
     "runtime/denormals.rs"
     "runtime/desk.rs"
@@ -85,6 +97,7 @@ const FILES: &[(&str, &[u8])] = files![
     "runtime/samples.rs"
     "runtime/sounds.rs"
     "runtime/state.rs"
+    "runtime/struck.rs"
     "runtime/taste.rs"
     "runtime/text.rs"
     "runtime/thread.rs"
@@ -97,6 +110,7 @@ const FILES: &[(&str, &[u8])] = files![
     "view/canvas.rs"
     "view/dial.rs"
     "view/font.rs"
+    "view/foot.rs"
     "view/outside.rs"
     "view/gait.rs"
     "view/gauge.rs"
@@ -139,6 +153,7 @@ const FILES: &[(&str, &[u8])] = files![
     "view/parts.rs"
     "view/screen.rs"
     "window/cocoa.rs"
+    "window/focus.rs"
     "window/mod.rs"
     "window/win32.rs"
     "window/x11.rs"
@@ -147,7 +162,7 @@ const FILES: &[(&str, &[u8])] = files![
 /// The Cargo.toml of VOLUND as the product sees it
 pub fn manifest() -> String {
     format!(
-        "# Made by volund forge. The contents are inside the volund command\n[package]\nname = \"volund\"\nversion = \"{}\"\nedition = \"2024\"\nrust-version = \"{}\"\n\n[lints.rust]\nunexpected_cfgs = {{ level = \"warn\", check-cfg = [\"cfg(volund_kit)\", \"cfg(volund_library)\", \"cfg(volund_parts)\", \"cfg(volund_suite)\", \"cfg(volund_windowless)\"] }}\n",
+        "# Made by volund forge. The contents are inside the volund command\n[package]\nname = \"volund\"\nversion = \"{}\"\nedition = \"2024\"\nrust-version = \"{}\"\n\n[lints.rust]\nunexpected_cfgs = {{ level = \"warn\", check-cfg = [\"cfg(volund_app)\", \"cfg(volund_kit)\", \"cfg(volund_library)\", \"cfg(volund_parts)\", \"cfg(volund_suite)\", \"cfg(volund_windowless)\"] }}\n",
         env!("CARGO_PKG_VERSION"),
         env!("CARGO_PKG_RUST_VERSION")
     )

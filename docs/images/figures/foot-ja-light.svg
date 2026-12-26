@@ -1,0 +1,38 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 238" width="760" height="238" fill="none" color="#111317" style="--alarm:#ed3b17" font-family="Geist,'Hiragino Sans','Noto Sans JP','Noto Sans CJK JP','Yu Gothic UI',sans-serif" role="img">
+<title>窓の下の段で、何をすると何が起きるか。列を押すと、つまみの場所に、その列の一覧が開く。選ぶと、その機器で鳴る。Escape か、ほかの所を押すと、何も変えずに閉じる</title>
+<style></style>
+<defs>
+</defs>
+<path d="M320 34h18v-13h-18z M320 30h18" stroke="currentColor" stroke-width="1"/>
+<path d="M327 28a2.5 2.5 0 1 1 4 0" stroke="currentColor" stroke-width="1.2"/>
+<text x="348" y="28" font-size="13" font-weight="400" text-anchor="start" fill="currentColor">つまみが見える</text>
+<path d="M530 34h18v-13h-18z M530 30h18" stroke="currentColor" stroke-width="1"/>
+<path d="M533 23.5h7M533 27h7M533 32.5h6" stroke="currentColor" stroke-width="1.2"/>
+<text x="558" y="28" font-size="13" font-weight="400" text-anchor="start" fill="currentColor">一覧が開いている</text>
+<path d="M20 66H740" stroke="currentColor" stroke-width="1.2" stroke-opacity="0.5"/>
+<text x="20" y="93" font-size="13" font-weight="400" text-anchor="start" fill="currentColor">段の列を押す</text>
+<path d="M320 95h18v-13h-18z M320 91h18" stroke="currentColor" stroke-width="1"/>
+<path d="M323 84.5h7M323 88h7M323 93.5h6" stroke="currentColor" stroke-width="1.2"/>
+<text x="348" y="93" font-size="13" font-weight="400" text-anchor="start" fill="currentColor">その列の一覧を開く</text>
+<path d="M530 95h18v-13h-18z M530 91h18" stroke="currentColor" stroke-width="1"/>
+<path d="M533 84.5h7M533 88h7M533 93.5h6" stroke="currentColor" stroke-width="1.2"/>
+<text x="558" y="93" font-size="13" font-weight="400" text-anchor="start" fill="currentColor">その列の一覧を開く</text>
+<text x="20" y="127" font-size="13" font-weight="400" text-anchor="start" fill="currentColor">一覧が開いている列を押す</text>
+<path d="M320 129h18v-13h-18z M320 125h18" stroke="currentColor" stroke-width="1" stroke-opacity="0.3"/>
+<path d="M327 123a2.5 2.5 0 1 1 4 0" stroke="currentColor" stroke-width="1.2" stroke-opacity="0.3"/>
+<path d="M530 129h18v-13h-18z M530 125h18" stroke="currentColor" stroke-width="1"/>
+<path d="M537 123a2.5 2.5 0 1 1 4 0" stroke="currentColor" stroke-width="1.2"/>
+<text x="558" y="127" font-size="13" font-weight="400" text-anchor="start" fill="currentColor">閉じる。何も変わらない</text>
+<text x="20" y="161" font-size="13" font-weight="400" text-anchor="start" fill="currentColor">一覧から選ぶ</text>
+<path d="M320 163h18v-13h-18z M320 159h18" stroke="currentColor" stroke-width="1" stroke-opacity="0.3"/>
+<path d="M327 157a2.5 2.5 0 1 1 4 0" stroke="currentColor" stroke-width="1.2" stroke-opacity="0.3"/>
+<path d="M530 163h18v-13h-18z M530 159h18" stroke="currentColor" stroke-width="1"/>
+<path d="M537 157a2.5 2.5 0 1 1 4 0" stroke="currentColor" stroke-width="1.2"/>
+<text x="558" y="161" font-size="13" font-weight="400" text-anchor="start" fill="currentColor">その機器で鳴らす</text>
+<text x="20" y="195" font-size="13" font-weight="400" text-anchor="start" fill="currentColor">Escape か、ほかの所を押す</text>
+<path d="M320 197h18v-13h-18z M320 193h18" stroke="currentColor" stroke-width="1" stroke-opacity="0.3"/>
+<path d="M327 191a2.5 2.5 0 1 1 4 0" stroke="currentColor" stroke-width="1.2" stroke-opacity="0.3"/>
+<path d="M530 197h18v-13h-18z M530 193h18" stroke="currentColor" stroke-width="1"/>
+<path d="M537 191a2.5 2.5 0 1 1 4 0" stroke="currentColor" stroke-width="1.2"/>
+<text x="558" y="195" font-size="13" font-weight="400" text-anchor="start" fill="currentColor">閉じる。何も変わらない</text>
+</svg>

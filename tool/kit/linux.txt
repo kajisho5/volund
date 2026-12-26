@@ -3,7 +3,8 @@
 
 libc.so.6 GLIBC_2.2.5:
     __assert_fail __cxa_atexit __cxa_finalize __errno_location __fxstat __fxstat64 __libc_current_sigrtmax __libc_current_sigrtmin __lxstat
-    __lxstat64 __res_init __xmknod __xpg_basename __xstat __xstat64 _exit abort abs accept access acct addmntent adjtime adjtimex alarm
+    __libc_start_main __lxstat64 __res_init
+    __xmknod __xpg_basename __xstat __xstat64 _exit abort abs accept access acct addmntent adjtime adjtimex alarm
     asctime_r atof atoi atol atoll backtrace backtrace_symbols backtrace_symbols_fd basename bcmp bind brk bsearch calloc capget capset
     cfmakeraw chdir chmod chown chroot clearenv clearerr clone close closedir closelog confstr connect creat creat64 ctermid ctime_r daemon
     difftime dirfd dirname dl_iterate_phdr drand48 dup dup2 endgrent endmntent endnetent endpwent endservent endspent endutxent environ

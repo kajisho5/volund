@@ -38,7 +38,7 @@ volund temper             # できたものを検査する。--quick なら短�
 | `plugin.features` | 必須 | 分類。次から 1 つ以上：`analyzer` `filter` `phaser` `equalizer` `de-esser` `phase-vocoder` `granular` `frequency-shifter` `pitch-shifter` `distortion` `transient-shaper` `compressor` `expander` `gate` `limiter` `flanger` `chorus` `delay` `reverb` `tremolo` `glitch` `utility` `pitch-correction` `restoration` `multi-effects` `mixing` `mastering` `synthesizer` `sampler` `drum` `drum-machine`。終わりの 4 つのどれかがあると、楽器（音の入力がなく、音符を受け取って鳴らす）になる。Mix・Auto gain・Delta・サイドチェーンは付けられない |
 | `maker.name`・`maker.code` | 必須 | 作者の名前（64 文字まで）と、英数字 4 文字の印（大文字を 1 つ以上。公開したら変えない） |
 | `maker.url` | なし | `https://` で始まる。255 文字まで |
-| `formats.build` | `["clap", "vst3", "au"]` | 今の OS で作れないものは、理由を出して飛ばす |
+| `formats.build` | `["clap", "vst3", "au"]` | 今の OS で作れないものは、理由を出して飛ばす。`"app"` を足すと、DAW なしで動くプログラムも作る（`build/app/`。仕様書 25 章） |
 | `build.core`、`build.linker` | `"rust"`、`"volund"` | `core = "c"`：音の計算を、`src/lib.rs` でなく C・C++・Zig で書く。`volund new key-duck --core c`（または `cpp`・`zig`）で始め、`volund docs spec 6.9` を読む。`linker = "system"` は、C や C++ のライブラリを取り込む製品だけ。この PC の道具（Linux なら gcc）でつなぐ |
 | `audio.layouts` | `["mono", "stereo"]` | 使えるチャンネル数。入力と出力は同じ数になる。`["stereo"]` なら、いつも 2 チャンネル |
 | `audio.sidechain`・`audio.midi_in` | `false` | 2 つ目の入力（`b.side`）を付ける。エフェクトでも音符を受け取る（楽器には要らない） |

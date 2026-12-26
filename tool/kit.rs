@@ -53,6 +53,11 @@ impl Target {
         }
     }
 
+    /// The end of the name of the program that is made
+    pub fn program_suffix(&self) -> &'static str {
+        if self.os == "windows" { ".exe" } else { "" }
+    }
+
     /// Is the file for another system or CPU? head is the start of the file. false if it does not look like the file of a plug-in
     pub fn is_foreign(&self, head: &[u8]) -> bool {
         let number = |at: usize| head.get(at..at + 2).map_or(0, |two| u16::from_le_bytes([two[0], two[1]]));
@@ -99,7 +104,8 @@ pub fn is_math(name: &str) -> bool {
 }
 
 /// What the standard library and VOLUND look for as files. Everything goes into kernel32, so the others can be empty
-pub const WINDOWS_FILES: [&str; 11] = ["kernel32", "ntdll", "userenv", "ws2_32", "synchronization", "dbghelp", "user32", "gdi32", "advapi32", "shell32", "ole32"];
+pub const WINDOWS_FILES: [&str; 13] =
+    ["kernel32", "ntdll", "userenv", "ws2_32", "synchronization", "dbghelp", "user32", "gdi32", "advapi32", "shell32", "ole32", "avrt", "winmm"];
 const MACOS_LIBRARY: &str = "/usr/lib/libSystem.B.dylib"; // all the functions of macOS are here
 
 /// A heading, and the names below it
@@ -194,6 +200,16 @@ pub fn prepare(folder: &Path, triple: &str) -> Result<Kit, Trouble> {
         is_new |= files::put(&folder.join(name), &data, false)?;
     }
     Ok(Kit { flags, is_new, guessed: more })
+}
+
+/// What the linker is told besides that when it makes a program: where it begins, and what loads it
+pub fn program(triple: &str) -> &'static [&'static str] {
+    match (triple.contains("windows"), triple.contains("linux"), cpu(triple)) {
+        (true, ..) => &["/SUBSYSTEM:WINDOWS", "/ENTRY:mainCRTStartup"],
+        (_, true, "x86_64") => &["-dynamic-linker", "/lib64/ld-linux-x86-64.so.2"],
+        (_, true, _) => &["-dynamic-linker", "/lib/ld-linux-aarch64.so.1"],
+        _ => &[],
+    }
 }
 
 /// If linking failed only because of names that are not in the list, remembers them. Are there more now?

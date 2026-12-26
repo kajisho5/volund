@@ -27,7 +27,7 @@ pub(crate) struct Pipe {
 /// One window
 pub(crate) struct Surface {
     pipe: Pipe,
-    window: u32,
+    pub window: u32,
     gc: u32,
     depth: u8,
     swap: bool, // the server orders the bytes of a pixel the other way round from this machine
@@ -189,7 +189,7 @@ impl Pipe {
         self.sequence = self.sequence.wrapping_add(1);
     }
 
-    fn send(&mut self) -> Result<()> {
+    pub(crate) fn send(&mut self) -> Result<()> {
         if !self.out.is_empty() {
             self.socket.write_all(&self.out)?;
             self.out.clear();
@@ -255,7 +255,26 @@ impl Pipe {
         }
     }
 
-    fn atom(&mut self, name: &str) -> Result<u32> {
+    /// Takes in what has arrived, without waiting
+    fn arrive(&mut self) -> Result<()> {
+        self.receive(false)?;
+        while let Some(one) = self.next() {
+            if one[0] > 1 {
+                self.events.push_back(one[..32].try_into().unwrap_or([0; 32]));
+            }
+        }
+        Ok(())
+    }
+    /// The next event, for a window that is not a plugin's. None if there is none right now
+    #[cfg(any(test, volund_app))]
+    pub(crate) fn event(&mut self) -> Result<Option<[u8; 32]>> {
+        if self.events.is_empty() {
+            self.arrive()?;
+        }
+        Ok(self.events.pop_front())
+    }
+
+    pub(crate) fn atom(&mut self, name: &str) -> Result<u32> {
         self.ask(16, 0, &[pair(name.len() as u32, 0)], name.as_bytes());
         Ok(u32_at(&self.reply()?, 8))
     }
@@ -413,11 +432,19 @@ impl Surface {
         self.pipe.ask(12, 0, &[self.window, pair(4 | 8, 0), width, height], &[]);
     }
     /// Brings the keys to this window. When done, gives them back to where they went before (a window of the DAW)
+    /// The window that the keys go to now
+    fn focus(&mut self) -> Option<u32> {
+        self.pipe.ask(43, 0, &[], &[]);
+        self.pipe.reply().ok().map(|reply| u32_at(&reply, 8))
+    }
+    /// Whether the keys go to this window now
+    pub(crate) fn has_keys(&mut self) -> bool {
+        self.focus() == Some(self.window)
+    }
     pub(crate) fn take_keys(&mut self, on: bool) {
         const PARENT: u8 = 2; // if the window with the focus goes away, to its parent
         if on {
-            self.pipe.ask(43, 0, &[], &[]);
-            self.before = self.pipe.reply().map_or(1, |reply| u32_at(&reply, 8));
+            self.before = self.focus().unwrap_or(1);
         }
         let to = if on { self.window } else { self.before };
         self.pipe.ask(42, PARENT, &[to, 0], &[]);
@@ -442,12 +469,7 @@ impl Surface {
 
     /// Takes out the events that have arrived, in order. Err if the connection is broken
     pub(crate) fn poll(&mut self, mut give: impl FnMut(Event)) -> Result<()> {
-        self.pipe.receive(false)?;
-        while let Some(one) = self.pipe.next() {
-            if one[0] > 1 {
-                self.pipe.events.push_back(one[..32].try_into().unwrap_or([0; 32]));
-            }
-        }
+        self.pipe.arrive()?;
         while let Some(e) = self.pipe.events.pop_front() {
             self.tell(&e, &mut give)?;
         }

@@ -15,19 +15,19 @@ type Handle = *mut c_void;
 
 #[link(name = "user32")]
 unsafe extern "system" {
-    fn RegisterClassExW(class: *const Class) -> u16;
+    pub(crate) fn RegisterClassExW(class: *const Class) -> u16;
     fn UnregisterClassW(name: *const u16, module: Handle) -> i32;
-    fn CreateWindowExW(
+    pub(crate) fn CreateWindowExW(
         extended: u32, class: *const u16, title: *const u16, style: u32, x: i32, y: i32, width: i32, height: i32, parent: Handle, menu: Handle,
         module: Handle, data: *mut c_void,
     ) -> Handle;
-    fn DestroyWindow(window: Handle) -> i32;
+    pub(crate) fn DestroyWindow(window: Handle) -> i32;
     fn IsWindow(window: Handle) -> i32;
-    fn DefWindowProcW(window: Handle, message: u32, a: usize, b: isize) -> isize;
-    fn GetWindowLongPtrW(window: Handle, place: i32) -> isize;
-    fn SetWindowLongPtrW(window: Handle, place: i32, value: isize) -> isize;
-    fn SetWindowPos(window: Handle, after: Handle, x: i32, y: i32, width: i32, height: i32, flags: u32) -> i32;
-    fn ShowWindow(window: Handle, how: i32) -> i32;
+    pub(crate) fn DefWindowProcW(window: Handle, message: u32, a: usize, b: isize) -> isize;
+    pub(crate) fn GetWindowLongPtrW(window: Handle, place: i32) -> isize;
+    pub(crate) fn SetWindowLongPtrW(window: Handle, place: i32, value: isize) -> isize;
+    pub(crate) fn SetWindowPos(window: Handle, after: Handle, x: i32, y: i32, width: i32, height: i32, flags: u32) -> i32;
+    pub(crate) fn ShowWindow(window: Handle, how: i32) -> i32;
     fn GetDC(window: Handle) -> Handle;
     fn ReleaseDC(window: Handle, dc: Handle) -> i32;
     fn ValidateRect(window: Handle, area: *const c_void) -> i32;
@@ -39,7 +39,7 @@ unsafe extern "system" {
     fn GetKeyState(key: i32) -> i16;
     fn GetMessageTime() -> i32;
     fn ScreenToClient(window: Handle, point: *mut [i32; 2]) -> i32;
-    fn LoadCursorW(module: Handle, name: *const u16) -> Handle;
+    pub(crate) fn LoadCursorW(module: Handle, name: *const u16) -> Handle;
 }
 #[link(name = "gdi32")]
 unsafe extern "system" {
@@ -63,7 +63,7 @@ unsafe extern "system" {
 }
 #[link(name = "kernel32")]
 unsafe extern "system" {
-    fn GetModuleHandleExW(flags: u32, name: *const c_void, module: *mut Handle) -> i32;
+    pub(crate) fn GetModuleHandleExW(flags: u32, name: *const c_void, module: *mut Handle) -> i32;
 }
 
 /// The folder that the user calls Documents. It may have been moved, to another drive or into a cloud folder
@@ -86,19 +86,19 @@ pub(crate) fn documents() -> Option<PathBuf> {
 
 /// WNDCLASSEXW
 #[repr(C)]
-struct Class {
-    size: u32,
-    style: u32,
-    receive: unsafe extern "system" fn(Handle, u32, usize, isize) -> isize,
-    class_extra: i32,
-    window_extra: i32,
-    module: Handle,
-    icon: Handle,
-    cursor: Handle,
-    ground: Handle,
-    menu: *const u16,
-    name: *const u16,
-    small_icon: Handle,
+pub(crate) struct Class {
+    pub size: u32,
+    pub style: u32,
+    pub receive: unsafe extern "system" fn(Handle, u32, usize, isize) -> isize,
+    pub class_extra: i32,
+    pub window_extra: i32,
+    pub module: Handle,
+    pub icon: Handle,
+    pub cursor: Handle,
+    pub ground: Handle,
+    pub menu: *const u16,
+    pub name: *const u16,
+    pub small_icon: Handle,
 }
 /// BITMAPINFOHEADER
 #[repr(C)]
@@ -117,7 +117,7 @@ struct Shape {
 }
 const _: () = assert!(size_of::<Class>() == 80 && size_of::<Shape>() == 40);
 
-const USER_DATA: i32 = -21;
+pub(crate) const USER_DATA: i32 = -21;
 
 pub(crate) struct Surface {
     window: Handle,
@@ -211,6 +211,11 @@ impl Surface {
         unsafe { SetWindowPos(self.window, null_mut(), 0, 0, width as i32, height as i32, SIZE_ONLY) };
     }
     /// Brings the keys to this window. When done, gives them back to where they went before (a window of the DAW)
+    /// Whether the keys go to this window now
+    pub(crate) fn has_keys(&mut self) -> bool {
+        // SAFETY: the same
+        unsafe { GetFocus() == self.window }
+    }
     pub(crate) fn take_keys(&mut self, on: bool) {
         // SAFETY: the same
         unsafe {

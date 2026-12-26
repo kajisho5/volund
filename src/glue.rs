@@ -57,6 +57,12 @@ pub unsafe fn au_factory<M: Members>(which: *const c_void) -> *mut c_void {
     unsafe { au::factory(M::ALL, which.cast()) }
 }
 
+/// Runs the product as a program of its own, until the user ends it
+#[cfg(any(test, volund_app))]
+pub fn run<E: Effect>() -> std::process::ExitCode {
+    crate::app::run(&member::<E>())
+}
+
 /// The curve of a knob
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[allow(missing_docs)]

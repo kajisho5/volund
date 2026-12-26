@@ -3,6 +3,7 @@
 <style>@keyframes go{to{offset-distance:100%}}.go{offset-rotate:0deg;animation:go linear infinite}@media(prefers-reduced-motion:reduce){.go{display:none}}</style>
 <defs>
 <path id="b105" d="m40-236l0-107l456 0l0 107l-456 0"/>
+<path id="b13" d="m39-238l0-108l340 0l0 108l-340 0"/>
 <path id="b68" d="m260 12q-68 0-117-34q-50-34-77-97q-27-63-27-148q0-86 27-148q27-62 77-97q51-34 117-34q56 0 99 23q42 23 63 64l0-251l129 0l0 710l-121 0l-3-79q-22 43-67 67q-44 24-100 24m39-104q40 0 68-20q27-20 42-59q13-40 13-96q0-58-13-96q-15-39-42-59q-28-21-68-21q-58 0-93 47q-34 48-34 129q0 80 34 127q35 48 93 48"/>
 <path id="b73" d="m71 0l0-534l128 0l0 534l-128 0m-2-606l0-112l132 0l0 112l-132 0"/>
 <path id="b78" d="m71 0l0-534l116 0l4 149l-15-6q8-55 33-89q25-35 61-50q36-16 79-16q59 0 100 25q40 26 61 72q21 45 21 105l0 344l-128 0l0-302q0-45-9-76q-9-32-29-48q-21-17-55-17q-52 0-81 37q-30 36-30 104l0 302l-128 0"/>
@@ -33,7 +34,7 @@
 <text x="402" y="70" font-size="13" font-weight="400" text-anchor="start" fill="currentColor" fill-opacity="0.6">窓</text>
 <text x="482" y="214" font-size="13" font-weight="400" text-anchor="start" fill="currentColor" fill-opacity="0.6">再生の記憶</text>
 <text x="20" y="181" font-size="15" font-weight="600" text-anchor="start" fill="currentColor">ふつうの組み立て</text>
-<g transform="translate(20 337)scale(0.015)" fill="currentColor"><use href="#b105" x="0"/><use href="#b105" x="536"/><use href="#b78" x="1072"/><use href="#b79" x="1661"/><use href="#b105" x="2264"/><use href="#b87" x="2800"/><use href="#b73" x="3629"/><use href="#b78" x="3904"/><use href="#b68" x="4493"/><use href="#b79" x="5104"/><use href="#b87" x="5681"/></g>
+<g transform="translate(20 337)scale(0.015)" fill="currentColor"><use href="#b105" x="0"/><use href="#b105" x="536"/><use href="#b78" x="1072"/><use href="#b79" x="1661"/><use href="#b13" x="2264"/><use href="#b87" x="2672"/><use href="#b73" x="3501"/><use href="#b78" x="3776"/><use href="#b68" x="4365"/><use href="#b79" x="4976"/><use href="#b87" x="5554"/></g>
 <text x="20" y="360" font-size="13" font-weight="400" text-anchor="start" fill="currentColor" fill-opacity="0.6">記憶は、呼ぶ側が止める</text>
 <text x="740" y="392" font-size="13" font-weight="400" text-anchor="end" fill="currentColor" fill-opacity="0.6">どちらも、1 ビットも違わない</text>
 </svg>

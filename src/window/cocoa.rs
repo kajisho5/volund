@@ -1,7 +1,7 @@
 //! The window on macOS. Puts an NSView inside the parent. The functions of AppKit are looked up on the spot when the window opens
 
 use super::{BEAT, Beat, Event, pixels};
-use crate::formats::au::mac::borrowed;
+use crate::runtime::borrowed::borrowed;
 use crate::runtime::instance::shielded;
 use crate::view::canvas::{TILE, Tile};
 use crate::view::piece::Key;
@@ -259,6 +259,15 @@ impl Surface {
         unsafe { send!(self.mac, self.view, c"setFrameSize:", Spot { x: width.into(), y: height.into() } => Spot; ()) };
     }
     /// Brings the keys to this window. When done, gives them back to the previous first responder (a part of the DAW)
+    /// Whether the keys go to this window now
+    pub(crate) fn has_keys(&mut self) -> bool {
+        let mac = self.mac;
+        // SAFETY: the same. Asked of null, the answer is 0
+        unsafe {
+            let window = send!(mac, self.view, c"window"; Id);
+            send!(mac, window, c"firstResponder"; Id) == self.view
+        }
+    }
     pub(crate) fn take_keys(&mut self, on: bool) {
         let mac = self.mac;
         self.inside.keys.set(on);

@@ -109,6 +109,7 @@ Everything else that other frameworks can do and VOLUND cannot is either planned
 | D17 | The DSP of a product can also be written in C, C++ or Zig. `forge` makes one header from `volund.toml`, with a name for each parameter and a number | Rust only; the same header for every product, with parameters looked up by text while running | People can bring a DSP they already have. A wrong name is a compile error. If the DSP was not compiled again after a change, the number differs, and the product does not start rather than reading the wrong parameter. VOLUND itself stays in Rust, and so does everything a product does not write itself. The DSP parts are the functions of D18, seen only inside the plugin, so there is one code for them |
 | D18 | The DSP parts can also be had as a library with C functions, loaded or built in, whose names all begin with `volund_` | Rust only; leaving the names as the compiler makes them | Programs that are not plugins get the same sound. Left as they are, the names of a static library take the place of the `sin` and `pow` of the whole program, and two libraries written in Rust cannot be in one program. `volund library` changes them inside the object files, so nothing but Rust is needed. The functions are few and simple, and each part is one pointer, so any language can call them |
 | D19 | Several products can go into one file per format. Each stays a project of its own, and `forge` makes the package that joins them | One project that describes several products; a workspace that the person sets up | A product can be sold alone and in a bundle without being written twice, and with the same ids, numbers and sound. VOLUND, which is most of a file, is in there once: three products of the templates take a third of the space |
+| D20 | A product can also be a program that runs without a DAW. It opens the sound and MIDI devices with what every system has, and no library is added | A window toolkit and a sound library from outside; a small host that loads the plugin | The product, its window and the way of its sound are the same code as in the plugin, so there is nothing that could sound different, and still nothing to install but Rust. The input stays off until someone chooses one, because a microphone next to a loudspeaker howls. Two devices with two clocks are joined by a small supply, and not by converting the rate, so that the sound goes through without a change |
 
 ## 6. The whole picture
 
@@ -487,6 +488,15 @@ Pressing a button is the same (`next()` in `src/view/button.rs`). It decides onl
   <img src="images/figures/press-en-light.svg" width="760" alt="Down the side, seven things: pressed with a finger, Enter pressed, kept pressed, released, leaving or the window hiding, 0.9 seconds passing, and the product finishing its work. Across, the two situations of a button that decides on release and the four of a button that decides when held. All 42 cells hold the next situation and whether it decides. A press is not lost if the product finishes at that very moment">
 </picture>
 
+The keys of the keyboard are in one table too (`next()` in `src/window/focus.rs`). In a DAW, the space bar and the rest belong to the DAW, so the window takes them only while something is typed. In a program of its own, whatever the frame gets belongs to the window in it:
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="images/figures/focus-en-dark.svg">
+  <img src="images/figures/focus-en-light.svg" width="760" alt="Where the keys of the keyboard go. Across, two situations in a DAW and four as a program of its own. Down the side, six things that happen. In a DAW, the window takes the keys only while something is typed, and returns them. As a program, it takes all that the frame gets. If the frame had them first, it takes them once it is shown. When the window is closed, it stops the typing and returns the keys">
+</picture>
+
+There are only so many situations a window and a system can be in together, so a test visits all of them, however long the way, and shows the shortest way to one that is wrong. The keys must never end up in a frame that has no use for them, nor in a window that nobody sees.
+
 ### 11.2 The look
 
 Out of 3 proposals shown as images, the one drawn with lines only was chosen. It has a white and a black background.
@@ -529,6 +539,27 @@ Out of 3 proposals shown as images, the one drawn with lines only was chosen. It
 With the 3 checks of chapter 14 (S19, F06, F07) there will be 50. They are added when they are made.
 
 Many of these found real bugs in the products VOLUND grew out of (confirmed). Examples: endless loops on abnormal values, reverb that remains after a stop, results that change with every export, races that appear only on macOS on ARM.
+
+### 12.1 When a bug is found
+
+A bug in something that moves between states is a cell that the design did not have, or decided wrongly. So the design is corrected first, and the code after it.
+
+1. Find the cell. Which situation, and which thing that happened in it, was not in the table?
+2. Add the situation or the event to the table. It does not build until all of its cells are decided, so its neighbours are thought through as well.
+3. Write a test that shows the bug, and see it fail.
+4. Correct the code. The figure is drawn from the same table, so it changes along with it.
+5. Break the cell on purpose, and see that the test finds it.
+
+The table for the keys (11.1) came about like this:
+
+| What went wrong | The cell that was missing |
+| --- | --- |
+| On Windows, a program of its own did not listen to the keys until it was clicked | The frame has the keys before the window is in it |
+| In a DAW, a window that was moved while a number was typed never took the keys again | The window is hidden, moved or closed while it has them |
+| Found by the test, before anyone met it: a frame that had the keys was forgotten when the window in it closed | The window goes away while the frame has them |
+| Found by the test, before anyone met it: a click on the title of the program made the window believe that it had lost the keys | News of a loss that arrives after the keys have come back. It is not a cell: the system is now asked where they are |
+
+What cannot be put in a table, such as a device that behaves differently from what its maker wrote, gets a test that imitates it.
 
 ## 13. Built with AI in mind
 
@@ -783,7 +814,7 @@ The stages above say what belongs together. What is made next is decided by this
 | 1 Simply usable | A window put together by the product, help and screen readers, auval, real DAWs on Windows and macOS, the first release | The whole way from installing to keeping a sound works on all three systems | [#29](https://github.com/kajisho5/volund/issues/29), [#33](https://github.com/kajisho5/volund/issues/33), [#36](https://github.com/kajisho5/volund/issues/36), [#38](https://github.com/kajisho5/volund/issues/38) |
 | 2 Measuring a finished sound (done) | `listen` for a product, and for a WAV file made by anything: level, peaks, sudden steps, gaps, clipping, DC, spectrum, left and right, and the difference between two files. Every find has its place in seconds and in samples. It measures and does not judge | It finds the faults in samples damaged on purpose, at the right place, except those that the specification says are hidden by the sound around them. It reports nothing in good ones, drums included. 3 minutes in stereo take 5 seconds at most | [#39](https://github.com/kajisho5/volund/issues/39) [#81](https://github.com/kajisho5/volund/issues/81) |
 | 3 Other languages (done) | The sound of a product written in C, C++ or Zig. A library with a C header, static and dynamic, that gives other programs the DSP parts | The same sound as in Rust, down to the bit | [#40](https://github.com/kajisho5/volund/issues/40), [#41](https://github.com/kajisho5/volund/issues/41) |
-| 4 Inside other programs | A build without a window. The host can turn off the replay memory. Several products in one file. A program that runs without a DAW | The sound does not change by a bit | [#47](https://github.com/kajisho5/volund/issues/47), [#49](https://github.com/kajisho5/volund/issues/49), [#50](https://github.com/kajisho5/volund/issues/50) |
+| 4 Inside other programs (done) | A build without a window. The host can turn off the replay memory. Several products in one file. A program that runs without a DAW | The sound does not change by a bit | [#47](https://github.com/kajisho5/volund/issues/47), [#49](https://github.com/kajisho5/volund/issues/49), [#50](https://github.com/kajisho5/volund/issues/50) |
 | 5 More kinds of products | Samples, convolution and linear phase, note output and changes for each note (MPE), several outputs and side-chains, curves that can be dragged | One template for each kind, which passes every check | [#42](https://github.com/kajisho5/volund/issues/42), [#43](https://github.com/kajisho5/volund/issues/43), [#44](https://github.com/kajisho5/volund/issues/44), [#45](https://github.com/kajisho5/volund/issues/45), [#46](https://github.com/kajisho5/volund/issues/46) |
 | 6 While making it | `live`, `mcp`, the recording switch | Chapters 7 and 10 | [#48](https://github.com/kajisho5/volund/issues/48), [#51](https://github.com/kajisho5/volund/issues/51), [#52](https://github.com/kajisho5/volund/issues/52) |
 | 7 More places | 3 or more channels and 64 bits, LV2, iPhone and iPad, Android, the web, ARA, systems without the standard library of Rust, and stages 3, 5 and 6 above | Each one is decided when its turn comes | [#54](https://github.com/kajisho5/volund/issues/54), [#55](https://github.com/kajisho5/volund/issues/55), [#56](https://github.com/kajisho5/volund/issues/56), [#57](https://github.com/kajisho5/volund/issues/57), [#58](https://github.com/kajisho5/volund/issues/58), [#59](https://github.com/kajisho5/volund/issues/59), [#60](https://github.com/kajisho5/volund/issues/60), [#61](https://github.com/kajisho5/volund/issues/61), [#79](https://github.com/kajisho5/volund/issues/79) |

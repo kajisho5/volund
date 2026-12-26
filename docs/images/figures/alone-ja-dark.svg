@@ -1,0 +1,43 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 452" width="760" height="452" fill="none" color="#eceef1" style="--alarm:#ff522e" font-family="Geist,'Hiragino Sans','Noto Sans JP','Noto Sans CJK JP','Yu Gothic UI',sans-serif" role="img">
+<title>製品は、DAW の中でも、1 つのプログラムとしても、同じ窓で、同じ音を出す。プログラムは、音の機器と鍵盤を自分で開き、設定を自分のファイルに残す。入力と出力が別の機器のときは、時計の進み方の違いを、あいだの小さな予備で受ける</title>
+<style>@keyframes go{to{offset-distance:100%}}.go{offset-rotate:0deg;animation:go linear infinite}@media(prefers-reduced-motion:reduce){.go{display:none}}</style>
+<defs>
+</defs>
+<path d="M216 104H342M442 104H512" stroke="currentColor" stroke-width="1.2"/>
+<circle class="go" r="5" fill="currentColor" style="offset-path:path('M216 104H342');animation-duration:2s;animation-delay:-0s"/>
+<circle class="go" r="5" fill="currentColor" style="offset-path:path('M442 104H512');animation-duration:2s;animation-delay:-0s"/>
+<circle cx="216" cy="104" r="6" fill="currentColor"/>
+<circle cx="512" cy="104" r="6" fill="currentColor"/>
+<path d="M342 60H442V148H342Z" stroke="currentColor" stroke-width="1.2"/>
+<path d="M378 118A20 20 0 1 1 406 118" stroke="currentColor" stroke-width="6.5"/>
+<path d="M580 104.0L584 95.5L588 89.3L592 85.1L596 82.9L600 82.5L604 83.8L608 86.8L612 91.2L616 97.0L620 104.0L624 110.7L628 115.5L632 118.7L636 120.3L640 120.5L644 119.4L648 117.0L652 113.6L656 109.2L660 104.0L664 99.1L668 95.7L672 93.5L676 92.5L680 92.5L684 93.4L688 95.2L692 97.6L696 100.6L700 104.0L704 107.1L708 109.1L712 110.3L716 110.7L720 110.5L724 109.8L728 108.6L732 107.2L736 105.6L740 104.0" stroke="currentColor" stroke-width="6.5"/>
+<path d="M190 28H538V180H190Z" stroke="currentColor" stroke-width="1.2"/>
+<path d="M216 300H342M442 300H512" stroke="currentColor" stroke-width="1.2"/>
+<circle class="go" r="5" fill="currentColor" style="offset-path:path('M216 300H342');animation-duration:2s;animation-delay:-0s"/>
+<circle class="go" r="5" fill="currentColor" style="offset-path:path('M442 300H512');animation-duration:2s;animation-delay:-0s"/>
+<circle cx="216" cy="300" r="6" fill="currentColor"/>
+<circle cx="512" cy="300" r="6" fill="currentColor"/>
+<path d="M342 256H442V344H342Z" stroke="currentColor" stroke-width="1.2"/>
+<path d="M378 314A20 20 0 1 1 406 314" stroke="currentColor" stroke-width="6.5"/>
+<path d="M580 300.0L584 291.5L588 285.3L592 281.1L596 278.9L600 278.5L604 279.8L608 282.8L612 287.2L616 293.0L620 300.0L624 306.7L628 311.5L632 314.7L636 316.3L640 316.5L644 315.4L648 313.0L652 309.6L656 305.2L660 300.0L664 295.1L668 291.7L672 289.5L676 288.5L680 288.5L684 289.4L688 291.2L692 293.6L696 296.6L700 300.0L704 303.1L708 305.1L712 306.3L716 306.7L720 306.5L724 305.8L728 304.6L732 303.2L736 301.6L740 300.0" stroke="currentColor" stroke-width="6.5"/>
+<path d="M268 286v28" stroke="currentColor" stroke-width="2.5"/>
+<path d="M277 286v28" stroke="currentColor" stroke-width="2.5"/>
+<path d="M286 286v28" stroke="currentColor" stroke-width="2.5"/>
+<path d="M295 286v28" stroke="currentColor" stroke-width="2.5"/>
+<path d="M304 286v28" stroke="currentColor" stroke-width="6.5"/>
+<path d="M216 384H368V344" stroke="currentColor" stroke-width="1.2"/>
+<circle cx="216" cy="384" r="6" fill="currentColor"/>
+<path d="M416 344V384" stroke="currentColor" stroke-width="1.2"/>
+<circle cx="416" cy="384" r="6" fill="currentColor"/>
+<text x="20" y="109" font-size="15" font-weight="600" text-anchor="start" fill="currentColor">DAW の中</text>
+<text x="20" y="132" font-size="13" font-weight="400" text-anchor="start" fill="currentColor" fill-opacity="0.6">DAW が機器を開き、</text>
+<text x="20" y="150" font-size="13" font-weight="400" text-anchor="start" fill="currentColor" fill-opacity="0.6">設定を残す</text>
+<text x="20" y="305" font-size="15" font-weight="600" text-anchor="start" fill="currentColor">プログラムとして</text>
+<text x="20" y="328" font-size="13" font-weight="400" text-anchor="start" fill="currentColor" fill-opacity="0.6">どちらも自分で行う</text>
+<text x="212" y="280" font-size="13" font-weight="400" text-anchor="start" fill="currentColor" fill-opacity="0.6">入力</text>
+<text x="268" y="336" font-size="13" font-weight="400" text-anchor="start" fill="currentColor" fill-opacity="0.6">予備</text>
+<text x="508" y="280" font-size="13" font-weight="400" text-anchor="start" fill="currentColor" fill-opacity="0.6">出力</text>
+<text x="212" y="408" font-size="13" font-weight="400" text-anchor="start" fill="currentColor" fill-opacity="0.6">鍵盤</text>
+<text x="430" y="389" font-size="13" font-weight="400" text-anchor="start" fill="currentColor" fill-opacity="0.6">設定のファイル</text>
+<text x="740" y="206" font-size="13" font-weight="400" text-anchor="end" fill="currentColor" fill-opacity="0.6">どちらも、1 ビットも違わない</text>
+</svg>

@@ -2,6 +2,8 @@
 
 pub(crate) mod atom;
 pub(crate) mod board;
+#[cfg(any(test, target_os = "macos", volund_app))]
+pub(crate) mod borrowed;
 pub(crate) mod core;
 pub(crate) mod denormals;
 pub(crate) mod desk;
@@ -20,6 +22,8 @@ pub(crate) mod room;
 pub(crate) mod samples;
 pub mod sounds;
 pub(crate) mod state;
+#[cfg(any(test, target_os = "macos", volund_app))]
+pub(crate) mod struck;
 pub(crate) mod taste;
 pub(crate) mod text;
 pub(crate) mod thread;

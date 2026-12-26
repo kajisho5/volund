@@ -137,13 +137,18 @@ fn text_of(text: &CStr) -> &str {
 
 /// The folder for the user's own sounds. It may not be there yet. None if the OS does not say where the user's files go
 pub(crate) fn folder(info: &PluginInfo) -> Option<PathBuf> {
+    let mine = place()?.join(own_folder(info));
+    Some(if cfg!(target_os = "macos") { mine } else { mine.join("Presets") })
+}
+
+/// The maker and the product, as folders with names that are allowed on every OS
+pub(crate) fn own_folder(info: &PluginInfo) -> PathBuf {
     let safe = |text: &CStr| {
         let name: String = text_of(text).chars().map(|c| if is_unfit(c) { '_' } else { c }).collect();
         let name = name.trim().trim_end_matches(['.', ' ']);
         if name.is_empty() || name.starts_with('.') || is_device(name) { format!("_{name}") } else { name.into() }
     };
-    let mine = place()?.join(safe(info.vendor)).join(safe(info.name));
-    Some(if cfg!(target_os = "macos") { mine } else { mine.join("Presets") })
+    Path::new(&safe(info.vendor)).join(safe(info.name))
 }
 
 #[cfg(test)]
@@ -197,12 +202,12 @@ fn read(path: &Path) -> Result<Vec<u8>, Refusal> {
 }
 
 /// Writes all of it to another file first, so that the old one is there until the new one is complete
-fn write(folder: &Path, name: &str, text: &str) -> io::Result<()> {
+pub(crate) fn write(folder: &Path, file: &str, data: &[u8]) -> io::Result<()> {
     fs::create_dir_all(folder)?;
-    let new = folder.join(format!(".{name}.{}.new", std::process::id()));
+    let new = folder.join(format!(".{file}.{}.new", std::process::id()));
     let done = OpenOptions::new().write(true).create(true).truncate(true).open(&new);
-    let done = done.and_then(|mut file| file.write_all(text.as_bytes()).and_then(|()| file.sync_all()));
-    let done = done.and_then(|()| fs::rename(&new, file(folder, name)));
+    let done = done.and_then(|mut file| file.write_all(data).and_then(|()| file.sync_all()));
+    let done = done.and_then(|()| fs::rename(&new, folder.join(file)));
     if done.is_err() {
         let _ = fs::remove_file(&new);
     }
@@ -352,7 +357,7 @@ impl Now {
             return Err(io::ErrorKind::InvalidInput.into());
         }
         let folder = folder(info).ok_or(io::ErrorKind::NotFound)?;
-        write(&folder, name, &written(info, |i| values[i]))?;
+        write(&folder, &format!("{name}.{KIND}"), written(info, |i| values[i]).as_bytes())?;
         // What was before it is done with. From the next sound, this one is what to go back to
         *self = Now { sound: Sound { from: Origin::User, name: name.into() }, base: Some(values.to_vec()), before: None };
         Ok(())

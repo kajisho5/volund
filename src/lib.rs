@@ -32,6 +32,8 @@
 #[cfg(panic = "abort")]
 compile_error!("VOLUND does not work with panic = \"abort\" in Cargo.toml: remove it");
 
+#[cfg(any(test, volund_app))]
+mod app;
 pub mod dsp;
 mod effect;
 mod foreign;
@@ -84,7 +86,7 @@ macro_rules! core {
 }
 
 /// Shows the product to the host as a CLAP, VST3 and AU plugin. Write it once in a product
-#[cfg(not(volund_suite))]
+#[cfg(not(any(volund_app, volund_suite)))]
 #[macro_export]
 macro_rules! plugin {
     ($effect:ty) => {
@@ -98,6 +100,18 @@ macro_rules! plugin {
     ($effect:ty) => {
         #[doc(hidden)]
         pub const VOLUND: $crate::glue::Member = $crate::glue::member::<$effect>();
+    };
+}
+
+/// A program that runs the product without a host (docs/spec.md, chapter 25). The library of the product becomes the program
+#[cfg(volund_app)]
+#[macro_export]
+macro_rules! plugin {
+    ($effect:ty) => {
+        #[doc(hidden)]
+        pub fn main() -> ::std::process::ExitCode {
+            $crate::glue::run::<$effect>()
+        }
     };
 }
 

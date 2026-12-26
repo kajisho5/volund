@@ -139,7 +139,7 @@ An unknown item is an error, so that a typo is never missed.
 | `maker.name` | ○ | | 1 to 64 characters |
 | `maker.code` | ○ | | 4 letters or digits, at least one capital. Used by AU and AAX |
 | `maker.url` | | | Starts with `https://` |
-| `formats.build` | | `clap`, `vst3`, `au` | Add `aax` to make AAX as well. Formats that cannot be built for the OS are skipped, with the reason |
+| `formats.build` | | `clap`, `vst3`, `au` | Add `aax` to make AAX as well, and `app` for a program that runs without a DAW (chapter 25). Formats that cannot be built for the OS are skipped, with the reason |
 | `build.linker` | | `volund` | `volund` links with the tools that come with Rust. `system` links with the tools of this computer, for products that bring in libraries of C or C++ (chapter 13) |
 | `build.core` | | `rust` | The language of the DSP. `c`: a language that can make C functions, such as C, C++ or Zig (6.9) |
 | `audio.layouts` | | `mono`, `stereo` | Input and output have the same count |
@@ -1951,3 +1951,73 @@ void process(const float *const *in, float *const *out, uint32_t frames) {
 - With the static library, a program for Windows also needs `ntdll.lib` and `synchronization.lib` from the Windows SDK. On macOS and Linux nothing else is needed.
 - Not in the library: `Voices` (it holds a voice written in Rust), the window, the replay memory and `Job`.
 - Confirmed on Linux with the programs above and with GCC and Clang, and with the static library in a program for Windows on Wine. The automatic tests run them on machines from GitHub.
+
+## 25. A program without a DAW (`forge --format app`)
+
+A product can also be a program that is opened like any other: an effect for a microphone or a guitar, or an instrument for a keyboard. It has the window of the plugin, and it is the same code, so the sound is the same down to the bit.
+
+```bash
+volund forge --format app                              # for this computer
+volund forge --format app --target windows macos linux # or all
+```
+
+Add `"app"` to `formats.build` first. For a product with 4 knobs it is 1,326 KB (Linux, x64). The plugin is 1,293 KB.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="images/figures/alone-en-dark.svg">
+  <img src="images/figures/alone-en-light.svg" width="760" alt="A product has the same window and makes the same sound in a DAW and as a program. The program opens the sound devices and the keyboard by itself, and keeps what you set in a file of its own">
+</picture>
+
+| | Windows | macOS | Linux |
+| --- | --- | --- | --- |
+| What you get | `build/app/Name.exe` | `build/app/Name.app` | `build/app/Name` |
+| Sound | WASAPI, shared with other programs | CoreAudio | ALSA, and through it PipeWire, PulseAudio and JACK |
+| MIDI | winmm | CoreMIDI | ALSA |
+| The folder with what you set | `%APPDATA%\<maker>\<product>` | `~/Library/Application Support/<maker>/<product>` | `<maker>/<product>` in `$XDG_CONFIG_HOME`, or in `~/.config` |
+
+It begins with the usual output of the system, no input, and all MIDI devices. The input is off until someone chooses one, because a microphone next to a loudspeaker howls.
+
+The devices are chosen in the row below the window, which only the program has:
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="images/figures/foot-en-dark.svg">
+  <img src="images/figures/foot-en-light.svg" width="760" alt="What each action does in the row below the window. Pressing a column opens its list in the place of the knobs. Choosing a device plays through it. Escape, or a press elsewhere, closes the list and changes nothing">
+</picture>
+
+| Column | What it says, and what can be chosen |
+| --- | --- |
+| Output | Where the sound goes: `Default`, which follows the system, or a device |
+| Input | Where the sound comes from: `None`, or a device. Not there for an instrument |
+| MIDI | `All`, `None`, or one device. Only for products that take notes |
+| Rate | Samples per second: `Default`, or one from 44.1 to 192 kHz |
+| Delay | How long the sound waits in the output device. It can only be read |
+
+- What is chosen plays at once and stays chosen the next time. If a device cannot be opened, or not at that rate, it stays as it was. The column says for 4 seconds what could not be, and why.
+- A chosen device that is not plugged in is shown in the alarm color, with "Not plugged in" above its name. Nothing else in the row ever takes that color.
+- It works with the keys alone: Tab goes on from the knobs to the columns, Enter opens the list, the arrows and Enter choose, Escape closes it.
+- In a window too narrow for all columns side by side, Rate and Delay go into a second line. The row belongs to the size of the window: it grows and shrinks with it.
+
+The same can be said on the command line, and the length of the blocks only there:
+
+| Option | What it chooses |
+| --- | --- |
+| `--output NAME` | Where the sound goes: `auto`, or a device |
+| `--input NAME` | Where the sound comes from: `none`, or a device |
+| `--midi NAME` | `all`, `none`, or one device. Only for products that take notes |
+| `--rate HZ` | Samples per second, from 8000 to 768000, or `auto`: what the device is set to |
+| `--frames COUNT` | How many samples are computed in one go, from 16 to 8192, or `auto`: 256. The device may allow only some of them. The program says what it got |
+| `--list` | Shows the devices and ends |
+| `--help`, `--version` | |
+
+- A device is meant by its id, by its name, or by a part of its name that no other has. What is chosen stays chosen the next time. With an option that cannot be, the program says why and ends with exit code 2.
+- The knobs, the size of the window and everything else that a DAW would save with the project (chapter 9) are kept, 2 seconds after a change and at the end. Someone who ends the program with Ctrl+C can lose the last 2 seconds.
+- If a device is pulled out, the program goes on with the usual one, without input, and returns to the chosen one once it is there again. If only the input is pulled out, the output stays as it is. If the user chooses another usual device in the system, it follows. It looks every 2 seconds.
+- If the input and the output are two devices, they have two clocks, and none runs exactly like the other. A small supply is kept in between: one block of the input and 2 ms. Once a second at most, some samples are left out or played twice, faded over 128 samples. Between two such places the sound goes through without a change. On Linux and macOS, one device for both needs none of this. On Windows the input always goes this way.
+- Notes are played one block late, always by the same time, so a rhythm stays even. When another MIDI device is chosen, or one is pulled out, the notes that are held end.
+- There is no song. Effects that follow the tempo get 120 beats per minute, and playback counts as stopped.
+- A device with one channel gives the same to left and right, and plays the middle of both. Of a device with more than two, the first two are used.
+- On macOS, the system asks for permission the first time an input is used. On Windows, a terminal does not wait for a program with a window, so what `--list` says comes after the next prompt.
+- With `--no-window` (chapter 13), it runs without a window until it is ended. That suits a small computer without a screen.
+- `temper` tests the plugin, which has the same code for the sound. In the automatic tests, a program and a plugin play the same sound through the driver of Linux, and not one bit may differ.
+- Not yet: ASIO, a device used alone, more than two channels, and suites. In a suite, `app` is skipped.
+- Confirmed: on Linux with ALSA, and the program for Windows on Wine, both with the mouse and with the keys. On Windows and macOS themselves, only that it lists the devices, opens its window and ends when that is closed, and on Windows that the keys go to the window, on machines from GitHub. Nobody has listened to it there yet.

@@ -232,7 +232,7 @@ fn sounds_the_old_file_stays_until_the_new_one_is_complete() {
     now.save(&INFO, "It", &defaults(&INFO)).unwrap();
     let before = fs::read(folder(&INFO).unwrap().join("It.vpreset")).unwrap();
     // it cannot write the new one: something that is not a file is in the way
-    let blocked = folder(&INFO).unwrap().join(format!(".It.{}.new", std::process::id()));
+    let blocked = folder(&INFO).unwrap().join(format!(".It.vpreset.{}.new", std::process::id()));
     fs::create_dir(&blocked).unwrap();
     let mut values = defaults(&INFO);
     values[LEVEL as usize - 1] = 0.5;

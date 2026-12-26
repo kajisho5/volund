@@ -53,11 +53,11 @@ pub fn run(args: &Args, report: &mut Report) -> Done<()> {
     let formats = choose(&package, &args.texts("--format"), &goals, report)?;
     let linking = if package.system_linker() { Linking::System } else { Linking::Kit };
     let root = if package.is_suite { suite::workshop(&build) } else { args.root.clone() };
-    let mut forge = Forge { root, build: build.clone(), own_name: package.id.clone(), places: package.places(), linking, debug: args.has("--debug"), window: !args.has("--no-window"), report };
+    let mut forge = Forge { root, build: build.clone(), own_name: package.id.clone(), places: package.places(), linking, debug: args.has("--debug"), window: !args.has("--no-window"), program: false, report };
     let made = forge.make(&package, &goals, &formats, args.has("--clean"))?;
     if args.has("--install") {
         let kinds = formats.iter().copied().filter(|format| has_format(goals[0].0, format));
-        let made: Vec<_> = kinds.zip(made.iter().map(|one| one.1.clone())).collect();
+        let made: Vec<_> = kinds.zip(made.iter().map(|one| one.1.clone())).filter(|one| one.0 != "app").collect(); // a host has no use for a program
         let there = install::install(&package, &build, &made, &install::var, report)?;
         let names = there.iter().map(|(_, path)| path.display().to_string()).collect::<Vec<_>>().join(", ");
         report.summary = say!("置いたもの: {names}。DAW でプラグインを探し直すと出てくる", "installed {names}. Have your DAW scan its plug-ins again");
@@ -96,13 +96,21 @@ fn aim(asked: &[String], debug: bool, report: &mut Report) -> Done<Vec<Goal>> {
 
 // ---- Formats ----
 
-/// The end of the name of the result. None for a format that cannot be built yet
+/// The end of the name of a plug-in. None for what is not a plug-in, or cannot be built yet
 pub fn suffix(format: &str) -> Option<&'static str> {
     match format {
         "clap" => Some(".clap"),
         "vst3" => Some(".vst3"),
         "au" => Some(".component"),
         _ => None,
+    }
+}
+/// The result, seen from build/. A program has a folder of its own, because on Linux it is called like the product, and that could be "log" too
+fn result(target: &Target, name: &str, format: &str) -> PathBuf {
+    match (format, target.os) {
+        ("app", "macos") => Path::new("app").join(format!("{name}.app")),
+        ("app", _) => Path::new("app").join(format!("{name}{}", target.program_suffix())),
+        _ => PathBuf::from(format!("{name}{}", suffix(format).unwrap_or_default())),
     }
 }
 /// Does that system have that format?
@@ -118,11 +126,15 @@ fn choose(package: &Package, asked: &[String], goals: &[Goal], report: &mut Repo
         return report.stop(USAGE, problem.fix(say!("[formats] の build に \"{format}\" を足す", "add \"{format}\" to build in [formats]")));
     }
     let wanted = if asked.is_empty() { &package.formats } else { asked };
-    let can_make = |format: &&str| suffix(format).is_some() && goals.iter().any(|goal| has_format(goal.0, format));
+    let can_make = |format: &&str| match *format {
+        "app" => !package.is_suite,
+        _ => suffix(format).is_some() && goals.iter().any(|goal| has_format(goal.0, format)),
+    };
     let (can, cannot): (Vec<_>, Vec<_>) = FORMATS.into_iter().filter(|format| wanted.iter().any(|one| one == format)).partition(can_make);
     for format in cannot {
         let name = format.to_uppercase();
         let why = match suffix(format) {
+            None if format == "app" => say!("プログラムは、製品 1 つで動く。その製品のフォルダで作る", "a program runs one product; build it in the folder of that product"),
             None => say!("{name} を作る部分は、まだない", "building {name} is not implemented yet"),
             Some(_) => say!("{name} は macOS だけの形式。--target macos で、この PC でも作れる", "{name} exists only on macOS; --target macos builds it on this computer too"),
         };
@@ -138,16 +150,16 @@ fn choose(package: &Package, asked: &[String], goals: &[Goal], report: &mut Repo
 pub fn bundle(target: &Target, package: &Package, format: &str, binary: &[u8]) -> Vec<(PathBuf, Vec<u8>)> {
     let mut files = Vec::new();
     if target.os == "macos" {
-        let contents = PathBuf::from(format!("{}{}", package.name, suffix(format).unwrap_or_default())).join("Contents");
+        let contents = result(target, &package.name, format).join("Contents");
         files.push((contents.join("Info.plist"), info(package, format).into_bytes()));
-        files.push((contents.join("PkgInfo"), b"BNDL????".to_vec()));
+        files.push((contents.join("PkgInfo"), format!("{}????", kind(format)).into_bytes()));
     }
     files.push((program(target, &package.name, format), binary.to_vec()));
     files
 }
 /// The file in the result that holds the program
 pub fn program(target: &Target, name: &str, format: &str) -> PathBuf {
-    let out = PathBuf::from(format!("{name}{}", suffix(format).unwrap_or_default()));
+    let out = result(target, name, format);
     let (contents, cpu) = (out.join("Contents"), kit::cpu(target.triples[0]));
     match (target.os, format) {
         ("macos", _) => contents.join("MacOS").join(name),
@@ -155,6 +167,11 @@ pub fn program(target: &Target, name: &str, format: &str) -> PathBuf {
         (_, "vst3") => contents.join(format!("{cpu}-linux")).join(format!("{name}.so")),
         _ => out,
     }
+}
+
+/// What macOS calls it: a program, or something that a program loads
+fn kind(format: &str) -> &'static str {
+    if format == "app" { "APPL" } else { "BNDL" }
 }
 
 /// The Info.plist of macOS
@@ -165,7 +182,7 @@ fn info(package: &Package, format: &str) -> String {
         ("CFBundleIdentifier", &format!("{}.{format}", package.id)),
         ("CFBundleInfoDictionaryVersion", "6.0"),
         ("CFBundleName", &package.name),
-        ("CFBundlePackageType", "BNDL"),
+        ("CFBundlePackageType", kind(format)),
         ("CFBundleShortVersionString", &package.version),
         ("CFBundleSignature", "????"),
         ("CFBundleVersion", &package.version),
@@ -191,15 +208,16 @@ fn info(package: &Package, format: &str) -> String {
             rows(&entries, "\t\t\t")
         )
     };
-    let components = if format == "au" {
-        format!("\t<key>AudioComponents</key>\n\t<array>\n{}\t</array>\n", package.parts.iter().map(component).collect::<String>())
-    } else {
-        String::new()
+    let more = match format {
+        "au" => format!("\t<key>AudioComponents</key>\n\t<array>\n{}\t</array>\n", package.parts.iter().map(component).collect::<String>()),
+        // macOS shows this when it asks the user whether the program may hear the input. Without it, the program is ended there
+        "app" => rows(&[("NSMicrophoneUsageDescription", &format!("{} works on the sound of the input that you choose.", package.name)), ("LSMinimumSystemVersion", "11.0")], "\t"),
+        _ => String::new(),
     };
     format!(
         "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n\
          <!DOCTYPE plist PUBLIC \"-//Apple//DTD PLIST 1.0//EN\" \"http://www.apple.com/DTDs/PropertyList-1.0.dtd\">\n\
-         <plist version=\"1.0\">\n<dict>\n{}{components}\t<key>NSHighResolutionCapable</key>\n\t<true/>\n</dict>\n</plist>\n",
+         <plist version=\"1.0\">\n<dict>\n{}{more}\t<key>NSHighResolutionCapable</key>\n\t<true/>\n</dict>\n</plist>\n",
         rows(&entries, "\t")
     )
 }
@@ -225,6 +243,7 @@ pub struct Forge<'a> {
     pub linking: Linking,
     pub debug: bool,
     pub window: bool, // false leaves out everything that draws
+    pub program: bool, // what is linked now is a program, not a library
     pub report: &'a mut Report,
 }
 
@@ -256,16 +275,18 @@ impl Forge<'_> {
         }
         self.io(self.sweep())?;
         self.io(self.prepare(package))?;
-        let binaries = self.binaries(goals, package)?;
+        let libraries = if formats.iter().any(|format| *format != "app") { self.libraries(goals, package)? } else { Vec::new() };
+        let programs = if formats.contains(&"app") { self.programs(goals, package)? } else { Vec::new() };
         let mut made = Vec::new();
-        for ((target, folder), binary) in goals.iter().zip(&binaries) {
+        for (i, (target, folder)) in goals.iter().enumerate() {
             let out = self.build.join(folder);
             for format in formats.iter().filter(|format| has_format(target, format)) {
+                let binary = if *format == "app" { &programs[i] } else { &libraries[i] };
                 for (path, data) in bundle(target, package, format, binary) {
                     self.io(files::put(&out.join(path), &data, true))?;
                 }
                 let name = if folder.ends_with(target.name) { format!("{}/{format}", target.name) } else { format.to_string() };
-                made.push((name, out.join(format!("{}{}", package.name, suffix(format).unwrap_or_default())), binary.len()));
+                made.push((name, out.join(result(target, &package.name, format)), binary.len()));
             }
         }
         Ok(made)
@@ -275,7 +296,7 @@ impl Forge<'_> {
     fn clean(&self) -> Result<(), Trouble> {
         for path in files::list(&self.build).at(&self.build)? {
             let name = path.file_name().unwrap_or_default().to_string_lossy();
-            let is_mine = matches!(&*name, "cargo" | "volund" | "volund.rs" | "core.h" | "volund.h" | "debug" | "suite") || TARGETS.iter().any(|target| target.name == name);
+            let is_mine = matches!(&*name, "app" | "cargo" | "volund" | "volund.rs" | "core.h" | "volund.h" | "debug" | "suite") || TARGETS.iter().any(|target| target.name == name);
             if is_mine || FORMATS.into_iter().filter_map(suffix).any(|end| name.ends_with(end)) {
                 files::remove(&path)?;
             }
@@ -314,9 +335,8 @@ impl Forge<'_> {
         unpack(&self.build.join("volund"), &source::manifest())
     }
 
-    /// Builds the product for each system. Returns the contents of the library
-    fn binaries(&mut self, goals: &[Goal], package: &Package) -> Done<Vec<Vec<u8>>> {
-        let triples: Vec<&str> = goals.iter().flat_map(|goal| goal.0.triples).copied().collect();
+    /// What VOLUND is told about this build
+    fn settings(&self, package: &Package) -> Vec<&'static str> {
         let mut more = Vec::new();
         if package.foreign() {
             more.push("--cfg=volund_parts");
@@ -327,6 +347,39 @@ impl Forge<'_> {
         if !self.window {
             more.push("--cfg=volund_windowless");
         }
+        if self.program {
+            more.push("--cfg=volund_app");
+        }
+        more
+    }
+
+    /// Builds the product as a program for each system. The library of the product becomes the program, so its Cargo.toml and build.rs are used as they are
+    fn programs(&mut self, goals: &[Goal], package: &Package) -> Done<Vec<Vec<u8>>> {
+        self.program = true;
+        let more = self.settings(package);
+        let mut programs = Vec::new();
+        for (target, _) in goals {
+            let mut made = Vec::new();
+            for triple in target.triples {
+                made.extend(self.cargo(&["rustc", "--lib", "--crate-type", "bin"], &[triple], &|_| more.clone())?); // cargo takes a --crate-type for one system at a time
+            }
+            let Some(parts) = self.collect(&made, target, target.program_suffix())? else { return self.no_plugin() };
+            programs.push(kit::universal(target, parts));
+        }
+        self.program = false;
+        Ok(programs)
+    }
+
+    fn no_plugin<T>(&mut self) -> Done<T> {
+        let fix = pick("src/lib.rs の終わりに 1 度だけ書く: volund::plugin!(製品の型);", "write it once at the end of src/lib.rs: volund::plugin!(YourType);");
+        let problem = Problem::new("link", pick("volund::plugin! がない", "volund::plugin! is missing")).at("src/lib.rs", None);
+        self.report.stop(BUILD, problem.fix(fix))
+    }
+
+    /// Builds the product for each system. Returns the contents of the library
+    fn libraries(&mut self, goals: &[Goal], package: &Package) -> Done<Vec<Vec<u8>>> {
+        let triples: Vec<&str> = goals.iter().flat_map(|goal| goal.0.triples).copied().collect();
+        let more = self.settings(package);
         let made = self.cargo(&["build"], &triples, &|_| more.clone())?;
         if package.is_suite {
             self.io(suite::keep(package, &self.build))?;
@@ -340,9 +393,7 @@ impl Forge<'_> {
             };
             let binary = kit::universal(target, parts);
             if !has(&binary, b"clap_entry") {
-                let fix = pick("src/lib.rs の終わりに 1 度だけ書く: volund::plugin!(製品の型);", "write it once at the end of src/lib.rs: volund::plugin!(YourType);");
-                let problem = Problem::new("link", pick("volund::plugin! がない", "volund::plugin! is missing")).at("src/lib.rs", None);
-                return self.report.stop(BUILD, problem.fix(fix));
+                return self.no_plugin();
             }
             binaries.push(binary);
         }
@@ -351,11 +402,13 @@ impl Forge<'_> {
 
     /// Of the files that cargo made, the contents of the one for each CPU of this system whose name ends in `suffix`. None if there is none
     pub fn collect(&mut self, made: &[PathBuf], target: &Target, suffix: &str) -> Done<Option<Vec<Vec<u8>>>> {
-        let work = self.build.join("cargo");
+        let work = self.work();
         let (mut parts, mut guessed) = (Vec::new(), BTreeSet::new());
         for triple in target.triples {
             let folder = work.join(triple);
-            let is_this = |path: &&PathBuf| path.starts_with(&folder) && path.to_string_lossy().ends_with(suffix);
+            // a program has no suffix but on Windows, and what is made next to it has one
+            let is_kind = |path: &Path| if suffix.is_empty() { path.extension().is_none() } else { path.to_string_lossy().ends_with(suffix) };
+            let is_this = |path: &&PathBuf| path.starts_with(&folder) && is_kind(path);
             let Some(library) = made.iter().find(is_this) else { return Ok(None) };
             self.io(remember(&work, triple, library))?;
             let data = self.io(fs::read(library).at(library))?;
@@ -375,7 +428,7 @@ impl Forge<'_> {
 
     /// Runs cargo with these words, for these kinds of CPU and system. `more` is what rustc is told for each. Returns the files that it made of the package in root
     pub fn cargo(&mut self, words: &[&str], triples: &[&str], more: &dyn Fn(&str) -> Vec<&'static str>) -> Done<Vec<PathBuf>> {
-        let (root, work) = (self.root.clone(), self.build.join("cargo"));
+        let (root, work) = (self.root.clone(), self.work());
         self.io(forget_if_missed(&work, triples))?;
         let mut command = tool("CARGO", "cargo");
         command.args(words).args(["--message-format", "json", "--manifest-path"]).arg(root.join("Cargo.toml")).arg("--target-dir").arg(&work);
@@ -416,6 +469,12 @@ impl Forge<'_> {
         Ok(said.iter().filter(is_mine).flat_map(|line| line.at("filenames").list()).filter_map(Value::text).map(PathBuf::from).collect())
     }
 
+    /// The folder of cargo. What it makes for a program is kept apart: in one folder, VOLUND would be compiled anew each time the two take turns
+    fn work(&self) -> PathBuf {
+        let work = self.build.join("cargo");
+        if self.program { work.join("app") } else { work }
+    }
+
     /// The place where the Rust in use is installed
     fn sysroot(&self) -> Option<PathBuf> {
         sysroot(&self.root)
@@ -450,23 +509,29 @@ impl Forge<'_> {
                 flags.extend(["-Clink-arg=/DEBUG:NONE", "-Clink-arg=/BREPRO"].map(str::to_string)); // the time it was made, and the number derived from places, do not go in either
             }
         }
-        // A library of macOS holds its own name. If it is not given, the place of the folder on this computer goes in
-        let own_name = format!("@rpath/{}", self.own_name);
         if self.linking == Linking::None {
             return Ok(flags);
         }
+        // A library of macOS holds its own name. If it is not given, the place of the folder on this computer goes in
+        let own_name = (!self.program).then(|| format!("@rpath/{}", self.own_name));
         if self.linking == Linking::System {
             if triple.contains("windows") {
                 flags.push("-Ctarget-feature=+crt-static".to_string()); // so that it also runs on computers without the Visual C++ runtime
             } else if triple.contains("linux") {
                 flags.push("-Clink-arg=-Wl,-z,defs".to_string()); // finds functions without a body here, not when the DAW opens it
             } else {
-                flags.push(format!("-Clink-arg=-Wl,-install_name,{own_name}"));
+                flags.extend(own_name.map(|name| format!("-Clink-arg=-Wl,-install_name,{name}")));
+            }
+            if self.program && triple.contains("windows") {
+                flags.extend(kit::program(triple).iter().map(|word| format!("-Clink-arg={word}")));
             }
             return Ok(flags);
         }
-        if triple.contains("apple") {
-            flags.extend(["-install_name", &own_name].map(|word| format!("-Clink-arg={word}")));
+        if let Some(name) = own_name.filter(|_| triple.contains("apple")) {
+            flags.extend(["-install_name", &name].map(|word| format!("-Clink-arg={word}")));
+        }
+        if self.program {
+            flags.extend(kit::program(triple).iter().map(|word| format!("-Clink-arg={word}")));
         }
         let kit = kit::prepare(&work.join("kit").join(triple), triple)?;
         if kit.is_new {
@@ -730,6 +795,9 @@ impl Forge<'_> {
             if title.starts_with("linking with ") {
                 self.explain_linker(title, message);
                 continue;
+            }
+            if message.at("code").at("code").text() == Some("E0601") {
+                return self.no_plugin(); // there is no main, which plugin! makes for a program
             }
             let code = message.at("code").at("code").text().map(|code| format!(" [{code}]")).unwrap_or_default();
             let mut problem = Problem::new("compile", format!("{title}{code}"));

@@ -1,8 +1,8 @@
 # Windows の関数の名前と、それが入っている DLL。どれも Windows 10 から、OS に入っている
 
 kernel32.dll:
-    AddVectoredExceptionHandler CancelIo CloseHandle CompareStringOrdinal CopyFileExW CreateDirectoryW CreateEventW CreateFileW
-    CreateHardLinkW CreateMutexA CreatePipe CreateProcessW CreateSymbolicLinkW CreateThread CreateWaitableTimerExW DeleteFileW
+    AddVectoredExceptionHandler AttachConsole CancelIo CloseHandle CompareStringOrdinal CopyFileExW CreateDirectoryW CreateEventW
+    CreateFileW CreateHardLinkW CreateMutexA CreatePipe CreateProcessW CreateSymbolicLinkW CreateThread CreateWaitableTimerExW DeleteFileW
     DeleteProcThreadAttributeList DeviceIoControl DuplicateHandle ExitProcess FindClose FindFirstFileExW FindNextFileW FlsAlloc FlsFree
     FlsSetValue FlushFileBuffers FormatMessageW FreeEnvironmentStringsW GetCommandLineW GetConsoleMode GetConsoleOutputCP
     GetCurrentDirectoryW GetCurrentProcess GetCurrentProcessId GetCurrentThread GetCurrentThreadId GetEnvironmentStringsW
@@ -36,15 +36,15 @@ ucrtbase.dll:
     lroundf malloc memchr memcmp memcpy memmove memset modf modff nextafter nextafterf qsort realloc remainder remainderf remquo remquof
     scalbln scalblnf scalbn scalbnf sqrt sqrtf strcat strchr strcmp strcpy strlen strncmp strncpy strstr wcslen
 
-# ここから下は、窓（src/window/win32.rs）が使う
+# ここから下は、窓（src/window/win32.rs）と、DAW なしで動くプログラム（src/app/）が使う
 
 user32.dll:
-    CreateWindowExW DefWindowProcW DestroyWindow GetDC GetFocus GetKeyState GetMessageTime GetWindowLongPtrW IsWindow LoadCursorW
-    RegisterClassExW ReleaseCapture ReleaseDC ScreenToClient SetCapture SetFocus SetTimer SetWindowLongPtrW SetWindowPos ShowWindow
-    UnregisterClassW ValidateRect
+    AdjustWindowRectExForDpi CreateWindowExW DefWindowProcW DestroyWindow DispatchMessageW GetDC GetDpiForWindow GetFocus GetKeyState
+    GetMessageTime GetMessageW GetWindow GetWindowLongPtrW IsWindow LoadCursorW PostQuitMessage RegisterClassExW ReleaseCapture ReleaseDC
+    ScreenToClient SetCapture SetFocus SetTimer SetWindowLongPtrW SetWindowPos ShowWindow TranslateMessage UnregisterClassW ValidateRect
 
 gdi32.dll:
-    GetDeviceCaps SetDIBitsToDevice
+    GetDeviceCaps GetStockObject SetDIBitsToDevice
 
 advapi32.dll:
     RegGetValueW
@@ -53,4 +53,10 @@ shell32.dll:
     SHGetKnownFolderPath
 
 ole32.dll:
-    CoTaskMemFree
+    CoCreateInstance CoInitializeEx CoTaskMemFree CoUninitialize PropVariantClear
+
+avrt.dll:
+    AvRevertMmThreadCharacteristics AvSetMmThreadCharacteristicsW
+
+winmm.dll:
+    midiInClose midiInGetDevCapsW midiInGetNumDevs midiInOpen midiInStart midiInStop

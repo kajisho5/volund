@@ -4,7 +4,8 @@
 
 use super::super::{LEVEL, Rig, Scope, product_of};
 use super::{INFO, check, fresh_of, middle};
-use crate::formats::au::mac::{Mac, borrowed};
+use crate::formats::au::mac::Mac;
+use crate::runtime::borrowed::borrowed;
 use crate::formats::au::{abi, make};
 use crate::window::TICKS;
 use crate::window::cocoa::{Area, Cocoa, Id, Spot, send};

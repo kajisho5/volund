@@ -297,7 +297,7 @@ fn plugin() -> Vec<Rule> {
 fn maker() -> Vec<Rule> {
     vec![maker_name(), maker_code(), url()]
 }
-pub const FORMATS: [&str; 4] = ["clap", "vst3", "au", "aax"];
+pub const FORMATS: [&str; 5] = ["clap", "vst3", "au", "app", "aax"];
 pub fn formats() -> Vec<Rule> {
     vec![several("build", &FORMATS, &FORMATS[..3])]
 }

@@ -8,7 +8,13 @@ use std::mem::transmute;
 use std::ptr::null_mut;
 use std::sync::atomic::{AtomicPtr, AtomicUsize, Ordering};
 
-// ---- When the DLL is loaded and unloaded ----
+// The instruction that goes on at another place
+#[cfg(target_arch = "x86_64")]
+macro_rules! jump { () => { "jmp" }; }
+#[cfg(target_arch = "aarch64")]
+macro_rules! jump { () => { "b" }; }
+
+// ---- When the file is loaded and unloaded ----
 
 /// The address of a function without arguments. Empty if there is none
 type Call = Option<unsafe extern "C" fn()>;
@@ -24,52 +30,83 @@ extern "C" fn at_end(call: unsafe extern "C" fn()) -> i32 {
     0
 }
 
-/// Windows calls it when the DLL is loaded and unloaded, and when a thread starts and ends
-///
-/// # Safety
-/// Only Windows calls it
-unsafe extern "system" fn main(_dll: *mut c_void, reason: u32, is_exiting: *mut c_void) -> i32 {
-    const UNLOAD: u32 = 0;
-    const LOAD: u32 = 1;
+/// Calls what is to be called at the start
+fn begin() {
     unsafe extern "C" {
         static volund_starts: Call;
         static volund_starts_end: Call;
     }
-    if reason == LOAD {
-        let (mut next, end) = (black_box(&raw const volund_starts), black_box(&raw const volund_starts_end));
-        while next < end {
-            // SAFETY: between the two marks there are only addresses of functions to call at the start of the DLL. The gaps are 0
-            if let Some(call) = unsafe { *next } {
-                // SAFETY: whoever put it there made it to be called once, at the start
-                unsafe { call() };
-            }
-            next = next.wrapping_add(1);
+    let (mut next, end) = (black_box(&raw const volund_starts), black_box(&raw const volund_starts_end));
+    while next < end {
+        // SAFETY: between the two marks there are only addresses of functions to call at the start of the file. The gaps are 0
+        if let Some(call) = unsafe { *next } {
+            // SAFETY: whoever put it there made it to be called once, at the start
+            unsafe { call() };
         }
+        next = next.wrapping_add(1);
+    }
+}
+/// Calls what atexit remembered, the last one first
+///
+/// # Safety
+/// No other thread is in the code of this file any more
+unsafe fn finish() {
+    for place in AT_END.iter().rev() {
+        // SAFETY: a function that at_end put in, or empty
+        let call: Call = unsafe { transmute(place.swap(null_mut(), Ordering::Acquire)) };
+        if let Some(call) = call {
+            // SAFETY: as the caller promised
+            unsafe { call() };
+        }
+    }
+}
+
+/// Windows calls it when the DLL is loaded and unloaded, and when a thread starts and ends
+///
+/// # Safety
+/// Only Windows calls it
+unsafe extern "system" fn load(_dll: *mut c_void, reason: u32, is_exiting: *mut c_void) -> i32 {
+    const UNLOAD: u32 = 0;
+    const LOAD: u32 = 1;
+    if reason == LOAD {
+        begin();
     }
     // When the whole DAW is ending, nothing is cleaned up. The other threads have been stopped halfway
     if reason == UNLOAD && is_exiting.is_null() {
-        for place in AT_END.iter().rev() {
-            // SAFETY: a function that at_end put in, or empty
-            let call: Call = unsafe { transmute(place.swap(null_mut(), Ordering::Acquire)) };
-            if let Some(call) = call {
-                // SAFETY: the DLL is being unloaded, so no other thread is in here any more
-                unsafe { call() };
-            }
-        }
+        // SAFETY: the DLL is being unloaded, so no other thread is in here any more
+        unsafe { finish() };
     }
     1
 }
 
-// ---- What the linker and the compiler look up by name ----
+/// Where Windows starts a program that runs the product without a host
+///
+/// # Safety
+/// Only Windows calls it, once
+#[cfg(volund_app)]
+unsafe extern "system" fn start() -> ! {
+    unsafe extern "C" {
+        fn main(count: i32, words: *const *const u8) -> i32; // made by rustc. The standard library asks Windows for the command line by itself
+    }
+    unsafe extern "system" {
+        fn ExitProcess(code: u32) -> !;
+    }
+    begin();
+    // SAFETY: called once, after everything that belongs before it. When it has returned, only threads of Windows are left
+    unsafe {
+        let code = main(0, null_mut::<*const u8>());
+        finish();
+        ExitProcess(code as u32)
+    }
+}
+#[cfg(volund_app)]
+global_asm!(".globl mainCRTStartup", "mainCRTStartup:", concat!(jump!(), " {start}"), start = sym start);
 
-#[cfg(target_arch = "x86_64")]
-macro_rules! jump { () => { "jmp" }; }
-#[cfg(target_arch = "aarch64")]
-macro_rules! jump { () => { "b" }; }
+// ---- What the linker and the compiler look up by name ----
 
 // Within the same section, things are ordered by the letters after the "$". What other parts put there goes between the marks of start and end
 global_asm!(
-    ".globl _DllMainCRTStartup", "_DllMainCRTStartup:", concat!(jump!(), " {main}"),
+    ".globl _DllMainCRTStartup", "_DllMainCRTStartup:", concat!(jump!(), " {load}"),
     ".globl atexit", "atexit:", concat!(jump!(), " {at_end}"),
     // The functions to call at the start of the DLL
     ".section .CRT$XCA,\"dr\"", ".globl volund_starts", ".p2align 3", "volund_starts: .quad 0",
@@ -90,7 +127,7 @@ global_asm!(
     // Where it points when a panic borrows the form of a C++ exception. The contents are not used
     ".globl \"??_7type_info@@6B@\"", ".p2align 3", "\"??_7type_info@@6B@\": .quad 0",
     ".text",
-    main = sym main,
+    load = sym load,
     at_end = sym at_end,
 );
 
