@@ -5,6 +5,7 @@ use crate::glue::{Knobs as _, ParamInfo, PluginInfo, Reading};
 use crate::runtime::board::{Board, Shelf, Socket};
 use crate::runtime::keys::Wheels;
 use crate::runtime::knobs::{Inbox, Knobs};
+use crate::runtime::more::More;
 use crate::runtime::sending::Sender;
 use crate::runtime::vault::Chest;
 use std::cell::Cell;
@@ -96,6 +97,7 @@ pub(crate) struct Core {
     drops: Vec<usize>, // of the values given with show(), those that start at 0 in every cell
     shelves: Vec<Shelf>,
     anew: bool, // at the next control(), all numbers of [[saved]] count as changed
+    more: Option<Box<More>>, // the other inputs and outputs. Only for products that have them
 }
 
 impl Core {
@@ -106,7 +108,7 @@ impl Core {
         cx.sender = info.sends.then(|| Box::new(Sender::new()));
         Core {
             inbox: Inbox::default(), knobs: Knobs::default(), body, cx, sockets, slots: Vec::new(),
-            channels: 2, latency: 0, background: false, writes: Vec::new(), read: 0, wrote: false, rolls: info.notes, drops, shelves, anew: false,
+            channels: 2, latency: 0, background: false, writes: Vec::new(), read: 0, wrote: false, rolls: info.notes, drops, shelves, anew: false, more: More::new(info.inputs.len(), info.outputs.len()),
         }
     }
 
@@ -189,6 +191,10 @@ impl Core {
     #[inline]
     pub(crate) fn sender(&mut self) -> Option<&mut Sender> {
         self.cx.sender.as_deref_mut()
+    }
+    /// None if the product has no inputs and outputs beyond the main ones
+    pub(crate) fn more(&mut self) -> Option<&mut More> {
+        self.more.as_deref_mut()
     }
     pub(crate) fn wheels(&mut self) -> &mut Wheels {
         &mut self.cx.wheels
@@ -278,7 +284,8 @@ impl Core {
     pub(crate) fn process(&mut self, input: Lanes, side: Option<Lanes>, output: [&mut [f32]; MAX_CHANNELS], from: usize) {
         self.knobs.offset(from);
         let frames = input[0].len();
-        self.body.process(&mut Block { cx: &self.cx, frames, channels: self.channels, offset: from, input, side, output });
+        let more = self.more.as_mut().map(|more| more.lend(from..from + frames));
+        self.body.process(&mut Block { cx: &self.cx, frames, channels: self.channels, offset: from, input, side, output, more });
         if self.rolls {
             self.cx.wheels.pass(frames);
         }

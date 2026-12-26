@@ -2,7 +2,7 @@
 
 use super::bench::Which;
 use super::library::Library;
-use super::plugin::{Block, Done, Face, Finger, Fixed, Heard, Key, Letter, Module, Param, Plugin, Point, Post, CHANNELS, ENDLESS, read_text, refused};
+use super::plugin::{Block, Done, Face, Finger, Fixed, Heard, Key, Letter, Module, Param, Plugin, Point, Post, CHANNELS, ENDLESS, LANES, PORTS, read_text, refused};
 use super::watch::Call;
 use std::ffi::{CStr, CString, c_char, c_void};
 use std::mem::MaybeUninit;
@@ -165,6 +165,7 @@ struct ClapPlugin<'a> {
     _host: Fixed<abi::Host>,
     active: bool,
     rate: f64,
+    others: usize, // the outputs beyond the main one, used or not
 }
 
 impl<'a> ClapPlugin<'a> {
@@ -215,6 +216,7 @@ impl<'a> ClapPlugin<'a> {
             _host: host,
             active: false,
             rate: 48000.0,
+            others: 0,
         };
         it.read_ports()?;
         it.read_params()?;
@@ -231,17 +233,21 @@ impl<'a> ClapPlugin<'a> {
             let ports = self.ports.filter(|ports| index < call!(self.plugin, ports => count(input)))?;
             let mut info = MaybeUninit::<abi::PortInfo>::zeroed();
             // SAFETY: if it is true, it has been written. It was all 0 before, so the value is valid even if something was left out
-            call!(self.plugin, ports => get(index, input, info.as_mut_ptr())).then(|| unsafe { info.assume_init() }.channels as usize)
+            call!(self.plugin, ports => get(index, input, info.as_mut_ptr())).then(|| unsafe { info.assume_init() }).map(|info| (info.channels as usize, read_text(&info.name)))
         };
-        let [mut main, back, side] = [(0, false), (0, true), (1, true)].map(|(index, input)| channels(index, input).unwrap_or(0));
+        let [mut main, back, side] = [(0, false), (0, true), (1, true)].map(|(index, input)| channels(index, input).map_or(0, |port| port.0));
+        let beyond = |input: bool| (1..PORTS as u32).map_while(|index| channels(index, input)).collect::<Vec<_>>();
+        let (sides, others) = (beyond(true), beyond(false));
         let [notes, sends] = [true, false].map(|input| find::<abi::NotePorts>(self.plugin, abi::NOTE_PORTS).is_some_and(|ports| call!(self.plugin, ports => count(input)) > 0));
         self.face.outputs = main;
         if main == 0 && notes && sends {
             main = CHANNELS; // there is no sound at all. The checks look at a silent one
         }
-        if !(1..=CHANNELS).contains(&main) || !(back == main || back == 0 && notes) || side > CHANNELS {
+        if !(1..=CHANNELS).contains(&main) || !(back == main || back == 0 && notes) || side > CHANNELS || sides.iter().any(|port| port.0 != side) || others.iter().any(|port| port.0 != main) {
             return refused("audio-ports");
         }
+        (self.face.sides, self.face.others, self.others) = (sides.len(), others.len(), others.len());
+        self.face.names = others.into_iter().map(|port| port.1).collect();
         (self.face.channels, self.face.inputs, self.face.notes, self.face.sends, self.face.side_channels) = (main, back, notes, sends, side);
         Ok(())
     }
@@ -346,15 +352,24 @@ impl Plugin for ClapPlugin<'_> {
                 let kind = if n == 2 { abi::STEREO } else { abi::MONO };
                 abi::PortRequest { input, index, channels: n as u32, kind: kind.as_ptr(), details: null() }
             };
-            let mut wanted = vec![port(false, 0, channels)];
+            let mut wanted: Vec<_> = (0..=self.others as u32).map(|index| port(false, index, channels)).collect();
             wanted.extend((self.face.inputs > 0).then(|| port(true, 0, channels)));
-            wanted.extend((now.1 > 0).then(|| port(true, 1, side_channels)));
+            wanted.extend((1..=self.face.sides as u32).map(|index| port(true, index, side_channels)));
             if !self.layouts.is_some_and(|layouts| call!(self.plugin, layouts => apply(wanted.as_ptr(), wanted.len() as u32))) {
                 return Ok(false);
             }
         }
         self.read_ports()?;
         Ok((self.face.channels, self.face.side_channels) == (channels, side_channels))
+    }
+
+    fn use_others(&mut self, on: bool) {
+        self.face.others = if on { self.others } else { 0 };
+        if let Some(ports) = find::<abi::PortsActivation>(self.plugin, abi::PORTS_ACTIVATION) {
+            for index in 1..=self.others as u32 {
+                call!(self.plugin, ports => set_active(false, index, on, 32));
+            }
+        }
     }
 
     fn set(&mut self, values: &[f64]) {
@@ -406,22 +421,28 @@ impl Plugin for ClapPlugin<'_> {
         self.fill(points);
         self.add_keys(keys);
         self.ears.post.begin(frames);
-        let Face { channels, inputs: own, outputs: outs, side_channels, .. } = self.face;
-        let bus = |to: &mut [*mut f32; CHANNELS], channels: usize| {
-            abi::AudioBuffer { data32: to.as_mut_ptr(), data64: null_mut(), channels: channels as u32, latency: 0, constant_mask: 0 }
-        };
-        let (mut main, mut key, mut out) = (places(input, channels), places(side.unwrap_or_default(), side_channels), output.map(<[f32]>::as_mut_ptr));
-        let inputs = [bus(&mut main, channels), if side.is_some() { bus(&mut key, side_channels) } else { abi::AudioBuffer { data32: null_mut(), ..bus(&mut key, 0) } }];
-        let mut outputs = bus(&mut out, channels);
+        let Face { channels, inputs: own, outputs: outs, side_channels, sides, others: used, .. } = self.face;
+        let nothing = || abi::AudioBuffer { data32: null_mut(), data64: null_mut(), channels: 0, latency: 0, constant_mask: 0 };
+        let bus = |to: &mut [*mut f32]| abi::AudioBuffer { data32: to.as_mut_ptr(), channels: to.len() as u32, ..nothing() };
+        let (mut main, mut key, mut out) = (places(input), places(side.unwrap_or([&[]; LANES])), output.map(<[f32]>::as_mut_ptr));
+        let [mut inputs, mut outputs] = std::array::from_fn(|_| std::array::from_fn::<_, PORTS, _>(|_| nothing()));
+        let first = usize::from(own > 0);
+        if own > 0 {
+            inputs[0] = bus(&mut main[..channels]);
+        }
+        if side.is_some() {
+            inputs[first..].iter_mut().zip(key.chunks_mut(side_channels.max(1))).take(sides).for_each(|(to, lanes)| *to = bus(lanes));
+        }
+        outputs.iter_mut().zip(out.chunks_mut(channels)).take(outs.min(1) + used).for_each(|(to, lanes)| *to = bus(lanes));
         let (in_events, out_events) = (sender(&self.events), receiver(&self.ears));
         let process = abi::Process {
             steady_time: -1,
             frames: frames as u32,
             transport: &transport,
             inputs: inputs.as_ptr(),
-            outputs: if outs > 0 { &mut outputs } else { null_mut() },
-            input_count: u32::from(own > 0) + u32::from(side_channels > 0),
-            output_count: u32::from(outs > 0),
+            outputs: if outs > 0 { outputs.as_mut_ptr() } else { null_mut() },
+            input_count: (first + sides) as u32,
+            output_count: (outs.min(1) + self.others) as u32,
             in_events: &in_events,
             out_events: &out_events,
         };
@@ -514,8 +535,8 @@ impl Drop for ClapPlugin<'_> {
 }
 
 /// The place of each channel. null for a channel that does not exist
-pub fn places(from: [&[f32]; CHANNELS], channels: usize) -> [*mut f32; CHANNELS] {
-    std::array::from_fn(|c| if c < channels { from[c].as_ptr().cast_mut() } else { null_mut() })
+pub fn places<const N: usize>(from: [&[f32]; N]) -> [*mut f32; N] {
+    from.map(|x| x.as_ptr().cast_mut())
 }
 
 // ---- The file ----------------------------------------------------------------

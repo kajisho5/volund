@@ -40,6 +40,11 @@ pub fn inspect(root: &Path, report: &mut Report, force: bool) -> Done<(Project, 
     look_for_rare_letters(&product, report);
     look_for_forbidden(root, report);
     let numbers = lock::update(&product, report, force);
+    if let Ok(lock) = &numbers {
+        // from here on they are in the order the host sees them
+        product.outputs.sort_by_key(|port| lock.outputs.iter().position(|seat| seat.id == port.id));
+        product.inputs.sort_by_key(|port| lock.inputs.iter().position(|seat| seat.id == port.id));
+    }
     if numbers.is_ok() {
         look_for_uncommitted(root, report);
         check_aax(&product, report);

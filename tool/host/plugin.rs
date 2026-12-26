@@ -8,6 +8,8 @@ use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
 use volund::glue::abi::Inspector;
 
 pub const CHANNELS: usize = 2; // only mono or stereo
+pub const PORTS: usize = 1 + crate::project::MAX_PORTS; // the main one and the others
+pub const LANES: usize = CHANNELS * PORTS;
 pub const ENDLESS: u32 = u32::MAX; // a tail that never ends
 
 /// The reason why it cannot go on
@@ -82,12 +84,12 @@ impl Default for Transport {
     }
 }
 
-/// Holds the sound of as many channels as there are. The rest are empty
+/// Holds the sound of as many channels as there are, those of the main output first and then those of each other one. The rest are empty
 pub struct Block<'a> {
     pub frames: usize,
     pub input: [&'a [f32]; CHANNELS],
-    pub side: Option<[&'a [f32]; CHANNELS]>, // None if it is not connected
-    pub output: [&'a mut [f32]; CHANNELS],
+    pub side: Option<[&'a [f32]; LANES]>, // every input beyond the main one. None if nothing is connected to them
+    pub output: [&'a mut [f32]; LANES],
     pub points: &'a [Point], // in the order of time
     pub keys: &'a [Key],     // in the order of time
     pub transport: Transport,
@@ -102,7 +104,10 @@ pub struct Face {
     pub outputs: usize, // audio outputs. 0 for a product that only sends notes (.clap)
     pub notes: bool,   // is there an input for notes?
     pub sends: bool,   // is there an output for notes?
-    pub side_channels: usize, // 0 if there is no sidechain input
+    pub side_channels: usize, // in each input beyond the main one. 0 if there is none
+    pub sides: usize,         // how many inputs there are beyond the main one. The sidechain is the first
+    pub others: usize,        // how many outputs beyond the main one the host uses
+    pub names: Vec<String>,   // the names of all of those
     pub inspector: Option<NonNull<Inspector>>, // None if it was not made with VOLUND
 }
 impl Face {
@@ -124,6 +129,8 @@ pub trait Plugin {
 
     /// Changes the number of channels going in. `connected` is whether the sidechain is connected. false if it is not accepted
     fn layout(&mut self, channels: usize, side_channels: usize, connected: bool) -> Done<bool>;
+    /// Uses the outputs beyond the main one, or switches them off. While it is stopped
+    fn use_others(&mut self, on: bool);
     /// Puts in the values of all the knobs while it is stopped
     fn set(&mut self, values: &[f64]);
     fn start(&mut self, rate: f64, max_frames: usize, offline: bool) -> bool;

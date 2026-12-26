@@ -92,6 +92,7 @@ const FILES: &[(&str, &[u8])] = files![
     "runtime/keys.rs"
     "runtime/knobs.rs"
     "runtime/mod.rs"
+    "runtime/more.rs"
     "runtime/print.rs"
     "runtime/reels.rs"
     "runtime/replay.rs"

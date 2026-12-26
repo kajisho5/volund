@@ -237,6 +237,7 @@ fn a_copied_product() {
 fn a_copied_record() {
     let scene = products(&[("a", example()), ("b", &second())]);
     let record = format!("format = 1{}", between(SPEC, "```toml\nformat = 1", "```"));
+    let record = record.split("\n[[output]]").next().unwrap(); // these products have only the main one
     let record: String = record.split_inclusive('\n').filter(|line| !line.starts_with("plugin ")).collect(); // one that does not say which product the record belongs to
     for name in ["a", "b"] {
         scene.put(&format!("製品/{name}/volund.lock"), &record);

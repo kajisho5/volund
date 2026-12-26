@@ -43,8 +43,7 @@ volund temper             # できたものを検査する。--quick なら短�
 | `audio.layouts` | `["mono", "stereo"]` | 使えるチャンネル数。入力と出力は同じ数になる。`["stereo"]` なら、いつも 2 チャンネル |
 | `audio.sidechain`・`audio.midi_in`・`audio.midi_out`・`audio.mpe` | `false` | 2 つ目の入力（`b.side`）を付ける。エフェクトでも音符を受け取る（楽器には要らない）。`send()` で音符を出せる。1 音ごとに、高さ・押す強さ・すべらせを持つ |
 | `audio.replay` | `true` | 重い製品では、同じ所の 2 回目から、覚えた音を返す（4 章の「記憶」）。`false` で、いつも計算する |
-| `frame.mix`・`frame.output` | `false` | Mix（`volund.mix`、0〜100 %。初めは 100 %。`mix = 35` のように書けば、その値から）と、Output（`volund.output`、−24〜24 dB、初めは 0）を付ける |
-| `frame.autogain`・`frame.delta` | `false` | 処理の前と後で聞こえる大きさをそろえるスイッチ（`volund.autogain`）と、処理で変わった分だけを聴くスイッチ（`volund.delta`）を付ける |
+| `frame.mix`・`frame.output`・`frame.autogain`・`frame.delta` | `false` | Mix（`volund.mix`、0〜100 %。初めは 100 %。`mix = 35` のように書けば、その値から）と、Output（`volund.output`、−24〜24 dB、初めは 0）を付ける。`frame.autogain` と `frame.delta` は、処理の前と後で聞こえる大きさをそろえるスイッチ（`volund.autogain`）と、処理で変わった分だけを聴くスイッチ（`volund.delta`）を付ける |
 
 ### 2.1 つまみ（`[[param]]`、1,024 個まで）
 
@@ -77,6 +76,7 @@ Rust では、`id` の「.」が `_` になる（`filter.type` は `p.filter_typ
 - `[[readout]]`（8 個まで）は、窓に出すメーター。`readout.id`・`readout.name`（32 文字まで）は必須。`readout.kind` は、`"input"`・`"output"`・`"change"`（入る音、出る音、その 2 つの違い。書くだけで動く）、`"gain-reduction"`（下げた dB。`readout.max` は目盛りの端で、既定 18）、`"value"`（既定。目盛りの端 `readout.min`・`readout.max` は既定 0・1、単位は `readout.unit`）。あとの 2 つは、`process()` の終わりに `b.show(&p.gr, self.squeeze.reduction());` のように渡す（下げた dB は、プラスの数）。`readout.look` は見せ方（88 種類。グラフ・立体・水・火・光もある。仕様書 11.1 と `volund docs looks`）。
 - `[[action]]`（8 個まで）は、窓に出すボタン。`action.id`・`action.name`（32 文字まで）・`action.help` は必須。`action.look` は見た目：`"lap"`（既定）・`"ink"`・`"cut"`・`"strike"`・`"stack"`・`"curl"`・`"twang"`・`"keys"`・`"eclipse"`・`"ripple"`・`"shut"`・`"halftone"`・`"well"`。離すと決まる。`action.hold` を `true` にすると、0.9 秒押し続けて決まる（消すものに）。`control()` で毎回 `if cx.pressed(&p.learn) { … }` と聞く。続きのあるものは、`cx.show(&p.learn, 0.4)` で進み具合（0〜1）を見せる。押したことは保存されないので、結果は `cx.write(…)` でつまみに入れる。
 - `[[saved]]`（8 個まで）は、つまみではないけれどプロジェクトと一緒に保存する数の列。学習したノイズの形など。`saved.id` は必須、`saved.count` は個数（1〜4096。書かなければ 1）、`saved.default` は初めの値（0）。Rust では、`p.profile.now()` が `&[f32; 64]`、`cx.keep(&p.profile, &numbers)`（`b.keep` も）で次の格子から変わり、`p.profile.changed()` で計算し直すときが分かる（プロジェクトを開いたあとも）。`reset()` のあとも残る。
+- `[[output]]`（15 個まで）は、ドラム 1 つずつのように、本線のほかの出力。`[[input]]`（15 個まで）は、2 つ目のサイドチェーンのように、本線のほかの入力。`output.id`・`output.name`・`input.id`・`input.name`（名前は 32 文字まで）は必須。書くのは `b.put_to(&p.kick, i, [l, r])` か `b.output_to(&p.kick, c)`。読むのは `b.both_from(&p.key, i)` か `b.input_from(&p.key, c)` で、何もつながっていなければ `None`。ホストが使っていない出力の音は本線で聞こえるので、本線にも書いてはいけない。初めから全部の出力を使うホストが多い：ひな形 `drums` のように、つまみで選べるようにして、初めは全部を本線へ出す。`[[input]]` を使うなら `audio.sidechain` は書かない。楽器に入力はない。コミットしたあとは、出力も入力も消せない（C03）。
 - つまみの番号は `volund.lock` に残る。ホストはこの番号で値を覚えるので、人も AI も直さず、`volund.toml` と一緒にコミットする。コミットしたら、つまみの範囲・曲線・段階の順番は変えられない（C03）。できるのは、新しい `id` で足す、消す、段階を末尾に足す、名前・説明・初めの値・単位・`smooth_ms` を直すこと。git を使っていないフォルダでは、コミットの前でも C03 になる。まだだれにも配っていなければ、`volund.lock` を消して `volund check` をやり直す。
 
 ## 3. Rust の API
@@ -277,7 +277,7 @@ volund::plugin!(KeyDuck);
 | `reset()` で消し忘れた、`prepare()` の 2 回目に前の値を使い続けた、つまみでない値（前の設定、聴いて覚えた値）が音を決めている | S05・S09・S10・S16・S18 |
 | 乱数や時刻で、書き出しのたびに音が変わる | S10・S18 |
 | `tempo` が 0 のときに割り算をした | S11 |
-| ボタンを `cx.pressed()` で聞いていない、押したあとが `process()` の回数で進む。`audio.mpe = true` なのに `touch.bend` を読まない。出す音符が `process()` の回数で決まる | S19・S20・S21 |
+| ボタンを `cx.pressed()` で聞いていない、押したあとが `process()` の回数で進む。`audio.mpe = true` なのに `touch.bend` を読まない。出す音符が `process()` の回数で決まる。一度も書かない `[[output]]` がある | S19・S20・S21・S22 |
 | モノのときに `b.io(1)` を読んだ、`b.side(c)` が `Some` かどうかで動きを変えた | S12 |
 | `memory()` が短い、始めてからの時間で進む揺れがある（`cx.grid()` から計算する） | S16・S17・S18 |
 | 端の値で音が大きくなりすぎる（+24 dBFS まで）、NaN が出る | P01 |

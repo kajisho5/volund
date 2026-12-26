@@ -2,8 +2,9 @@
 
 use crate::glue::SavedInfo;
 use crate::memory::{Buffer, NoMemory, Number};
-use crate::params::{Button, Saved, Shown, Writable};
+use crate::params::{Button, Input, Output, Saved, Shown, Writable};
 use crate::runtime::keys::Wheels;
+use crate::runtime::more::Lent;
 use crate::runtime::sending::Sender;
 use std::cell::Cell;
 
@@ -300,6 +301,7 @@ pub struct Block<'a> {
     pub(crate) input: [&'a [f32]; MAX_CHANNELS],
     pub(crate) side: Option<[&'a [f32]; MAX_CHANNELS]>,
     pub(crate) output: [&'a mut [f32]; MAX_CHANNELS],
+    pub(crate) more: Option<Lent<'a>>, // the other inputs and outputs
 }
 
 impl<'a> Block<'a> {
@@ -387,6 +389,48 @@ impl<'a> Block<'a> {
             Some(x) => Some(x),
             None => no_channel(channel, self.channels),
         }
+    }
+
+    /// One of the other outputs (`[[output]]`), as `&p.kick`. It begins silent, and is `frames()` long.
+    /// If the host does not use it, what you write here is heard in the main output
+    #[inline]
+    #[track_caller]
+    pub fn output_to(&mut self, to: &Output, channel: usize) -> &mut [f32] {
+        let (from, channels) = (self.offset, self.channels);
+        let range = from..from + self.frames();
+        match self.more.as_mut().and_then(|more| more.outputs.get_mut(to.slot)) {
+            Some(pair) if channel < channels => &mut pair[channel][range],
+            _ => no_channel(channel, channels),
+        }
+    }
+    /// Left and right of one of the other outputs at `i`. In mono, only the left is used
+    #[inline]
+    #[track_caller]
+    pub fn put_to(&mut self, to: &Output, i: usize, [l, r]: [f32; 2]) {
+        self.output_to(to, 0)[i] = l;
+        if self.channels == 2 {
+            self.output_to(to, 1)[i] = r;
+        }
+    }
+    /// One of the other inputs (`[[input]]`), as `&p.key`. `None` if nothing is connected
+    #[inline]
+    #[track_caller]
+    pub fn input_from(&self, from: &Input, channel: usize) -> Option<&'a [f32]> {
+        let more = self.more.as_ref()?;
+        if more.on >> from.slot & 1 == 0 {
+            return None;
+        }
+        match more.inputs.get(from.slot) {
+            Some(pair) if channel < self.channels => Some(&pair[channel][self.offset..self.offset + self.frames()]),
+            _ => no_channel(channel, self.channels),
+        }
+    }
+    /// Left and right of one of the other inputs at `i`. In mono, the same sound goes to both. `None` if nothing is connected
+    #[inline]
+    #[track_caller]
+    pub fn both_from(&self, from: &Input, i: usize) -> Option<[f32; 2]> {
+        let l = self.input_from(from, 0)?[i];
+        Some([l, if self.channels == 2 { self.input_from(from, 1)?[i] } else { l }])
     }
 
     /// Sample rate (Hz)

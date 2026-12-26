@@ -363,6 +363,21 @@ impl Frame {
         self.auto_db += (goal - self.auto_db) * (1.0 - (-BLOCK_SECONDS / AUTO_SECONDS).exp());
     }
 
+    /// What the other outputs are multiplied by after apply(): the Output knob, and the fade to Bypass. None if they go out as they are.
+    /// Mix, Auto gain and Delta compare with the input, which these outputs have none of
+    pub(crate) fn gains(&self, k: usize) -> Option<[f32; GRID]> {
+        if self.plain {
+            return None;
+        }
+        let p = self.board.get();
+        let mut gains = [0.0; GRID];
+        for (i, gain) in gains[..GRID - k].iter_mut().enumerate() {
+            let level = if self.has[2] { p.output.gain(i) } else { 1.0 };
+            *gain = level * (1.0 - self.bypass_fade.at(k + i));
+        }
+        Some(gains)
+    }
+
     /// The product has latency, so the dry sound is delayed too
     #[inline]
     pub(crate) fn is_late(&self) -> bool {

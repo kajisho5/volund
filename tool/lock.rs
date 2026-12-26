@@ -3,7 +3,7 @@
 use crate::files;
 use crate::git::{self, git};
 use crate::hash::{sha256, uuid};
-use crate::project::{self, Param, Project};
+use crate::project::{self, Param, Port, Project};
 use crate::report::{Done, FAILED, Problem, Report, Stop};
 use crate::rules::{Rule, Source, choice, flag, is_text, outside, shown, text};
 use crate::text::{pick, say};
@@ -18,7 +18,16 @@ const FORMAT: i64 = 1;
 
 pub struct Lock {
     pub numbers: HashMap<String, i64>, // id of the knob → number
+    pub outputs: Vec<Seat>, // in the order the host sees them
+    pub inputs: Vec<Seat>,
     ids: Ids,
+}
+
+/// The place of an output or an input beyond the main one
+#[derive(Clone, PartialEq)]
+pub struct Seat {
+    pub n: i64,
+    pub id: String,
 }
 
 /// The numbers of the product: name and value
@@ -85,6 +94,8 @@ fn product_ids(project: &Project) -> Ids {
 struct Record {
     ids: Ids,
     params: Vec<Entry>,
+    outputs: Vec<Seat>,
+    inputs: Vec<Seat>,
 }
 
 impl Record {
@@ -185,6 +196,10 @@ fn param() -> Vec<Rule> {
     ]
 }
 
+fn seat() -> Vec<Rule> {
+    param().into_iter().filter(|rule| matches!(rule.key, "n" | "id")).collect()
+}
+
 fn parse(raw: &[u8], report: &mut Report) -> Done<Record> {
     let fix = say!(
         "手で直さず、コミットしてあるものに戻す：git checkout HEAD -- {FILE}。コミットしたことがなく、まだ誰にも配っていないなら、消してもう一度実行する",
@@ -214,7 +229,7 @@ fn parse(raw: &[u8], report: &mut Report) -> Done<Record> {
         source.bad(&top, "format", problem);
         return Err(Stop(FAILED));
     }
-    source.unknown(&top, &["format", "ids", "param"]);
+    source.unknown(&top, &["format", "ids", "param", "output", "input"]);
     let table = source.table(&top, "ids");
     let native = source.table(&table, "aax_native");
     let (mut plain, codes) = (ids(), ids().split_off(6));
@@ -249,6 +264,17 @@ fn parse(raw: &[u8], report: &mut Report) -> Done<Record> {
         };
         record.params.push(Entry { n, id: id.to_string(), kind, retired: v.at("retired").flag() == Some(true) });
     }
+    for (kind, seats) in [("output", &mut record.outputs), ("input", &mut record.inputs)] {
+        for table in source.tables(&top, kind) {
+            let v = source.read(&table, &seat());
+            let (Some(n), Some(id)) = (v.at("n").whole(), v.at("id").text()) else { continue };
+            if seats.iter().any(|seat| seat.n == n || seat.id == id) {
+                let title = say!("{FILE} に、同じ番号か id が 2 つある", "repeated number or id in {FILE}");
+                source.bad(&table, "n", Problem::new("", title).found(format!("n = {n}, id = {id}")));
+            }
+            seats.push(Seat { n, id: id.to_string() });
+        }
+    }
     if source.errors > 0 { Err(Stop(FAILED)) } else { Ok(record) }
 }
 
@@ -281,7 +307,7 @@ fn committed(root: &Path, here: &Record) -> Option<Record> {
     Some(if sides.is_empty() { Record::default() } else { sides.swap_remove(chosen) })
 }
 
-fn content(ids: &Ids, params: &[Entry]) -> String {
+fn content(ids: &Ids, params: &[Entry], outputs: &[Seat], inputs: &[Seat]) -> String {
     let mut out = format!("# Written by volund. Do not edit it; commit it together with volund.toml\nformat = {FORMAT}\n\n[ids]\n");
     for (i, (key, value)) in ids.iter().enumerate() {
         if i == 6 {
@@ -298,6 +324,9 @@ fn content(ids: &Ids, params: &[Entry]) -> String {
         for (key, value) in items {
             out += &format!("{key:<5} = {value}\n");
         }
+    }
+    for (kind, seats) in [("output", outputs), ("input", inputs)] {
+        seats.iter().for_each(|Seat { n, id }| out += &format!("\n[[{kind}]]\nn     = {n}\nid    = {}\n", Value::from(id.as_str())));
     }
     out
 }
@@ -344,6 +373,34 @@ impl Breaks {
         }
         report.problem(problem.fix(fix));
     }
+}
+
+/// The numbers of the outputs or the inputs, in their order. The host knows them by their place, so one that was committed cannot go away, and a new one comes last
+fn seat_all(ports: &[Port], kind: &str, kept: &[Seat], here: &[Seat], breaks: &Breaks, report: &mut Report) -> Vec<Seat> {
+    let is_live = |seat: &&Seat| ports.iter().any(|port| port.id == seat.id);
+    for gone in kept.iter().filter(|seat| !is_live(seat)) {
+        let problem = Problem::new("C03", say!("記録にある [[{kind}]] がない：{0}", "a recorded [[{kind}]] is gone: {0}", gone.id))
+            .at(project::FILE, None)
+            .expected(format!("[[{kind}]] id = \"{}\"", gone.id))
+            .why(pick(
+                "DAW は順番で覚えているので、保存した曲で、後ろにあるものの行き先が 1 つずつずれる",
+                "the host remembers them by their place, so in saved songs everything after it would move up by one",
+            ));
+        let undo = say!("[[{kind}]] を元に戻す。使わないなら、書き込まないで残す", "restore [[{kind}]]. If it is not used any more, keep it and write nothing to it");
+        breaks.tell(report, problem, &undo, !here.contains(gone));
+    }
+    let mut all: Vec<Seat> = kept.iter().filter(is_live).cloned().collect();
+    let is_free = |seat: &&Seat| !kept.iter().any(|other| other.id == seat.id || other.n == seat.n);
+    all.extend(here.iter().filter(is_free).filter(is_live).cloned());
+    all.sort_by_key(|seat| seat.n);
+    let mut last = kept.iter().chain(&all).map(|seat| seat.n).max().unwrap_or(0);
+    for port in ports {
+        if !all.iter().any(|seat| seat.id == port.id) {
+            last += 1;
+            all.push(Seat { n: last, id: port.id.clone() });
+        }
+    }
+    all
 }
 
 /// Gives numbers to new knobs and writes them to volund.lock. Changes that break compatibility are reported as C03, and nothing is written.
@@ -404,6 +461,9 @@ pub fn update(project: &Project, report: &mut Report, force: bool) -> Done<Lock>
     let ids: Ids = fresh.into_iter().map(|(key, new)| (key, now(key).or(find(&ids, key)).map_or(new, str::to_string))).collect();
 
     let mut edited = kept.moved(&here);
+    for (kept, here) in [(&kept.outputs, &here.outputs), (&kept.inputs, &here.inputs)] {
+        edited.extend(kept.iter().filter(|seat| here.iter().any(|other| (other.id == seat.id) != (other.n == seat.n))).map(|seat| seat.id.as_str()));
+    }
     if find(&here.ids, "plugin") == find(&kept.ids, "plugin") {
         let is_same = |key, value: &str| find(&here.ids, key).is_some_and(|here| here == value || Some(here) == now(key));
         edited.extend(kept.ids.iter().filter(|(key, value)| !is_same(key, value)).map(|id| id.0));
@@ -441,9 +501,11 @@ pub fn update(project: &Project, report: &mut Report, force: bool) -> Done<Lock>
         entry.retired |= !is_live(&entry.id);
     }
     known.sort_by_key(|entry| entry.n);
+    let outputs = seat_all(&project.outputs, "output", &kept.outputs, &here.outputs, &breaks, report);
+    let inputs = seat_all(&project.inputs, "input", &kept.inputs, &here.inputs, &breaks, report);
     if report.errors() == before {
-        write(&project.root, &content(&ids, &known), report)?;
+        write(&project.root, &content(&ids, &known, &outputs, &inputs), report)?;
     }
     let numbers = known.into_iter().filter(|entry| !entry.retired).map(|entry| (entry.id, entry.n)).collect();
-    Ok(Lock { numbers, ids })
+    Ok(Lock { numbers, outputs, inputs, ids })
 }

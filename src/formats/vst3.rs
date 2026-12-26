@@ -3,8 +3,8 @@
 pub mod abi;
 mod view;
 
-use super::{Member, Members, REPLAY_SWITCH, ReplaySwitch, Unit, apart, complain, hush, list};
-use crate::glue::{Curve, ParamInfo, PluginInfo, WINDOW};
+use super::{Member, Members, Ports, REPLAY_SWITCH, ReplaySwitch, Unit, apart, complain, hush, is_wide, list};
+use crate::glue::{Curve, ParamInfo, PluginInfo, PortInfo, WINDOW};
 use crate::runtime::denormals::NoDenormals;
 use crate::runtime::engine::{Io, Place};
 use crate::runtime::inspect::{INSPECTOR, Inspector};
@@ -453,6 +453,7 @@ struct Component {
     edited: Box<[AtomicBool]>, // of the values the product decided, the ones not yet told with performEdit()
     edits: AtomicBool,        // whether there are any of them
     side_on: AtomicBool,      // whether the side-chain is connected. In VST3, all buses are inactive at first
+    ports: Ports,             // the same for the buses of [[input]] and [[output]]
     used: AtomicBool,         // whether anything has been processed since the sound was started
     rate: AtomicU64,          // the bits of an f64
 }
@@ -493,6 +494,7 @@ impl Component {
             edited: (0..params).map(|_| AtomicBool::new(false)).collect(),
             edits: AtomicBool::new(false),
             side_on: AtomicBool::new(false),
+            ports: Ports::new(false),
             used: AtomicBool::new(false),
             rate: AtomicU64::new(48000.0_f64.to_bits()),
         }));
@@ -549,13 +551,29 @@ impl Component {
     }
 
     fn channels(&self, index: i32) -> usize {
-        if index == 0 { self.unit.it.main_channels() } else { self.unit.it.side_channels() }
+        if index == 0 || is_wide(self.unit.it.info()) { self.unit.it.main_channels() } else { self.unit.it.side_channels() }
+    }
+    /// If the bus is one of `[[input]]` or `[[output]]`, which one
+    fn more(&self, media: i32, direction: i32, index: i32) -> Option<(usize, &'static PortInfo)> {
+        let info = self.unit.it.info();
+        let i = usize::try_from(index.checked_sub(1)?).ok().filter(|_| media == abi::AUDIO)?; // the main one comes first
+        Some((i, if direction == abi::INPUT { info.inputs } else { info.outputs }.get(i)?))
+    }
+    /// The arrangement asked of a product with other inputs or outputs. All of them have as many channels as the main one. "No speakers" is a request
+    /// not to use one of the others, which activateBus() says too
+    fn wide_layout(&self, inputs: &[u64], outputs: &[u64]) -> bool {
+        let count = |direction| self.buses(abi::AUDIO, direction) as usize;
+        let [main, others @ ..] = outputs else { return false };
+        let is_like = |one: &u64| *one == *main || *one == abi::NO_SPEAKERS;
+        let fits = inputs.len() == count(abi::INPUT) && outputs.len() == count(abi::OUTPUT);
+        fits && inputs.first().is_none_or(|one| one == main) && inputs.iter().skip(1).chain(others).all(is_like) && self.unit.it.layout(channels_of(*main), 0)
     }
     fn buses(&self, media: i32, direction: i32) -> i32 {
         match media {
             abi::AUDIO if direction == abi::INPUT && self.unit.it.info().instrument => 0,
             abi::AUDIO if direction == abi::INPUT && self.unit.it.info().sidechain => 2,
-            abi::AUDIO => 1,
+            abi::AUDIO if direction == abi::INPUT => 1 + self.unit.it.info().inputs.len() as i32,
+            abi::AUDIO => 1 + self.unit.it.info().outputs.len() as i32,
             abi::EVENT if direction == abi::INPUT => self.unit.it.info().notes.into(),
             abi::EVENT => self.unit.it.info().sends.into(),
             _ => 0,
@@ -659,6 +677,15 @@ impl Component {
             let outs = output.map_or(&[][..], |b| list(b.buffers.cast_const(), b.channels.max(0) as usize));
             let mut left = [null_mut(); 2];
             let io = Io::new(inputs.first().map_or(&[], sound), side.map_or(&[], sound), apart(outs, frames, &mut left));
+            let places;
+            let io = if is_wide(it.info()) {
+                let outputs = list(d.outputs.cast_const(), d.output_count.max(0) as usize);
+                let output = |i: usize| outputs.get(i + 1).map_or(&[][..], |b| list(b.buffers.cast_const(), b.channels.max(0) as usize));
+                places = self.ports.places(it.info(), frames, |i| inputs.get(i + 1).map_or(&[], sound), output);
+                io.with(&places)
+            } else {
+                io
+            };
 
             let run = |stage: &mut Stage, mut from, to| {
                 while from < to {
@@ -696,8 +723,9 @@ impl Component {
             }
             piece(stage, &mut feeds.notes, at, frames);
             rest(stage, &mut feeds.notes);
-            if let Some(b) = output {
-                (&raw mut (*d.outputs).silence).write(if stage.has_sounded() { 0 } else { all_silent(b.channels) });
+            for i in 0..d.output_count.max(0) as usize {
+                let bus = d.outputs.add(i);
+                (&raw mut (*bus).silence).write(if stage.has_sounded() { 0 } else { all_silent((*bus).channels) });
             }
         }
     }
@@ -902,12 +930,13 @@ methods! {
 
     fn bus_count(me, media: i32, direction: i32) -> i32 { me.buses(media, direction) }
     fn bus_info(me, media: i32, direction: i32, index: i32, to: *mut abi::BusInfo) -> Answer {
-        let side = index != 0;
+        let more = me.more(media, direction, index).map(|(_, port)| port.name);
+        let side = index != 0 || more.is_some();
         let info = (0..me.buses(media, direction)).contains(&index).then(|| abi::BusInfo {
             media,
             direction,
             channels: if media == abi::EVENT { 16 } else { me.channels(index) as i32 },
-            name: wide(if media == abi::EVENT { "Notes" } else if side { "Sidechain" } else if direction == abi::INPUT { "Input" } else { "Output" }),
+            name: wide(if media == abi::EVENT { "Notes" } else if let Some(name) = more { name } else if side { "Sidechain" } else if direction == abi::INPUT { "Input" } else { "Output" }),
             kind: side.into(),
             flags: if side { 0 } else { abi::IS_DEFAULT_ACTIVE },
         });
@@ -918,7 +947,9 @@ methods! {
         if !(0..me.buses(media, direction)).contains(&index) {
             return Answer::INVALID;
         }
-        if index == 1 {
+        if let Some((i, _)) = me.more(media, direction, index) {
+            me.ports.turn(direction == abi::INPUT, i, on != 0);
+        } else if index == 1 {
             me.side_on.store(on != 0, Ordering::Relaxed);
         }
         Answer::OK
@@ -929,6 +960,9 @@ methods! {
         }
         // SAFETY: as written above
         let (inputs, outputs) = unsafe { (list(inputs.cast_const(), input_count as usize), list(outputs.cast_const(), output_count as usize)) };
+        if is_wide(me.unit.it.info()) {
+            return me.wide_layout(inputs, outputs).into();
+        }
         if let (true, &[], &[output]) = (me.unit.it.info().instrument, inputs, outputs) {
             return me.unit.it.layout(channels_of(output), 0).into();
         }

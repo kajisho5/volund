@@ -121,6 +121,24 @@ typedef struct core_params {
     assert_eq!(own(&text), wanted);
 }
 
+/// The other outputs and inputs have a number each, in the order the host sees them
+#[test]
+fn other_ports() {
+    let text = format!("{}[[output]]\nid = \"kick\"\nname = \"Kick\"\n\n[[output]]\nid = \"snare\"\nname = \"Snare\"\n\n[[input]]\nid = \"key\"\nname = \"Key */\"\n", head());
+    let wanted = "\
+/* For volund_output_to() */
+enum {
+    OUTPUT_KICK = 0, /* Kick */
+    OUTPUT_SNARE = 1, /* Snare */
+};
+/* For volund_input_from() */
+enum {
+    INPUT_KEY = 0, /* Key * / */
+};
+";
+    assert!(own(&text).contains(wanted), "{}", own(&text));
+}
+
 /// Without knobs too, the struct is not empty (C does not allow that)
 #[test]
 fn no_knobs() {

@@ -2,7 +2,7 @@
 
 use super::scene::{SPEC, Scene, between, changed, example, replaced};
 use super::{errors, read};
-use crate::lock::{FILE, Lock, code, update};
+use crate::lock::{FILE, Lock, Seat, code, update};
 use crate::report::{FAILED, Problem, Report, Stop};
 use std::fs;
 
@@ -238,9 +238,10 @@ fn another_maker() {
 fn the_older_form() {
     both(|case| {
         case.write(&format!("format = 1{}", between(SPEC, "```toml\nformat = 1", "```")));
-        let (lock, report) = case.update(example(), false);
+        let (lock, report) = case.update(&with_ports("snare kick", ""), false);
         assert!(errors(&report).is_empty());
         let lock = lock.unwrap();
+        assert_eq!(ports(&lock), "kick 1, snare 2 | ");
         assert_eq!((lock.id("vst3"), lock.id("au_subtype")), ("8f1c2ad09b7e4c55a3d0e6b1f4720c9e", "FiBl"));
         assert!(case.record().contains("stereo = \"FiB2\""));
         assert_eq!(numbers(&lock), "volund.bypass 1, drive 4, volund.mix 5, volund.output 6, tone 7, shape 8");
@@ -367,6 +368,57 @@ fn a_deleted_record_comes_back() {
     fs::remove_file(case.scene.path(FILE)).unwrap();
     case.again(false);
     assert_eq!(case.record(), before);
+}
+
+/// The names in the order in which the host sees them
+fn ports(lock: &Lock) -> String {
+    let each = |seats: &[Seat]| seats.iter().map(|seat| format!("{} {}", seat.id, seat.n)).collect::<Vec<_>>().join(", ");
+    format!("{} | {}", each(&lock.outputs), each(&lock.inputs))
+}
+/// The sample with these outputs, and these inputs
+fn with_ports(outputs: &str, inputs: &str) -> String {
+    let all = |kind: &str, ids: &str| ids.split_whitespace().map(|id| format!("[[{kind}]]\nid = \"{id}\"\nname = \"{id}\"\n")).collect::<String>();
+    before("[ui]", &(all("output", outputs) + &all("input", inputs)))
+}
+
+/// A host remembers outputs and inputs by their place: nothing that was committed moves, and what is new comes last
+#[test]
+fn places_never_move() {
+    both(|case| {
+        let good = |text: &str| {
+            let (lock, report) = case.update(text, false);
+            assert!(told(&report).is_empty(), "{}", report.lines().join("\n"));
+            case.commit();
+            ports(&lock.unwrap())
+        };
+        assert_eq!(good(example()), " | ");
+        assert_eq!(good(&with_ports("kick snare", "key")), "kick 1, snare 2 | key 1");
+        let record = case.record();
+        assert_eq!(good(&with_ports("snare kick", "key")), "kick 1, snare 2 | key 1"); // another order in volund.toml
+        assert_eq!(case.record(), record);
+        assert_eq!(good(&with_ports("hat snare kick", "other key")), "kick 1, snare 2, hat 3 | key 1, other 2");
+
+        let problem = case.refused(&with_ports("hat snare", "other key"));
+        assert!(problem.title.contains("kick") && fix(&problem).contains("write nothing to it"), "{}", problem.title);
+        let problem = case.refused(&with_ports("hat snare kick", "other"));
+        assert!(problem.title.contains("[[input]]") && problem.title.contains("key"));
+        let (lock, _) = case.update(&with_ports("hat snare", "other key"), true);
+        assert_eq!(ports(&lock.unwrap()), "snare 2, hat 3 | key 1, other 2"); // a person accepted it
+    });
+}
+
+#[test]
+fn a_place_is_free_until_committed() {
+    let case = Case::new(true);
+    case.numbers(&with_ports("kick", ""));
+    case.update(&with_ports("kick snare hat", ""), false);
+    let (lock, report) = case.update(&with_ports("kick hat", ""), false);
+    assert!(errors(&report).is_empty());
+    assert_eq!(ports(&lock.unwrap()), "kick 1, hat 3 | ");
+    case.write(&replaced(&case.record(), "id    = \"kick\"", "id    = \"kock\"")); // edited by hand
+    let (lock, report) = case.again(false);
+    assert_eq!(ports(&lock.unwrap()), "kick 1, hat 3 | ");
+    assert!(told(&report)[0].title.contains("the committed numbers were restored"));
 }
 
 /// Even if the record is edited by hand, the numbers go back to the committed ones

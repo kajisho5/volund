@@ -1,0 +1,71 @@
+summary  = "{{ドラム 4 つ。1 つずつ別の出力へも送れる|Four drums. Each can go to its own output}}"
+features = ["drum"]
+
+[frame]
+output = true
+
+[[output]]
+id   = "kick"
+name = "Kick"
+
+[[output]]
+id   = "snare"
+name = "Snare"
+
+[[output]]
+id   = "closed"
+name = "Closed Hat"
+
+[[output]]
+id   = "open"
+name = "Open Hat"
+
+[[param]]
+id      = "tune"
+name    = "Tune"
+help    = "{{全部のドラムの高さ|How high all the drums are}}"
+unit    = "st"
+min     = -12.0
+max     = 12.0
+default = 0.0
+
+[[param]]
+id      = "punch"
+name    = "Punch"
+help    = "{{叩いた瞬間に、どれだけ高い所から落ちてくるか|How far the pitch falls when a drum is hit}}"
+unit    = "%"
+min     = 0.0
+max     = 100.0
+default = 60.0
+
+[[param]]
+id      = "snap"
+name    = "Snap"
+help    = "{{スネアに混ぜる雑音の量|How much noise there is in the snare}}"
+unit    = "%"
+min     = 0.0
+max     = 100.0
+default = 60.0
+
+[[param]]
+id      = "length"
+name    = "Length"
+help    = "{{鳴り終わるまでの長さ|How long the drums ring}}"
+unit    = "%"
+min     = 25.0
+max     = 400.0
+default = 100.0
+curve   = "log"
+
+[[param]]
+id      = "outputs"
+name    = "Outputs"
+help    = "{{Together は、全部を本線へ。Separate は、1 つずつ別の出力へ。DAW の側でも、その出力をつなぐ|Together sends every drum to the main output. Separate gives each its own, which you connect in the DAW}}"
+steps   = ["Together", "Separate"]
+default = "Together"
+
+[[readout]]
+id   = "out"
+name = "Out"
+kind = "output"
+look = "scope"

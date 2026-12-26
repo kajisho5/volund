@@ -17,7 +17,8 @@ const HALF: f64 = 1.0; // the length of half a song (in seconds). The first half
 
 /// Opens a song and plays it. None if the saved data cannot be read
 fn sing(b: &Bench, song: &Song) -> Done<Option<Sound>> {
-    let b = b.at(f64::from(song.rate));
+    let mut b = b.at(f64::from(song.rate));
+    b.together = true; // earlier songs had nothing connected to an output that was added later, so what it gives is still in the main one
     let mut p = b.create()?;
     if !p.load(&song.state, 4096) {
         return Ok(None);

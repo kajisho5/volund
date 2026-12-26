@@ -112,6 +112,17 @@ pub fn header(project: &Project) -> String {
         }
         product += "};\n";
     }
+    for (kind, ports) in [("output", &project.outputs), ("input", &project.inputs)] {
+        if ports.is_empty() {
+            continue;
+        }
+        product += &format!("/* For volund_{kind}_{}() */\nenum {{\n", if kind == "output" { "to" } else { "from" });
+        for (i, port) in ports.iter().enumerate() {
+            let name = names.add(format!("{}_{}", kind.to_ascii_uppercase(), member(&port.id).to_ascii_uppercase()), "_");
+            product += &format!("    {name} = {i}, /* {} */\n", comment(&port.name));
+        }
+        product += "};\n";
+    }
     if !project.actions.is_empty() {
         product += "/* For volund_pressed() and volund_progress() */\nenum {\n";
         for (i, a) in project.actions.iter().enumerate() {

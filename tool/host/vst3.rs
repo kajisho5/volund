@@ -3,7 +3,7 @@
 use super::bench::Which;
 use super::clap::places;
 use super::library::Library;
-use super::plugin::{Block, Done, Face, Finger, Fixed, Heard, Key, Letter, Module, Param, Plugin, Point, Post, CHANNELS, read_text, refused};
+use super::plugin::{Block, Done, Face, Finger, Fixed, Heard, Key, Letter, Module, Param, Plugin, Point, Post, CHANNELS, LANES, PORTS, read_text, refused};
 use super::watch::Call;
 use abi::{Answer, Object};
 use std::cell::{Cell, RefCell};
@@ -326,6 +326,7 @@ struct Vst3Plugin {
     mode: i32,
     rate: f64,
     active: bool,
+    others: usize, // the outputs beyond the main one, used or not
     changes: Fixed<Changes>,
     events: Fixed<Events>,
     sent: Fixed<Sent>,
@@ -366,6 +367,7 @@ impl Vst3Plugin {
             mode: abi::REALTIME,
             rate: 48000.0,
             active: false,
+            others: 0,
             changes: changes(&[]),
             events: events(),
             sent: sent(),
@@ -388,20 +390,31 @@ impl Vst3Plugin {
         if call!(self.component => bus_count(abi::EVENT, abi::OUTPUT)) > 0 {
             call!(self.component => activate_bus(abi::EVENT, abi::OUTPUT, 0, 1));
         }
-        if call!(self.component => bus_count(abi::AUDIO, abi::INPUT)) > 1 {
-            call!(self.component => activate_bus(abi::AUDIO, abi::INPUT, 1, side.into()));
+        for i in 1..call!(self.component => bus_count(abi::AUDIO, abi::INPUT)) {
+            call!(self.component => activate_bus(abi::AUDIO, abi::INPUT, i, side.into()));
+        }
+        self.switch_others(true);
+    }
+    fn switch_others(&self, on: bool) {
+        for i in 1..call!(self.component => bus_count(abi::AUDIO, abi::OUTPUT)) {
+            call!(self.component => activate_bus(abi::AUDIO, abi::OUTPUT, i, on.into()));
         }
     }
     fn read_buses(&mut self) -> Done<()> {
-        let [main, back, side] = [(abi::OUTPUT, 0), (abi::INPUT, 0), (abi::INPUT, 1)].map(|(direction, i)| {
+        let channels = |direction, i| {
             let there = i < call!(self.component => bus_count(abi::AUDIO, direction));
             let bus = there.then(|| ask::<abi::BusInfo>(|to| call!(self.component => bus_info(abi::AUDIO, direction, i, to)))).flatten();
-            bus.map_or(0, |bus| bus.channels.max(0) as usize)
-        });
+            bus.map(|bus| (bus.channels.max(0) as usize, read_wide(&bus.name)))
+        };
+        let [main, back, side] = [(abi::OUTPUT, 0), (abi::INPUT, 0), (abi::INPUT, 1)].map(|(direction, i)| channels(direction, i).map_or(0, |bus| bus.0));
+        let beyond = |direction| (1..PORTS as i32).map_while(|i| channels(direction, i)).collect::<Vec<_>>();
+        let (sides, others) = (beyond(abi::INPUT), beyond(abi::OUTPUT));
         let [notes, sends] = [abi::INPUT, abi::OUTPUT].map(|direction| call!(self.component => bus_count(abi::EVENT, direction)) > 0);
-        if !(1..=CHANNELS).contains(&main) || !(back == main || back == 0 && notes) || side > CHANNELS {
+        if !(1..=CHANNELS).contains(&main) || !(back == main || back == 0 && notes) || side > CHANNELS || sides.iter().any(|bus| bus.0 != side) || others.iter().any(|bus| bus.0 != main) {
             return refused("getBusInfo");
         }
+        (self.face.sides, self.face.others, self.others) = (sides.len(), others.len(), others.len());
+        self.face.names = others.into_iter().map(|bus| bus.1).collect();
         (self.face.channels, self.face.inputs, self.face.outputs, self.face.notes, self.face.sends, self.face.side_channels) = (main, back, main, notes, sends, side);
         Ok(())
     }
@@ -439,14 +452,21 @@ impl Plugin for Vst3Plugin {
 
     fn layout(&mut self, channels: usize, side_channels: usize, connected: bool) -> Done<bool> {
         let speakers = |n| if n == 2 { abi::STEREO } else { abi::MONO };
-        let (mut inputs, mut output) = ([speakers(channels), speakers(side_channels)], speakers(channels));
-        let count = i32::from(self.face.inputs > 0) + i32::from(self.face.side_channels > 0);
-        if call!(self.processor => set_bus_arrangements(inputs.as_mut_ptr(), count, &mut output, 1)) != Answer::OK {
+        let mut inputs = [speakers(side_channels); PORTS];
+        inputs[0] = speakers(channels);
+        let mut outputs = [speakers(channels); PORTS];
+        let count = usize::from(self.face.inputs > 0) + self.face.sides;
+        if call!(self.processor => set_bus_arrangements(inputs.as_mut_ptr(), count as i32, outputs.as_mut_ptr(), 1 + self.others as i32)) != Answer::OK {
             return Ok(false);
         }
         self.connect(connected);
         self.read_buses()?;
         Ok((self.face.channels, self.face.side_channels) == (channels, side_channels))
+    }
+
+    fn use_others(&mut self, on: bool) {
+        self.face.others = if on { self.others } else { 0 };
+        self.switch_others(on);
     }
 
     fn set(&mut self, values: &[f64]) {
@@ -509,20 +529,27 @@ impl Plugin for Vst3Plugin {
         self.events.data.replace(keys.to_vec());
         self.sent.data.begin(frames);
 
-        let Face { channels, inputs: own, side_channels, notes, sends, .. } = self.face;
-        let bus = |to: &mut [*mut f32; CHANNELS], channels: usize| abi::BusBuffers { channels: channels as i32, silence: 0, buffers: to.as_mut_ptr() };
-        // by the rules, an input that is not connected gets a list without places
-        let mut key = side.map_or([null_mut(); CHANNELS], |side| places(side, side_channels));
-        let (mut main, mut out) = (places(input, channels), output.map(<[f32]>::as_mut_ptr));
-        let (mut inputs, mut outputs) = ([bus(&mut main, channels), bus(&mut key, side_channels)], bus(&mut out, channels));
+        let Face { channels, inputs: own, side_channels, sides, others: used, notes, sends, .. } = self.face;
+        let bus = |to: &mut [*mut f32]| abi::BusBuffers { channels: to.len() as i32, silence: 0, buffers: to.as_mut_ptr() };
+        // by the rules, one that is not connected gets a list without places
+        let mut key = side.map_or([null_mut(); LANES], places);
+        let (mut main, mut out) = (places(input), output.map(<[f32]>::as_mut_ptr));
+        out[channels * (1 + used)..].fill(null_mut());
+        let [mut inputs, mut outputs] = std::array::from_fn(|_| std::array::from_fn::<_, PORTS, _>(|_| bus(&mut [])));
+        let first = usize::from(own > 0);
+        if own > 0 {
+            inputs[0] = bus(&mut main[..channels]);
+        }
+        inputs[first..].iter_mut().zip(key.chunks_mut(side_channels.max(1))).take(sides).for_each(|(to, lanes)| *to = bus(lanes));
+        outputs.iter_mut().zip(out.chunks_mut(channels)).take(1 + self.others).for_each(|(to, lanes)| *to = bus(lanes));
         let mut data = abi::ProcessData {
             mode: self.mode,
             sample_size: abi::SAMPLE_32,
             frames: frames as i32,
-            input_count: i32::from(own > 0) + i32::from(side_channels > 0),
-            output_count: 1,
+            input_count: (first + sides) as i32,
+            output_count: 1 + self.others as i32,
             inputs: inputs.as_mut_ptr(),
-            outputs: &mut outputs,
+            outputs: outputs.as_mut_ptr(),
             in_changes: self.changes.object(),
             out_changes: self.changes.object(),
             in_events: if notes { self.events.object() } else { null_mut() },

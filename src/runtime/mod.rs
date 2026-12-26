@@ -14,6 +14,7 @@ pub(crate) mod inspect;
 pub(crate) mod instance;
 pub(crate) mod keys;
 pub(crate) mod knobs;
+pub(crate) mod more;
 pub(crate) mod print;
 pub(crate) mod reels;
 pub(crate) mod replay;

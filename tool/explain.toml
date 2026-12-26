@@ -402,6 +402,22 @@ for i in 0..b.frames() {
     // ...
 }"""
 
+
+[S22]
+title = ["足した出力が、鳴らない", "Another output does not sound"]
+why = [
+  "volund.toml に [[output]] と書いてあるが、process() がそこへ何も書いていない。DAW には出力が見えるので、つないだ人には無音が届く。",
+  "volund.toml has an [[output]], but process() never writes to it. The DAW shows the output, and whoever connects it hears nothing.",
+]
+fix = [
+  "process() で、b.put_to(&p.名前, i, [左, 右]) か b.output_to(&p.名前, チャンネル) に書く。つまみで切り替えるときは、選べる設定のどれかで鳴ればよい。使わないなら [[output]] を消す（コミットしたあとは C03 が止める）。",
+  "Write to it in process(), with b.put_to(&p.name, i, [left, right]) or b.output_to(&p.name, channel). If a knob switches it, it is enough that it sounds with one of the settings. If the product does not use it, remove the [[output]] (once it is committed, C03 stops you).",
+]
+example = """
+for i in 0..b.frames() {
+    b.put_to(&p.kick, i, self.kick.next());
+    b.put_to(&p.snare, i, self.snare.next());
+}"""
 [S19]
 title = ["窓のボタンを押したあとの動きがおかしい", "Pressing a button in the window does not work as it should"]
 why = [

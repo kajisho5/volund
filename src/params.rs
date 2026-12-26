@@ -216,6 +216,32 @@ impl Button {
     }
 }
 
+/// An output beyond the main one (`[[output]]` in `volund.toml`). Write to it with [`Block::output_to`](crate::Block::output_to)
+#[derive(Clone, Copy, Debug)]
+pub struct Output {
+    pub(crate) slot: usize,
+}
+
+impl Output {
+    #[doc(hidden)]
+    pub const fn new(slot: usize) -> Self {
+        Output { slot }
+    }
+}
+
+/// An input beyond the main one (`[[input]]` in `volund.toml`). Read it with [`Block::input_from`](crate::Block::input_from)
+#[derive(Clone, Copy, Debug)]
+pub struct Input {
+    pub(crate) slot: usize,
+}
+
+impl Input {
+    #[doc(hidden)]
+    pub const fn new(slot: usize) -> Self {
+        Input { slot }
+    }
+}
+
 /// Numbers that are saved with the product and are not knobs, such as a learned profile (`[[saved]]` in `volund.toml`).
 /// Change them with [`Context::keep`](crate::Context::keep)
 #[derive(Clone, Debug)]

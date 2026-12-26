@@ -1,7 +1,7 @@
 //! The workbench of the checks: puts the same sound and the same knob movements through the plug-in under many conditions
 
 use super::look;
-use super::plugin::{Block, CHANNELS, Done, Finger, Key, Module, Param, Plugin, Point, Stop, Transport};
+use super::plugin::{Block, Done, Finger, Key, LANES, Module, Param, Plugin, Point, Stop, Transport};
 use crate::text::say;
 use super::watch::thread_time;
 use std::cell::RefCell;
@@ -58,7 +58,7 @@ impl Sound {
     pub fn top(&self) -> f32 {
         self.peak(0..self.frames())
     }
-    fn part(&self, at: usize, frames: usize) -> [&[f32]; CHANNELS] {
+    fn part<const N: usize>(&self, at: usize, frames: usize) -> [&[f32]; N] {
         std::array::from_fn(|c| self.channels.get(c).map_or(&[][..], |x| &x[at..at + frames]))
     }
 }
@@ -66,10 +66,14 @@ impl Sound {
 /// The shortest and the longest note (in seconds)
 const NOTE: (f64, f64) = (0.06, 0.56);
 
+/// Kick, snare, closed hat and open hat
+pub const DRUMS: [u8; 4] = [36, 38, 42, 46];
+
 /// The notes to play. Where there is sound, they are pressed on top of each other to form chords, and where the sound ends, all of them are released.
 /// The times line up with neither blocks nor the grid. They are decided in seconds and then turned into samples, so it is the same song at every rate.
-/// With `moves`, the finger on every key moves as well. The notes stay the same
-pub fn phrase(sound: &Sound, rate: f64, moves: bool) -> Vec<Key> {
+/// With `moves`, the finger on every key moves as well. The notes stay the same.
+/// For `drums`, it begins with the keys that nearly every drum kit has ([`DRUMS`]), and goes on with any key from 35 to 59, where drums are by custom
+pub fn phrase(sound: &Sound, rate: f64, moves: bool, drums: bool) -> Vec<Key> {
     const QUIET: usize = 64; // this many 0s in a row are silence
     const NOTES: [u8; 7] = [0, 3, 5, 7, 10, 12, 15];
     let (mut r, mut all, mut at, mut hand) = (Random::new(77), Vec::new(), 0, Random::new(78));
@@ -83,10 +87,11 @@ pub fn phrase(sound: &Sound, rate: f64, moves: bool) -> Vec<Key> {
         }
         let sample = |seconds: f64| start + (seconds * rate).round() as usize;
         let mut time = 0.0; // seconds counted from start
+        let mut first = DRUMS.into_iter();
         let mut held: Vec<(f64, u8)> = Vec::new(); // the time of the release, and the key
         while sample(time) < end {
             // uses the same number of random numbers even in a round that does not play
-            let key = 41 + NOTES[r.below(NOTES.len())] + 12 * r.below(3) as u8;
+            let key = if drums { first.next().unwrap_or(35 + r.below(25) as u8) } else { 41 + NOTES[r.below(NOTES.len())] + 12 * r.below(3) as u8 };
             let [force, long, wait] = [0.25 + 0.75 * r.unit(), NOTE.0 + (NOTE.1 - NOTE.0) * r.unit(), 0.03 + 0.12 * r.unit()];
             if sample(time) < last && !held.iter().any(|one| one.1 == key) {
                 all.push(Key::press(sample(time), key, force as f32));
@@ -232,6 +237,7 @@ pub struct Options {
     pub saves: bool,          // the product has [[saved]]
     pub mpe: bool,            // the product receives the movements of each finger
     pub silent: bool,         // the product only sends notes
+    pub drums: bool,          // each key is another drum
     pub look: look::Wish,     // the window to draw
 }
 
@@ -311,7 +317,7 @@ pub fn play_in(p: &mut dyn Plugin, take: &Take, blocks: &[usize]) -> Done<Sound>
 /// The sound that came out, and the time spent in process() alone
 pub fn timed(p: &mut dyn Plugin, take: &Take, blocks: &[usize]) -> Done<(Sound, u64)> {
     let total = take.input.frames();
-    let mut out = Sound::silence(p.face().channels, total);
+    let mut out = Sound::silence(p.face().channels * (1 + p.face().others), total);
     let mut automation = Automation::new(&take.curves, p.draws_lines(), take.from);
     let (mut points, mut keys, mut spent, mut at) = (Vec::new(), Vec::new(), 0, 0);
     let mut left = &take.keys[..];
@@ -325,7 +331,7 @@ pub fn timed(p: &mut dyn Plugin, take: &Take, blocks: &[usize]) -> Done<(Sound, 
         keys.clear();
         keys.extend(now.iter().map(|key| Key { time: key.time - at, ..*key }));
         left = later;
-        let mut output = <[&mut [f32]; CHANNELS]>::default();
+        let mut output = <[&mut [f32]; LANES]>::default();
         output.iter_mut().zip(&mut out.channels).for_each(|(to, x)| *to = &mut x[at..at + frames]);
         let block = Block {
             frames,
@@ -353,6 +359,9 @@ pub struct Bench<'a> {
     pub params: Vec<Param>,
     pub channels: usize,
     pub side_channels: usize,
+    pub sides: usize,  // inputs beyond the main one
+    pub others: usize, // outputs beyond the main one
+    pub names: Vec<String>, // of those
     pub inputs: usize, // audio inputs. 0 for an instrument
     pub notes: bool,
     pub sends: bool,  // it sends notes
@@ -360,6 +369,8 @@ pub struct Bench<'a> {
     /// Whether a Job of the product waits for its answer, as in a bounce. The checks run much faster than the sound plays, so without it the sound would depend on the speed of the PC.
     /// Off for the checks that measure time or look at the audio thread itself
     pub patient: bool,
+    /// Whether the outputs beyond the main one stay unused, so that everything comes out of the main one
+    pub together: bool,
     pub mix: Option<usize>,
     pub bypass: Option<usize>,
     pub framed: Vec<bool>,   // is it a knob of the common frame?
@@ -375,11 +386,15 @@ impl<'a> Bench<'a> {
             module,
             channels,
             side_channels,
+            sides: p.face().sides,
+            others: p.face().others,
+            names: p.face().names.clone(),
             inputs,
             notes,
             sends,
             silent: options.silent || p.face().outputs == 0,
             patient: false,
+            together: false,
             mix: params.iter().rposition(|p| Some(p.id) == options.mix),
             bypass: params.iter().rposition(|p| p.bypass),
             framed: params.iter().map(|p| options.frame.contains(&p.id)).collect(),
@@ -411,6 +426,10 @@ impl<'a> Bench<'a> {
         Ok(bench)
     }
 
+    /// The channels that come out: those of the main output, and then those of each other one
+    pub fn lanes(&self) -> usize {
+        self.channels * if self.together { 1 } else { 1 + self.others }
+    }
     pub fn rate(&self) -> f64 {
         self.options.rate
     }
@@ -431,6 +450,10 @@ impl<'a> Bench<'a> {
     pub fn seconds(&self, frames: usize) -> f64 {
         frames as f64 / self.rate()
     }
+    /// Looks at the same product with everything coming out of the main output
+    pub fn joined(&self) -> Self {
+        Bench { together: true, ..self.clone() }
+    }
     /// Looks at the same product at another rate
     pub fn at(&self, rate: f64) -> Self {
         let mut other = self.clone();
@@ -439,7 +462,10 @@ impl<'a> Bench<'a> {
     }
 
     pub fn create(&self) -> Done<Box<dyn Plugin + 'a>> {
-        let p = self.module.create()?;
+        let mut p = self.module.create()?;
+        if self.together {
+            p.use_others(false);
+        }
         if let Some(it) = p.face().inspector {
             // SAFETY: the interface exists until the plug-in is gone
             unsafe { (it.as_ref().patient)(it.as_ref().this, self.patient.into()) };
@@ -498,7 +524,7 @@ impl<'a> Bench<'a> {
     /// Plays from sample `from` of the song, at tempo 120. If there is a sidechain input, other noise is connected to it (silent wherever the input is silent).
     /// For a product that receives notes, plays where the input sounds, and releases all of them where it becomes silent
     pub fn take_from(&self, input: Sound, from: i64) -> Take {
-        let mut side = Sound::noise(self.side_channels, input.frames(), 1000);
+        let mut side = Sound::noise(self.side_channels * self.sides, input.frames(), 1000);
         for i in (0..side.frames()).filter(|i| input.channels.iter().all(|x| x[*i] == 0.0)) {
             side.channels.iter_mut().for_each(|x| x[i] = 0.0);
         }
@@ -508,7 +534,7 @@ impl<'a> Bench<'a> {
             let (beat, meter) = (at as f64 / rate * now.tempo / 60.0, f64::from(now.numerator));
             Transport { beat, bar: (beat / meter).floor() * meter, ..now }
         };
-        let keys = if self.notes { phrase(&input, rate, self.options.mpe) } else { Vec::new() };
+        let keys = if self.notes { phrase(&input, rate, self.options.mpe, self.options.drums) } else { Vec::new() };
         Take { input, side, keys, curves: Vec::new(), from, transport: Rc::new(transport) }
     }
 

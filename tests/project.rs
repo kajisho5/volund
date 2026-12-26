@@ -149,10 +149,33 @@ static MISTAKES: LazyLock<Vec<Mistake>> = LazyLock::new(|| {
         ("half a saved number", "[ui]", "[[saved]]\nid = \"a\"\ncount = 1.5\n[ui]".into(), "C01", "count = 1.5", "whole number"),
         ("too many saved numbers", "[ui]", "[[saved]]\nid = \"a\"\ncount = 4097\n[ui]".into(), "C01", "count = 4097", "1 to 4096"),
         ("9 rows of saved numbers", "[ui]", (0..9).map(|i| format!("[[saved]]\nid = \"a{i}\"\n")).collect::<String>() + "[ui]", "C01", "[[saved]]", "up to 8"),
+        ("repeated output ids", "[ui]", "[[output]]\nid = \"a\"\nname = \"A\"\n[[output]]\nid = \"a\" # 2\nname = \"B\"\n[ui]".into(), "C02", "# 2", "repeated"),
+        ("an output id that is the same as a knob", "[ui]", "[[output]]\nid = \"drive\" # 2\nname = \"A\"\n[ui]".into(), "C02", "# 2", "the same as"),
+        ("an input id that is the same as an output", "[ui]", "[[output]]\nid = \"a\"\nname = \"A\"\n[[input]]\nid = \"a\" # 2\nname = \"B\"\n[ui]".into(), "C02", "# 2", "the same as"),
+        ("an output name that does not fit", "[ui]", format!("[[output]]\nid = \"a\"\nname = \"{}\"\n[ui]", "a".repeat(33)), "C01", "name = \"aaa", "32"),
+        ("16 outputs", "[ui]", (0..16).map(|i| format!("[[output]]\nid = \"a{i}\"\nname = \"A\"\n")).collect::<String>() + "[ui]", "C01", "[[output]]", "up to 15"),
+        ("an input next to a sidechain", "sidechain = false", "sidechain = true\n[[input]] # 2\nid = \"a\"\nname = \"A\"".into(), "C01", "# 2", "make it the first [[input]]"),
     ];
     rows.into_iter().map(|(name, old, new, code, line, said)| (name, old.to_string(), new, code, line, said)).collect()
 });
 static DRIVE_LINE: LazyLock<String> = LazyLock::new(|| format!("help    = {DRIVE_HELP}\n"));
+
+/// An instrument has no input for sound, and a product that only sends notes has no sound at all
+#[test]
+fn ports_without_sound() {
+    let one = |feature: &str, kind: &str| {
+        let text = replaced(&changed("[\"distortion\"]", &format!("[{feature:?}]")), "[ui]", &format!("[[{kind}]]\nid = \"a\"\nname = \"A\"\n[ui]"));
+        // neither has a Mix
+        let text = [text.split("[frame]").next().unwrap(), &text[text.find("[[param]]").unwrap()..]].concat();
+        let text = replaced(&text, ", \"volund.mix\", \"volund.output\"", "");
+        Scene::with(&text).json(&["check"], if (feature, kind) == ("synthesizer", "output") { 0 } else { 2 })
+    };
+    assert_eq!(one("synthesizer", "output").at("problems").list(), []);
+    for (feature, kind) in [("synthesizer", "input"), ("note-effect", "input"), ("note-effect", "output")] {
+        let data = one(feature, kind);
+        assert!(errors(&data).iter().any(|problem| crate::text(problem, "fix").contains(&format!("remove [[{kind}]]"))), "{feature} {kind}\n{}", data.pretty());
+    }
+}
 
 /// The code and the line of the mistake are right, and the message has a clue to the cause or the fix
 #[test]
@@ -315,8 +338,8 @@ fn every_problem_at_once() {
 fn what_must_be_written() {
     let top = "plugin.id plugin.name plugin.version plugin.summary plugin.features maker.name maker.code";
     let more = "param.id param.name param.help param.min param.max param.default page.name page.params readout.id readout.name \
-                action.id action.name action.help saved.id temper.allow.check temper.allow.value temper.allow.reason";
-    for (text, items) in [("", top.to_string()), ("[[param]]\n[[page]]\n[[readout]]\n[[action]]\n[[saved]]\n[[temper.allow]]\n", format!("{top} {more}"))] {
+                action.id action.name action.help saved.id output.id output.name input.id input.name temper.allow.check temper.allow.value temper.allow.reason";
+    for (text, items) in [("", top.to_string()), ("[[param]]\n[[page]]\n[[readout]]\n[[action]]\n[[saved]]\n[[output]]\n[[input]]\n[[temper.allow]]\n", format!("{top} {more}"))] {
         let data = Scene::with(text).json(&["check"], 2);
         let mut said: Vec<_> = errors(&data).into_iter().map(|problem| crate::text(problem, "title").to_string()).collect();
         let mut wanted: Vec<_> = items.split_whitespace().map(|item| format!("{item} is missing")).collect();

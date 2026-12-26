@@ -15,7 +15,7 @@ use std::path::{Path, PathBuf};
 use std::sync::LazyLock;
 
 /// Every item the host looks at, apart from S02 (which looks at the same things at other rates)
-const HOST: &str = "S01,S03,S04,S05,S06,S07,S08,S09,S10,S11,S12,S13,S16,S17,S18,S19,S20,S21,P01,P02,P03,P06,R01,R05,U02,U04";
+const HOST: &str = "S01,S03,S04,S05,S06,S07,S08,S09,S10,S11,S12,S13,S16,S17,S18,S19,S20,S21,S22,P01,P02,P03,P06,R01,R05,U02,U04";
 /// These cannot be seen in plugins not made with VOLUND, or in products that move their knobs themselves
 const REPLAY: [&str; 3] = ["S16", "S17", "S18"];
 /// In plugins not made with VOLUND, the inside of the window cannot be seen either
@@ -179,6 +179,7 @@ fn make(root: &Path, name: &str, sources: &Path, here: &Path) {
         "button" | "button_unread" | "button_uneven" | "button_allocates" => buttoned(),
         "touch_unread" => format!("{SETTINGS}\n[audio]\nmidi_in = true\nmpe = true\n"),
         "letters_none" | "letters_uneven" => format!("{SETTINGS}\n[audio]\nmidi_out = true\n"),
+        "output_silent" => format!("{SETTINGS}\n[[output]]\nid = \"extra\"\nname = \"Extra\"\n"),
         "button_keeps" | "button_forgets" => buttoned() + "\n[[saved]]\nid = \"level\"\ndefault = 0.5\n",
         "first" => first(),
         _ if name.starts_with("next_") => {
@@ -252,7 +253,7 @@ fn fails(name: &str, wanted: &str) {
         assert!(found.contains("CLAP") && (is_clap || found.contains("VST3")), "{found}");
     }
     let unseen: &[&str] = match name {
-        "job" | "button_keeps" | "button_forgets" | "touch_unread" | "letters_none" | "letters_uneven" => &["S16", "S18"],
+        "job" | "button_keeps" | "button_forgets" | "touch_unread" | "letters_none" | "letters_uneven" | "output_silent" => &["S16", "S18"],
         _ if is_raw(name) || name == "writes" => &REPLAY,
         _ => &[],
     };
@@ -260,7 +261,8 @@ fn fails(name: &str, wanted: &str) {
     let buttons: &[&str] = if name.starts_with("button") { &[] } else { &["S19"] };
     let fingers: &[&str] = if name == "touch_unread" { &[] } else { &["S20"] };
     let letters: &[&str] = if name.starts_with("letters") { &[] } else { &["S21"] };
-    assert_eq!(codes(data.at("skipped")), unseen.iter().chain(window).chain(buttons).chain(fingers).chain(letters).chain(UNCOUNTED).copied().collect(), "{}", data.pretty());
+    let outputs: &[&str] = if name.starts_with("output") { &[] } else { &["S22"] };
+    assert_eq!(codes(data.at("skipped")), unseen.iter().chain(window).chain(buttons).chain(fingers).chain(letters).chain(outputs).chain(UNCOUNTED).copied().collect(), "{}", data.pretty());
 }
 
 macro_rules! samples {
@@ -297,6 +299,7 @@ samples! { BROKEN broken:
     memory "S16 S17 S18",
     mono "S12",
     no_sound "S03",
+    output_silent "S22",
     rate_change "S09",
     reset "S05 S16 S18",
     sidechain "S12",
@@ -486,7 +489,7 @@ fn everything() {
     let scene = product("good");
     let data = without_validators(&scene, &[]);
     let count = 21 + UNCOUNTED.len();
-    assert_eq!(summary(&data), format!("50 checks: {} passed, 0 failed, {count} skipped", 50 - count));
+    assert_eq!(summary(&data), format!("51 checks: {} passed, 0 failed, {count} skipped", 51 - count));
     let skipped = data.at("skipped").list();
     assert_eq!(skipped.len(), count);
     assert!(skipped.iter().any(|one| text(one, "code") == "F01" && text(one, "reason").contains("VOLUND_CLAP_VALIDATOR")));

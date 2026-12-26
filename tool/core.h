@@ -86,11 +86,14 @@ typedef struct volund_block {
     uint32_t frames;       /* 1 to 32 */
     uint32_t channels;     /* 1 or 2 */
     uint32_t offset;       /* where in the cell it starts (0 to 31) */
+    uint32_t on;           /* these three are for volund_input_from() and volund_output_to() */
+    const float *inputs;
+    float *outputs;
 } volund_block;
 
 /* If this line does not compile, the compiler lays the types out differently from VOLUND: it is for a system that VOLUND does not know */
 typedef char volund_layout[sizeof(void *) == 8 && sizeof(bool) == 1 && sizeof(volund_knob) == 40 && sizeof(volund_saved) == 24 && sizeof(volund_setup) == 16 &&
-                                   sizeof(volund_transport) == 40 && sizeof(volund_note) == 24 && sizeof(volund_touch) == 16 && sizeof(volund_context) == 24 && sizeof(volund_block) == 72
+                                   sizeof(volund_transport) == 40 && sizeof(volund_note) == 24 && sizeof(volund_touch) == 16 && sizeof(volund_context) == 24 && sizeof(volund_block) == 88
                                ? 1
                                : -1];
 
@@ -159,6 +162,15 @@ static inline void volund_send(const volund_context *cx, const volund_note *note
 /* The same at sample `i` of this stretch */
 static inline void volund_send_at(const volund_block *b, uint32_t i, const volund_note *note) {
     b->cx->door->send(b->cx, i, note);
+}
+
+/* One of the other outputs, as OUTPUT_KICK: `frames` samples of one channel, silent at first. If the host does not use it, what you write here is heard in the main output */
+static inline float *volund_output_to(const volund_block *b, uint32_t output, uint32_t channel) {
+    return b->outputs + (output * 2 + channel) * 32 + b->offset;
+}
+/* One of the other inputs, as INPUT_KEY. NULL if nothing is connected */
+static inline const float *volund_input_from(const volund_block *b, uint32_t input, uint32_t channel) {
+    return b->on >> input & 1 ? b->inputs + (input * 2 + channel) * 32 + b->offset : NULL;
 }
 
 /* ---- The DSP parts: filters, compressors, reverb and so on ----

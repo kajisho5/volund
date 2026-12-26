@@ -78,6 +78,13 @@ pub struct Saved {
     pub default: f64,
 }
 
+/// `[[output]]` or `[[input]]`: one beyond the main one
+#[derive(Clone, Debug)]
+pub struct Port {
+    pub id: String,
+    pub name: String,
+}
+
 #[derive(Clone, Debug)]
 pub struct Page {
     pub name: String,
@@ -109,6 +116,8 @@ pub struct Project {
     pub mono: bool,
     pub stereo: bool,
     pub sidechain: bool,
+    pub inputs: Vec<Port>,
+    pub outputs: Vec<Port>,
     pub notes: bool,      // receives notes
     pub mpe: bool,        // and the movements of each finger
     pub sends: bool,      // sends notes
@@ -375,6 +384,9 @@ pub fn saved() -> Vec<Rule> {
     let count = pick("1〜4096 の整数", "a whole number from 1 to 4096");
     let test = |value: &Value| value.number().is_some_and(|n| n.fract() == 0.0 && (1.0..=4096.0).contains(&n));
     vec![id("profile"), Rule::new("count", count, "64", test).or(1.0), Rule::new("default", finite(), "0.0", is_finite).or(0.0)]
+}
+pub fn port() -> Vec<Rule> {
+    vec![id("kick"), text("name", 32, "Kick").need()]
 }
 fn ui() -> Vec<Rule> {
     let size = pick("[幅, 高さ]。どちらも 200〜4000", "[width, height], from 200 to 4000");
@@ -689,11 +701,13 @@ fn read_pages(source: &mut Source, tables: &[Section], params: &[Param]) -> Vec<
 
 /// The number of measured values that can be shown in the window. The same number for buttons and for [[saved]]
 const MAX_READOUTS: usize = 8;
+/// The number of outputs, and of inputs, beyond the main one
+pub const MAX_PORTS: usize = 15;
 
-fn count_up(source: &mut Source, tables: &[Section], name: &str) {
-    if let Some(more) = tables.get(MAX_READOUTS) {
+fn count_up(source: &mut Source, tables: &[Section], name: &str, most: usize) {
+    if let Some(more) = tables.get(most) {
         let title = say!("[[{name}]] が多すぎる（{} 個）", "too many [[{name}]] tables ({})", tables.len());
-        let problem = Problem::new("", title).found(tables.len().to_string()).expected(say!("{MAX_READOUTS} 個まで", "up to {MAX_READOUTS}"));
+        let problem = Problem::new("", title).found(tables.len().to_string()).expected(say!("{most} 個まで", "up to {most}"));
         source.bad(more, "", problem.fix(pick("ここから後ろを減らす", "remove some from here on")));
     }
 }
@@ -703,7 +717,7 @@ fn repeated(source: &mut Source, at: &Section, id: &str) {
 }
 
 fn read_readouts(source: &mut Source, tables: &[Section], members: &mut Owners) -> Vec<Readout> {
-    count_up(source, tables, "readout");
+    count_up(source, tables, "readout", MAX_READOUTS);
     let mut readouts: Vec<Readout> = Vec::new();
     for at in tables {
         let v = source.read(at, &readout());
@@ -756,7 +770,7 @@ fn read_readouts(source: &mut Source, tables: &[Section], members: &mut Owners) 
 }
 
 fn read_actions(source: &mut Source, tables: &[Section], members: &mut Owners) -> Vec<Action> {
-    count_up(source, tables, "action");
+    count_up(source, tables, "action", MAX_READOUTS);
     let mut actions: Vec<Action> = Vec::new();
     for at in tables {
         let v = source.read(at, &action());
@@ -773,7 +787,7 @@ fn read_actions(source: &mut Source, tables: &[Section], members: &mut Owners) -
 }
 
 fn read_saved(source: &mut Source, tables: &[Section], members: &mut Owners) -> Vec<Saved> {
-    count_up(source, tables, "saved");
+    count_up(source, tables, "saved", MAX_READOUTS);
     let mut all: Vec<Saved> = Vec::new();
     for at in tables {
         let v = source.read(at, &saved());
@@ -785,6 +799,27 @@ fn read_saved(source: &mut Source, tables: &[Section], members: &mut Owners) -> 
         take(source, at, names::member(id), members); // goes into Params
         let number = |key| v.at(key).number().unwrap_or_default();
         all.push(Saved { id: id.into(), count: number("count") as usize, default: number("default") });
+    }
+    all
+}
+
+/// `kind` is output or input. `trouble` says why the product cannot have any, and what to do then
+fn read_ports(source: &mut Source, tables: &[Section], kind: &str, trouble: Option<(&str, String)>, members: &mut Owners) -> Vec<Port> {
+    count_up(source, tables, kind, MAX_PORTS);
+    if let (Some(first), Some((why, fix))) = (tables.first(), trouble) {
+        let problem = Problem::new("", say!("この製品では [[{kind}]] を使えない", "[[{kind}]] does not work in this product"));
+        source.bad(first, "", problem.why(why).fix(fix));
+    }
+    let mut all: Vec<Port> = Vec::new();
+    for at in tables {
+        let v = source.read(at, &port());
+        let Some(id) = v.at("id").text() else { continue };
+        if all.iter().any(|other| other.id == id) {
+            repeated(source, at, id);
+            continue;
+        }
+        take(source, at, names::member(id), members); // goes into Params
+        all.push(Port { id: id.into(), name: string(v.at("name")) });
     }
     all
 }
@@ -816,7 +851,7 @@ pub fn load(root: &Path, report: &mut Report) -> Done<Project> {
     source.homes = known.iter().map(|(name, rules)| (*name, rules.iter().map(|rule| rule.key).collect())).collect();
 
     let top = outside(&top);
-    let others = ["param", "page", "readout", "action", "saved", "temper", "sign", "ship", "license"];
+    let others = ["param", "page", "readout", "action", "saved", "output", "input", "temper", "sign", "ship", "license"];
     source.unknown(&top, &known.iter().map(|table| table.0).chain(others).collect::<Vec<_>>());
     let tables = known.each_ref().map(|(name, _)| source.table(&top, name));
     let mut read = |i: usize| source.read(&tables[i], &known[i].1);
@@ -894,6 +929,22 @@ pub fn load(root: &Path, report: &mut Report) -> Done<Project> {
     let actions = read_actions(source, &buttons, &mut members);
     let kept = source.tables(&top, "saved");
     let saved = read_saved(source, &kept, &mut members);
+    let no_audio = say!("{NOTES_ONLY} には音の出入りがない", "a {NOTES_ONLY} has no audio");
+    let listed_ports = source.tables(&top, "output");
+    let trouble = silent.then(|| (no_audio.as_str(), say!("[[output]] を消す", "remove [[output]]")));
+    let outputs = read_ports(source, &listed_ports, "output", trouble, &mut members);
+    let listed_ports = source.tables(&top, "input");
+    let trouble = if silent {
+        Some((no_audio.as_str(), say!("[[input]] を消す", "remove [[input]]")))
+    } else if instrument {
+        Some((pick("楽器には音の入力がない", "an instrument has no audio input"), say!("[[input]] を消す", "remove [[input]]")))
+    } else if is_on(a.at("sidechain")) {
+        let why = pick("audio.sidechain = true は、入力が 1 つだけのときの書き方", "audio.sidechain = true is the way to write it when there is only one");
+        Some((why, say!("sidechain を消して、最初の [[input]] にする", "remove sidechain, and make it the first [[input]]")))
+    } else {
+        None
+    };
+    let inputs = read_ports(source, &listed_ports, "input", trouble, &mut members);
     let window = source.read(&tables[6], &known[6].1);
     source.read(&tables[7], &known[7].1);
     let temper = source.table(&top, "temper");
@@ -931,6 +982,8 @@ pub fn load(root: &Path, report: &mut Report) -> Done<Project> {
         mono: has("mono"),
         stereo: has("stereo"),
         sidechain: is_on(a.at("sidechain")),
+        inputs,
+        outputs,
         notes: instrument || silent || is_on(a.at("midi_in")),
         mpe: is_on(a.at("mpe")),
         sends: silent || is_on(a.at("midi_out")),

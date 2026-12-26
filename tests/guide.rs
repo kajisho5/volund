@@ -4,7 +4,7 @@ use crate::new::kinds;
 use crate::bench::Bench;
 use crate::scene::{SPEC, Scene, between, chapter, ticked};
 use crate::temper::{UNCOUNTED, has_validator};
-use crate::{json, text, texts};
+use crate::{json, text, texts, value::Value};
 use std::collections::BTreeSet;
 use std::fs;
 use std::path::Path;
@@ -93,6 +93,9 @@ fn make(product: &Scene, words: &[&str], unread: &[&str]) {
     } else if !product.text("volund.toml").contains("midi_out = true") {
         expected.insert("S21".to_string()); // no notes are sent
     }
+    if !product.text("volund.toml").contains("[[output]]") {
+        expected.insert("S22".to_string()); // the main output is the only one
+    }
     if words.is_empty() {
         expected.extend(["S14", "P04"].map(str::to_string)); // just made, so there is no previous version
         assert_eq!(skipped, expected);
@@ -116,8 +119,8 @@ fn every_kind_of_product() {
             let bench = Bench::borrow();
             let product = bench.new_product(&["worn-blade", "--template", kind]);
             let mut unread = vec!["S03", "S14", "P04"]; // the latency cannot be read from a sound that spreads out. There is no previous version either
-            if ["synth", "arpeggiator", "convolution", "linear-eq"].contains(kind) {
-                unread.push("S16"); // products that receive notes, or have a Job, do not use replay
+            if ["synth", "drums", "arpeggiator", "convolution", "linear-eq"].contains(kind) {
+                unread.push("S16"); // products that receive notes, have more outputs, or have a Job, do not use replay
             }
             make(&product, &["--quick"], &unread);
             if cfg!(target_os = "macos") {
@@ -146,6 +149,13 @@ fn listen(product: &Scene, kind: &str) {
         let notes = said.at("notes").list();
         assert_eq!(notes.len(), 4);
         assert!(notes.iter().all(|note| note.at("cents").number().is_some_and(|cents| cents.abs() < 10.0)), "{}", said.pretty());
+        return;
+    }
+    if kind == "drums" {
+        // kick, snare, closed hat and open hat. The two hats have the same noise, and the open one rings longer
+        let notes = said.at("notes").list();
+        assert_eq!(notes.iter().map(|note| note.at("key").whole()).collect::<Vec<_>>(), [36, 38, 42, 46].map(Some));
+        assert!(notes.iter().all(|note| *note.at("wanted_hz") == Value::Null && *note.at("cents") == Value::Null), "{}", said.pretty());
         return;
     }
     assert!(said.at("sine_1k_-18").at("out_dbfs").number().is_some(), "{}", said.pretty());

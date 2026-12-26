@@ -716,7 +716,7 @@ fn layouts(b: &Bench) -> Done<Verdict> {
         let sides: &[_] = if b.side_channels > 0 { &[(1, true), (1, false), (2, true), (2, false)] } else { &[(0, false)] };
         for (channels, &(lanes, connected)) in (1..=CHANNELS).flat_map(|channels| sides.iter().map(move |side| (channels, side))) {
             let mut take = b.take(Sound::noise(channels, b.samples(0.3), 1));
-            take.side = if connected { Sound::noise(lanes, take.input.frames(), 2) } else { Sound::default() };
+            take.side = if connected { Sound::noise(lanes * b.sides, take.input.frames(), 2) } else { Sound::default() };
             let mut p = b.create()?;
             if !p.layout(channels, lanes, connected)? {
                 continue;
@@ -739,7 +739,7 @@ fn layouts(b: &Bench) -> Done<Verdict> {
                 continue;
             }
             // when nothing is connected, some hosts turn the input off, and some keep passing silence. Is the sound the same with both?
-            take.side = Sound::silence(lanes, take.input.frames());
+            take.side = Sound::silence(lanes * b.sides, take.input.frames());
             let mut p = b.create()?;
             if !p.layout(channels, lanes, true)? {
                 continue;
@@ -767,29 +767,30 @@ fn untouched(b: &Bench) -> Done<Verdict> {
     }
     let take = b.take(b.noise(0.5, 1));
     let settings = b.settings(2);
-    let mut cases: Vec<(Values, Vec<Curve>, usize, String)> = Vec::new(); // the settings, the movement of the knobs, where to start comparing, the name
+    let joined = b.joined(); // Mix is only about the main output
+    let mut cases: Vec<(&Bench, Values, Vec<Curve>, usize, String)> = Vec::new(); // the settings, the movement of the knobs, where to start comparing, the name
     if let Some(bypass) = b.bypass {
         let pressed = b.samples(0.2) + 5;
         for s in &settings {
             let press = Curve::new(bypass, [(0, 0.0), (pressed, 0.0), (pressed + 1, 1.0)]);
             let name = say!("途中で Bypass、{}", "Bypass pressed while playing, {}", s.name);
-            cases.push((s.values.clone(), vec![press], pressed + b.samples(0.02), name));
+            cases.push((b, s.values.clone(), vec![press], pressed + b.samples(0.02), name));
             let mut values = s.values.clone();
             values[bypass] = 1.0;
-            cases.push((values, Vec::new(), 0, say!("Bypass、{}", "Bypass, {}", s.name)));
+            cases.push((b, values, Vec::new(), 0, say!("Bypass、{}", "Bypass, {}", s.name)));
         }
     }
     if let Some(mix) = b.mix {
         let mut values = settings[0].values.clone();
         values[mix] = 0.0;
-        cases.push((values, Vec::new(), 0, "Mix 0 %".into()));
+        cases.push((&joined, values, Vec::new(), 0, "Mix 0 %".into()));
     }
     let mut top = 0.0_f64;
-    for (values, curves, from, name) in cases {
+    for (b, values, curves, from, name) in cases {
         let mut p = b.ready(&values)?;
         let y = play(&mut *p, &Take { curves, ..take.clone() })?;
         let late = p.latency();
-        let mut dry = Sound::silence(b.channels, take.input.frames());
+        let mut dry = Sound::silence(b.lanes(), take.input.frames());
         if b.inputs > 0 {
             for (dry, x) in dry.channels.iter_mut().zip(&take.input.channels) {
                 dry.iter_mut().skip(late).zip(x).for_each(|(dry, x)| *dry = *x);

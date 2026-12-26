@@ -26,14 +26,14 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::thread;
 use std::time::{Duration, Instant};
 
-const CODES: [&str; 50] = [
+const CODES: [&str; 51] = [
     "C01", "C02", "C03", "C04", "C05", "C06", "C07", //
-    "S01", "S02", "S03", "S04", "S05", "S06", "S07", "S08", "S09", "S10", "S11", "S12", "S13", "S14", "S15", "S16", "S17", "S18", "S19", "S20", "S21", //
+    "S01", "S02", "S03", "S04", "S05", "S06", "S07", "S08", "S09", "S10", "S11", "S12", "S13", "S14", "S15", "S16", "S17", "S18", "S19", "S20", "S21", "S22", //
     "P01", "P02", "P03", "P04", "P05", "P06", "R01", "R02", "R03", "R04", "R05", //
     "U01", "U02", "U03", "U04", "U05", "U06", "F01", "F02", "F03", "F04", "F05",
 ];
 /// What --quick looks at, besides all of C
-const QUICK: [&str; 16] = ["S01", "S03", "S06", "S14", "S15", "S16", "S19", "S20", "S21", "P02", "P03", "P04", "R01", "U01", "U02", "F01"];
+const QUICK: [&str; 17] = ["S01", "S03", "S06", "S14", "S15", "S16", "S19", "S20", "S21", "S22", "P02", "P03", "P04", "R01", "U01", "U02", "F01"];
 
 /// Items other than S02 are looked at with the first rate. S02 compares the sound at the last rate with the sound at half that rate
 const RATES: [u32; 6] = [48000, 44100, 88200, 96000, 176_400, 192_000];
@@ -182,7 +182,7 @@ fn only(text: &str, report: &mut Report) -> Done<Vec<&'static str>> {
     let unknown: Vec<&str> = asked.iter().map(String::as_str).filter(|word| !is_code(word)).collect();
     if !unknown.is_empty() {
         let title = say!("知らない番号：{}", "unknown check: {}", unknown.join(pick("、", ", ")));
-        let expected = pick("C01〜C07、S01〜S20、P01〜P06、R01〜R05、U01〜U06、F01〜F05", "C01-C07, S01-S20, P01-P06, R01-R05, U01-U06, F01-F05");
+        let expected = pick("C01〜C07、S01〜S22、P01〜P06、R01〜R05、U01〜U06、F01〜F05", "C01-C07, S01-S22, P01-P06, R01-R05, U01-U06, F01-F05");
         return report.stop(USAGE, Problem::new("usage", title).expected(expected));
     }
     Ok(CODES.into_iter().filter(|code| asked.iter().any(|word| word == code)).collect())
@@ -266,11 +266,18 @@ fn hints(project: &Project, lock: &Lock) -> Vec<OsString> {
     if project.silent {
         hints.push("--silent".into());
     }
+    hints.extend(drums(project));
     if !project.actions.is_empty() {
         let ids = project.actions.iter().map(|action| action.id.as_str()).collect::<Vec<_>>().join(",");
         hints.extend(["--actions".into(), ids.into()]);
     }
     hints
+}
+
+/// Each key is another drum, and not another pitch
+pub fn drums(project: &Project) -> Option<OsString> {
+    let is_drum = project.features.iter().any(|one| matches!(one.as_str(), "drum" | "drum-machine"));
+    is_drum.then(|| "--drums".into())
 }
 
 /// Which product in the file to open: the id for CLAP, and the number for VST3

@@ -1,0 +1,50 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 500" width="760" height="500" fill="none" color="#eceef1" style="--alarm:#ff522e" font-family="Geist,'Hiragino Sans','Noto Sans JP','Noto Sans CJK JP','Yu Gothic UI',sans-serif" role="img">
+<title>足した出力。ホストが使わないものは、本線で聞こえる</title>
+<style>@keyframes go{to{offset-distance:100%}}.go{offset-rotate:0deg;animation:go linear infinite}@media(prefers-reduced-motion:reduce){.go{display:none}}</style>
+<defs>
+</defs>
+<text x="20" y="36" font-size="15" font-weight="600" text-anchor="start" fill="currentColor">製品が書く所</text>
+<text x="574" y="36" font-size="15" font-weight="600" text-anchor="start" fill="currentColor">ホストに届く所</text>
+<text x="20" y="89" font-size="13" font-weight="400" text-anchor="start" fill="currentColor">本線</text>
+<path d="M170 84H550" stroke="currentColor" stroke-width="6"/>
+<text x="574" y="89" font-size="13" font-weight="400" text-anchor="start" fill="currentColor">本線</text>
+<text x="20" y="141" font-size="13" font-weight="400" text-anchor="start" fill="currentColor">キック</text>
+<text x="574" y="141" font-size="13" font-weight="400" text-anchor="start" fill="currentColor">キック</text>
+<path d="M170 136H550" stroke="currentColor" stroke-width="3"/>
+<circle class="go" r="5" fill="currentColor" style="offset-path:path('M170 136H550');animation-duration:2.8s;animation-delay:-0s"/>
+<text x="20" y="179" font-size="13" font-weight="400" text-anchor="start" fill="currentColor">スネア</text>
+<text x="574" y="179" font-size="13" font-weight="400" text-anchor="start" fill="currentColor">スネア</text>
+<path d="M170 174H550" stroke="currentColor" stroke-width="3"/>
+<circle class="go" r="5" fill="currentColor" style="offset-path:path('M170 174H550');animation-duration:2.8s;animation-delay:-0.35s"/>
+<text x="20" y="217" font-size="13" font-weight="400" text-anchor="start" fill="currentColor">閉じたハット</text>
+<text x="574" y="217" font-size="13" font-weight="400" text-anchor="start" fill="currentColor" fill-opacity="0.6">つないでいない</text>
+<path d="M468 212H550" stroke="currentColor" stroke-width="1.2" stroke-opacity="0.35"/>
+<path d="M170 212H420Q442 212 442 190V181M442 167V143M442 129V84" stroke="currentColor" stroke-width="3"/>
+<circle class="go" r="5" fill="currentColor" style="offset-path:path('M170 212H420Q442 212 442 190V84');animation-duration:2.8s;animation-delay:-0.7s"/>
+<text x="20" y="255" font-size="13" font-weight="400" text-anchor="start" fill="currentColor">開いたハット</text>
+<text x="574" y="255" font-size="13" font-weight="400" text-anchor="start" fill="currentColor" fill-opacity="0.6">つないでいない</text>
+<path d="M434 250H550" stroke="currentColor" stroke-width="1.2" stroke-opacity="0.35"/>
+<path d="M170 250H386Q408 250 408 228V219M408 205V181M408 167V143M408 129V84" stroke="currentColor" stroke-width="3"/>
+<circle class="go" r="5" fill="currentColor" style="offset-path:path('M170 250H386Q408 250 408 228V84');animation-duration:2.8s;animation-delay:-1.05s"/>
+<text x="20" y="306" font-size="15" font-weight="600" text-anchor="start" fill="currentColor">足した出力 1 つの音の行き先</text>
+<text x="190" y="344" font-size="13" font-weight="400" text-anchor="start" fill="currentColor">鳴っている</text>
+<text x="376" y="344" font-size="13" font-weight="400" text-anchor="start" fill="currentColor">Bypass 中</text>
+<text x="562" y="344" font-size="13" font-weight="400" text-anchor="start" fill="currentColor">休み、壊れた値</text>
+<path d="M20 358H740" stroke="currentColor" stroke-width="1.2" stroke-opacity="0.5"/>
+<text x="20" y="395" font-size="13" font-weight="400" text-anchor="start" fill="currentColor">ホストが使っている</text>
+<path d="M190 390h27" stroke="currentColor" stroke-width="5"/>
+<text x="228" y="395" font-size="13" font-weight="400" text-anchor="start" fill="currentColor" fill-opacity="0.6">その出力へ</text>
+<path d="M376 390h27" stroke="currentColor" stroke-width="1.2" stroke-opacity="0.4"/>
+<text x="414" y="395" font-size="13" font-weight="400" text-anchor="start" fill="currentColor" fill-opacity="0.6">無音</text>
+<path d="M562 390h27" stroke="currentColor" stroke-width="1.2" stroke-opacity="0.4"/>
+<text x="600" y="395" font-size="13" font-weight="400" text-anchor="start" fill="currentColor" fill-opacity="0.6">無音</text>
+<text x="20" y="439" font-size="13" font-weight="400" text-anchor="start" fill="currentColor">使っていない</text>
+<path d="M190 439h9q8 0 8 -8v-6" stroke="currentColor" stroke-width="3"/>
+<path d="M190 425h27" stroke="currentColor" stroke-width="5"/>
+<text x="228" y="439" font-size="13" font-weight="400" text-anchor="start" fill="currentColor" fill-opacity="0.6">本線に混ぜる</text>
+<path d="M376 434h27" stroke="currentColor" stroke-width="1.2" stroke-opacity="0.4"/>
+<text x="414" y="439" font-size="13" font-weight="400" text-anchor="start" fill="currentColor" fill-opacity="0.6">無音</text>
+<path d="M562 434h27" stroke="currentColor" stroke-width="1.2" stroke-opacity="0.4"/>
+<text x="600" y="439" font-size="13" font-weight="400" text-anchor="start" fill="currentColor" fill-opacity="0.6">無音</text>
+<text x="20" y="482" font-size="13" font-weight="400" text-anchor="start" fill="currentColor" fill-opacity="0.6">製品は、いつも同じように書く。つながっているかを調べなくてよい</text>
+</svg>

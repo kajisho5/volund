@@ -54,6 +54,7 @@ first-blade/
 | `crusher` | Lowers the resolution of the sound |
 | `stereo` | Sets the width, and where the lows sit |
 | `synth` | A synth played from a keyboard, with chords, pedal and pitch bend |
+| `drums` | Four drums, each with an output of its own if you want (5.8) |
 | `arpeggiator` | Plays the chord you hold one note at a time, in time with the song. Sends notes and has no sound (5.7) |
 
 With `--lang ja`, the comments and help texts in these files are in Japanese. Everything else is the same.
@@ -183,6 +184,11 @@ An unknown item is an error, so that a typo is never missed.
 | `saved.id` | yes | | Same rules as `param.id`. Its name in Rust must not repeat that of a parameter either. Never changes after release |
 | `saved.count` | | `1` | How many numbers. A whole number from 1 to 4096 |
 | `saved.default` | | `0.0` | What each of them is at first. A finite number |
+| `output` | | none | An output beyond the main one. Up to 15 (5.8) |
+| `output.id` | yes | | Same rules as `param.id`. Its name in Rust must not repeat that of a parameter either. Never changes after release |
+| `output.name` | yes | | 1 to 32 characters. The name the DAW shows |
+| `input` | | none | An input beyond the main one. Up to 15 (5.8). Not for an instrument, and not together with `audio.sidechain` |
+| `input.id`, `input.name` | yes | | As for `output` |
 | `ui.size` | | automatic | Width and height at 100 %, 200 to 4000. The parts are drawn in the middle, as large as they fit |
 | `ui.theme` | | `auto` | `light`, `dark`, or `auto`, which follows the setting of the OS (11.5) |
 | `ui.engine` | | `auto` | `light` is the light window, `web` the WebView. `auto` chooses (11.4) |
@@ -239,13 +245,18 @@ kind  = "range"
 min   = 0.0
 max   = 24.0
 curve = "lin"
+
+[[output]]
+n     = 1
+id    = "kick"
 ```
 
 - `n` is assigned from 1, in the order in which parameters first appear. The first order is: Bypass, what you chose in the frame, the product's parameters.
 - A parameter that is removed from the product stays with `retired = true`. Its number is never used again.
+- `[[output]]` and `[[input]]` get numbers in the same way, each their own. The host sees them in the order of the numbers, whatever the order in `volund.toml` is.
 - The VST3 id is a UUID (v5) of `plugin.id`, and the 4-character codes come from SHA-256. The AU type is `aufx`. This recipe never changes, because it would change the ids of released products.
 - **Committed records are protected.** Before the commit you can change anything. In a folder without git, everything in the record at hand is protected.
-- If `plugin.id`, `maker.code`, `kind`, `min`, `max`, `curve`, `k` or the order of steps differs from a protected record, `check` stops with C03. For steps, only adding at the end and renaming are accepted.
+- If `plugin.id`, `maker.code`, `kind`, `min`, `max`, `curve`, `k` or the order of steps differs from a protected record, `check` stops with C03. For steps, only adding at the end and renaming are accepted. The same goes for taking away an `[[output]]` or `[[input]]`: a host remembers them by their place, so everything after it would move.
 - If the record has been edited by hand or deleted, it is put back to the committed numbers, and you are told.
 - If a merge conflict is left in it, the tool stops and advises you to keep the record of the side that has been released. The next `check` assigns the missing numbers.
 - When there is no other way, use `volund check --break`. It works only at an interactive terminal, after you type the name of the product.
@@ -432,6 +443,48 @@ b.send(i, &Note::off(60));   // in process(): at sample i of this call
 - Where the notes go is up to the DAW. In many of them you choose the product as the MIDI input of the track with the instrument.
 - Not there yet: the pitch, pressure and slide of a single note cannot be sent, and a product that runs as a program (chapter 25) cannot send notes, so `"app"` cannot be used with `note-effect`.
 
+### 5.8 Other outputs and inputs (`[[output]]`, `[[input]]`)
+
+A product can have up to 15 outputs beyond the main one, such as one for each drum, and up to 15 inputs. `volund new --template drums` makes a product with four.
+
+```toml
+[[output]]
+id   = "kick"
+name = "Kick"
+
+[[input]]
+id   = "key"
+name = "Key"
+```
+
+```rust
+b.put_to(&p.kick, i, [l, r]);             // left and right at sample i
+b.output_to(&p.kick, c)[i] = x;           // one channel, frames() long
+if let Some([l, r]) = b.both_from(&p.key, i) {} // None if nothing is connected
+let key = b.input_from(&p.key, c);        // one channel, or None
+```
+
+- An output begins silent in every call. One that is not written to stays silent.
+- **What the host does not use is heard in the main output.** The product always writes the same way and does not have to ask. In detail:
+
+| Now | The host uses the output | It does not |
+| --- | --- | --- |
+| Sounding | To that output | Into the main output |
+| Bypass is on | Silence | Silence |
+| Resting, or a broken value | Silence | Silence |
+
+- Whether an output is used is up to the host. Some take all of them from the start, and then a drum is not heard until somebody connects it. So give the user a choice, as the template does with its parameter Outputs, and let everything go to the main output at first.
+- Of the frame, the parameter Output and the fade of Bypass work on every output. Mix, Auto gain and Delta work on the main one only.
+- All of them have as many channels as the main one, and the same latency. If the host gives another number, one channel goes to both sides, and two become their average.
+- An `[[input]]` is a side-chain with a name. `audio.sidechain = true` is the short way when there is only one, and `b.side` reads it. The two cannot stand next to each other. A product that needs a second one later writes the side-chain as the first `[[input]]`: it is in the same place, so saved songs go on working.
+- An instrument has no `[[input]]`, and a `note-effect` has neither.
+- The meters of the window show the main output. A product with any of these does not use replay memory (8.3).
+
+| | CLAP | VST3 | AU |
+| --- | --- | --- | --- |
+| What they are | Audio ports | Auxiliary buses | Elements of the output and of the input |
+| Used at first | Yes | No, until the host switches a bus on | When the host asks for the sound of one. In the first block after that, it is still in the main output |
+
 ## 6. The Rust API
 
 ### 6.1 Example (all of the DSP)
@@ -525,6 +578,8 @@ Also available inside a product (`control()` receives `cx`, `process()` receives
 | `b.bend(i)`, `cx.bend()` | Pitch bend, −2 to +2 semitones (5.6) |
 | `b.wheel(i)`, `cx.wheel()` | Modulation wheel, 0 to 1 |
 | `cx.send(&note)`, `b.send(i, &note)` | Sends a note, with `audio.midi_out` (5.7) |
+| `b.put_to(&p.kick, i, [l, r])`, `b.output_to(&p.kick, c)` | Another output (`[[output]]`, 5.8) |
+| `b.both_from(&p.key, i)`, `b.input_from(&p.key, c)` | Another input (`[[input]]`, 5.8) |
 | `gain(dB)` | Turns dB into a gain. From −120 to +60 dB the error is below one part in a million (measured) |
 
 ### 6.3 Functions you write
@@ -786,6 +841,7 @@ const volund_core *volund_core_entry(void) {
 | `volund_pressed(cx, BUTTON_LEARN)`, `volund_progress(cx, BUTTON_LEARN, x)` | A button in the window (5.5) |
 | `volund_write(cx, &p->drive, x)` | The product decides a value itself (7.5) |
 | `volund_send(cx, &note)`, `volund_send_at(b, i, &note)` | Sends a note (5.7), with `on`, `key`, `channel` and `force`. The second one at sample `i` of the block |
+| `volund_output_to(b, OUTPUT_KICK, c)`, `volund_input_from(b, INPUT_KEY, c)` | Another output, and another input (5.8). The input is NULL if nothing is connected |
 | `p->profile.now[k]`, `p->profile.changed`, `PROFILE_COUNT` | The numbers of a `[[saved]]` (6.6): what they are now, whether they changed, how many there are |
 | `volund_keep(cx, &p->profile, x)` | Changes all of them. `x` points to `PROFILE_COUNT` numbers |
 
@@ -941,7 +997,7 @@ The switch itself is still to come: nothing sets `Setup.live` yet, so every prod
 | When it catches up in time | If it catches up within the same grid cell, the computed sound is output as it is, without a crossfade |
 | When the remembered sound is about to end | It catches up before the end and moves to computing without a crossfade |
 | Where it is kept | Up to 256 MB in memory, and up to 4 GB on the SSD for what does not fit (totals for all plugins). The oldest goes first. What works today is up to 256 MB for each plugin file. The management of the total and the SSD are still to come |
-| Products that are not remembered | Those that need less than 0.8 µs per grid cell (there is little to gain), those that cannot catch up within the times above, those with a `memory()` of 30 seconds or more, those that use `write()`, those with a `Job` or `[[saved]]` (6.6), and those with `audio.replay = false` |
+| Products that are not remembered | Those that need less than 0.8 µs per grid cell (there is little to gain), those that cannot catch up within the times above, those with a `memory()` of 30 seconds or more, those that use `write()`, those with a `Job` or `[[saved]]` (6.6), those with other outputs or inputs (5.8), and those with `audio.replay = false` |
 | When it is not used | When the program that runs the plugin has turned it off (chapter 13), during an export, while the recording switch is on, while the song is stopped, and when the host does not give the position |
 | Cleaning up | The file can be read only by its owner. It is deleted when the DAW closes. What a crash leaves behind is deleted at the next start |
 
@@ -1356,6 +1412,7 @@ Only this API is promised. The text that the page and VOLUND exchange is not.
 | Parameters and automation | direct | direct | direct | converted |
 | Bypass | direct | direct | direct | added |
 | Side-chain | direct | direct | direct | added |
+| Other outputs and inputs (5.8) | direct | direct | direct | not decided |
 | Latency | direct | direct | direct | converted |
 | Tail | direct | direct | direct | no such mechanism |
 | Asking for a restart (7.3) | direct | direct | direct | added |
@@ -1548,7 +1605,7 @@ The shape of `--json` is the same for all commands. Standard output contains thi
   "volund": "0.1.0",
   "command": "temper",
   "ok": false,
-  "summary": "50 checks: 47 passed, 1 failed, 2 skipped",
+  "summary": "51 checks: 48 passed, 1 failed, 2 skipped",
   "relaxed": [],
   "problems": [
     {
@@ -1591,7 +1648,7 @@ The shape of `--json` is the same for all commands. Standard output contains thi
 | C06 | Things that must not be included | 0 traces of the AAX SDK, keys, and builds made with `live` |
 | C07 | Help texts | Every parameter and button has `help` |
 
-### S Sound (20)
+### S Sound (22)
 
 | Code | What is checked | Passes when |
 | --- | --- | --- |
@@ -1616,6 +1673,7 @@ The shape of `--json` is the same for all commands. Standard output contains thi
 | S19 | Pressing the buttons in the window | No crash, finite values. The sound after a press differs by less than −120 dBFS between block lengths. The product asks about every button with `cx.pressed()` |
 | S20 | What a finger does to a single note | No crash, finite values. In a product with `audio.mpe`, bending one note changes the sound |
 | S21 | The notes that are sent | The same ones at the same samples at other block sizes and the second time. Every key is pressed and released in turns, and nothing rings after the host has stopped |
+| S22 | The other outputs | Each of them sounds with some setting. When the host uses none of them, the main output is the sum of all, to within −120 dBFS |
 
 ### P Parameters and saving (6)
 
@@ -1659,7 +1717,7 @@ The shape of `--json` is the same for all commands. Standard output contains thi
 | F04 | The AAX description (when the SDK is there) | Numbers, categories and layouts are the same as in `volund.lock` |
 | F05 | The Pro Tools checklist | A person fills it in, and every item has a result |
 
-`--quick` runs all of C, and S01, S03, S06, S14, S15, S16, S19, S20, S21, P02, P03, P04, R01, U01, U02 and F01.
+`--quick` runs all of C, and S01, S03, S06, S14, S15, S16, S19, S20, S21, S22, P02, P03, P04, R01, U01, U02 and F01.
 
 ### How things are measured
 
@@ -1677,6 +1735,7 @@ Only what matters for reading the results is written here.
 - S19: presses each one alone, all at once, the same one 3 times in a row, and all of them during rest. Block lengths are 7, 480 and 4096. Products without buttons, and products not made with VOLUND, are skipped. R01 presses each one too, with sound playing.
 - S20: one key is held, and its pitch, its pressure and its slide are moved, one at a time. The pitch has to be heard; the result says which of the other two are. Products without `audio.mpe` are skipped. In products with it, the fingers also move in the song that all other checks play, except S14.
 - S21: 1.5 seconds with keys held and 0.5 seconds without, at tempo 120 and with 4 settings, in blocks of 480, 1, 64 and 4096 samples and of changing lengths, 0 among them. Then the host stops. A product that never sends a note fails. In a `note-effect` the checks that compare sound are skipped, because on silence they would pass without having looked at anything.
+- S22: with the defaults and 8 random settings, Mix at 100 %. An instrument gets every key from 0 to 127, one after the other. In all other checks that compare sound, the other outputs are compared along with the main one. S14 and `listen` hear everything together in the main output.
 - P03: if the saved values come back unchanged even though the data is broken, it passes.
 - R05: it fails if memory keeps growing every time after the 50th.
 - U04: reads back every text the window drew, with its place. Values are the defaults, both ends, two points in between and every step; all pages and the opened lists are included. Overlap is judged only between different parts.
@@ -1801,7 +1860,7 @@ The image goes to `build/listen/<name of the file>.png`, or into the folder of `
 
 - `null` means that there is nothing: silence, or less than −120 dB of the tone. Times are `null` if there is no change to measure.
 - A harmonic only counts if it stands out from the frequencies next to it. So a reverb or a chorus, whose sound moves, is not taken for distortion.
-- An instrument gets notes. `notes` has the keys 45, 57, 69 and 81, each held for 1 second: `wanted_hz`, the pitch that comes out (`hz`, and `cents` away from it), `out_dbfs`, `attack_ms` until 63 % of the level, `release_ms` until 60 dB down, and `harmonics_db`. `level` and `sides` are those of 6 seconds with chords.
+- An instrument gets notes. `notes` has the keys 45, 57, 69 and 81, each held for 1 second: `wanted_hz`, the pitch that comes out (`hz`, and `cents` away from it), `out_dbfs`, `attack_ms` until 63 % of the level, `release_ms` until 60 dB down, and `harmonics_db`. `level` and `sides` are those of 6 seconds with chords. A product with the feature `drum` or `drum-machine` gets the keys 36, 38, 42 and 46 instead, without `wanted_hz` and `cents`, and in the checks it plays these four first, and then any of the keys 35 to 59.
 - A `note-effect` (5.7) gets the chord C, E and G for 2 seconds, at tempo 120 from the start of the song. `sent` has every note it sends: `at_ms`, `key`, `channel`, `force`, and `long_ms` until it is released (`null` if it is not). There are no images.
 
 The images are `spectrum.png` (1 kHz after the product, or the note A4) and `response.png`, in `build/listen` or the folder of `--out`.

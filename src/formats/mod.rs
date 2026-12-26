@@ -6,8 +6,9 @@ pub(crate) mod clap;
 pub(crate) mod vst3;
 
 use crate::effect::Effect;
-use crate::glue::{Knobs, WINDOW};
+use crate::glue::{Knobs, PluginInfo, WINDOW};
 use crate::runtime::inspect::{Inspector, Look, Place, Word};
+use crate::runtime::more::Places;
 use crate::runtime::instance::{Instance, Product, Stage, last_panic, shielded};
 use crate::runtime::room::Room;
 use crate::runtime::text::copy_text;
@@ -16,6 +17,7 @@ use crate::view::line::Area;
 use crate::view::screen::Screen;
 use std::ffi::{c_char, c_int, c_void};
 use std::ptr::null_mut;
+use std::sync::atomic::{AtomicU32, Ordering};
 
 /// The name under which a program that runs the plugin finds `ReplaySwitch` (docs/spec.md 8.3): the name of an extension in CLAP, and a 16-byte number
 /// in VST3. When its form changes, it gets another name, also of 16 characters
@@ -222,6 +224,43 @@ fn apart<'a>(list: &'a [*mut f32], frames: usize, left: &'a mut [*mut f32; 2]) -
         }
         _ => list,
     }
+}
+
+/// Which of the inputs and outputs beyond the main ones the host has switched on, one bit each
+struct Ports {
+    inputs: AtomicU32,
+    outputs: AtomicU32,
+}
+
+impl Ports {
+    fn new(on: bool) -> Self {
+        let all = if on { u32::MAX } else { 0 };
+        Ports { inputs: AtomicU32::new(all), outputs: AtomicU32::new(all) }
+    }
+    fn turn(&self, input: bool, i: usize, on: bool) {
+        let ports = if input { &self.inputs } else { &self.outputs };
+        if on { ports.fetch_or(1 << i, Ordering::Relaxed) } else { ports.fetch_and(!(1 << i), Ordering::Relaxed) };
+    }
+    /// The places of one block. `input` and `output` give the channels the host passed for the one with that number, empty if it passed none
+    #[inline(never)]
+    fn places<'a>(&self, info: &PluginInfo, frames: usize, input: impl Fn(usize) -> &'a [*const f32], output: impl Fn(usize) -> &'a [*mut f32]) -> Places {
+        let (inputs, outputs, mut places) = (self.inputs.load(Ordering::Relaxed), self.outputs.load(Ordering::Relaxed), Places::NONE);
+        for i in (0..info.inputs.len()).filter(|i| inputs >> i & 1 != 0) {
+            places.inputs[i].iter_mut().zip(input(i)).for_each(|(to, from)| *to = *from);
+        }
+        for i in 0..info.outputs.len() {
+            let (mut left, mut pair) = ([null_mut(); 2], [null_mut(); 2]);
+            pair.iter_mut().zip(apart(output(i), frames, &mut left)).for_each(|(to, from)| *to = *from);
+            if outputs >> i & 1 != 0 { places.take(i, pair) } else { places.outputs[i] = pair }
+        }
+        places
+    }
+}
+
+/// Whether the product has inputs or outputs beyond the main ones
+#[inline]
+fn is_wide(info: &PluginInfo) -> bool {
+    info.inputs.len() + info.outputs.len() != 0
 }
 
 /// Makes the output buffers silent when no sound can be output

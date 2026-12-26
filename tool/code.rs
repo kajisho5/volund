@@ -1,9 +1,9 @@
 //! Makes build/volund.rs, the code that volund::params!() of the product takes in. Its form follows src/glue.rs
 
 use crate::header;
-use crate::lock::{self, Lock};
+use crate::lock::{self, Lock, Seat};
 use crate::names::{member, step_name, type_name};
-use crate::project::{self, Action, Param, Project, Readout};
+use crate::project::{self, Action, Param, Port, Project, Readout};
 use volund::glue::fingerprint;
 use volund::glue::gauge::{self, Reads};
 use volund::glue::look::{self, Look};
@@ -259,6 +259,21 @@ pub fn code(project: &Project, lock: &Lock) -> String {
     let held: String = project.saved.iter().map(|s| format!("            visit(self.{}.held());\n", member(&s.id))).collect();
     let held = if held.is_empty() { held } else { format!("        fn saved(&mut self, visit: &mut dyn FnMut(&mut volund::glue::Held)) {{\n{held}        }}\n") };
 
+    // the order is that of volund.lock. Reordering volund.toml moves nothing inside the host
+    let ports = |list: &[Port], seats: &[Seat], kind: &str, about: &str| {
+        let (mut infos, mut fields, mut news) = (String::new(), String::new(), String::new());
+        for (i, seat) in seats.iter().enumerate() {
+            let Some(port) = list.iter().find(|port| port.id == seat.id) else { continue };
+            let field = member(&port.id);
+            infos += &format!("                volund::glue::PortInfo {{ n: {}, id: {:?}, name: {:?} }},\n", seat.n, port.id, port.name);
+            fields += &format!("    /// {}: {}\n    pub {field}: volund::{kind},\n", port.name, about.replace("{field}", &field));
+            news += &format!("                {field}: volund::{kind}::new({i}),\n");
+        }
+        (infos, fields, news)
+    };
+    let (outputs, out_fields, out_news) = ports(&project.outputs, &lock.outputs, "Output", "an output. Write to it with `b.output_to(&p.{field}, channel)` or `b.put_to(&p.{field}, i, [l, r])`");
+    let (inputs, in_fields, in_news) = ports(&project.inputs, &lock.inputs, "Input", "an input. Read it with `b.input_from(&p.{field}, channel)` or `b.both_from(&p.{field}, i)`");
+
     let sounds = project.presets.iter().map(|sound| {
         let values: Vec<_> = sound.values.iter().map(|(id, value)| (number(id), value)).collect();
         format!("                volund::glue::SoundInfo {{ name: {:?}, values: &{values:?} }},\n", sound.name)
@@ -310,6 +325,10 @@ const _: () = {{
             mono: {mono},
             stereo: {stereo},
             sidechain: {sidechain},
+            inputs: &[
+{inputs}            ],
+            outputs: &[
+{outputs}            ],
             notes: {notes},
             mpe: {mpe},
             sends: {sends},
@@ -334,7 +353,7 @@ const _: () = {{
         toml = project::FILE,
         record = lock::FILE,
         enums = choices(&steps),
-        fields = all(&field) + &more.chain(buttons).chain(numbers).collect::<String>(),
+        fields = all(&field) + &more.chain(buttons).chain(numbers).collect::<String>() + &out_fields + &in_fields,
         guard = guard(project),
         indexes = choices(&index),
         au_type = lock.id("au_type"),
@@ -344,7 +363,7 @@ const _: () = {{
         vst3 = vst3.join(", "),
         pages = pages.collect::<String>(),
         auto_pages = project.auto_pages,
-        news = all(&|p| format!("                {}: volund::{}::new({}),\n", member(&p.id), kind(p), slot(p).unwrap_or_default())) + &makes.chain(made).chain(shelves).collect::<String>(),
+        news = all(&|p| format!("                {}: volund::{}::new({}),\n", member(&p.id), kind(p), slot(p).unwrap_or_default())) + &makes.chain(made).chain(shelves).collect::<String>() + &out_news + &in_news,
         foreign = foreign(project, &own),
         seats = all(&|p| format!("            visit(self.{}.seat());\n", member(&p.id))),
     )

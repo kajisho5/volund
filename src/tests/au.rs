@@ -318,7 +318,7 @@ enum Way {
 }
 /// The side that hands over the sound of the input
 struct Feed {
-    audio: [Cell<*const Audio>; 2],
+    audio: [Cell<*const Audio>; 3],
     at: Cell<usize>,
     way: Cell<Way>,
     pulls: Cell<usize>,
@@ -495,7 +495,7 @@ impl Host {
         let handle = Box::into_raw(Box::new(handle));
         // SAFETY: plugin was made just now
         unsafe { assert_eq!(((*plugin.cast::<abi::Interface>()).open)(plugin, handle.cast()), Answer::OK) };
-        let feed = Feed { audio: [Cell::new(null()), Cell::new(null())], at: Cell::new(0), way: Cell::new(Way::Copy), pulls: Cell::new(0) };
+        let feed = Feed { audio: [const { Cell::new(null()) }; 3], at: Cell::new(0), way: Cell::new(Way::Copy), pulls: Cell::new(0) };
         let mut host = Host { face: Face(handle), handle, bell: fake::LAST_BELL.get(), feed: Box::new(feed), failures: 0, silent: false, alive };
         host.format(48000.0, 2);
         assert_eq!(host.set(abi::MAX_FRAMES, abi::GLOBAL, 0, &4096_u32), Answer::OK);
@@ -1631,6 +1631,74 @@ fn au_notes_are_sent() {
         assert_eq!(all, whole, "{length}");
         assert!(out.is_quiet(0..out.len()), "this bus never has any sound");
     }
+}
+
+/// The host asks for the outputs one by one, in any order, and gets the same as from CLAP. Those that it never asks for are in the main one
+#[test]
+fn au_other_outputs_and_inputs() {
+    use super::more::{ALL, All, Split, WIDE, plain, song};
+    let (input, events) = (song(9000), narrow(moves(9000, 700, &[OUTPUT, GAIN, BYPASS], 6)));
+    for (order, used) in [(vec![0, 1, 2, 3], ALL), (vec![3, 0, 2, 1], ALL), (vec![0, 2], 0b010), (vec![0], 0)] {
+        for length in [32, 500] {
+            let mut host = Host::new(product_of::<Split>(&WIDE), &[]);
+            for bus in 1..3 {
+                assert_eq!(host.set(abi::STREAM_FORMAT, abi::INPUT, bus, &abi::Format::usual(48000.0, 2)), Answer::OK);
+                host.connect(bus);
+            }
+            for (cell, audio) in host.feed.audio.iter().zip(&input) {
+                cell.set(audio);
+            }
+            assert_eq!(host.start(), Answer::OK);
+            // which outputs the host uses is known after the first round. This one is silent
+            let mut out: All = std::array::from_fn(|_| Audio::new(9000));
+            let quiet = Audio::new(length);
+            (0..3).for_each(|i| host.feed.audio[i].set(&quiet));
+            let mut round = |host: &mut Host, at: usize, frames: usize, time: usize| {
+                for &bus in &order {
+                    let to = out[bus as usize].0.each_mut().map(|c| c[at..].as_mut_ptr());
+                    host.feed.at.set(at);
+                    // every other time, the AU chooses the place
+                    let left = time % 2 == 1;
+                    let list = to.map(|x| abi::Buffer { channels: 1, bytes: 4 * frames as u32, data: if left { null_mut() } else { x.cast() } });
+                    let mut buffers = abi::Buffers { count: 2, list };
+                    let time = abi::Time { sample: at as f64, host: time as u64, scale: 1.0, word_clock: 0, smpte: [0; 6], flags: abi::HAS_SAMPLE, reserved: 0 };
+                    let mut flags = 0;
+                    let _guard = NoMemory::new();
+                    assert_eq!(call!(host, Render RENDER(&mut flags, &time, bus, frames as u32, (&raw mut buffers).cast())), Answer::OK);
+                    if left {
+                        // SAFETY: what the AU handed out holds one block, until the next round
+                        buffers.list.iter().zip(to).for_each(|(b, to)| unsafe { to.copy_from(b.data.cast(), frames) });
+                    }
+                }
+            };
+            round(&mut host, 0, length, 0);
+            (0..3).for_each(|i| host.feed.audio[i].set(&input[i]));
+            assert_eq!(call!(host, Reset RESET(abi::GLOBAL, 0)), Answer::OK);
+            let (whole, mut events) = (events.clone(), events.iter().peekable());
+            for (time, at) in (0..9000).step_by(length).enumerate() {
+                let frames = length.min(9000 - at);
+                while let Some(&(when, param, x)) = events.next_if(|e| e.0 < at + frames) {
+                    assert_eq!(host.schedule(&[jump(param, x, when - at)]), Answer::OK);
+                }
+                round(&mut host, at, frames, time);
+            }
+            for (i, (out, goal)) in out.iter().zip(plain(used, &input, &whole)).enumerate() {
+                let goal = if order.contains(&(i as u32)) { goal } else { Audio::new(9000) };
+                assert_eq!(out.differs_at(&goal), None, "output {i} of {order:?}, blocks of {length}");
+            }
+        }
+    }
+}
+
+#[test]
+fn au_names_of_the_other_buses() {
+    let host = Host::new(product_of::<super::more::Split>(&super::more::WIDE), &[]);
+    let count = |scope| host.get::<u32>(abi::ELEMENT_COUNT, scope, 0);
+    assert_eq!([abi::GLOBAL, abi::INPUT, abi::OUTPUT].map(count), [Ok(1), Ok(3), Ok(4)]);
+    let names = |scope, count| (0..count).map(|i| read(host.get(abi::ELEMENT_NAME, scope, i).unwrap())).collect::<Vec<_>>();
+    assert_eq!(names(abi::INPUT, 3), ["Input", "Key", "Air"]);
+    assert_eq!(names(abi::OUTPUT, 4), ["Output", "Half", "Keyed", "Late"]);
+    assert_eq!(host.get::<Ref>(abi::ELEMENT_NAME, abi::OUTPUT, 4), Err(Answer::INVALID_ELEMENT));
 }
 
 #[test]

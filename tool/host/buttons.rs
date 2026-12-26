@@ -43,7 +43,7 @@ fn buttons(b: &Bench) -> Done<Verdict> {
         let mut runs: Vec<(usize, Sound)> = Vec::new();
         for length in [7, 480, 4096] {
             let mut p = b.ready(&s.values)?;
-            let (mut now, mut from) = (Sound::silence(b.channels, 0), 0);
+            let (mut now, mut from) = (Sound::silence(b.lanes(), 0), 0);
             for (at, these) in &presses {
                 now.add(&play_in(&mut *p, &take.part(from..*at), &[length])?);
                 these.iter().for_each(|i| press(&*p, *i));

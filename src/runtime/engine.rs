@@ -6,6 +6,7 @@ use crate::memory::NoMemory;
 use crate::runtime::core::{Core, Fresh, Lanes};
 use crate::runtime::frame::Frame;
 use crate::runtime::keys::{Event, Keys, Message, Wheels};
+use crate::runtime::more::{self, Goes, Now, Places};
 use super::touch::Touches;
 use crate::runtime::reels::NOWHERE;
 use crate::runtime::replay::{Plan, Replay, Rest, Rows, Use, WORTH};
@@ -29,6 +30,7 @@ pub(crate) struct Io<'a> {
     input: &'a [*const f32],
     side: &'a [*const f32],
     output: &'a [*mut f32],
+    more: Option<&'a Places>, // the other inputs and outputs
 }
 
 impl<'a> Io<'a> {
@@ -36,7 +38,12 @@ impl<'a> Io<'a> {
     /// The pointers that are not null can be read (those in `output` can be written) over the whole range given to `Engine::run()` with this `Io`.
     /// The places in `output` do not overlap each other. `input` and `output` may be the same place
     pub(crate) unsafe fn new(input: &'a [*const f32], side: &'a [*const f32], output: &'a [*mut f32]) -> Self {
-        Io { input, side, output }
+        Io { input, side, output, more: None }
+    }
+    /// # Safety
+    /// The same holds for the places in `more`
+    pub(crate) unsafe fn with(self, more: &'a Places) -> Self {
+        Io { more: Some(more), ..self }
     }
 
     /// `frames` samples of the output, from `at`
@@ -123,8 +130,9 @@ pub(crate) struct Engine {
     watched: bool,               // whether the window watches this block
     sends: bool,                 // whether the product sends notes
     sent: bool,                  // whether there are any that the host has not been told yet
+    wide: bool,                  // whether the product has inputs or outputs beyond the main ones. Then `careful` holds too
     silent: bool,                // no sound comes out of the product, only notes. Then `sends` holds too, and with it `careful`
-    careful: bool,               // whether the window watches or notes are sent. Then there is something to look after in every cell
+    careful: bool,               // whether the window watches, notes are sent or the product is wide. Then there is something to look after in every cell
     drop: Option<usize>,         // the first of the readouts of gain reduction
     presses: Box<[u8]>,          // for each button, how many presses have not reached the product yet
     pressing: bool,              // whether there are any, or a finger moves on a key
@@ -166,12 +174,12 @@ impl Engine {
             });
         }
         Engine {
-            core, frame, homes, params, sidechain: info.sidechain, can_replay: info.replay && !info.notes && !info.sends && info.saved.is_empty(), plan: Plan::default(),
+            core, frame, homes, params, sidechain: info.sidechain, can_replay: info.replay && !info.notes && !info.sends && info.saved.is_empty() && !is_wide(info), plan: Plan::default(),
             rate: 48000.0, beats_per_sample: 0.0, channels: 2, phase: 0, quiet: 0, state: State::Running,
             grid_quiet: true, side_on: false, sounded: false, broken: false, cut: false, placed: false, trusted: true,
             bar: 0.0, song: 0, count: -1, transport: Transport::default(), stale: false, tail: 0.0, tail_tempo: 0.0, faults: 0,
             rows: Rows([[0.0; GRID]; MAX_CHANNELS * 2]), spare: Spare([[0.0; GRID]; MAX_CHANNELS]), replay: None,
-            wire: None, watched: false, sends: info.sends, sent: false, silent: info.silent, careful: false, drop, presses: vec![0; info.actions.len()].into(), pressing: false, handed: false,
+            wire: None, watched: false, sends: info.sends, sent: false, wide: is_wide(info), silent: info.silent, careful: false, drop, presses: vec![0; info.actions.len()].into(), pressing: false, handed: false,
             keys: info.notes.then(Keys::new), touches: (info.notes && info.mpe).then(|| Box::new(Touches::new())), notes: Vec::with_capacity(if info.notes { NOTES + 1 + MOST } else { 0 }), noted: false, sounding: 0,
             #[cfg(test)]
             short: [0; 2],
@@ -675,6 +683,9 @@ impl Engine {
         let silent = std::array::from_fn(|c| if c < self.channels { &zeros[..self.phase] } else { &[][..] });
         let [l, r] = &mut self.spare.0;
         let out = [&mut l[..self.phase], if self.channels > 1 { &mut r[..self.phase] } else { &mut [] }];
+        if let Some(more) = self.core.more() {
+            more.hush(self.phase);
+        }
         if let Some(sender) = self.core.sender() {
             sender.catch_up(true);
         }
@@ -687,9 +698,10 @@ impl Engine {
     // ---- sound ----
 
     /// Computes `frames` samples from sample `phase` of the cell.
-    /// `CALM` is for when [`Engine::is_calm`] holds, it is running, and no rest begins at the start of this cell. Same answer, fewer things to check
+    /// `CALM` is for when [`Engine::is_calm`] holds, it is running, and no rest begins at the start of this cell. Same answer, fewer things to check.
+    /// `WIDE` is for a product with inputs or outputs beyond the main ones
     #[inline]
-    fn step<const CALM: bool>(&mut self, io: &Io, at: usize, phase: usize, frames: usize) {
+    fn step<const CALM: bool, const WIDE: bool>(&mut self, io: &Io, at: usize, phase: usize, frames: usize) {
         let starts = phase == 0 || self.cut;
         if !CALM
             && starts
@@ -698,7 +710,10 @@ impl Engine {
             replay.turn(&mut self.core);
         }
         // While a key is held, there is no rest even without input
-        let sound = self.receive(io, at, phase, frames) | self.sounding | u32::from(self.noted);
+        let mut sound = self.receive(io, at, phase, frames) | self.sounding | u32::from(self.noted);
+        if WIDE {
+            sound |= self.receive_more(io, at, phase, frames);
+        }
         if CALM {
             self.calm_head();
         } else if starts {
@@ -713,7 +728,10 @@ impl Engine {
         if !CALM && self.noted {
             self.tell_notes();
         }
-        self.piece::<CALM>(io, at, phase, frames);
+        self.piece::<CALM, WIDE>(io, at, phase, frames);
+        if WIDE {
+            self.hand_out(io, at, phase, frames);
+        }
         if !CALM && self.watched {
             self.tell(io, at, phase, frames);
         }
@@ -764,6 +782,28 @@ impl Engine {
         sound
     }
 
+    /// The same for the other inputs
+    fn receive_more(&mut self, io: &Io, at: usize, phase: usize, frames: usize) -> u32 {
+        let (channels, range) = (self.channels, phase..phase + frames);
+        let Some(more) = self.core.more() else { return 0 };
+        let mut sound = 0;
+        more.on = 0;
+        for (i, pair) in more.inputs.iter_mut().enumerate() {
+            let from = io.more.map_or(&[][..], |places| &places.inputs[i][..]);
+            let from = &from[..from.iter().take_while(|x| !x.is_null()).count()];
+            more.on |= u32::from(!from.is_empty()) << i;
+            // SAFETY: as promised in Io::with(), `frames` samples from `at` can be read
+            sound |= unsafe { take(from, at, &mut pair[..channels], range.clone()) };
+            if channels == 1
+                && let Some(right) = from.get(1)
+            {
+                // SAFETY: the same
+                sound |= unsafe { average(right.add(at), &mut pair[0][range.clone()]) };
+            }
+        }
+        sound
+    }
+
     /// Computes from `from` to `to`. Returns how far it got.
     /// When it reaches the time at which a value from write() takes effect, or the product has sent notes, it stops there, even before `to`, so that the host can be told
     pub(crate) fn run(&mut self, io: &Io, from: usize, to: usize) -> usize {
@@ -801,7 +841,14 @@ impl Engine {
         if self.silent {
             return self.silent_step(io, at, frames);
         }
-        self.step::<false>(io, at, self.phase, frames);
+        if self.wide {
+            return self.wide_step(io, at, frames);
+        }
+        self.step::<false, false>(io, at, self.phase, frames);
+    }
+    #[inline(never)]
+    fn wide_step(&mut self, io: &Io, at: usize, frames: usize) {
+        self.step::<false, true>(io, at, self.phase, frames);
     }
     /// For a product that only sends notes. An output is there only for the hosts that want one, and stays silent
     #[inline(never)]
@@ -812,7 +859,7 @@ impl Engine {
                 out.fill(0.0);
             }
         }
-        self.step::<false>(&Io { output: &[], ..*io }, at, self.phase, frames);
+        self.step::<false, false>(&Io { output: &[], ..*io }, at, self.phase, frames);
         self.sounded = false;
     }
     /// At the start of the next cell, the knobs of the frame, jumps in the song position, the replay memory and the window need no attention
@@ -828,7 +875,7 @@ impl Engine {
         while to - at >= GRID && self.state == State::Running && !self.rests_next() {
             #[cfg(test)]
             (self.short[0] += 1);
-            self.step::<true>(io, at, 0, GRID);
+            self.step::<true, false>(io, at, 0, GRID);
             at += GRID;
             if self.has_writes() {
                 break;
@@ -859,7 +906,7 @@ impl Engine {
     }
 
     #[inline(always)]
-    fn piece<const CALM: bool>(&mut self, io: &Io, at: usize, phase: usize, frames: usize) {
+    fn piece<const CALM: bool, const WIDE: bool>(&mut self, io: &Io, at: usize, phase: usize, frames: usize) {
         for c in self.channels..io.output.len() {
             // SAFETY: within what Io::new() promised. Each channel is a separate place. The same goes for the two just below
             if let Some(extra) = unsafe { io.out(c, at, frames) } {
@@ -910,6 +957,9 @@ impl Engine {
             }
         }
         let mut fine = is_fine(&out[..channels], frames);
+        if WIDE && fine {
+            fine = mix_in(core, io.more, &mut out[..channels], phase);
+        }
         if !CALM && fine && !frame.is_idle() {
             let input = dry(replay.as_ref().map_or(&*rows, |r| r.rows()), channels, phase, frames);
             frame.apply(&mut out[..channels], (!late).then_some(&input[..channels]), phase);
@@ -918,6 +968,39 @@ impl Engine {
         if !fine {
             silence(&mut out);
             self.broke();
+        }
+    }
+
+    /// Writes the sound of the other outputs to the places of the host. Comes after piece()
+    fn hand_out(&mut self, io: &Io, at: usize, phase: usize, frames: usize) {
+        let now = match self.state {
+            State::Running if !self.broken => Now::Sounding,
+            State::Running | State::Silent => Now::Silent,
+            State::Bypassed => Now::Bypassed,
+        };
+        let Some(places) = io.more else { return };
+        let gains = if now == Now::Sounding { self.frame.gains(phase) } else { None };
+        let stereo = self.channels > 1;
+        let Some(more) = self.core.more() else { return };
+        for (i, pair) in more.outputs.iter().enumerate() {
+            let goes = more::next(places.reach(i), now);
+            let to = places.outputs[i];
+            for (c, to) in to.into_iter().enumerate().filter(|(_, to)| !to.is_null()) {
+                // SAFETY: as promised in Io::with(). Each channel is a separate place, and borrowed one at a time
+                let to = unsafe { std::slice::from_raw_parts_mut(to.add(at), frames) };
+                if goes != Goes::Out {
+                    to.fill(0.0);
+                    continue;
+                }
+                let row = |c: usize| &pair[c][phase..phase + frames];
+                to.copy_from_slice(row(if stereo { c } else { 0 }));
+                if stereo && places.outputs[i][1].is_null() {
+                    to.iter_mut().zip(row(1)).for_each(|(l, r)| *l = (*l + r) * 0.5); // the host takes it in mono
+                }
+                if let Some(gains) = &gains {
+                    to.iter_mut().zip(gains).for_each(|(y, gain)| *y *= gain);
+                }
+            }
         }
     }
 
@@ -1005,7 +1088,7 @@ impl Engine {
     pub(crate) fn begin_block(&mut self, frames: usize) {
         self.sounded = false;
         self.watched = self.wire.as_ref().is_some_and(|wire| wire.is_watched());
-        self.careful = self.watched | self.sends;
+        self.careful = self.watched | self.sends | self.wide;
         if self.sends {
             self.begin_sending();
         }
@@ -1056,6 +1139,27 @@ unsafe fn take(from: &[*const f32], at: usize, rows: &mut [[f32; GRID]], range: 
 fn lanes(rows: &Rows, first: usize, channels: usize, phase: usize, frames: usize) -> Lanes<'_> {
     let lane = |c: usize| &rows.0[c][phase..phase + frames];
     [lane(first), if channels > 1 { lane(first + 1) } else { &[] }]
+}
+
+fn is_wide(info: &PluginInfo) -> bool {
+    !info.inputs.is_empty() || !info.outputs.is_empty()
+}
+
+/// Adds the outputs that the host does not use to the main one. False if the product gave a broken value in any of them
+fn mix_in(core: &mut Core, places: Option<&Places>, main: &mut [&mut [f32]], phase: usize) -> bool {
+    let Some(more) = core.more() else { return true };
+    let mut fine = true;
+    for (i, pair) in more.outputs.iter().enumerate() {
+        let goes = more::next(places.map_or(more::Reach::Unused, |places| places.reach(i)), Now::Sounding);
+        for (main, row) in main.iter_mut().zip(pair) {
+            let row = &row[phase..phase + main.len()];
+            fine &= !has_broken(row);
+            if goes == Goes::Main {
+                main.iter_mut().zip(row).for_each(|(y, x)| *y += x);
+            }
+        }
+    }
+    fine
 }
 
 #[inline(always)]

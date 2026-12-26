@@ -186,6 +186,52 @@ name = \"Held\"
     assert_eq!(summary(&data), format!("4 checks: {} passed, 0 failed, {skipped} skipped", 4 - skipped), "{}", data.pretty());
 }
 
+/// A core in C with more outputs and inputs than the main ones. S12 plays it with the inputs connected and not, and S22 with the outputs used and not
+#[cfg(unix)]
+#[test]
+fn other_outputs_and_inputs() {
+    const CORE: &str = "#include \"../build/core.h\"
+#include <math.h>
+#include <stdlib.h>
+struct core {
+    float last[2];
+};
+static core *create(void) { return calloc(1, sizeof(core)); }
+static void destroy(core *it) { free(it); }
+static void reset(core *it) { it->last[0] = it->last[1] = 0.0f; }
+static void process(core *it, const core_params *p, const volund_block *b) {
+    (void)p;
+    for (uint32_t c = 0; c < b->channels; c++) {
+        const float *key = volund_input_from(b, INPUT_KEY, c), *add = volund_input_from(b, INPUT_ADD, c);
+        float *low = volund_output_to(b, OUTPUT_LOW, c), *high = volund_output_to(b, OUTPUT_HIGH, c);
+        for (uint32_t i = 0; i < b->frames; i++) {
+            float x = b->input[c][i] / (1.0f + (key ? fabsf(key[i]) : 0.0f)) + (add ? add[i] : 0.0f);
+            it->last[c] += 0.1f * (x - it->last[c]);
+            low[i] = it->last[c];
+            high[i] = x - it->last[c];
+            b->output[c][i] = 0.5f * b->input[c][i];
+        }
+    }
+}
+const volund_core *volund_core_entry(void) {
+    static const volund_core table = {.header = VOLUND_HEADER, .create = create, .destroy = destroy, .reset = reset, .process = process};
+    return &table;
+}
+";
+    let all = [("output", "low"), ("output", "high"), ("input", "key"), ("input", "add")];
+    let ports: String = all.iter().map(|(kind, id)| format!("[[{kind}]]\nid = \"{id}\"\nname = \"{id}\"\n")).collect();
+    let scene = Scene::new();
+    scene.json(&["new", "in-c", "--core", "c"], 0);
+    let settings = scene.text("in-c/volund.toml");
+    let (head, build) = (settings.split("[[param]]").next().unwrap(), &settings[settings.find("\n[build]").unwrap()..]);
+    scene.put("in-c/volund.toml", format!("{head}{ports}{build}"));
+    scene.put("in-c/src/core.c", CORE);
+    scene.json(&["forge", "-C", "in-c"], 0);
+    let data = scene.json(&["temper", "--only", "S01,S05,S06,S12,S13,S22,R01", "-C", "in-c"], 0);
+    let skipped = usize::from(crate::temper::UNCOUNTED.contains(&"R01"));
+    assert_eq!(summary(&data), format!("7 checks: {} passed, 0 failed, {skipped} skipped", 7 - skipped), "{}", data.pretty());
+}
+
 /// What the compiler of the other language says reaches the person, and so does a missing compiler
 #[cfg(unix)]
 #[test]

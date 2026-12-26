@@ -10,7 +10,7 @@ use crate::project::Project;
 use crate::report::{Done, FAILED, Problem, Report, USAGE};
 use crate::sound::{compare, hear};
 use crate::suite::Part;
-use crate::temper::{ask_host, built, load};
+use crate::temper::{ask_host, built, drums, load};
 use crate::text::{pick, say};
 use crate::value::{Value, table};
 use crate::wav;
@@ -22,7 +22,8 @@ use volund::glue::{Area, at, paint};
 pub fn run(args: &Args, report: &mut Report) -> Done<()> {
     let package = load(args, report)?;
     let Part { project, lock, .. } = &package.parts[0];
-    let shared = settings(args, project, lock, report)?;
+    let mut shared = settings(args, project, lock, report)?;
+    shared.extend(drums(project));
     let Some((_, file)) = built(&package, report)?.into_iter().next() else { return Ok(()) };
     report.skipped.clear(); // which formats are not there matters to the checks and not here
     if args.has("--input") {

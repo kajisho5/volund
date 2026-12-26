@@ -5,7 +5,7 @@ pub(crate) mod mac;
 #[cfg(target_os = "macos")]
 mod view;
 
-use super::{Member, ReplaySwitch, Unit, apart, complain, hush, list};
+use super::{Member, ReplaySwitch, Unit, apart, complain, hush, is_wide, list};
 #[cfg(target_os = "macos")]
 use crate::glue::WINDOW;
 use crate::glue::{Curve, ParamInfo, PluginInfo};
@@ -15,6 +15,7 @@ use crate::runtime::denormals::NoDenormals;
 use crate::runtime::engine::{Io, Place};
 use crate::runtime::inspect::Inspector;
 use crate::runtime::keys::Message;
+use crate::runtime::more::{MOST, Places};
 use crate::runtime::instance::{ASK_REPORT, ASK_RESTART, Instance, Product, Stage, catch_panics, lock, shielded};
 use crate::runtime::room::Room;
 use crate::runtime::struck::{Played, Struck};
@@ -31,10 +32,12 @@ const FIRST_FRAMES: u32 = 1156; // the longest length of one block until the hos
 const ENDLESS: f64 = 3600.0; // the length of a reverb tail that never ends (seconds). Infinity breaks hosts that turn it into an integer
 const SAMPLE: usize = size_of::<f32>();
 
-/// The order of the buses. Indexes into formats and sources
+/// The order of the buses: the inputs, then the outputs. Indexes into formats, and the inputs into sources too.
+/// The ones of `[[input]]` and `[[output]]` come right after the main one. A product with those has no side-chain
 const MAIN: usize = 0;
 const SIDE: usize = 1;
-const OUTPUT: usize = 2;
+const OUTPUT: usize = 1 + MOST;
+const BUSES: usize = 2 * OUTPUT;
 
 // ---- What the audio thread sees ----------------------------------------------
 
@@ -280,6 +283,27 @@ struct Desk {
     length: usize,
     moves: Vec<Move>, // the knobs that move in this block
     played: Played,   // the notes to play in this block
+    round: Round,
+}
+
+/// For a product with other outputs. The host asks for the outputs one at a time, each with the same time: all of them are computed when it asks for the first
+struct Round {
+    time: u64, // the bits of the sample time
+    frames: usize,
+    asked: u32,  // which outputs the host has asked for in this round. One bit each, the main one first
+    used: u32,   // the same, in the round before. The sound of the others goes into the main one
+    silent: bool,
+    answer: Answer,
+    channels: [u8; BUSES], // of each bus, as they were at the start
+}
+
+impl Round {
+    const FIRST: Self = Round { time: 0, frames: 0, asked: 0, used: 0, silent: true, answer: Answer::OK, channels: [0; BUSES] };
+}
+
+/// Where in the memory of the desk a bus beyond the main ones begins, in channels. `bus` is an index into formats
+fn channel_of(info: &PluginInfo, main: usize, bus: usize) -> usize {
+    main + 2 * if bus < OUTPUT { bus - 1 } else { info.inputs.len() + bus - OUTPUT - 1 }
 }
 
 struct Listener {
@@ -298,9 +322,9 @@ pub(crate) struct Au {
     inspector: OnceLock<Inspector>,
     replay: OnceLock<ReplaySwitch>,
     started: AtomicBool,
-    formats: Mutex<[abi::Format; 3]>, // main input, side-chain, output
+    formats: Mutex<[abi::Format; BUSES]>,
     most_frames: AtomicU32,
-    sources: [Shown<Source>; 2],
+    sources: [Shown<Source>; OUTPUT],
     watchers: Shown<Vec<(abi::Pull, *mut c_void)>>, // whom to tell before and after a render
     song: Shown<abi::HostCallbacks>,
     listener: Shown<abi::MidiListener>, // hears the notes that are sent
@@ -333,7 +357,7 @@ impl Au {
     /// Returned holding one count (`Arc`). close() gives it back
     fn make(product: Product, mac: &'static Mac) -> *const Au {
         let (params, notes) = (product.info.params.len(), product.info.notes);
-        let unit = Unit::new(product, |_| Desk { memory: Buffer::default(), length: 0, moves: Turned::list(params), played: Struck::list(notes) });
+        let unit = Unit::new(product, |_| Desk { memory: Buffer::default(), length: 0, moves: Turned::list(params), played: Struck::list(notes), round: Round::FIRST });
         let format = |channels: usize| abi::Format::usual(FIRST_RATE, channels.max(1) as u32);
         let (main, side) = (unit.it.main_channels(), unit.it.side_channels());
         let au = Arc::new_cyclic(|_own| Au {
@@ -344,9 +368,9 @@ impl Au {
             inspector: OnceLock::new(),
             replay: OnceLock::new(),
             started: AtomicBool::new(false),
-            formats: Mutex::new([format(main), format(side), format(main)]),
+            formats: Mutex::new(std::array::from_fn(|bus| format(if bus == SIDE && product.info.sidechain { side } else { main }))),
             most_frames: AtomicU32::new(FIRST_FRAMES),
-            sources: [Shown::new(), Shown::new()],
+            sources: std::array::from_fn(|_| Shown::new()),
             watchers: Shown::new(),
             song: Shown::new(),
             listener: Shown::new(),
@@ -392,8 +416,9 @@ impl Au {
         if self.is_started() {
             return Ok(());
         }
-        let [input, side, output] = *lock(&self.formats);
-        let sides = if self.it().info().sidechain { side.channels as usize } else { 0 };
+        let (info, formats) = (self.it().info(), *lock(&self.formats));
+        let (input, output) = (formats[MAIN], formats[OUTPUT]);
+        let sides = if info.sidechain { formats[SIDE].channels as usize } else { 0 };
         let apart = input.channels != output.channels && !self.it().info().instrument;
         if apart || !self.it().layout(output.channels as usize, sides) {
             return Err(Answer::FORMAT_NOT_SUPPORTED);
@@ -401,9 +426,11 @@ impl Au {
         let mut sound = self.unit.room.enter().ok_or(Answer::NOT_STARTABLE)?;
         let (stage, desk) = sound.both();
         let length = self.most_frames.load(Ordering::Relaxed) as usize;
-        let size = length.checked_mul(output.channels as usize + sides).ok_or(Answer::NOT_STARTABLE)?;
+        let more = 2 * (info.inputs.len() + info.outputs.len());
+        let size = length.checked_mul(output.channels as usize + sides + more).ok_or(Answer::NOT_STARTABLE)?;
         desk.memory = Buffer::new(size).map_err(|_| Answer::NOT_STARTABLE)?;
         desk.length = length;
+        desk.round = Round { asked: desk.round.asked, channels: formats.map(|format| format.channels as u8), ..Round::FIRST };
         self.turned.clear(); // Instance already remembers the values
         self.struck.clear();
         self.reset.store(false, Ordering::Relaxed);
@@ -645,24 +672,22 @@ impl Au {
         Ok(Some(from))
     }
 
-    /// The checks before a render. If they pass, writes the length of the block
+    /// The checks before a render. If they pass, writes the length of the block. `channels` is how many the bus has, if there is such a bus
     ///
     /// # Safety
     /// `to` is a correct one that the host prepared
-    unsafe fn check(&self, bus: u32, frames: u32, to: *mut abi::Buffers) -> Done {
+    unsafe fn check(&self, channels: Option<usize>, frames: u32, to: *mut abi::Buffers) -> Done {
         if !self.is_started() {
             return Err(Answer::NOT_STARTED);
         }
         if frames > self.most_frames.load(Ordering::Relaxed) {
             return Err(Answer::TOO_MANY_FRAMES);
         }
-        if bus != 0 {
-            return Err(Answer::INVALID_ELEMENT);
-        }
+        let channels = channels.ok_or(Answer::INVALID_ELEMENT)?;
         // SAFETY: as the caller promised
         let list = unsafe { buffers(to) };
         let bytes = frames * SAMPLE as u32;
-        if list.len() != self.it().main_channels() || list.iter().any(|b| !b.data.is_null() && b.bytes < bytes) {
+        if list.len() != channels || list.iter().any(|b| !b.data.is_null() && b.bytes < bytes) {
             return Err(Answer::BAD_ARGUMENT);
         }
         list.iter_mut().for_each(|b| b.bytes = bytes);
@@ -682,8 +707,13 @@ impl Au {
             // SAFETY: as the caller promised. It is the same all through this function
             return unsafe { quiet(flags, frames, to) };
         };
+        let wide = is_wide(self.it().info());
+        let channels = match bus {
+            0 => Some(self.it().main_channels()),
+            _ => (bus < 1 + self.it().info().outputs.len() as u32).then(|| sound.both().1.round.channels[OUTPUT + bus as usize].into()),
+        };
         // SAFETY: the same
-        if let Err(why) = unsafe { self.check(bus, frames, to) } {
+        if let Err(why) = unsafe { self.check(channels, frames, to) } {
             self.error.store(why.0, Ordering::Relaxed);
             return why;
         }
@@ -697,7 +727,9 @@ impl Au {
         tell(abi::PRE_RENDER); // the host may move knobs in here
         let (stage, desk) = sound.both();
         // SAFETY: the same
-        let answer = unsafe { self.compute(stage, desk, flags, time, frames as usize, to) };
+        let answer = unsafe {
+            if wide { self.hand_out(stage, desk, flags, (time, frames as usize), bus as usize, to) } else { self.compute(stage, desk, flags, time, frames as usize, to) }
+        };
         if answer != Answer::OK {
             self.error.store(answer.0, Ordering::Relaxed);
         }
@@ -705,6 +737,70 @@ impl Au {
         drop(sound);
         self.ring_if_asked();
         answer
+    }
+
+    /// Hands one output to the host. If this is the first it asks for in this round, computes all of them
+    ///
+    /// # Safety
+    /// The same as [`Au::render`]. check() must have passed
+    unsafe fn hand_out(&self, stage: &mut Stage, desk: &mut Desk, flags: *mut u32, (time, frames): (*const abi::Time, usize), bus: usize, to: *mut abi::Buffers) -> Answer {
+        // SAFETY: as the caller promised. It is the same all through this function
+        unsafe {
+            let (main, sample) = (self.it().main_channels(), (*time).sample.to_bits());
+            let round = &mut desk.round;
+            if round.asked >> bus & 1 != 0 || (round.time, round.frames) != (sample, frames) || self.reset.load(Ordering::Relaxed) {
+                (round.time, round.frames) = (sample, frames);
+                round.used = std::mem::take(&mut round.asked) | 1 << bus;
+                let bytes = (frames * SAMPLE) as u32;
+                let mut all = abi::Buffers { count: main as u32, list: [const { abi::Buffer { channels: 1, bytes: 0, data: null_mut() } }; 2] };
+                all.list.iter_mut().for_each(|b| b.bytes = bytes);
+                let mut told = *flags;
+                let answer = self.compute(stage, desk, &mut told, time, frames, (&raw mut all).cast());
+                (desk.round.answer, desk.round.silent) = (answer, told & abi::IS_SILENCE != 0);
+            }
+            desk.round.asked |= 1 << bus;
+            let first = if bus == 0 { 0 } else { channel_of(self.it().info(), main, OUTPUT + bus) };
+            let failed = desk.round.answer != Answer::OK;
+            for (c, b) in buffers(to).iter_mut().enumerate() {
+                let from = desk.memory.as_mut_ptr().add((first + c) * desk.length);
+                if failed {
+                    from.write_bytes(0, frames);
+                }
+                if b.data.is_null() {
+                    b.data = from.cast(); // the choice of the buffer is left to us
+                } else {
+                    b.data.cast::<f32>().copy_from(from, frames);
+                }
+            }
+            *flags = if desk.round.silent { *flags | abi::IS_SILENCE } else { *flags & !abi::IS_SILENCE };
+            desk.round.answer
+        }
+    }
+
+    /// Pulls the other inputs, and gives the places of the other outputs, all in the memory of the desk
+    ///
+    /// # Safety
+    /// The same as [`Au::compute`]
+    #[inline(never)]
+    unsafe fn places(&self, desk: &mut Desk, time: *const abi::Time, frames: usize) -> Places {
+        let (info, main, length) = (self.it().info(), self.it().main_channels(), desk.length);
+        let (memory, round, mut places) = (desk.memory.as_mut_ptr(), &desk.round, Places::NONE);
+        // SAFETY: as the caller promised. start() made the memory long enough for 2 channels of every bus
+        unsafe {
+            for (i, to) in places.inputs.iter_mut().enumerate().take(info.inputs.len()) {
+                let bus = MAIN + 1 + i;
+                // Even if one cannot be pulled, the main sound does not stop
+                let from = self.pull(bus, memory.add(channel_of(info, main, bus) * length), length, round.channels[bus].into(), time, frames);
+                *to = from.ok().flatten().unwrap_or([null(); 2]);
+            }
+            for i in 0..info.outputs.len() {
+                let bus = OUTPUT + 1 + i;
+                let place = |c: usize| if c < round.channels[bus].into() { memory.add((channel_of(info, main, bus) + c) * length) } else { null_mut() };
+                let pair = [0, 1].map(place);
+                if round.used >> (i + 1) & 1 != 0 { places.take(i, pair) } else { places.outputs[i] = pair }
+            }
+        }
+        places
     }
 
     /// # Safety
@@ -723,6 +819,7 @@ impl Au {
             };
             // Even if the side-chain cannot be pulled, the main sound does not stop
             let side = if sides > 0 { self.pull(SIDE, memory.add(main * length), length, sides, time, frames).ok().flatten() } else { None };
+            let more = if is_wide(it.info()) { Some(self.places(desk, time, frames)) } else { None };
             let mut outs = [null_mut(); 2];
             for (c, (to, out)) in buffers(to).iter_mut().zip(&mut outs).enumerate() {
                 if to.data.is_null() {
@@ -738,7 +835,7 @@ impl Au {
                 let input = input.as_ref().map_or(&[][..], |input| &input[..main]);
                 let side = side.as_ref().map_or(&[][..], |side| &side[..sides]);
                 let events = (&mut desk.moves, &mut desk.played);
-                shielded(|| self.run(stage, events, input, side, outs, (time, frames))).map_err(|_| {
+                shielded(|| self.run(stage, events, input, (side, more.as_ref()), outs, (time, frames))).map_err(|_| {
                     it.fail(stage);
                     self.send_notes(stage, time, frames);
                     Answer::BROKEN
@@ -759,7 +856,7 @@ impl Au {
     /// # Safety
     /// Call it while inside the room. `frames` samples can be read and written through every pointer that is not null
     #[inline]
-    unsafe fn run(&self, stage: &mut Stage, (moves, played): (&mut Vec<Move>, &mut Played), input: &[*const f32], side: &[*const f32], outs: &[*mut f32], (time, frames): (*const abi::Time, usize)) -> bool {
+    unsafe fn run(&self, stage: &mut Stage, (moves, played): (&mut Vec<Move>, &mut Played), input: &[*const f32], (side, more): (&[*const f32], Option<&Places>), outs: &[*mut f32], (time, frames): (*const abi::Time, usize)) -> bool {
         let it = self.it();
         if self.reset.load(Ordering::Relaxed) && self.reset.swap(false, Ordering::Relaxed) {
             stage.reset(it);
@@ -775,6 +872,11 @@ impl Au {
         let mut left = [null_mut(); 2];
         // SAFETY: the same
         let io = unsafe { Io::new(input, side, apart(outs, frames, &mut left)) };
+        let io = match more {
+            // SAFETY: the same
+            Some(more) => unsafe { io.with(more) },
+            None => io,
+        };
 
         let run = |stage: &mut Stage, mut from, to| {
             while from < to {
@@ -943,19 +1045,20 @@ unsafe fn given<T: Copy>(from: *const c_void, size: u32, least: usize) -> Result
 impl Au {
     fn elements(&self, scope: u32) -> Result<u32, Answer> {
         match scope {
-            abi::INPUT => Ok(u32::from(!self.it().info().instrument) + u32::from(self.it().info().sidechain)),
-            abi::GLOBAL | abi::OUTPUT => Ok(1),
+            abi::INPUT => Ok(u32::from(!self.it().info().instrument) + u32::from(self.it().info().sidechain) + self.it().info().inputs.len() as u32),
+            abi::OUTPUT => Ok(1 + self.it().info().outputs.len() as u32),
+            abi::GLOBAL => Ok(1),
             abi::GROUP | abi::PART => Ok(0),
             _ => Err(Answer::INVALID_SCOPE),
         }
     }
-    /// The number of the bus. A question about the global scope is answered for the output
+    /// The number of the bus. A question about the global scope is answered for the main output
     fn port(&self, scope: u32, element: u32) -> Result<usize, Answer> {
         match scope {
             abi::GROUP | abi::PART => Err(Answer::INVALID_SCOPE),
             _ if element >= self.elements(scope)? => Err(Answer::INVALID_ELEMENT),
             abi::INPUT => Ok(element as usize),
-            _ => Ok(OUTPUT),
+            _ => Ok(OUTPUT + element as usize),
         }
     }
     fn rate(&self) -> f64 {
@@ -1007,7 +1110,13 @@ impl Au {
                     return one(reply, false, || Ok(count));
                 }
                 abi::ELEMENT_NAME if scope != abi::GLOBAL => {
-                    let name = ["Input", "Sidechain", "Output"][self.port(scope, element)?];
+                    let name = match self.port(scope, element)? {
+                        MAIN => "Input",
+                        OUTPUT => "Output",
+                        SIDE if it.info().sidechain => "Sidechain",
+                        bus if bus < OUTPUT => it.info().inputs[bus - 1].name,
+                        bus => it.info().outputs[bus - OUTPUT - 1].name,
+                    };
                     return one(reply, false, || Ok(mac.text(name)));
                 }
                 abi::MAKE_CONNECTION | abi::SET_RENDER_CALLBACK if matches!(scope, abi::GLOBAL | abi::INPUT) => {

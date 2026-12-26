@@ -14,6 +14,7 @@ pub mod letters;
 mod library;
 mod listen;
 mod look;
+mod outputs;
 pub mod plugin;
 mod replay;
 mod safety;
@@ -83,7 +84,7 @@ fn examine(path: &Path, code: &str, check: Check, options: Options) -> Done<()> 
 
 /// The words of the command. None if they are not understood
 fn read(args: &[OsString]) -> Option<(OsString, &'static str, Check, Options)> {
-    let mut options = Options { which: Which::default(), rate: 48000.0, mix: None, frame: Vec::new(), limit: None, songs: PathBuf::new(), out: PathBuf::new(), new: None, actions: Vec::new(), saves: false, mpe: false, silent: false, look: look::Wish::default() };
+    let mut options = Options { which: Which::default(), rate: 48000.0, mix: None, frame: Vec::new(), limit: None, songs: PathBuf::new(), out: PathBuf::new(), new: None, actions: Vec::new(), saves: false, mpe: false, silent: false, drums: false, look: look::Wish::default() };
     let mut plain = Vec::new();
     let mut args = args.iter().cloned();
     while let Some(arg) = args.next() {
@@ -106,6 +107,7 @@ fn read(args: &[OsString]) -> Option<(OsString, &'static str, Check, Options)> {
             Some("--saves") => options.saves = true,
             Some("--mpe") => options.mpe = true,
             Some("--silent") => options.silent = true,
+            Some("--drums") => options.drums = true,
             Some("--actions") => options.actions = value()?.split(',').map(str::to_string).collect(),
             Some("--set") => {
                 let text = value()?;
@@ -120,7 +122,7 @@ fn read(args: &[OsString]) -> Option<(OsString, &'static str, Check, Options)> {
     }
     let [path, code] = <[OsString; 2]>::try_from(plain).ok()?;
     let open: check::Items = &[("open", open)];
-    let mut items = [open, sound::ITEMS, replay::ITEMS, buttons::ITEMS, fingers::ITEMS, letters::ITEMS, state::ITEMS, songs::ITEMS, safety::ITEMS, window::ITEMS, look::ITEMS, listen::ITEMS].into_iter().flatten();
+    let mut items = [open, sound::ITEMS, replay::ITEMS, buttons::ITEMS, fingers::ITEMS, letters::ITEMS, outputs::ITEMS, state::ITEMS, songs::ITEMS, safety::ITEMS, window::ITEMS, look::ITEMS, listen::ITEMS].into_iter().flatten();
     let (code, check) = items.find(|item| code == item.0)?;
     Some((path, code, *check, options))
 }

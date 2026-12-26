@@ -42,7 +42,7 @@ The name comes from the legendary smith who made famous swords. The names of the
 | Every format has its own manners | You write the DSP once. VOLUND takes care of the differences between formats |
 | You need a computer and development tools for each OS | All you need is Rust. One computer builds for every OS (D15) |
 | AAX is a world of its own | It is included from the start: fixed numbers, checks in advance, and the features that are missing (chapter 9) |
-| Bugs in the sound are first found in the user's DAW | 50 checks come with it from the start (chapter 12) |
+| Bugs in the sound are first found in the user's DAW | 51 checks come with it from the start (chapter 12) |
 | Bugs in which the block size changes the sound appear again and again | The design does not let them happen (chapter 7) |
 | The same product sounds slightly different on Windows and Mac | VOLUND has its own math functions, so the sound is bit-identical everywhere (7.5) |
 | An update breaks the automation and saved settings of the users | The tool manages the numbers, and a breaking change stops the build (chapter 8) |
@@ -379,6 +379,23 @@ The figure is drawn from this table (`next()` in `src/dsp/convolution.rs`). A st
 
 - An equalizer can be designed in two ways. `Impulse::even` delays every frequency by the same time, half of its length, and the product reports that latency. `Impulse::quick` has none, and delays the frequencies around a bend in the curve a little, as analog circuits do.
 
+### 7.10 Outputs beyond the main one
+
+A drum synth gives each drum an output of its own, so that each can be mixed by itself. What goes wrong is always the same: the user has not connected the output, and the drum is gone. Nothing says why. So a sound that nobody takes goes back into the main output:
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="images/figures/outputs-en-dark.svg">
+  <img src="images/figures/outputs-en-light.svg" width="760" alt="Above, five lines from what the product writes to what the host gets. The main output goes straight across, and so do the kick and the snare, which the host has connected. The closed hat and the open hat are not connected, so their lines turn up into the main output. Below, a table: while the product sounds, an output the host uses gets its sound, and one it does not use goes into the main output. While Bypass is on, or the product rests or gives a broken value, the output is silent">
+</picture>
+
+- The table is `next()` in `src/runtime/more.rs`. The code looks it up, and the figure is drawn from it.
+- The product writes the same way whatever is connected. It cannot be wrong about it, because it is not asked.
+- The sum is made before the common frame, so what comes together in the main output goes through Mix, Auto gain and the fade of Bypass like everything else.
+- How a host says what it uses differs: CLAP switches ports, VST3 switches buses, and an AU host simply asks for the sound of one output after the other. For AU, the outputs that were asked for in the last block are the ones that are used. Every output of a block is computed once, when the first of them is asked for.
+- The numbers of the outputs are kept in `volund.lock`, like those of the parameters. A saved song remembers the third output, not its name, so an output never changes its place.
+- Inputs beyond the main one (`[[input]]`) work the other way round and need no table: what is not connected is `None`.
+- Only a product with `[[output]]` or `[[input]]` has any of this. The others pay nothing for it.
+
 ## 8. Formats and numbers
 
 | Format | How it is made | OS |
@@ -624,7 +641,7 @@ What cannot be put in a table, such as a device that behaves differently from wh
 | What you gain | Why |
 | --- | --- |
 | People have less to fix | The AI checks the sound as numbers and the window as images, and fixes things before handing over |
-| Quality holds even if an AI does the work | Whoever makes it, the same 50 checks stop it. Relaxed limits leave a record |
+| Quality holds even if an AI does the work | Whoever makes it, the same 51 checks stop it. Relaxed limits leave a record |
 | More people can make plugins (estimate) | They can describe the sound they want in words and decide by looking at what was measured |
 | No dependence on a particular AI | The way in is ordinary commands and JSON. The connection also follows a widely used common standard (MCP) |
 
@@ -853,7 +870,7 @@ As of 2026-12-25:
 | Stage | Done | Still to do |
 | --- | --- | --- |
 | 1 Skeleton | Everything, also with the DSP in C, C++ or Zig (specification 6.9). On 6 machines from GitHub (Windows, macOS and Linux, each on x86-64 and ARM64), the 2 examples and the example in the guide are built, pass both official validators, and sound bit-identical (G17). A Linux PC builds for Windows, macOS and Linux in one go | Running in DAWs on Windows and macOS. Building for the other systems on Windows and macOS PCs. Checking what Linux made on real Windows and macOS (G16) |
-| 2 Checks | `temper` (39 of 50 checks) and 42 examples broken on purpose. It stops when the sound of songs from previous versions changes. `look`. `listen` | `mcp`, the task collection, the remaining checks, all of chapter 14 |
+| 2 Checks | `temper` (40 of 51 checks) and 43 examples broken on purpose. It stops when the sound of songs from previous versions changes. `look`. `listen` | `mcp`, the task collection, the remaining checks, all of chapter 14 |
 | 3 AU and AAX | The AU interface. A Linux PC can build AU for the Mac. auval passes with every template on 2 Macs from GitHub, one with Apple silicon and one with Intel | Testing in DAWs on a real Mac. All of AAX |
 | 4 Speed, weight, latency | Replay memory (the part in RAM). It was made early to make sure that the promises of the API are enough. Instruments, and effects that receive notes. 35 DSP parts; those with latency also have a way of working with a latency of 0. The light window with the standard layout (CLAP, VST3 and AU; it opened and worked in Ardour on Linux), with 27 looks for the controls and 15 for the meters | The part on the SSD, managing the total of all plugins, opening the window in DAWs on Windows and macOS, the remaining parts, the recording switch, a convolution part |
 

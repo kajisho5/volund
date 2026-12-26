@@ -1464,6 +1464,60 @@ fn vst3_every_note_has_a_pitch_of_its_own() {
     }
 }
 
+/// The buses that the host switched on have the same sound as in CLAP. The others are silent, and what they had is in the main one
+#[test]
+fn vst3_other_outputs_and_inputs() {
+    use super::more::{ALL, All, Split, WIDE, plain, same, song};
+    let input = song(9000);
+    for (used, length) in [(ALL, 100), (0b010, 64), (0, 4096)] {
+        let mut host = Host::new(product_of::<Split>(&WIDE), &[]);
+        host.stop();
+        for i in 1..3 {
+            assert_eq!(call!(host.component => activate_bus(abi::AUDIO, abi::INPUT, i, 1)), Answer::OK);
+        }
+        for i in 0..3 {
+            assert_eq!(call!(host.component => activate_bus(abi::AUDIO, abi::OUTPUT, 1 + i, (used >> i & 1) as u8)), Answer::OK);
+        }
+        host.start(48000.0);
+        let mut out: All = std::array::from_fn(|_| Audio::make(9000, |_, _| 9.0));
+        for at in (0..9000).step_by(length) {
+            let mut from = input.each_ref().map(|x| x.0.each_ref().map(|c| c[at..].as_ptr().cast_mut()));
+            let mut to = out.each_mut().map(|x| x.0.each_mut().map(|c| c[at..].as_mut_ptr()));
+            let (mut inputs, mut outputs) = (from.each_mut().map(|x| bus(2, x.as_mut_ptr())), to.each_mut().map(|x| bus(2, x.as_mut_ptr())));
+            let frames = length.min(9000 - at) as i32;
+            host.process(&mut abi::ProcessData { input_count: 3, output_count: 4, inputs: inputs.as_mut_ptr(), outputs: outputs.as_mut_ptr(), ..blank(frames) });
+            assert!(outputs.iter().all(|bus| bus.silence == outputs[0].silence));
+        }
+        same(&out, &plain(used, &input, &[]));
+    }
+}
+
+#[test]
+fn vst3_names_and_layout_of_the_other_buses() {
+    let host = Host::new(product_of::<super::more::Split>(&super::more::WIDE), &[]);
+    host.stop();
+    let info = |direction, i| ask::<abi::BusInfo>(|to| call!(host.component => bus_info(abi::AUDIO, direction, i, to)));
+    let all = |direction| (0..call!(host.component => bus_count(abi::AUDIO, direction))).map(|i| {
+        let info = info(direction, i).unwrap();
+        (String::from_utf16_lossy(&info.name).trim_end_matches('\0').to_string(), info.channels, info.kind, info.flags)
+    }).collect::<Vec<_>>();
+    let other = |name: &str| (name.to_string(), 2, 1, 0);
+    assert_eq!(all(abi::INPUT), [("Input".into(), 2, 0, abi::IS_DEFAULT_ACTIVE), other("Key"), other("Air")]);
+    assert_eq!(all(abi::OUTPUT), [("Output".into(), 2, 0, abi::IS_DEFAULT_ACTIVE), other("Half"), other("Keyed"), other("Late")]);
+    let set = |inputs: &mut [u64], outputs: &mut [u64]| {
+        call!(host.processor => set_bus_arrangements(inputs.as_mut_ptr(), inputs.len() as i32, outputs.as_mut_ptr(), outputs.len() as i32))
+    };
+    let now = || [(abi::INPUT, 2), (abi::OUTPUT, 0), (abi::OUTPUT, 3)].map(|(direction, i)| ask::<u64>(|to| call!(host.processor => bus_arrangement(direction, i, to))).unwrap());
+    let (one, two, none) = (abi::MONO, abi::STEREO, abi::NO_SPEAKERS);
+    assert_eq!(set(&mut [one; 3], &mut [one, one, none, one]), Answer::OK); // "none" only says that it is not used
+    assert_eq!(now(), [one; 3]);
+    assert_eq!(set(&mut [two; 3], &mut [two, one, two, two]), Answer::NO); // they have as many channels as the main one
+    assert_eq!(set(&mut [two; 1], &mut [two; 1]), Answer::NO);
+    assert_eq!(set(&mut [two; 3], &mut [two; 4]), Answer::OK);
+    assert_eq!(now(), [two; 3]);
+    host.start(48000.0);
+}
+
 /// How the host learns what a single note can do, and which movement of a finger is for what. Only in a product with audio.mpe
 #[test]
 fn vst3_tells_what_a_note_can_do() {

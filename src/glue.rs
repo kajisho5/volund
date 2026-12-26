@@ -165,6 +165,15 @@ pub struct SavedInfo {
     pub default: f32,
 }
 
+/// An output or an input beyond the main one
+#[derive(Clone, Copy, Debug)]
+#[allow(missing_docs)]
+pub struct PortInfo {
+    pub n: u32, // its number in volund.lock, which never changes
+    pub id: &'static str,
+    pub name: &'static str,
+}
+
 /// The description of a product. What goes to the host as a pointer is text that ends in 0
 #[derive(Debug)]
 #[allow(missing_docs)]
@@ -190,6 +199,8 @@ pub struct PluginInfo {
     pub mono: bool,
     pub stereo: bool,
     pub sidechain: bool,
+    pub inputs: &'static [PortInfo], // beyond the main one, up to 15. A product with these has no `sidechain`
+    pub outputs: &'static [PortInfo], // the same. The host sees both in this order, after the main one
     pub notes: bool,       // takes notes (an instrument, or audio.midi_in)
     pub mpe: bool,         // each note has a pitch, a pressure and a slide of its own (audio.mpe)
     pub sends: bool,       // sends notes (audio.midi_out)

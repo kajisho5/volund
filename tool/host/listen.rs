@@ -44,6 +44,7 @@ fn about(b: &Bench, values: &Values) -> Done<(Value, usize, f64)> {
 }
 
 fn measure(b: &Bench) -> Done<Verdict> {
+    let b = &b.joined(); // so that nothing of the sound is missed
     let values = match wished(b, &*b.create()?) {
         Ok(values) => values,
         Err(wrong) => return Ok(*wrong),
@@ -118,7 +119,6 @@ fn effect(probe: &Probe, rate: u32, late: usize) -> Vec<(&'static str, Value)> {
     ]
 }
 
-/// An instrument gets notes: 4 single ones, then a phrase for the level
 /// A product that makes no sound: the notes it sends while a chord is held for 2 seconds, at tempo 120 from the start of the song
 fn sent(b: &Bench, values: &Values) -> Done<Vec<(&'static str, Value)>> {
     let mut p = b.ready_for(values, 4096, true)?;
@@ -138,9 +138,12 @@ fn sent(b: &Bench, values: &Values) -> Done<Vec<(&'static str, Value)>> {
     Ok(vec![("sent", Value::List(all.iter().enumerate().filter_map(one).collect()))])
 }
 
+/// An instrument gets notes: 4 single ones, then a phrase for the level
 fn instrument(b: &Bench, values: &Values, rate: u32, late: usize, tail: f64) -> Done<Vec<(&'static str, Value)>> {
     let mut notes = Vec::new();
-    for key in [45_u8, 57, 69, 81] {
+    // a drum has no pitch it should have
+    let (drums, played) = (b.options.drums, if b.options.drums { super::bench::DRUMS } else { [45, 57, 69, 81] });
+    for key in played {
         let up = b.samples(1.0);
         let keys = vec![Key::press(0, key, 0.8), Key::release(up, key)];
         let mut sound = send(b, values, b.silence(1.0 + tail.clamp(0.5, 12.0)).channels, keys)?;
@@ -148,12 +151,12 @@ fn instrument(b: &Bench, values: &Values, rate: u32, late: usize, tail: f64) -> 
         let wanted = 440.0 * 2.0_f64.powf((f64::from(key) - 69.0) / 12.0);
         let Note { hz, out, attack, release, harmonics: shares } = probe::note(&sound, rate, wanted, up);
         notes.push(table([
-            ("key", usize::from(key).into()), ("wanted_hz", listen::round(wanted, 3)), ("hz", hz.map_or(Value::Null, |hz| listen::round(hz, 3))),
-            ("cents", hz.map_or(Value::Null, |hz| listen::round(1200.0 * (hz / wanted).log2(), 2))), ("out_dbfs", db(out)), ("attack_ms", ms(attack)), ("release_ms", ms(release)),
+            ("key", usize::from(key).into()), ("wanted_hz", if drums { Value::Null } else { listen::round(wanted, 3) }), ("hz", hz.map_or(Value::Null, |hz| listen::round(hz, 3))),
+            ("cents", hz.filter(|_| !drums).map_or(Value::Null, |hz| listen::round(1200.0 * (hz / wanted).log2(), 2))), ("out_dbfs", db(out)), ("attack_ms", ms(attack)), ("release_ms", ms(release)),
             ("harmonics_db", harmonics(&shares)), ("spectrum", drawn(&probe::spectrum(&sound, b.samples(0.2), rate))),
         ]));
     }
-    let keys = super::bench::phrase(&b.noise(6.0, 1), b.rate(), b.options.mpe);
+    let keys = super::bench::phrase(&b.noise(6.0, 1), b.rate(), b.options.mpe, drums);
     let sound = send(b, values, b.silence(6.0).channels, keys)?;
     let (lufs, _, true_peak) = loudness(&sound, rate);
     let alike = if let [left, right] = &sound[..] { crate::sound::likeness(left, right) } else { None };
@@ -170,6 +173,7 @@ fn instrument(b: &Bench, values: &Values, rate: u32, late: usize, tail: f64) -> 
 
 /// Sends a file through and writes what comes out. The latency is taken off, and what still sounds after the end is there too
 fn through(b: &Bench) -> Done<Verdict> {
+    let b = &b.joined();
     let cannot = |why: String| Ok(failed(say!("ファイルを使えない", "The file cannot be used"), why, "WAV"));
     let wave = match fs::read(&b.options.songs).map_err(|e| e.to_string()).and_then(|data| wav::read(&data)) {
         Ok(wave) => wave,

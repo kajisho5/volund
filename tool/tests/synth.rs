@@ -119,9 +119,9 @@ fn key_released_in_the_song_of_the_checks() {
     let mut twice = Sound::noise(2, 60_000, 1);
     twice.channels.iter_mut().for_each(|x| x[20_000..40_000].fill(0.0));
     for (sound, quiet) in [(whole, 30_000..30_000), (twice, 20_001..40_000)] {
-        let keys = phrase(&sound, rate, false);
+        let keys = phrase(&sound, rate, false, false);
         // The movements of the fingers come on top. The notes stay the same, and only keys that were pressed are moved
-        let moved = phrase(&sound, rate, true);
+        let moved = phrase(&sound, rate, true, false);
         assert!(moved.len() > 3 * keys.len() && moved.is_sorted_by_key(|key| key.time) && moved.iter().all(|key| key.time < sound.frames()));
         let plain = |key: &Key| (key.time, key.key, key.force.to_bits());
         assert_eq!(moved.iter().filter(|key| key.finger.is_none()).map(plain).collect::<Vec<_>>(), keys.iter().map(plain).collect::<Vec<_>>());

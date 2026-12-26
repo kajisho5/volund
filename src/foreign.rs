@@ -114,6 +114,9 @@ pub(crate) struct WiredBlock {
     pub frames: u32,
     pub channels: u32,
     pub offset: u32,
+    pub on: u32,             // which of the other inputs are connected. One bit each
+    pub inputs: *const f32,  // of the other inputs: for each of them the left cell, then the right one
+    pub outputs: *mut f32,   // the same of the other outputs
 }
 
 /// `core_params`: as many `volund_knob` as there are knobs, one after the other, and then as many `volund_saved` as there are `[[saved]]`
@@ -346,8 +349,11 @@ impl<P: Wired> Effect for Foreign<P> {
         let cx = Self::context(b.cx);
         let mut block = WiredBlock {
             cx: &cx, input: [null(); MAX_CHANNELS], side: [null(); MAX_CHANNELS], output: [null_mut(); MAX_CHANNELS],
-            frames: frames as u32, channels: channels as u32, offset: b.offset() as u32,
+            frames: frames as u32, channels: channels as u32, offset: b.offset() as u32, on: 0, inputs: null(), outputs: null_mut(),
         };
+        if let Some(more) = &mut b.more {
+            (block.on, block.inputs, block.outputs) = (more.on, more.inputs.as_ptr().cast(), more.outputs.as_mut_ptr().cast());
+        }
         for c in 0..channels {
             block.input[c] = b.input(c).as_ptr();
             block.side[c] = b.side(c).map_or(null(), <[f32]>::as_ptr);
@@ -447,4 +453,4 @@ unsafe extern "C" fn keep(cx: *const WiredContext, saved: *const WiredSaved, x: 
 const _: () = assert!(size_of::<WiredSaved>() == 24 && align_of::<WiredSaved>() == align_of::<WiredKnob>());
 const _: () = assert!(GRID == 32 && MAX_CHANNELS == 2);
 const _: () = assert!(size_of::<WiredKnob>() == 40 && size_of::<WiredSetup>() == 16 && size_of::<WiredTransport>() == 40);
-const _: () = assert!(size_of::<WiredNote>() == 24 && size_of::<WiredTouch>() == 16 && size_of::<WiredContext>() == 24 && size_of::<WiredBlock>() == 72);
+const _: () = assert!(size_of::<WiredNote>() == 24 && size_of::<WiredTouch>() == 16 && size_of::<WiredContext>() == 24 && size_of::<WiredBlock>() == 88);

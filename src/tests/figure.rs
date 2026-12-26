@@ -1389,6 +1389,91 @@ fn sending(english: bool) -> (Paper, Say) {
     (to, Say("音符を出す製品。出した音符は、必ず 1 回ずつ離れる", "A product that sends notes. Each one it sends is released, once"))
 }
 
+// ---- Outputs beyond the main one (docs/design.md 7.10) ----
+
+/// Where each sound goes comes from the table that the real code looks up (next() in src/runtime/more.rs)
+fn outputs(english: bool) -> (Paper, Say) {
+    use crate::runtime::more::{Goes, Now, Reach, next};
+    let mut to = Paper::new(english, 500.0);
+    let (from, end, first, row) = (EDGE + 150.0, WIDE - EDGE - 190.0, 84.0, 38.0);
+    to.head(Say("製品が書く所", "What the product writes"), at(EDGE, 36.0), Left);
+    to.head(Say("ホストに届く所", "What the host gets"), at(end + 24.0, 36.0), Left);
+    to.text(Say("本線", "Main output"), at(EDGE, first + 5.0), BODY, 1.0, Left);
+    to.line(&format!("M{from} {first}H{end}"), 6.0, 1.0);
+    to.text(Say("本線", "Main output"), at(end + 24.0, first + 5.0), BODY, 1.0, Left);
+    let drums = [
+        (Say("キック", "Kick"), Reach::Used),
+        (Say("スネア", "Snare"), Reach::Used),
+        (Say("閉じたハット", "Closed hat"), Reach::Unused),
+        (Say("開いたハット", "Open hat"), Reach::Unused),
+    ];
+    for (i, (name, reach)) in drums.into_iter().enumerate() {
+        let y = first + 14.0 + row * (i + 1) as f32;
+        to.text(name, at(EDGE, y + 5.0), BODY, 1.0, Left);
+        let (path, drawn) = match next(reach, Now::Sounding) {
+            Goes::Out => {
+                to.text(name, at(end + 24.0, y + 5.0), BODY, 1.0, Left);
+                let path = format!("M{from} {y}H{end}");
+                (path.clone(), path)
+            }
+            Goes::Main => {
+                // it turns up into the main output, past the lines of the others
+                let turn = end - 40.0 - 34.0 * i as f32;
+                to.note(Say("つないでいない", "Not connected"), at(end + 24.0, y + 5.0), Left);
+                to.line(&format!("M{} {y}H{end}", turn + 26.0), THIN, 0.35);
+                let bend = format!("M{from} {y}H{}Q{turn} {y} {turn} {}", turn - 22.0, y - 22.0);
+                // drawn with a gap at each line it passes, so that it does not look joined to that one
+                let gaps: String = (0..i).rev().map(|j| first + 14.0 + row * (j + 1) as f32).map(|over| format!("V{}M{turn} {}", over + 7.0, over - 7.0)).collect();
+                (format!("{bend}V{first}"), format!("{bend}{gaps}V{first}"))
+            }
+            Goes::Nowhere => unreachable!("it sounds"),
+        };
+        to.line(&drawn, 3.0, 1.0);
+        to.flow(&path, 5.0, 2.8, 0.35 * i as f32);
+    }
+
+    let (side, wide, line, top) = (170.0, 186.0, 44.0, 378.0);
+    to.head(Say("足した出力 1 つの音の行き先", "Where the sound for one of the other outputs goes"), at(EDGE, top - 72.0), Left);
+    let nows = [
+        (Now::Sounding, Say("鳴っている", "Sounding")),
+        (Now::Bypassed, Say("Bypass 中", "Bypass is on")),
+        (Now::Silent, Say("休み、壊れた値", "Resting, or broken")),
+    ];
+    assert_eq!(nows.map(|now| now.0), super::more::NOWS);
+    for (i, (_, name)) in nows.iter().enumerate() {
+        to.text(*name, at(EDGE + side + wide * i as f32, top - 34.0), BODY, 1.0, Left);
+    }
+    to.line(&format!("M{EDGE} {}H{}", top - 20.0, WIDE - EDGE), THIN, 0.5);
+    let reaches = [(Reach::Used, Say("ホストが使っている", "The host uses it")), (Reach::Unused, Say("使っていない", "It does not"))];
+    assert_eq!(reaches.map(|reach| reach.0), super::more::REACHES);
+    for (j, (reach, name)) in reaches.into_iter().enumerate() {
+        let y = top + 12.0 + line * j as f32;
+        to.text(name, at(EDGE, y + 5.0), BODY, 1.0, Left);
+        for (i, (now, _)) in nows.iter().enumerate() {
+            let x = EDGE + side + wide * i as f32;
+            let what = match next(reach, *now) {
+                Goes::Out => {
+                    to.line(&format!("M{x} {y}h27"), 5.0, 1.0);
+                    Say("その出力へ", "To that output")
+                }
+                Goes::Main => {
+                    to.line(&format!("M{x} {}h9q8 0 8 -8v-6", y + 5.0), 3.0, 1.0);
+                    to.line(&format!("M{x} {}h27", y - 9.0), 5.0, 1.0);
+                    Say("本線に混ぜる", "Into the main output")
+                }
+                Goes::Nowhere => {
+                    to.line(&format!("M{x} {y}h27"), THIN, 0.4);
+                    Say("無音", "Silence")
+                }
+            };
+            to.note(what, at(x + 38.0, y + 5.0), Left);
+        }
+    }
+    let y = to.tall - 18.0;
+    to.note(Say("製品は、いつも同じように書く。つながっているかを調べなくてよい", "The product always writes the same way. It does not have to ask what is connected"), at(EDGE, y), Left);
+    (to, Say("足した出力。ホストが使わないものは、本線で聞こえる", "Outputs beyond the main one. What the host does not use is heard in the main output"))
+}
+
 // ---- What a finger does to a single note (docs/design.md 7.7) ----
 
 /// All of it comes from the two tables that the real code looks up (reach() and next() in src/runtime/touch.rs)
@@ -2032,7 +2117,7 @@ fn knob(english: bool) -> (Paper, Say) {
 const MARKS_HEAD: Type = Type { size: 13.0, weight: 560.0, gap: 0.0 };
 
 type Figure = fn(bool) -> (Paper, Say);
-const FIGURES: [(&str, Figure); 38] = [("laid", laid), ("pieces", pieces), ("over", over), ("blueprint", blueprint), ("freeze", freeze), ("make", make), ("alone", alone), ("foot", foot), ("focus", focus), ("guard", guard), ("suite", suite), ("core", other), ("library", library), ("windowless", windowless), ("install", install), ("listen", listen), ("probe", probe), ("inside", inside), ("paths", paths), ("notes", notes), ("keys", keys), ("fingers", fingers), ("sending", sending), ("weight", weight), ("rests", rests), ("job", job), ("saved", saved), ("touch", touch), ("press", press), ("sounds", sounds), ("letters", letters_from), ("meters", meters), ("change", change), ("button", button), ("piece", piece), ("list", list), ("sheath", sheath), ("knob", knob)];
+const FIGURES: [(&str, Figure); 39] = [("laid", laid), ("pieces", pieces), ("over", over), ("blueprint", blueprint), ("freeze", freeze), ("make", make), ("alone", alone), ("foot", foot), ("focus", focus), ("guard", guard), ("suite", suite), ("core", other), ("library", library), ("windowless", windowless), ("install", install), ("listen", listen), ("probe", probe), ("inside", inside), ("paths", paths), ("notes", notes), ("keys", keys), ("fingers", fingers), ("sending", sending), ("outputs", outputs), ("weight", weight), ("rests", rests), ("job", job), ("saved", saved), ("touch", touch), ("press", press), ("sounds", sounds), ("letters", letters_from), ("meters", meters), ("change", change), ("button", button), ("piece", piece), ("list", list), ("sheath", sheath), ("knob", knob)];
 
 /// All the figures: (file name, contents)
 fn figures() -> Vec<(String, String)> {
