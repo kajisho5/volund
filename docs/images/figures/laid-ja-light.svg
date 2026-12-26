@@ -1,0 +1,34 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 518" width="760" height="518" fill="none" color="#111317" style="--alarm:#ed3b17" font-family="Geist,'Hiragino Sans','Noto Sans JP','Noto Sans CJK JP','Yu Gothic UI',sans-serif" role="img">
+<title>2 つのファイルの重なり方 4 つ。2 つ目が遅れて来るとき、1 つ目が始まる前の分が、ずれ。早く終わるときは、1 つ目の残りが足りない分。数でない値は、どちらのファイルでも 0 として比べ、あることを知らせる。空のファイルには、比べられる所がない。</title>
+<style></style>
+<defs>
+</defs>
+<text x="150" y="32" font-size="15" font-weight="600" text-anchor="start" fill="currentColor">2 つを重ねる</text>
+<text x="150" y="54" font-size="13" font-weight="400" text-anchor="start" fill="currentColor" fill-opacity="0.6">上が 1 つ目、下が 2 つ目のファイル</text>
+<text x="540" y="32" font-size="15" font-weight="600" text-anchor="start" fill="currentColor">何と答えるか</text>
+<text x="20" y="115" font-size="15" font-weight="600" text-anchor="start" fill="currentColor">遅れて来る</text>
+<path d="M190 100H490" stroke="currentColor" stroke-width="6.5"/>
+<path d="M150 120H490" stroke="currentColor" stroke-width="6.5"/>
+<path d="M190 134v10M490 134v10M190 139H490" stroke="currentColor" stroke-width="1.2" stroke-opacity="0.5"/>
+<text x="340" y="160" font-size="13" font-weight="400" text-anchor="middle" fill="currentColor" fill-opacity="0.6">両方にある所</text>
+<text x="540" y="105" font-size="13" font-weight="400" text-anchor="start" fill="currentColor">前の分が、ずれ</text>
+<text x="540" y="128" font-size="13" font-weight="400" text-anchor="start" fill="currentColor" fill-opacity="0.6">そのほかは同じ</text>
+<text x="20" y="227" font-size="15" font-weight="600" text-anchor="start" fill="currentColor">早く終わる</text>
+<path d="M150 212H490" stroke="currentColor" stroke-width="6.5"/>
+<path d="M150 232H350" stroke="currentColor" stroke-width="6.5"/>
+<path d="M150 246v10M350 246v10M150 251H350" stroke="currentColor" stroke-width="1.2" stroke-opacity="0.5"/>
+<text x="540" y="217" font-size="13" font-weight="400" text-anchor="start" fill="currentColor">重なる所は同じ</text>
+<text x="540" y="240" font-size="13" font-weight="400" text-anchor="start" fill="currentColor" fill-opacity="0.6">後ろの分が足りない</text>
+<text x="20" y="339" font-size="15" font-weight="600" text-anchor="start" fill="currentColor">数でない値</text>
+<path d="M150 324H490" stroke="currentColor" stroke-width="6.5"/>
+<path d="M150 344H490" stroke="currentColor" stroke-width="6.5"/>
+<path d="M150 358v10M490 358v10M150 363H490" stroke="currentColor" stroke-width="1.2" stroke-opacity="0.5"/>
+<path d="M370 330v28" stroke="var(--alarm)" stroke-width="3"/>
+<text x="540" y="329" font-size="13" font-weight="400" text-anchor="start" fill="currentColor">両方とも 0 として比べる</text>
+<text x="540" y="352" font-size="13" font-weight="400" text-anchor="start" fill="currentColor" fill-opacity="0.6">いくつあるかも知らせる</text>
+<text x="20" y="451" font-size="15" font-weight="600" text-anchor="start" fill="currentColor">空</text>
+<path d="M150 436H490" stroke="currentColor" stroke-width="6.5"/>
+<path d="M150 450v12" stroke="currentColor" stroke-width="1.2"/>
+<text x="540" y="441" font-size="13" font-weight="400" text-anchor="start" fill="currentColor">比べられる所がない</text>
+<text x="540" y="464" font-size="13" font-weight="400" text-anchor="start" fill="currentColor" fill-opacity="0.6">似かたは null</text>
+</svg>

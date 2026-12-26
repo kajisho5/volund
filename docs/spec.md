@@ -1708,7 +1708,7 @@ There are two ways to use it. `--file` measures a sound that is already finished
 
 | What | In `--json` | How it is measured |
 | --- | --- | --- |
-| The file | `file` | Sample rate, channels, `format`, and the length in samples and seconds |
+| The file | `file` | Sample rate, channels, `format`, and the length in samples and seconds. `header_samples` is the length that the header promises (`null` if it does not say), and `rest_bytes` how many bytes at the end are not a whole sample |
 | Level | `level` | `lufs` over the whole file, `loudest_lufs` of the loudest 3 seconds, `true_peak_dbtp` between the samples, `peak_dbfs`, `rms_dbfs` |
 | Level over time | `parts` | The file in 32 equal parts, each with where it starts, `rms_dbfs` and `peak_dbfs` |
 | Pitch | `octaves_db` | The strength of 10 octaves, from 31.5 Hz to 16 kHz |
@@ -1726,17 +1726,43 @@ There are two ways to use it. `--file` measures a sound that is already finished
 - A step counts if it is at least −50 dBFS and a tenth of the level around it, larger than the change in slope, and 4 times larger than any other within 1.5 ms. If the sound is 1.5 times louder both 5 ms and 20 ms long after it, it is taken as the start of a sound, such as a drum, and not reported.
 - So a click is not found while noise or cymbals sound that are about as sharp, and neither is one at the very moment a loud sound starts. In our samples, 97 % of the steps were found in a bass, all of them in a chord, and about half of them in music with drums. What was reported was always in the right place. A block that is played twice is not found either, unless its ends do not join.
 - 3 minutes in stereo take 5 seconds at most.
+- A file that ends before its header says, as when a recording was cut off, is measured as far as it goes. That something is missing is told in the summary.
+- JSON has no numbers for ∞ and for what is not a number. No command writes them with `--json`: they are `null`.
 
 With `--compare`, `difference` says how the second file differs. Both need the same sample rate and number of channels.
 
 | In `difference` | Meaning |
 | --- | --- |
 | `same` | Every sample is the same, and so is the length |
+| `samples`, `header_samples`, `rest_bytes` | The length of the second file, as in `file` |
 | `shift_samples` | How much later the same sound comes in the second file, up to 16,384 samples. What follows is measured after moving it back |
-| `alike` | How alike the two are after that: 1 the same shape. Below 0.5 they are taken as different sounds, and there is no `shift_samples` |
+| `both_samples` | How many samples are there in both after that. What follows is measured of these |
+| `missing_samples`, `extra_samples` | What only the first file has, and what only the second has: `before` those samples, and `after` them |
+| `alike` | How alike the two are in those: 1 the same shape. Below 0.5 they are taken as different sounds |
 | `largest_dbfs`, `at_sample`, `at_s`, `channel` | The largest difference and its place in the first file |
 | `first_sample` | The first place where they differ by more than −120 dBFS |
 | `rms_dbfs`, `louder_db` | The level of the difference, and how much louder the second file is |
+| `not_numbers` | The values of the second file that are not numbers, with their places in it. Those of the first are in `not_numbers` above |
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="images/figures/laid-en-dark.svg">
+  <img src="images/figures/laid-en-light.svg" width="760" alt="Two files laid over each other in four ways. When the second comes later, what it has before the first begins is the shift. When it ends earlier, the rest of the first is missing. A value that is not a number counts as 0, in both files, and is told. An empty file has nothing to compare.">
+</picture>
+
+What is said for every way in which two files can differ:
+
+| The second file | `same` | `shift_samples` | `alike` | In words |
+| --- | --- | --- | --- | --- |
+| Has the same samples | `true` | 0 | 1 | The same in every sample |
+| The same sound, later or earlier | `false` | There | 1 | By how much, and otherwise the same |
+| The same sound, but it ends earlier or later | `false` | There | 1 | How many samples are in both, and how many are missing or more |
+| Another level, or places that differ | `false` | There | 0.5 or more | The largest difference and its place |
+| Values that are not numbers, in either file | `false` | As with 0 there | As with 0 there | The same as with 0 there, and how many there are in each |
+| Another sound | `false` | Not there | Below 0.5 | A different sound, and its length if that differs |
+| Either file has no samples | `false` | Not there | `null` | Nothing to compare |
+| Neither file has samples | `true` | Not there | `null` | Nothing to compare |
+
+`same` looks at the samples as they were read, everything else at the sound. So 0 in place of a value that is not a number is not the same, even though the two then sound alike. `missing_samples` and `extra_samples` are only there together with `shift_samples`: without it, nobody knows how the two lie over each other.
 
 The image goes to `build/listen/<name of the file>.png`, or into the folder of `--out`. From left to right it is the whole file. At the top is the wave of each channel, below it the strength of each pitch from 20 Hz (bottom) to 20 kHz (top). A red line marks every step, gap, clip and value that is not a number. Where they follow closely on each other, the lines are at both ends and a red band runs below each wave between them.
 
@@ -1796,7 +1822,7 @@ From the template `drive`, shortened:
 }
 ```
 
-`--input a.wav` sends a sound of your own through the product. What comes out goes to `build/listen/a.wav` (32 bits floating point, without the latency, and with what still sounds after the end) and is measured like any finished sound, with the names of `--file`. `difference` says how it differs from what went in.
+`--input a.wav` sends a sound of your own through the product. What comes out goes to `build/listen/a.wav` (32 bits floating point, without the latency, and with what still sounds after the end) and is measured like any finished sound, with the names of `--file`. `difference` says how it differs from what went in. That is given silence up to the same length first, so nothing is said about the end.
 
 `--compare old.clap` does the same with an earlier build and adds what is different in `differences`: `what`, `before` and `now`, the largest difference first. What is not in dB counts by how many times larger it is. So keep a copy of the `.clap` in `build/` before you change the sound.
 

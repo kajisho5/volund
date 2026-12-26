@@ -862,6 +862,50 @@ fn saved(english: bool) -> (Paper, Say) {
 
 // ---- How volund listen tells a fault from a good sound (docs/spec.md 16.1) ----
 
+/// How two finished sounds lie over each other when `volund listen` compares them
+fn laid(english: bool) -> (Paper, Say) {
+    let (bars, words, top, row) = (150.0, 540.0, 100.0, 112.0);
+    let mut to = Paper::new(english, top + row * 4.0 - 30.0);
+    to.head(Say("2 つを重ねる", "The two laid over each other"), at(bars, 32.0), Left);
+    to.note(Say("上が 1 つ目、下が 2 つ目のファイル", "The first file above, the second below"), at(bars, 54.0), Left);
+    to.head(Say("何と答えるか", "What is said"), at(words, 32.0), Left);
+    // The name; the first and the second file, from where to where; what is said in two lines
+    let rows = [
+        (Say("遅れて来る", "Later"), [(40.0, 340.0), (0.0, 340.0)], Say("前の分が、ずれ", "What comes before is the shift"), Say("そのほかは同じ", "Otherwise the same")),
+        (Say("早く終わる", "Ends earlier"), [(0.0, 340.0), (0.0, 200.0)], Say("重なる所は同じ", "The same in what both have"), Say("後ろの分が足りない", "The rest is missing")),
+        (Say("数でない値", "Not a number"), [(0.0, 340.0), (0.0, 340.0)], Say("両方とも 0 として比べる", "Taken as 0 in both"), Say("いくつあるかも知らせる", "How many there are is told")),
+        (Say("空", "Empty"), [(0.0, 340.0), (0.0, 0.0)], Say("比べられる所がない", "Nothing to compare"), Say("似かたは null", "alike is null")),
+    ];
+    for (k, (name, [first, second], one, two)) in rows.into_iter().enumerate() {
+        let y = top + row * k as f32;
+        to.head(name, at(EDGE, y + 15.0), Left);
+        for ((from, end), y) in [(first, y), (second, y + 20.0)] {
+            if end > from {
+                to.line(&format!("M{} {y}H{}", bars + from, bars + end), BOLD, 1.0);
+            } else {
+                to.line(&format!("M{bars} {}v12", y - 6.0), THIN, 1.0);
+            }
+        }
+        // What is there in both
+        let (from, end) = (bars + first.0.max(second.0), bars + first.1.min(second.1));
+        if end > from {
+            to.line(&format!("M{from} {}v10M{end} {}v10M{from} {}H{end}", y + 34.0, y + 34.0, y + 39.0), THIN, 0.5);
+        }
+        if k == 0 {
+            to.note(Say("両方にある所", "In both"), at((from + end) / 2.0, y + 60.0), Middle);
+        }
+        if k == 2 {
+            to.red(&format!("M{} {}v28", bars + 220.0, y + 6.0), 3.0, 1.0);
+        }
+        to.text(one, at(words, y + 5.0), BODY, 1.0, Left);
+        to.note(two, at(words, y + 28.0), Left);
+    }
+    (to, Say(
+        "2 つのファイルの重なり方 4 つ。2 つ目が遅れて来るとき、1 つ目が始まる前の分が、ずれ。早く終わるときは、1 つ目の残りが足りない分。数でない値は、どちらのファイルでも 0 として比べ、あることを知らせる。空のファイルには、比べられる所がない。",
+        "Two files laid over each other in four ways. When the second comes later, what it has before the first begins is the shift. When it ends earlier, the rest of the first is missing. A value that is not a number counts as 0, in both files, and is told. An empty file has nothing to compare.",
+    ))
+}
+
 fn listen(english: bool) -> (Paper, Say) {
     const STEPS: usize = 250; // one for each pixel from left to right
     let (fault, fine, top, row) = (170.0, 490.0, 84.0, 104.0);
@@ -1988,7 +2032,7 @@ fn knob(english: bool) -> (Paper, Say) {
 const MARKS_HEAD: Type = Type { size: 13.0, weight: 560.0, gap: 0.0 };
 
 type Figure = fn(bool) -> (Paper, Say);
-const FIGURES: [(&str, Figure); 37] = [("pieces", pieces), ("over", over), ("blueprint", blueprint), ("freeze", freeze), ("make", make), ("alone", alone), ("foot", foot), ("focus", focus), ("guard", guard), ("suite", suite), ("core", other), ("library", library), ("windowless", windowless), ("install", install), ("listen", listen), ("probe", probe), ("inside", inside), ("paths", paths), ("notes", notes), ("keys", keys), ("fingers", fingers), ("sending", sending), ("weight", weight), ("rests", rests), ("job", job), ("saved", saved), ("touch", touch), ("press", press), ("sounds", sounds), ("letters", letters_from), ("meters", meters), ("change", change), ("button", button), ("piece", piece), ("list", list), ("sheath", sheath), ("knob", knob)];
+const FIGURES: [(&str, Figure); 38] = [("laid", laid), ("pieces", pieces), ("over", over), ("blueprint", blueprint), ("freeze", freeze), ("make", make), ("alone", alone), ("foot", foot), ("focus", focus), ("guard", guard), ("suite", suite), ("core", other), ("library", library), ("windowless", windowless), ("install", install), ("listen", listen), ("probe", probe), ("inside", inside), ("paths", paths), ("notes", notes), ("keys", keys), ("fingers", fingers), ("sending", sending), ("weight", weight), ("rests", rests), ("job", job), ("saved", saved), ("touch", touch), ("press", press), ("sounds", sounds), ("letters", letters_from), ("meters", meters), ("change", change), ("button", button), ("piece", piece), ("list", list), ("sheath", sheath), ("knob", knob)];
 
 /// All the figures: (file name, contents)
 fn figures() -> Vec<(String, String)> {

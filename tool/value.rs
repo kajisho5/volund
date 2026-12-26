@@ -92,14 +92,22 @@ impl Value {
 
     /// JSON with a line for each item, indented by 2 characters
     pub fn pretty(&self) -> String {
+        self.json(Some(0))
+    }
+    /// JSON on one line
+    pub fn line(&self) -> String {
+        self.json(None)
+    }
+    fn json(&self, depth: Option<usize>) -> String {
         let mut out = String::new();
-        self.write(&mut out, Some(0));
+        self.write(&mut out, depth, true);
         out
     }
 
-    /// depth is the depth of the indent. With None, all on one line
-    fn write(&self, out: &mut String, depth: Option<usize>) {
+    /// depth is the depth of the indent. With None, all on one line. JSON has no way to write ∞ or a value that is not a number, so there it is null. TOML has
+    fn write(&self, out: &mut String, depth: Option<usize>, is_json: bool) {
         match self {
+            Value::Number(x) if is_json && !x.is_finite() => *out += "null",
             Value::Null => *out += "null",
             Value::Flag(on) => *out += &on.to_string(),
             Value::Whole(n) => *out += &n.to_string(),
@@ -107,11 +115,11 @@ impl Value {
             Value::Number(x) => *out += &format!("{x:?}"),
             Value::Text(text) => *out += &quoted(text),
             Value::Date(text) => *out += text,
-            Value::List(list) => series(out, depth, ['[', ']'], list, |value, out, depth| value.write(out, depth)),
+            Value::List(list) => series(out, depth, ['[', ']'], list, |value, out, depth| value.write(out, depth, is_json)),
             Value::Table(table) => series(out, depth, ['{', '}'], &table.items, |item, out, depth| {
                 *out += &quoted(&item.key);
                 *out += ": ";
-                item.value.write(out, depth);
+                item.value.write(out, depth, is_json);
             }),
         }
     }
@@ -120,7 +128,7 @@ impl Value {
 impl std::fmt::Display for Value {
     fn fmt(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
         let mut out = String::new();
-        self.write(&mut out, None);
+        self.write(&mut out, None, false);
         f.write_str(&out)
     }
 }

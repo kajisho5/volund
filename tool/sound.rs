@@ -2,6 +2,7 @@
 
 use crate::songs::Print;
 use crate::wav::Wave;
+use std::borrow::Cow;
 use std::f64::consts::{PI, SQRT_2};
 use volund::dsp::{Fft, Loudness, TruePeak};
 use volund::glue::setup;
@@ -72,7 +73,7 @@ pub struct Heard {
     pub clips: Vec<Clip>,
     pub over: usize,
     pub dc: Vec<f64>,
-    pub wrong: Vec<(usize, Side)>, // values that are not numbers
+    pub wrong: Sided, // values that are not numbers
     pub print: String,
 }
 
@@ -90,16 +91,23 @@ fn span(rate: u32, seconds: f64) -> usize {
     ((f64::from(rate) * seconds).round() as usize).max(1)
 }
 
+/// Samples, and on which side each is
+type Sided = Vec<(usize, Side)>;
+
+/// The places of the values that are not numbers, and the sound with 0 there. All that is measured is measured of this
+fn finite(wave: &Wave) -> (Sided, Cow<'_, [Vec<f32>]>) {
+    let wrong = join(wave.sound.iter().map(|x| x.iter().enumerate().filter(|(_, x)| !x.is_finite()).map(|(i, _)| i).collect()).collect(), |i| *i, |a, b| a == b);
+    if wrong.is_empty() {
+        return (wrong, Cow::Borrowed(&wave.sound));
+    }
+    let clean = wave.sound.iter().map(|x| x.iter().map(|x| if x.is_finite() { *x } else { 0.0 }).collect()).collect();
+    (wrong, Cow::Owned(clean))
+}
+
 pub fn hear(wave: &Wave) -> Heard {
     let (rate, count) = (wave.rate, wave.len());
-    let wrong = join(wave.sound.iter().map(|x| x.iter().enumerate().filter(|(_, x)| !x.is_finite()).map(|(i, _)| i).collect()).collect(), |i| *i, |a, b| a == b);
-    let clean: Vec<Vec<f32>>;
-    let sound = if wrong.is_empty() {
-        &wave.sound
-    } else {
-        clean = wave.sound.iter().map(|x| x.iter().map(|x| if x.is_finite() { *x } else { 0.0 }).collect()).collect();
-        &clean
-    };
+    let (wrong, sound) = finite(wave);
+    let sound = &sound[..];
 
     let gaps = join(sound.iter().map(|x| gaps(x, rate)).collect(), |gap: &(usize, usize)| gap.0, |a, b| a.0.abs_diff(b.0) <= NEAR && a.1.abs_diff(b.1) <= 2 * NEAR);
     let gaps: Vec<Gap> = gaps.into_iter().map(|((at, long), side)| Gap { at, side, long }).collect();
@@ -140,7 +148,7 @@ pub fn hear(wave: &Wave) -> Heard {
         parts: (0..32).map(|i| (part(i), mean(of_all(rms, part(i), part(i + 1))), largest(of_all(top, part(i), part(i + 1))))).collect(),
         octaves: octaves(sound, rate),
         sides: of_all(rms, 0, count),
-        alike: if let [left, right] = &sound[..] { likeness(left, right) } else { 1.0 },
+        alike: if let [left, right] = sound { likeness(left, right) } else { 1.0 },
         steps,
         edges: usual(&edges),
         gaps,
@@ -394,12 +402,24 @@ pub fn likeness(a: &[f32], b: &[f32]) -> f64 {
 
 // ---- Two files ----
 
+/// What one of the two has before the stretch that is there in both, and after it, in samples
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Ends {
+    pub before: usize,
+    pub after: usize,
+}
+
 /// How the second differs from the first. Places are those in the first
 #[derive(Debug)]
 pub struct Difference {
     pub same: bool,
-    pub shift: Option<i64>, // None if they are different sounds
-    pub alike: f64,
+    pub long: [usize; 2],                 // how many samples each of them has
+    pub both: usize,                      // how many are there in both once the second is moved back. What follows is measured of these
+    pub missing: Ends,                    // only in the first
+    pub extra: Ends,                      // only in the second
+    pub wrong: [Sided; 2],                // the values of each that are not numbers. They are taken as 0, as in Heard
+    pub shift: Option<i64>,               // None if they are different sounds, or if there is nothing in both
+    pub alike: Option<f64>,               // None if there is nothing in both
     pub largest: f64,
     pub at: usize,
     pub side: Side,
@@ -408,38 +428,51 @@ pub struct Difference {
     pub louder: Option<f64>, // dB
 }
 
+/// How far apart two samples are. Only at the largest numbers there are does f32 not reach
+fn apart(a: f32, b: f32) -> f64 {
+    let gap = (a - b).abs();
+    if gap.is_finite() { f64::from(gap) } else { (f64::from(a) - f64::from(b)).abs() }
+}
+
 pub fn compare(a: &Wave, b: &Wave) -> Difference {
+    // Whether they are the same is a matter of the samples as they are, and everything else of the sound
     let same = a.sound.len() == b.sound.len() && a.sound.iter().zip(&b.sound).all(|(a, b)| a.len() == b.len() && a.iter().zip(b).all(|(a, b)| a.to_bits() == b.to_bits()));
-    let shift = if same { 0 } else { shift(&a.sound, &b.sound) };
+    let long = [a.len(), b.len()];
+    let ((wrong_a, a), (wrong_b, b)) = (finite(a), finite(b));
+    let shift = if same { 0 } else { shift(&a, &b) };
     // The stretch that is there in both
     let (from, late) = ((-shift).max(0) as usize, shift.max(0) as usize);
-    let count = a.len().saturating_sub(from).min(b.len().saturating_sub(late));
-    let pairs: Vec<(&[f32], &[f32])> = a.sound.iter().zip(&b.sound).map(|(a, b)| (&a[a.len().min(from)..][..count], &b[b.len().min(late)..][..count])).collect();
-    let (mut largest, mut at, mut first, mut power) = (0.0_f32, 0, None::<usize>, 0.0);
+    let count = long[0].saturating_sub(from).min(long[1].saturating_sub(late));
+    let ends = |long: usize, before: usize| Ends { before: before.min(long), after: long.saturating_sub(before + count) };
+    let pairs: Vec<(&[f32], &[f32])> = a.iter().zip(b.iter()).map(|(a, b)| (&a[a.len().min(from)..][..count], &b[b.len().min(late)..][..count])).collect();
+    let (mut largest, mut at, mut first, mut power) = (0.0_f64, 0, None::<usize>, 0.0);
     let mut sizes = Vec::new();
     for (a, b) in &pairs {
         for (i, (a, b)) in a.iter().zip(*b).enumerate() {
-            let gap = (a - b).abs();
+            let gap = apart(*a, *b);
             if gap > largest {
                 (largest, at) = (gap, i);
             }
-            if gap > 1e-6 && first.is_none_or(|first| i < first) {
+            if gap > f64::from(1e-6_f32) && first.is_none_or(|first| i < first) {
                 first = Some(i);
             }
-            power += square(&gap);
+            power += gap * gap;
         }
         sizes.push([rms(a), rms(b)]);
     }
     let [one, two] = [0, 1].map(|k| sizes.iter().map(|size| size[k] * size[k]).sum::<f64>().sqrt());
-    let there: Vec<bool> = pairs.iter().map(|(a, b)| count > 0 && (a[at] - b[at]).abs() >= largest).collect();
-    let alike = {
+    let there: Vec<bool> = pairs.iter().map(|(a, b)| count > 0 && apart(a[at], b[at]) >= largest).collect();
+    let alike = (count > 0).then(|| {
         let [all_a, all_b]: [Vec<f32>; 2] = [pairs.iter().flat_map(|two| two.0.iter().copied()).collect(), pairs.iter().flat_map(|two| two.1.iter().copied()).collect()];
         likeness(&all_a, &all_b)
-    };
+    });
     Difference {
-        same, alike,
-        shift: (same || alike >= 0.5).then_some(shift),
-        largest: f64::from(largest),
+        same, long, alike, largest,
+        both: count,
+        missing: ends(long[0], from),
+        extra: ends(long[1], late),
+        wrong: [wrong_a, wrong_b],
+        shift: alike.is_some_and(|alike| same || alike >= 0.5).then_some(shift),
         at: at + from,
         side: match there[..] {
             [true, true] => Side::Both,
