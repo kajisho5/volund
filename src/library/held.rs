@@ -27,6 +27,7 @@ struct Song<P, S> {
     play: Transport,
     play_at: i64, // the number of the sample `play` is about
     jumped: bool,
+    told: bool, // begin() has told the part what it needs for the cell that begins with the next sample
 }
 
 /// What can be done with any part
@@ -35,6 +36,8 @@ struct Kind {
     reset: unsafe fn(*mut c_void),
     at: unsafe fn(*mut c_void, i64),
     play: unsafe fn(*mut c_void, Transport),
+    #[cfg(any(test, volund_parts))]
+    begin: unsafe fn(*mut c_void, i64, Transport),
     ask: unsafe fn(*const c_void) -> Answer,
 }
 #[derive(Clone, Copy, Default)]
@@ -63,6 +66,9 @@ impl<P: Part, S: Copy> Held<P, S> {
         at: |it, sample| unsafe { &mut *it.cast::<Self>() }.go_to(sample),
         // SAFETY: the same
         play: |it, play| unsafe { &mut *it.cast::<Self>() }.follow(play),
+        #[cfg(any(test, volund_parts))]
+        // SAFETY: the same
+        begin: |it, grid, play| unsafe { &mut *it.cast::<Self>() }.begin(grid, play),
         ask: |it| {
             // SAFETY: a living Self that nobody changes at the moment
             let part = &unsafe { &*it.cast::<Self>() }.part;
@@ -87,7 +93,7 @@ impl<P: Part, S: Copy> Held<P, S> {
             let song = tell.map(|tell| {
                 let mut cx = Context::new(0, 0, &[]);
                 cx.rate = rate as f32;
-                Song { tell, cx, at: 0, play: Transport::default(), play_at: 0, jumped: false }
+                Song { tell, cx, at: 0, play: Transport::default(), play_at: 0, jumped: false, told: false }
             });
             let mut held = Held { kind: const { &Self::KIND }, part, set, song, channels, fresh: true };
             held.renew();
@@ -101,6 +107,7 @@ impl<P: Part, S: Copy> Held<P, S> {
         self.tell();
         self.part.reset();
         self.fresh = true;
+        self.song.iter_mut().for_each(|song| song.told = false);
     }
     /// Changes the settings. Before the first sound, nothing glides towards them
     pub(super) fn change(&mut self, how: impl FnOnce(&mut P)) {
@@ -113,6 +120,7 @@ impl<P: Part, S: Copy> Held<P, S> {
     /// Changes what is told at the start of the next cell
     pub(super) fn keep(&mut self, set: S) {
         self.set = set;
+        self.song.iter_mut().for_each(|song| song.told = false);
         if self.fresh {
             self.renew(); // so that the latency and the tail can be asked at once
         }
@@ -131,6 +139,7 @@ impl<P: Part, S: Copy> Held<P, S> {
     }
     fn go_to(&mut self, sample: i64) {
         if let Some(song) = &mut self.song {
+            song.told &= song.at == sample;
             song.jumped |= song.at != sample;
             song.at = sample;
         }
@@ -139,6 +148,16 @@ impl<P: Part, S: Copy> Held<P, S> {
         if let Some(song) = &mut self.song {
             (song.play, song.play_at) = (play, song.at);
         }
+    }
+    /// What control() of a product in Rust does with a part that moves with the song. The part knows about the new cell when this returns and not
+    /// only when it runs, because VOLUND asks for its memory() in between
+    #[cfg(any(test, volund_parts))]
+    fn begin(&mut self, grid: i64, play: Transport) {
+        let _fast = NoDenormals::new();
+        self.go_to(grid.wrapping_mul(GRID as i64));
+        self.follow(play);
+        self.tell();
+        self.song.iter_mut().for_each(|song| song.told = true);
     }
 
     /// # Safety
@@ -153,9 +172,9 @@ impl<P: Part, S: Copy> Held<P, S> {
             let mut count = GRID.min(frames - done);
             if let Some(song) = &mut self.song {
                 let phase = song.at.rem_euclid(GRID as i64) as usize;
-                let starts = std::mem::take(&mut song.jumped) || self.fresh;
+                let (starts, told) = (std::mem::take(&mut song.jumped) || self.fresh, std::mem::take(&mut song.told));
                 count = count.min(GRID - phase);
-                if starts || phase == 0 {
+                if (starts || phase == 0) && !told {
                     self.tell();
                 }
                 if starts && phase != 0 {
@@ -360,6 +379,16 @@ pub(super) unsafe fn play(part: *mut c_void, song: *const WiredTransport) {
         let play = Transport { playing, tempo: sane(tempo), beat: sane(beat), bar: sane(bar), numerator, denominator };
         // SAFETY: the Kind of this part
         unsafe { (kind.play)(part, play) };
+    }
+}
+/// # Safety
+/// See above
+#[cfg(any(test, volund_parts))]
+pub(super) unsafe fn begin(part: *mut c_void, grid: i64, play: Transport) {
+    // SAFETY: the same
+    if let Some(kind) = unsafe { kind(part) } {
+        // SAFETY: the same
+        guard((), || unsafe { (kind.begin)(part, grid, play) });
     }
 }
 /// # Safety

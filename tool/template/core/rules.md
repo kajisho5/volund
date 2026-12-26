@@ -3,6 +3,7 @@
 - `build/core.h` is made from `volund.toml` by `volund forge`. Do not edit it.
 - Read a parameter as `p->drive` (dots in the id become `_`): `.at[i]` is the value at sample i, `.gain[i]` is that value turned from dB into a gain, and `.now` is the value at the start of the grid cell. For steps, write `p->shape.step == SHAPE_HARD`.
 - If you add latency, return its true length from `latency`. If sound remains after the input stops, return its true length from `tail`.
+- For filters, reverb and so on, use the parts of `build/volund.h` (`volund docs spec 6.9`). Make them in `prepare`, and after the settings of a part that moves with the song call `volund_follow(part, cx)` in `control`.
 - The frame takes care of Mix, Output and Bypass. Do not write them yourself.
 - Never read or write outside your own memory: the whole DAW goes down with it. No exception may leave your functions.
 - The math functions of C (`tanhf`, `expf`, `powf` and so on) are those of VOLUND and sound the same on every OS. Do not bring other ones in.

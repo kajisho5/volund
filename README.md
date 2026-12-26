@@ -86,7 +86,7 @@ volund forge --target windows macos    # only the ones you pick
 
 You edit two files: `volund.toml` for the product and its knobs, and `src/lib.rs` for the DSP. It is an ordinary Rust project, so `cargo` and code completion in your editor work as usual.
 
-The DSP can also be in C, C++ or Zig: `volund new first-blade --core cpp` makes a project with `src/core.cpp`. Everything else stays the same, and so does the sound. A product like this cannot use the ready-made DSP parts yet.
+The DSP can also be in C, C++ or Zig: `volund new first-blade --core cpp` makes a project with `src/core.cpp`. Everything else stays the same, and so does the sound. The ready-made DSP parts can be used there too.
 
 | Command | What it does |
 | --- | --- |

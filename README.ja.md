@@ -86,7 +86,7 @@ volund forge --target windows macos    # 選んで作る
 
 直す所は、製品の情報とつまみを書く `volund.toml` と、音の処理を書く `src/lib.rs` の 2 つ。ふつうの Rust のプロジェクトなので、`cargo` もエディターの補完も、そのまま使える。
 
-音の処理は、C・C++・Zig でも書ける。`volund new first-blade --core cpp` で、`src/core.cpp` のあるひな形ができる。ほかは何も変わらず、音も同じ。この形の製品では、用意してある音の部品をまだ使えない。
+音の処理は、C・C++・Zig でも書ける。`volund new first-blade --core cpp` で、`src/core.cpp` のあるひな形ができる。ほかは何も変わらず、音も同じ。用意してある音の部品も、同じように使える。
 
 | コマンド | すること |
 | --- | --- |

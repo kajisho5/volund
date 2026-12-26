@@ -719,9 +719,44 @@ const volund_core *volund_core_entry(void) {
 - `sinf`, `expf`, `powf` and the other math functions (6.7) are those of VOLUND, so C, C++ and Rust give the same sound on every OS. This holds with `build.linker = "volund"`. Math that the language brings itself, such as that of the Zig standard library, is outside this promise.
 - `volund_core` begins with the number of the header it was compiled with. If `volund.toml` changed and the core was not compiled again, the product does not start and says so, rather than reading the wrong knobs.
 - `forge --target` works when the compiler can build for that system. The `build.rs` of the template uses `zig cc` for that, because it brings the headers of every system.
-- Not yet available outside Rust: the parts in `volund::dsp` (filters, reverb and so on) and background work with a `Job` (6.6).
+- Not yet available outside Rust: background work with a `Job` (6.6).
 - A core that needs the standard library of C++, or other functions that `linker = "volund"` does not know, sets `build.linker = "system"` (chapter 13).
 - The checks see the core from the outside, the same as one in Rust: allocations on the audio thread (R01), the sound at other block sizes (S01), what remains after `reset()` (S05) and so on.
+
+The parts of `volund::dsp` (filters, reverb and so on; see [parts.md](parts.md)) are at hand here too. `build/core.h` includes `build/volund.h`, the header of chapter 24, which says what each function does. There is nothing to install or link, and a part that is not used takes no room in the plugin.
+
+```c
+static bool prepare(core *it, const core_params *p, const volund_setup *s) {
+    (void)p;
+    drop_parts(it); /* it can be called again, with another sample rate */
+    it->cut = volund_ladder_new(s);
+    it->wide = volund_chorus_new(s);
+    it->sway = volund_lfo_new(s);
+    volund_lfo_shape(it->sway, VOLUND_SINE, 0.25f);
+    return it->cut && it->wide && it->sway;
+}
+
+static void control(core *it, const core_params *p, const volund_context *cx) {
+    volund_ladder_set(it->cut, p->tone.now, 0.4f);
+    volund_chorus_set(it->wide, 0.7f, 9.0f, 3.0f, 0.2f, 2);
+    volund_follow(it->wide, cx);
+    volund_lfo_beats(it->sway, 1.5f);
+    volund_follow(it->sway, cx);
+}
+```
+
+| Where | What to call |
+| --- | --- |
+| `prepare()` | `volund_free()` for the part from before, then `volund_ladder_new(s)`. NULL means that there is not enough memory |
+| `destroy()` | `volund_free(part)`. NULL is fine |
+| `reset()` | `volund_reset(part)` |
+| `control()` | The settings. For a part that moves with the song, `volund_follow(part, cx)` after them, every time. It says where in the song this cell is |
+| `process()` | `volund_ladder_run(it->cut, in, out, b->frames)`. `in` and `out` can both be `b->output` |
+| `latency()`, `tail()`, `memory()` | `volund_latency(part)` in samples, `volund_tail(part)` and `volund_memory(part)` in seconds. For several in a row, add them up |
+
+- The sound is the same as with the parts in Rust, down to the bit.
+- `volund_follow()` takes the place of `volund_at()` and `volund_play()` of chapter 24, which are for programs without VOLUND around them. The parts it is for are the ones that take `cx` in Rust. For the others it does nothing.
+- `Voices` is for Rust only. The envelope and the oscillator inside a voice are available, and `note()` tells which keys are held.
 
 ## 7. Order of processing
 

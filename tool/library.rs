@@ -4,12 +4,12 @@ use crate::archive;
 use crate::cli::{Args, Opt};
 use crate::files::{self, from};
 use crate::forge::{Forge, Linking, unpack};
+use crate::header::PARTS;
 use crate::kit::{self, TARGETS, Target};
 use crate::report::{BUILD, Done, FAILED, Problem, Report, USAGE};
 use crate::text::{pick, say};
 use std::env::consts;
 
-const HEADER: &str = include_str!("library.h");
 
 pub fn options() -> Vec<Opt> {
     vec![Opt::choice("--target", "OS", &kit::NAMES, pick("この OS 用に作る。書かなければ、この PC 用", "build for these systems; for this computer if left out")).many()]
@@ -80,7 +80,7 @@ pub fn run(args: &Args, report: &mut Report) -> Done<()> {
         }
     }
     let header = out.join("volund.h");
-    forge.io(files::put(&header, HEADER.as_bytes(), false))?;
+    forge.io(files::put(&header, PARTS.as_bytes(), false))?;
     let mut list = vec![("header".to_string(), from(&args.root, &header))];
     for (target, name, kind, data) in made {
         let path = out.join(target.name).join(name);

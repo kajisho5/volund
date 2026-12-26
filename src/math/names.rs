@@ -5,32 +5,34 @@
 
 use super::other::{whole_double, whole_single};
 use super::{Fused, Way, atan, exp, log, other, single, trig};
-use std::arch::global_asm;
 #[cfg(any(test, target_arch = "x86_64"))]
 use std::sync::atomic::{AtomicBool, Ordering};
 
 /// How the names are given. Each one goes in a place of its own, so that unused names disappear when linking
 #[cfg(target_vendor = "apple")]
 macro_rules! named {
-    ($name:literal, $code:expr, $($sym:tt)*) => {
-        global_asm!(".text", concat!(".globl _", $name, "\n.private_extern _", $name, "\n.p2align 4\n_", $name, ":"), $code, $($sym)*);
+    ($name:expr, $code:expr, $($sym:tt)*) => {
+        std::arch::global_asm!(".text", concat!(".globl _", $name, "\n.private_extern _", $name, "\n.p2align 4\n_", $name, ":"), $code, $($sym)*);
     };
 }
 #[cfg(windows)]
 macro_rules! named {
-    ($name:literal, $code:expr, $($sym:tt)*) => {
-        global_asm!(concat!(".section .text$", $name, ",\"xr\",one_only,", $name, "\n.globl ", $name, "\n.p2align 4\n", $name, ":"), $code, ".text", $($sym)*);
+    ($name:expr, $code:expr, $($sym:tt)*) => {
+        std::arch::global_asm!(concat!(".section .text$", $name, ",\"xr\",one_only,", $name, "\n.globl ", $name, "\n.p2align 4\n", $name, ":"), $code, ".text", $($sym)*);
     };
 }
 #[cfg(not(any(target_vendor = "apple", windows)))]
 macro_rules! named {
-    ($name:literal, $code:expr, $($sym:tt)*) => {
-        global_asm!(
+    ($name:expr, $code:expr, $($sym:tt)*) => {
+        std::arch::global_asm!(
             concat!(".pushsection .text.", $name, ",\"ax\",@progbits\n.globl ", $name, "\n.hidden ", $name, "\n.type ", $name, ",@function\n.p2align 4\n", $name, ":"),
             $code, concat!(".size ", $name, ", . - ", $name, "\n.popsection"), $($sym)*
         );
     };
 }
+
+#[cfg(volund_parts)]
+pub(crate) use named; // for the functions of src/library
 
 /// Whether this CPU has the instruction that multiplies and adds at once. If it stays 0, it is only slower; the answers are the same
 #[cfg(target_arch = "x86_64")]

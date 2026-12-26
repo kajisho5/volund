@@ -81,6 +81,45 @@ fn every_language_sounds_the_same() {
     }
 }
 
+/// The ready-made DSP parts, once in Rust and once in C. S14 plays 4 songs, and the parts move with the song. The other checks look at what C
+/// could get wrong around a part: memory on the audio thread, what remains after reset(), the tail, the replay memory
+#[cfg(unix)]
+#[test]
+fn the_parts_sound_the_same() {
+    let scene = Scene::new();
+    let run = |words: &[&str]| scene.json(&[words, &["-C", "blade"]].concat(), 0);
+    scene.json(&["new", "blade"], 0);
+    scene.put("blade/src/lib.rs", include_str!("core/parts.rs"));
+    run(&["forge"]);
+    run(&["temper", "--record"]);
+    // VST3 tells the beat in another way than CLAP, with which the songs are recorded. So the last bits differ there, in Rust as well
+    let songs = || {
+        let data = run(&["temper", "--only", "S14"]);
+        assert_eq!(summary(&data), "1 checks: 1 passed, 0 failed, 0 skipped", "{}", data.pretty());
+        let report = scene.text("blade/build/temper/report.json");
+        report.lines().filter(|line| line.contains("4 songs, ")).map(str::to_string).collect::<Vec<_>>()
+    };
+    let in_rust = songs();
+    assert!(in_rust.len() == 2 && in_rust[0].contains("4 songs, bit-identical"), "{in_rust:?}");
+    scene.json(&["new", "other", "--core", "c", "--id", "com.example.blade"], 0);
+    for file in ["src/lib.rs", "build.rs"] {
+        scene.put(&format!("blade/{file}"), scene.text(&format!("other/{file}")));
+    }
+    scene.put("blade/src/core.c", include_str!("core/parts.c"));
+    scene.put("blade/volund.toml", replaced(&scene.text("other/volund.toml"), "\"Other\"", "\"Blade\""));
+    run(&["forge"]);
+    let data = run(&["temper", "--quick"]);
+    assert_eq!(data.at("problems").list(), [], "{}", data.pretty());
+    assert_eq!(songs(), in_rust);
+    // the specification shows two functions of this core
+    let shown = between(SPEC, "### 6.9 ", "\n## 7. ").split("```c\n").nth(2).unwrap().split("```").next().unwrap();
+    assert_eq!(shown.split("\n\n").filter(|function| include_str!("core/parts.c").contains(function.trim())).count(), 2, "{shown}");
+    // nobody outside sees the functions
+    let made = std::fs::read_dir(scene.path("blade/build")).unwrap().map(|file| file.unwrap().path()).find(|path| path.extension().is_some_and(|x| x == "clap"));
+    let binary = made.filter(|path| path.is_file()).map(|path| std::fs::read(path).unwrap()); // on macOS it is a folder
+    assert!(binary.is_none_or(|data| !data.windows(17).any(|part| part == b"volund_ladder_run")));
+}
+
 /// A core in C that uses a button, a meter and numbers that are saved. P02 presses the button, saves, and opens the project in another instance
 #[cfg(unix)]
 #[test]

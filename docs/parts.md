@@ -14,6 +14,7 @@ Put the parts in your product's struct. They are all called the same way.
 | `process()` | `part.next(…)`, one sample at a time. `c` is the channel number; one part holds both left and right |
 | `latency()`, `tail()`, `memory()` | The parts work these out from their current settings. For several in a row, add them up with `latency(&[&self.a, &self.b])` |
 
+- In a product whose sound is in C, C++ or Zig, the same parts are functions: `volund_ladder_new()`, `volund_ladder_set()`, `volund_ladder_run()`. [6.9 of the specification](spec.md) shows how.
 - To call `reset()`, `latency()`, `tail()` and `memory()`, write `use volund::dsp::Part;`.
 - For parts that take left and right together (`next([l, r])`) in mono, pass the same sound twice and use one side.
 - Parts that move, and random numbers, take `cx` in `control()`. They depend on the position in the song, so the same place sounds the same wherever playback starts and however often you export.

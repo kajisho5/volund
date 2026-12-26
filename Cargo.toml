@@ -25,7 +25,7 @@ path = "tests/main.rs"
 [lints.rust]
 unsafe_op_in_unsafe_fn = "deny"
 missing_docs = "warn"
-unexpected_cfgs = { level = "warn", check-cfg = ["cfg(volund_kit)", "cfg(volund_library)"] } # when volund forge links with its own tools (tool/kit.rs)
+unexpected_cfgs = { level = "warn", check-cfg = ["cfg(volund_kit)", "cfg(volund_library)", "cfg(volund_parts)"] } # when volund forge links with its own tools (tool/kit.rs)
 
 [lints.clippy]
 undocumented_unsafe_blocks = "deny"

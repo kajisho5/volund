@@ -1,6 +1,7 @@
 //! The DSP parts for programs that are not VOLUND products: what `volund.h` declares (docs/spec.md, chapter 24).
 //!
-//! It is compiled only for `volund library`. In a plug-in, the functions would be visible from outside.
+//! It is compiled for `volund library`, and for a product whose sound is in another language. In a product the functions cannot be seen from
+//! outside, and those that its core does not call are left out when linking.
 //! The header (tool/library.h) is written from the tables here, and src/tests/library.rs stops when the two differ
 
 #![allow(non_camel_case_types, reason = "the names are those in the header")]
@@ -20,6 +21,22 @@ use std::ffi::{c_char, c_void};
 pub type volund_setup = WiredSetup;
 pub type volund_transport = WiredTransport;
 
+/// Gives a function its name in C, for the core of this product only
+#[cfg(volund_parts)]
+macro_rules! inside {
+    ($name:ident) => {
+        #[cfg(target_arch = "x86_64")]
+        crate::math::names::named!(stringify!($name), "jmp {}", sym $name);
+        #[cfg(target_arch = "aarch64")]
+        crate::math::names::named!(stringify!($name), "b {}", sym $name);
+    };
+}
+#[cfg(not(volund_parts))]
+macro_rules! inside {
+    ($name:ident) => {};
+}
+pub(crate) use inside;
+
 /// Shows functions to C, and keeps what they look like for the header
 macro_rules! shown {
     (
@@ -37,6 +54,7 @@ macro_rules! shown {
                 #[allow(unused_unsafe)]
                 unsafe { $($body)* }
             }
+            $crate::library::inside!($name);
         )*
         /// Calls every function with nothing: NULL and small numbers
         #[cfg(test)]
@@ -61,6 +79,20 @@ macro_rules! shown {
     };
 }
 use shown;
+
+/// `volund_follow()` of build/core.h, which is not in volund.h: only a core has a context
+///
+/// # Safety
+/// `part` is as everywhere here, and `cx` is what the core was given
+#[cfg(any(test, volund_parts))]
+pub unsafe extern "C" fn volund_follow(part: *mut c_void, cx: *const crate::foreign::WiredContext) {
+    // SAFETY: the promise of this function
+    unsafe {
+        let cx = crate::foreign::inside(cx);
+        held::begin(part, cx.grid(), *cx.transport());
+    }
+}
+inside!(volund_follow);
 
 /// One chapter of the header
 #[cfg(test)]

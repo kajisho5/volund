@@ -31,6 +31,7 @@ typedef struct volund_saved {
     bool changed;     /* since the last control(): you kept them, or a project was loaded */
 } volund_saved;
 
+#define VOLUND_SETUP /* these two are in volund.h as well */
 /* The conditions when the sound starts */
 typedef struct volund_setup {
     double rate;       /* sample rate (Hz) */
@@ -134,6 +135,16 @@ static inline void volund_write(const volund_context *cx, const volund_knob *kno
 static inline void volund_keep(const volund_context *cx, const volund_saved *saved, const float *x) {
     cx->door->keep(cx, saved, x);
 }
+
+/* ---- The DSP parts: filters, compressors, reverb and so on ----
+   volund.h says what there is. Make a part in prepare() with volund_..._new(s), and give it back with volund_free() in destroy(), and in prepare()
+   before you make a new one. Call volund_reset() for each in reset() */
+
+#include "volund.h" /* @PARTS@ */
+
+/* Call it in control(), every time, for each part that moves with the song (volund.h says which), after you have changed its settings. It says where in
+   the song this cell is, and takes the place of volund_at() and volund_play() */
+void volund_follow(void *part, const volund_context *cx);
 
 /* ---- This product ---- */
 

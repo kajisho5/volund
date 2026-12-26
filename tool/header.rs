@@ -8,6 +8,8 @@ use volund::glue::fingerprint;
 use volund::glue::gauge::Reads;
 
 const FIXED: &str = include_str!("core.h");
+/// The DSP parts. It goes next to build/core.h, which includes it
+pub const PARTS: &str = include_str!("library.h");
 
 /// The words of C and C++, which cannot be the name of a member
 const KEYWORDS: &str = "alignas alignof and and_eq asm auto bitand bitor bool break case catch char char8_t char16_t char32_t class compl concept const \
@@ -118,7 +120,7 @@ pub fn header(project: &Project) -> String {
         }
         product += "};\n";
     }
-    FIXED.replace("@NOTE@", &format!("Made by volund from {}. Do not edit it", project::FILE)).replace("@PRODUCT@\n", &product)
+    FIXED.replace("@NOTE@", &format!("Made by volund from {}. Do not edit it", project::FILE)).replace("@PRODUCT@\n", &product).replace("@PARTS@", &format!("{:016x}", fingerprint(PARTS.as_bytes())))
 }
 
 /// The number of the header, which goes into it and into build/volund.rs

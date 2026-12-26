@@ -14,6 +14,7 @@
 | `process()` | `部品.next(…)`。1 サンプルずつ通す。`c` はチャンネルの番号で、1 つの部品が左右の 2 つ分を持つ |
 | `latency()`・`tail()`・`memory()` | 部品が、今の設定から自分で答える。何個か順に通すなら、`latency(&[&self.a, &self.b])` のように足す |
 
+- 音の計算を C・C++・Zig で書く製品では、同じ部品が関数になる：`volund_ladder_new()`・`volund_ladder_set()`・`volund_ladder_run()`。使い方は[仕様書の 6.9](spec.md)。
 - `reset()`・`latency()`・`tail()`・`memory()` は、`use volund::dsp::Part;` と書くと呼べる。
 - 左右を一緒に渡す部品（`next([l, r])`）には、モノなら同じ音を両方に入れて、片方だけを使う。
 - 揺れる部品と乱数は、`control()` で `cx` を渡す。曲の位置で決まるので、同じ所は、どこから再生しても、何度書き出しても同じ音になる。

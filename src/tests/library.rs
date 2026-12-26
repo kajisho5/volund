@@ -3,7 +3,7 @@
 use super::*;
 use crate::dsp::{self, Part, curve};
 use crate::effect::GRID;
-use crate::foreign::{WiredSetup, WiredTransport};
+use crate::foreign::{WiredContext, WiredSetup, WiredTransport};
 use crate::library::*;
 use std::path::Path;
 
@@ -794,6 +794,57 @@ fn library_follows_the_song() {
         let (late, early) = (beats(4800, 10.0, 480), beats(0, 9.8, 5280));
         assert!(late.iter().zip(&early[4800..]).all(|(a, b)| (a - b).abs() < 1e-4));
         assert!(early[..480].iter().zip(&early[4800..]).any(|(a, b)| (a - b).abs() > 0.1));
+    }
+}
+
+/// A core in another language: what its control() does with a part is the same as in Rust, also what the part answers right after it
+#[test]
+fn library_a_core_follows_the_song() {
+    let (sound, setup) = (Audio::noise(GRID * 400).0, Setup::new(48000.0, 2, false));
+    let (mut chorus, mut lfo) = (dsp::Chorus::default(), dsp::Lfo::default());
+    chorus.prepare(&setup);
+    lfo.prepare(&setup);
+    let mut cx = Context::new(0, 0, &[]);
+    cx.rate = 48000.0;
+    // SAFETY: living parts, a context that is lent only during the call, and rows as long as they say
+    unsafe {
+        let (wide, sway) = (volund_chorus_new(&SETUP), volund_lfo_new(&SETUP));
+        for cell in 0..400_usize {
+            // it jumps, back and forth, and the tempo changes
+            cx.grid = [0, 1000, 37][cell / 50 % 3] + (cell % 50) as i64;
+            let tempo = if cell < 200 { 120.0 } else { 93.0 };
+            let beat = (cx.grid * GRID as i64) as f64 / 48000.0 * tempo / 60.0;
+            cx.transport = crate::Transport { playing: cell < 350, tempo, beat, ..Default::default() };
+            if cell == 130 {
+                chorus.reset();
+                lfo.reset();
+                volund_reset(wide.cast());
+                volund_reset(sway.cast());
+            }
+            let (hz, delay) = if cell < 90 { (0.7, 9.0) } else { (2.0, 14.0) };
+            let wired = WiredContext { door: std::ptr::null(), inside: std::ptr::from_ref(&cx).cast(), rate: 48000.0 };
+            chorus.set(&cx, hz, delay, 3.0, 0.2, 2);
+            volund_chorus_set(wide, hz, delay, 3.0, 0.2, 2);
+            volund_follow(wide.cast(), &wired);
+            lfo.run_beats(&cx, 1.5);
+            volund_lfo_beats(sway, 1.5);
+            volund_follow(sway.cast(), &wired);
+            assert_eq!([volund_memory(wide.cast()), volund_memory(sway.cast())], [chorus.memory(), lfo.memory()], "{cell}");
+            assert_eq!(volund_tail(wide.cast()), chorus.tail(), "{cell}");
+            let at = cell * GRID;
+            for piece in [at..at + 5, at + 5..at + GRID] {
+                let input = sound.each_ref().map(|row| row[piece.clone()].to_vec());
+                let got = once(&input, |from, to, frames| volund_chorus_run(wide, from, to, frames));
+                let moves = once(&input, |_, to, frames| volund_lfo_run(sway, to, frames));
+                for i in 0..input[0].len() {
+                    for c in 0..2 {
+                        assert_eq!([got[c][i].to_bits(), moves[c][i].to_bits()], [chorus.next(c, input[c][i]).to_bits(), lfo.next(c).to_bits()], "{cell} {i} {c}");
+                    }
+                }
+            }
+        }
+        volund_free(wide.cast());
+        volund_free(sway.cast());
     }
 }
 

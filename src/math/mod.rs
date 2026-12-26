@@ -16,7 +16,7 @@
 mod atan;
 mod exp;
 mod log;
-mod names;
+pub(crate) mod names;
 mod other;
 mod pair;
 mod single;

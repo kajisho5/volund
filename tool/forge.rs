@@ -250,7 +250,7 @@ impl Forge<'_> {
         }
         self.io(self.sweep())?;
         self.io(self.prepare(project, lock))?;
-        let binaries = self.binaries(goals)?;
+        let binaries = self.binaries(goals, project.foreign)?;
         let mut made = Vec::new();
         for ((target, folder), binary) in goals.iter().zip(&binaries) {
             let out = self.build.join(folder);
@@ -269,7 +269,7 @@ impl Forge<'_> {
     fn clean(&self) -> Result<(), Trouble> {
         for path in files::list(&self.build).at(&self.build)? {
             let name = path.file_name().unwrap_or_default().to_string_lossy();
-            let is_mine = matches!(&*name, "cargo" | "volund" | "volund.rs" | "core.h" | "debug") || TARGETS.iter().any(|target| target.name == name);
+            let is_mine = matches!(&*name, "cargo" | "volund" | "volund.rs" | "core.h" | "volund.h" | "debug") || TARGETS.iter().any(|target| target.name == name);
             if is_mine || FORMATS.into_iter().filter_map(suffix).any(|end| name.ends_with(end)) {
                 files::remove(&path)?;
             }
@@ -293,19 +293,21 @@ impl Forge<'_> {
     /// What the Cargo.toml and src/ of the product read. The contents of VOLUND are written here too, so the build and an IDE work with the product folder alone
     fn prepare(&self, project: &Project, lock: &Lock) -> Result<(), Trouble> {
         files::put(&self.build.join("volund.rs"), code::code(project, lock).as_bytes(), false)?;
-        let header = self.build.join("core.h");
+        let (header, parts) = (self.build.join("core.h"), self.build.join("volund.h"));
         if project.foreign {
             files::put(&header, header::finished(&header::header(project)).as_bytes(), false)?;
+            files::put(&parts, header::PARTS.as_bytes(), false)?;
         } else {
             files::remove(&header)?;
+            files::remove(&parts)?;
         }
         unpack(&self.build.join("volund"), &source::manifest())
     }
 
     /// Builds the product for each system. Returns the contents of the library
-    fn binaries(&mut self, goals: &[Goal]) -> Done<Vec<Vec<u8>>> {
+    fn binaries(&mut self, goals: &[Goal], foreign: bool) -> Done<Vec<Vec<u8>>> {
         let triples: Vec<&str> = goals.iter().flat_map(|goal| goal.0.triples).copied().collect();
-        let made = self.cargo(&["build"], &triples, |_| &[])?;
+        let made = self.cargo(&["build"], &triples, if foreign { |_| &["--cfg=volund_parts"] } else { |_| &[] })?;
         let mut binaries = Vec::new();
         for (target, _) in goals {
             let Some(parts) = self.collect(&made, target, target.suffix())? else {

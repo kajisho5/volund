@@ -719,9 +719,44 @@ const volund_core *volund_core_entry(void) {
 - `sinf`・`expf`・`powf` などの計算の関数（6.7）は、VOLUND のものが使われる。だから、C でも C++ でも Rust でも、どの OS でも同じ音になる。これは `build.linker = "volund"` のとき。Zig の標準ライブラリのように、言語が自分で持っている計算は、この約束の外。
 - `volund_core` の初めには、コンパイルに使ったヘッダーの番号が入る。`volund.toml` を変えたのに計算の側をコンパイルし直していないときは、違うつまみを読む代わりに、始まらず、その理由を知らせる。
 - `forge --target` は、コンパイラがその OS 用に作れるときに使える。ひな形の `build.rs` は、そのときに `zig cc` を使う。どの OS のヘッダーも入っているため。
-- まだ Rust からしか使えないもの：`volund::dsp` の部品（フィルターや残響など）と、`Job` での裏の計算（6.6）。
+- まだ Rust からしか使えないもの：`Job` での裏の計算（6.6）。
 - C++ の標準ライブラリや、`linker = "volund"` が知らない関数を使うときは、`build.linker = "system"` にする（13 章）。
 - 検査は、Rust で書いたものと同じように、外側から見る：音声スレッドでのメモリの確保（R01）、ブロックの長さを変えたときの音（S01）、`reset()` のあとに残るもの（S05）など。
+
+`volund::dsp` の部品（フィルターや残響など。[parts.md](parts.md)）は、ここでも使える。`build/core.h` が、24 章のヘッダー `build/volund.h` を読み込む。それぞれの関数の説明は、その中にある。入れる物も、つなぐ指定もいらない。使わない部品は、プラグインの中に入らない。
+
+```c
+static bool prepare(core *it, const core_params *p, const volund_setup *s) {
+    (void)p;
+    drop_parts(it); /* サンプルレートを変えて、もう一度呼ばれることがある */
+    it->cut = volund_ladder_new(s);
+    it->wide = volund_chorus_new(s);
+    it->sway = volund_lfo_new(s);
+    volund_lfo_shape(it->sway, VOLUND_SINE, 0.25f);
+    return it->cut && it->wide && it->sway;
+}
+
+static void control(core *it, const core_params *p, const volund_context *cx) {
+    volund_ladder_set(it->cut, p->tone.now, 0.4f);
+    volund_chorus_set(it->wide, 0.7f, 9.0f, 3.0f, 0.2f, 2);
+    volund_follow(it->wide, cx);
+    volund_lfo_beats(it->sway, 1.5f);
+    volund_follow(it->sway, cx);
+}
+```
+
+| どこで | 呼ぶもの |
+| --- | --- |
+| `prepare()` | 前の部品に `volund_free()`、それから `volund_ladder_new(s)`。NULL は、メモリが足りないという意味 |
+| `destroy()` | `volund_free(部品)`。NULL を渡してもよい |
+| `reset()` | `volund_reset(部品)` |
+| `control()` | 設定。曲と一緒に動く部品には、そのあとに毎回 `volund_follow(部品, cx)`。この格子が曲のどこかを伝える |
+| `process()` | `volund_ladder_run(it->cut, in, out, b->frames)`。`in` と `out` は、どちらも `b->output` でよい |
+| `latency()`、`tail()`、`memory()` | `volund_latency(部品)` はサンプル数、`volund_tail(部品)` と `volund_memory(部品)` は秒。何個か順に通すなら足す |
+
+- 音は、Rust で部品を使ったときと 1 ビットも違わない。
+- `volund_follow()` は、24 章の `volund_at()` と `volund_play()` の代わり。その 2 つは、まわりに VOLUND がないプログラムのためのもの。要るのは、Rust で `cx` を受け取る部品。ほかの部品には、何もしない。
+- `Voices` は Rust だけ。声の中の包絡と発振器は使える。押されている鍵は `note()` で分かる。
 
 ## 7. 処理の順番
 

@@ -37,7 +37,7 @@ mod effect;
 mod foreign;
 mod formats;
 mod job;
-#[cfg(any(test, volund_library))]
+#[cfg(any(test, volund_library, volund_parts))]
 mod library;
 mod math;
 mod memory;

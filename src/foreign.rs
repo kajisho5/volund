@@ -341,7 +341,7 @@ impl<P: Wired> Effect for Foreign<P> {
 
 /// # Safety
 /// `cx` is what the core was given for this call
-unsafe fn inside<'a>(cx: *const WiredContext) -> &'a Context {
+pub(crate) unsafe fn inside<'a>(cx: *const WiredContext) -> &'a Context {
     // SAFETY: made by Foreign::context() from a Context that is lent until the call returns
     unsafe { &*(*cx).inside.cast::<Context>() }
 }

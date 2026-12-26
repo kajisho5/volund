@@ -3,6 +3,7 @@
 - `build/core.h` は `volund forge` が `volund.toml` から作る。手で直さない。
 - つまみは `p->drive` のように読む（id の `.` は `_` になる）。`.at[i]` はサンプル i の値、`.gain[i]` はその値を dB から倍率に直したもの、`.now` は格子の頭の値。段階は `p->shape.step == SHAPE_HARD` と書く。
 - 遅延を足したら、本当の長さを `latency` で返す。入力が止まったあとも音が残るなら、本当の長さを `tail` で返す。
+- フィルターや残響などは、`build/volund.h` の部品を使う（`volund docs spec 6.9 --lang ja`）。`prepare` で作る。曲と一緒に動く部品には、`control` で設定のあとに `volund_follow(部品, cx)` を呼ぶ。
 - Mix・Output・Bypass は共通の枠が受け持つ。自分で書かない。
 - 自分のメモリの外を読み書きしない。DAW ごと落ちる。例外を、自分の関数の外に出さない。
 - C の計算の関数（`tanhf`・`expf`・`powf` など）は VOLUND のもので、どの OS でも同じ音になる。ほかのものを持ち込まない。
