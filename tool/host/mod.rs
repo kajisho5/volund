@@ -17,6 +17,8 @@ mod replay;
 mod safety;
 mod songs;
 mod sound;
+#[cfg(test)]
+pub use sound::{Answer, Doubt};
 mod state;
 mod vst3;
 mod watch;

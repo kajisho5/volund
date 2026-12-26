@@ -10,7 +10,7 @@ use crate::text::{count, pick, say};
 use std::cell::RefCell;
 use std::f64::consts::TAU;
 use std::rc::Rc;
-use std::time::{Duration, Instant};
+use std::time::Instant;
 
 pub const ITEMS: Items = &[
     ("S01", block_lengths),
@@ -501,27 +501,59 @@ impl Laps {
     }
     /// Ok(how many times) if within the limit. Err if it is not, or if it cannot be measured
     fn weigh(&mut self, p: &mut dyn Plugin, limit: f64, setting: &str, title: String) -> Done<Result<f64, Verdict>> {
-        // if it is over the limit, the computer may just be busy, so it goes through again for up to 20 seconds to make sure
-        const ROUNDS: usize = 5;
-        const PATIENCE: usize = 60;
-        let until = Instant::now() + Duration::from_secs(20);
-        for round in 1.. {
+        let (began, mut doubt) = (Instant::now(), Doubt::new(limit));
+        loop {
             if !self.round(p)? {
                 return Ok(Err(not_finite(setting)));
             }
             let Some((ratio, name)) = self.worst() else {
                 return Ok(Err(skipped(say!("ここでは、CPU を使った時間を測れない", "CPU time cannot be measured here"))));
             };
-            if round < ROUNDS || (ratio > limit && round < PATIENCE && Instant::now() <= until) {
-                continue;
+            match doubt.next(ratio, began.elapsed().as_secs_f64()) {
+                Answer::Again => {}
+                Answer::Within => return Ok(Ok(ratio)),
+                Answer::Over => {
+                    let found = say!("普段の {ratio:.1} 倍（{name}、{setting}）", "{ratio:.1} times the usual ({name}, {setting})");
+                    return Ok(Err(failed(title, found, say!("{limit} 倍以内", "at most {limit} times"))));
+                }
             }
-            if ratio <= limit {
-                return Ok(Ok(ratio));
-            }
-            let found = say!("普段の {ratio:.1} 倍（{name}、{setting}）", "{ratio:.1} times the usual ({name}, {setting})");
-            return Ok(Err(failed(title, found, say!("{limit} 倍以内", "at most {limit} times"))));
         }
-        unreachable!()
+    }
+}
+
+/// What to do after each round. A busy computer makes stretches longer, so an answer over the limit may be the fault of the computer.
+/// Then it goes through again until the answer has stood still for a while. This is counted in seconds and not in rounds:
+/// 60 rounds of a very light product are over in less than 0.1 s, and whatever keeps the computer busy lasts longer
+pub struct Doubt {
+    limit: f64,
+    rounds: usize,
+    still: (f64, f64), // the answer that has stood still, and since when
+}
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Answer {
+    Again,
+    Within,
+    Over,
+}
+impl Doubt {
+    pub fn new(limit: f64) -> Self {
+        Doubt { limit, rounds: 0, still: (0.0, 0.0) }
+    }
+    /// `ratio` is the answer of all rounds so far, and `now` the seconds since the first one began
+    pub fn next(&mut self, ratio: f64, now: f64) -> Answer {
+        const ROUNDS: usize = 5;
+        const STILL: f64 = 3.0;
+        const PATIENCE: f64 = 20.0;
+        self.rounds += 1;
+        if (ratio - self.still.0).abs() > 0.01 * ratio {
+            self.still = (ratio, now);
+        }
+        match () {
+            () if self.rounds < ROUNDS => Answer::Again,
+            () if ratio <= self.limit => Answer::Within,
+            () if now - self.still.1 < STILL && now < PATIENCE => Answer::Again,
+            () => Answer::Over,
+        }
     }
 }
 
