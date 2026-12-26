@@ -87,8 +87,10 @@ jobs:
       - name: From unpacking to a tested plugin
         run: |
           bin=$HOME/.cargo/bin; [ "$RUNNER_OS" = Windows ] && bin=$(cygpath "$USERPROFILE")/.cargo/bin
+          mkdir -p "$bin" # Rust from Homebrew does not make it
+          export PATH=$bin:$PATH
           case ${{ matrix.name }} in
-            windows-*) unzip -q volund-${{ matrix.name }}.zip volund.exe -d "$bin" ;;
+            windows-*) "$(cygpath "$SYSTEMROOT")/System32/tar.exe" -xf volund-${{ matrix.name }}.zip -C "$(cygpath -w "$bin")" volund.exe ;; # the one that comes with Windows
             *) tar xzf volund-${{ matrix.name }}.tar.gz -C "$bin" volund ;;
           esac
           volund --version
