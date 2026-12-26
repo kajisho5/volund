@@ -126,6 +126,8 @@ pub const VALUE_FROM_STRING: u32 = 38;
 pub const INSTRUMENT_COUNT: u32 = 1000;
 /// Only the tool for the checks uses it. From 64000 on, makers may use the numbers freely
 pub const INSPECTOR: u32 = 64_118;
+/// The answer is the place of a `ReplaySwitch` (docs/spec.md 8.3)
+pub const REPLAY_SWITCH: u32 = 64_117;
 /// The name of the class that makes the window, and the place that holds it
 #[cfg(target_os = "macos")]
 pub const COCOA_UI: u32 = 31;

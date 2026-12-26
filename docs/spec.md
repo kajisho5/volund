@@ -865,7 +865,7 @@ The order is: input → the product → Auto gain → Mix → Output → Delta �
 | When the remembered sound is about to end | It catches up before the end and moves to computing without a crossfade |
 | Where it is kept | Up to 256 MB in memory, and up to 4 GB on the SSD for what does not fit (totals for all plugins). The oldest goes first. What works today is up to 256 MB for each plugin file. The management of the total and the SSD are still to come |
 | Products that are not remembered | Those that need less than 0.8 µs per grid cell (there is little to gain), those that cannot catch up within the times above, those with a `memory()` of 30 seconds or more, those that use `write()`, those with a `Job` or `[[saved]]` (6.6), and those with `audio.replay = false` |
-| When it is not used | During an export, while the recording switch is on, while the song is stopped, and when the host does not give the position |
+| When it is not used | When the program that runs the plugin has turned it off (chapter 13), during an export, while the recording switch is on, while the song is stopped, and when the host does not give the position |
 | Cleaning up | The file can be read only by its owner. It is deleted when the DAW closes. What a crash leaves behind is deleted at the next start |
 
 ## 9. The saved format
@@ -1252,6 +1252,7 @@ Only this API is promised. The text that the page and VOLUND exchange is not.
 - With `ui.theme = "auto"`, it opens dark if apps are set to dark on Windows or macOS. On Linux there is no one place where every desktop says so, and it opens light.
 - If a host sets other proportions, it is drawn in the middle at the size that fits.
 - Values moved in the window reach the host as grabbed, moved and released, in that order, and are recorded as automation. If the window is hidden or disappears while something is held, it counts as released.
+- A product built with `volund forge --no-window` (chapter 13) has no window, and the host is told so.
 - On Linux it talks to the X11 server directly and needs no toolkit. On Wayland desktops it goes through XWayland.
 
 ### 11.6 Letters
@@ -1308,7 +1309,7 @@ Every command has `--help`, `--json`, `--quiet`, `--lang en|ja` and `-C <folder>
 | --- | --- | --- |
 | `new <name>` | `--template`, `--id`, `--maker` | Creates a project from the template. The kinds are in chapter 2. Not in a folder that is not empty. The name consists of lower-case letters, digits and `-`, starts with a letter and has up to 64 characters |
 | `check` | `--all <folder>`, `--break` | Only the C checks. Within 10 seconds |
-| `forge` | `--install`, `--uninstall`, `--target`, `--format`, `--debug`, `--clean` | Builds with cargo and puts the result in `build/` (`build/debug/` with `--debug`). `--install` also puts it where the DAW looks. Does not start if `check` fails |
+| `forge` | `--install`, `--uninstall`, `--target`, `--format`, `--debug`, `--no-window`, `--clean` | Builds with cargo and puts the result in `build/` (`build/debug/` with `--debug`). `--install` also puts it where the DAW looks. Does not start if `check` fails |
 | `live` | `--isolate process\|off`, `--ui`, `--remove` | Swaps the code while you develop |
 | `temper` | `--quick`, `--only S01,R03`, `--record` | Runs the checks. `--quick` takes at most 60 seconds. `--record` keeps songs of the current version and their sound (chapter 15) |
 | `listen` | `--file a.wav`, `--set drive=12`, `--input a.wav`, `--compare <WAV or earlier build>`, `--out <folder>` | Measures a finished sound, or the sound of the product (chapter 16) |
@@ -1396,6 +1397,34 @@ One computer can build for every OS. You need neither a Mac nor Visual Studio.
 - Products that bring in libraries of C or C++ set `build.linker = "system"`. The DSP itself can be in C, C++ or Zig without it (6.9). You then have to provide the tools that link for the target OS.
 - For macOS, the file only gets the ad-hoc signature it needs to run. The signature and notarization for distribution are the job of `seal` (chapter 19).
 - Testing happens on the target OS. Take the whole `build/` folder there, and `temper` finds the part for that OS.
+
+### For a game or another program (`forge --no-window`)
+
+A program that plays sound through a plugin and never shows it can do without two things.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="images/figures/windowless-en-dark.svg">
+  <img src="images/figures/windowless-en-light.svg" width="760" alt="A build without the window leaves out the window and nothing else. The program that runs the plugin can turn off the replay memory. Either way the sound is the same, down to the bit">
+</picture>
+
+**The window.** `volund forge --no-window` leaves out everything that draws. A product with 6 knobs shrinks from 1,330 KB to 812 KB (Linux, x64). The host is told that there is no window. Everything else stays: the same knobs, saved projects, presets and sound. `temper` skips the checks of the window (U02, U04), and `look` says that there is none. The result takes the place of the usual build in `build/`, so build again without `--no-window` before you hand the plugin to people who use a DAW.
+
+**The replay memory** (8.3). The program that runs the plugin can turn it off and still pass the position in the song, which effects that follow the tempo need. It gets the address of this from the plugin:
+
+```c
+typedef struct volund_replay {
+    void *self;
+    void (*set)(void *self, int on); /* 0 turns it off */
+} volund_replay;
+```
+
+| Format | Where it is |
+| --- | --- |
+| CLAP | `get_extension()` with the name `volund.replay.01` returns it |
+| VST3 | `queryInterface()` of the component with the 16 characters `volund.replay.01` as the id. The object has one more function after the 3 of `FUnknown`, which returns it |
+| AU | Property 64117, global scope |
+
+`set()` can be called on any thread and holds from the next time the sound is started. Without the memory, everything is computed every time, as in the first playback.
 
 ## 14. Output for machines
 

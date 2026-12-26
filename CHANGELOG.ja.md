@@ -18,6 +18,7 @@ VOLUND でプラグインを作る人にとって、何が変わったか。作�
 - 音の部品を、VOLUND で作っていないプログラムでも使える。C・C++・Python・Swift など（`volund library`）。
 - できあがったプラグインを `volund temper` で検査し、見つかった問題の直し方を `volund explain` で調べられる。
 - プラグインの音や、できあがった音を、`volund listen` で測れる。大きさ、歪み、周波数特性、折り返し雑音、プチッという傷など。
+- `volund forge --no-window` で、ゲームやほかのプログラムのために、窓を抜いて作れる。ファイルは約 40 % 小さくなり、音は変わらない。
 - `volund forge --install` で DAW が探す場所に置き、`--uninstall` で取り除ける。
 
 **使う前に知っておくこと**

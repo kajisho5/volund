@@ -95,8 +95,21 @@ pub(crate) enum Event {
 /// How long apart (ms) and how far apart (pixels) two presses may be to count as one after the other
 const AGAIN: (u32, f32) = (400, 5.0);
 
+/// Holds nothing in a build with a window. In a build without one there is no value of this type, so there can be no `Window` either, and the compiler
+/// leaves out all that needs one
+#[cfg(not(volund_windowless))]
+type Built = ();
+#[cfg(volund_windowless)]
+type Built = std::convert::Infallible;
+
+fn built() -> Built {
+    #[cfg(volund_windowless)]
+    unreachable!("built without a window") // the interfaces of the formats do not hand out a window then (glue::WINDOW)
+}
+
 /// One window
 pub(crate) struct Window {
+    _built: Built,
     screen: Screen,
     own: (f32, f32), // the size at 100 %
     zoom: f32,       // the scale of the screen
@@ -117,6 +130,8 @@ pub(crate) struct Window {
 impl Window {
     /// Does not open the OS window yet
     pub(crate) fn new(it: &Instance) -> Self {
+        #[allow(clippy::let_unit_value, reason = "in a build without a window, this is where it ends")]
+        let _built = built();
         let (values, ui) = (values_of(it), it.info().ui);
         let theme = if ui.dark.unwrap_or_else(Surface::dark) { DARK } else { LIGHT };
         let mut screen = Screen::new(it.info(), theme, 1.0, &values);
@@ -127,7 +142,7 @@ impl Window {
         let own = natural(&screen.face);
         let chosen = it.zoom().unwrap_or(1.0).clamp(ui.zoom.0, ui.zoom.1);
         let size = (screen.width as u32, screen.height as u32);
-        let mut window = Window { screen, own, zoom: 1.0, chosen, size, dots: 1.0, surface: None, values, watch: None, last: None, pace: Pace::default(), pressed: None, taps: 0, whole: true, keys: false };
+        let mut window = Window { _built, screen, own, zoom: 1.0, chosen, size, dots: 1.0, surface: None, values, watch: None, last: None, pace: Pace::default(), pressed: None, taps: 0, whole: true, keys: false };
         // Until the host tells it, the scale the user chose in the OS
         if !window.scale(Surface::scale().unwrap_or(1.0)) {
             window.lay_out();

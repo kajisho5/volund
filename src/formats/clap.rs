@@ -2,9 +2,9 @@
 
 pub mod abi;
 
-use super::{Unit, apart, complain, hush, list};
+use super::{REPLAY_SWITCH, ReplaySwitch, Unit, apart, complain, hush, list};
 use crate::effect::{Effect, Transport};
-use crate::glue::{Curve, Knobs, Reading};
+use crate::glue::{Curve, Knobs, Reading, WINDOW};
 use crate::runtime::denormals::NoDenormals;
 use crate::runtime::engine::{Io, Place};
 use crate::runtime::inspect::{INSPECTOR, Inspector};
@@ -26,6 +26,7 @@ const OUTPUT: u32 = 10;
 struct Plugin {
     clap: abi::Plugin,
     inspector: Inspector,
+    replay: ReplaySwitch,
     unit: Unit<u32>, // what the audio thread uses is the tail the host was told
     host: *const abi::Host,
     known: OnceLock<Known>,
@@ -475,7 +476,10 @@ impl Plugin {
         if id.to_bytes() == INSPECTOR {
             return at(&self.inspector);
         }
-        if let Some((_, table)) = gui::tables().into_iter().find(|(name, _)| *name == id) {
+        if id.to_bytes() == REPLAY_SWITCH {
+            return at(&self.replay);
+        }
+        if WINDOW && let Some((_, table)) = gui::tables().into_iter().find(|(name, _)| *name == id) {
             return table;
         }
         if id == abi::NOTE_PORTS && self.unit.it.info().notes {
@@ -723,15 +727,16 @@ impl Factory {
         };
         let unit = Unit::new(self.product, |_| 0);
         // SAFETY: it is made again below in its real place. Nobody uses it until then
-        let inspector = unsafe { Unit::inspector(&raw const unit) };
+        let (inspector, replay) = unsafe { (Unit::inspector(&raw const unit), Unit::replay_switch(&raw const unit)) };
         let plugin = Box::into_raw(Box::new(Plugin {
-            clap, inspector, unit, host, known: OnceLock::new(), side_on: AtomicBool::new(true), dirty: AtomicBool::new(false),
+            clap, inspector, replay, unit, host, known: OnceLock::new(), side_on: AtomicBool::new(true), dirty: AtomicBool::new(false),
             window: Room::new(None),
         }));
         // SAFETY: it has only just been made and cannot be seen from elsewhere. Its place does not change until destroy()
         unsafe {
             (*plugin).clap.data = plugin.cast();
             (*plugin).inspector = Unit::inspector(&raw const (*plugin).unit);
+            (*plugin).replay = Unit::replay_switch(&raw const (*plugin).unit);
             &raw const (*plugin).clap
         }
     }

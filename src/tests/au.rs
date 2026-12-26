@@ -3,6 +3,7 @@
 use super::host::{Crack, PLAN, Pen, Refuses, Trips};
 use super::*;
 use crate::effect::GRID;
+use crate::formats::ReplaySwitch;
 use crate::formats::au::abi::{self, Answer};
 use crate::formats::au::mac::{Mac, Ref};
 use crate::formats::au::make;
@@ -1142,7 +1143,7 @@ const TAKEN: &[u32] = &[
 fn au_property_size_is_right_and_a_small_place_gets_what_fits() {
     let host = Host::new(product_of::<Gain>(&PAGED), &[]);
     let mut found = BTreeMap::new();
-    for id in (0..100).chain([abi::INSPECTOR]) {
+    for id in (0..100).chain([abi::REPLAY_SWITCH, abi::INSPECTOR]) {
         for (scope, element) in (0..10).flat_map(|scope| [0, 1, 2, MODE, 99].map(|element| (scope, element))) {
             let Ok((need, _)) = host.info(id, scope, element) else { continue };
             *found.entry(id).or_insert(0) += 1;
@@ -1192,7 +1193,7 @@ fn au_property_size_is_right_and_a_small_place_gets_what_fits() {
         abi::CLASS_INFO, abi::MAKE_CONNECTION, abi::SAMPLE_RATE, abi::PARAMETER_LIST, abi::PARAMETER_INFO, abi::STREAM_FORMAT, abi::ELEMENT_COUNT, abi::LATENCY,
         abi::SUPPORTED_CHANNELS, abi::MAX_FRAMES, abi::VALUE_STRINGS, abi::TAIL_TIME, abi::BYPASS, abi::LAST_RENDER_ERROR, abi::SET_RENDER_CALLBACK,
         abi::HOST_CALLBACKS, abi::ELEMENT_NAME, abi::STRING_FROM_VALUE, abi::CLUMP_NAME, abi::PRESENT_PRESET, abi::OFFLINE_RENDER, abi::VALUE_FROM_STRING,
-        abi::INSPECTOR,
+        abi::REPLAY_SWITCH, abi::INSPECTOR,
     ];
     // The window is on macOS only
     #[cfg(target_os = "macos")]
@@ -1678,4 +1679,16 @@ fn au_note_overflow_releases_every_note() {
         host.block(0, 512, &mut out.0.each_mut().map(|c| c.as_mut_ptr()));
     }
     assert!(host.silent, "the pedal is still down");
+}
+
+/// The replay memory, turned off by the program that runs the plugin
+#[test]
+fn au_replay_memory_can_be_turned_off_from_outside() {
+    let host = Host::new(super::replay::kept(), &[]);
+    // SAFETY: both live as long as the plugin
+    let (inspector, switch) = unsafe { (&*host.global::<*const Inspector>(abi::INSPECTOR), &*host.global::<*const ReplaySwitch>(abi::REPLAY_SWITCH)) };
+    super::replay::switch_works(inspector, switch, || {
+        host.stop();
+        assert_eq!(host.start(), Answer::OK);
+    });
 }

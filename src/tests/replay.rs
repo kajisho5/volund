@@ -3,10 +3,14 @@
 
 use super::*;
 use crate::dsp::{Echo, Part};
+use crate::formats::{REPLAY_SWITCH, ReplaySwitch};
 use crate::runtime::core::make;
 use crate::runtime::engine::{Engine, Io, Place};
+use crate::runtime::inspect::{INSPECTOR, Inspector};
 use crate::runtime::replay::{Plan, Replay, Use, WORTH};
+use std::cell::RefCell;
 use std::f64::consts::TAU;
+use std::ffi::CString;
 use std::sync::LazyLock;
 use std::time::Duration;
 
@@ -890,4 +894,35 @@ fn tail_answers_for_the_current_settings_before_any_sound() {
     assert!(deck.engine.tail() > 3.0, "{} seconds", deck.engine.tail());
     deck.engine.reset();
     assert!(deck.engine.tail() > 3.0, "{} seconds", deck.engine.tail());
+}
+
+/// The program that runs the plugin turns the memory off and on again, from one start to the next. `find` gives the two interfaces, and `again` stops and starts
+pub(super) fn switch_works(inspector: &Inspector, switch: &ReplaySwitch, mut again: impl FnMut()) {
+    // SAFETY: the plugin lives until the end of the test
+    let (spared, set) = (|| unsafe { (inspector.spared)(inspector.this) }, |on| unsafe { (switch.set)(switch.this, on) });
+    // SAFETY: the same
+    unsafe { (inspector.force)(inspector.this, 1000) };
+    again();
+    assert_eq!(spared(), 0); // it is there, and nothing was remembered yet
+    set(0);
+    assert_eq!(spared(), 0); // not in the middle of the sound
+    again();
+    assert_eq!(spared(), -1); // there is none
+    set(1);
+    again();
+    assert_eq!(spared(), 0);
+}
+pub(super) fn kept() -> Product {
+    Product { info: &KEEP, create: make::<Gain> }
+}
+
+#[test]
+fn replay_memory_can_be_turned_off_from_outside() {
+    let rig = RefCell::new(Rig::new(kept(), &[], 48000.0, 2));
+    let name = |name: &[u8]| CString::new(name).unwrap();
+    let (inspector, switch) = (rig.borrow().find(&name(INSPECTOR)), rig.borrow().find(&name(REPLAY_SWITCH)));
+    switch_works(inspector, switch, || {
+        rig.borrow().stop();
+        assert!(rig.borrow_mut().start(48000.0));
+    });
 }

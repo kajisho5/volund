@@ -18,6 +18,7 @@ The first release.
 - Use the DSP parts in programs that are not made with VOLUND, in C, C++, Python, Swift and more, with `volund library`.
 - Test the finished plugin with `volund temper`, and find out what to do about each problem with `volund explain`.
 - Measure how your plugin sounds, or any finished sound, with `volund listen`: level, distortion, frequency response, aliasing, clicks and more.
+- Leave the window out for games and other programs with `volund forge --no-window`. The file gets about 40 % smaller, and the sound is the same.
 - Put a plugin where your DAW looks with `volund forge --install`, and take it out again with `--uninstall`.
 
 **What to know before you use it**

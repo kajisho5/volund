@@ -17,6 +17,9 @@ pub struct Look {
     pub(crate) draw: fn(&Beat, &str, &mut Sheet),
 }
 
+/// Takes the place of every look in a build without a window
+pub static NOTHING: Look = Look { name: "", life: 0.0, draw: |_, _, _| {} };
+
 /// The thick line on the frame gathers under the finger, and goes around once and back on release
 pub const LAP: Look = Look { name: "lap", life: 0.7, draw: lap };
 /// Ink spreads from the finger, and falls on release

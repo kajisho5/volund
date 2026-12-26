@@ -46,17 +46,28 @@ pub fn words(p: &dyn Plugin, look: &Look) -> Vec<Said> {
     words.iter().map(read).collect()
 }
 
-fn is_ours(b: &Bench) -> Done<bool> {
-    Ok(b.create()?.face().inspector.is_some())
+/// The size of the window in pixels. (0, 0) if the plug-in was built without one
+pub fn size(p: &dyn Plugin, look: &Look) -> (usize, usize) {
+    let (it, mut look) = (inspector(p), *look);
+    // SAFETY: this is passed, as the interface asks. If it is null, only the size is written
+    unsafe { (it.look)(it.this, &raw mut look, null_mut()) };
+    (look.width as usize, look.height as usize)
 }
-fn not_ours() -> Verdict {
-    skipped(say!("VOLUND で作っていないプラグイン", "This plug-in was not made with VOLUND"))
+
+/// Why there is nothing to look at
+fn nothing(b: &Bench) -> Done<Option<Verdict>> {
+    let p = b.create()?;
+    if p.face().inspector.is_none() {
+        return Ok(Some(skipped(say!("VOLUND で作っていないプラグイン", "This plug-in was not made with VOLUND"))));
+    }
+    let is_there = size(&*p, &Look { zoom: 1.0, ..Look::default() }) != (0, 0);
+    Ok((!is_there).then(|| skipped(say!("窓を入れずに作ってある（--no-window）", "It was built without a window (--no-window)"))))
 }
 
 /// Is every knob somewhere in the window?
 fn reach(b: &Bench) -> Done<Verdict> {
-    if !is_ours(b)? {
-        return Ok(not_ours());
+    if let Some(verdict) = nothing(b)? {
+        return Ok(verdict);
     }
     let places = places(&*b.create()?);
     let is_placed = |id: u32| places.iter().any(|place| place.param == id && !matches!(KINDS[place.kind as usize], "v-meter" | "v-button"));
@@ -70,8 +81,8 @@ fn reach(b: &Bench) -> Done<Verdict> {
 
 /// Looks at the text of all the pages and lists while changing the values to the ends, the initial values, values in between, and every step
 fn reading(b: &Bench) -> Done<Verdict> {
-    if !is_ours(b)? {
-        return Ok(not_ours());
+    if let Some(verdict) = nothing(b)? {
+        return Ok(verdict);
     }
     let mut p = b.create()?;
     let places = places(&*p);
@@ -120,11 +131,8 @@ fn flaw(p: &dyn Plugin, look: &Look, words: &[Said]) -> Option<Verdict> {
     if let Some(found) = first(&|said| said.cut) {
         return Some(failed(say!("窓で、文字が途中で切れる", "Text is cut off in the window"), found, say!("全部が見える長さ", "text short enough to show in full")));
     }
-    let mut size = *look;
-    let it = inspector(p);
-    // SAFETY: this is passed, as the interface asks. If it is null, only the size is written
-    unsafe { (it.look)(it.this, &raw mut size, null_mut()) };
-    let (wide, high) = (size.width as f32 / size.zoom, size.height as f32 / size.zoom);
+    let (wide, high) = size(p, look);
+    let (wide, high) = (wide as f32 / look.zoom, high as f32 / look.zoom);
     if let Some(found) = first(&|Said { area: [x, y, w, h], .. }| *x < 0.0 || *y < 0.0 || x + w > wide || y + h > high) {
         return Some(failed(say!("文字が、窓の外へはみ出す", "Text runs out of the window"), found, say!("窓の中に収まる", "text inside the window")));
     }

@@ -182,6 +182,22 @@ pub struct PluginInfo {
     pub sounds: &'static [SoundInfo], // those that come with the product, in the order of the list
 }
 
+/// Whether this build has a window. False with `volund forge --no-window`: nothing that draws goes into the product then
+pub const WINDOW: bool = !cfg!(volund_windowless);
+
+/// How a knob looks, if there is a window
+pub const fn knob(look: &'static Look) -> Option<&'static Look> {
+    if WINDOW { Some(look) } else { None }
+}
+/// How a measured value looks. Without a window, one that draws nothing takes its place
+pub const fn meter(look: &'static Gauge) -> &'static Gauge {
+    if WINDOW { look } else { &gauge::NOTHING }
+}
+/// How a button looks. The same
+pub const fn button(look: &'static beat::Look) -> &'static beat::Look {
+    if WINDOW { look } else { &beat::NOTHING }
+}
+
 /// How the window opens (`[ui]`)
 #[derive(Clone, Copy, Debug)]
 pub struct UiInfo {

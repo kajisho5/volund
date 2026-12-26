@@ -5,6 +5,7 @@ pub(crate) mod au;
 pub(crate) mod clap;
 pub(crate) mod vst3;
 
+use crate::glue::WINDOW;
 use crate::runtime::inspect::{Inspector, Look, Place, Word};
 use crate::runtime::instance::{Instance, Product, Stage, last_panic, shielded};
 use crate::runtime::room::Room;
@@ -14,6 +15,19 @@ use crate::view::line::Area;
 use crate::view::screen::Screen;
 use std::ffi::{c_char, c_int, c_void};
 use std::ptr::null_mut;
+
+/// The name under which a program that runs the plugin finds `ReplaySwitch` (docs/spec.md 8.3): the name of an extension in CLAP, and a 16-byte number
+/// in VST3. When its form changes, it gets another name, also of 16 characters
+pub(crate) const REPLAY_SWITCH: &[u8; 16] = b"volund.replay.01";
+
+/// Lets the program that runs the plugin turn off the replay memory
+#[repr(C)]
+#[allow(missing_docs)]
+pub struct ReplaySwitch {
+    pub this: *mut c_void,
+    /// From the next start on. 0 turns it off, and anything else back on. Any thread may call it
+    pub set: unsafe extern "C" fn(this: *mut c_void, on: c_int),
+}
 
 /// The contents of one plugin. `T` is what the interface of that format uses on the audio thread
 pub(crate) struct Unit<T> {
@@ -46,6 +60,19 @@ impl<T> Unit<T> {
         if let Some(mut sound) = self.room.enter() {
             self.it.deactivate(&mut sound.stage);
         }
+    }
+
+    /// What is handed to a program that wants to decide about the replay memory
+    ///
+    /// # Safety
+    /// While what is returned is in use, `this` must not move or go away
+    pub(crate) unsafe fn replay_switch(this: *const Self) -> ReplaySwitch {
+        unsafe extern "C" fn set<T>(this: *mut c_void, on: c_int) {
+            // SAFETY: as promised to replay_switch()
+            let unit = unsafe { &*this.cast::<Unit<T>>() };
+            unit.it.remember(on != 0);
+        }
+        ReplaySwitch { this: this.cast_mut().cast(), set: set::<T> }
     }
 
     /// What is handed to the tool for the checks
@@ -82,6 +109,10 @@ impl<T> Unit<T> {
         unsafe extern "C" fn look<T>(this: *mut c_void, look: *mut Look, to: *mut u32) {
             // SAFETY: the same. look can be read and written during the call
             let (it, look) = unsafe { (&(*this.cast::<Unit<T>>()).it, &mut *look) };
+            if !WINDOW {
+                (look.width, look.height) = (0, 0); // this is how the tool sees that there is none
+                return;
+            }
             let _ = shielded(|| {
                 let values: Vec<f64> = (0..it.info().params.len()).map(|i| it.value(i)).collect();
                 let mut screen = screen_of(it, look, &values);
@@ -96,6 +127,9 @@ impl<T> Unit<T> {
         unsafe extern "C" fn words<T>(this: *mut c_void, look: *const Look, to: *mut Word, room: c_int) -> c_int {
             // SAFETY: the same. look can be read, and room items can be written to to
             let (it, look) = unsafe { (&(*this.cast::<Unit<T>>()).it, &*look) };
+            if !WINDOW {
+                return 0;
+            }
             let words = shielded(|| {
                 let values: Vec<f64> = (0..it.info().params.len()).map(|i| it.value(i)).collect();
                 let mut screen = screen_of(it, look, &values);
@@ -116,6 +150,9 @@ impl<T> Unit<T> {
         unsafe extern "C" fn part<T>(this: *mut c_void, index: c_int, to: *mut Place) -> c_int {
             // SAFETY: the same. One can be written to to
             let (it, to) = unsafe { (&(*this.cast::<Unit<T>>()).it, &mut *to) };
+            if !WINDOW {
+                return 0;
+            }
             let place = shielded(|| Face::standard(it.info()).place(usize::try_from(index).ok()?));
             place.ok().flatten().map(|place| *to = place).is_some().into()
         }

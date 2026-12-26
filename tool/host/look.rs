@@ -3,7 +3,7 @@
 use super::bench::Bench;
 use super::check::{Items, Verdict, failed, passed};
 use super::plugin::Done;
-use super::window::{places, words};
+use super::window::{places, size, words};
 use crate::text::say;
 use crate::value::{Value, table};
 use crate::{files, png};
@@ -34,6 +34,10 @@ fn look(b: &Bench) -> Done<Verdict> {
     // SAFETY: the interface exists until the plug-in is gone
     let inspector = unsafe { inspector.as_ref() };
     let mut look = Look { zoom: b.options.look.zoom, dark: b.options.look.dark.into(), page: b.options.look.page, ..Look::default() };
+    if size(&*p, &look) == (0, 0) {
+        let found = say!("volund forge --no-window で作ったもの", "a build made with volund forge --no-window");
+        return Ok(failed(say!("窓がない", "There is no window"), found, say!("--no-window を付けずに作り直す", "a build made without --no-window")));
+    }
     // SAFETY: the first call asks for the size, and the second passes a place of exactly that size
     let pixels = unsafe {
         (inspector.look)(inspector.this, &raw mut look, null_mut());

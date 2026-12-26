@@ -3,9 +3,9 @@
 pub mod abi;
 mod view;
 
-use super::{Unit, apart, complain, hush, list};
+use super::{REPLAY_SWITCH, ReplaySwitch, Unit, apart, complain, hush, list};
 use crate::effect::Effect;
-use crate::glue::{Curve, Knobs, ParamInfo};
+use crate::glue::{Curve, Knobs, ParamInfo, WINDOW};
 use crate::runtime::denormals::NoDenormals;
 use crate::runtime::engine::{Io, Place};
 use crate::runtime::inspect::{INSPECTOR, Inspector};
@@ -394,9 +394,11 @@ struct Component {
     controller: *const abi::Controller,
     needs: *const abi::Needs,
     inspect: *const abi::Inspect,
+    switch: *const abi::Switch,
     mapping: *const abi::Mapping,
     references: AtomicU32,
     inspector: Inspector,
+    replay: ReplaySwitch,
     unit: Unit<Feeds>,
     handler: Mutex<Option<Handler>>,
     main: AtomicUsize,        // the id of the main thread
@@ -412,6 +414,7 @@ const PROCESSOR: usize = offset_of!(Component, processor);
 const CONTROLLER: usize = offset_of!(Component, controller);
 const NEEDS: usize = offset_of!(Component, needs);
 const INSPECT: usize = offset_of!(Component, inspect);
+const SWITCH: usize = offset_of!(Component, switch);
 const MAPPING: usize = offset_of!(Component, mapping);
 
 impl Component {
@@ -420,16 +423,18 @@ impl Component {
         let params = product.info.params.len();
         let unit = Unit::new(product, |_| Feeds::new(params, product.info.notes));
         // SAFETY: it is made again below in its real place. Nobody uses it until then
-        let inspector = unsafe { Unit::inspector(&raw const unit) };
+        let (inspector, replay) = unsafe { (Unit::inspector(&raw const unit), Unit::replay_switch(&raw const unit)) };
         let this = Box::into_raw(Box::new(Component {
             component: &raw const COMPONENT_TABLE,
             processor: &raw const PROCESSOR_TABLE,
             controller: &raw const CONTROLLER_TABLE,
             needs: &raw const NEEDS_TABLE,
             inspect: &raw const INSPECT_TABLE,
+            switch: &raw const SWITCH_TABLE,
             mapping: &raw const MAPPING_TABLE,
             references: AtomicU32::new(1),
             inspector,
+            replay,
             unit,
             handler: Mutex::new(None),
             main: AtomicUsize::new(thread::id()),
@@ -440,7 +445,10 @@ impl Component {
             rate: AtomicU64::new(48000.0_f64.to_bits()),
         }));
         // SAFETY: it has only just been made and cannot be seen from elsewhere. Its place does not change until the last release()
-        unsafe { (*this).inspector = Unit::inspector(&raw const (*this).unit) };
+        unsafe {
+            (*this).inspector = Unit::inspector(&raw const (*this).unit);
+            (*this).replay = Unit::replay_switch(&raw const (*this).unit);
+        }
         this
     }
 
@@ -745,6 +753,7 @@ unsafe extern "system" fn query<const FACE: usize>(this: *mut c_void, id: *const
             abi::NEEDS => NEEDS,
             abi::MAPPING if (*this.byte_sub(FACE).cast::<Component>()).unit.it.info().notes => MAPPING,
             id if id == *INSPECTOR => INSPECT,
+            id if id == *REPLAY_SWITCH => SWITCH,
             _ => {
                 to.write(null_mut());
                 return Answer::NO_INTERFACE;
@@ -783,6 +792,7 @@ methods! {
         Answer::OK
     }
     fn inspector(me) -> *const Inspector { &raw const me.inspector }
+    fn replay_switch(me) -> *const ReplaySwitch { &raw const me.replay }
 
     // ---- Buses ----
 
@@ -1011,7 +1021,7 @@ methods! {
     }
     fn create_view(me, name: *const std::ffi::c_char) -> *mut c_void {
         // SAFETY: as written above. me points to the head of Component, and the reference count keeps it alive until the window goes away
-        if !name.is_null() && unsafe { std::ffi::CStr::from_ptr(name) } == abi::EDITOR {
+        if WINDOW && !name.is_null() && unsafe { std::ffi::CStr::from_ptr(name) } == abi::EDITOR {
             return view::View::make(me).cast();
         }
         null_mut()
@@ -1067,6 +1077,7 @@ static CONTROLLER_TABLE: abi::Controller = abi::Controller {
 static NEEDS_TABLE: abi::Needs = abi::Needs { unknown: unknown::<NEEDS>(), needs: needs::<NEEDS> };
 static MAPPING_TABLE: abi::Mapping = abi::Mapping { unknown: unknown::<MAPPING>(), assignment: assignment::<MAPPING> };
 static INSPECT_TABLE: abi::Inspect = abi::Inspect { unknown: unknown::<INSPECT>(), inspector: inspector::<INSPECT> };
+static SWITCH_TABLE: abi::Switch = abi::Switch { unknown: unknown::<SWITCH>(), replay_switch: replay_switch::<SWITCH> };
 
 // ---- Entry --------------------------------------------------------------------
 

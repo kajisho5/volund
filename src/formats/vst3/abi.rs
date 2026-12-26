@@ -459,6 +459,13 @@ pub struct Mapping {
 }
 pub const PITCH_BEND: i16 = 129;
 
+/// The form in which a program gets the switch for the replay memory
+#[repr(C)]
+pub struct Switch {
+    pub unknown: Unknown,
+    pub replay_switch: unsafe extern "system" fn(This) -> *const crate::formats::ReplaySwitch,
+}
+
 /// The form in which the tool for the checks gets the interface in `runtime/inspect.rs`
 #[repr(C)]
 pub struct Inspect {

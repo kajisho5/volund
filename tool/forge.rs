@@ -32,6 +32,7 @@ pub fn options() -> Vec<Opt> {
         Opt::choice("--format", "FORMAT", &FORMATS, pick("この形式だけ作る", "build only these formats")).many(),
         Opt::flag("--install", pick("できたものを、DAW が探すフォルダにも置く", "also put the result where the DAW looks")).not_with("--target"),
         Opt::flag("--uninstall", pick("--install が置いたものを取り除く。何も作らない", "take out what --install put there; builds nothing")).not_with("--install"),
+        Opt::flag("--no-window", pick("窓を入れずに作る。小さくなり、音は同じ", "build without the window: smaller, with the same sound")),
         Opt::flag("--debug", pick("デバッグ用に作る。build/debug/ に置く", "build for debugging, into build/debug/")),
         Opt::flag("--clean", pick("前に作ったものを消してから作る", "delete earlier results first")),
     ]
@@ -51,7 +52,7 @@ pub fn run(args: &Args, report: &mut Report) -> Done<()> {
     let goals = aim(&args.texts("--target"), args.has("--debug"), report)?;
     let formats = choose(&project, &args.texts("--format"), &goals, report)?;
     let linking = if project.system_linker { Linking::System } else { Linking::Kit };
-    let mut forge = Forge { root: args.root.clone(), build: build.clone(), own_name: project.id.clone(), linking, debug: args.has("--debug"), report };
+    let mut forge = Forge { root: args.root.clone(), build: build.clone(), own_name: project.id.clone(), linking, debug: args.has("--debug"), window: !args.has("--no-window"), report };
     let made = forge.make(&project, &lock, &goals, &formats, args.has("--clean"))?;
     if args.has("--install") {
         let kinds = formats.iter().copied().filter(|format| has_format(goals[0].0, format));
@@ -219,6 +220,7 @@ pub struct Forge<'a> {
     pub own_name: String, // the name that the library gives itself on macOS
     pub linking: Linking,
     pub debug: bool,
+    pub window: bool, // false leaves out everything that draws
     pub report: &'a mut Report,
 }
 
@@ -307,7 +309,14 @@ impl Forge<'_> {
     /// Builds the product for each system. Returns the contents of the library
     fn binaries(&mut self, goals: &[Goal], foreign: bool) -> Done<Vec<Vec<u8>>> {
         let triples: Vec<&str> = goals.iter().flat_map(|goal| goal.0.triples).copied().collect();
-        let made = self.cargo(&["build"], &triples, if foreign { |_| &["--cfg=volund_parts"] } else { |_| &[] })?;
+        let mut more = Vec::new();
+        if foreign {
+            more.push("--cfg=volund_parts");
+        }
+        if !self.window {
+            more.push("--cfg=volund_windowless");
+        }
+        let made = self.cargo(&["build"], &triples, &|_| more.clone())?;
         let mut binaries = Vec::new();
         for (target, _) in goals {
             let Some(parts) = self.collect(&made, target, target.suffix())? else {
@@ -351,7 +360,7 @@ impl Forge<'_> {
     }
 
     /// Runs cargo with these words, for these kinds of CPU and system. `more` is what rustc is told for each. Returns the files that it made of the package in root
-    pub fn cargo(&mut self, words: &[&str], triples: &[&str], more: fn(&str) -> &'static [&'static str]) -> Done<Vec<PathBuf>> {
+    pub fn cargo(&mut self, words: &[&str], triples: &[&str], more: &dyn Fn(&str) -> Vec<&'static str>) -> Done<Vec<PathBuf>> {
         let (root, work) = (self.root.clone(), self.build.join("cargo"));
         self.io(forget_if_missed(&work, triples))?;
         let mut command = tool("CARGO", "cargo");
@@ -362,7 +371,7 @@ impl Forge<'_> {
         let sources = if self.debug { None } else { self.standard_sources() };
         for triple in triples {
             let mut flags = self.io(self.flags(&work, triple, sources.as_deref()))?;
-            flags.extend(more(triple).iter().map(|word| word.to_string()));
+            flags.extend(more(triple).into_iter().map(str::to_string));
             command.args(["--target", triple, "--config"]).arg(format!("target.{triple}.rustflags = {}", Value::from(flags)));
         }
         if triples.iter().any(|triple| triple.contains("apple")) {

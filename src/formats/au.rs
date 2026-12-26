@@ -5,11 +5,13 @@ pub(crate) mod mac;
 #[cfg(target_os = "macos")]
 mod view;
 
-use super::{Unit, apart, complain, hush, list};
+use super::{ReplaySwitch, Unit, apart, complain, hush, list};
 #[cfg(target_os = "macos")]
 use crate::effect::Effect;
 #[cfg(target_os = "macos")]
 use crate::glue::Knobs;
+#[cfg(target_os = "macos")]
+use crate::glue::WINDOW;
 use crate::glue::{Curve, ParamInfo};
 use crate::memory::Buffer;
 use crate::runtime::atom::{AtomicBool, AtomicI32, AtomicPtr, AtomicU32, AtomicU64};
@@ -360,6 +362,7 @@ pub(crate) struct Au {
     instance: AtomicPtr<c_void>, // this AU as the host sees it. It arrives with open()
     unit: Unit<Desk>,
     inspector: OnceLock<Inspector>,
+    replay: OnceLock<ReplaySwitch>,
     started: AtomicBool,
     formats: Mutex<[abi::Format; 3]>, // main input, side-chain, output
     most_frames: AtomicU32,
@@ -404,6 +407,7 @@ impl Au {
             instance: AtomicPtr::new(null_mut()),
             unit,
             inspector: OnceLock::new(),
+            replay: OnceLock::new(),
             started: AtomicBool::new(false),
             formats: Mutex::new([format(main), format(side), format(main)]),
             most_frames: AtomicU32::new(FIRST_FRAMES),
@@ -428,6 +432,8 @@ impl Au {
         });
         // SAFETY: the place does not change until the count is gone
         let _ = au.inspector.set(unsafe { Unit::inspector(&raw const au.unit) });
+        // SAFETY: the same
+        let _ = au.replay.set(unsafe { Unit::replay_switch(&raw const au.unit) });
         if let Some(bell) = Bell::new(mac, Arc::downgrade(&au)) {
             let _ = au.bell.set(bell);
         }
@@ -1124,13 +1130,14 @@ impl Au {
                 }),
                 abi::OFFLINE_RENDER => one(reply, true, || Ok(u32::from(it.is_offline()))),
                 #[cfg(target_os = "macos")]
-                abi::COCOA_UI => {
+                abi::COCOA_UI if WINDOW => {
                     let ui = if reply.is_some() { Some(view::class(mac).ok_or(Answer::INVALID_PROPERTY)?) } else { None };
                     one(reply, false, || ui.ok_or(Answer::INVALID_PROPERTY))
                 }
                 #[cfg(target_os = "macos")]
                 abi::SELF => one(reply, false, || Ok(std::ptr::from_ref(self))),
                 abi::INSPECTOR => one(reply, false, || Ok(self.inspector.get().map_or(null(), std::ptr::from_ref))),
+                abi::REPLAY_SWITCH => one(reply, false, || Ok(self.replay.get().map_or(null(), std::ptr::from_ref))),
                 _ => Err(Answer::INVALID_PROPERTY),
             }
         }

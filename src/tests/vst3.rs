@@ -4,7 +4,9 @@ use super::host::Trips;
 use super::*;
 use crate::runtime::keys::Message;
 use crate::effect::GRID;
+use crate::formats::REPLAY_SWITCH;
 use crate::formats::vst3::{abi, factory_of};
+use crate::runtime::inspect::INSPECTOR;
 use abi::{Answer, Object};
 use std::cell::RefCell;
 use std::collections::BTreeMap;
@@ -1370,4 +1372,21 @@ fn vst3_host_is_told_when_the_product_keeps_something() {
     assert!(other.load(&host.save()));
     assert_eq!(other.run(&Audio::new(200)).0[0][199], 0.75);
     assert_eq!(host.asked().second.refs.load(Ordering::Relaxed), 1);
+}
+
+/// The replay memory, turned off by the program that runs the plugin. It finds the switch by its 16 characters
+#[test]
+fn vst3_replay_memory_can_be_turned_off_from_outside() {
+    let host = Host::new(super::replay::kept(), &[]);
+    let ours = query::<_, abi::Inspect>(host.component, INSPECTOR).unwrap();
+    let switch = query::<_, abi::Switch>(host.component, REPLAY_SWITCH).unwrap();
+    let (inspector, inside) = (call!(ours => inspector()), call!(switch => replay_switch()));
+    // SAFETY: both live as long as the plugin
+    let (inspector, inside) = unsafe { (&*inspector, &*inside) };
+    super::replay::switch_works(inspector, inside, || {
+        host.stop();
+        host.start(48000.0);
+    });
+    call!(ours => unknown.release());
+    call!(switch => unknown.release());
 }

@@ -18,6 +18,47 @@ fn part<'a>(said: &'a Value, id: &str) -> &'a Value {
     said.at("parts").list().iter().find(|part| text(part, "param") == id).unwrap()
 }
 
+/// A build for programs that never show the plugin. This kind of product has a meter and a button too
+#[test]
+fn a_build_without_a_window() {
+    let scene = Scene::new();
+    scene.json(&["new", "gate", "--template", "gate"], 0);
+    let run = |words: &[&str], code: i32| scene.json(&[words, &["-C", "gate"]].concat(), code);
+    let made = |folder: &str| -> Vec<u64> {
+        let binaries = |path: &std::path::Path| path.is_file() && !path.extension().is_some_and(|x| x == "plist") && !path.ends_with("PkgInfo");
+        let mut rest = vec![scene.path(&format!("gate/{folder}/Gate.clap"))];
+        let mut sizes = Vec::new();
+        while let Some(path) = rest.pop() {
+            match fs::read_dir(&path) {
+                Ok(list) => rest.extend(list.map(|file| file.unwrap().path())),
+                Err(_) if binaries(&path) => sizes.push(fs::metadata(&path).unwrap().len()),
+                Err(_) => {}
+            }
+        }
+        sizes
+    };
+    run(&["forge"], 0);
+    run(&["temper", "--record"], 0);
+    run(&["look"], 0);
+    let whole = made("build");
+    run(&["forge", "--no-window"], 0);
+    let small = made("build");
+    assert!(whole.len() == 1 && small.len() == 1 && small[0] * 10 < whole[0] * 8, "{whole:?} {small:?}");
+
+    // all checks pass, the recorded songs still sound the same, and those of the window say why they did not run
+    let data = run(&["temper", "--quick"], 0);
+    assert_eq!(data.at("problems").list(), [], "{}", data.pretty());
+    let data = run(&["temper", "--only", "S14,P04,U02,U04"], 0);
+    assert_eq!(summary(&data), "4 checks: 2 passed, 0 failed, 2 skipped", "{}", data.pretty());
+    assert!(data.at("skipped").list().iter().all(|one| text(one, "reason").contains("--no-window")), "{}", data.pretty());
+    assert!(scene.text("gate/build/temper/report.json").contains("4 songs, bit-identical"));
+    let data = run(&["look"], 1);
+    assert_eq!((text(only(&data), "title"), text(only(&data), "found")), ("There is no window", "a build made with volund forge --no-window"));
+    // and back
+    run(&["forge"], 0);
+    assert_eq!(made("build"), whole);
+}
+
 #[test]
 fn both_themes_and_the_parts() {
     let scene = product("good");

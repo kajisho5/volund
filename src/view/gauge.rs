@@ -12,6 +12,7 @@ use crate::glue::{Reading, ReadoutInfo};
 use crate::view::kit::more;
 pub use crate::view::kit::more::one;
 use crate::view::piece::Piece;
+use crate::view::sheet::Sheet;
 use std::fmt;
 
 /// What it can show
@@ -53,6 +54,16 @@ pub struct Gauge {
     pub area: (f32, f32),
     /// Makes it. For anything but sound, one value per grid cell arrives in place of the left sound
     pub make: fn(&Scale) -> Box<dyn Piece>,
+}
+
+/// Takes the place of every look in a build without a window
+pub static NOTHING: Gauge = Gauge { name: "", reads: Reads::Sound, area: (0.0, 0.0), make: |_| Box::new(Nothing) };
+struct Nothing;
+impl Piece for Nothing {
+    fn size(&self) -> (f32, f32) {
+        (0.0, 0.0)
+    }
+    fn draw(&self, _: &mut Sheet) {}
 }
 
 impl fmt::Debug for Gauge {

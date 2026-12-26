@@ -39,19 +39,19 @@ pub fn run(args: &Args, report: &mut Report) -> Done<()> {
     }
     let (out, work) = (args.root.join("build").join("library"), args.root.join("build").join(".library"));
     let root = work.join("volund");
-    let mut forge = Forge { root: root.clone(), build: work.clone(), own_name: "libvolund.dylib".to_string(), linking: Linking::Kit, debug: false, report };
+    let mut forge = Forge { root: root.clone(), build: work.clone(), own_name: "libvolund.dylib".to_string(), linking: Linking::Kit, debug: false, window: false, report };
     let _alone = forge.alone()?;
     let triples: Vec<&str> = targets.iter().flat_map(|target| target.triples).copied().collect();
     let mut made = Vec::new();
 
     // Which one is loaded is decided when linking, and the one that is built in is not linked here. The code that VOLUND brings to do without the
     // tools of the system (volund_kit) belongs only in the first, so there are two builds
-    let more = |triple: &str| -> &'static [&'static str] {
+    let more = |triple: &str| {
         // the name that a program looks for when it starts. Without it, that would be the whole path from when it was linked
-        if triple.contains("linux") { &["--cfg=volund_library", "-Clink-arg=-soname=libvolund.so"] } else { &["--cfg=volund_library"] }
+        if triple.contains("linux") { vec!["--cfg=volund_library", "-Clink-arg=-soname=libvolund.so"] } else { vec!["--cfg=volund_library"] }
     };
     forge.io(unpack(&root, &manifest("cdylib", "symbols")))?;
-    let shared = forge.cargo(&["build"], &triples, more)?;
+    let shared = forge.cargo(&["build"], &triples, &more)?;
     for target in &targets {
         let names = names(target);
         for (name, kind) in [(Some(names.shared), "shared"), (names.import, "import")] {
@@ -64,7 +64,7 @@ pub fn run(args: &Args, report: &mut Report) -> Done<()> {
     }
     forge.linking = Linking::None;
     forge.io(unpack(&root, &manifest("staticlib", "debuginfo")))?;
-    let fixed = forge.cargo(&["build"], &triples, |_| &["--cfg=volund_library"])?;
+    let fixed = forge.cargo(&["build"], &triples, &|_| vec!["--cfg=volund_library"])?;
     for target in &targets {
         let name = names(target).fixed;
         let Some(parts) = forge.collect(&fixed, target, &name[name.len() - if target.os == "windows" { 4 } else { 2 }..])? else {

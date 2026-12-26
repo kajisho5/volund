@@ -86,6 +86,7 @@ pub(crate) struct Instance {
     active: AtomicBool,
     failed: AtomicBool,
     offline: AtomicBool,
+    remembers: AtomicBool, // false if the program that runs the plugin does not want the replay memory
     main: AtomicU8, // the number of channels
     side: AtomicU8,
     starts: AtomicU32,
@@ -179,7 +180,7 @@ impl Instance {
             product, index_of, values: info.params.iter().map(|p| AtomicF64::new(p.default_host())).collect(),
             hands: info.params.iter().map(|_| AtomicU8::new(0)).collect(), presses: info.actions.iter().map(|_| AtomicU32::new(0)).collect(), handed: AtomicBool::new(false), zoom: AtomicU32::new(0),
             loads: AtomicU32::new(0), asks: AtomicU8::new(0), restarting: AtomicBool::new(false), active: AtomicBool::new(false),
-            failed: AtomicBool::new(false), offline: AtomicBool::new(false), main: AtomicU8::new(main), side: AtomicU8::new(if info.sidechain { main } else { 0 }),
+            failed: AtomicBool::new(false), offline: AtomicBool::new(false), remembers: AtomicBool::new(true), main: AtomicU8::new(main), side: AtomicU8::new(if info.sidechain { main } else { 0 }),
             starts: AtomicU32::new(0), faults: AtomicU32::new(0), latency: AtomicU32::new(0), tail: AtomicU32::new(0),
             plan: Mutex::default(), trouble: Mutex::new(None), sounds: Mutex::new(Now::new(info)), wire: Wire::new(info), vault: Vault::new(info.saved).map(Arc::new),
         };
@@ -366,7 +367,7 @@ impl Instance {
         }
         let offline = self.offline.load(Ordering::Relaxed);
         let mut plan = *lock(&self.plan);
-        if !self.info().replay || self.vault.is_some() {
+        if !self.info().replay || self.vault.is_some() || !self.remembers.load(Ordering::Relaxed) {
             plan.usage = Use::Never;
         } else if !offline && plan.usage == Use::WhenHeavy {
             plan.cost = weigh(self.product, rate, self.main_channels(), &stage.values);
@@ -473,6 +474,11 @@ impl Instance {
         stage.tail = stage.engine.tail();
         let samples = (stage.tail * stage.rate).ceil() + f64::from(self.latency());
         self.tail.store(if samples < f64::from(i32::MAX) { samples as u32 } else { u32::MAX }, Ordering::Relaxed);
+    }
+
+    /// From the next start on, uses the replay memory or not
+    pub(crate) fn remember(&self, on: bool) {
+        self.remembers.store(on, Ordering::Relaxed);
     }
 
     // ---- for the checks ----

@@ -1,0 +1,39 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 404" width="760" height="404" fill="none" color="#111317" style="--alarm:#ed3b17" font-family="Geist,'Hiragino Sans','Noto Sans JP','Noto Sans CJK JP','Yu Gothic UI',sans-serif" role="img">
+<title>窓を入れない組み立ては、ふつうの組み立てから窓だけを除いたもの。再生の記憶は、プラグインを動かすプログラムが止められる。どちらでも、音は 1 ビットも違わない</title>
+<style>@keyframes go{to{offset-distance:100%}}.go{offset-rotate:0deg;animation:go linear infinite}@media(prefers-reduced-motion:reduce){.go{display:none}}</style>
+<defs>
+<path id="b105" d="m40-236l0-107l456 0l0 107l-456 0"/>
+<path id="b68" d="m260 12q-68 0-117-34q-50-34-77-97q-27-63-27-148q0-86 27-148q27-62 77-97q51-34 117-34q56 0 99 23q42 23 63 64l0-251l129 0l0 710l-121 0l-3-79q-22 43-67 67q-44 24-100 24m39-104q40 0 68-20q27-20 42-59q13-40 13-96q0-58-13-96q-15-39-42-59q-28-21-68-21q-58 0-93 47q-34 48-34 129q0 80 34 127q35 48 93 48"/>
+<path id="b73" d="m71 0l0-534l128 0l0 534l-128 0m-2-606l0-112l132 0l0 112l-132 0"/>
+<path id="b78" d="m71 0l0-534l116 0l4 149l-15-6q8-55 33-89q25-35 61-50q36-16 79-16q59 0 100 25q40 26 61 72q21 45 21 105l0 344l-128 0l0-302q0-45-9-76q-9-32-29-48q-21-17-55-17q-52 0-81 37q-30 36-30 104l0 302l-128 0"/>
+<path id="b79" d="m302 12q-79 0-138-34q-60-35-92-98q-33-63-33-147q0-85 33-148q32-62 92-96q59-35 138-35q79 0 138 35q59 34 91 96q33 63 33 148q0 84-33 147q-32 63-91 98q-59 34-138 34m0-104q61 0 96-46q34-46 34-129q0-83-34-129q-35-47-96-47q-62 0-96 47q-34 46-34 129q0 83 34 129q34 46 96 46"/>
+<path id="b87" d="m182 0l-161-534l132 0l103 389l107-389l112 0l108 389l104-389l131 0l-161 534l-132 0l-106-358l-105 358l-132 0"/>
+</defs>
+<path d="M206 176H540" stroke="currentColor" stroke-width="1.2"/>
+<circle class="go" r="5" fill="currentColor" style="offset-path:path('M206 176H540');animation-duration:4s;animation-delay:-0s"/>
+<circle cx="330" cy="176" r="9" fill="currentColor"/>
+<circle cx="540" cy="176" r="6" fill="currentColor"/>
+<path d="M580 176.0L584 167.5L588 161.3L592 157.1L596 154.9L600 154.5L604 155.8L608 158.8L612 163.2L616 169.0L620 176.0L624 182.7L628 187.5L632 190.7L636 192.3L640 192.5L644 191.4L648 189.0L652 185.6L656 181.2L660 176.0L664 171.1L668 167.7L672 165.5L676 164.5L680 164.5L684 165.4L688 167.2L692 169.6L696 172.6L700 176.0L704 179.1L708 181.1L712 182.3L716 182.7L720 182.5L724 181.8L728 180.6L732 179.2L736 177.6L740 176.0" stroke="currentColor" stroke-width="6.5"/>
+<path d="M380 176V210H406M470 176V210H444" stroke="currentColor" stroke-width="1.2"/>
+<path d="M444 210L406 210" stroke="currentColor" stroke-width="6.5"/>
+<circle cx="406" cy="210" r="4" fill="currentColor"/>
+<circle cx="444" cy="210" r="4" fill="currentColor"/>
+<path d="M206 332H540" stroke="currentColor" stroke-width="1.2"/>
+<circle class="go" r="5" fill="currentColor" style="offset-path:path('M206 332H540');animation-duration:4s;animation-delay:-0s"/>
+<circle cx="330" cy="332" r="9" fill="currentColor"/>
+<circle cx="540" cy="332" r="6" fill="currentColor"/>
+<path d="M580 332.0L584 323.5L588 317.3L592 313.1L596 310.9L600 310.5L604 311.8L608 314.8L612 319.2L616 325.0L620 332.0L624 338.7L628 343.5L632 346.7L636 348.3L640 348.5L644 347.4L648 345.0L652 341.6L656 337.2L660 332.0L664 327.1L668 323.7L672 321.5L676 320.5L680 320.5L684 321.4L688 323.2L692 325.6L696 328.6L700 332.0L704 335.1L708 337.1L712 338.3L716 338.7L720 338.5L724 337.8L728 336.6L732 335.2L736 333.6L740 332.0" stroke="currentColor" stroke-width="6.5"/>
+<path d="M380 332V366H406M470 332V366H444" stroke="currentColor" stroke-width="1.2"/>
+<path d="M444 366L412 346" stroke="currentColor" stroke-width="6.5"/>
+<circle cx="406" cy="366" r="4" fill="currentColor"/>
+<circle cx="444" cy="366" r="4" fill="currentColor"/>
+<path d="M330 167V108" stroke="currentColor" stroke-width="1.2"/>
+<path d="M274 24H386V108H274Z" stroke="currentColor" stroke-width="1.2"/>
+<path d="M316 82A22 22 0 1 1 344 82" stroke="currentColor" stroke-width="6.5"/>
+<text x="402" y="70" font-size="13" font-weight="400" text-anchor="start" fill="currentColor" fill-opacity="0.6">窓</text>
+<text x="482" y="214" font-size="13" font-weight="400" text-anchor="start" fill="currentColor" fill-opacity="0.6">再生の記憶</text>
+<text x="20" y="181" font-size="15" font-weight="600" text-anchor="start" fill="currentColor">ふつうの組み立て</text>
+<g transform="translate(20 337)scale(0.015)" fill="currentColor"><use href="#b105" x="0"/><use href="#b105" x="536"/><use href="#b78" x="1072"/><use href="#b79" x="1661"/><use href="#b105" x="2264"/><use href="#b87" x="2800"/><use href="#b73" x="3629"/><use href="#b78" x="3904"/><use href="#b68" x="4493"/><use href="#b79" x="5104"/><use href="#b87" x="5681"/></g>
+<text x="20" y="360" font-size="13" font-weight="400" text-anchor="start" fill="currentColor" fill-opacity="0.6">記憶は、呼ぶ側が止める</text>
+<text x="740" y="392" font-size="13" font-weight="400" text-anchor="end" fill="currentColor" fill-opacity="0.6">どちらも、1 ビットも違わない</text>
+</svg>

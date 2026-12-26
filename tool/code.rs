@@ -132,7 +132,7 @@ fn info(p: &Param, n: i64, slot: Option<usize>) -> String {
             Look::Dial(_) => "Dial",
             Look::Latch(_) => "Latch",
         };
-        Some(format!("Some(&volund::glue::look::Look::{kind}(volund::glue::look::{}))", name.to_uppercase()))
+        Some(format!("volund::glue::knob(&volund::glue::look::Look::{kind}(volund::glue::look::{}))", name.to_uppercase()))
     });
     let look = look.unwrap_or("None".into());
     format!(
@@ -155,7 +155,7 @@ fn measured(r: &Readout, slot: usize) -> String {
     let place = if gauge::BASE.iter().any(|one| one.name == look.name) { look.name.to_uppercase() } else { format!("one::{}", look.name.replace('-', "_")) };
     format!(
         "                volund::glue::ReadoutInfo {{ id: {id:?}, name: {name:?}, unit: {unit:?}, reading: volund::glue::Reading::{reading}, \
-         look: &volund::glue::gauge::{place} }},\n"
+         look: volund::glue::meter(&volund::glue::gauge::{place}) }},\n"
     )
 }
 
@@ -163,7 +163,7 @@ fn measured(r: &Readout, slot: usize) -> String {
 fn button(a: &Action, slot: usize) -> String {
     let Action { id, name, help, look, hold } = a;
     let (look, feel) = (look.name.to_uppercase(), if *hold { "Hold" } else { "Press" });
-    format!("                volund::glue::ActionInfo {{ id: {id:?}, name: {name:?}, help: {help:?}, slot: {slot}, look: &volund::glue::beat::{look}, feel: volund::glue::Feel::{feel} }},\n")
+    format!("                volund::glue::ActionInfo {{ id: {id:?}, name: {name:?}, help: {help:?}, slot: {slot}, look: volund::glue::button(&volund::glue::beat::{look}), feel: volund::glue::Feel::{feel} }},\n")
 }
 
 /// If you change only the settings and build directly with cargo or from an IDE, it would run with the old knobs. This makes the compilation stop there

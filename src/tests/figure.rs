@@ -372,6 +372,43 @@ fn library(english: bool) -> (Paper, Say) {
     (to, Say("音の部品のコードは 1 つだけ。Rust の製品からも、読み込むライブラリからも、組み込むライブラリからも、1 ビットも違わない音が出る", "There is one code for the DSP parts. A product in Rust, the library that is loaded and the library that is built in all make the same sound, down to the bit"))
 }
 
+// ---- For another program that runs the plugin (docs/spec.md, chapter 13) ----
+
+fn windowless(english: bool) -> (Paper, Say) {
+    let mut to = Paper::new(english, 404.0);
+    let (start, body, back, out, wave) = (206.0, 330.0, 470.0, 540.0, 580.0);
+    for (row, y) in [176.0, 332.0].into_iter().enumerate() {
+        let way = format!("M{start} {y}H{out}");
+        to.line(&way, THIN, 1.0);
+        to.flow(&way, 5.0, 4.0, 0.0);
+        to.dot(at(body, y), 9.0);
+        to.dot(at(out, y), 6.0);
+        // the same sound at the end of both. 40 steps, going up and down by a rule without sin(), whose last digit differs by OS
+        let sound: String = (0..=40).map(|i| {
+            let (turn, side) = ((i % 10) as f32 / 10.0, if i / 10 % 2 == 0 { -1.0 } else { 1.0 });
+            format!("{}{} {:.1}", if i == 0 { "M" } else { "L" }, wave + 4.0 * i as f32, y + side * 4.0 * turn * (1.0 - turn) * (24.0 - 0.5 * i as f32))
+        }).collect();
+        to.line(&sound, BOLD, 1.0);
+        // the replay memory, with a switch in its way
+        let (low, left) = (y + 34.0, body + 50.0);
+        to.line(&format!("M{left} {y}V{low}H{}M{back} {y}V{low}H{}", left + 26.0, back - 26.0), THIN, 1.0);
+        let arm = if row == 0 { low } else { low - 20.0 };
+        to.line(&format!("M{} {low}L{} {arm}", back - 26.0, left + if row == 0 { 26.0 } else { 32.0 }), BOLD, 1.0);
+        [left + 26.0, back - 26.0].into_iter().for_each(|x| to.dot(at(x, low), 4.0));
+    }
+    // the window hangs on the product only in the first row
+    to.line(&format!("M{body} 167V108"), THIN, 1.0);
+    to.line(&format!("M{} 24H{}V108H{}Z", body - 56.0, body + 56.0, body - 56.0), THIN, 1.0);
+    to.line(&format!("M{} 82A22 22 0 1 1 {} 82", body - 14.0, body + 14.0), BOLD, 1.0);
+    to.note(Say("窓", "The window"), at(body + 72.0, 70.0), Left);
+    to.note(Say("再生の記憶", "The replay memory"), at(back + 12.0, 214.0), Left);
+    to.head(Say("ふつうの組み立て", "The usual build"), at(EDGE, 181.0), Left);
+    to.head(Say("--no-window", "--no-window"), at(EDGE, 337.0), Left);
+    to.note(Say("記憶は、呼ぶ側が止める", "The memory, turned off\nby the program outside"), at(EDGE, 360.0), Left);
+    to.note(Say("どちらも、1 ビットも違わない", "The same, down to the bit"), at(wave + 160.0, 392.0), Right);
+    (to, Say("窓を入れない組み立ては、ふつうの組み立てから窓だけを除いたもの。再生の記憶は、プラグインを動かすプログラムが止められる。どちらでも、音は 1 ビットも違わない", "A build without the window leaves out the window and nothing else. The program that runs the plugin can turn off the replay memory. Either way the sound is the same, down to the bit"))
+}
+
 // ---- Numbers that are not knobs (docs/spec.md, 6.6) ----
 
 fn saved(english: bool) -> (Paper, Say) {
@@ -1347,7 +1384,7 @@ fn knob(english: bool) -> (Paper, Say) {
 const MARKS_HEAD: Type = Type { size: 13.0, weight: 560.0, gap: 0.0 };
 
 type Figure = fn(bool) -> (Paper, Say);
-const FIGURES: [(&str, Figure); 25] = [("make", make), ("core", other), ("library", library), ("install", install), ("listen", listen), ("probe", probe), ("inside", inside), ("paths", paths), ("notes", notes), ("keys", keys), ("weight", weight), ("rests", rests), ("job", job), ("saved", saved), ("touch", touch), ("press", press), ("sounds", sounds), ("letters", letters_from), ("meters", meters), ("change", change), ("button", button), ("piece", piece), ("list", list), ("sheath", sheath), ("knob", knob)];
+const FIGURES: [(&str, Figure); 26] = [("make", make), ("core", other), ("library", library), ("windowless", windowless), ("install", install), ("listen", listen), ("probe", probe), ("inside", inside), ("paths", paths), ("notes", notes), ("keys", keys), ("weight", weight), ("rests", rests), ("job", job), ("saved", saved), ("touch", touch), ("press", press), ("sounds", sounds), ("letters", letters_from), ("meters", meters), ("change", change), ("button", button), ("piece", piece), ("list", list), ("sheath", sheath), ("knob", knob)];
 
 /// All the figures: (file name, contents)
 fn figures() -> Vec<(String, String)> {
