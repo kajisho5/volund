@@ -64,7 +64,8 @@ cargo test --test all                          # the commands. Narrow it down by
 - Every `unsafe` needs its reason (`SAFETY:`); clippy stops you without it. Products and samples do not use `unsafe`.
 - The official validators run too if you say where they are in `VOLUND_CLAP_VALIDATOR` and `VOLUND_VST3_VALIDATOR`.
 - When you add a check, add a sample that fails it to `tests/temper/products/`.
-- A PR runs everything on six GitHub machines (Windows, macOS and Linux, on x86 and ARM; `.github/workflows/check.yml`). It goes into main after all of them pass.
+- A PR runs everything on six GitHub machines (Windows, macOS and Linux, on x86 and ARM; `.github/workflows/check.yml`). It goes into main after all of them pass. Main does not test the same files again.
+- A test that builds several products with the same id takes their folder from `Bench` in `tests/bench.rs`. Then VOLUND is compiled once and not for every product. The test fails if it is compiled again without a change.
 
 ## How to release
 

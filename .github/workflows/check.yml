@@ -8,6 +8,7 @@ on:
 
 permissions:
   contents: read
+  actions: read # to find the pull request that passed
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
@@ -24,7 +25,34 @@ defaults:
     shell: bash
 
 jobs:
+  # When main gets exactly the files that passed in a pull request, they are not tested a second time. A run started again by hand tests everything
+  same:
+    if: github.event_name == 'push' && github.run_attempt == 1
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      passed: ${{ steps.look.outputs.passed }}
+    steps:
+      - id: look
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TREE: ${{ github.event.head_commit.tree_id }}
+          BEFORE: ${{ github.event.before }}
+        run: |
+          at="repos/$GITHUB_REPOSITORY"
+          # A pull request that passed with the same tree, which is a hash of every file. Those from forks do not count
+          head=$(gh api "$at/actions/workflows/check.yml/runs?event=pull_request&status=success&per_page=100" --jq "
+            [.workflow_runs[] | select(.head_commit.tree_id == \"$TREE\" and .head_repository.full_name == \"$GITHUB_REPOSITORY\")][0].head_sha // empty") || true
+          # A pull request is tested together with main. If it already had all of the main before it, that is the same content
+          behind=$([ -z "$head" ] || gh api "$at/compare/$BEFORE...$head" --jq .behind_by) || true
+          if [ "$behind" = 0 ]; then
+            echo "The same files passed as $head"
+            echo passed=true >> "$GITHUB_OUTPUT"
+          fi
+
   check:
+    needs: same
+    if: ${{ !cancelled() && needs.same.outputs.passed != 'true' }}
     strategy:
       fail-fast: false
       matrix:
@@ -83,6 +111,8 @@ jobs:
 
   # Whether it builds with the oldest Rust
   oldest:
+    needs: same
+    if: ${{ !cancelled() && needs.same.outputs.passed != 'true' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:

@@ -1,6 +1,7 @@
 //! Does the guide for AI agents (docs/ai.md) match the current tool (docs/spec.md 17.1)? Makes its example and the samples in examples/ by its steps, and checks them
 
 use crate::new::kinds;
+use crate::bench::Bench;
 use crate::scene::{SPEC, Scene, between, chapter, ticked};
 use crate::temper::{UNCOUNTED, has_validator};
 use crate::{json, text, texts};
@@ -104,13 +105,12 @@ fn every_kind_of_product() {
     let next = AtomicUsize::new(1); // number 0, drive, is the same as First Blade in examples/
     let work = || {
         while let Some(kind) = kinds.get(next.fetch_add(1, Ordering::Relaxed)) {
-            let parent = Scene::new();
-            parent.json(&["new", "worn-blade", "--template", kind], 0);
+            let bench = Bench::borrow();
+            let product = bench.new_product(&["worn-blade", "--template", kind]);
             let mut unread = vec!["S03", "S14", "P04"]; // the latency cannot be read from a sound that spreads out. There is no previous version either
             if *kind == "synth" {
                 unread.push("S16"); // products that receive notes do not use replay
             }
-            let product = Scene { root: parent.path("worn-blade") };
             make(&product, &["--quick"], &unread);
             if cfg!(target_os = "macos") {
                 assert_eq!(product.json(&["temper", "--only", "F03"], 0).at("skipped").list(), [], "{kind}");
