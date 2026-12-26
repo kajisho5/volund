@@ -34,7 +34,7 @@ impl Voice for Tone {
     }
 }
 fn note(key: u8, on: bool) -> Note {
-    Note { key, on, force: 1.0, channel: 0 }
+    Note { key, on, force: 1.0, channel: 0, bend: 0.0, press: 0.0, slide: 0.0 }
 }
 fn choir<const N: usize>() -> Voices<Tone, N> {
     let mut voices = Voices::default();

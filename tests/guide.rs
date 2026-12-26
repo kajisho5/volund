@@ -85,6 +85,9 @@ fn make(product: &Scene, words: &[&str], unread: &[&str]) {
     if !product.text("volund.toml").contains("[[action]]") {
         expected.insert("S19".to_string()); // there are no buttons
     }
+    if !product.text("volund.toml").contains("mpe = true") {
+        expected.insert("S20".to_string()); // the fingers cannot move
+    }
     if words.is_empty() {
         expected.extend(["S14", "P04"].map(str::to_string)); // just made, so there is no previous version
         assert_eq!(skipped, expected);

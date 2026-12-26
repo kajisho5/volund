@@ -97,7 +97,7 @@ fn words_the_compiler_keeps() {
     }
 }
 
-/// All the names that would be trouble for the type of a step are in the list of refused ones. `Note` is allowed, because it is a common name for the length of an echo (`note`). The other 4 are allowed because they hardly ever appear in the code of a product
+/// All the names that would be trouble for the type of a step are in the list of refused ones. `Note` and `Touch` are allowed, because they are common names for the length of an echo (`note`) and for the feel of a key (`touch`). The other 4 are allowed because they hardly ever appear in the code of a product
 #[test]
 fn names_of_the_prelude() {
     let library = source::files().find(|(name, _)| *name == "lib.rs").unwrap().1;
@@ -105,7 +105,7 @@ fn names_of_the_prelude() {
     let prelude = library.split_once("pub mod prelude {").unwrap().1;
     let is_type = |word: &&str| word.starts_with(|c: char| c.is_ascii_uppercase()) && word.chars().nth(1).is_some_and(|c| c.is_ascii_lowercase());
     let names: BTreeSet<_> = prelude.split(|c: char| !c.is_ascii_alphanumeric()).filter(is_type).filter(|name| !TAKEN.contains(name)).collect();
-    assert_eq!(names, ["Choice", "Level", "Note", "Range", "Transport"].into());
+    assert_eq!(names, ["Choice", "Level", "Note", "Range", "Touch", "Transport"].into());
 }
 
 // ---- What was made ----

@@ -147,6 +147,7 @@ An unknown item is an error, so that a typo is never missed.
 | `audio.layouts` | | `mono`, `stereo` | Input and output have the same count |
 | `audio.sidechain` | | `false` | `true` adds a second input |
 | `audio.midi_in` | | `false` | `true` lets an effect receive notes too. An instrument receives them without it (5.6) |
+| `audio.mpe` | | `false` | `true` gives each note a pitch, a pressure and a slide of its own (5.6). Only for products that receive notes |
 | `audio.live` | | `process` | What happens when the recording switch is on. `process` processes with a latency of 0. `bypass` passes the sound through (8.2) |
 | `audio.replay` | | `true` | `false` does not use the replay memory (8.3) |
 | `frame.mix` and the like | | `false` | Chapter 8. Bypass is always there. For `mix`, the initial value (0 to 100) can be given instead of `true` |
@@ -361,7 +362,40 @@ fn note(&mut self, p: &Params, _: &Context, note: &Note) {
 - The frame has only Bypass and Output. `frame.mix`, `frame.autogain`, `frame.delta` and `audio.sidechain` cannot be written for an instrument. During Bypass it is silent.
 - An effect with `audio.midi_in = true` receives both audio and notes. While notes are held it does not rest, even if the input is silent.
 - Products that receive notes do not use replay memory (8.3) yet.
-- Changes of pitch or level per note (such as MPE) are not there yet.
+
+**One note at a time.** With `audio.mpe = true`, the pitch, the pressure and the slide of a single note can change while it sounds. They arrive in `touch()`:
+
+```rust
+fn touch(&mut self, _: &Params, _: &Context, touch: &Touch) {
+    self.voices.touch(touch); // goes on to Voice::touch(), in the latest voice of that key
+}
+```
+
+| `Touch` | What it is |
+| --- | --- |
+| `key`, `channel` | Which note |
+| `bend` | How far this note is bent, in semitones. It comes on top of `cx.bend()`, which is for all notes |
+| `press` | How hard the finger presses now (0 to 1) |
+| `slide` | How far it has slid along the key (−1 to 1) |
+
+- All three are 0 while nothing is done. `Note` has the same three, with the values at the moment the note begins.
+- They move without steps: a new value is reached in 5 ms. `touch()` is called once in every grid cell for each note that moves, before `control()`, also while a released note still rings.
+- A note that rings is left the way it is once the same finger begins another note.
+- Up to 32 notes are followed at the same time. When playback stops, the position jumps or Bypass goes off, everything is back at 0.
+
+How it arrives in each format. The sound is the same to the last bit:
+
+| | CLAP | VST3 | MIDI bytes, in every format |
+| --- | --- | --- | --- |
+| `bend` | Note expression, tuning | Note expression, tuning | Pitch bend on the channel of a finger |
+| `press` | Note expression, pressure | Note expression with the number 100000, pressure of a key | Pressure of a key, pressure of a channel |
+| `slide` | Note expression, brightness | Note expression, brightness | Controller 74 |
+
+- In MIDI, an instrument that plays every finger on a channel of its own (MPE) says so first: on channel 1 or 16, with setting 6 (RPN), it gives the number of fingers. Before that, every channel is an ordinary one, and pitch bend is for the whole product with a range of 2 semitones.
+- The pitch bend of a finger reaches 48 semitones, or as many as the instrument says with setting 0 (RPN), up to 96.
+- In VST3 the host is told that moving sideways is the pitch, moving along the key is the slide, and pressing is the pressure.
+- Not there yet: an instrument or a DAW that sends every finger on its own channel without saying so first is taken for an ordinary keyboard. A CLAP host is not told that the MIDI of MPE is understood (it can send note expressions instead), and an AU host is not told either. Volume, pan, vibrato and expression of a single note are not read, nor is the tuning that a VST3 host can give when a note begins.
+- Notes cannot be sent out yet.
 
 ## 6. The Rust API
 
@@ -467,6 +501,7 @@ Only `type Params = Params;` and `process()` are required. `p` is always `&Param
 | `reset(&mut self)` | After `prepare()`, on stop, on a jump, and when returning from rest (7.4) or replay (8.3). Clears all audio state, so that it is the same as a new instance | audio; main after `prepare()` |
 | `control(&mut self, p, cx: &Context)` | Once at the start of a grid cell, and once more right before `reset()` (not always when returning from a fault or from replay), so that `tail()` and `memory()` answer for the current settings from the beginning | audio; main after `prepare()` |
 | `note(&mut self, p, cx: &Context, note: &Note)` | At the time of a note (5.6). Does nothing by default | audio |
+| `touch(&mut self, p, cx: &Context, touch: &Touch)` | When a finger moves on its key, with `audio.mpe` (5.6). At most once in a grid cell for each note, before `control()`. Does nothing by default | audio |
 | `process(&mut self, p, b: &mut Block)` | One or more times within a grid cell. `frames()` is 1 to 32 | audio |
 | `latency(&self, p) -> usize` | After `prepare()`. Returns the number of samples. Default 0 | main |
 | `tail(&self, p) -> f64` | Returns the seconds until the sound falls by 80 dB after the input stops. Default 0.1. If it never ends, `f64::INFINITY` | audio; main after `prepare()` |
@@ -1474,7 +1509,7 @@ The shape of `--json` is the same for all commands. Standard output contains thi
   "volund": "0.1.0",
   "command": "temper",
   "ok": false,
-  "summary": "48 checks: 45 passed, 1 failed, 2 skipped",
+  "summary": "49 checks: 46 passed, 1 failed, 2 skipped",
   "relaxed": [],
   "problems": [
     {
@@ -1517,7 +1552,7 @@ The shape of `--json` is the same for all commands. Standard output contains thi
 | C06 | Things that must not be included | 0 traces of the AAX SDK, keys, and builds made with `live` |
 | C07 | Help texts | Every parameter and button has `help` |
 
-### S Sound (18)
+### S Sound (20)
 
 | Code | What is checked | Passes when |
 | --- | --- | --- |
@@ -1540,6 +1575,7 @@ The shape of `--json` is the same for all commands. Standard output contains thi
 | S17 | Playing from the middle | After `memory()` seconds (for an instrument, counted from when the keys held before are up), below −120 dBFS from the sound played from the start |
 | S18 | Sound returned from the replay memory | Bit-identical if it is the same from the start, below −120 dBFS where it was computed again |
 | S19 | Pressing the buttons in the window | No crash, finite values. The sound after a press differs by less than −120 dBFS between block lengths. The product asks about every button with `cx.pressed()` |
+| S20 | What a finger does to a single note | No crash, finite values. In a product with `audio.mpe`, bending one note changes the sound |
 
 ### P Parameters and saving (6)
 
@@ -1583,7 +1619,7 @@ The shape of `--json` is the same for all commands. Standard output contains thi
 | F04 | The AAX description (when the SDK is there) | Numbers, categories and layouts are the same as in `volund.lock` |
 | F05 | The Pro Tools checklist | A person fills it in, and every item has a result |
 
-`--quick` runs all of C, and S01, S03, S06, S14, S15, S16, S19, P02, P03, P04, R01, U01, U02 and F01.
+`--quick` runs all of C, and S01, S03, S06, S14, S15, S16, S19, S20, P02, P03, P04, R01, U01, U02 and F01.
 
 ### How things are measured
 
@@ -1599,6 +1635,7 @@ Only what matters for reading the results is written here.
 - S14: the difference is not the largest one but the average level in each of 32 sections of the song. The sound itself is not kept, so this is an estimate (single sections can be off by about 10 dB). Even when it stays within the limit, the result gives the size if as much as 1 bit differs.
 - S16 to S18: the same sound and parameters go through one instance that always uses the replay memory and one that only computes, and the two are compared. Replay starts only once it is known to continue for more than twice `memory()`, so the song is longer than that. In products whose `memory()` grows in the middle of a song when a parameter moves, nothing can be remembered while it grows, so the second pass computes that place again too (8.3). Products not made with VOLUND, products that move parameters with `write()`, and products whose `memory()` is longer than 30 seconds are skipped.
 - S19: presses each one alone, all at once, the same one 3 times in a row, and all of them during rest. Block lengths are 7, 480 and 4096. Products without buttons, and products not made with VOLUND, are skipped. R01 presses each one too, with sound playing.
+- S20: one key is held, and its pitch, its pressure and its slide are moved, one at a time. The pitch has to be heard; the result says which of the other two are. Products without `audio.mpe` are skipped. In products with it, the fingers also move in the song that all other checks play, except S14.
 - P03: if the saved values come back unchanged even though the data is broken, it passes.
 - R05: it fails if memory keeps growing every time after the 50th.
 - U04: reads back every text the window drew, with its place. Values are the defaults, both ends, two points in between and every step; all pages and the opened lists are included. Overlap is judged only between different parts.

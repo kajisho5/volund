@@ -2,8 +2,8 @@
 //! tests/core.rs does the same with a real C compiler
 
 use super::*;
-use crate::effect::{GRID, Note};
-use crate::foreign::{Foreign, Table, Wire, Wired, WiredBlock, WiredContext, WiredKnob, WiredNote, WiredSaved, WiredSetup, WiredTransport};
+use crate::effect::{GRID, Note, Touch};
+use crate::foreign::{Foreign, Table, Wire, Wired, WiredBlock, WiredContext, WiredKnob, WiredNote, WiredSaved, WiredSetup, WiredTouch, WiredTransport};
 use crate::glue::{ActionInfo, Held, Reading, ReadoutInfo, SavedInfo};
 use crate::params::Saved;
 use crate::runtime::core::make;
@@ -19,13 +19,13 @@ struct State {
 }
 const fn empty() -> Table {
     Table {
-        header: 7, create: Some(create), destroy: Some(destroy), prepare: None, reset: None, control: None, note: None, process: Some(process), latency: None,
+        header: 7, create: Some(create), destroy: Some(destroy), prepare: None, reset: None, control: None, note: None, touch: None, process: Some(process), latency: None,
         tail: None, memory: None,
     }
 }
 static BARE: Table = empty();
 static FULL: Table = Table {
-    prepare: Some(prepare), reset: Some(reset), control: Some(control), note: Some(note), latency: Some(latency), tail: Some(tail), memory: Some(memory), ..empty()
+    prepare: Some(prepare), reset: Some(reset), control: Some(control), note: Some(note), touch: Some(touch), latency: Some(latency), tail: Some(tail), memory: Some(memory), ..empty()
 };
 static OLD: Table = Table { header: 6, ..empty() };
 static LAME: Table = Table { process: None, ..empty() };
@@ -131,8 +131,13 @@ unsafe extern "C" fn control(it: *mut c_void, p: *const WiredKnob, cx: *const Wi
 }
 unsafe extern "C" fn note(it: *mut c_void, _: *const WiredKnob, _: *const WiredContext, note: *const WiredNote) {
     // SAFETY: good until this returns
-    let WiredNote { hz, force, key, channel, on } = unsafe { *note };
-    state(it).seen.push(format!("note {hz} {force} {key} {channel} {on}"));
+    let WiredNote { hz, force, bend, press, slide, key, channel, on } = unsafe { *note };
+    state(it).seen.push(format!("note {hz} {force} {bend} {press} {slide} {key} {channel} {on}"));
+}
+unsafe extern "C" fn touch(it: *mut c_void, _: *const WiredKnob, _: *const WiredContext, touch: *const WiredTouch) {
+    // SAFETY: good until this returns
+    let WiredTouch { bend, press, slide, key, channel } = unsafe { *touch };
+    state(it).seen.push(format!("touch {bend} {press} {slide} {key} {channel}"));
 }
 /// The same as Echo of a single sample: the input, turned by the gain, plus the side-chain. The left also carries `level`
 unsafe extern "C" fn process(it: *mut c_void, p: *const WiredKnob, b: *const WiredBlock) {
@@ -277,7 +282,8 @@ fn foreign_everything_arrives() {
     it.prepare(&p, &Setup::new(96000.0, 2, true));
     it.reset();
     it.control(&p, &cx);
-    it.note(&p, &cx, &Note { key: 69, on: true, force: 0.5, channel: 3 });
+    it.note(&p, &cx, &Note { key: 69, on: true, force: 0.5, channel: 3, bend: 2.5, press: 0.25, slide: -0.5 });
+    it.touch(&p, &cx, &Touch { key: 69, channel: 3, bend: -1.5, press: 0.75, slide: 0.125 });
     assert_eq!((it.latency(&p), it.tail(&p), it.memory(&p)), (100, 0.25, 0.5));
     assert_eq!(cx.shown.iter().map(Cell::get).collect::<Vec<_>>(), [3.0, 2.0, 0.75]);
     assert_eq!(cx.requests.iter().map(Cell::get).collect::<Vec<_>>(), [None, Some(0.5), None, None]);
@@ -288,7 +294,8 @@ fn foreign_everything_arrives() {
         "prepare 96000 2 true false".to_string(),
         "reset".into(),
         format!("control 48000 -5 0 0 {t:?} | 0 0 0 0 | true 3"),
-        "note 440 0.5 69 3 true".into(),
+        "note 440 0.5 2.5 0.25 -0.5 69 3 true".into(),
+        "touch -1.5 0.75 0.125 69 3".into(),
     ]);
     assert_eq!(ALIVE.get(), 0);
 }
@@ -301,7 +308,7 @@ fn foreign_what_is_left_out_is_the_default() {
     it.prepare(&p, &Setup::new(48000.0, 1, false));
     it.reset();
     it.control(&p, &cx);
-    it.note(&p, &cx, &Note { key: 60, on: true, force: 1.0, channel: 0 });
+    it.note(&p, &cx, &Note { key: 60, on: true, force: 1.0, channel: 0, bend: 0.0, press: 0.0, slide: 0.0 });
     let gain = Gain;
     assert_eq!((it.latency(&p), it.tail(&p)), (gain.latency(&p.0), 0.1));
     assert!((it.memory(&p) - 0.15).abs() < 1.0e-12);
@@ -378,11 +385,12 @@ fn foreign_header_has_the_same_layout() {
         WiredSaved volund_saved: now count slot changed;
         WiredSetup volund_setup: rate channels offline live;
         WiredTransport volund_transport: tempo beat bar numerator denominator playing;
-        WiredNote volund_note: hz force key channel on;
+        WiredNote volund_note: hz force bend press slide key channel on;
+        WiredTouch volund_touch: bend press slide key channel;
         WiredContext volund_context: door inside rate;
         WiredBlock volund_block: cx input side output frames channels offset;
         Door volund_door: transport grid bend wheel show pressed progress write keep;
-        Table volund_core: header create destroy prepare reset control note process latency tail memory;
+        Table volund_core: header create destroy prepare reset control note touch process latency tail memory;
     }
     code += "    return 0;\n}\n";
     let folder = std::env::temp_dir().join(format!("volund-header-{}", std::process::id()));

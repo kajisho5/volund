@@ -1,0 +1,148 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 526" width="760" height="526" fill="none" color="#111317" style="--alarm:#ed3b17" font-family="Geist,'Hiragino Sans','Noto Sans JP','Noto Sans CJK JP','Yu Gothic UI',sans-serif" role="img">
+<title>1 音だけの動きが、だれに届くか。空いたマスはない</title>
+<style></style>
+<defs>
+</defs>
+<text x="20" y="28" font-size="15" font-weight="600" text-anchor="start" fill="currentColor">だれに届くか</text>
+<text x="266" y="28" font-size="13" font-weight="400" text-anchor="start" fill="currentColor">曲げる</text>
+<text x="430" y="28" font-size="13" font-weight="400" text-anchor="start" fill="currentColor">押し込む</text>
+<text x="594" y="28" font-size="13" font-weight="400" text-anchor="start" fill="currentColor">すべらせる</text>
+<path d="M20 44H740" stroke="currentColor" stroke-width="1.2" stroke-opacity="0.5"/>
+<text x="20" y="83" font-size="13" font-weight="400" text-anchor="start" fill="currentColor">音を名指ししている</text>
+<path d="M268 71v13" stroke="currentColor" stroke-width="4"/>
+<path d="M274 71v13" stroke="currentColor" stroke-width="1.2" stroke-opacity="0.35"/>
+<path d="M284 71v13" stroke="currentColor" stroke-width="1.2" stroke-opacity="0.35"/>
+<path d="M294 71v13" stroke="currentColor" stroke-width="1.2" stroke-opacity="0.35"/>
+<path d="M310 71v13" stroke="currentColor" stroke-width="1.2" stroke-opacity="0.35"/>
+<path d="M316 71v13" stroke="currentColor" stroke-width="1.2" stroke-opacity="0.35"/>
+<text x="330" y="83" font-size="13" font-weight="400" text-anchor="start" fill="currentColor" fill-opacity="0.6">その音</text>
+<path d="M432 71v13" stroke="currentColor" stroke-width="4"/>
+<path d="M438 71v13" stroke="currentColor" stroke-width="1.2" stroke-opacity="0.35"/>
+<path d="M448 71v13" stroke="currentColor" stroke-width="1.2" stroke-opacity="0.35"/>
+<path d="M458 71v13" stroke="currentColor" stroke-width="1.2" stroke-opacity="0.35"/>
+<path d="M474 71v13" stroke="currentColor" stroke-width="1.2" stroke-opacity="0.35"/>
+<path d="M480 71v13" stroke="currentColor" stroke-width="1.2" stroke-opacity="0.35"/>
+<text x="494" y="83" font-size="13" font-weight="400" text-anchor="start" fill="currentColor" fill-opacity="0.6">その音</text>
+<path d="M596 71v13" stroke="currentColor" stroke-width="4"/>
+<path d="M602 71v13" stroke="currentColor" stroke-width="1.2" stroke-opacity="0.35"/>
+<path d="M612 71v13" stroke="currentColor" stroke-width="1.2" stroke-opacity="0.35"/>
+<path d="M622 71v13" stroke="currentColor" stroke-width="1.2" stroke-opacity="0.35"/>
+<path d="M638 71v13" stroke="currentColor" stroke-width="1.2" stroke-opacity="0.35"/>
+<path d="M644 71v13" stroke="currentColor" stroke-width="1.2" stroke-opacity="0.35"/>
+<text x="658" y="83" font-size="13" font-weight="400" text-anchor="start" fill="currentColor" fill-opacity="0.6">その音</text>
+<text x="20" y="123" font-size="13" font-weight="400" text-anchor="start" fill="currentColor">ふつうのチャンネル</text>
+<path d="M268 111v13" stroke="currentColor" stroke-width="4"/>
+<path d="M274 111v13" stroke="currentColor" stroke-width="4"/>
+<path d="M284 111v13" stroke="currentColor" stroke-width="4"/>
+<path d="M294 111v13" stroke="currentColor" stroke-width="4"/>
+<path d="M310 111v13" stroke="currentColor" stroke-width="4"/>
+<path d="M316 111v13" stroke="currentColor" stroke-width="4"/>
+<text x="330" y="123" font-size="13" font-weight="400" text-anchor="start" fill="currentColor" fill-opacity="0.6">製品の全部</text>
+<path d="M432 111v13" stroke="currentColor" stroke-width="4"/>
+<path d="M438 111v13" stroke="currentColor" stroke-width="4"/>
+<path d="M448 111v13" stroke="currentColor" stroke-width="1.2" stroke-opacity="0.35"/>
+<path d="M458 111v13" stroke="currentColor" stroke-width="1.2" stroke-opacity="0.35"/>
+<path d="M474 111v13" stroke="currentColor" stroke-width="1.2" stroke-opacity="0.35"/>
+<path d="M480 111v13" stroke="currentColor" stroke-width="1.2" stroke-opacity="0.35"/>
+<text x="494" y="123" font-size="13" font-weight="400" text-anchor="start" fill="currentColor" fill-opacity="0.6">チャンネル</text>
+<path d="M596 111v13" stroke="currentColor" stroke-width="4"/>
+<path d="M602 111v13" stroke="currentColor" stroke-width="4"/>
+<path d="M612 111v13" stroke="currentColor" stroke-width="1.2" stroke-opacity="0.35"/>
+<path d="M622 111v13" stroke="currentColor" stroke-width="1.2" stroke-opacity="0.35"/>
+<path d="M638 111v13" stroke="currentColor" stroke-width="1.2" stroke-opacity="0.35"/>
+<path d="M644 111v13" stroke="currentColor" stroke-width="1.2" stroke-opacity="0.35"/>
+<text x="658" y="123" font-size="13" font-weight="400" text-anchor="start" fill="currentColor" fill-opacity="0.6">チャンネル</text>
+<text x="20" y="163" font-size="13" font-weight="400" text-anchor="start" fill="currentColor">指 1 本のチャンネル</text>
+<path d="M268 151v13" stroke="currentColor" stroke-width="4"/>
+<path d="M274 151v13" stroke="currentColor" stroke-width="4"/>
+<path d="M284 151v13" stroke="currentColor" stroke-width="1.2" stroke-opacity="0.35"/>
+<path d="M294 151v13" stroke="currentColor" stroke-width="1.2" stroke-opacity="0.35"/>
+<path d="M310 151v13" stroke="currentColor" stroke-width="1.2" stroke-opacity="0.35"/>
+<path d="M316 151v13" stroke="currentColor" stroke-width="1.2" stroke-opacity="0.35"/>
+<text x="330" y="163" font-size="13" font-weight="400" text-anchor="start" fill="currentColor" fill-opacity="0.6">チャンネル</text>
+<path d="M432 151v13" stroke="currentColor" stroke-width="4"/>
+<path d="M438 151v13" stroke="currentColor" stroke-width="4"/>
+<path d="M448 151v13" stroke="currentColor" stroke-width="1.2" stroke-opacity="0.35"/>
+<path d="M458 151v13" stroke="currentColor" stroke-width="1.2" stroke-opacity="0.35"/>
+<path d="M474 151v13" stroke="currentColor" stroke-width="1.2" stroke-opacity="0.35"/>
+<path d="M480 151v13" stroke="currentColor" stroke-width="1.2" stroke-opacity="0.35"/>
+<text x="494" y="163" font-size="13" font-weight="400" text-anchor="start" fill="currentColor" fill-opacity="0.6">チャンネル</text>
+<path d="M596 151v13" stroke="currentColor" stroke-width="4"/>
+<path d="M602 151v13" stroke="currentColor" stroke-width="4"/>
+<path d="M612 151v13" stroke="currentColor" stroke-width="1.2" stroke-opacity="0.35"/>
+<path d="M622 151v13" stroke="currentColor" stroke-width="1.2" stroke-opacity="0.35"/>
+<path d="M638 151v13" stroke="currentColor" stroke-width="1.2" stroke-opacity="0.35"/>
+<path d="M644 151v13" stroke="currentColor" stroke-width="1.2" stroke-opacity="0.35"/>
+<text x="658" y="163" font-size="13" font-weight="400" text-anchor="start" fill="currentColor" fill-opacity="0.6">チャンネル</text>
+<text x="20" y="203" font-size="13" font-weight="400" text-anchor="start" fill="currentColor">手のチャンネル</text>
+<path d="M268 191v13" stroke="currentColor" stroke-width="4"/>
+<path d="M274 191v13" stroke="currentColor" stroke-width="4"/>
+<path d="M284 191v13" stroke="currentColor" stroke-width="4"/>
+<path d="M294 191v13" stroke="currentColor" stroke-width="4"/>
+<path d="M310 191v13" stroke="currentColor" stroke-width="4"/>
+<path d="M316 191v13" stroke="currentColor" stroke-width="4"/>
+<text x="330" y="203" font-size="13" font-weight="400" text-anchor="start" fill="currentColor" fill-opacity="0.6">製品の全部</text>
+<path d="M432 191v13" stroke="currentColor" stroke-width="4"/>
+<path d="M438 191v13" stroke="currentColor" stroke-width="4"/>
+<path d="M448 191v13" stroke="currentColor" stroke-width="4"/>
+<path d="M458 191v13" stroke="currentColor" stroke-width="4"/>
+<path d="M474 191v13" stroke="currentColor" stroke-width="1.2" stroke-opacity="0.35"/>
+<path d="M480 191v13" stroke="currentColor" stroke-width="1.2" stroke-opacity="0.35"/>
+<text x="494" y="203" font-size="13" font-weight="400" text-anchor="start" fill="currentColor" fill-opacity="0.6">その手</text>
+<path d="M596 191v13" stroke="currentColor" stroke-width="4"/>
+<path d="M602 191v13" stroke="currentColor" stroke-width="4"/>
+<path d="M612 191v13" stroke="currentColor" stroke-width="4"/>
+<path d="M622 191v13" stroke="currentColor" stroke-width="4"/>
+<path d="M638 191v13" stroke="currentColor" stroke-width="1.2" stroke-opacity="0.35"/>
+<path d="M644 191v13" stroke="currentColor" stroke-width="1.2" stroke-opacity="0.35"/>
+<text x="658" y="203" font-size="13" font-weight="400" text-anchor="start" fill="currentColor" fill-opacity="0.6">その手</text>
+<text x="740" y="234" font-size="13" font-weight="400" text-anchor="end" fill="currentColor" fill-opacity="0.6">線は音。左の 2 本は同じチャンネル、左の 4 本は同じ手</text>
+<text x="20" y="288" font-size="15" font-weight="600" text-anchor="start" fill="currentColor">1 つの音に起こること</text>
+<text x="266" y="288" font-size="13" font-weight="400" text-anchor="start" fill="currentColor">押す</text>
+<text x="365" y="288" font-size="13" font-weight="400" text-anchor="start" fill="currentColor">指が動く</text>
+<text x="464" y="288" font-size="13" font-weight="400" text-anchor="start" fill="currentColor">離す</text>
+<text x="563" y="288" font-size="13" font-weight="400" text-anchor="start" fill="currentColor">同じ指で</text>
+<text x="563" y="306" font-size="13" font-weight="400" text-anchor="start" fill="currentColor">次の音</text>
+<text x="662" y="288" font-size="13" font-weight="400" text-anchor="start" fill="currentColor">止まる、</text>
+<text x="662" y="306" font-size="13" font-weight="400" text-anchor="start" fill="currentColor">飛ぶ</text>
+<path d="M20 322H740" stroke="currentColor" stroke-width="1.2" stroke-opacity="0.5"/>
+<path d="M20 350h27" stroke="currentColor" stroke-width="1.2" stroke-opacity="0.4"/>
+<text x="60" y="355" font-size="13" font-weight="400" text-anchor="start" fill="currentColor">知らない</text>
+<path d="M266 350h27" stroke="currentColor" stroke-width="5"/>
+<circle cx="306" cy="350" r="4" fill="currentColor"/>
+<path d="M365 350h27" stroke="currentColor" stroke-width="1.2" stroke-opacity="0.120000005"/>
+<path d="M464 350h27" stroke="currentColor" stroke-width="1.2" stroke-opacity="0.120000005"/>
+<path d="M563 350h27" stroke="currentColor" stroke-width="1.2" stroke-opacity="0.120000005"/>
+<path d="M662 350h27" stroke="currentColor" stroke-width="1.2" stroke-opacity="0.120000005"/>
+<path d="M20 390h27" stroke="currentColor" stroke-width="5"/>
+<text x="60" y="395" font-size="13" font-weight="400" text-anchor="start" fill="currentColor">押されている</text>
+<path d="M266 390h27" stroke="currentColor" stroke-width="5"/>
+<circle cx="306" cy="390" r="4" fill="currentColor"/>
+<path d="M365 390h27" stroke="currentColor" stroke-width="5"/>
+<path d="M399 395q7 0 9 -5t9 -5" stroke="currentColor" stroke-width="1.2"/>
+<path d="M464 390h9" stroke="currentColor" stroke-width="4"/>
+<path d="M473 390h9" stroke="currentColor" stroke-width="2.4"/>
+<path d="M482 390h9" stroke="currentColor" stroke-width="1.2"/>
+<path d="M563 390h27" stroke="currentColor" stroke-width="5" stroke-opacity="0.3"/>
+<path d="M662 390h27" stroke="currentColor" stroke-width="1.2" stroke-opacity="0.4"/>
+<path d="M20 430h9" stroke="currentColor" stroke-width="4"/>
+<path d="M29 430h9" stroke="currentColor" stroke-width="2.4"/>
+<path d="M38 430h9" stroke="currentColor" stroke-width="1.2"/>
+<text x="60" y="435" font-size="13" font-weight="400" text-anchor="start" fill="currentColor">離れて、鳴り残っている</text>
+<path d="M266 430h27" stroke="currentColor" stroke-width="5"/>
+<circle cx="306" cy="430" r="4" fill="currentColor"/>
+<path d="M365 430h9" stroke="currentColor" stroke-width="4"/>
+<path d="M374 430h9" stroke="currentColor" stroke-width="2.4"/>
+<path d="M383 430h9" stroke="currentColor" stroke-width="1.2"/>
+<path d="M399 435q7 0 9 -5t9 -5" stroke="currentColor" stroke-width="1.2"/>
+<path d="M464 430h9" stroke="currentColor" stroke-width="4" stroke-opacity="0.3"/>
+<path d="M473 430h9" stroke="currentColor" stroke-width="2.4" stroke-opacity="0.3"/>
+<path d="M482 430h9" stroke="currentColor" stroke-width="1.2" stroke-opacity="0.3"/>
+<path d="M563 430h27" stroke="currentColor" stroke-width="1.2" stroke-opacity="0.4"/>
+<path d="M662 430h27" stroke="currentColor" stroke-width="1.2" stroke-opacity="0.4"/>
+<circle cx="24" cy="504" r="4" fill="currentColor"/>
+<text x="36" y="508" font-size="13" font-weight="400" text-anchor="start" fill="currentColor" fill-opacity="0.6">指のある所から始まる</text>
+<path d="M266 509q7 0 9 -5t9 -5" stroke="currentColor" stroke-width="1.2"/>
+<text x="292" y="508" font-size="13" font-weight="400" text-anchor="start" fill="currentColor" fill-opacity="0.6">5 ms で、そこへ動く</text>
+<text x="740" y="508" font-size="13" font-weight="400" text-anchor="end" fill="currentColor" fill-opacity="0.6">薄いものは、様子が変わらない</text>
+</svg>

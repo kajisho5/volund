@@ -26,21 +26,21 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::thread;
 use std::time::{Duration, Instant};
 
-const CODES: [&str; 48] = [
+const CODES: [&str; 49] = [
     "C01", "C02", "C03", "C04", "C05", "C06", "C07", //
-    "S01", "S02", "S03", "S04", "S05", "S06", "S07", "S08", "S09", "S10", "S11", "S12", "S13", "S14", "S15", "S16", "S17", "S18", "S19", //
+    "S01", "S02", "S03", "S04", "S05", "S06", "S07", "S08", "S09", "S10", "S11", "S12", "S13", "S14", "S15", "S16", "S17", "S18", "S19", "S20", //
     "P01", "P02", "P03", "P04", "P05", "P06", "R01", "R02", "R03", "R04", "R05", //
     "U01", "U02", "U03", "U04", "U05", "U06", "F01", "F02", "F03", "F04", "F05",
 ];
 /// What --quick looks at, besides all of C
-const QUICK: [&str; 14] = ["S01", "S03", "S06", "S14", "S15", "S16", "S19", "P02", "P03", "P04", "R01", "U01", "U02", "F01"];
+const QUICK: [&str; 15] = ["S01", "S03", "S06", "S14", "S15", "S16", "S19", "S20", "P02", "P03", "P04", "R01", "U01", "U02", "F01"];
 
 /// Items other than S02 are looked at with the first rate. S02 compares the sound at the last rate with the sound at half that rate
 const RATES: [u32; 6] = [48000, 44100, 88200, 96000, 176_400, 192_000];
 /// Of the items the host looks at, those that S02 also looks at with every rate
-const SOUND: [&str; 20] = [
-    "S01", "S03", "S04", "S05", "S06", "S07", "S08", "S09", "S10", "S11", "S12", "S13", "S16", "S17", "S18", "S19", "P01", "P02", "P03",
-    "P06",
+const SOUND: [&str; 21] = [
+    "S01", "S03", "S04", "S05", "S06", "S07", "S08", "S09", "S10", "S11", "S12", "S13", "S16", "S17", "S18", "S19", "S20", "P01", "P02",
+    "P03", "P06",
 ];
 /// These measure time, so they do not run at the same time as other items
 const TIMED: [&str; 2] = ["S07", "S11"];
@@ -182,7 +182,7 @@ fn only(text: &str, report: &mut Report) -> Done<Vec<&'static str>> {
     let unknown: Vec<&str> = asked.iter().map(String::as_str).filter(|word| !is_code(word)).collect();
     if !unknown.is_empty() {
         let title = say!("知らない番号：{}", "unknown check: {}", unknown.join(pick("、", ", ")));
-        let expected = pick("C01〜C07、S01〜S19、P01〜P06、R01〜R05、U01〜U06、F01〜F05", "C01-C07, S01-S19, P01-P06, R01-R05, U01-U06, F01-F05");
+        let expected = pick("C01〜C07、S01〜S20、P01〜P06、R01〜R05、U01〜U06、F01〜F05", "C01-C07, S01-S20, P01-P06, R01-R05, U01-U06, F01-F05");
         return report.stop(USAGE, Problem::new("usage", title).expected(expected));
     }
     Ok(CODES.into_iter().filter(|code| asked.iter().any(|word| word == code)).collect())
@@ -259,6 +259,9 @@ fn hints(project: &Project, lock: &Lock) -> Vec<OsString> {
     }
     if !project.saved.is_empty() {
         hints.push("--saves".into());
+    }
+    if project.mpe {
+        hints.push("--mpe".into());
     }
     if !project.actions.is_empty() {
         let ids = project.actions.iter().map(|action| action.id.as_str()).collect::<Vec<_>>().join(",");

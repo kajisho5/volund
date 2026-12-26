@@ -27,6 +27,7 @@ pub(crate) mod struck;
 pub(crate) mod taste;
 pub(crate) mod text;
 pub(crate) mod thread;
+pub(crate) mod touch;
 pub(crate) mod values;
 pub(crate) mod vault;
 pub(crate) mod wire;

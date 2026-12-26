@@ -41,7 +41,7 @@ volund temper             # test the result; --quick runs only the short checks
 | `formats.build` | `["clap", "vst3", "au"]` | Formats that cannot be built for the current OS are skipped, and you are told why. `"app"` adds a program that runs without a DAW (`build/app/`, chapter 25 of the specification) |
 | `build.core`, `build.linker` | `"rust"`, `"volund"` | `core = "c"`: the DSP is in C, C++ or Zig instead of `src/lib.rs`. Start with `volund new key-duck --core c` (or `cpp`, `zig`) and read `volund docs spec 6.9`. `linker = "system"` is only for products that bring in libraries of C or C++. They are linked with the tools of this computer (gcc on Linux) |
 | `audio.layouts` | `["mono", "stereo"]` | The channel counts you support. Input and output always have the same count. With `["stereo"]` there are always 2 channels |
-| `audio.sidechain`, `audio.midi_in` | `false` | Adds a second input (`b.side`). Lets an effect receive notes as well (an instrument does not need it) |
+| `audio.sidechain`, `audio.midi_in`, `audio.mpe` | `false` | Adds a second input (`b.side`). Lets an effect receive notes as well (an instrument does not need it). Gives each note a pitch, a pressure and a slide of its own |
 | `audio.replay` | `true` | In heavy products, sound is replayed from memory from the second pass over the same passage on ("Replay memory" in chapter 4). `false` always computes |
 | `frame.mix`, `frame.output` | `false` | Add Mix (`volund.mix`, 0 to 100 %; it starts at 100 %, or at the value given, as in `mix = 35`) and Output (`volund.output`, −24 to 24 dB, starts at 0) |
 | `frame.autogain`, `frame.delta` | `false` | Add a switch that matches the loudness before and after your processing (`volund.autogain`) and a switch that lets you hear only what your processing changed (`volund.delta`) |
@@ -89,7 +89,7 @@ Start with `use volund::prelude::*;` and `volund::params!();`. Give the struct `
 | --- | --- | --- |
 | `fn process(&mut self, p, b: &mut Block)` (required) | Every 1 to 32 samples. One grid cell may be split into several calls | Writes the whole output |
 | `fn control(&mut self, p, cx: &Context)` | Once at the start of each grid cell, before `process()`, and once right before `reset()` | Computes coefficients from the parameters |
-| `fn note(&mut self, p, cx: &Context, note: &Note)` | At the time of a note. `process()` is split there | A key went down if `note.on`, up if not. `note.key`, `note.hz()`, `note.force` (0 to 1). Hand chords to `volund::dsp::Voices`. VOLUND takes care of the pedal. `cx.bend()` is the bend in semitones |
+| `fn note(&mut self, p, cx: &Context, note: &Note)` | At the time of a note. `process()` is split there | A key went down if `note.on`, up if not. `note.key`, `note.hz()`, `note.force` (0 to 1). Hand chords to `volund::dsp::Voices`. VOLUND takes care of the pedal. `cx.bend()` is the bend in semitones. With `audio.mpe`, also write `fn touch(&mut self, p, cx, touch: &Touch)` and hand it to `Voices::touch()`: `touch.bend` (semitones, added to `cx.bend()`), `touch.press` (0 to 1), `touch.slide` (−1 to 1) for one note |
 | `fn reset(&mut self)` | After `prepare()`, on stop, on a jump, and when returning from rest, Bypass or replay | Puts all audio state back to the beginning |
 | `fn prepare(&mut self, p, s: &Setup)` | Before the start, and whenever the sample rate or a `restart` parameter changes | Gets its buffers and computes what depends on the rate |
 | `fn latency(&self, p) -> usize` | Once, right after `prepare()` | Returns the latency in samples. Default 0 |
@@ -277,7 +277,7 @@ volund::plugin!(KeyDuck);
 | Something `reset()` forgets to clear, an old value still in use after a second `prepare()`, or a value that is not a parameter (earlier settings, something learned by listening) deciding the sound | S05, S09, S10, S16, S18 |
 | Random numbers or the time of day change the sound from one export to the next | S10, S18 |
 | Dividing by `tempo` when it is 0 | S11 |
-| Not asking about a button with `cx.pressed()`, or advancing what follows a press by the number of `process()` calls | S19 |
+| Not asking about a button with `cx.pressed()`, or advancing what follows a press by the number of `process()` calls. `audio.mpe = true` without reading `touch.bend` | S19, S20 |
 | Reading `b.io(1)` in mono, or changing behaviour on whether `b.side(c)` is `Some` | S12 |
 | `memory()` is too short, or an LFO runs on the time since the start (compute it from `cx.grid()`) | S16, S17, S18 |
 | The sound gets too loud at extreme settings (+24 dBFS is the limit), or NaN comes out | P01 |
@@ -295,6 +295,6 @@ The checks cannot tell that a parameter works the wrong way round or differently
 ## 8. What does not work yet
 
 - A window you design yourself (`ui/index.html`). What opens in the DAW is a standard window that lines up the parameters by itself. `volund look` draws what it is like into `build/look/`. `words` in `--json` is every text it drew, with its place. `ui.engine` can be written but does nothing.
-- Changes of pitch or level per note (MPE), a part that plays samples, 3 or more channels, 64-bit audio, the recording switch (`audio.live`), and short names for control surfaces (`param.short`). A way to load a file from the window and hand it to the audio thread. Write what you need yourself.
+- Sending notes out, a part that plays samples, 3 or more channels, 64-bit audio, the recording switch (`audio.live`), and short names for control surfaces (`param.short`). A way to load a file from the window and hand it to the audio thread. Write what you need yourself.
 - AAX, signing, distribution and license activation (`[sign]`, `[ship]`, `[license]`), and the connection to the user's own AI (`[ai]`). The commands `live`, `mcp`, `seal` and `ship`. The checks S15, P05, R02 to R04, U01, U03, U05, U06, and F04 to F05.
 - The results have not been tried in a DAW on Windows or macOS yet (AU has not been tried in any DAW). Before you give a product to anyone, run `volund temper` on that OS.

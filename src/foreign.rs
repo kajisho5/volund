@@ -1,7 +1,7 @@
 //! A product whose sound is written in another language (docs/spec.md 6.9). The shapes here are those of `build/core.h`,
 //! which the tool makes from tool/core.h. Change them only together: src/tests/foreign.rs compares the two
 
-use crate::effect::{Block, Context, Effect, GRID, MAX_CHANNELS, Note, Setup, Transport};
+use crate::effect::{Block, Context, Effect, GRID, MAX_CHANNELS, Note, Setup, Touch, Transport};
 use crate::glue::Knobs;
 use crate::memory::NoMemory;
 use crate::params::{Choice, Knob, Level, Range, Readout, Saved, Steps};
@@ -61,9 +61,23 @@ pub(crate) struct WiredTransport {
 pub(crate) struct WiredNote {
     pub hz: f32,
     pub force: f32,
+    pub bend: f32,
+    pub press: f32,
+    pub slide: f32,
     pub key: u8,
     pub channel: u8,
     pub on: bool,
+}
+
+/// `volund_touch`
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub(crate) struct WiredTouch {
+    pub bend: f32,
+    pub press: f32,
+    pub slide: f32,
+    pub key: u8,
+    pub channel: u8,
 }
 
 /// `volund_context`. `inside` is for the functions in `door`
@@ -118,6 +132,7 @@ pub struct Table {
     pub(crate) reset: Option<unsafe extern "C" fn(It)>,
     pub(crate) control: Option<unsafe extern "C" fn(It, Knobs_, *const WiredContext)>,
     pub(crate) note: Option<unsafe extern "C" fn(It, Knobs_, *const WiredContext, *const WiredNote)>,
+    pub(crate) touch: Option<unsafe extern "C" fn(It, Knobs_, *const WiredContext, *const WiredTouch)>,
     pub(crate) process: Option<unsafe extern "C" fn(It, Knobs_, *const WiredBlock)>,
     pub(crate) latency: Option<unsafe extern "C" fn(*const c_void, Knobs_) -> u32>,
     pub(crate) tail: Option<unsafe extern "C" fn(*const c_void, Knobs_) -> f64>,
@@ -301,9 +316,16 @@ impl<P: Wired> Effect for Foreign<P> {
     }
     fn note(&mut self, p: &P, cx: &Context, note: &Note) {
         if let Some(play) = self.table.and_then(|t| t.note) {
-            let note = WiredNote { hz: note.hz(), force: note.force, key: note.key, channel: note.channel, on: note.on };
+            let note = WiredNote { hz: note.hz(), force: note.force, bend: note.bend, press: note.press, slide: note.slide, key: note.key, channel: note.channel, on: note.on };
             // SAFETY: the same
             Self::lend(p, |p| unsafe { play(self.it, p, &Self::context(cx), &note) });
+        }
+    }
+    fn touch(&mut self, p: &P, cx: &Context, touch: &Touch) {
+        if let Some(follow) = self.table.and_then(|t| t.touch) {
+            let touch = WiredTouch { bend: touch.bend, press: touch.press, slide: touch.slide, key: touch.key, channel: touch.channel };
+            // SAFETY: the same
+            Self::lend(p, |p| unsafe { follow(self.it, p, &Self::context(cx), &touch) });
         }
     }
     #[inline]
@@ -405,4 +427,4 @@ unsafe extern "C" fn keep(cx: *const WiredContext, saved: *const WiredSaved, x: 
 const _: () = assert!(size_of::<WiredSaved>() == 24 && align_of::<WiredSaved>() == align_of::<WiredKnob>());
 const _: () = assert!(GRID == 32 && MAX_CHANNELS == 2);
 const _: () = assert!(size_of::<WiredKnob>() == 40 && size_of::<WiredSetup>() == 16 && size_of::<WiredTransport>() == 40);
-const _: () = assert!(size_of::<WiredNote>() == 12 && size_of::<WiredContext>() == 24 && size_of::<WiredBlock>() == 72);
+const _: () = assert!(size_of::<WiredNote>() == 24 && size_of::<WiredTouch>() == 16 && size_of::<WiredContext>() == 24 && size_of::<WiredBlock>() == 72);

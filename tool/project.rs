@@ -110,6 +110,7 @@ pub struct Project {
     pub stereo: bool,
     pub sidechain: bool,
     pub notes: bool,      // receives notes
+    pub mpe: bool,        // and the movements of each finger
     pub instrument: bool, // an instrument. It has no audio input
     pub live_bypass: bool,
     pub replay: bool,        // does it use the system that gives back remembered sound?
@@ -309,6 +310,7 @@ fn audio() -> Vec<Rule> {
         several("layouts", &["mono", "stereo"], &["mono", "stereo"]),
         flag("sidechain", false),
         flag("midi_in", false),
+        flag("mpe", false),
         choice("live", &["process", "bypass"]).or("process"),
         flag("replay", true),
     ]
@@ -829,6 +831,13 @@ pub fn load(root: &Path, report: &mut Report) -> Done<Project> {
         }
     }
 
+    if is_on(a.at("mpe")) && !instrument && !is_on(a.at("midi_in")) {
+        let problem = Problem::new("", say!("{0} は、音符を受け取る製品だけで使える", "{0} works only in a product that receives notes", tables[4].label("mpe")))
+            .why(pick("1 音ごとの動きは、音符に付いて届く", "the movements belong to notes"))
+            .fix(pick("audio.midi_in = true を書くか、plugin.features を楽器のものにする", "write audio.midi_in = true, or make plugin.features those of an instrument"));
+        source.bad(&tables[4], "mpe", problem);
+    }
+
     let listed = source.tables(&top, "param");
     if let Some(more) = listed.get(MAX_PARAMS) {
         let count = listed.len();
@@ -897,6 +906,7 @@ pub fn load(root: &Path, report: &mut Report) -> Done<Project> {
         stereo: has("stereo"),
         sidechain: is_on(a.at("sidechain")),
         notes: instrument || is_on(a.at("midi_in")),
+        mpe: is_on(a.at("mpe")),
         instrument,
         live_bypass: a.at("live").text() == Some("bypass"),
         replay: is_on(a.at("replay")),

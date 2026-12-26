@@ -3,7 +3,7 @@
 use super::bench::Which;
 use super::clap::places;
 use super::library::Library;
-use super::plugin::{Block, CHANNELS, Done, Face, Fixed, Heard, Key, Module, Param, Plugin, Point, read_text, refused};
+use super::plugin::{Block, CHANNELS, Done, Face, Finger, Fixed, Heard, Key, Module, Param, Plugin, Point, read_text, refused};
 use super::watch::Call;
 use abi::{Answer, Object};
 use std::cell::{Cell, RefCell};
@@ -265,8 +265,15 @@ fn events() -> Fixed<Events> {
         // SAFETY: as written above
         unsafe {
             let Some(key) = usize::try_from(i).ok().and_then(|i| Events::at(this).data.borrow().get(i).copied()) else { return Answer::INVALID };
-            let kind = if key.force > 0.0 { abi::NOTE_ON } else { abi::NOTE_OFF };
-            to.write(abi::Event { time: key.time as i32, kind, key: key.key.into(), b: key.force, ..abi::Event::default() });
+            // the number of a note is that of its key
+            let event = match key.finger {
+                None if key.force > 0.0 => abi::Event { kind: abi::NOTE_ON, key: key.key.into(), b: key.force, rest: [0, key.key.into(), 0], ..abi::Event::default() },
+                None => abi::Event { kind: abi::NOTE_OFF, key: key.key.into(), ..abi::Event::default() },
+                Some(Finger::Bend) => abi::Event::of_note(abi::TUNING, key.key.into(), f64::from(key.force) / 240.0 + 0.5),
+                Some(Finger::Press) => abi::Event::of_note(abi::PRESSURE, key.key.into(), key.force.into()),
+                Some(Finger::Slide) => abi::Event::of_note(abi::BRIGHTNESS, key.key.into(), f64::from(key.force) * 0.5 + 0.5),
+            };
+            to.write(abi::Event { time: key.time as i32, ..event });
         }
         Answer::OK
     }

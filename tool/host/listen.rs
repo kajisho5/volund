@@ -121,7 +121,7 @@ fn instrument(b: &Bench, values: &Values, rate: u32, late: usize, tail: f64) -> 
     let mut notes = Vec::new();
     for key in [45_u8, 57, 69, 81] {
         let up = b.samples(1.0);
-        let keys = vec![Key { time: 0, key, force: 0.8 }, Key { time: up, key, force: 0.0 }];
+        let keys = vec![Key::press(0, key, 0.8), Key::release(up, key)];
         let mut sound = send(b, values, b.silence(1.0 + tail.clamp(0.5, 12.0)).channels, keys)?;
         sound.iter_mut().for_each(|x| drop(x.drain(..late.min(x.len()))));
         let wanted = 440.0 * 2.0_f64.powf((f64::from(key) - 69.0) / 12.0);
@@ -132,7 +132,7 @@ fn instrument(b: &Bench, values: &Values, rate: u32, late: usize, tail: f64) -> 
             ("harmonics_db", harmonics(&shares)), ("spectrum", drawn(&probe::spectrum(&sound, b.samples(0.2), rate))),
         ]));
     }
-    let keys = super::bench::phrase(&b.noise(6.0, 1), b.rate());
+    let keys = super::bench::phrase(&b.noise(6.0, 1), b.rate(), b.options.mpe);
     let sound = send(b, values, b.silence(6.0).channels, keys)?;
     let (lufs, _, true_peak) = loudness(&sound, rate);
     let alike = if let [left, right] = &sound[..] { crate::sound::likeness(left, right) } else { 1.0 };

@@ -30,6 +30,7 @@ fn sing(b: &Bench, song: &Song) -> Done<Option<Sound>> {
     if !song.sidechain {
         take.side = Sound::default(); // nothing was connected in earlier songs to an input that was added later
     }
+    take.keys.retain(|key| key.finger.is_none()); // a record stays good when a product starts to receive the movements of the fingers
     take.curves = curves(&b, &*p, &song.moves);
     let mut sound = play(&mut *p, &take)?;
     sound.channels.iter_mut().for_each(|x| drop(x.drain(..late)));

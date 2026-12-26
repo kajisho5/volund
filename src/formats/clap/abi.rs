@@ -127,6 +127,7 @@ pub const CORE_SPACE: u16 = 0;
 pub const NOTE_ON: u16 = 0;
 pub const NOTE_OFF: u16 = 1;
 pub const NOTE_CHOKE: u16 = 2;
+pub const NOTE_EXPRESSION: u16 = 4;
 pub const PARAM_VALUE: u16 = 5;
 pub const GESTURE_BEGIN: u16 = 7;
 pub const GESTURE_END: u16 = 8;
@@ -144,6 +145,22 @@ pub struct NoteEvent {
     pub key: i16,
     pub velocity: f64,
 }
+
+/// One thing about a note that already began. For `note`, `channel` and `key`, −1 means all
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct Expression {
+    pub header: Header,
+    pub what: i32,
+    pub note: i32,
+    pub port: i16,
+    pub channel: i16,
+    pub key: i16,
+    pub value: f64,
+}
+pub const TUNING: i32 = 2; // semitones, −120 to 120
+pub const BRIGHTNESS: i32 = 5; // 0 to 1
+pub const PRESSURE: i32 = 6; // 0 to 1
 
 #[repr(C)]
 #[derive(Clone, Copy)]
@@ -447,6 +464,7 @@ mod tests {
             ParamValue { 56, param 16, cookie 24, note 32, port 36, channel 38, key 40, value 48 }
             Gesture { 20, param 16 }
             NoteEvent { 40, note 16, port 20, channel 22, key 24, velocity 32 }
+            Expression { 40, what 16, note 20, port 24, channel 26, key 28, value 32 }
             MidiEvent { 24, port 16, data 18 }
             NotePorts { 16, count 0, get 8 }
             NotePortInfo { 268, dialects 4, preferred 8, name 12 }

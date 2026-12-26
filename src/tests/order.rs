@@ -332,7 +332,7 @@ fn order_mark_of_a_lost_note_does_not_go_before_the_press() {
     check("a shut room", &[0, 0, 0], &[&out, &take], &[("looks at the mark after leaving the room", &[&out, &late], BOTH)], good);
 
     let struck = Struck::new(true);
-    let bend = || struck.push(0, Message::Bend(0.0));
+    let bend = || struck.push(0, Message::Bend { channel: 0, to: 0.0 });
     same("play", &press, &struck.spots(), bend);
     (1..Struck::list(true).capacity()).for_each(|_| bend());
     same("lose", &lose, &struck.spots(), bend);

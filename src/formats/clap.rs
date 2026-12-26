@@ -13,6 +13,7 @@ use crate::runtime::instance::{ASK_DIRTY, ASK_REPORT, ASK_RESTART, Note, Product
 use crate::runtime::room::Room;
 use crate::runtime::state::read_state;
 use crate::runtime::text::copy_text;
+use crate::runtime::touch::Axis;
 use std::ffi::{CStr, CString, c_char, c_void};
 use std::marker::PhantomData;
 use std::ptr::{null, null_mut};
@@ -78,10 +79,24 @@ fn note(kind: u16, v: &abi::NoteEvent) -> Option<Message> {
     }
     let (channel, key, force) = (one(v.channel), one(v.key), v.velocity as f32);
     Some(match kind {
-        abi::NOTE_ON => Message::On { channel: channel.unwrap_or(0), key: key?, force },
+        abi::NOTE_ON => Message::On { channel: channel.unwrap_or(0), key: key?, force, id: v.note },
         abi::NOTE_OFF => Message::Off { channel, key, force },
         _ => Message::Cut { channel, key },
     })
+}
+
+/// None for a key or channel that does not exist, and for what products do not receive: volume, pan, vibrato, expression
+fn expression(v: &abi::Expression) -> Option<Message> {
+    if v.key > 127 || v.channel > 15 {
+        return None;
+    }
+    let (axis, to) = match v.what {
+        abi::TUNING => (Axis::Bend, v.value),
+        abi::BRIGHTNESS => (Axis::Slide, v.value * 2.0 - 1.0),
+        abi::PRESSURE => (Axis::Press, v.value),
+        _ => return None,
+    };
+    Some(Message::Move { channel: one(v.channel), key: one(v.key), id: (v.note >= 0).then_some(v.note), axis, to: to as f32 })
 }
 
 /// # Safety
@@ -109,6 +124,7 @@ unsafe fn events(events: *const abi::InputEvents) -> impl Iterator<Item = (usize
                 kind @ (abi::NOTE_ON | abi::NOTE_OFF | abi::NOTE_CHOKE) if holds(size_of::<abi::NoteEvent>()) => {
                     Event::Note(note(kind, &at.cast::<abi::NoteEvent>().read_unaligned())?)
                 }
+                abi::NOTE_EXPRESSION if holds(size_of::<abi::Expression>()) => Event::Note(expression(&at.cast::<abi::Expression>().read_unaligned())?),
                 abi::MIDI if holds(size_of::<abi::MidiEvent>()) => Event::Note(Message::from_midi(at.cast::<abi::MidiEvent>().read_unaligned().data)?),
                 _ => return None,
             };

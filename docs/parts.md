@@ -247,11 +247,13 @@ Write the sound of one key as a `Voice`, and `Voices` takes care of the chords. 
 
 | Part | How to use it | What it does |
 | --- | --- | --- |
-| `Voices<V, 16>` | `play(note)`, `each(…)`, `next()` → left and right | Spreads the notes over up to 16 voices and adds them up. When there are not enough, the oldest released voice gives way. `play()` returns the voice that just started |
+| `Voices<V, 16>` | `play(note)`, `touch(touch)`, `each(…)`, `next()` → left and right | Spreads the notes over up to 16 voices and adds them up. When there are not enough, the oldest released voice gives way. `play()` returns the voice that just started |
 | `Envelope` | `set(attack, decay, hold, release)`, `start()`, `release()`, `next()` → 0 to 1, `now()` | How a note comes and goes. Times are in milliseconds; `hold` is the level it settles at while the key is down (0 to 1) |
 | `Osc` | `Osc::new(turn)`, `sine(step, bend)`, `saw(step)`, `square(step)` → −1 to 1 | A wave that keeps turning. `step` is the pitch divided by the sample rate. The corners of the saw and the square are rounded to keep the sound clean |
 
 A `Voice` has five functions: `prepare(s)`, `start(note)`, `release()`, `next()` (left and right) and `done()` (nothing left to hear). Voices are used again and again, so put everything back to the beginning in `start()`.
+
+With `audio.mpe = true`, a single note can be bent, pressed and slid. Call `touch(touch)` of `Voices` in the `touch()` of the product, and write a sixth function in the voice, `touch(touch)`. It is called right after `start()`, and whenever the finger moves. Add `touch.bend` to `cx.bend()` for the pitch; what `touch.press` and `touch.slide` do is up to you.
 
 Hand the settings to every voice with `each()` in `control()`, and to the voice that `play()` returns in `note()`. With only one of the two, a voice that starts in the middle of a grid cell begins with old settings.
 

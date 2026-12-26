@@ -262,7 +262,7 @@ pub fn code(project: &Project, lock: &Lock) -> String {
     });
     let sounds: String = sounds.collect();
 
-    let Project { id, name, version, summary, maker_name, maker_url, maker_code, mono, stereo, sidechain, notes, instrument, live_bypass, replay, size, zoom, dark, .. } = project;
+    let Project { id, name, version, summary, maker_name, maker_url, maker_code, mono, stereo, sidechain, notes, mpe, instrument, live_bypass, replay, size, zoom, dark, .. } = project;
     let features: Vec<String> = clap_features(project).into_iter().map(|name| format!("c{name:?}")).collect();
     let vst3: Vec<String> = lock.id("vst3").as_bytes().chunks(2).map(|two| format!("0x{}", String::from_utf8_lossy(two))).collect();
     let unused = if own.is_empty() { "            let _ = visit;\n" } else { "" };
@@ -308,6 +308,7 @@ const _: () = {{
             stereo: {stereo},
             sidechain: {sidechain},
             notes: {notes},
+            mpe: {mpe},
             instrument: {instrument},
             live_bypass: {live_bypass},
             replay: {replay},

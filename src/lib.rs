@@ -61,7 +61,7 @@ mod window;
 #[doc(hidden)]
 pub mod glue;
 
-pub use effect::{Block, Context, Effect, GRID, MAX_CHANNELS, Note, Setup, Transport};
+pub use effect::{Block, Context, Effect, GRID, MAX_CHANNELS, Note, Setup, Touch, Transport};
 pub use job::{Job, Mix};
 pub use memory::{Buffer, Number};
 pub use params::{Button, Choice, Level, Range, Readout, Saved, Shown, Steps, Writable, gain};
@@ -177,5 +177,5 @@ macro_rules! suite {
 
 /// What the code of a product brings in all at once
 pub mod prelude {
-    pub use crate::{Block, Buffer, Choice, Context, Effect, GRID, Job, Level, Note, Range, Setup, Transport, gain};
+    pub use crate::{Block, Buffer, Choice, Context, Effect, GRID, Job, Level, Note, Range, Setup, Touch, Transport, gain};
 }

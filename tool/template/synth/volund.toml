@@ -1,6 +1,9 @@
 summary  = "{{鍵盤で弾くシンセ。鍵ごとに、少しずらした 2 本ののこぎり波|A synth you play from a keyboard. Two saw waves a key, slightly apart}}"
 features = ["synthesizer"]
 
+[audio]
+mpe = true
+
 [frame]
 output = true
 

@@ -54,10 +54,22 @@ typedef struct volund_transport {
 typedef struct volund_note {
     float hz;        /* the pitch */
     float force;     /* 0 to 1 */
+    float bend;      /* where the finger already is, with audio.mpe. See volund_touch */
+    float press;
+    float slide;
     uint8_t key;     /* 60 is middle C */
     uint8_t channel; /* 0 to 15 */
     bool on;         /* pressed or released */
 } volund_note;
+
+/* A finger moved on a key that is down, with audio.mpe */
+typedef struct volund_touch {
+    float bend;      /* semitones, for this note alone */
+    float press;     /* 0 to 1 */
+    float slide;     /* -1 to 1 */
+    uint8_t key;
+    uint8_t channel;
+} volund_touch;
 
 typedef struct volund_context {
     const struct volund_door *door; /* use the functions below */
@@ -78,7 +90,7 @@ typedef struct volund_block {
 
 /* If this line does not compile, the compiler lays the types out differently from VOLUND: it is for a system that VOLUND does not know */
 typedef char volund_layout[sizeof(void *) == 8 && sizeof(bool) == 1 && sizeof(volund_knob) == 40 && sizeof(volund_saved) == 24 && sizeof(volund_setup) == 16 &&
-                                   sizeof(volund_transport) == 40 && sizeof(volund_note) == 12 && sizeof(volund_context) == 24 && sizeof(volund_block) == 72
+                                   sizeof(volund_transport) == 40 && sizeof(volund_note) == 24 && sizeof(volund_touch) == 16 && sizeof(volund_context) == 24 && sizeof(volund_block) == 72
                                ? 1
                                : -1];
 
@@ -164,6 +176,7 @@ typedef struct volund_core {
     void (*reset)(core *it); /* back to how it was after prepare() */
     void (*control)(core *it, const core_params *p, const volund_context *cx); /* the start of a cell, every 32 samples */
     void (*note)(core *it, const core_params *p, const volund_context *cx, const volund_note *note);
+    void (*touch)(core *it, const core_params *p, const volund_context *cx, const volund_touch *touch);
     void (*process)(core *it, const core_params *p, const volund_block *b);
     uint32_t (*latency)(const core *it, const core_params *p); /* in samples */
     double (*tail)(const core *it, const core_params *p); /* seconds until the sound has fallen by 80 dB after the input stops */

@@ -4,6 +4,7 @@ use super::scene::{Scene, changed, example, replaced};
 use super::{good, read};
 use crate::code;
 use crate::host::bench::{Sound, phrase};
+use crate::host::plugin::Key;
 use crate::lock::{self, Lock};
 use crate::report::Report;
 
@@ -63,6 +64,23 @@ fn instrument_what_cannot_be_written() {
     }
 }
 
+/// What a finger does to a single note. Only where there are notes
+#[test]
+fn movements_of_each_finger() {
+    let plain = synth("synthesizer");
+    for (text, notes) in [
+        (replaced(&plain, "sidechain = false", "mpe = true"), true),
+        (plain, false),
+        (changed("sidechain = false", "midi_in = true\nmpe = true"), true),
+        (changed("sidechain = false", "midi_in = true"), false),
+    ] {
+        assert_eq!(good(&text).mpe, notes);
+        assert!(made(&text).0.contains(&format!("            mpe: {notes},")));
+    }
+    let (project, report) = read(&Scene::with(&changed("sidechain = false", "mpe = true")));
+    assert!(project.is_none() && report.errors() == 1 && report.problems[0].title.contains("audio.mpe"), "{:?}", report.problems.iter().map(|p| &p.title).collect::<Vec<_>>());
+}
+
 /// The song played in the checks always releases each pressed key exactly once. If it did not, the checks that go on with silence would see a sound that never ends
 #[test]
 fn key_released_in_the_song_of_the_checks() {
@@ -71,7 +89,15 @@ fn key_released_in_the_song_of_the_checks() {
     let mut twice = Sound::noise(2, 60_000, 1);
     twice.channels.iter_mut().for_each(|x| x[20_000..40_000].fill(0.0));
     for (sound, quiet) in [(whole, 30_000..30_000), (twice, 20_001..40_000)] {
-        let keys = phrase(&sound, rate);
+        let keys = phrase(&sound, rate, false);
+        // The movements of the fingers come on top. The notes stay the same, and only keys that were pressed are moved
+        let moved = phrase(&sound, rate, true);
+        assert!(moved.len() > 3 * keys.len() && moved.is_sorted_by_key(|key| key.time) && moved.iter().all(|key| key.time < sound.frames()));
+        let plain = |key: &Key| (key.time, key.key, key.force.to_bits());
+        assert_eq!(moved.iter().filter(|key| key.finger.is_none()).map(plain).collect::<Vec<_>>(), keys.iter().map(plain).collect::<Vec<_>>());
+        for (i, key) in moved.iter().enumerate().filter(|(_, key)| key.finger.is_some()) {
+            assert!(moved[..i].iter().any(|one| one.finger.is_none() && one.key == key.key && one.force > 0.0));
+        }
         assert!(keys.len() > 6 && keys.is_sorted_by_key(|key| key.time));
         let mut held = Vec::new();
         for key in &keys {

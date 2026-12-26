@@ -1,6 +1,7 @@
 //! The AU interface. It talks to a stand-in for the Mac (`fake` below), so it can be tested on any OS
 
 use super::host::{Crack, PLAN, Pen, Refuses, Trips};
+use super::notes::fingers;
 use super::*;
 use crate::effect::GRID;
 use crate::formats::ReplaySwitch;
@@ -1573,13 +1574,14 @@ fn midi(message: Message) -> [u32; 3] {
         Message::On { key, force, .. } => [0x90, key.into(), seven(force)],
         Message::Off { key, force, .. } => [0x80, key.unwrap().into(), seven(force)],
         Message::Pedal { down, .. } => [0xb0, 64, if down { 127 } else { 0 }],
-        Message::Bend(x) => {
+        Message::Bend { to: x, .. } => {
             let x = 8192 + (x * 8192.0) as i32;
             [0xe0, x as u32 & 127, x as u32 >> 7]
         }
         Message::Wheel(x) => [0xb0, 1, seven(x)],
         Message::Cut { .. } => [0xb0, 120, 0],
         Message::Calm { .. } => [0xb0, 121, 0],
+        Message::Lean { .. } | Message::Move { .. } | Message::Set { .. } => unreachable!(),
     }
 }
 fn strike(face: Face, message: Message, time: usize) -> Answer {
@@ -1606,6 +1608,26 @@ fn au_notes_arrive() {
     }
 }
 
+/// What a finger does to a single note, in the bytes of MIDI
+#[test]
+fn au_every_note_has_a_pitch_of_its_own() {
+    let whole = fingers::plain();
+    for length in [64, 511, 4096] {
+        let mut host = Host::new(product_of::<fingers::Bows>(&fingers::BOWED), &[]);
+        assert_eq!(host.start(), Answer::OK);
+        let mut out = Audio::new(whole.len());
+        for at in (0..whole.len()).step_by(length) {
+            let frames = length.min(whole.len() - at);
+            for (when, data) in fingers::bytes().iter().filter(|x| (at..at + frames).contains(&x.0)) {
+                let [status, a, b] = data.map(u32::from);
+                assert_eq!(call!(host.face, Midi MIDI(status, a, b, (when - at) as u32)), Answer::OK);
+            }
+            host.block(at, frames, &mut out.0.each_mut().map(|c| c[at..].as_mut_ptr()));
+        }
+        assert_eq!(notes::first_difference(&out.0[0], &whole), None, "{length}");
+    }
+}
+
 #[test]
 fn au_instrument_interface() {
     let host = synth();
@@ -1613,7 +1635,7 @@ fn au_instrument_interface() {
     assert_eq!(host.global::<u32>(abi::INSTRUMENT_COUNT), 0);
     let channels: Vec<abi::Channels> = host.list(abi::SUPPORTED_CHANNELS);
     assert!(!channels.is_empty() && channels.iter().all(|x| x.input == 0 && x.output > 0));
-    assert_eq!(strike(host.face, Message::Bend(0.0), 0), Answer::NOT_STARTED);
+    assert_eq!(strike(host.face, Message::Bend { channel: 0, to: 0.0 }, 0), Answer::NOT_STARTED);
     assert_eq!(host.start(), Answer::OK);
     // Not used: program changes, long messages
     assert_eq!(call!(host, Midi MIDI(0xc0, 5, 0, 0)), Answer::OK);
@@ -1642,7 +1664,7 @@ fn au_notes_played_from_another_thread_are_not_left_sounding() {
             let face = face; // takes the whole thing along, not only the pointer inside
             for i in 0..20_000 {
                 let key = 40 + (i % 40) as u8;
-                strike(face, Message::On { channel: 0, key, force: 1.0 }, 0);
+                strike(face, Message::On { channel: 0, key, force: 1.0, id: -1 }, 0);
                 strike(face, Message::Off { channel: Some(0), key: Some(key), force: 0.0 }, 0);
             }
             ended.store(true, Ordering::Release);
@@ -1665,13 +1687,13 @@ fn au_note_overflow_releases_every_note() {
     let mut out = Audio::new(512);
     strike(host.face, Message::Pedal { channel: 0, down: true }, 0);
     for i in 0..1500 {
-        strike(host.face, Message::On { channel: (i / 128) as u8, key: (i % 128) as u8, force: 1.0 }, 0);
+        strike(host.face, Message::On { channel: (i / 128) as u8, key: (i % 128) as u8, force: 1.0, id: -1 }, 0);
     }
     for _ in 0..100 {
         host.block(0, 512, &mut out.0.each_mut().map(|c| c.as_mut_ptr()));
     }
     assert!(host.silent);
-    strike(host.face, Message::On { channel: 0, key: 60, force: 1.0 }, 0);
+    strike(host.face, Message::On { channel: 0, key: 60, force: 1.0, id: -1 }, 0);
     host.block(0, 512, &mut out.0.each_mut().map(|c| c.as_mut_ptr()));
     assert!(!host.silent);
     strike(host.face, Message::Off { channel: Some(0), key: Some(60), force: 0.0 }, 0);

@@ -1,6 +1,6 @@
 //! Parts for instruments: spreading notes over voices, how a note comes and goes, oscillators
 
-use crate::effect::{MAX_CHANNELS, Note, Setup};
+use crate::effect::{MAX_CHANNELS, Note, Setup, Touch};
 use std::f32::consts::TAU;
 
 /// The sound of one key. Write one of these, and [`Voices`] takes care of the chords
@@ -9,6 +9,8 @@ pub trait Voice: Default + Send + 'static {
     fn prepare(&mut self, _s: &Setup) {}
     /// A key was pressed. Voices are used again and again, so put everything back to the beginning and leave nothing of the last sound
     fn start(&mut self, note: &Note);
+    /// Where the finger is on this key: right after `start()`, and then whenever it moves (`audio.mpe`)
+    fn touch(&mut self, _touch: &Touch) {}
     /// The key was released
     fn release(&mut self);
     /// 1 sample. Left and right
@@ -69,7 +71,16 @@ impl<V: Voice, const N: usize> Voices<V, N> {
         }
         (seat.key, seat.channel, seat.held, seat.busy, seat.born) = (note.key, note.channel, true, true, now);
         seat.voice.start(note);
+        seat.voice.touch(&Touch { key: note.key, channel: note.channel, bend: note.bend, press: note.press, slide: note.slide });
         Some(&mut seat.voice)
+    }
+    /// A finger moved. Call it from the product's `touch()`. It goes to the latest voice of that key, also while it rings after the release
+    pub fn touch(&mut self, touch: &Touch) {
+        let now = self.turn;
+        let seats = self.seats.iter_mut().filter(|seat| seat.busy && seat.key == touch.key && seat.channel == touch.channel);
+        if let Some(seat) = seats.min_by_key(|seat| now.wrapping_sub(seat.born)) {
+            seat.voice.touch(touch);
+        }
     }
     /// For every voice that is sounding. Use it in `control()` to hand over the settings
     pub fn each(&mut self, mut to: impl FnMut(&mut V)) {

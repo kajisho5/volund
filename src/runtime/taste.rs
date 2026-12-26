@@ -130,7 +130,7 @@ fn strum(engine: &mut Engine, frame: usize) {
     let (beat, place) = (frame / 30, frame % 30);
     for (i, key) in CHORDS[beat % 3].into_iter().enumerate() {
         match place {
-            0 => engine.note(Message::On { channel: 0, key, force: 0.9 - 0.1 * i as f32 }),
+            0 => engine.note(Message::On { channel: 0, key, force: 0.9 - 0.1 * i as f32, id: -1 }),
             24 => engine.note(Message::Off { channel: Some(0), key: Some(key), force: 0.5 }),
             _ => {}
         }
@@ -151,8 +151,8 @@ fn sample(i: usize, seed: &mut u32) -> [f32; 2] {
 fn run(mut engine: Engine, instrument: bool) -> (Engine, Wave) {
     if instrument {
         // 750 Hz is 0.2327 semitones above key 78. The end of the bend is 2 semitones
-        engine.note(Message::Bend(0.2327 / 2.0));
-        engine.note(Message::On { channel: 0, key: 78, force: 1.0 });
+        engine.note(Message::Bend { channel: 0, to: 0.2327 / 2.0 });
+        engine.note(Message::On { channel: 0, key: 78, force: 1.0, id: -1 });
     }
     let long = (SETTLE + engine.latency()).next_multiple_of(CYCLE) + CYCLE;
     let one: Vec<f32> = (0..long).map(|i| (TAU * (i % CYCLE) as f64 / CYCLE as f64).sin() as f32).collect();

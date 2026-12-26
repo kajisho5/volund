@@ -6,6 +6,7 @@ use super::button::{PUSHES, TURNS as PRESSES};
 use super::cost::{BUDGET, Case};
 use super::focus::TURNS as MOVES;
 use super::hand::{HANDS, TURNS as TOUCHES};
+use super::notes::fingers::{AXES, LIVES, ROLES, TURNS as FINGERS};
 use super::notes::{EVENTS, situations};
 use super::order::{self, Chip, Step, Way};
 use super::rest::{STATES, TURNS};
@@ -14,6 +15,7 @@ use crate::GRID;
 use crate::dsp::convolution::{PIECES, Stage, fades, next as goes_on};
 use crate::runtime::keys::{Event, Key, Now, Tell, next};
 use crate::runtime::rest::{self, Do, State, Turn};
+use crate::runtime::touch::{self as finger, Axis, Life, Reach, Role, reach};
 use crate::view::bar::{self, Stand};
 use crate::view::button::{self, Feel, Push};
 use crate::view::font::{self, Type, letters, outline, width};
@@ -1262,6 +1264,107 @@ fn keys(english: bool) -> (Paper, Say) {
     (to, Say("鍵 1 つに起こりうることの全部。空いたマスはない", "Everything that can happen to a key. No cell is empty"))
 }
 
+// ---- What a finger does to a single note (docs/design.md 7.7) ----
+
+/// All of it comes from the two tables that the real code looks up (reach() and next() in src/runtime/touch.rs)
+fn fingers(english: bool) -> (Paper, Say) {
+    let (side, row, top) = (246.0, 40.0, 78.0);
+    let mut to = Paper::new(english, 526.0);
+    // Six notes. The first two share a channel, and the first four belong to one hand
+    let notes = |to: &mut Paper, whom: Reach, x: f32, y: f32| {
+        let count = match whom {
+            Reach::Named => 1,
+            Reach::Channel => 2,
+            Reach::Hand => 4,
+            Reach::All => 6,
+        };
+        for (i, at) in [0.0, 6.0, 16.0, 26.0, 42.0, 48.0].into_iter().enumerate() {
+            to.line(&format!("M{} {}v13", x + at, y - 7.0), if i < count { 4.0 } else { THIN }, if i < count { 1.0 } else { 0.35 });
+        }
+    };
+    let name = |whom| match whom {
+        Reach::Named => Say("その音", "That note"),
+        Reach::Channel => Say("チャンネル", "That channel"),
+        Reach::Hand => Say("その手", "That hand"),
+        Reach::All => Say("製品の全部", "Everything"),
+    };
+    to.head(Say("だれに届くか", "Whom it reaches"), at(EDGE, 28.0), Left);
+    let wide = 164.0;
+    for (i, (axis, what)) in [(Axis::Bend, Say("曲げる", "Bend")), (Axis::Press, Say("押し込む", "Press")), (Axis::Slide, Say("すべらせる", "Slide"))].into_iter().enumerate() {
+        assert_eq!(axis, AXES[i]);
+        to.text(what, at(EDGE + side + wide * i as f32, 28.0), BODY, 1.0, Left);
+    }
+    to.line(&format!("M{EDGE} 44H{}", WIDE - EDGE), THIN, 0.5);
+    let from = [
+        (Say("音を名指ししている", "The message names a note"), Role::Shared, true),
+        (Say("ふつうのチャンネル", "An ordinary channel"), Role::Shared, false),
+        (Say("指 1 本のチャンネル", "The channel of one finger"), Role::Finger, false),
+        (Say("手のチャンネル", "The channel of the hand"), Role::Hand, false),
+    ];
+    assert_eq!(from.iter().skip(1).map(|x| x.1).collect::<Vec<_>>(), ROLES);
+    for (j, (what, role, is_named)) in from.into_iter().enumerate() {
+        let y = top + row * j as f32;
+        to.text(what, at(EDGE, y + 5.0), BODY, 1.0, Left);
+        for (i, axis) in AXES.into_iter().enumerate() {
+            let x = EDGE + side + wide * i as f32;
+            let whom = reach(axis, role, is_named);
+            assert!(!is_named || ROLES.iter().all(|role| reach(axis, *role, true) == whom)); // a name counts more than the channel
+            notes(&mut to, whom, x + 2.0, y);
+            to.note(name(whom), at(x + 64.0, y + 5.0), Left);
+        }
+    }
+    to.note(Say("線は音。左の 2 本は同じチャンネル、左の 4 本は同じ手", "Lines are notes. The first 2 share a channel, the first 4 a hand"), at(WIDE - EDGE, top + row * 3.0 + 36.0), Right);
+
+    let turns = [
+        (finger::Turn::Press, Say("押す", "Pressed")),
+        (finger::Turn::Move, Say("指が動く", "The finger\nmoves")),
+        (finger::Turn::Lift, Say("離す", "Released")),
+        (finger::Turn::Leave, Say("同じ指で\n次の音", "The finger\nplays on")),
+        (finger::Turn::Forget, Say("止まる、\n飛ぶ", "Playback\nstops")),
+    ];
+    assert_eq!(turns.map(|x| x.0), FINGERS);
+    let (step, top) = (99.0, 350.0);
+    to.head(Say("1 つの音に起こること", "What happens to one note"), at(EDGE, top - 62.0), Left);
+    for (i, (_, what)) in turns.iter().enumerate() {
+        to.text(*what, at(EDGE + side + step * i as f32, top - 62.0), BODY, 1.0, Left);
+    }
+    to.line(&format!("M{EDGE} {}H{}", top - 28.0, WIDE - EDGE), THIN, 0.5);
+    // Bold is held, a line that gets thinner is ringing, and a faint one is not followed
+    let icon = |to: &mut Paper, life: Life, x: f32, y: f32, shade: f32| match life {
+        Life::Held => to.line(&format!("M{x} {y}h27"), 5.0, shade),
+        Life::Ringing => {
+            to.line(&format!("M{x} {y}h9"), 4.0, shade);
+            to.line(&format!("M{} {y}h9", x + 9.0), 2.4, shade);
+            to.line(&format!("M{} {y}h9", x + 18.0), THIN, shade);
+        }
+        Life::Unknown => to.line(&format!("M{x} {y}h27"), THIN, shade * 0.4),
+    };
+    let glide = |to: &mut Paper, x: f32, y: f32| to.line(&format!("M{x} {}q7 0 9 -5t9 -5", y + 5.0), THIN, 1.0);
+    for (j, (life, what)) in [(Life::Unknown, Say("知らない", "Not followed")), (Life::Held, Say("押されている", "Held")), (Life::Ringing, Say("離れて、鳴り残っている", "Released, still ringing"))].into_iter().enumerate() {
+        assert_eq!(life, LIVES[j]);
+        let y = top + row * j as f32;
+        icon(&mut to, life, EDGE, y, 1.0);
+        to.text(what, at(EDGE + 40.0, y + 5.0), BODY, 1.0, Left);
+        for (i, (turn, _)) in turns.iter().enumerate() {
+            let x = EDGE + side + step * i as f32;
+            let (next, act) = finger::next(life, *turn);
+            icon(&mut to, next, x, y, if next == life && act == finger::Act::Nothing { 0.3 } else { 1.0 });
+            match act {
+                finger::Act::Nothing => {}
+                finger::Act::Begin => to.dot(at(x + 40.0, y), 4.0),
+                finger::Act::Glide => glide(&mut to, x + 34.0, y),
+            }
+        }
+    }
+    let y = to.tall - 18.0;
+    to.dot(at(EDGE + 4.0, y - 4.0), 4.0);
+    to.note(Say("指のある所から始まる", "Begins where the finger is"), at(EDGE + 16.0, y), Left);
+    glide(&mut to, EDGE + 246.0, y - 4.0);
+    to.note(Say("5 ms で、そこへ動く", "Goes there in 5 ms"), at(EDGE + 272.0, y), Left);
+    to.note(Say("薄いものは、様子が変わらない", "Faint ones stay as they are"), at(WIDE - EDGE, y), Right);
+    (to, Say("1 音だけの動きが、だれに届くか。空いたマスはない", "Whom the movement of one finger reaches. No cell is empty"))
+}
+
 // ---- Every way the computation rests (docs/design.md 7.4) ----
 
 /// All of it comes from the table that the real code looks up (next() in src/runtime/rest.rs)
@@ -1804,7 +1907,7 @@ fn knob(english: bool) -> (Paper, Say) {
 const MARKS_HEAD: Type = Type { size: 13.0, weight: 560.0, gap: 0.0 };
 
 type Figure = fn(bool) -> (Paper, Say);
-const FIGURES: [(&str, Figure); 35] = [("pieces", pieces), ("over", over), ("blueprint", blueprint), ("freeze", freeze), ("make", make), ("alone", alone), ("foot", foot), ("focus", focus), ("guard", guard), ("suite", suite), ("core", other), ("library", library), ("windowless", windowless), ("install", install), ("listen", listen), ("probe", probe), ("inside", inside), ("paths", paths), ("notes", notes), ("keys", keys), ("weight", weight), ("rests", rests), ("job", job), ("saved", saved), ("touch", touch), ("press", press), ("sounds", sounds), ("letters", letters_from), ("meters", meters), ("change", change), ("button", button), ("piece", piece), ("list", list), ("sheath", sheath), ("knob", knob)];
+const FIGURES: [(&str, Figure); 36] = [("pieces", pieces), ("over", over), ("blueprint", blueprint), ("freeze", freeze), ("make", make), ("alone", alone), ("foot", foot), ("focus", focus), ("guard", guard), ("suite", suite), ("core", other), ("library", library), ("windowless", windowless), ("install", install), ("listen", listen), ("probe", probe), ("inside", inside), ("paths", paths), ("notes", notes), ("keys", keys), ("fingers", fingers), ("weight", weight), ("rests", rests), ("job", job), ("saved", saved), ("touch", touch), ("press", press), ("sounds", sounds), ("letters", letters_from), ("meters", meters), ("change", change), ("button", button), ("piece", piece), ("list", list), ("sheath", sheath), ("knob", knob)];
 
 /// All the figures: (file name, contents)
 fn figures() -> Vec<(String, String)> {

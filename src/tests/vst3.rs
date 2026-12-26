@@ -1,6 +1,7 @@
 //! The VST3 interface. A small stand-in host calls the functions of the objects directly
 
 use super::host::Trips;
+use super::notes::fingers;
 use super::*;
 use crate::runtime::keys::Message;
 use crate::effect::GRID;
@@ -1332,7 +1333,7 @@ fn vst3_notes_arrive() {
                     Message::On { key, force, .. } => list.push(note(abi::NOTE_ON, key, 0.0, force)),
                     Message::Off { key, force, .. } => list.push(note(abi::NOTE_OFF, key.unwrap(), force, 0.0)),
                     Message::Pedal { down, .. } => point(pedal, f64::from(u8::from(down))),
-                    Message::Bend(x) => point(bend, if x == 0.0 { 8192.0 / 16383.0 } else { f64::from(x) * 0.5 + 0.5 }),
+                    Message::Bend { to: x, .. } => point(bend, if x == 0.0 { 8192.0 / 16383.0 } else { f64::from(x) * 0.5 + 0.5 }),
                     Message::Wheel(x) => point(wheel, x.into()),
                     _ => unreachable!(),
                 }
@@ -1345,6 +1346,102 @@ fn vst3_notes_arrive() {
         }
         assert_eq!(notes::first_difference(&out.0[0], &whole), None, "{length}");
     }
+}
+
+/// What a finger does to a single note: through the note expressions of VST3, and through the hidden knobs that carry MIDI
+#[test]
+fn vst3_every_note_has_a_pitch_of_its_own() {
+    use crate::runtime::touch::Axis;
+    let bowed = || Host::new(product_of::<fingers::Bows>(&fingers::BOWED), &[]);
+    let whole = fingers::plain();
+    let expression = |time, id: i32, axis, to: f32| {
+        let (what, x): (u32, f64) = match axis {
+            Axis::Bend => (abi::TUNING, f64::from(to) / 240.0 + 0.5),
+            Axis::Slide => (abi::BRIGHTNESS, f64::from(to) * 0.5 + 0.5),
+            Axis::Press => (abi::PRESSURE, to.into()),
+        };
+        let e = abi::Event { time, ..abi::Event::of_note(what, id, x) };
+        assert_eq!(e.expression(), (what, id, x));
+        e
+    };
+    for length in [64, 511, 4096] {
+        for is_midi in [false, true] {
+            let mut host = bowed();
+            let mut out = Audio::new(whole.len());
+            for at in (0..whole.len()).step_by(length) {
+                let frames = length.min(whole.len() - at);
+                let (mut list, mut queues): (Vec<abi::Event>, BTreeMap<u32, Points>) = Default::default();
+                let note = |time, kind, channel: u8, key: u8, b, id: i32| abi::Event { time, kind, channel: channel.into(), key: key.into(), b, rest: [0, id as u32, 0], ..abi::Event::default() };
+                let now = |x: &usize| (at..at + frames).contains(x);
+                for (when, message) in fingers::named().iter().filter(|x| !is_midi && now(&x.0)) {
+                    let time = (when - at) as i32;
+                    list.push(match *message {
+                        Message::On { channel, key, force, id } => note(time, abi::NOTE_ON, channel, key, force, id),
+                        Message::Off { channel, key, .. } => note(time, abi::NOTE_OFF, channel.unwrap(), key.unwrap(), 0.0, 0),
+                        Message::Move { id, axis, to, .. } => expression(time, id.unwrap(), axis, to),
+                        _ => unreachable!(),
+                    });
+                }
+                for (when, [status, a, b]) in fingers::bytes().iter().filter(|x| is_midi && now(&x.0)) {
+                    let (time, channel) = ((when - at) as i32, status & 15);
+                    let mut point = |controller, x| queues.entry(hand(&host, channel.into(), controller).unwrap()).or_default().push((time, x));
+                    match status >> 4 {
+                        9 => list.push(note(time, abi::NOTE_ON, channel, *a, 1.0, -1)),
+                        8 => list.push(note(time, abi::NOTE_OFF, channel, *a, 0.0, 0)),
+                        0xb => point((*a).into(), f64::from(*b) / 127.0),
+                        0xd => point(abi::CHANNEL_PRESSURE, f64::from(*a) / 127.0),
+                        _ => point(abi::PITCH_BEND, f64::from(u32::from(*b) << 7 | u32::from(*a)) / 16383.0),
+                    }
+                }
+                let (list, queues) = (events(list), changes(queues));
+                let mut to = out.0.each_mut().map(|c| c[at..].as_mut_ptr());
+                let mut output = bus(2, to.as_mut_ptr());
+                host.process(&mut abi::ProcessData { output_count: 1, outputs: &mut output, in_changes: queues.object(), in_events: list.object(), ..blank(frames as i32) });
+            }
+            assert_eq!(notes::first_difference(&out.0[0], &whole), None, "{length} {is_midi}");
+        }
+    }
+}
+
+/// How the host learns what a single note can do, and which movement of a finger is for what. Only in a product with audio.mpe
+#[test]
+fn vst3_tells_what_a_note_can_do() {
+    let host = Host::new(product_of::<fingers::Bows>(&fingers::BOWED), &[]);
+    let list = query::<_, abi::Expressions>(host.controller, &abi::EXPRESSIONS).unwrap();
+    assert_eq!([(0, 0), (0, 15), (0, 16), (0, -1), (1, 0)].map(|(bus, channel)| call!(list => count(bus, channel))), [3, 3, 0, 0, 0]);
+    let info = |i| ask::<abi::ExpressionInfo>(|to| call!(list => info(0, 2, i, to)));
+    let all: Vec<_> = (0..3).map(|i| info(i).unwrap()).collect();
+    assert_eq!(all.iter().map(|x| (x.id, x.default, x.min, x.max, x.flags)).collect::<Vec<_>>(), [(2, 0.5, 0.0, 1.0, 1), (5, 0.5, 0.0, 1.0, 1), (100_000, 0.0, 0.0, 1.0, 0)]);
+    assert!(info(3).is_none() && info(-1).is_none());
+    let text = |id, x| ask::<[u16; 128]>(|to| call!(list => to_text(0, 0, id, x, to))).map(|t| String::from_utf16_lossy(&t).trim_end_matches('\0').to_string());
+    assert_eq!([text(2, 0.55), text(5, 0.25), text(100_000, 0.75), text(3, 0.5)], [Some("12.00".into()), Some("-0.50".into()), Some("0.75".into()), None]);
+    let value = |id, text: &str| {
+        let wide: Vec<u16> = text.encode_utf16().chain([0]).collect();
+        ask::<f64>(|to| call!(list => from_text(0, 0, id, wide.as_ptr(), to)))
+    };
+    assert_eq!([value(2, "12"), value(5, " -0.5"), value(100_000, "7"), value(2, "x"), value(2, "nan"), value(9, "1")], [Some(0.55), Some(0.25), Some(1.0), None, None, None]);
+    let fingers = query::<_, abi::Fingers>(host.controller, &abi::FINGERS).unwrap();
+    let mut asked = [0, 1, 2, 3].map(|movement| abi::Finger { movement, what: 7 });
+    let mut wanted = abi::FingerList { count: 4, list: asked.as_mut_ptr() };
+    assert_eq!(call!(fingers => fill(0, 3, &mut wanted)), Answer::OK);
+    assert_eq!(asked.map(|x| x.what), [abi::TUNING, abi::BRIGHTNESS, abi::PRESSURE, abi::NOTHING]);
+    assert_eq!([call!(fingers => fill(1, 3, &mut wanted)), call!(fingers => fill(0, 16, &mut wanted)), call!(fingers => fill(0, 0, null_mut()))], [Answer::NO; 3]);
+    call!(list => unknown.release());
+    call!(fingers => unknown.release());
+    // Six more hidden knobs per channel. The numbers of the others stay as they are
+    let list: Vec<_> = (0..call!(host.controller => param_count())).map(|i| ask::<abi::ParamInfo>(|to| call!(host.controller => param_info(i, to))).unwrap()).collect();
+    let hidden: BTreeMap<_, _> = list.iter().filter(|p| p.flags & abi::IS_HIDDEN != 0).map(|p| (p.title, p.id)).collect();
+    assert_eq!(hidden.len(), 66 + 96);
+    let plain = synth();
+    let mut seen = std::collections::BTreeSet::new();
+    for channel in 0..16 {
+        assert_eq!([1, 64, 120, 121, 123].map(|c| hand(&host, channel, c)), [1, 64, 120, 121, 123].map(|c| hand(&plain, channel, c)));
+        for controller in [abi::PITCH_BEND, abi::CHANNEL_PRESSURE, 74, 101, 100, 6] {
+            assert!(seen.insert(hand(&host, channel, controller).unwrap()), "{channel} {controller}");
+        }
+    }
+    assert_eq!([hand(&host, 3, abi::PITCH_BEND), hand(&host, 3, 74)].map(|id| host.value(id.unwrap())), [0.5, 64.0 / 127.0]);
+    assert!(query::<_, abi::Expressions>(plain.controller, &abi::EXPRESSIONS).is_none() && query::<_, abi::Fingers>(plain.controller, &abi::FINGERS).is_none());
 }
 
 #[test]

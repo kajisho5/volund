@@ -33,6 +33,8 @@ pub const PROCESSOR: Id = id([0x4204_3F99, 0xB7DA_453C, 0xA569_E79D, 0x9AAE_C33D
 pub const CONTROLLER: Id = id([0xDCD7_BBE3, 0x7742_448D, 0xA874_AACC, 0x979C_759E]);
 pub const NEEDS: Id = id([0x2A65_4303, 0xEF76_4E3D, 0x95B5_FE83, 0x730E_F6D0]);
 pub const MAPPING: Id = id([0xDF0F_F9F7, 0x49B7_4669, 0xB63A_B732, 0x7ADB_F5E5]);
+pub const EXPRESSIONS: Id = id([0xB7F8_F859, 0x4123_4872, 0x9116_9581, 0x4F37_21A3]);
+pub const FINGERS: Id = id([0xB030_78FF, 0x94D2_4AC8, 0x90CC_D303, 0xD413_3324]);
 pub const EVENTS: Id = id([0x3A2C_4214, 0x3463_49FE, 0xB2C4_F397, 0xB969_5A44]);
 pub const VIEW: Id = id([0x5BC3_2507, 0xD060_49EA, 0xA615_1B52, 0x2B75_5B29]);
 pub const SCALING: Id = id([0x65ED_9690, 0x8AC4_4525, 0x8AAD_EF7A, 0x72EA_703F]);
@@ -450,6 +452,75 @@ pub struct Event {
 }
 pub const NOTE_ON: u16 = 0;
 pub const NOTE_OFF: u16 = 1;
+pub const KEY_PRESSURE: u16 = 3;
+pub const EXPRESSION: u16 = 4;
+impl Event {
+    /// The number of the note at the host, when it is pressed. Less than 0 if it has none
+    pub fn pressed_id(&self) -> i32 {
+        self.rest[1] as i32
+    }
+    /// The value `x` (0 to 1) of one thing about the note with this number
+    pub fn of_note(what: u32, id: i32, x: f64) -> Self {
+        let bits = x.to_bits();
+        let [channel, key] = [what as i16, (what >> 16) as i16];
+        Event { kind: EXPRESSION, channel, key, a: f32::from_bits(id as u32), b: f32::from_bits(bits as u32), rest: [(bits >> 32) as u32, 0, 0], ..Event::default() }
+    }
+    /// For [`EXPRESSION`]: which one it is, the number of the note, the value (0 to 1)
+    pub fn expression(&self) -> (u32, i32, f64) {
+        let value = u64::from(self.b.to_bits()) | u64::from(self.rest[0]) << 32;
+        (u32::from(self.channel as u16) | u32::from(self.key as u16) << 16, self.a.to_bits() as i32, f64::from_bits(value))
+    }
+}
+
+/// What can change in a single note (INoteExpressionController)
+#[repr(C)]
+pub struct Expressions {
+    pub unknown: Unknown,
+    pub count: unsafe extern "system" fn(This, bus: i32, channel: i16) -> i32,
+    pub info: unsafe extern "system" fn(This, bus: i32, channel: i16, index: i32, *mut ExpressionInfo) -> Answer,
+    pub to_text: unsafe extern "system" fn(This, bus: i32, channel: i16, what: u32, value: f64, *mut [u16; 128]) -> Answer,
+    pub from_text: unsafe extern "system" fn(This, bus: i32, channel: i16, what: u32, *const u16, *mut f64) -> Answer,
+}
+/// NoteExpressionTypeInfo
+#[repr(C)]
+pub struct ExpressionInfo {
+    pub id: u32,
+    pub title: [u16; 128],
+    pub short_title: [u16; 128],
+    pub units: [u16; 128],
+    pub unit: i32,
+    pub default: f64,
+    pub min: f64,
+    pub max: f64,
+    pub step_count: i32,
+    pub gap: u32, // the four before this are a structure of their own
+    pub param: u32,
+    pub flags: i32,
+}
+pub const TUNING: u32 = 2; // 0 to 1 is −120 to 120 semitones
+pub const BRIGHTNESS: u32 = 5;
+pub const PRESSURE: u32 = 100_000; // VST3 has no number for it. The first of those that a product may choose
+pub const HAS_MIDDLE: i32 = 1;
+
+/// Which movement of a finger changes what (INoteExpressionPhysicalUIMapping)
+#[repr(C)]
+pub struct Fingers {
+    pub unknown: Unknown,
+    pub fill: unsafe extern "system" fn(This, bus: i32, channel: i16, *mut FingerList) -> Answer,
+}
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct Finger {
+    pub movement: u32, // 0 sideways, 1 along the key, 2 the pressure
+    pub what: u32,
+}
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct FingerList {
+    pub count: u32,
+    pub list: *mut Finger,
+}
+pub const NOTHING: u32 = u32::MAX;
 
 /// Which knob receives a MIDI controller (IMidiMapping)
 #[repr(C)]
@@ -457,6 +528,7 @@ pub struct Mapping {
     pub unknown: Unknown,
     pub assignment: unsafe extern "system" fn(This, bus: i32, channel: i16, controller: i16, *mut u32) -> Answer,
 }
+pub const CHANNEL_PRESSURE: i16 = 128;
 pub const PITCH_BEND: i16 = 129;
 
 /// The form in which a program gets the switch for the replay memory
@@ -525,6 +597,11 @@ mod tests {
             ProcessSetup { 24, sample_size 4, max_frames 8, rate 16 }
             BusBuffers { 24, silence 8, buffers 16 }
             ProcessData { 80, sample_size 4, frames 8, input_count 12, output_count 16, inputs 24, outputs 32, in_changes 40, out_changes 48, in_events 56, out_events 64, context 72 }
+            Expressions { 56, count 24, info 32, to_text 40, from_text 48 }
+            ExpressionInfo { 816, title 4, short_title 260, units 516, unit 772, default 776, min 784, max 792, step_count 800, param 808, flags 812 }
+            Fingers { 32, fill 24 }
+            Finger { 8, what 4 }
+            FingerList { 16, list 8 }
             ParamInfo { 792, title 4, short_title 260, units 516, step_count 772, default 776, unit 784, flags 788 }
             Position { 112, rate 8, project_samples 16, system_time 24, continuous_samples 32, project_beats 40, bar_beats 48, cycle_start 56, cycle_end 64, tempo 72, numerator 80, denominator 84, chord 88, smpte 92, frame_rate 96, next_clock 104 }
         }

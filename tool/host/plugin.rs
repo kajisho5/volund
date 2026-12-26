@@ -41,12 +41,28 @@ pub struct Point {
     pub value: f64,
 }
 
-/// Presses or releases a key
+/// Presses or releases a key, or moves the finger on it
 #[derive(Clone, Copy)]
 pub struct Key {
     pub time: usize,
     pub key: u8,
-    pub force: f32, // how hard it is pressed. 0 means release
+    pub force: f32, // how hard it is pressed. 0 means release. For a movement, where to
+    pub finger: Option<Finger>,
+}
+/// Which movement (audio.mpe)
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Finger {
+    Bend, // semitones
+    Press, // 0 to 1
+    Slide, // −1 to 1
+}
+impl Key {
+    pub fn press(time: usize, key: u8, force: f32) -> Self {
+        Key { time, key, force, finger: None }
+    }
+    pub fn release(time: usize, key: u8) -> Self {
+        Self::press(time, key, 0.0)
+    }
 }
 
 #[derive(Clone, Copy)]

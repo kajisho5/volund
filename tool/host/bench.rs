@@ -1,7 +1,7 @@
 //! The workbench of the checks: puts the same sound and the same knob movements through the plug-in under many conditions
 
 use super::look;
-use super::plugin::{Block, CHANNELS, Done, Key, Module, Param, Plugin, Point, Stop, Transport};
+use super::plugin::{Block, CHANNELS, Done, Finger, Key, Module, Param, Plugin, Point, Stop, Transport};
 use crate::text::say;
 use super::watch::thread_time;
 use std::cell::RefCell;
@@ -67,11 +67,12 @@ impl Sound {
 const NOTE: (f64, f64) = (0.06, 0.56);
 
 /// The notes to play. Where there is sound, they are pressed on top of each other to form chords, and where the sound ends, all of them are released.
-/// The times line up with neither blocks nor the grid. They are decided in seconds and then turned into samples, so it is the same song at every rate
-pub fn phrase(sound: &Sound, rate: f64) -> Vec<Key> {
+/// The times line up with neither blocks nor the grid. They are decided in seconds and then turned into samples, so it is the same song at every rate.
+/// With `moves`, the finger on every key moves as well. The notes stay the same
+pub fn phrase(sound: &Sound, rate: f64, moves: bool) -> Vec<Key> {
     const QUIET: usize = 64; // this many 0s in a row are silence
     const NOTES: [u8; 7] = [0, 3, 5, 7, 10, 12, 15];
-    let (mut r, mut all, mut at) = (Random::new(77), Vec::new(), 0);
+    let (mut r, mut all, mut at, mut hand) = (Random::new(77), Vec::new(), 0, Random::new(78));
     // keys held to the end of the sound are released at its last sample too. Otherwise they would go on sounding in the checks that continue with silence
     let last = sound.frames().saturating_sub(1);
     let is_loud = |i: usize| sound.channels.iter().any(|x| x[i] != 0.0);
@@ -88,22 +89,30 @@ pub fn phrase(sound: &Sound, rate: f64) -> Vec<Key> {
             let key = 41 + NOTES[r.below(NOTES.len())] + 12 * r.below(3) as u8;
             let [force, long, wait] = [0.25 + 0.75 * r.unit(), NOTE.0 + (NOTE.1 - NOTE.0) * r.unit(), 0.03 + 0.12 * r.unit()];
             if sample(time) < last && !held.iter().any(|one| one.1 == key) {
-                all.push(Key { time: sample(time), key, force: force as f32 });
+                all.push(Key::press(sample(time), key, force as f32));
                 held.push((time + long, key));
+                // some fingers are not at rest when the note begins, and some move while it is held or rings out
+                for part in [0.0, 0.0, 0.2, 0.5, 0.8, 1.05].into_iter().filter(|_| moves) {
+                    let (which, x, moved) = (hand.below(3), hand.unit(), sample(time + part * long));
+                    let (finger, to) = [(Finger::Bend, x * 14.0 - 7.0), (Finger::Press, x), (Finger::Slide, x * 2.0 - 1.0)][which];
+                    if moved < last {
+                        all.push(Key { time: moved, key, force: to as f32, finger: Some(finger) });
+                    }
+                }
             }
             time += wait;
             held.retain(|&(off, key)| {
                 let over = off <= time;
                 if over {
-                    all.push(Key { time: sample(off).min(end).min(last), key, force: 0.0 });
+                    all.push(Key::release(sample(off).min(end).min(last), key));
                 }
                 !over
             });
         }
-        all.extend(held.into_iter().map(|(_, key)| Key { time: end.min(last), key, force: 0.0 }));
+        all.extend(held.into_iter().map(|(_, key)| Key::release(end.min(last), key)));
         at = end;
     }
-    all.sort_by_key(|key| (key.time, key.force > 0.0)); // at the same time, releases come first
+    all.sort_by_key(|key| (key.time, key.finger.is_some(), key.finger.is_none() && key.force > 0.0)); // at the same time, releases come first, and movements last
     all
 }
 
@@ -161,11 +170,16 @@ impl Take {
             curve.knots.extend(rest.map(|knot| Knot { time: knot.time - start, value: knot.value }));
             curve
         });
-        // keys that were held at the start are pressed again there
+        // keys that were held at the start are pressed again there, with the finger where it was
         let mut keys: Vec<Key> = Vec::new();
         for key in self.keys.iter().filter(|key| key.time < part.end) {
             if key.time >= start {
                 keys.push(Key { time: key.time - start, ..*key });
+            } else if key.finger.is_some() {
+                keys.retain(|held| (held.key, held.finger) != (key.key, key.finger));
+                if keys.iter().any(|held| held.key == key.key) {
+                    keys.push(Key { time: 0, ..*key });
+                }
             } else if key.force > 0.0 {
                 keys.push(Key { time: 0, ..*key });
             } else {
@@ -216,6 +230,7 @@ pub struct Options {
     pub new: Option<String>,  // the version to record newly
     pub actions: Vec<String>, // the ids of the buttons in the window, in the same order as in the window
     pub saves: bool,          // the product has [[saved]]
+    pub mpe: bool,            // the product receives the movements of each finger
     pub look: look::Wish,     // the window to draw
 }
 
@@ -488,7 +503,7 @@ impl<'a> Bench<'a> {
             let (beat, meter) = (at as f64 / rate * now.tempo / 60.0, f64::from(now.numerator));
             Transport { beat, bar: (beat / meter).floor() * meter, ..now }
         };
-        let keys = if self.notes { phrase(&input, rate) } else { Vec::new() };
+        let keys = if self.notes { phrase(&input, rate, self.options.mpe) } else { Vec::new() };
         Take { input, side, keys, curves: Vec::new(), from, transport: Rc::new(transport) }
     }
 

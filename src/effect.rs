@@ -29,6 +29,9 @@ pub trait Effect: Default + Send + 'static {
     /// Called at the time a note arrives. `process` is split there, so you need not care which sample it was.
     /// If it falls on the start of a cell, this is called after `control`
     fn note(&mut self, _p: &Self::Params, _cx: &Context, _note: &Note) {}
+    /// A finger moves on its key, and the pitch, the pressure or the slide of that one note changes. Only in a product with `audio.mpe = true`.
+    /// It comes at most once in every grid cell for each note, before `control()`, also while a released note still rings
+    fn touch(&mut self, _p: &Self::Params, _cx: &Context, _touch: &Touch) {}
     /// Computes the audio. One call covers 1 to 32 samples and never crosses into the next cell
     fn process(&mut self, p: &Self::Params, b: &mut Block);
     /// The latency in samples. Read right after `prepare`
@@ -109,6 +112,28 @@ pub struct Note {
     pub force: f32,
     /// The MIDI channel (0 to 15)
     pub channel: u8,
+    /// Where the finger already is as the note begins. All three are 0 in a product without `audio.mpe` ([`Touch`])
+    pub bend: f32,
+    /// See [`Touch::press`]
+    pub press: f32,
+    /// See [`Touch::slide`]
+    pub slide: f32,
+}
+
+/// Where the finger is on one key, in a product with `audio.mpe = true`. All three are 0 when nothing is done
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+#[non_exhaustive]
+pub struct Touch {
+    /// The number of the key it belongs to
+    pub key: u8,
+    /// The MIDI channel it belongs to
+    pub channel: u8,
+    /// How far the pitch of this note is bent, in semitones. It comes on top of `cx.bend()`, which is for all notes
+    pub bend: f32,
+    /// How hard the finger presses now (0 to 1)
+    pub press: f32,
+    /// How far it has slid along the key (−1 to 1)
+    pub slide: f32,
 }
 
 impl Note {

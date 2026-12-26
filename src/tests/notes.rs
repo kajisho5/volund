@@ -5,6 +5,9 @@ use crate::effect::Note;
 use crate::runtime::core::make;
 use crate::runtime::engine::{Engine, Io, Place};
 use crate::runtime::keys::{Event, Key, Keys, Message, Now, Tell, next};
+use crate::runtime::touch::Axis;
+
+pub(super) mod fingers;
 
 /// The frame of an instrument has only Bypass and Output
 const fn synth_params() -> [ParamInfo; 6] {
@@ -61,7 +64,7 @@ impl Effect for Chimes {
 }
 
 const fn on(key: u8) -> Message {
-    Message::On { channel: 0, key, force: 1.0 }
+    Message::On { channel: 0, key, force: 1.0, id: -1 }
 }
 const fn off(key: u8) -> Message {
     Message::Off { channel: Some(0), key: Some(key), force: 0.5 }
@@ -69,8 +72,8 @@ const fn off(key: u8) -> Message {
 
 /// Only values that every format can express exactly
 pub(super) const SONG: &[(usize, Message)] = &[
-    (5, on(60)), (5, on(64)), (700, Message::Bend(-0.5)), (803, off(60)), (1500, Message::Wheel(1.0)), (1601, Message::Pedal { channel: 0, down: true }),
-    (1700, off(64)), (1800, on(67)), (2400, off(67)), (3001, Message::Pedal { channel: 0, down: false }), (3100, Message::Bend(0.0)),
+    (5, on(60)), (5, on(64)), (700, Message::Bend { channel: 0, to: -0.5 }), (803, off(60)), (1500, Message::Wheel(1.0)), (1601, Message::Pedal { channel: 0, down: true }),
+    (1700, off(64)), (1800, on(67)), (2400, off(67)), (3001, Message::Pedal { channel: 0, down: false }), (3100, Message::Bend { channel: 0, to: 0.0 }),
     (30011, on(72)), (30640, off(72)), (60000, on(48)), (60000, off(48)), (60000, on(50)),
 ];
 /// The sound played without going through a format
@@ -283,11 +286,17 @@ fn note_pedal() {
 
 #[test]
 fn note_read_from_midi() {
-    assert_eq!(Message::from_midi([0x93, 60, 127]), Some(Message::On { channel: 3, key: 60, force: 1.0 }));
+    assert_eq!(Message::from_midi([0x93, 60, 127]), Some(Message::On { channel: 3, key: 60, force: 1.0, id: -1 }));
     assert_eq!(Message::from_midi([0x90, 60, 0]), Some(Message::Off { channel: Some(0), key: Some(60), force: 0.0 }));
-    assert_eq!([[0xe0, 0, 64], [0xe0, 0, 0], [0xe0, 127, 127]].map(Message::from_midi), [0.0, -1.0, 1.0].map(|x| Some(Message::Bend(x))));
+    assert_eq!([[0xe0, 0, 64], [0xe0, 0, 0], [0xe0, 127, 127]].map(Message::from_midi), [0.0, -1.0, 1.0].map(|to| Some(Message::Bend { channel: 0, to })));
     assert_eq!(Message::from_midi([0xb0, 64, 63]), Some(Message::Pedal { channel: 0, down: false }));
-    assert_eq!([[0xf8, 0, 0], [0xa0, 60, 1], [0xc0, 1, 0], [0xb0, 7, 100], [0, 0, 0]].map(Message::from_midi), [None; 5]);
+    assert_eq!([[0xf8, 0, 0], [0xc0, 1, 0], [0xb0, 7, 100], [0, 0, 0]].map(Message::from_midi), [None; 4]);
+    // What moves a single note, or a channel (docs/spec.md 5.6)
+    let lean = |channel, axis, to| Some(Message::Lean { channel, axis, to });
+    assert_eq!(Message::from_midi([0xa3, 60, 127]), Some(Message::Move { channel: Some(3), key: Some(60), id: None, axis: Axis::Press, to: 1.0 }));
+    assert_eq!([[0xd2, 127, 0], [0xd2, 0, 9]].map(Message::from_midi), [1.0, 0.0].map(|to| lean(2, Axis::Press, to)));
+    assert_eq!([[0xb1, 74, 0], [0xb1, 74, 64], [0xb1, 74, 127]].map(Message::from_midi), [-1.0, 0.0, 1.0].map(|to| lean(1, Axis::Slide, to)));
+    assert_eq!([6, 100, 101].map(|control| Message::from_midi([0xbf, control, 5])), [6, 100, 101].map(|control| Some(Message::Set { channel: 15, control, to: 5 })));
     // No 3 bytes whatever make it crash. The number of sounding notes is always 0 or more
     let mut keys = Keys::new();
     for i in 0..1_u32 << 20 {
@@ -341,7 +350,7 @@ fn note_resting() {
 /// Even if thousands come on one sample, it allocates no memory and loses none
 #[test]
 fn note_many_at_once() {
-    let many: Vec<(usize, Message)> = (0..16).flat_map(|channel| (0..128).map(move |key| (40, Message::On { channel, key, force: 0.5 }))).collect();
+    let many: Vec<(usize, Message)> = (0..16).flat_map(|channel| (0..128).map(move |key| (40, Message::On { channel, key, force: 0.5, id: -1 }))).collect();
     let mut deck = Deck::new();
     deck.play(9600, &[], 480); // from a state of rest
     let y = deck.play(480, &many, 480);
@@ -354,10 +363,10 @@ fn note_many_at_once() {
 #[test]
 fn note_movement_of_the_pitch_bend() {
     let mut wheels = crate::runtime::keys::Wheels::default();
-    wheels.take(Message::Bend(1.0), 48000.0);
+    wheels.take(Message::Bend { channel: 0, to: 1.0 }, 48000.0);
     let all: Vec<f32> = (0..300).map(|i| wheels.bend.at(i)).collect();
     assert!(all.windows(2).all(|x| (0.0..0.01).contains(&(x[1] - x[0]))) && all[0] == 0.0 && all[240] == 2.0 && all[299] == 2.0, "{:?}", &all[..4]);
-    wheels.take(Message::Bend(f32::NAN), 48000.0);
+    wheels.take(Message::Bend { channel: 0, to: f32::NAN }, 48000.0);
     assert!(wheels.bend.at(240) == 0.0);
 }
 
@@ -385,10 +394,10 @@ impl Slot {
     }
     fn message(time: usize, message: Message) -> Self {
         match message {
-            Message::On { channel, key, force } => Slot::note(time, abi::NOTE_ON, key.into(), channel.into(), force.into()),
+            Message::On { channel, key, force, .. } => Slot::note(time, abi::NOTE_ON, key.into(), channel.into(), force.into()),
             Message::Off { key, force, .. } => Slot::note(time, abi::NOTE_OFF, key.map_or(-1, Into::into), 0, force.into()),
             Message::Pedal { channel, down } => Slot::midi(time, [0xb0 | channel, 64, if down { 127 } else { 0 }]),
-            Message::Bend(x) => Slot::midi(time, [0xe0, 0, (64.0 + 64.0 * x) as u8]),
+            Message::Bend { to: x, .. } => Slot::midi(time, [0xe0, 0, (64.0 + 64.0 * x) as u8]),
             Message::Wheel(x) => Slot::midi(time, [0xb0, 1, (x * 127.0) as u8]),
             _ => unreachable!(),
         }

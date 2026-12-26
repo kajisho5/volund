@@ -6,6 +6,7 @@ use crate::memory::NoMemory;
 use crate::runtime::core::{Core, Fresh, Lanes};
 use crate::runtime::frame::Frame;
 use crate::runtime::keys::{Event, Keys, Message, Wheels};
+use super::touch::Touches;
 use crate::runtime::reels::NOWHERE;
 use crate::runtime::replay::{Plan, Replay, Rest, Rows, Use, WORTH};
 use crate::runtime::rest::{self, Do, State, Turn};
@@ -122,9 +123,10 @@ pub(crate) struct Engine {
     watched: bool,               // whether the window watches this block
     drop: Option<usize>,         // the first of the readouts of gain reduction
     presses: Box<[u8]>,          // for each button, how many presses have not reached the product yet
-    pressing: bool,              // whether there are any
+    pressing: bool,              // whether there are any, or a finger moves on a key
     handed: bool,                // handed over in this cell
     keys: Option<Keys>,          // only for products that take notes
+    touches: Option<Box<Touches>>, // only for products with audio.mpe
     notes: Vec<Note>,            // notes that have not reached the product yet. They are handed over just before the next sample. The room is taken at the beginning
     noted: bool,                 // whether there are any
     sounding: u32,               // the number of keys whose release the product has not been told yet. While it is not 0, there is no rest
@@ -166,7 +168,7 @@ impl Engine {
             bar: 0.0, song: 0, count: -1, transport: Transport::default(), stale: false, tail: 0.0, tail_tempo: 0.0, faults: 0,
             rows: Rows([[0.0; GRID]; MAX_CHANNELS * 2]), spare: Spare([[0.0; GRID]; MAX_CHANNELS]), replay: None,
             wire: None, watched: false, drop, presses: vec![0; info.actions.len()].into(), pressing: false, handed: false,
-            keys: info.notes.then(Keys::new), notes: Vec::with_capacity(if info.notes { NOTES + 1 + MOST } else { 0 }), noted: false, sounding: 0,
+            keys: info.notes.then(Keys::new), touches: (info.notes && info.mpe).then(|| Box::new(Touches::new())), notes: Vec::with_capacity(if info.notes { NOTES + 1 + MOST } else { 0 }), noted: false, sounding: 0,
             #[cfg(test)]
             short: [0; 2],
         }
@@ -276,9 +278,13 @@ impl Engine {
     pub(crate) fn waiting(&self) -> u32 {
         self.presses.iter().enumerate().map(|(i, &n)| u32::from(n > 0) << i).sum()
     }
-    /// Hands over the presses at the control() that comes right after, one of each. While remembered sound is returned, goes back to computing first
+    /// Hands over the presses at the control() that comes right after, one of each. While remembered sound is returned, goes back to computing first.
+    /// The movements on the keys go to the product here too
     #[cold]
     fn hand_over(&mut self) {
+        if let Some(touches) = &mut self.touches {
+            touches.step(|touch| self.core.touch(touch));
+        }
         if let Some(replay) = &mut self.replay
             && !replay.come_back(&mut self.core)
         {
@@ -286,7 +292,7 @@ impl Engine {
         }
         self.core.press(self.waiting());
         self.presses.iter_mut().for_each(|n| *n = n.saturating_sub(1));
-        self.pressing = self.waiting() != 0;
+        self.pressing = self.waiting() != 0 || self.touches.as_ref().is_some_and(|touches| touches.is_moving());
         self.handed = true;
     }
 
@@ -297,13 +303,26 @@ impl Engine {
         if self.keys.is_none() {
             return;
         }
-        self.core.wheels().take(message, self.rate);
+        let is_for_all = self.touches.as_mut().is_none_or(|touches| {
+            let is_for_all = touches.take(message, self.rate);
+            self.pressing |= touches.is_moving();
+            is_for_all
+        });
+        if is_for_all {
+            self.core.wheels().take(message, self.rate);
+        }
         if self.notes.len() > NOTES {
             self.tell_notes(); // this many never come within one sample. Even so, hand them over early so that none is lost
         }
         let bypass = self.state == State::Bypassed;
         let Some(keys) = &mut self.keys else { return };
-        keys.take(message, bypass, |note| self.notes.push(note));
+        let id = if let Message::On { id, .. } = message { id } else { -1 };
+        keys.take(message, bypass, |note| {
+            if let Some(touches) = &mut self.touches {
+                touches.tell(&note, id);
+            }
+            self.notes.push(note);
+        });
         self.sounding = keys.sounding();
         self.noted = !self.notes.is_empty();
     }
@@ -313,7 +332,12 @@ impl Engine {
         if self.state != State::Running {
             return self.forget_notes(Event::Bypass);
         }
-        self.notes.drain(..).for_each(|note| self.core.note(&note));
+        for mut note in self.notes.drain(..) {
+            if let Some(touches) = &mut self.touches {
+                touches.fill(&mut note);
+            }
+            self.core.note(&note);
+        }
         self.noted = false;
     }
     /// For when the sound of the product was cleared too. Forgets the keys that were held
@@ -322,6 +346,9 @@ impl Engine {
         if let Some(keys) = &mut self.keys {
             keys.all(event, self.state == State::Bypassed);
             (self.noted, self.sounding) = (false, keys.sounding());
+        }
+        if let Some(touches) = &mut self.touches {
+            touches.forget();
         }
     }
 
@@ -384,6 +411,9 @@ impl Engine {
         if self.keys.is_some() {
             self.forget_notes(Event::Stop);
             *self.core.wheels() = Wheels::default();
+            if let Some(touches) = &mut self.touches {
+                touches.rest();
+            }
         }
         self.read_tail();
     }

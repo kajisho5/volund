@@ -247,11 +247,13 @@ fn process(&mut self, _: &Params, b: &mut Block) {
 
 | 部品 | 使い方 | すること |
 | --- | --- | --- |
-| `Voices<V, 16>` | `play(note)`、`each(…)`、`next()` → 左右 | 音符を、16 個までの声に振り分けて足す。足りなければ、離された古い声から譲る。`play()` は、鳴り始めた声を返す |
+| `Voices<V, 16>` | `play(note)`、`touch(touch)`、`each(…)`、`next()` → 左右 | 音符を、16 個までの声に振り分けて足す。足りなければ、離された古い声から譲る。`play()` は、鳴り始めた声を返す |
 | `Envelope` | `set(attack, decay, hold, release)`、`start()`・`release()`、`next()` → 0〜1、`now()` | 音の出入り。長さはミリ秒、`hold` は押している間に落ち着く高さ（0〜1） |
 | `Osc` | `Osc::new(turn)`、`sine(step, bend)`・`saw(step)`・`square(step)` → −1〜1 | 回り続ける波。`step` は、高さ ÷ サンプルレート。のこぎりと四角は、角を丸めてにごりを抑える |
 
 `Voice` に書くのは、`prepare(s)`、`start(note)`、`release()`、`next()`（左右）、`done()`（もう聞こえないか）の 5 つ。声は使い回すので、`start()` で全部を初めに戻す。
+
+`audio.mpe = true` なら、1 音だけを曲げる、押し込む、すべらせることができる。製品の `touch()` で `Voices` の `touch(touch)` を呼び、声に 6 つ目の `touch(touch)` を書く。`start()` のすぐあとと、指が動くたびに呼ばれる。高さは、`touch.bend` を `cx.bend()` に足して決める。`touch.press` と `touch.slide` を何に使うかは自由。
 
 つまみの値は、`control()` で `each()` から全部の声に、`note()` で `play()` が返した声に渡す。片方だけだと、格子の途中で鳴り始めた声が、前の設定のまま始まる。
 

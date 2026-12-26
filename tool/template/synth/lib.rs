@@ -13,6 +13,7 @@ struct Key {
     rate: f32,
     hz: f32,
     force: f32,
+    touch: Touch,
     steps: [f32; 2],
     saws: [Osc; 2],
     size: Envelope,
@@ -25,10 +26,11 @@ impl Key {
     fn set(&mut self, p: &Params, cx: &Context) {
         self.size.set(p.attack.now(), 600.0, 0.75, p.release.now());
         self.snap.set(1.0, 350.0, 0.0, 200.0);
-        let step = self.hz * (cx.bend() / 12.0).exp2() / self.rate;
+        let step = self.hz * ((cx.bend() + self.touch.bend) / 12.0).exp2() / self.rate;
         let apart = (p.apart.now() / 2400.0).exp2();
         self.steps = [step / apart, step * apart];
-        let open = self.snap.now() * p.snap.now() * 0.05 * self.force; // {{オクターブ|octaves}}
+        let finger = 2.0 * self.touch.press + self.touch.slide;
+        let open = self.snap.now() * p.snap.now() * 0.05 * self.force + finger; // {{オクターブ|octaves}}
         self.filter.low_pass((p.cutoff.now() * open.exp2()).min(16000.0), 1.1);
     }
 }
@@ -49,6 +51,10 @@ impl Voice for Key {
         self.filter.reset();
         self.size.start();
         self.snap.start();
+    }
+    /// {{この鍵の上の指の動き。start() のすぐあとと、動くたびに届く|Where the finger is on this key: right after start(), and whenever it moves}}
+    fn touch(&mut self, touch: &Touch) {
+        self.touch = *touch;
     }
     fn release(&mut self) {
         self.size.release();
@@ -90,6 +96,11 @@ impl Effect for @CLASS@ {
         if let Some(key) = self.keys.play(note) {
             key.set(p, cx);
         }
+    }
+
+    /// {{1 音ごとに曲げる、押し込む、すべらせる（MPE の鍵盤や、DAW の 1 音ごとの線）|One note is bent, pressed or slid, by an MPE keyboard or a line drawn for that note in the DAW}}
+    fn touch(&mut self, _: &Params, _: &Context, touch: &Touch) {
+        self.keys.touch(touch);
     }
 
     fn process(&mut self, _: &Params, b: &mut Block) {

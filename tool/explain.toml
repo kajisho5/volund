@@ -370,6 +370,21 @@ fix = [
 example = """
 volund temper --only S05,S10,S17,S18"""
 
+[S20]
+title = ["1 音だけを曲げても、音が変わらない", "Bending a single note changes nothing"]
+why = [
+  "audio.mpe = true と書いてあるが、製品が 1 音ごとの高さを読んでいない。DAW と鍵盤には「1 音ごとに動かせる」と伝わるのに、動かしても何も起きない。",
+  "audio.mpe is true, but the product does not read the pitch of the single note. The DAW and the keyboard are told that each note can be moved, and moving one does nothing.",
+]
+fix = [
+  "touch() で、声の部品（Voices）に渡す。声の側では、touch.bend を cx.bend() に足して高さを決める。使わないなら audio.mpe を消す。",
+  "Pass it on to Voices in touch(). In the voice, add touch.bend to cx.bend() for the pitch. If the product does not use it, remove audio.mpe.",
+]
+example = """
+fn touch(&mut self, _: &Params, _: &Context, touch: &Touch) {
+    self.voices.touch(touch);
+}"""
+
 [S19]
 title = ["窓のボタンを押したあとの動きがおかしい", "Pressing a button in the window does not work as it should"]
 why = [

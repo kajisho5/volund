@@ -9,10 +9,11 @@ use crate::runtime::denormals::NoDenormals;
 use crate::runtime::engine::{Io, Place};
 use crate::runtime::inspect::{INSPECTOR, Inspector};
 use crate::runtime::instance::{ASK_DIRTY, ASK_REPORT, ASK_RESTART, Instance, Product, Stage, catch_panics, lock, shielded};
-use crate::runtime::keys::Message;
+use crate::runtime::keys::{Message, around};
 use crate::runtime::state::read_state;
 use crate::runtime::text::{copy_text, to_utf16};
 use crate::runtime::thread;
+use crate::runtime::touch::Axis;
 use abi::{Answer, Object};
 use std::ffi::c_void;
 use std::marker::PhantomData;
@@ -51,26 +52,47 @@ fn from_normal(p: &ParamInfo, v: f64) -> f64 {
 const HANDS: u32 = 0x4D49_0000;
 const EACH: [(i16, &str); 4] = [(64, "Pedal"), (120, "Sound off"), (121, "Reset controllers"), (123, "Notes off")];
 const HAND_COUNT: u32 = 2 + 16 * EACH.len() as u32;
+/// After those, in products with audio.mpe, 6 more per channel. There every channel has a pitch bend of its own
+const MORE: [(i16, &str); 6] = [(abi::PITCH_BEND, "Pitch bend"), (abi::CHANNEL_PRESSURE, "Pressure"), (74, "Slide"), (101, "Setting"), (100, "Setting, fine"), (6, "Value")];
+const MORE_COUNT: u32 = 16 * MORE.len() as u32;
 
 /// Only in products that receive notes
 fn hands(it: &Instance) -> u32 {
-    if it.info().notes { HAND_COUNT } else { 0 }
+    match (it.info().notes, it.info().mpe) {
+        (false, _) => 0,
+        (true, false) => HAND_COUNT,
+        (true, true) => HAND_COUNT + MORE_COUNT,
+    }
+}
+/// Which channel, and which controller of the list
+fn each_hand(hand: u32) -> Option<(u8, (i16, &'static str))> {
+    let k = hand.checked_sub(2)?;
+    let (k, list) = k.checked_sub(HAND_COUNT - 2).map_or((k, &EACH[..]), |k| (k, &MORE[..]));
+    let k = k as usize;
+    Some(((k / list.len()) as u8, list[k % list.len()]))
 }
 fn hand_of(it: &Instance, param: u32) -> Option<u32> {
     param.checked_sub(HANDS).filter(|hand| *hand < hands(it))
 }
 fn hand_name(hand: u32) -> String {
-    match hand.checked_sub(2) {
+    match each_hand(hand) {
         None => ["Pitch bend", "Mod wheel"][hand as usize].into(),
-        Some(k) => format!("{} {}", EACH[k as usize % EACH.len()].1, k as usize / EACH.len() + 1),
+        Some((channel, (_, name))) => format!("{name} {}", channel + 1),
     }
 }
 fn hand_default(hand: u32) -> f64 {
-    if hand == 0 { 0.5 } else { 0.0 }
+    match each_hand(hand) {
+        None if hand == 0 => 0.5,
+        Some((_, (abi::PITCH_BEND, _))) => 0.5,
+        Some((_, (74, _))) => 64.0 / 127.0,
+        _ => 0.0,
+    }
 }
-fn hand_for(channel: i16, controller: i16) -> Option<u32> {
+fn hand_for(channel: i16, controller: i16, mpe: bool) -> Option<u32> {
     let channel = u32::try_from(channel).ok().filter(|channel| *channel < 16)?;
+    let more = MORE.iter().position(|x| mpe && x.0 == controller);
     match controller {
+        _ if more.is_some() => more.map(|k| HAND_COUNT + channel * MORE.len() as u32 + k as u32),
         abi::PITCH_BEND => Some(0),
         1 => Some(1),
         _ => EACH.iter().position(|x| x.0 == controller).map(|k| 2 + channel * EACH.len() as u32 + k as u32),
@@ -78,18 +100,47 @@ fn hand_for(channel: i16, controller: i16) -> Option<u32> {
 }
 /// A hidden knob became `x` (0 to 1)
 fn hand_message(hand: u32, x: f64) -> Message {
-    let Some(k) = hand.checked_sub(2) else {
-        // The middle arrives as 8192/16383, so it is corrected to exactly 0
-        return if hand == 1 { Message::Wheel(x as f32) } else { Message::Bend(if (x - 0.5).abs() < 1.0 / 16383.0 { 0.0 } else { (x * 2.0 - 1.0) as f32 }) };
+    // The middle arrives as 8192/16383, so it is corrected to exactly 0
+    let bend = |channel| Message::Bend { channel, to: if (x - 0.5).abs() < 1.0 / 16383.0 { 0.0 } else { (x * 2.0 - 1.0) as f32 } };
+    let seven = (x * 127.0).round() as u8;
+    let Some((channel, (controller, _))) = each_hand(hand) else {
+        return if hand == 1 { Message::Wheel(x as f32) } else { bend(0) };
     };
-    let channel = (k / EACH.len() as u32) as u8;
-    match EACH[k as usize % EACH.len()].0 {
+    match controller {
+        abi::PITCH_BEND => bend(channel),
+        abi::CHANNEL_PRESSURE => Message::Lean { channel, axis: Axis::Press, to: x as f32 },
+        74 => Message::Lean { channel, axis: Axis::Slide, to: around(seven.into(), 64) },
+        6 | 100 | 101 => Message::Set { channel, control: controller as u8, to: seven },
         64 => Message::Pedal { channel, down: x >= 0.5 },
         120 => Message::Cut { channel: Some(channel), key: None },
         121 => Message::Calm { channel },
         _ => Message::Off { channel: Some(channel), key: None, force: 0.0 },
     }
 }
+
+/// None for a key or channel that does not exist, and for what products do not receive
+fn note(e: &abi::Event) -> Option<Message> {
+    if e.kind == abi::EXPRESSION {
+        let (what, id, x) = e.expression();
+        let (axis, to) = match what {
+            abi::TUNING => (Axis::Bend, (x - 0.5) * 240.0),
+            abi::BRIGHTNESS => (Axis::Slide, x * 2.0 - 1.0),
+            abi::PRESSURE => (Axis::Press, x),
+            _ => return None,
+        };
+        return Some(Message::Move { channel: None, key: None, id: Some(id), axis, to: to as f32 });
+    }
+    let (Ok(channel @ 0..=15), Ok(key @ 0..=127)) = (u8::try_from(e.channel), u8::try_from(e.key)) else { return None };
+    match e.kind {
+        abi::NOTE_ON => Some(Message::On { channel, key, force: e.b, id: e.pressed_id() }),
+        abi::NOTE_OFF => Some(Message::Off { channel: Some(channel), key: Some(key), force: e.a }),
+        abi::KEY_PRESSURE => Some(Message::Move { channel: Some(channel), key: Some(key), id: None, axis: Axis::Press, to: e.a }),
+        _ => None,
+    }
+}
+
+/// What the host can change in a single note: its number in VST3, the name, the unit, the value at rest. In the order of the movements of a finger
+const EXPRESSIONS: [(u32, &str, &str, f64); 3] = [(abi::TUNING, "Pitch", "st", 0.5), (abi::BRIGHTNESS, "Slide", "", 0.5), (abi::PRESSURE, "Pressure", "", 0.0)];
 
 /// The notes and controllers that arrived in this block. Taken out in order of time
 struct Notes {
@@ -135,8 +186,9 @@ impl Notes {
             }
         }
     }
+    /// At the same time, the value of a setting (6) comes after the choice of which one (101 and 100). They are different knobs, so their order is lost
     fn sort(&mut self) {
-        self.hands.sort_unstable_by_key(|(time, order, _)| (*time, *order));
+        self.hands.sort_unstable_by_key(|(time, order, message)| (*time, matches!(message, Message::Set { control: 6, .. }), *order));
     }
     fn read(&mut self) {
         self.note = None;
@@ -145,14 +197,9 @@ impl Notes {
             // SAFETY: events lives during this block
             let answer = unsafe { ((*(*self.events).table).get)(self.events.cast(), self.next, &mut e) };
             self.next += 1;
-            let (Ok(channel @ 0..=15), Ok(key @ 0..=127)) = (u8::try_from(e.channel), u8::try_from(e.key)) else { continue };
-            self.note = match e.kind {
-                _ if answer != Answer::OK => None,
-                abi::NOTE_ON => Some(Message::On { channel, key, force: e.b }),
-                abi::NOTE_OFF => Some(Message::Off { channel: Some(channel), key: Some(key), force: e.a }),
-                _ => None,
+            if answer == Answer::OK {
+                self.note = note(&e).map(|message| (e.time.max(0) as usize, message));
             }
-            .map(|message| (e.time.max(0) as usize, message));
         }
     }
     /// The next one before `to`. At the same time, the controller comes first
@@ -395,6 +442,8 @@ struct Component {
     inspect: *const abi::Inspect,
     switch: *const abi::Switch,
     mapping: *const abi::Mapping,
+    expressions: *const abi::Expressions,
+    fingers: *const abi::Fingers,
     references: AtomicU32,
     inspector: Inspector,
     replay: ReplaySwitch,
@@ -415,6 +464,8 @@ const NEEDS: usize = offset_of!(Component, needs);
 const INSPECT: usize = offset_of!(Component, inspect);
 const SWITCH: usize = offset_of!(Component, switch);
 const MAPPING: usize = offset_of!(Component, mapping);
+const EXPRESS: usize = offset_of!(Component, expressions);
+const FINGERS: usize = offset_of!(Component, fingers);
 
 impl Component {
     /// The reference count is 1
@@ -431,6 +482,8 @@ impl Component {
             inspect: &raw const INSPECT_TABLE,
             switch: &raw const SWITCH_TABLE,
             mapping: &raw const MAPPING_TABLE,
+            expressions: &raw const EXPRESSIONS_TABLE,
+            fingers: &raw const FINGERS_TABLE,
             references: AtomicU32::new(1),
             inspector,
             replay,
@@ -718,6 +771,19 @@ unsafe fn give<T>(to: *mut T, answer: Option<T>) -> Answer {
     Answer::OK
 }
 
+/// None for null
+///
+/// # Safety
+/// `text` is null or ends with a 0. Nothing past the 0 is read
+unsafe fn read_wide(text: *const u16) -> Option<String> {
+    if text.is_null() {
+        return None;
+    }
+    // SAFETY: as the caller promised
+    let units: Vec<u16> = (0..128).map(|k| unsafe { text.add(k).read_unaligned() }).take_while(|unit| *unit != 0).collect();
+    Some(String::from_utf16_lossy(&units))
+}
+
 fn wide<const N: usize>(from: &str) -> [u16; N] {
     let mut to = [0; N];
     to_utf16(&mut to, from);
@@ -745,12 +811,15 @@ macro_rules! methods {
 unsafe extern "system" fn query<const FACE: usize>(this: *mut c_void, id: *const abi::Id, to: *mut *mut c_void) -> Answer {
     // SAFETY: the same as in methods!. id and to are correct ones that the host prepared
     unsafe {
+        let info = (*this.byte_sub(FACE).cast::<Component>()).unit.it.info();
         let face = match id.read_unaligned() {
             abi::UNKNOWN | abi::PLUGIN_BASE | abi::COMPONENT => COMPONENT,
             abi::PROCESSOR => PROCESSOR,
             abi::CONTROLLER => CONTROLLER,
             abi::NEEDS => NEEDS,
-            abi::MAPPING if (*this.byte_sub(FACE).cast::<Component>()).unit.it.info().notes => MAPPING,
+            abi::MAPPING if info.notes => MAPPING,
+            abi::EXPRESSIONS if info.mpe => EXPRESS,
+            abi::FINGERS if info.mpe => FINGERS,
             id if id == *INSPECTOR => INSPECT,
             id if id == *REPLAY_SWITCH => SWITCH,
             _ => {
@@ -934,9 +1003,69 @@ methods! {
     // ---- Knobs ----
 
     fn assignment(me, bus: i32, channel: i16, controller: i16, to: *mut u32) -> Answer {
-        let hand = hand_for(channel, controller).filter(|_| bus == 0 && me.unit.it.info().notes);
+        let hand = hand_for(channel, controller, me.unit.it.info().mpe).filter(|_| bus == 0 && me.unit.it.info().notes);
         // SAFETY: as written above
         hand.map_or(Answer::NO, |hand| unsafe { give(to, Some(HANDS + hand)) })
+    }
+    fn expression_count(me, bus: i32, channel: i16) -> i32 {
+        if me.unit.it.info().mpe && bus == 0 && (0..16).contains(&channel) { EXPRESSIONS.len() as i32 } else { 0 }
+    }
+    fn expression_info(_me, bus: i32, channel: i16, index: i32, to: *mut abi::ExpressionInfo) -> Answer {
+        let one = usize::try_from(index).ok().and_then(|i| EXPRESSIONS.get(i)).filter(|_| bus == 0 && (0..16).contains(&channel));
+        let info = one.map(|(id, name, units, default)| abi::ExpressionInfo {
+            id: *id,
+            title: wide(name),
+            short_title: wide(name),
+            units: wide(units),
+            unit: 0,
+            default: *default,
+            min: 0.0,
+            max: 1.0,
+            step_count: 0,
+            gap: 0,
+            param: u32::MAX,
+            flags: if *default > 0.0 { abi::HAS_MIDDLE } else { 0 },
+        });
+        // SAFETY: as written above
+        unsafe { give(to, info) }
+    }
+    fn expression_text(_me, _bus: i32, _channel: i16, what: u32, value: f64, to: *mut [u16; 128]) -> Answer {
+        let text = match what {
+            abi::TUNING => format!("{:.2}", (value - 0.5) * 240.0),
+            abi::BRIGHTNESS => format!("{:.2}", value * 2.0 - 1.0),
+            abi::PRESSURE => format!("{value:.2}"),
+            _ => return Answer::NO,
+        };
+        // SAFETY: as written above
+        unsafe { give(to, Some(wide(&text))) }
+    }
+    fn expression_value(_me, _bus: i32, _channel: i16, what: u32, text: *const u16, to: *mut f64) -> Answer {
+        // SAFETY: as written above
+        let x = unsafe { read_wide(text) }.and_then(|text| text.trim().parse::<f64>().ok()).filter(|x| x.is_finite());
+        let value = x.and_then(|x| match what {
+            abi::TUNING => Some(x / 240.0 + 0.5),
+            abi::BRIGHTNESS => Some(x * 0.5 + 0.5),
+            abi::PRESSURE => Some(x),
+            _ => None,
+        });
+        // SAFETY: as written above
+        unsafe { give(to, value.map(|x| x.clamp(0.0, 1.0))) }
+    }
+    // the movements of a finger are numbered in the order of EXPRESSIONS
+    fn fill_fingers(me, bus: i32, channel: i16, to: *mut abi::FingerList) -> Answer {
+        if !me.unit.it.info().mpe || bus != 0 || !(0..16).contains(&channel) || to.is_null() {
+            return Answer::NO;
+        }
+        // SAFETY: the host prepared a list of as many as it says
+        unsafe {
+            let abi::FingerList { count, list } = to.read_unaligned();
+            for i in 0..if list.is_null() { 0 } else { count as usize } {
+                let mut finger = list.add(i).read_unaligned();
+                finger.what = EXPRESSIONS.get(finger.movement as usize).map_or(abi::NOTHING, |x| x.0);
+                list.add(i).write_unaligned(finger);
+            }
+        }
+        Answer::OK
     }
     fn param_count(me) -> i32 { (me.unit.it.info().params.len() as u32 + hands(&me.unit.it)) as i32 }
     fn param_info(me, index: i32, to: *mut abi::ParamInfo) -> Answer {
@@ -977,12 +1106,8 @@ methods! {
         unsafe { give(to, Some(wide(&p.format(from_normal(p, value))))) }
     }
     fn from_text(me, param: u32, text: *const u16, to: *mut f64) -> Answer {
-        if text.is_null() {
-            return Answer::NO;
-        }
-        // SAFETY: as written above. Nothing past the final 0 is read
-        let units: Vec<u16> = (0..128).map(|k| unsafe { text.add(k).read_unaligned() }).take_while(|unit| *unit != 0).collect();
-        let text = String::from_utf16_lossy(&units);
+        // SAFETY: as written above
+        let Some(text) = (unsafe { read_wide(text) }) else { return Answer::NO };
         let x = match me.unit.it.index_of(param) {
             Some(i) => me.unit.it.param(i).parse(&text).map(|x| to_normal(me.unit.it.param(i), x)),
             None => hand_of(&me.unit.it, param).and_then(|_| text.trim().parse().ok()).filter(|x| (0.0..=1.0).contains(x)),
@@ -1074,6 +1199,14 @@ static CONTROLLER_TABLE: abi::Controller = abi::Controller {
     create_view: create_view::<CONTROLLER>,
 };
 static NEEDS_TABLE: abi::Needs = abi::Needs { unknown: unknown::<NEEDS>(), needs: needs::<NEEDS> };
+static EXPRESSIONS_TABLE: abi::Expressions = abi::Expressions {
+    unknown: unknown::<EXPRESS>(),
+    count: expression_count::<EXPRESS>,
+    info: expression_info::<EXPRESS>,
+    to_text: expression_text::<EXPRESS>,
+    from_text: expression_value::<EXPRESS>,
+};
+static FINGERS_TABLE: abi::Fingers = abi::Fingers { unknown: unknown::<FINGERS>(), fill: fill_fingers::<FINGERS> };
 static MAPPING_TABLE: abi::Mapping = abi::Mapping { unknown: unknown::<MAPPING>(), assignment: assignment::<MAPPING> };
 static INSPECT_TABLE: abi::Inspect = abi::Inspect { unknown: unknown::<INSPECT>(), inspector: inspector::<INSPECT> };
 static SWITCH_TABLE: abi::Switch = abi::Switch { unknown: unknown::<SWITCH>(), replay_switch: replay_switch::<SWITCH> };

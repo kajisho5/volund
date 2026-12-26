@@ -41,7 +41,7 @@ volund temper             # できたものを検査する。--quick なら短�
 | `formats.build` | `["clap", "vst3", "au"]` | 今の OS で作れないものは、理由を出して飛ばす。`"app"` を足すと、DAW なしで動くプログラムも作る（`build/app/`。仕様書 25 章） |
 | `build.core`、`build.linker` | `"rust"`、`"volund"` | `core = "c"`：音の計算を、`src/lib.rs` でなく C・C++・Zig で書く。`volund new key-duck --core c`（または `cpp`・`zig`）で始め、`volund docs spec 6.9` を読む。`linker = "system"` は、C や C++ のライブラリを取り込む製品だけ。この PC の道具（Linux なら gcc）でつなぐ |
 | `audio.layouts` | `["mono", "stereo"]` | 使えるチャンネル数。入力と出力は同じ数になる。`["stereo"]` なら、いつも 2 チャンネル |
-| `audio.sidechain`・`audio.midi_in` | `false` | 2 つ目の入力（`b.side`）を付ける。エフェクトでも音符を受け取る（楽器には要らない） |
+| `audio.sidechain`・`audio.midi_in`・`audio.mpe` | `false` | 2 つ目の入力（`b.side`）を付ける。エフェクトでも音符を受け取る（楽器には要らない）。1 音ごとに、高さ・押す強さ・すべらせを持つ |
 | `audio.replay` | `true` | 重い製品では、同じ所の 2 回目から、覚えた音を返す（4 章の「記憶」）。`false` で、いつも計算する |
 | `frame.mix`・`frame.output` | `false` | Mix（`volund.mix`、0〜100 %。初めは 100 %。`mix = 35` のように書けば、その値から）と、Output（`volund.output`、−24〜24 dB、初めは 0）を付ける |
 | `frame.autogain`・`frame.delta` | `false` | 処理の前と後で聞こえる大きさをそろえるスイッチ（`volund.autogain`）と、処理で変わった分だけを聴くスイッチ（`volund.delta`）を付ける |
@@ -89,7 +89,7 @@ Rust では、`id` の「.」が `_` になる（`filter.type` は `p.filter_typ
 | --- | --- | --- |
 | `fn process(&mut self, p, b: &mut Block)`（必須） | 1〜32 サンプルごと。1 つの格子が何回かに分かれることもある | 出力を全部書く |
 | `fn control(&mut self, p, cx: &Context)` | 格子の頭で 1 回。`process()` の前。`reset()` のすぐ前にも 1 回 | つまみから係数を計算する |
-| `fn note(&mut self, p, cx: &Context, note: &Note)` | 音符の時刻。`process()` はそこで区切られる | `note.on` なら押された、違えば離された。`note.key`・`note.hz()`・`note.force`（0〜1）。和音は `volund::dsp::Voices` に渡す。ペダルは VOLUND が受け持つ。ベンドは `cx.bend()`（半音） |
+| `fn note(&mut self, p, cx: &Context, note: &Note)` | 音符の時刻。`process()` はそこで区切られる | `note.on` なら押された、違えば離された。`note.key`・`note.hz()`・`note.force`（0〜1）。和音は `volund::dsp::Voices` に渡す。ペダルは VOLUND が受け持つ。ベンドは `cx.bend()`（半音）。`audio.mpe` なら、`fn touch(&mut self, p, cx, touch: &Touch)` も書いて `Voices::touch()` に渡す。1 音ごとの `touch.bend`（半音。`cx.bend()` に足す）・`touch.press`（0〜1）・`touch.slide`（−1〜1） |
 | `fn reset(&mut self)` | `prepare()` のあと、止めた・飛んだとき、休み・Bypass・記憶から戻るとき | 音の記憶を全部、最初に戻す |
 | `fn prepare(&mut self, p, s: &Setup)` | 始まる前。サンプルレートや `restart` のつまみが変わったときも | 置き場を受け取り、レートで決まるものを計算する |
 | `fn latency(&self, p) -> usize` | `prepare()` のすぐあとに 1 回 | 遅延のサンプル数を返す。既定 0 |
@@ -277,7 +277,7 @@ volund::plugin!(KeyDuck);
 | `reset()` で消し忘れた、`prepare()` の 2 回目に前の値を使い続けた、つまみでない値（前の設定、聴いて覚えた値）が音を決めている | S05・S09・S10・S16・S18 |
 | 乱数や時刻で、書き出しのたびに音が変わる | S10・S18 |
 | `tempo` が 0 のときに割り算をした | S11 |
-| ボタンを `cx.pressed()` で聞いていない、押したあとが `process()` の回数で進む | S19 |
+| ボタンを `cx.pressed()` で聞いていない、押したあとが `process()` の回数で進む。`audio.mpe = true` なのに `touch.bend` を読まない | S19・S20 |
 | モノのときに `b.io(1)` を読んだ、`b.side(c)` が `Some` かどうかで動きを変えた | S12 |
 | `memory()` が短い、始めてからの時間で進む揺れがある（`cx.grid()` から計算する） | S16・S17・S18 |
 | 端の値で音が大きくなりすぎる（+24 dBFS まで）、NaN が出る | P01 |
@@ -295,6 +295,6 @@ volund::plugin!(KeyDuck);
 ## 8. まだできないこと
 
 - 自分で作る画面（`ui/index.html`）。DAW で開くのは、つまみを自動で並べた標準の画面。どんな画面になるかは、`volund look` が `build/look/` に描く絵で見られる。`--json` の `words` は、描いた文字の全部と、その場所。`ui.engine` は、書いても動かない。
-- 音符ごとの高さや強さの変化（MPE）、サンプルを鳴らす部品、3 チャンネル以上、64 ビットの音、録音スイッチ（`audio.live`）、操作卓の短い名前（`param.short`）。窓からファイルを読み込んで音声スレッドへ渡す口。要るものは自分で書く。
+- 音符を出すこと、サンプルを鳴らす部品、3 チャンネル以上、64 ビットの音、録音スイッチ（`audio.live`）、操作卓の短い名前（`param.short`）。窓からファイルを読み込んで音声スレッドへ渡す口。要るものは自分で書く。
 - AAX、署名、配布、ライセンス認証（`[sign]`・`[ship]`・`[license]`）、利用者の AI とのつなぎ口（`[ai]`）。コマンドの `live`・`mcp`・`seal`・`ship`。検査の S15・P05・R02〜R04・U01・U03・U05・U06・F04〜F05。
 - Windows と macOS の DAW では、まだ動かして確かめていない（AU は、どこの DAW でも動かしていない）。人に渡す前に、その OS で `volund temper` をかける。

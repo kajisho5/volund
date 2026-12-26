@@ -76,7 +76,7 @@ fn app_plays_notes_at_even_times() {
     }
     // an effect that takes no notes does not collect them either
     let player = Player::new(Product::of::<Gain>());
-    player.strike(Message::Bend(0.0));
+    player.strike(Message::Bend { channel: 0, to: 0.0 });
 }
 
 /// A note from before the program was ready, and one with a clock that has run out, begin at the start of a block
@@ -84,7 +84,7 @@ fn app_plays_notes_at_even_times() {
 fn app_plays_notes_with_odd_times() {
     let player = Player::new(Product { info: &SYNTH, ..Product::of::<Chimes>() });
     assert!(player.start(48000.0));
-    let on = |key| Message::On { channel: 0, key, force: 1.0 };
+    let on = |key| Message::On { channel: 0, key, force: 1.0, id: -1 };
     let first = |now| {
         let mut heard = None;
         player.play_at(now, 256, |_| [0.0; 2], |i, both| if both != [0.0; 2] { heard = heard.or(Some(i)) });
@@ -110,7 +110,7 @@ fn app_ends_the_notes_of_a_keyboard_that_is_gone() {
         (0..40).for_each(|_| player.play_at(u32::MAX, 256, |_| [0.0; 2], |_, both| is_heard = both != [0.0; 2]));
         is_heard
     };
-    player.strike(Message::On { channel: 0, key: 60, force: 1.0 });
+    player.strike(Message::On { channel: 0, key: 60, force: 1.0, id: -1 });
     let mut open = vec!["Keys 61", "Pads"];
     player.unplug(&mut open, |_| true);
     assert!(sounds() && open.len() == 2, "nothing was pulled out");
@@ -262,7 +262,8 @@ fn app_reads_the_messages_of_a_midi_device() {
     assert_eq!(read(&[0x90, 60, 100, 0x81, 60, 0, 0xe0, 0, 64]), [on, off, bend]);
     assert_eq!(read(&[0xf8, 0x90, 0xfe, 60, 0xf8, 100, 0xf8]), [on], "the clock is in between");
     assert_eq!(read(&[0xf0, 0x7e, 0x10, 0x20, 0xf7, 0x81, 60, 0]), [off], "a long message of a maker comes first");
-    assert_eq!(read(&[0xc0, 5, 0xd0, 80, 0x90, 60, 100]), [on], "these two are not used, and have only one value");
+    assert_eq!(read(&[0xc0, 5, 0x90, 60, 100]), [on], "choosing a sound is not used, and has only one value");
+    assert_eq!(read(&[0xd0, 80, 0x90, 60, 100]), [one([0xd0, 80, 0]), on], "the pressure of a channel has only one value too");
     for cut in [&[0x90][..], &[0x90, 60], &[60, 100], &[], &[0xf0, 1, 2]] {
         assert_eq!(read(cut), [], "{cut:x?}");
     }

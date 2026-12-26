@@ -2,7 +2,7 @@
 
 use super::bench::Which;
 use super::library::Library;
-use super::plugin::{Block, CHANNELS, Done, ENDLESS, Face, Fixed, Heard, Key, Module, Param, Plugin, Point, read_text, refused};
+use super::plugin::{Block, CHANNELS, Done, ENDLESS, Face, Finger, Fixed, Heard, Key, Module, Param, Plugin, Point, read_text, refused};
 use super::watch::Call;
 use std::ffi::{CStr, CString, c_char, c_void};
 use std::mem::MaybeUninit;
@@ -83,12 +83,14 @@ fn header<T>(time: usize, kind: u16) -> abi::Header {
 enum Event {
     Param(abi::ParamValue),
     Note(abi::NoteEvent),
+    Move(abi::Expression),
 }
 impl Event {
     fn header(&self) -> &abi::Header {
         match self {
             Event::Param(it) => &it.header,
             Event::Note(it) => &it.header,
+            Event::Move(it) => &it.header,
         }
     }
 }
@@ -106,6 +108,7 @@ fn sender(events: &Vec<Event>) -> abi::InputEvents {
         events.get(i as usize).map_or(null(), |event| match event {
             Event::Param(it) => from_ref(it).cast(),
             Event::Note(it) => from_ref(it).cast(),
+            Event::Move(it) => from_ref(it).cast(),
         })
     }
     abi::InputEvents { ctx: from_ref(events).cast_mut().cast(), size: Some(size), get: Some(get) }
@@ -279,6 +282,16 @@ impl<'a> ClapPlugin<'a> {
     }
     fn add_keys(&mut self, keys: &[Key]) {
         for key in keys {
+            if let Some(finger) = key.finger {
+                let (what, value) = match finger {
+                    Finger::Bend => (abi::TUNING, key.force.into()),
+                    Finger::Press => (abi::PRESSURE, key.force.into()),
+                    Finger::Slide => (abi::BRIGHTNESS, f64::from(key.force) * 0.5 + 0.5),
+                };
+                let header = header::<abi::Expression>(key.time, abi::NOTE_EXPRESSION);
+                self.events.push(Event::Move(abi::Expression { header, what, note: -1, port: 0, channel: 0, key: key.key.into(), value }));
+                continue;
+            }
             let on = key.force > 0.0;
             self.events.push(Event::Note(abi::NoteEvent {
                 header: header::<abi::NoteEvent>(key.time, if on { abi::NOTE_ON } else { abi::NOTE_OFF }),

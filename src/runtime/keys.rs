@@ -1,5 +1,6 @@
 //! Turns the MIDI that comes in into notes for the product: pressing again, the sustain pedal, pitch bend (docs/spec.md 5.6)
 
+use super::touch::Axis;
 use crate::effect::Note;
 
 const KEYS: usize = 128;
@@ -12,14 +13,21 @@ const GLIDE: f64 = 0.005;
 /// One message that came in. There are no differences between the formats any more
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) enum Message {
-    On { channel: u8, key: u8, force: f32 },
+    /// `id` is the number of the note at the host. Less than 0 if it has none
+    On { channel: u8, key: u8, force: f32, id: i32 },
     /// All of them, if there is no `key` or no `channel`
     Off { channel: Option<u8>, key: Option<u8>, force: f32 },
     /// Releases even while the pedal is down
     Cut { channel: Option<u8>, key: Option<u8> },
     Pedal { channel: u8, down: bool },
     /// −1 to 1
-    Bend(f32),
+    Bend { channel: u8, to: f32 },
+    /// The pressure or the slide of everything on a channel (docs/spec.md 5.6)
+    Lean { channel: u8, axis: Axis, to: f32 },
+    /// The pitch (semitones), the pressure or the slide of the notes it names. Without a name, of all of them
+    Move { channel: Option<u8>, key: Option<u8>, id: Option<i32>, axis: Axis, to: f32 },
+    /// A controller that sets up the instrument (6, 100 and 101)
+    Set { channel: u8, control: u8, to: u8 },
     /// 0 to 1
     Wheel(f32),
     /// Puts the pedal, the bend and the wheel back to where they began
@@ -32,21 +40,26 @@ impl Message {
         let (channel, a, b) = (status & 15, a & 127, b & 127);
         let force = f32::from(b) / 127.0;
         Some(match (status >> 4, a) {
-            (9, _) if b > 0 => Message::On { channel, key: a, force },
+            (9, _) if b > 0 => Message::On { channel, key: a, force, id: -1 },
             (8 | 9, _) => Message::Off { channel: Some(channel), key: Some(a), force },
+            (10, _) => Message::Move { channel: Some(channel), key: Some(a), id: None, axis: Axis::Press, to: force },
+            (13, _) => Message::Lean { channel, axis: Axis::Press, to: f32::from(a) / 127.0 },
             (11, 1) => Message::Wheel(force),
+            (11, 6 | 100 | 101) => Message::Set { channel, control: a, to: b },
+            (11, 74) => Message::Lean { channel, axis: Axis::Slide, to: around(b.into(), 64) },
             (11, 64) => Message::Pedal { channel, down: b >= 64 },
             (11, 120) => Message::Cut { channel: Some(channel), key: None },
             (11, 121) => Message::Calm { channel },
             (11, 123..=127) => Message::Off { channel: Some(channel), key: None, force: 0.0 },
-            // exactly 0 in the middle (8192), and exactly ±1 at both ends
-            (14, _) => {
-                let x = (i32::from(b) << 7 | i32::from(a)) - 8192;
-                Message::Bend(x as f32 / if x < 0 { 8192.0 } else { 8191.0 })
-            }
+            (14, _) => Message::Bend { channel, to: around(i32::from(b) << 7 | i32::from(a), 8192) },
             _ => return None,
         })
     }
+}
+
+/// A number whose `middle` is rest: exactly 0 there, and exactly ±1 at both ends
+pub(crate) fn around(x: i32, middle: i32) -> f32 {
+    (x - middle) as f32 / if x < middle { middle } else { middle - 1 } as f32
 }
 
 // ---- the table of the design ----
@@ -156,12 +169,12 @@ impl Keys {
     /// Hands them on as notes. A release comes only for what was pressed, once each
     pub(crate) fn take(&mut self, message: Message, bypass: bool, tell: impl FnMut(Note)) {
         let (event, channel, key, force) = match message {
-            Message::On { channel, key, force } => (Event::Press, Some(channel), Some(key), force),
+            Message::On { channel, key, force, .. } => (Event::Press, Some(channel), Some(key), force),
             Message::Off { channel, key, force } => (Event::Lift, channel, key, force),
             Message::Cut { channel, key } => (Event::Cut, channel, key, 0.0),
             Message::Pedal { channel, down: true } => (Event::PedalDown, Some(channel), None, 0.0),
             Message::Pedal { channel, down: false } | Message::Calm { channel } => (Event::PedalUp, Some(channel), None, 0.0),
-            Message::Bend(_) | Message::Wheel(_) => return,
+            Message::Bend { .. } | Message::Wheel(_) | Message::Lean { .. } | Message::Move { .. } | Message::Set { .. } => return,
         };
         self.happen(event, bypass, channel, key, force, tell);
     }
@@ -180,7 +193,7 @@ impl Keys {
                 let (now, told) = next(Now { key: *state, pedal: was, bypass }, event);
                 self.sounding = self.sounding + u32::from(now.key != Key::Free) - u32::from(*state != Key::Free);
                 (*state, *pedal) = (now.key, now.pedal);
-                let note = |on, force| Note { key, on, force, channel };
+                let note = |on, force| Note { key, on, force, channel, bend: 0.0, press: 0.0, slide: 0.0 };
                 match told {
                     Tell::Nothing => {}
                     Tell::On => tell(note(true, within(force))),
@@ -221,6 +234,16 @@ impl Glide {
     pub(crate) fn pass(&mut self, frames: usize) {
         self.left = self.left.saturating_sub(frames as u32);
     }
+    /// There already, without moving
+    pub(crate) fn still(at: f32) -> Self {
+        Glide { to: at, step: 0.0, left: 0 }
+    }
+    pub(crate) fn goal(&self) -> f32 {
+        self.to
+    }
+    pub(crate) fn is_there(&self) -> bool {
+        self.left == 0
+    }
 }
 
 /// The pitch bend (semitones) and the modulation wheel (0 to 1)
@@ -232,7 +255,7 @@ pub(crate) struct Wheels {
 impl Wheels {
     pub(crate) fn take(&mut self, message: Message, rate: f64) {
         match message {
-            Message::Bend(x) => self.bend.go(if x.abs() <= 1.0 { x * SPAN } else { 0.0 }, rate),
+            Message::Bend { to: x, .. } => self.bend.go(if x.abs() <= 1.0 { x * SPAN } else { 0.0 }, rate),
             Message::Wheel(x) => self.wheel.go(within(x), rate),
             Message::Calm { .. } => {
                 self.bend.go(0.0, rate);

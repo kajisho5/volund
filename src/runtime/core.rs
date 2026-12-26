@@ -1,6 +1,6 @@
 //! The product and its knobs. The state here alone decides the sound that follows
 
-use crate::effect::{Block, Context, Effect, GRID, MAX_CHANNELS, Note, Setup, Transport};
+use crate::effect::{Block, Context, Effect, GRID, MAX_CHANNELS, Note, Setup, Touch, Transport};
 use crate::glue::{Knobs as _, ParamInfo, PluginInfo, Reading};
 use crate::runtime::board::{Board, Shelf, Socket};
 use crate::runtime::keys::Wheels;
@@ -15,6 +15,7 @@ pub(crate) trait Body: Send {
     fn reset(&mut self);
     fn control(&mut self, cx: &Context);
     fn note(&mut self, cx: &Context, note: &Note);
+    fn touch(&mut self, cx: &Context, touch: &Touch);
     fn process(&mut self, b: &mut Block);
     fn latency(&self) -> usize;
     fn tail(&self) -> f64;
@@ -50,6 +51,9 @@ impl<E: Effect> Body for Made<E> {
     }
     fn note(&mut self, cx: &Context, note: &Note) {
         self.effect.note(self.board.get(), cx, note);
+    }
+    fn touch(&mut self, cx: &Context, touch: &Touch) {
+        self.effect.touch(self.board.get(), cx, touch);
     }
     fn process(&mut self, b: &mut Block) {
         self.effect.process(self.board.get(), b);
@@ -167,6 +171,9 @@ impl Core {
         self.cx.deaf.set(false);
         self.reset();
         self.renew();
+    }
+    pub(crate) fn touch(&mut self, touch: &Touch) {
+        self.body.touch(&self.cx, touch);
     }
     pub(crate) fn note(&mut self, note: &Note) {
         self.body.note(&self.cx, note);

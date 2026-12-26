@@ -46,6 +46,7 @@ const volund_core *volund_core_entry(void) {
         .reset = [](core *it) { it->reset(); },
         .control = [](core *it, const core_params *p, const volund_context *cx) { it->control(*p, *cx); },
         .note = nullptr,
+        .touch = nullptr,
         .process = [](core *it, const core_params *p, const volund_block *b) { it->process(*p, *b); },
         .latency = nullptr,
         .tail = nullptr,
