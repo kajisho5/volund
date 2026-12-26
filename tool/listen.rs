@@ -125,6 +125,9 @@ impl Places {
         one
     }
 }
+pub fn alike(alike: Option<f64>, digits: i32) -> Value {
+    alike.map_or(Value::Null, |alike| round(alike, digits))
+}
 fn listed<T>(all: &[T], one: impl Fn(&T) -> Value) -> Value {
     table([("count", all.len().into()), ("list", Value::List(all.iter().take(MOST).map(one).collect()))])
 }
@@ -139,7 +142,7 @@ pub fn data(wave: &Wave, name: &str, heard: &Heard, place: &Places) -> Vec<(&'st
     clips.set("over", heard.over.into());
     let sides = [("left_dbfs", 0), ("right_dbfs", 1)].map(|(key, c)| (key, heard.sides.get(c).map_or(Value::Null, |size| db(*size))));
     let mut sides = table(sides);
-    sides.set("alike", if heard.sides.len() == 2 { round(heard.alike, 4) } else { Value::Null });
+    sides.set("alike", alike(heard.alike, 4));
     let mut file = table([
         ("path", name.into()), ("format", wave.format.into()), ("rate", (wave.rate as usize).into()), ("channels", wave.sound.len().into()),
         ("samples", wave.len().into()), ("seconds", place.seconds(wave.len())),
@@ -157,7 +160,7 @@ pub fn data(wave: &Wave, name: &str, heard: &Heard, place: &Places) -> Vec<(&'st
         ("steps", listed(&heard.steps, |step| place.one(step.at, Some(step.side), [("dbfs", db(step.size)), ("times", round(step.times, 1))]))),
         ("edges", table([("count", heard.edges.count.into()), ("every_samples", heard.edges.every.into()), ("every_ms", place.ms(heard.edges.every))])),
         ("gaps", listed(&heard.gaps, |gap| long(gap.at, Some(gap.side), gap.long))),
-        ("silences", listed(&heard.silences, |silence| long(silence.0, None, silence.1))),
+        ("silences", listed(&heard.silences, |silence| long(silence.0, Some(if wave.sound.len() == 1 { Side::Left } else { Side::Both }), silence.1))),
         ("clips", clips),
         ("dc", Value::List(heard.dc.iter().map(|dc| round(*dc, 6)).collect())),
         ("not_numbers", not_numbers(&heard.wrong, place)),
@@ -177,7 +180,8 @@ pub fn difference_data(difference: &Difference, name: &str, place: &Places) -> V
             out.set(key, table([("before", ends.before.into()), ("after", ends.after.into())]));
         }
     }
-    out.set("alike", difference.alike.map_or(Value::Null, |alike| round(alike, 6)));
+    out.set("inverted", difference.inverted.into());
+    out.set("alike", alike(difference.alike, 6));
     out.set("largest_dbfs", db(difference.largest));
     if difference.largest > 0.0 {
         out.set("at_sample", difference.at.into());
@@ -222,12 +226,12 @@ fn many(n: usize) -> String {
 /// How the second differs, for every case in the table of docs/spec.md 16.1
 pub fn told(difference: &Difference, name: &str, place: &Places, is_filled: bool) -> String {
     let [first, second] = difference.long;
-    let Some(alike) = difference.alike else {
+    if difference.both == 0 {
         return match (first, second) {
             (0, 0) => pick("比べられる所がない：どちらにもサンプルがない", "nothing to compare: neither file has a sample").into(),
             _ => say!("比べられる所がない：1 つ目は {0} サンプル、{name} は {1} サンプル", "nothing to compare: the first file has {0} samples, and {name} has {1}", many(first), many(second)),
         };
-    };
+    }
     if difference.same {
         return say!("{name} は全部のサンプルが同じ", "{name} is the same in every sample");
     }
@@ -236,14 +240,25 @@ pub fn told(difference: &Difference, name: &str, place: &Places, is_filled: bool
         [first, this] => say!("。数でない値は 0 として比べた（1 つ目に {first}、こちらに {this}）", "; values that are not numbers were taken as 0 ({first} in the first file, {this} in this one)"),
     };
     let Some(shift) = difference.shift else {
-        let long = if first == second { String::new() } else { say!("。長さも {0} サンプルで、{1} ではない", ", with {0} samples and not {1}", many(second), many(first)) };
-        return say!("{name} は別の音（似かた {alike:.2}）{long}{wrong}", "{name} is a different sound (alike {alike:.2}){long}{wrong}");
+        let long = if first == second { String::new() } else { say!("。長さは {0} サンプルで、{1} ではない", ", with {0} samples and not {1}", many(second), many(first)) };
+        return match (difference.alike, difference.silent) {
+            (Some(alike), _) => say!("{name} は別の音（似かた {alike:.2}）{long}{wrong}", "{name} is a different sound (alike {alike:.2}){long}{wrong}"),
+            (None, [true, true]) => say!("どちらも無音{long}{wrong}", "both files are silent{long}{wrong}"),
+            (None, [true, false]) => say!("1 つ目は無音で、{name} には音がある{long}{wrong}", "the first file is silent, and {name} is not{long}{wrong}"),
+            (None, [false, true]) => say!("{name} は無音で、1 つ目には音がある{long}{wrong}", "{name} is silent, and the first file is not{long}{wrong}"),
+            (None, [false, false]) => say!("{name} は別の音{long}{wrong}", "{name} is a different sound{long}{wrong}"),
+        };
     };
     let ms = shift.abs() as f64 * 1000.0 / place.rate;
     let late = match shift {
         0 => say!("{name} に、ずれはない", "{name} is not shifted"),
         1.. => say!("{name} は {shift} サンプル（{ms:.3} ms）遅い", "{name} is {shift} samples ({ms:.3} ms) later"),
         _ => say!("{name} は {} サンプル（{ms:.3} ms）早い", "{name} is {} samples ({ms:.3} ms) earlier", -shift),
+    };
+    let late = match (difference.inverted, shift) {
+        (false, _) => late,
+        (true, 0) => say!("{late}。波形の上下が逆（逆相）", "{late} but has its polarity inverted"),
+        (true, _) => say!("{late}。波形の上下が逆（逆相）", "{late} and has its polarity inverted"),
     };
     // What one has before the other begins is the shift. What is left at the end is told apart
     let ms = |long: usize| long as f64 * 1000.0 / place.rate;
@@ -285,7 +300,8 @@ pub fn lines(wave: &Wave, name: &str, heard: &Heard, place: &Places) -> Vec<Stri
     let [lufs, loudest, between, peak, mean] = level;
     line(pick("大きさ", "level"), say!("{lufs} LUFS（一番大きい 3 秒は {loudest}）、頂点 {between} dBTP・{peak} dBFS、平均 {mean} dBFS", "{lufs} LUFS (loudest 3 seconds {loudest}), peak {between} dBTP, {peak} dBFS, average {mean} dBFS"));
     if let [left, right] = heard.sides[..] {
-        line(pick("左右", "sides"), say!("左 {0} dBFS、右 {1} dBFS、そろい方 {2:.2}", "left {0} dBFS, right {1} dBFS, alike {2:.2}", size(left), size(right), heard.alike));
+        let alike = heard.alike.map_or(String::new(), |alike| say!("、そろい方 {alike:.2}", ", alike {alike:.2}"));
+        line(pick("左右", "sides"), say!("左 {0} dBFS、右 {1} dBFS{alike}", "left {0} dBFS, right {1} dBFS{alike}", size(left), size(right)));
     }
     let octaves: Vec<String> = heard.octaves.iter().map(|(hz, power)| format!("{} {}", if *hz < 1000.0 { hz.to_string() } else { format!("{}k", hz / 1000.0) }, number(10.0 * power.log10()))).collect();
     line(pick("高さ", "pitch"), format!("{} dBFS", octaves.join(", ")));

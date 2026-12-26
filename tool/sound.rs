@@ -65,7 +65,7 @@ pub struct Heard {
     pub parts: Vec<(usize, f64, f64)>, // from which sample, RMS, peak
     pub octaves: Vec<(f64, f64)>,      // Hz, and the square of the RMS
     pub sides: Vec<f64>,               // the RMS of each channel
-    pub alike: f64,
+    pub alike: Option<f64>,            // of the two sides. None if there is one, or if one is silent
     pub steps: Vec<Step>,
     pub edges: Edges,
     pub gaps: Vec<Gap>,
@@ -148,7 +148,7 @@ pub fn hear(wave: &Wave) -> Heard {
         parts: (0..32).map(|i| (part(i), mean(of_all(rms, part(i), part(i + 1))), largest(of_all(top, part(i), part(i + 1))))).collect(),
         octaves: octaves(sound, rate),
         sides: of_all(rms, 0, count),
-        alike: if let [left, right] = sound { likeness(left, right) } else { 1.0 },
+        alike: if let [left, right] = sound { likeness(left, right) } else { None },
         steps,
         edges: usual(&edges),
         gaps,
@@ -393,11 +393,11 @@ fn octaves(sound: &[Vec<f32>], rate: u32) -> Vec<(f64, f64)> {
     };
     bands.map(|hz| (hz, strength(hz))).collect()
 }
-/// 1 the same shape, 0 unrelated, −1 opposite. 1 if one of them is silent
-pub fn likeness(a: &[f32], b: &[f32]) -> f64 {
+/// 1 the same shape, 0 unrelated, −1 opposite. None if one of them is silent: that is like nothing, and not unlike it either
+pub fn likeness(a: &[f32], b: &[f32]) -> Option<f64> {
     let sum = |a: &[f32], b: &[f32]| a.iter().zip(b).map(|(a, b)| f64::from(*a) * f64::from(*b)).sum::<f64>();
     let size = (sum(a, a) * sum(b, b)).sqrt();
-    if size > 1e-12 { (sum(a, b) / size).clamp(-1.0, 1.0) } else { 1.0 }
+    (size > 0.0).then(|| (sum(a, b) / size).clamp(-1.0, 1.0))
 }
 
 // ---- Two files ----
@@ -418,8 +418,10 @@ pub struct Difference {
     pub missing: Ends,                    // only in the first
     pub extra: Ends,                      // only in the second
     pub wrong: [Sided; 2],                // the values of each that are not numbers. They are taken as 0, as in Heard
-    pub shift: Option<i64>,               // None if they are different sounds, or if there is nothing in both
-    pub alike: Option<f64>,               // None if there is nothing in both
+    pub shift: Option<i64>,               // None if they are different sounds, if one is silent, or if there is nothing in both
+    pub inverted: bool,                   // the second is upside down. What is measured is measured after turning it back
+    pub silent: [bool; 2],
+    pub alike: Option<f64>,               // None if one is silent, or if there is nothing in both
     pub largest: f64,
     pub at: usize,
     pub side: Side,
@@ -439,7 +441,9 @@ pub fn compare(a: &Wave, b: &Wave) -> Difference {
     let same = a.sound.len() == b.sound.len() && a.sound.iter().zip(&b.sound).all(|(a, b)| a.len() == b.len() && a.iter().zip(b).all(|(a, b)| a.to_bits() == b.to_bits()));
     let long = [a.len(), b.len()];
     let ((wrong_a, a), (wrong_b, b)) = (finite(a), finite(b));
-    let shift = if same { 0 } else { shift(&a, &b) };
+    let (shift, inverted) = if same { (0, false) } else { shift(&a, &b) };
+    let silent = [&a, &b].map(|sound| sound.iter().flatten().all(|x| *x == 0.0));
+    let b: Cow<[Vec<f32>]> = if inverted { b.iter().map(|x| x.iter().map(|x| -x).collect()).collect() } else { b };
     // The stretch that is there in both
     let (from, late) = ((-shift).max(0) as usize, shift.max(0) as usize);
     let count = long[0].saturating_sub(from).min(long[1].saturating_sub(late));
@@ -462,17 +466,17 @@ pub fn compare(a: &Wave, b: &Wave) -> Difference {
     }
     let [one, two] = [0, 1].map(|k| sizes.iter().map(|size| size[k] * size[k]).sum::<f64>().sqrt());
     let there: Vec<bool> = pairs.iter().map(|(a, b)| count > 0 && apart(a[at], b[at]) >= largest).collect();
-    let alike = (count > 0).then(|| {
+    let alike = {
         let [all_a, all_b]: [Vec<f32>; 2] = [pairs.iter().flat_map(|two| two.0.iter().copied()).collect(), pairs.iter().flat_map(|two| two.1.iter().copied()).collect()];
         likeness(&all_a, &all_b)
-    });
+    };
     Difference {
-        same, long, alike, largest,
+        same, long, inverted, silent, alike, largest,
         both: count,
         missing: ends(long[0], from),
         extra: ends(long[1], late),
         wrong: [wrong_a, wrong_b],
-        shift: alike.is_some_and(|alike| same || alike >= 0.5).then_some(shift),
+        shift: (count > 0 && (same || alike.is_some_and(|alike| alike >= 0.5))).then_some(shift),
         at: at + from,
         side: match there[..] {
             [true, true] => Side::Both,
@@ -485,8 +489,8 @@ pub fn compare(a: &Wave, b: &Wave) -> Difference {
     }
 }
 
-/// How much later b comes. Looks at the 3 loudest places, first for where the two fit best, and then exactly
-fn shift(a: &[Vec<f32>], b: &[Vec<f32>]) -> i64 {
+/// How much later b comes, and whether it is upside down. Looks at the 3 loudest places, first for where the two fit best, and then exactly
+fn shift(a: &[Vec<f32>], b: &[Vec<f32>]) -> (i64, bool) {
     const LONG: usize = 32768; // from the first
     const SIZE: usize = 65536; // from the second: half of LONG more on either side
     const FAR: i64 = 16384;
@@ -516,13 +520,9 @@ fn shift(a: &[Vec<f32>], b: &[Vec<f32>]) -> i64 {
             fits.iter_mut().zip(&both).for_each(|(fit, x)| *fit += f64::from(*x));
         }
     }
-    // The tops of the 16 highest hills. With a beat that repeats there are several, and in a low sound they are wide
-    let mut tops: Vec<usize> = (0..=2 * FAR as usize).filter(|&k| fits[k] >= fits[k.saturating_sub(1)] && fits[k] >= fits[k + 1]).collect();
-    tops.sort_by(|&a, &b| fits[b].total_cmp(&fits[a]));
-    tops.truncate(16);
     // The shape decides and not the level: how much of b is left over after taking out as much of a as fits. Only where both are there
     let long = b.first().map_or(0, Vec::len) as i64;
-    let left = |shift: i64| {
+    let left = |shift: i64, way: f64| {
         let (mut aa, mut ab, mut bb) = (0.0, 0.0, 0.0);
         for &(_, from) in &places {
             for (a, b) in a.iter().zip(b) {
@@ -536,13 +536,13 @@ fn shift(a: &[Vec<f32>], b: &[Vec<f32>]) -> i64 {
                 }
             }
         }
-        if aa * bb > 0.0 && ab > 0.0 { 1.0 - ab * ab / (aa * bb) } else { 1.0 }
+        if aa * bb > 0.0 && way * ab > 0.0 { 1.0 - ab * ab / (aa * bb) } else { 1.0 }
     };
     // From each top on to where it fits best, sample by sample
-    let climb = |from: i64| {
-        let mut here = (left(from), from);
+    let climb = |from: i64, turn: f64| {
+        let mut here = (left(from, turn), from);
         for way in [-1, 1] {
-            while let next = (left(here.1 + way), here.1 + way)
+            while let next = (left(here.1 + way, turn), here.1 + way)
                 && next.0 < here.0
                 && next.1.abs() <= FAR
             {
@@ -551,8 +551,27 @@ fn shift(a: &[Vec<f32>], b: &[Vec<f32>]) -> i64 {
         }
         here
     };
-    // Of those that fit equally well, the smallest shift
-    let all: Vec<(f64, i64)> = tops.into_iter().map(|top| top as i64 - FAR).chain([0]).map(climb).collect();
-    let least = all.iter().map(|one| one.0).fold(1.0, f64::min);
-    all.into_iter().filter(|one| one.0 <= least + 1e-12).map(|one| one.1).min_by_key(|shift| shift.abs()).unwrap_or(0)
+    // The best place with b as it is (turn 1) or upside down (−1), and what is left over there
+    let best = |turn: f64| {
+        // The tops of the 16 highest hills. With a beat that repeats there are several, and in a low sound they are wide
+        let fit = |k: usize| turn * fits[k];
+        let mut tops: Vec<usize> = (0..=2 * FAR as usize).filter(|&k| fit(k) >= fit(k.saturating_sub(1)) && fit(k) >= fit(k + 1)).collect();
+        tops.sort_by(|&a, &b| fit(b).total_cmp(&fit(a)));
+        tops.truncate(16);
+        // Of those that fit equally well, the smallest shift
+        let all: Vec<(f64, i64)> = tops.into_iter().map(|top| top as i64 - FAR).chain([0]).map(|from| climb(from, turn)).collect();
+        let least = all.iter().map(|one| one.0).fold(1.0, f64::min);
+        (least, all.into_iter().filter(|one| one.0 <= least + 1e-12).map(|one| one.1).min_by_key(|shift| shift.abs()).unwrap_or(0))
+    };
+    // A steady tone upside down is also a shifted one, and an effect that bends the wave can look a little like either. So it is only upside down if that fits much better,
+    // and with 3/4 of the shorter one in both. A small part of a steady tone fits somewhere by chance
+    const MUCH: f64 = 4.0;
+    let up = best(1.0);
+    if up.0 < 1e-9 {
+        return (up.1, false);
+    }
+    let down = best(-1.0);
+    let (count, late) = (count as i64, down.1);
+    let both = (count - (-late).max(0)).min(long - late.max(0));
+    if MUCH * down.0 < up.0 && 4 * both >= 3 * count.min(long) { (late, true) } else { (up.1, false) }
 }

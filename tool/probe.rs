@@ -55,7 +55,7 @@ pub struct Pulse {
 pub struct Probe {
     pub level: [f64; 2],       // LUFS of pink noise, going in and coming out
     pub true_peak: f64,        // of what came out
-    pub alike: [f64; 2],       // left and right, going in and coming out
+    pub alike: [Option<f64>; 2], // left and right, going in and coming out. None if one is silent
     pub tones: Vec<Tone>,      // 1 kHz at −18 and −6 dBFS
     pub response: Vec<(u32, f64)>, // Hz, and the factor of the tone at −18 dBFS. At STEPS, and closer together if the sound soon ends
     pub alias: Option<f64>,    // as a share of the tone. None if there is none
@@ -314,7 +314,7 @@ impl<E> Way<'_, E> {
     pub fn probe(&mut self) -> Result<Probe, E> {
         let [one, two] = self.noise()?;
         let (lufs, _, true_peak) = loudness(&two, self.rate);
-        let alike = |sound: &Sound| if let [left, right] = &sound[..] { likeness(left, right) } else { 1.0 };
+        let alike = |sound: &Sound| if let [left, right] = &sound[..] { likeness(left, right) } else { None };
         let from = self.settled();
         let silence = self.send(self.same(vec![0.0; from + self.rate as usize]))?;
         Ok(Probe {
@@ -397,7 +397,7 @@ pub fn note(sound: &[Vec<f32>], rate: u32, wanted: f64, up: usize) -> Note {
     let mono: Vec<f32> = (0..count).map(|i| sound.iter().map(|x| x[i]).sum()).collect();
     let window = (rate as usize / 4).min(up.saturating_sub(best.0) / 2).max(1);
     let period = f64::from(rate) / wanted;
-    let alike = |by: usize| if best.0 + by + window <= count { likeness(&mono[best.0..best.0 + window], &mono[best.0 + by..best.0 + by + window]) } else { -1.0 };
+    let alike = |by: usize| if best.0 + by + window <= count { likeness(&mono[best.0..best.0 + window], &mono[best.0 + by..best.0 + by + window]).unwrap_or(1.0) } else { -1.0 };
     // Over many periods the place is found more exactly. First the single period, then the largest number of them that fits
     let peak = |near: f64, room: f64| {
         let (from, to) = (((near - room).floor() as usize).max(1), (near + room).ceil() as usize);

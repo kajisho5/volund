@@ -1712,8 +1712,8 @@ There are two ways to use it. `--file` measures a sound that is already finished
 | Level | `level` | `lufs` over the whole file, `loudest_lufs` of the loudest 3 seconds, `true_peak_dbtp` between the samples, `peak_dbfs`, `rms_dbfs` |
 | Level over time | `parts` | The file in 32 equal parts, each with where it starts, `rms_dbfs` and `peak_dbfs` |
 | Pitch | `octaves_db` | The strength of 10 octaves, from 31.5 Hz to 16 kHz |
-| Left and right | `sides` | `left_dbfs`, `right_dbfs`, and `alike`: 1 the same, 0 unrelated, −1 opposite |
-| Fingerprint | `print` | The same only if every sample is the same |
+| Left and right | `sides` | `left_dbfs`, `right_dbfs`, and `alike`: 1 the same, 0 unrelated, −1 opposite. `null` if one side is silent, or if there is only one |
+| Fingerprint | `print` | The same only if every sample is the same. The sign of 0 and sizes below 1e-30 do not count, because CPUs differ in them |
 | Sudden steps | `steps` | The two sides of one sample do not join: a click |
 | Edges that come back | `edges` | Steps that repeat within 50 ms: a saw or a square, or a fault in every block. With the usual distance between them |
 | Gaps | `gaps` | From 1 ms to 1 second of silence in the middle of a sound |
@@ -1726,6 +1726,7 @@ There are two ways to use it. `--file` measures a sound that is already finished
 - A step counts if it is at least −50 dBFS and a tenth of the level around it, larger than the change in slope, and 4 times larger than any other within 1.5 ms. If the sound is 1.5 times louder both 5 ms and 20 ms long after it, it is taken as the start of a sound, such as a drum, and not reported.
 - So a click is not found while noise or cymbals sound that are about as sharp, and neither is one at the very moment a loud sound starts. In our samples, 97 % of the steps were found in a bass, all of them in a chord, and about half of them in music with drums. What was reported was always in the right place. A block that is played twice is not found either, unless its ends do not join.
 - 3 minutes in stereo take 5 seconds at most.
+- Samples are read as 32-bit floating point numbers. 16 and 24 bits fit into that exactly. In whole numbers of 32 bits and floating point of 64 bits, a difference below about 1 part in 16 million of a sample is gone once it is read, so neither `print` nor `same` below can see it. What else is in a file, such as its header or markers, is not compared.
 - A file that ends before its header says, as when a recording was cut off, is measured as far as it goes. That something is missing is told in the summary.
 - JSON has no numbers for ∞ and for what is not a number. No command writes them with `--json`: they are `null`.
 
@@ -1738,7 +1739,8 @@ With `--compare`, `difference` says how the second file differs. Both need the s
 | `shift_samples` | How much later the same sound comes in the second file, up to 16,384 samples. What follows is measured after moving it back |
 | `both_samples` | How many samples are there in both after that. What follows is measured of these |
 | `missing_samples`, `extra_samples` | What only the first file has, and what only the second has: `before` those samples, and `after` them |
-| `alike` | How alike the two are in those: 1 the same shape. Below 0.5 they are taken as different sounds |
+| `inverted` | The second file is the same sound upside down (inverted polarity). What follows is measured after turning it back |
+| `alike` | How alike the two are in those: 1 the same shape. Below 0.5 they are taken as different sounds. `null` if one is silent |
 | `largest_dbfs`, `at_sample`, `at_s`, `channel` | The largest difference and its place in the first file |
 | `first_sample` | The first place where they differ by more than −120 dBFS |
 | `rms_dbfs`, `louder_db` | The level of the difference, and how much louder the second file is |
@@ -1756,13 +1758,16 @@ What is said for every way in which two files can differ:
 | Has the same samples | `true` | 0 | 1 | The same in every sample |
 | The same sound, later or earlier | `false` | There | 1 | By how much, and otherwise the same |
 | The same sound, but it ends earlier or later | `false` | There | 1 | How many samples are in both, and how many are missing or more |
+| The same sound upside down | `false` | There | 1 | That its polarity is inverted, and otherwise the same |
 | Another level, or places that differ | `false` | There | 0.5 or more | The largest difference and its place |
 | Values that are not numbers, in either file | `false` | As with 0 there | As with 0 there | The same as with 0 there, and how many there are in each |
 | Another sound | `false` | Not there | Below 0.5 | A different sound, and its length if that differs |
+| Silence, and the first is not, or the other way round | `false` | Not there | `null` | Which of the two is silent |
+| Silence, as the first is, but of another length | `false` | Not there | `null` | Both are silent, and the length |
 | Either file has no samples | `false` | Not there | `null` | Nothing to compare |
 | Neither file has samples | `true` | Not there | `null` | Nothing to compare |
 
-`same` looks at the samples as they were read, everything else at the sound. So 0 in place of a value that is not a number is not the same, even though the two then sound alike. `missing_samples` and `extra_samples` are only there together with `shift_samples`: without it, nobody knows how the two lie over each other.
+`same` looks at the samples as they were read, everything else at the sound. So 0 in place of a value that is not a number is not the same, even though the two then sound alike. `missing_samples` and `extra_samples` are only there together with `shift_samples`: without it, nobody knows how the two lie over each other. A steady tone upside down is also a shifted one. So `inverted` is only `true` if that fits at least 4 times better than any shift, with at least 3/4 of the shorter file in both.
 
 The image goes to `build/listen/<name of the file>.png`, or into the folder of `--out`. From left to right it is the whole file. At the top is the wave of each channel, below it the strength of each pitch from 20 Hz (bottom) to 20 kHz (top). A red line marks every step, gap, clip and value that is not a number. Where they follow closely on each other, the lines are at both ends and a red band runs below each wave between them.
 
@@ -1782,7 +1787,7 @@ The image goes to `build/listen/<name of the file>.png`, or into the folder of `
 | --- | --- | --- |
 | Settings | `settings` | Every parameter with its value, as the window shows it |
 | Level | `level` | 6 seconds of pink noise at −18 LUFS: `in_lufs`, `out_lufs`, `true_peak_dbtp` |
-| Left and right | `sides` | How alike the two sides of that noise are, before (`in_alike`) and after (`out_alike`) |
+| Left and right | `sides` | How alike the two sides of that noise are, before (`in_alike`) and after (`out_alike`). `null` if one side is silent |
 | Distortion | `sine_1k_-18`, `sine_1k_-6` | 1 kHz at −18 and −6 dBFS: `out_dbfs`, `harmonics_db` from the 2nd to the 10th, all of them together in `thd_percent`, and in `rest_db` everything else that comes out. In dB below the tone |
 | Frequency response | `response_db` | A sine of −18 dBFS at each of 31 frequencies, 3 in each octave. The image has 12 in each octave, unless the sound goes on for more than half a second |
 | Aliasing | `alias_db` | 7 kHz at −6 dBFS: what comes out where the harmonics above half the sample rate come back, up to the 60th |

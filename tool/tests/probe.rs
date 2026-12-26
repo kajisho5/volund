@@ -48,8 +48,9 @@ fn a_gain() {
         near(probe.swing.quiet, half, 0.01);
         near(probe.swing.loud, half, 0.01);
         assert_eq!((probe.swing.attack, probe.swing.release), (None, None));
-        near(probe.alike[0], probe.alike[1], 1e-6);
-        assert!((0.3..0.9).contains(&probe.alike[0]), "left and right are neither the same nor strangers: {}", probe.alike[0]);
+        let [before, after] = probe.alike.map(Option::unwrap);
+        near(before, after, 1e-6);
+        assert!((0.3..0.9).contains(&before), "left and right are neither the same nor strangers: {before}");
     }
 }
 

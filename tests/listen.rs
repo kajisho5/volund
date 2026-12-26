@@ -163,8 +163,8 @@ fn against_a_file_with_values_that_are_not_numbers() {
     let (difference, _, words) = compared(&scene, "zero.wav", "bad.wav");
     assert_eq!((difference.at("same").flag(), difference.at("largest_dbfs"), count(&difference, "not_numbers")), (Some(false), &Value::Null, 1));
     assert!(words.contains("0 in the first file, 1 in this one"), "{words}");
-    // The largest numbers there are
-    let huge = |value: f32| vec![vec![value; 4800]];
+    // The largest numbers there are. Only one of them turns around: if all did, it would be the same sound upside down
+    let huge = |at_100: f32| vec![(0..4800).map(|i| if i == 100 { at_100 } else { f32::MAX }).collect::<Vec<f32>>()];
     scene.put("up.wav", wav::bytes(RATE, &huge(f32::MAX), 32));
     scene.put("down.wav", wav::bytes(RATE, &huge(-f32::MAX), 32));
     let (difference, ..) = compared(&scene, "up.wav", "down.wav");
@@ -210,8 +210,8 @@ fn against_a_file_of_another_length() {
         assert!(laid == both || (second == "noise" && (1..both).contains(&laid)), "{first} {second} {laid}");
         assert_eq!([ends(difference.at("missing_samples")), ends(difference.at("extra_samples"))], [missing, extra], "{first} {second}");
         assert!(words.contains(part), "{words}");
-        // Nothing is said to be alike when there is nothing to compare
-        assert_eq!(difference.at("alike").number().is_some(), both > 0, "{first} {second}");
+        // Nothing is said to be alike when there is nothing to compare, or only silence
+        assert_eq!(difference.at("alike").number().is_some(), both > 0 && second != "quiet", "{first} {second}");
         assert!(!words.contains("otherwise the same") || said.at("difference").at("largest_dbfs") == &Value::Null);
     }
     let (_, _, words) = compared(&scene, "whole.wav", "noise.wav");
@@ -219,6 +219,64 @@ fn against_a_file_of_another_length() {
 }
 
 /// A recording that was cut off is still read as far as it goes, and that something is missing is told
+/// One sound upside down is not another sound, and neither is it a shifted one. How alike a sound and silence are, nobody can say
+#[test]
+fn against_a_file_that_is_upside_down_or_silent() {
+    let scene = Scene::new();
+    let chord: Vec<f32> = notes(2.0)[0].iter().zip(&notes(2.0)[1]).map(|(a, b)| 0.5 * (a + b)).collect();
+    let noise: Vec<f32> = (0..96_000_u32).map(|i| (i.wrapping_mul(2_654_435_761) >> 8) as f32 / 33_554_432.0 - 0.25).collect();
+    let turned = |x: &[f32], by: f32, late: usize| [vec![0.0; late], x.iter().map(|x| -by * x).collect()].concat();
+    for (name, data) in [
+        ("chord", chord.clone()), ("chord-turned", turned(&chord, 1.0, 0)), ("chord-late", turned(&chord, 1.0, 300)), ("chord-low", turned(&chord, 0.5, 300)),
+        ("noise", noise.clone()), ("noise-turned", turned(&noise, 1.0, 0)),
+        ("quiet", vec![0.0; 96_000]), ("minus", vec![-0.0; 96_000]), ("brief", vec![0.0; 48_000]),
+    ] {
+        scene.put(&format!("{name}.wav"), wav::bytes(RATE, &[data], 32));
+    }
+    // the two files; inverted; shift; alike; the largest difference is there; in words
+    for (first, second, inverted, shift, alike, differs, part) in [
+        ("chord", "chord-turned", true, Some(0), Some(1.0), false, "chord-turned.wav is not shifted but has its polarity inverted, and otherwise the same"),
+        ("noise", "noise-turned", true, Some(0), Some(1.0), false, "noise-turned.wav is not shifted but has its polarity inverted, and otherwise the same"),
+        ("chord", "chord-late", true, Some(300), Some(1.0), false, "chord-late.wav is 300 samples (6.250 ms) later and has its polarity inverted, and otherwise the same"),
+        ("chord-late", "chord", true, Some(-300), Some(1.0), false, "chord.wav is 300 samples (6.250 ms) earlier and has its polarity inverted, and otherwise the same"),
+        ("chord", "chord-low", true, Some(300), Some(1.0), true, "chord-low.wav is 300 samples (6.250 ms) later and has its polarity inverted; the largest difference is"),
+        ("chord-turned", "chord-late", false, Some(300), Some(1.0), false, "chord-late.wav is 300 samples (6.250 ms) later, and otherwise the same"),
+        ("noise", "quiet", false, None, None, true, "quiet.wav is silent, and the first file is not"),
+        ("quiet", "noise", false, None, None, true, "the first file is silent, and noise.wav is not"),
+        ("quiet", "brief", false, None, None, false, "both files are silent, with 48,000 samples and not 96,000"),
+        ("quiet", "minus", false, None, None, false, "both files are silent"),
+        ("quiet", "quiet", false, Some(0), None, false, "quiet.wav is the same in every sample"),
+    ] {
+        let (difference, _, words) = compared(&scene, &format!("{first}.wav"), &format!("{second}.wav"));
+        let found = (difference.at("inverted").flag(), difference.at("shift_samples").whole(), difference.at("largest_dbfs") != &Value::Null);
+        assert_eq!(found, (Some(inverted), shift, differs), "{first} {second}: {}", difference.pretty());
+        assert_eq!(difference.at("alike").number().map(|x| (x * 1e4).round() / 1e4), alike, "{first} {second}");
+        assert!(words.contains(part), "{words}");
+    }
+}
+
+/// The two sides of one file. Every silence says on which side it is, as everything else that is listed does
+#[test]
+fn a_file_with_a_silent_side() {
+    let scene = Scene::new();
+    let sound = notes(2.0)[0].clone();
+    let none = vec![0.0; sound.len()];
+    for (name, sides, alike, silences) in [
+        ("left", vec![sound.clone(), none.clone()], None, vec![]),
+        ("right", vec![none.clone(), sound.clone()], None, vec![]),
+        ("neither", vec![none.clone(), none.clone()], None, vec!["both"]),
+        ("mono", vec![none], None, vec!["left"]),
+        ("same", vec![sound.clone(), sound.clone()], Some(1.0), vec![]),
+        ("opposite", vec![sound.clone(), sound.iter().map(|x| -x).collect()], Some(-1.0), vec![]),
+    ] {
+        let name = format!("{name}.wav");
+        scene.put(&name, wav::bytes(RATE, &sides, 32));
+        let said = scene.json(&["listen", "--file", &name], 0);
+        assert_eq!(said.at("sides").at("alike").number(), alike, "{name}");
+        assert_eq!(said.at("silences").at("list").list().iter().map(|one| text(one, "channel")).collect::<Vec<_>>(), silences, "{name}");
+    }
+}
+
 #[test]
 fn a_file_that_was_cut_off() {
     let scene = Scene::new();

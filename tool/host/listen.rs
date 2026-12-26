@@ -101,7 +101,7 @@ fn effect(probe: &Probe, rate: u32, late: usize) -> Vec<(&'static str, Value)> {
     let arrival = |(at, size): &(usize, f64)| table([("samples", (*at).into()), ("ms", listen::round(*at as f64 * 1000.0 / f64::from(rate), 3)), ("db", db(*size))]);
     vec![
         ("level", table([("in_lufs", listen::level(probe.level[0])), ("out_lufs", listen::level(probe.level[1])), ("true_peak_dbtp", db(probe.true_peak))])),
-        ("sides", table([("in_alike", listen::round(probe.alike[0], 4)), ("out_alike", listen::round(probe.alike[1], 4))])),
+        ("sides", table([("in_alike", listen::alike(probe.alike[0], 4)), ("out_alike", listen::alike(probe.alike[1], 4))])),
         ("sine_1k_-18", tone(0)),
         ("sine_1k_-6", tone(1)),
         ("response_db", response(false)),
@@ -156,13 +156,13 @@ fn instrument(b: &Bench, values: &Values, rate: u32, late: usize, tail: f64) -> 
     let keys = super::bench::phrase(&b.noise(6.0, 1), b.rate(), b.options.mpe);
     let sound = send(b, values, b.silence(6.0).channels, keys)?;
     let (lufs, _, true_peak) = loudness(&sound, rate);
-    let alike = if let [left, right] = &sound[..] { crate::sound::likeness(left, right) } else { 1.0 };
+    let alike = if let [left, right] = &sound[..] { crate::sound::likeness(left, right) } else { None };
     let silence = send(b, values, b.silence(1.0).channels, Vec::new())?;
     let noise = silence.iter().map(|x| crate::sound::rms(x)).fold(0.0, f64::max);
     Ok(vec![
         ("notes", Value::List(notes)),
         ("level", table([("out_lufs", listen::level(lufs)), ("true_peak_dbtp", db(true_peak))])),
-        ("sides", table([("out_alike", listen::round(alike, 4))])),
+        ("sides", table([("out_alike", listen::alike(alike, 4))])),
         ("latency_samples", late.into()),
         ("noise_dbfs", db(noise)),
     ])

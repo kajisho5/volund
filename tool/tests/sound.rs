@@ -274,7 +274,7 @@ fn levels_and_pitch() {
     close(heard.true_peak, 0.1, 0.0005);
     close(heard.peak, 0.1, 0.0001);
     close(heard.rms, 0.1 / 2.0_f64.sqrt(), 0.0001);
-    close(heard.alike, 1.0, 1e-6);
+    close(heard.alike.unwrap(), 1.0, 1e-6);
     assert_eq!(heard.octaves.len(), 10);
     for (hz, power) in &heard.octaves {
         let level = 10.0 * power.max(1e-20).log10();
@@ -289,10 +289,10 @@ fn levels_and_pitch() {
     close(heard.true_peak, 0.5, 0.01);
     // Left and right
     let heard = hear(&made(RATE, 2.0, |t, c| [0.2, -0.1][c] * (TAU * 300.0 * t).sin()));
-    close(heard.alike, -1.0, 1e-6);
+    close(heard.alike.unwrap(), -1.0, 1e-6);
     close(heard.sides[0] / heard.sides[1], 2.0, 1e-6);
     assert_eq!(heard.parts.len(), 32);
-    assert!(hear(&good("noise", RATE)).alike.abs() < 0.02);
+    assert!(hear(&good("noise", RATE)).alike.unwrap().abs() < 0.02);
     // At every rate that is read
     for rate in [8000, 11025, 22050, 88200, 192_000, 384_000, 768_000] {
         let heard = hear(&made(rate, 4.0, |t, _| 0.1 * (TAU * 200.0 * t).sin()));
@@ -367,6 +367,24 @@ fn two_files() {
     // Something else altogether
     let found = compare(&good("chord", RATE), &good("noise", RATE));
     assert!(found.shift.is_none() && found.alike.unwrap() < 0.5, "{:?}", found.alike);
+}
+
+/// Upside down is found at every shift. A steady tone that is silent for half of the time also fits upside down somewhere, by chance, but then only a part of it is laid over the other
+#[test]
+fn a_file_that_is_upside_down() {
+    let wave = good("band", RATE);
+    let turned = |late: usize, by: f32| Wave::new(RATE, wave.sound.iter().map(|x| [vec![0.0; late], x.iter().map(|x| -by * x).collect()].concat()).collect());
+    for late in [0, 1, 700, 16_000] {
+        let found = compare(&wave, &turned(late, 1.0));
+        assert_eq!((found.same, found.inverted, found.shift, found.largest), (false, true, Some(late as i64), 0.0), "{late}");
+        let found = compare(&turned(late, 0.5), &wave);
+        assert_eq!((found.inverted, found.shift), (true, Some(-(late as i64))), "{late}");
+        close(found.louder.unwrap(), 6.02, 0.01);
+    }
+    for (low, high) in [(285.0, 466.0), (433.0, 702.0), (581.0, 938.0), (729.0, 1174.0)] {
+        let tone = |from: f64| made(RATE, 0.5, move |t, _| if t < from { 0.0 } else { 0.2 * (TAU * low * t).sin() + 0.2 * (TAU * high * t).sin() });
+        assert!(!compare(&tone(0.0), &tone(0.25)).inverted, "{low} {high}");
+    }
 }
 
 /// Both files are compared as they are measured: with 0 for what is not a number
