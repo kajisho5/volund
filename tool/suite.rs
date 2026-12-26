@@ -75,7 +75,8 @@ pub fn is_suite(root: &Path) -> bool {
 
 /// The items of [suite]
 pub fn suite() -> Vec<Rule> {
-    let is_place = |one: &Value| is_text(one, 255) && one.text().is_some_and(|text| !text.contains('\\') && !Path::new(text).is_absolute());
+    // The same answer on every OS: the folder has to be found on the other computers too
+    let is_place = |one: &Value| is_text(one, 255) && one.text().is_some_and(|text| !text.contains(['\\', ':']) && !text.starts_with('/'));
     let test = move |value: &Value| !value.list().is_empty() && value.list().iter().all(is_place);
     let expected = pick("製品のフォルダを 1 つ以上。この volund.toml からの場所を、/ で区切って書く", "one or more product folders, seen from this volund.toml, with / between names");
     vec![project::plugin_id(), project::plugin_name(), project::version(), Rule::new("products", expected, "[\"first-blade\", \"second-blade\"]", test).need()]

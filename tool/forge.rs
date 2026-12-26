@@ -688,7 +688,7 @@ impl Forge<'_> {
     fn spot(&self, message: &Value) -> (Spot, Option<String>) {
         let mut spans: Vec<&Value> = message.at("spans").list().iter().collect();
         spans.sort_by_key(|span| span.at("is_primary").flag() != Some(true));
-        let name = |at: &Value| at.at("file_name").text().unwrap_or_default().to_string();
+        let name = |at: &Value| from(Path::new(""), Path::new(at.at("file_name").text().unwrap_or_default()));
         let line = |at: &Value| at.at("line_start").whole().map(|line| line as usize);
         let label = |span: &Value| span.at("label").text().map(str::to_string);
         for span in &spans {

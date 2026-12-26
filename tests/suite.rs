@@ -92,7 +92,7 @@ fn what_a_suite_can_hold() {
     let all = "[\"drive\", \"more/synth\", \"../echo\"]";
     assert!(with(all, "[\"drive\", \"dirve\"]").starts_with("there is no product in dirve"));
     assert!(with(all, "[\"drive\", \"more/../drive/\"]").starts_with("more/../drive/ is listed twice"));
-    for wrong in ["[]", "\"drive\"", "[1]", "[\"\"]", "[\"more\\\\synth\"]", "[\"/drive\"]"] {
+    for wrong in ["[]", "\"drive\"", "[1]", "[\"\"]", "[\"more\\\\synth\"]", "[\"/drive\"]", "[\"C:/drive\"]"] {
         assert!(with(all, wrong).contains("products"), "{wrong}");
     }
     assert!(with("[formats]", "[plugin]\nid = 1\n[formats]").contains("plugin"));

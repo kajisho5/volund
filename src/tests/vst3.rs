@@ -277,7 +277,7 @@ pub(super) fn classes(factory: *mut Object<abi::Factory>) -> Vec<(String, String
         let info = ask::<abi::ClassInfo2>(|to| call!(factory => class_info_2(i, to))).unwrap();
         let (first, wide) = (ask::<abi::ClassInfo>(|to| call!(factory => class_info(i, to))).unwrap(), ask::<abi::ClassInfoW>(|to| call!(factory => class_info_unicode(i, to))).unwrap());
         assert_eq!([first.id, wide.id], [info.id; 2]);
-        let text = |from: &[c_char]| from.iter().take_while(|c| **c != 0).map(|c| char::from(*c as u8)).collect();
+        let text = |from: &[c_char]| from.iter().take_while(|c| **c != 0).map(|c| char::from(c.to_ne_bytes()[0])).collect();
         (text(&info.name), text(&info.vendor), info.id)
     };
     (0..count).map(one).collect()
