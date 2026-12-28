@@ -197,6 +197,13 @@ Rules and limits:
 - If you moved a parameter or changed the input at some place the last time, and pass it without that change this time, the expectation is wrong. Until it catches up (within 20 ms), the previous sound plays.
 - One minute of stereo takes about 23 MB. Memory is used first, and what does not fit goes to the SSD (the SSD part does not exist yet).
 
+Products that receive or send notes do not use the replay memory. Waiting until the sound had played to skip the check could take longer than the time allowed. The host now checks the note ports first.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="images/figures/replay-en-dark.svg">
+  <img src="images/figures/replay-en-light.svg" width="760" alt="S16 and S18 skip the comparison if the product receives or sends notes. Otherwise the checks continue. S17 compares playback from the middle with playback from the start in either case.">
+</picture>
+
 ### 7.3 The recording switch
 
 The window of every plugin made with VOLUND has "Record". Press it in one, and all plugins made with VOLUND in the same DAW change to an added latency of 0. They change together even if the makers differ.

@@ -2,27 +2,42 @@
 
 use super::bench::{Bench, Setting, Sound, Take, play, play_in};
 use super::check::{
-    Check, Gap, Items, Verdict, dbfs, difference_in, failed, first_change, gap_text, identical_text, is_quiet, moving, passed, quiet_text, skipped,
+    Gap, Items, Verdict, dbfs, difference_in, failed, first_change, gap_text, identical_text, is_quiet, moving, passed, quiet_text, skipped,
 };
 use super::plugin::{Done, Plugin};
 use crate::text::say;
 use volund::glue::abi::Inspector;
 
-pub const ITEMS: Items = &[("S16", |b| ours(b, changed_during_replay)), ("S17", |b| ours(b, started_in_the_middle)), ("S18", |b| ours(b, replayed))];
+enum Test {
+    Change,
+    Seek,
+    Replay,
+}
+
+pub const ITEMS: Items = &[("S16", |b| ours(b, Test::Change)), ("S17", |b| ours(b, Test::Seek)), ("S18", |b| ours(b, Test::Replay))];
 
 const LEAD: f64 = 0.5; // when starting from the middle, how many seconds from the start
 const PROMISE: f64 = 0.02; // the promised time from a change to the new sound (in seconds)
 const LONGEST: f64 = 30.0; // a product whose memory() is longer than this does not use the replay memory
 
-fn ours(b: &Bench, check: Check) -> Done<Verdict> {
+fn ours(b: &Bench, test: Test) -> Done<Verdict> {
     if b.create()?.face().inspector.is_none() {
         return Ok(skipped(say!("VOLUND で作った製品ではない", "Not made with VOLUND")));
+    }
+    // Engine::new rules out replay for either note port. Even written() plays
+    // a test signal. S17 computes both passes and does not need replay.
+    if matches!(test, Test::Change | Test::Replay) && (b.notes || b.sends) {
+        return Ok(unused());
     }
     if let Some(i) = b.written()?.iter().position(|mine| *mine) {
         let reason = say!("{} を製品が自分で動かすので、記憶を使わない", "The product moves {} by itself, so the replay memory is not used", b.params[i].name);
         return Ok(skipped(reason));
     }
-    check(b)
+    match test {
+        Test::Change => changed_during_replay(b),
+        Test::Seek => started_in_the_middle(b),
+        Test::Replay => replayed(b),
+    }
 }
 
 /// The interface for the checks. `ours()` has made sure that it is there
