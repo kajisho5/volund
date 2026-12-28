@@ -1,0 +1,24 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 188" width="760" height="188" fill="none" color="#eceef1" style="--alarm:#ff522e" font-family="Geist,'Hiragino Sans','Noto Sans JP','Noto Sans CJK JP','Yu Gothic UI',sans-serif" role="img">
+<title>音符の出入りと再生の検査</title>
+<style></style>
+<defs>
+<path id="b15" d="m35 110l295-860l126 0l-296 860l-125 0"/>
+<path id="b17" d="m92 0l0-113l441 0l0 113l-441 0m158 0l0-487l-158 0l0-99l66 0q43 0 69-11q26-12 38-39q11-27 11-74l104 0l0 710l-130 0"/>
+<path id="b22" d="m315 16q-88 0-148-38q-60-38-90-111q-31-73-31-175q0-90 16-165q18-76 53-133q35-56 91-88q55-32 134-32q100 0 158 49q57 49 78 131l-124 9q-12-36-37-57q-25-21-76-21q-76 0-119 66q-44 65-48 201l-20-4q11-31 36-58q25-27 64-44q38-16 88-16q72 0 126 29q54 29 83 83q30 53 30 123q0 79-33 135q-34 56-93 86q-60 30-138 30m-1-109q60 0 98-38q37-37 37-103q0-41-16-72q-17-31-46-48q-28-17-67-17q-41 0-72 17q-33 17-51 48q-18 31-18 72q0 41 17 74q16 31 47 49q30 18 71 18"/>
+<path id="b23" d="m202 0q0-110 29-215q29-105 81-202q53-97 125-180l-384 0l0-113l518 0l0 105q-80 91-132 183q-53 92-79 194q-26 104-26 228l-132 0"/>
+<path id="b24" d="m312 16q-85 0-150-24q-64-24-100-70q-36-47-36-116q0-78 49-130q49-51 130-66l2 20q-67-15-107-55q-39-41-39-106q0-57 30-101q29-44 86-69q56-25 135-25q80 0 136 25q56 25 86 69q29 44 29 101q0 65-39 105q-39 40-106 56l2-20q82 15 130 66q48 52 48 130q0 69-35 116q-36 46-100 70q-64 24-151 24m0-114q69 0 111-29q41-29 41-84q0-53-39-86q-38-31-113-31q-74 0-113 31q-39 33-39 86q0 55 41 84q42 29 111 29m0-328q56 0 87-23q31-24 31-72q0-42-29-67q-30-25-89-25q-57 0-88 25q-30 25-30 67q0 48 31 72q31 23 87 23"/>
+<path id="b51" d="m349 16q-89 0-153-31q-64-31-101-87q-36-55-42-129l132-8q6 46 26 78q21 32 56 48q34 17 84 17q42 0 71-11q30-10 45-31q15-20 15-50q0-28-13-49q-13-21-50-38q-37-18-109-35q-89-21-142-46q-53-26-77-64q-24-38-24-96q0-63 31-110q31-47 88-73q58-27 138-27q84 0 143 31q60 30 93 83q34 52 42 121l-131 7q-5-39-23-68q-18-30-50-46q-32-16-76-16q-57 0-90 25q-32 27-32 68q0 28 14 48q13 18 48 32q35 15 98 29q95 20 151 51q56 30 80 72q24 41 24 94q0 65-33 112q-33 48-93 73q-60 26-140 26"/>
+</defs>
+<g transform="translate(20 65)scale(0.015)" fill="currentColor"><use href="#b51" x="0"/><use href="#b17" x="668"/><use href="#b22" x="1292"/><use href="#b15" x="2152"/><use href="#b51" x="2895"/><use href="#b17" x="3563"/><use href="#b24" x="4187"/></g>
+<text x="150" y="65" font-size="15" font-weight="600" text-anchor="start" fill="currentColor">音符の入力か出力</text>
+<path d="M108 60H136M130 56L136 60L130 64M330 60H366V28H482M476 24L482 28L476 32M366 60V92H482M476 88L482 92L476 96" stroke="currentColor" stroke-width="1.2"/>
+<text x="424" y="20" font-size="13" font-weight="400" text-anchor="middle" fill="currentColor" fill-opacity="0.6">あり</text>
+<text x="424" y="84" font-size="13" font-weight="400" text-anchor="middle" fill="currentColor" fill-opacity="0.6">なし</text>
+<text x="498" y="33" font-size="15" font-weight="600" text-anchor="start" fill="currentColor">音を流す前に未実施とする</text>
+<text x="498" y="97" font-size="15" font-weight="600" text-anchor="start" fill="currentColor">再生の記憶の検査を続ける</text>
+<path d="M20 122H740" stroke="currentColor" stroke-width="1.2" stroke-opacity="0.35"/>
+<g transform="translate(20 161)scale(0.015)" fill="currentColor"><use href="#b51" x="0"/><use href="#b17" x="668"/><use href="#b23" x="1292"/></g>
+<path d="M108 156H482M476 152L482 156L476 160" stroke="currentColor" stroke-width="1.2"/>
+<text x="295" y="148" font-size="13" font-weight="400" text-anchor="middle" fill="currentColor" fill-opacity="0.6">音符の出入りにかかわらず</text>
+<text x="498" y="161" font-size="15" font-weight="600" text-anchor="start" fill="currentColor">途中からの再生を比べる</text>
+</svg>

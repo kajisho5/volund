@@ -1987,8 +1987,26 @@ fn knob(english: bool) -> (Paper, Say) {
 }
 const MARKS_HEAD: Type = Type { size: 13.0, weight: 560.0, gap: 0.0 };
 
+/// The host knows the note ports before it plays a test signal.
+fn replay(english: bool) -> (Paper, Say) {
+    let mut to = Paper::new(english, 188.0);
+    to.head(Say("S16 / S18", "S16 / S18"), at(EDGE, 65.0), Left);
+    to.head(Say("音符の入力か出力", "Note input or output?"), at(150.0, 65.0), Left);
+    to.line("M108 60H136M130 56L136 60L130 64M330 60H366V28H482M476 24L482 28L476 32M366 60V92H482M476 88L482 92L476 96", THIN, 1.0);
+    to.note(Say("あり", "Yes"), at(424.0, 20.0), Middle);
+    to.note(Say("なし", "No"), at(424.0, 84.0), Middle);
+    to.head(Say("音を流す前に未実施とする", "Skip before playing"), at(498.0, 33.0), Left);
+    to.head(Say("再生の記憶の検査を続ける", "Continue the replay check"), at(498.0, 97.0), Left);
+    to.line("M20 122H740", THIN, 0.35);
+    to.head(Say("S17", "S17"), at(EDGE, 161.0), Left);
+    to.line("M108 156H482M476 152L482 156L476 160", THIN, 1.0);
+    to.note(Say("音符の出入りにかかわらず", "With or without note ports"), at(295.0, 148.0), Middle);
+    to.head(Say("途中からの再生を比べる", "Compare playback after a seek"), at(498.0, 161.0), Left);
+    (to, Say("音符の出入りと再生の検査", "Note ports and playback checks"))
+}
+
 type Figure = fn(bool) -> (Paper, Say);
-const FIGURES: [(&str, Figure); 37] = [("pieces", pieces), ("over", over), ("blueprint", blueprint), ("freeze", freeze), ("make", make), ("alone", alone), ("foot", foot), ("focus", focus), ("guard", guard), ("suite", suite), ("core", other), ("library", library), ("windowless", windowless), ("install", install), ("listen", listen), ("probe", probe), ("inside", inside), ("paths", paths), ("notes", notes), ("keys", keys), ("fingers", fingers), ("sending", sending), ("weight", weight), ("rests", rests), ("job", job), ("saved", saved), ("touch", touch), ("press", press), ("sounds", sounds), ("letters", letters_from), ("meters", meters), ("change", change), ("button", button), ("piece", piece), ("list", list), ("sheath", sheath), ("knob", knob)];
+const FIGURES: [(&str, Figure); 38] = [("pieces", pieces), ("over", over), ("blueprint", blueprint), ("freeze", freeze), ("make", make), ("alone", alone), ("foot", foot), ("focus", focus), ("guard", guard), ("suite", suite), ("core", other), ("library", library), ("windowless", windowless), ("install", install), ("listen", listen), ("probe", probe), ("inside", inside), ("paths", paths), ("notes", notes), ("keys", keys), ("fingers", fingers), ("sending", sending), ("weight", weight), ("rests", rests), ("replay", replay), ("job", job), ("saved", saved), ("touch", touch), ("press", press), ("sounds", sounds), ("letters", letters_from), ("meters", meters), ("change", change), ("button", button), ("piece", piece), ("list", list), ("sheath", sheath), ("knob", knob)];
 
 /// All the figures: (file name, contents)
 fn figures() -> Vec<(String, String)> {

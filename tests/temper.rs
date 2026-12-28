@@ -87,7 +87,7 @@ static SAMPLES: LazyLock<Samples> = LazyLock::new(|| {
     let mut names: Vec<String> = fs::read_dir(&sources).unwrap().map(|one| one.unwrap().path().file_stem().unwrap().to_str().unwrap().to_string()).collect();
     names.retain(|name| name != "delay" && name != "raw");
     names.sort();
-    names.extend(broken_raw().into_iter().chain(["raw_none", "same_number", "paged", "metered", "window_lost", "window_long", "window_strange", "first", "next_same", "next_late", "next_other"]).map(str::to_string));
+    names.extend(broken_raw().into_iter().chain(["sends", "raw_none", "same_number", "paged", "metered", "window_lost", "window_long", "window_strange", "first", "next_same", "next_late", "next_other"]).map(str::to_string));
     for name in &names {
         make(&root.join(name), name, &sources, here);
     }
@@ -153,6 +153,7 @@ fn make(root: &Path, name: &str, sources: &Path, here: &Path) {
     put(&product, "Cargo.toml", &package);
     let source = match name {
         _ if is_raw(name) => "raw",
+        "sends" => "receives",
         "same_number" | "paged" | "metered" | "window_lost" | "window_long" | "window_strange" | "first" | "next_same" | "next_late" | "next_other" => "good", // same_number has the same contents, but 2 knobs have the same number
         _ => name,
     };
@@ -177,8 +178,9 @@ fn make(root: &Path, name: &str, sources: &Path, here: &Path) {
         "window_long" => replaced(SETTINGS, "[\"Soft\", \"Hard\"]", "[\"Soft\", \"Hard\", \"A Name Longer Than the Window\"]"),
         "window_strange" => replaced(SETTINGS, "name = \"Drive\"", "name = \"เสียง\""),
         "button" | "button_unread" | "button_uneven" | "button_allocates" => buttoned(),
+        "receives" => format!("{SETTINGS}\n[audio]\nmidi_in = true\n"),
         "touch_unread" => format!("{SETTINGS}\n[audio]\nmidi_in = true\nmpe = true\n"),
-        "letters_none" | "letters_uneven" => format!("{SETTINGS}\n[audio]\nmidi_out = true\n"),
+        "sends" | "letters_none" | "letters_uneven" => format!("{SETTINGS}\n[audio]\nmidi_out = true\n"),
         "button_keeps" | "button_forgets" => buttoned() + "\n[[saved]]\nid = \"level\"\ndefault = 0.5\n",
         "first" => first(),
         _ if name.starts_with("next_") => {
@@ -323,10 +325,22 @@ samples! { BROKEN_CLAP broken_clap:
     raw_crashes "S11",
 }
 
+/// The same plugin stops the host if it plays a test signal. S17 must still reach it.
+#[test]
+fn note_ports_skip_replay_before_playing() {
+    for name in ["receives", "sends"] {
+        let data = temper(name, "S16,S17,S18", 1);
+        assert_eq!(codes(data.at("skipped")), ["S16", "S18"].into(), "{name}: {}", data.pretty());
+        assert_eq!(codes(data.at("problems")), ["S17"].into(), "{name}: {}", data.pretty());
+        let found = text(only(&data), "found");
+        assert!(found.contains("CLAP") && found.contains("VST3"), "{name}: {found}");
+    }
+}
+
 /// No sample is left unused
 #[test]
 fn every_sample_is_used() {
-    let others = ["crashes_on_open", "fixed_echo", "fixed_filter", "known", "metered", "paged", "rate", "same_number", "tempo_hangs"]; // used in the tests below and in look
+    let others = ["crashes_on_open", "fixed_echo", "fixed_filter", "known", "metered", "paged", "rate", "receives", "same_number", "sends", "tempo_hangs"]; // used in the tests below and in look
     let versions = ["first", "next_same", "next_late", "next_other"];
     let used: BTreeSet<_> = [GOOD, BROKEN, BROKEN_CLAP].into_iter().flatten().map(|one| one.0).chain(others).chain(versions).collect();
     let made = fs::read_dir(&SAMPLES.root).unwrap().map(|one| one.unwrap().path()).filter(|path| path.join("volund.toml").exists());
