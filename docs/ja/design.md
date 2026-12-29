@@ -298,6 +298,8 @@ DAW のスレッド、音のスレッド、窓のスレッドは、お互いを�
 
 Library Player は準備時に各スロットの音源とバンク対応表を照合する。プロジェクトには音源の識別値が残る。開き直したとき、同じ音源が別のスロットにあっても見つかる。
 
+SF2 の初回の読み出し位置はループの途中にも置ける。ループの先頭は元の波形の中に保ち、終端の範囲を調べる。鍵ごとの音程差は楽器の値と音色の補正を足してから 0〜1200 セントに収める。
+
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="../images/figures/assets-ja-dark.svg">
   <img src="../images/figures/assets-ja-light.svg" width="760" alt="SF2 と対応表、または WAV を選ぶ。SHA-256 で照合し、一致するスロットを鳴らす。見つからない場合や内容が変わった場合は無音。">

@@ -162,7 +162,8 @@ fn region(p: Settings, z: Settings, samples: &[u8], count: usize) -> Result<Opti
     let repeat = match value(54, 0) & 3 {
         mode @ (1 | 3) => {
             let (a, b) = (index(28, 2, 45)?, index(32, 3, 50)?);
-            if a < start || a >= b || b > end {
+            // The first pass may skip the attack and start partway through the loop.
+            if a < start.min(long(h, 20)) || b <= start || a >= b || b > end {
                 return Err(format!("Invalid loop in sample {sample}"));
             }
             Some((a, b, mode == 3))
@@ -170,9 +171,11 @@ fn region(p: Settings, z: Settings, samples: &[u8], count: usize) -> Result<Opti
         _ => None,
     };
     let root = value(58, i32::from(h[40]));
-    let scale = value(56, 100);
+    let base = i32::from(z[56].unwrap_or(100));
+    let adjust = i32::from(p[56].unwrap_or(0));
+    let scale = (base + adjust).clamp(0, 1200);
     let cents = value(51, 0) * 100 + value(52, 0) + i32::from(h[41] as i8);
-    if !(0..=127).contains(&root) && root != 255 || !(0..=1200).contains(&scale) || cents.abs() > 13000 {
+    if !(0..=127).contains(&root) && root != 255 || !(0..=1200).contains(&base) || !(-1200..=1200).contains(&adjust) || cents.abs() > 13000 {
         return Err(format!("Unsupported tuning in sample {sample}"));
     }
     let seconds = |op| 2.0_f32.powf(value(op, -12000).clamp(-12000, 8000) as f32 / 1200.0);

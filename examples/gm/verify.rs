@@ -141,3 +141,37 @@ mod map;
 mod wave;
 #[path="sampler/checks.rs"]
 mod checks;
+
+#[test]
+fn the_first_frame_can_be_inside_the_loop() {
+    let mut bytes = fixture();
+    let offset = bytes.windows(4).position(|x| x == b"igen").unwrap() + 12;
+    put(&mut bytes, offset, 0);
+    put(&mut bytes, offset + 2, 4);
+    let mut player = Player::new(Bank::read(&bytes, None).unwrap(), 48000.0);
+    assert!(player.press(0, 60, 100, 0, 0));
+    assert_eq!(player.next(0.0), [0.0; 2]);
+    assert!(player.next(0.0)[0] < 0.0);
+    assert!(player.next(0.0)[0] > 0.0);
+    put(&mut bytes, offset + 2, 6);
+    assert!(Bank::read(&bytes, None).is_err());
+}
+
+#[test]
+fn a_preset_can_reduce_the_pitch_step_to_zero() {
+    let mut bytes = fixture();
+    let at = |id: &[u8]| bytes.windows(4).position(|x| x == id).unwrap() + 8;
+    let (instrument, preset, bags) = (at(b"igen") + 4, at(b"pgen"), at(b"pbag"));
+    put(&mut bytes, instrument, 56);
+    put(&mut bytes, instrument + 2, 8);
+    put(&mut bytes, preset, 56);
+    put(&mut bytes, preset + 2, (-75_i16) as u16);
+    for i in 1..130 {
+        put(&mut bytes, bags + 4 * i, (i + 1) as u16);
+    }
+    let b = Bank::read(&bytes, None).unwrap();
+    assert_eq!(b.presets[&(0, 0)][0].scale, 0);
+    assert_eq!(b.presets[&(0, 1)][0].scale, 8);
+    put(&mut bytes, instrument + 2, 3000);
+    assert!(Bank::read(&bytes, None).is_err());
+}
