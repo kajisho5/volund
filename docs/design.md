@@ -300,6 +300,8 @@ Each of the 16 channels remembers the pending bank separately from the active so
 
 Library Player verifies each file and bank map during preparation. The project keeps the identity of the selected sound. On reopening, it finds that identity even in a different slot.
 
+An SF2 voice can start inside its loop. The return point stays within the sample and the loop end is checked. After adding the preset adjustment to the instrument scale, limit the pitch step to 0–1200 cents per key.
+
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="images/figures/assets-en-dark.svg">
   <img src="images/figures/assets-en-light.svg" width="760" alt="Choose an SF2 and map or a WAV. Check SHA-256 and play the matching slot. A missing or changed file or map stays silent.">
