@@ -130,3 +130,14 @@ fn a_shared_sample_can_have_two_different_filter_cutoffs() {
     let energy = |samples: &[f32]| samples.iter().map(|x| x * x).sum::<f32>();
     assert!(energy(&dark) > 0.0 && energy(&dark) < energy(&bright));
 }
+
+#[path="sampler/catalog.rs"]
+mod catalog;
+#[path="sampler/library.rs"]
+mod library;
+#[path="sampler/map.rs"]
+mod map;
+#[path="sampler/wave.rs"]
+mod wave;
+#[path="sampler/checks.rs"]
+mod checks;

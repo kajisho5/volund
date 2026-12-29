@@ -2,6 +2,8 @@
 
 [日本語](README.ja.md)
 
+See [Library Player](sampler) to switch between SF2 and WAV files and use GM2, GS or XG bank addresses.
+
 Play a GM SoundFont on 16 MIDI channels. Use a bank you have permission to use. Check its license separately before sharing it. The generator copies the player source, a SHA-256 digest and a list of sounds into a new project. The path and samples stay on your computer.
 
 ## Build and play

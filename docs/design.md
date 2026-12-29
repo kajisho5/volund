@@ -298,6 +298,13 @@ Each of the 16 channels remembers the pending bank separately from the active so
   <img src="images/figures/program-en-light.svg" width="760" alt="From left to right, high byte 1 and low byte 2 prepare bank 130 while bank 0 still plays. Program Change 5 selects sound 5 in bank 130.">
 </picture>
 
+Library Player verifies each file and bank map during preparation. The project keeps the identity of the selected sound. On reopening, it finds that identity even in a different slot.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="images/figures/assets-en-dark.svg">
+  <img src="images/figures/assets-en-light.svg" width="760" alt="Choose an SF2 and map or a WAV. Check SHA-256 and play the matching slot. A missing or changed file or map stays silent.">
+</picture>
+
 An instrument starts to sound on the exact sample of the note. VOLUND splits `process()` where a note arrives and calls `note()` in between, so the product never counts samples.
 
 <picture>

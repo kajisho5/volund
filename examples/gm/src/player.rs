@@ -112,6 +112,10 @@ impl Player {
         } else {
             (bank, number)
         };
+        self.press_preset(channel, key, velocity, preset)
+    }
+
+    pub fn press_preset(&mut self, channel: u8, key: u8, velocity: u8, preset: (u16, u8)) -> bool {
         let Some(zones) = self.bank.presets.get(&preset) else {
             return false;
         };

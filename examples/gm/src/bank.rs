@@ -46,7 +46,7 @@ fn long(b: &[u8], at: usize) -> usize {
     u32::from_le_bytes(b[at..at + 4].try_into().unwrap()) as usize
 }
 
-fn chunk<'a>(mut b: &'a [u8], id: &[u8; 4], list: Option<&[u8; 4]>) -> Result<&'a [u8]> {
+pub(super) fn chunk<'a>(mut b: &'a [u8], id: &[u8; 4], list: Option<&[u8; 4]>) -> Result<&'a [u8]> {
     let mut found = None;
     while !b.is_empty() {
         if b.len() < 8 {

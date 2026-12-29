@@ -298,6 +298,13 @@ DAW のスレッド、音のスレッド、窓のスレッドは、お互いを�
   <img src="../images/figures/program-ja-light.svg" width="760" alt="左から、バンクの上位を 1、下位を 2 にすると次のバンクは 130。今のバンクはまだ 0。音色 5 を選んだ時点でバンク 130 の音色 5 に切り替わる。">
 </picture>
 
+Library Player は準備時に各スロットの音源とバンク対応表を照合する。プロジェクトには音源の識別値が残る。開き直したとき、同じ音源が別のスロットにあっても見つかる。
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="../images/figures/assets-ja-dark.svg">
+  <img src="../images/figures/assets-ja-light.svg" width="760" alt="SF2 と対応表、または WAV を選ぶ。SHA-256 で照合し、一致するスロットを鳴らす。見つからない場合や内容が変わった場合は無音。">
+</picture>
+
 楽器は、音符が来たサンプルちょうどから鳴り始める。VOLUND が `process()` を音符の所で区切り、その間に `note()` を呼ぶので、製品は「何サンプル目か」を数えなくてよい。
 
 <picture>
