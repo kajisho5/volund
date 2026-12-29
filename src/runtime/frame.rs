@@ -13,6 +13,15 @@ const AUTO_GATE_LUFS: f64 = -60.0;
 const BLOCK_SECONDS: f64 = 0.1;
 const BYPASS_SECONDS: f64 = 0.01;
 
+/// Some means hold dry for this cell and visit the next one, even for Some(0).
+/// The number counts the cells still to fill after this one.
+pub(crate) const fn fill_after_bypass(bypass: bool, left: usize) -> Option<usize> {
+    match (bypass, left) {
+        (false, 1..) => Some(left - 1),
+        (false, 0) | (true, 0..) => None,
+    }
+}
+
 /// Moves between 0 and 1 in a straight line over a fixed time. The value is decided at the start of a cell
 #[derive(Default)]
 struct Fade {
@@ -317,8 +326,9 @@ impl Frame {
     /// The start of a cell. Call it after the knobs have moved on
     pub(crate) fn grid(&mut self) {
         let bypass = self.bypassed();
-        if !bypass && self.warm > 0 {
-            self.warm -= 1; // a product with latency lets the dry sound out until its inside is filled
+        let fill = fill_after_bypass(bypass, self.warm);
+        if let Some(left) = fill {
+            self.warm = left;
             self.bypass_fade.hold(1.0);
         } else {
             self.bypass_fade.grid(bypass);
@@ -349,7 +359,7 @@ impl Frame {
             && (!has_delta || self.delta_fade.is(0.0))
             && (!has_mix || (p.mix.flat() && p.mix.now() == 100.0))
             && (!has_output || (p.output.flat() && p.output.now() == 0.0));
-        self.busy = has_auto || self.warm > 0 || !self.bypass_fade.is_still() || (has_delta && !self.delta_fade.is_still());
+        self.busy = has_auto || fill.is_some() || !self.bypass_fade.is_still() || (has_delta && !self.delta_fade.is_still());
     }
 
     fn update_auto_gain(&mut self) {

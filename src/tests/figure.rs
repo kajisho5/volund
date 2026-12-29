@@ -1458,7 +1458,7 @@ fn rests(english: bool) -> (Paper, Say) {
     ];
     assert_eq!(turns.map(|t| t.0), TURNS);
     let (side, step, row, top) = (212.0, 130.0, 38.0, 92.0);
-    let mut to = Paper::new(english, top + row * 6.0 + 12.0);
+    let mut to = Paper::new(english, top + row * 6.0 + 68.0);
     // A wave is computing, a slanted line is passing through, a straight line is resting
     let icon = |to: &mut Paper, state: State, x: f32, y: f32, shade: f32| match state {
         State::Running => to.line(&format!("M{x} {y}q4.5 -14 9 0t9 0t9 0"), 2.6, shade),
@@ -1494,6 +1494,24 @@ fn rests(english: bool) -> (Paper, Say) {
             };
             to.text(act, at(x + 38.0, y + 5.0), BODY, 1.0, Left);
         }
+    }
+    // An example of what happens on the way back from passing to running.
+    let y = top + row * 6.0 + 36.0;
+    to.line(&format!("M{EDGE} {}H{}", y - 22.0, WIDE - EDGE), THIN, 0.5);
+    to.head(Say("遅延 33 サンプル", "33 samples late"), at(EDGE, y + 5.0), Left);
+    to.text(Say("Bypass を切る", "Bypass off"), at(EDGE + side, y + 5.0), BODY, 1.0, Left);
+    let mut left = 33_usize.div_ceil(GRID);
+    for i in 1..=3 {
+        let x = EDGE + side + step * i as f32;
+        to.line(&format!("M{} {y}h18m-6 -5l6 5l-6 5", x - 28.0), THIN, 1.0);
+        let label = match crate::runtime::frame::fill_after_bypass(false, left) {
+            Some(n) => {
+                left = n;
+                Say("原音 32 サンプル", "32 dry samples")
+            }
+            None => Say("戻し始める", "Fade back"),
+        };
+        to.text(label, at(x, y + 5.0), BODY, 1.0, Left);
     }
     (to, Say("計算の休み方の全部。空いたマスはない", "Every way of resting. No cell is empty"))
 }
