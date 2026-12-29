@@ -1196,6 +1196,22 @@ fn notes(english: bool) -> (Paper, Say) {
 
 // ---- Everything that can happen to a key (docs/design.md 7.7) ----
 
+fn assets(english: bool) -> (Paper, Say) {
+    let mut to = Paper::new(english, 162.0);
+    for (x, title, detail) in [
+        (117.0, Say("音源を選ぶ", "Choose a file"), Say("SF2 と対応表 / WAV", "SF2 and map / WAV")),
+        (380.0, Say("音源を照合", "Check identity"), Say("SHA-256", "SHA-256")),
+        (643.0, Say("同じ音源を鳴らす", "Play the same sound"), Say("別の番号でもよい", "Any matching slot")),
+    ] {
+        to.head(title, at(x, 40.0), Middle);
+        to.note(detail, at(x, 66.0), Middle);
+    }
+    to.line("M224 44h49m-7 -6l7 6l-7 6 M487 44h49m-7 -6l7 6l-7 6", THIN, 1.0);
+    to.red("M380 79v31m-6 -7l6 7l6 -7", THIN, 1.0);
+    to.head(Say("見つからない、または中身が違うときは無音", "Missing or changed file or map stays silent"), at(380.0, 140.0), Middle);
+    (to, Say("音源の照合", "Restoring a sound"))
+}
+
 fn program(english: bool) -> (Paper, Say) {
     use crate::runtime::keys::{Select, select};
     let mut to = Paper::new(english, 136.0);
@@ -2029,7 +2045,7 @@ fn replay(english: bool) -> (Paper, Say) {
 }
 
 type Figure = fn(bool) -> (Paper, Say);
-const FIGURES: [(&str, Figure); 39] = [("program", program), ("pieces", pieces), ("over", over), ("blueprint", blueprint), ("freeze", freeze), ("make", make), ("alone", alone), ("foot", foot), ("focus", focus), ("guard", guard), ("suite", suite), ("core", other), ("library", library), ("windowless", windowless), ("install", install), ("listen", listen), ("probe", probe), ("inside", inside), ("paths", paths), ("notes", notes), ("keys", keys), ("fingers", fingers), ("sending", sending), ("weight", weight), ("rests", rests), ("replay", replay), ("job", job), ("saved", saved), ("touch", touch), ("press", press), ("sounds", sounds), ("letters", letters_from), ("meters", meters), ("change", change), ("button", button), ("piece", piece), ("list", list), ("sheath", sheath), ("knob", knob)];
+const FIGURES: [(&str, Figure); 40] = [("assets", assets), ("program", program), ("pieces", pieces), ("over", over), ("blueprint", blueprint), ("freeze", freeze), ("make", make), ("alone", alone), ("foot", foot), ("focus", focus), ("guard", guard), ("suite", suite), ("core", other), ("library", library), ("windowless", windowless), ("install", install), ("listen", listen), ("probe", probe), ("inside", inside), ("paths", paths), ("notes", notes), ("keys", keys), ("fingers", fingers), ("sending", sending), ("weight", weight), ("rests", rests), ("replay", replay), ("job", job), ("saved", saved), ("touch", touch), ("press", press), ("sounds", sounds), ("letters", letters_from), ("meters", meters), ("change", change), ("button", button), ("piece", piece), ("list", list), ("sheath", sheath), ("knob", knob)];
 
 /// All the figures: (file name, contents)
 fn figures() -> Vec<(String, String)> {

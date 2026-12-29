@@ -592,6 +592,8 @@ In Rust, mistakes such as reading past the end of an array become panics.
 
 ### 6.6 Parts for passing data
 
+The [Library Player](../examples/gm/sampler) example registers SF2 and WAV files with the separate `shelf` tool. It reads up to 128 files during preparation. Pressing `Use slot` stores the selected sound identity in `[[saved]]`. Playback never opens a file.
+
 `Job<In, Out>` does heavy computing in the background, such as designing a long filter when a knob moves. `In` is the question (the values the answer depends on, `Copy` and `PartialEq`), `Out` the answer, of any size.
 
 ```rust

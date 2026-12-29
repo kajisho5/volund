@@ -592,6 +592,8 @@ pub enum Shape {
 
 ### 6.6 受け渡しの部品
 
+楽器の例 [Library Player](../../examples/gm/sampler/README.ja.md) では、別のツール `shelf` で SF2 や WAV を登録する。準備のときに最大 128 個を読み、`Use slot` を押すと `[[saved]]` に選んだ音源の識別値を記録する。音を出す間はファイルを開かない。
+
 `Job<In, Out>` は、つまみが動いたときに長いフィルターを設計するような、重い計算を裏で行う。`In` は問い（答えを決める値。`Copy` と `PartialEq`）、`Out` は答えで、大きさは自由。
 
 ```rust
