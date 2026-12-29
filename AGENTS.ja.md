@@ -41,6 +41,7 @@
 | `tool/` | `volund` コマンド。`host/` は検査のホスト、`kit/` は OS の関数の名前と置き場所の一覧、`template/` はひな形、`explain.toml` は検査番号の説明、`tests/` は中の部品の試験。`src/` を丸ごと中に持つので、ファイルを足したら `source.rs` にも足す |
 | `tests/` | `volund` を、使う人と同じように動かす試験。`temper/products/` は、わざと壊した見本 |
 | `docs/ai.md`・`docs/parts.md`・`docs/window.md`・`docs/looks.md`・`docs/blueprint.md` | 製品を作る AI 用の説明書、音の部品の一覧、窓の部品の選び方と作り方、増やした部品の名前（コードから書く）、設計図の書き方。項目・コマンド・検査・部品を変えたら直す（`guide` の試験が食い違いを見つける） |
+| `site/` | ホームページ（volund.seventh-well.com）。`node site/build.js` が `site/dist/` に書き出し、main に入ると公開される。`page/volund.wasm` と `page/plain.js` は、このリポの外で組み立てている。`README.md` の数字が変わったら、`page/index.html` と `page/words.js` の数字も直す |
 
 ## 確かめ方
 

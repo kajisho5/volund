@@ -3,8 +3,10 @@ name: check
 
 on:
   pull_request:
+    paths-ignore: &site ["site/**", ".github/workflows/site.yml"] # the home page. Nothing here is built from it
   push:
     branches: [main]
+    paths-ignore: *site
 
 permissions:
   contents: read

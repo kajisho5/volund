@@ -1,0 +1,25 @@
+# Puts site/ on https://volund.seventh-well.com, with the workflow shared by all sites of the owner. The key comes from there too and is renewed there
+name: site
+
+on:
+  push:
+    branches: [main]
+    paths: ["site/**", ".github/workflows/site.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: site
+  cancel-in-progress: false
+
+jobs:
+  site:
+    uses: kajisho5/tower/.github/workflows/deploy-workers.yml@main
+    with:
+      working-directory: site
+      build-command: node build.js
+    secrets:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}

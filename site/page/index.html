@@ -1,0 +1,80 @@
+<!DOCTYPE html>
+<html lang="{{lang}}" data-night><head><meta charset="utf-8"><title>{{title}}</title>
+<meta name="description" content="{{description}}">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+{{head}}
+<link rel="preload" href="/geist.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="/style.css">
+<script src="/behind.js"></script>
+</head><body>
+<v-behind hold="main>section:not(#synths),footer"></v-behind>
+<div id="knob" class="hand" role="slider" tabindex="0" aria-label="Drive" aria-valuemin="0" aria-valuemax="24"><b>6.0</b><i>dB</i></div>
+<div id="strings" class="hand" aria-label="Levels"></div>
+
+<header>
+  <a class="brand" href="#top" aria-label="VOLUND"><svg class="mark" viewBox="-.4 -12.4 12.8 12.8" aria-hidden="true"><path d="M0.00 -6.00L0.00 -6.31L0.03 -6.62L0.07 -6.93L0.13 -7.24L0.20 -7.55L0.28 -7.82L0.38 -8.12L0.50 -8.41L0.65 -8.72L0.80 -9.00L0.96 -9.26L1.14 -9.52L1.33 -9.77L1.54 -10.01L1.75 -10.24L1.96 -10.44L2.20 -10.64L2.45 -10.83L2.71 -11.01L2.97 -11.18L3.25 -11.33L3.53 -11.47L3.82 -11.59L4.12 -11.69L4.42 -11.78L4.72 -11.86L5.03 -11.92L5.34 -11.96L5.66 -11.99L6.00 -12.00L6.31 -11.99L6.62 -11.96L6.93 -11.92L7.24 -11.86L7.55 -11.79L7.82 -11.71L8.12 -11.61L8.41 -11.49L8.72 -11.34L9.00 -11.19L9.26 -11.03L9.52 -10.85L9.77 -10.66L10.01 -10.45L10.24 -10.24L10.45 -10.01L10.64 -9.79L10.83 -9.54L11.01 -9.29L11.18 -9.02L11.33 -8.74L11.47 -8.46L11.59 -8.17L11.70 -7.85L11.79 -7.55L11.86 -7.24L11.92 -6.93L11.96 -6.62L11.99 -6.31L12.00 -6.00L11.99 -5.71L11.97 -5.39L11.93 -5.08L11.87 -4.77L11.80 -4.47L11.71 -4.17L11.61 -3.87L11.49 -3.58L11.35 -3.29L11.20 -3.02L11.03 -2.73L10.85 -2.47L10.66 -2.22L10.45 -1.98L10.24 -1.75L10.01 -1.54L9.79 -1.35L9.54 -1.16L9.29 -0.98L9.02 -0.81L8.74 -0.66L8.46 -0.52L8.17 -0.40L7.85 -0.29L7.55 -0.20L7.24 -0.13L6.93 -0.07L6.62 -0.03L6.31 -0.00L6.00 -0.00L5.71 -0.00L5.39 -0.03L5.08 -0.07L4.77 -0.12L4.47 -0.19L4.17 -0.28L3.87 -0.38L3.58 -0.50L3.29 -0.64L3.02 -0.79L2.73 -0.96L2.47 -1.14L2.22 -1.33L1.98 -1.54L1.75 -1.75L1.54 -1.98L1.35 -2.20L1.16 -2.45L0.98 -2.71L0.81 -2.97L0.66 -3.25L0.52 -3.53L0.40 -3.82L0.30 -4.12L0.21 -4.42L0.13 -4.72L0.07 -5.03L0.03 -5.37L0.00 -5.68ZM6.00 -7.50L5.83 -7.52L5.67 -7.53L5.41 -7.51L5.15 -7.45L4.90 -7.35L4.65 -7.20L4.43 -7.01L4.23 -6.78L4.11 -6.60L3.97 -6.31L3.90 -6.10L3.85 -5.88L3.84 -5.76L3.82 -5.53L3.83 -5.29L3.85 -5.17L3.90 -4.92L3.98 -4.68L4.03 -4.56L4.15 -4.32L4.29 -4.09L4.46 -3.88L4.66 -3.68L4.89 -3.49L5.14 -3.33L5.41 -3.19L5.70 -3.08L6.00 -2.99L6.32 -2.94L6.66 -2.92L7.00 -2.94L7.17 -2.96L7.51 -3.03L7.86 -3.14L8.20 -3.29L8.36 -3.38L8.68 -3.59L8.99 -3.83L9.27 -4.11L9.41 -4.27L9.65 -4.60L9.76 -4.78L9.96 -5.16L10.05 -5.36L10.19 -5.79L10.24 -6.00L10.28 -6.23L10.31 -6.46L10.33 -6.69L10.34 -6.93L10.34 -7.17L10.32 -7.41L10.29 -7.65L10.24 -7.90L10.19 -8.14L10.12 -8.39L10.03 -8.63L9.93 -8.87L9.82 -9.11L9.70 -9.34L9.56 -9.57L9.40 -9.80L9.24 -10.02L9.06 -10.23L8.86 -10.44L8.66 -10.63L8.44 -10.82L8.21 -11.00L7.97 -11.17L7.71 -11.33L7.45 -11.47L7.17 -11.60L6.89 -11.72L6.60 -11.83L6.29 -11.92L6.00 -12.00Z"/></svg></a>
+  <nav><a href="#plugin" data-t="nav1">The plugin</a><a href="#synths" data-t="nav5">Synths</a><a href="#parts" data-t="nav2">Parts</a><a href="#inside" data-t="nav3">Inside</a><a href="#start" data-t="nav4">Get started</a><a href="https://github.com/kajisho5/volund">GitHub</a></nav>
+  <div class="set"><button id="reset" type="button" data-t="reset" hidden>Reset</button><button id="list" type="button" data-t="menu" aria-haspopup="dialog">Menu</button><a id="lang" href="{{other}}" hreflang="{{olang}}" lang="{{olang}}">{{oname}}</a><button id="mode" type="button">Light</button><button class="play solid" type="button" aria-pressed="false">Play</button></div>
+</header>
+<dialog id="menu" aria-label="Menu"><div class="top"><button id="shut" type="button" data-t="shut">Close</button></div><ul></ul><div class="row"><a id="lang2" class="button" href="{{other}}" hreflang="{{olang}}" lang="{{olang}}">{{oname}}</a><button id="mode2" class="button" type="button"></button></div></dialog>
+
+<main>
+<section id="top" class="scene hero" data-scene="0"><div class="stay">
+  <div class="say"><h1 data-t="h1">Two files make an audio plugin</h1>
+  <div><p data-t="lead">VOLUND is a framework written in Rust. List the knobs in one file, write the sound in the other. It builds the window and the CLAP, VST3 and AU plugins, then checks the result.</p>
+  <p class="row"><button class="play solid" type="button" aria-pressed="false">Play</button><button class="next button" type="button" data-t="next">Next song</button><a class="button" href="#start" data-t="nav4">Get started</a></p></div></div>
+</div></section>
+
+<section id="songs" class="scene" data-scene="1"><div class="stay high"><h2 data-t="w1">It starts as one line</h2><div class="low2"><div class="songs" role="radiogroup" aria-label="Song"></div><p data-t="w2">These five songs move the page. None of them is a recording. The one you choose is computed as you listen.</p></div></div></section>
+
+<section id="bend" class="scene long" data-scene="2"><div class="stay side"><h2 data-t="k1">Bend it, and it is a knob</h2><p data-t="k2">Drag the circle sideways. It is the Drive of a real plugin, and the song goes through that plugin.</p><p class="row"><button class="play button" type="button" aria-pressed="false">Play</button></p></div></section>
+
+<section id="plugin" class="scene" data-scene="3"><div class="stay high"><h2 data-t="p1">The plugin, and both of its files</h2>
+  <p data-t="p2">First Blade is running on this page: the same Rust code, with its own window. Turn Tone. Then tap a word in quotes in the code, and the window changes.</p></div></section>
+<section class="wide" data-scene="3" data-far>
+  <div class="pair"><div class="fit"><canvas id="window" tabindex="0" role="application" aria-label="First Blade. Tab moves between the controls, the arrow keys turn them"></canvas></div>
+    <div class="code"><div class="tabs" role="tablist"><button role="tab" id="t0" aria-controls="file" aria-selected="true" type="button">volund.toml</button><button role="tab" id="t1" aria-controls="file" aria-selected="false" type="button">src/lib.rs</button><i></i></div>
+      <div id="file" role="tabpanel" aria-labelledby="t0" tabindex="0"></div></div></div>
+</section>
+
+<section id="mixer" class="scene long" data-scene="4"><div class="stay side right"><h2 data-t="m1">Let it swing, and it is a mixer</h2><p data-t="m2">Drag a circle up or down. That sound gets louder or quieter.</p><p class="row"><button class="play button" type="button" aria-pressed="false">Play</button></p></div></section>
+
+<section id="synths" class="synths" data-scene="1" data-low>
+  <div class="rack"><div class="who"><h2 data-t="y1">Play it</h2><p data-t="y2">Six synths, each one settings file and one short Rust file. Each has a picture of its own that moves with the sound. Touch it too.</p>
+    <div class="names" role="radiogroup" aria-label="Synth"></div></div>
+   <div class="face"><canvas id="synth" tabindex="0" role="application"></canvas></div></div>
+  <div class="row desk"><button id="phrase" class="solid" type="button">Play a phrase</button><button id="lower" class="button" type="button" data-t="lower">Lower</button><button id="higher" class="button" type="button" data-t="higher">Higher</button><p id="about" aria-live="polite"></p></div>
+  <canvas id="board" tabindex="0" role="application"></canvas>
+  <p class="keyhint" data-t="keys">Click the keys, or play with the letters on your keyboard.</p></section>
+
+<section id="parts" class="scene long" data-scene="5"><div class="stay side"><h2 data-t="q1">217 parts, and not one picture</h2>
+  <p data-t="q2">From here down, every part is VOLUND’s own, painted by its Rust code at the size of your screen. Today one word in volund.toml picks from 27 looks for controls, 100 for meters and 13 for buttons. The rest are drawn, and still waiting for a way to be used from a plugin.</p></div></section>
+<section class="poster turn" data-scene="8"><div class="piece a" data-p="1,9"></div><div class="piece b" data-p="7,3"></div><div class="piece c" data-p="13,6"></div></section>
+<section class="poster bend" data-scene="8"><h2 data-t="q3">Take hold of anything</h2><div class="piece a" data-p="13,2"></div></section>
+<section class="poster pick" data-scene="8"><div class="piece a" data-p="6,9"></div><div class="piece b" data-p="0,5"></div><div class="piece c" data-p="1,8"></div></section>
+<section class="poster hear" data-scene="8"><h2 data-t="q4">These are listening</h2><div class="piece a" data-p="7,11"></div><div class="piece b" data-p="7,8"></div><div class="piece c" data-p="7,7"></div><div class="piece d" data-p="7,6"></div></section>
+<section id="ink" class="wild" data-scene="9"><div class="head"><h2 data-t="ink1">Drop ink in it</h2><p><span data-t="ink2">Twenty thousand grains sink and unfold. The bass drops some. Tap, and so do you.</span> <code>look = "plume"</code></p></div><div class="field" data-n="Ink in water"></div></section>
+<section class="wild" data-scene="9"><div class="head"><h2 data-t="sun1">Let light through it</h2><p><span data-t="sun2">Sunlight on the floor of a pool, bent by the waves above it. Touch the surface.</span> <code>look = "caustics"</code></p></div><div class="field" data-n="Light in water"></div></section>
+<section class="wild" data-scene="9"><div class="head"><h2 data-t="dust1">Shake ten thousand grains</h2><p><span data-t="dust2">They scatter on the bass, then gather into another shape.</span> <code>look = "swarm"</code></p></div><div class="field" data-n="Swarm" data-k="1.2"></div></section>
+
+<section id="inside" class="scene" data-scene="6"><div class="stay side"><h2 data-t="r1">What happens around your code</h2><p data-t="r2">You write the sound. VOLUND does the rest, every 32 samples.</p></div></section>
+<section class="figures" data-scene="8">
+  <figure><figcaption><h3 data-t="f1">From two files to a tested plugin</h3><p data-t="f1p">You never write code for a format. One command builds them all, for Windows, macOS and Linux.</p></figcaption><div class="scroll" tabindex="0"><img data-fig="make" width="760" height="330" loading="lazy" alt="volund.toml and src go through volund forge into CLAP, VST3 and AU, then through volund temper"></div></figure>
+  <figure><figcaption><h3 data-t="f2">While the song plays</h3><p data-t="f2p">VOLUND talks to the DAW, smooths the knobs, saves settings and handles bypass. A passage played a second time can come from memory.</p></figcaption><div class="scroll" tabindex="0"><img data-fig="inside" width="760" height="352" loading="lazy" alt="Sound goes from the DAW through the format and VOLUND to your code and back"></div></figure>
+  <figure><figcaption><h3 data-t="f3">Less work when nothing changes</h3><p data-t="f3p">Every 32 samples it takes the shortest safe path. All three give the same sound, down to the last bit.</p></figcaption><div class="scroll" tabindex="0"><img data-fig="paths" width="760" height="348" loading="lazy" alt="Three paths: something happens, nothing happens, and resting in silence"></div></figure>
+</section>
+
+<section id="check" class="scene long" data-scene="7"><div class="stay low"><h2 data-t="c1">It finds the mistake before your users do</h2>
+  <div class="two"><p data-t="c2">50 checks run on the finished plugin. Here, one extra line in First Blade clears the filter at the start of every block, so the sound changes with the DAW’s buffer size. This is what VOLUND printed.</p><pre data-t="term"></pre></div></div></section>
+
+<section id="today" class="plain" data-scene="8"><div class="head"><h2 data-t="d1">Where it stands</h2><p data-t="d2">VOLUND is in development. There has been no release yet.</p></div>
+  <div class="two"><div><h3 data-t="d3">Works</h3><ul class="does" data-t="does"></ul></div><div><h3 data-t="d4">Not yet</h3><ul data-t="not"></ul></div></div></section>
+
+<section id="start" class="plain" data-scene="8"><div class="head"><h2 data-t="s1">Make your first one</h2><p data-t="s2">You need Rust 1.91 or later. VOLUND uses no other libraries.</p></div>
+  <pre id="commands">{{commands}}</pre>
+  <p class="row links"><button id="copy" type="button" data-t="copy">Copy</button><a href="https://github.com/kajisho5/volund/blob/main/{{docs}}ai.md" data-t="l1">Guide, for people and AI agents</a><a href="https://github.com/kajisho5/volund/blob/main/{{docs}}parts.md" data-t="l2">35 DSP parts</a><a href="https://github.com/kajisho5/volund/blob/main/{{docs}}spec.md" data-t="l3">Specification</a><a href="https://github.com/kajisho5/volund">GitHub</a></p></section>
+</main>
+<footer data-scene="0"><p><span data-t="z1">Open source under the Apache License 2.0.</span> <span>© 2026 SEVENTHWELL</span></p></footer>
+<svg id="logo" viewBox="0 -12.3 79.849 12.6" hidden><path transform="translate(0 0)" d="M0.000 -12.000L6.000 0.240L12.000 -12.000L11.165 -12.000L7.253 -4.020L3.341 -12.000Z"/><path transform="translate(12.554 0)" d="M12.000 -6.000C12.000 -9.402 9.314 -12.160 6.000 -12.160C2.686 -12.160 0.000 -9.402 0.000 -6.000C0.000 -2.598 2.686 0.160 6.000 0.160C9.314 0.160 12.000 -2.598 12.000 -6.000ZM6.000 -9.160L6.000 -11.410C8.841 -11.397 11.086 -9.052 11.086 -6.230C11.086 -3.645 9.136 -1.312 6.472 -1.312C4.236 -1.312 2.399 -3.120 2.399 -5.361C2.399 -7.391 3.925 -9.152 6.000 -9.160Z"/><path transform="translate(26.422 0)" d="M0.000 -0.000L12.000 -0.000L12.000 -0.750L3.000 -0.750L3.000 -12.000L0.000 -12.000Z"/><path transform="translate(39.24 0)" d="M0.000 -12.000L0.000 -6.000C0.000 -2.598 2.686 0.160 6.000 0.160C9.314 0.160 12.000 -2.598 12.000 -6.000L12.000 -12.000L11.250 -12.000L11.250 -6.000C11.250 -3.487 9.403 -1.450 7.125 -1.450C4.847 -1.450 3.000 -3.487 3.000 -6.000L3.000 -12.000Z"/><path transform="translate(53.399 0)" d="M0.000 -0.000L3.000 -0.000L3.000 -10.767L11.250 -0.000L12.000 -0.000L12.000 -12.000L11.250 -12.000L11.250 -1.233L3.000 -12.000L0.000 -12.000Z"/><path transform="translate(67.849 0)" d="M0.000 -0.000L6.000 -0.000C9.314 -0.000 12.000 -2.686 12.000 -6.000C12.000 -9.314 9.314 -12.000 6.000 -12.000L0.000 -12.000ZM3.000 -1.500L3.000 -11.250L6.000 -11.250C8.706 -11.250 10.900 -9.067 10.900 -6.375C10.900 -3.683 8.706 -1.500 6.000 -1.500Z"/></svg>
+<script src="/synth.js"></script><script src="/lines.js"></script><script src="/code.js"></script><script src="/synths.js"></script><script src="/words.js"></script><script src="/page.js"></script>
+</body></html>

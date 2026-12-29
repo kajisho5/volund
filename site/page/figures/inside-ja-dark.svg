@@ -1,0 +1,40 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 352" width="760" height="352" fill="none" color="#eceef1" style="--alarm:#ff522e" font-family="Geist,'Hiragino Sans','Noto Sans JP','Noto Sans CJK JP','Yu Gothic UI',sans-serif" role="img">
+<title>DAW から来た音が、製品の計算で折り返して戻るまで</title>
+<style>@keyframes go{to{offset-distance:100%}}.go{offset-rotate:0deg;animation:go linear infinite}@media(prefers-reduced-motion:reduce){.go{display:none}}</style>
+<defs>
+<path id="b33" d="m19 0l256-710l159 0l256 710l-136 0l-59-169l-281 0l-58 169l-137 0m233-280l205 0l-102-298l-103 298"/>
+<path id="b36" d="m80 0l0-710l237 0q170 0 261 92q92 93 92 264q0 170-90 262q-90 92-257 92l-243 0m130-113l107 0q110 0 164-60q54-60 54-181q0-124-54-183q-54-60-164-60l-107 0l0 484"/>
+<path id="b44" d="m80 0l0-710l130 0l0 670l-71-73l408 0l0 113l-467 0"/>
+<path id="b46" d="m80 0l0-710l153 0l305 534l0-534l130 0l0 710l-156 0l-302-519l0 519l-130 0"/>
+<path id="b47" d="m382 16q-106 0-182-45q-76-45-116-127q-41-84-41-198q0-114 41-198q40-84 116-129q76-45 181-45q107 0 183 45q75 45 116 129q41 84 41 198q0 114-41 198q-41 82-116 127q-76 45-182 45m-1-113q65 0 111-31q46-31 70-87q25-58 25-139q0-81-25-139q-25-58-71-89q-45-31-110-31q-63 0-109 31q-46 31-70 89q-24 58-24 139q0 81 24 139q24 56 70 87q46 31 109 31"/>
+<path id="b53" d="m349 16q-87 0-151-33q-64-33-98-93q-35-61-35-144l0-456l130 0l0 456q0 75 40 116q41 41 114 41q75 0 115-41q40-41 40-116l0-456l130 0l0 456q0 83-35 144q-35 60-98 93q-64 33-152 33"/>
+<path id="b54" d="m276 0l-257-710l137 0l199 565l199-565l136 0l-257 710l-157 0"/>
+<path id="b55" d="m228 0l-191-710l138 0l130 530l130-530l121 0l131 530l130-530l137 0l-189 710l-145 0l-124-486l-124 486l-144 0"/>
+</defs>
+<g transform="translate(20 50)scale(0.015)" fill="currentColor"><use href="#b36" x="0"/><use href="#b33" x="676"/><use href="#b55" x="1278"/></g>
+<text x="20" y="69" font-size="13" font-weight="400" text-anchor="start" fill="currentColor" fill-opacity="0.6">音を渡し、</text>
+<text x="20" y="87" font-size="13" font-weight="400" text-anchor="start" fill="currentColor" fill-opacity="0.6">受け取る</text>
+<path d="M138 36V280" stroke="currentColor" stroke-width="1.2" stroke-opacity="0.16"/>
+<text x="152" y="50" font-size="15" font-weight="600" text-anchor="start" fill="currentColor">形式の口</text>
+<text x="152" y="69" font-size="13" font-weight="400" text-anchor="start" fill="currentColor" fill-opacity="0.6">CLAP・VST3・AU</text>
+<path d="M286 36V280" stroke="currentColor" stroke-width="1.2" stroke-opacity="0.16"/>
+<g transform="translate(300 50)scale(0.015)" fill="currentColor"><use href="#b54" x="0"/><use href="#b47" x="676"/><use href="#b44" x="1429"/><use href="#b53" x="1967"/><use href="#b46" x="2681"/><use href="#b36" x="3409"/></g>
+<text x="300" y="69" font-size="13" font-weight="400" text-anchor="start" fill="currentColor" fill-opacity="0.6">32 サンプルに分け、つまみを</text>
+<text x="300" y="87" font-size="13" font-weight="400" text-anchor="start" fill="currentColor" fill-opacity="0.6">ならし、保存と Bypass を持つ</text>
+<path d="M522 36V280" stroke="currentColor" stroke-width="1.2" stroke-opacity="0.16"/>
+<text x="536" y="50" font-size="15" font-weight="600" text-anchor="start" fill="currentColor">製品の音の計算</text>
+<text x="536" y="69" font-size="13" font-weight="400" text-anchor="start" fill="currentColor" fill-opacity="0.6">ここだけを書く</text>
+<path d="M20 112H592A70 70 0 0 1 592 252H20" stroke="currentColor" stroke-width="6.5"/>
+<path d="M430 112A70 70 0 0 1 430 252" stroke="currentColor" stroke-width="1.2" stroke-opacity="0.5"/>
+<text x="484" y="178" font-size="15" font-weight="600" text-anchor="end" fill="currentColor">記憶</text>
+<text x="484" y="197" font-size="13" font-weight="400" text-anchor="end" fill="currentColor" fill-opacity="0.6">2 回目の再生は、</text>
+<text x="484" y="215" font-size="13" font-weight="400" text-anchor="end" fill="currentColor" fill-opacity="0.6">ここで折り返す</text>
+<path d="M330 252V318H360" stroke="currentColor" stroke-width="1.2" stroke-opacity="0.5"/>
+<text x="370" y="323" font-size="15" font-weight="600" text-anchor="start" fill="currentColor">窓</text>
+<text x="394" y="323" font-size="13" font-weight="400" text-anchor="start" fill="currentColor" fill-opacity="0.6">値とメーター。音は待たせない</text>
+<circle class="go" r="7.5" fill="currentColor" style="offset-path:path('M20 112H592A70 70 0 0 1 592 252H20');animation-duration:8s;animation-delay:-0s"/>
+<circle class="go" r="7.5" fill="currentColor" style="offset-path:path('M20 112H592A70 70 0 0 1 592 252H20');animation-duration:8s;animation-delay:-2s"/>
+<circle class="go" r="7.5" fill="currentColor" style="offset-path:path('M20 112H592A70 70 0 0 1 592 252H20');animation-duration:8s;animation-delay:-4s"/>
+<circle class="go" r="7.5" fill="currentColor" style="offset-path:path('M20 112H592A70 70 0 0 1 592 252H20');animation-duration:8s;animation-delay:-6s"/>
+<circle class="go" r="5" fill="currentColor" style="offset-path:path('M20 112H430A70 70 0 0 1 430 252H20');animation-duration:6.6s;animation-delay:-1s"/>
+</svg>
