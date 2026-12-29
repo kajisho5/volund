@@ -11,14 +11,19 @@ fn the_empty_library_can_be_built_for_every_system() {
     let root = Path::new(env!("CARGO_MANIFEST_DIR"));
     let place = sysroot(root).expect("Rust is installed").join("lib").join("rustlib");
     let work = Work::new();
+    let mut failures = Vec::new();
     let mut count = 0;
     for target in &TARGETS {
         for triple in target.triples.iter().filter(|triple| place.join(triple).join("lib").exists()) {
-            assert_eq!(work.build(root, triple, target.suffix(), false), Ok(None), "{triple}");
+            // Report both CPUs even if the first one fails to link.
+            if let Ok(Some(error)) | Err(error) = work.build(root, triple, target.suffix(), false) {
+                failures.push(format!("{triple}: {error}"));
+            }
             count += 1;
         }
     }
     assert!(count > 0);
+    assert!(failures.is_empty(), "{}", failures.join("\n"));
 }
 
 /// Where the standard library is missing, that is what the compiler says, and doctor reads it from there
