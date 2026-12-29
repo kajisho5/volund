@@ -61,7 +61,7 @@ mod window;
 #[doc(hidden)]
 pub mod glue;
 
-pub use effect::{Block, Context, Effect, GRID, MAX_CHANNELS, Note, Setup, Touch, Transport};
+pub use effect::{Block, Context, Effect, GRID, MAX_CHANNELS, Note, Program, Setup, Touch, Transport};
 pub use job::{Job, Mix};
 pub use memory::{Buffer, Number};
 pub use params::{Button, Choice, Level, Range, Readout, Saved, Shown, Steps, Writable, gain};

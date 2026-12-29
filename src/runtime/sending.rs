@@ -119,7 +119,7 @@ impl Sender {
     pub(crate) fn hand_on(&self, message: Message) {
         match message {
             Message::Bend { .. } | Message::Lean { .. } | Message::Wheel { .. } | Message::Calm { .. } | Message::Set { .. } => self.put(0, message),
-            Message::On { .. } | Message::Off { .. } | Message::Cut { .. } | Message::Pedal { .. } | Message::Move { .. } => {}
+            Message::Select { .. } | Message::On { .. } | Message::Off { .. } | Message::Cut { .. } | Message::Pedal { .. } | Message::Move { .. } => {}
         }
     }
     /// From now on (`true`), the product catches up on a time that has passed already. What it sends then comes right away

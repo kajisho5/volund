@@ -1,0 +1,30 @@
+[plugin]
+id       = "com.example.gm.v1.b@BANK@"
+name     = "GM Player"
+version  = "0.1.0"
+summary  = "A 16-channel instrument for the selected SoundFont"
+features = ["sampler"]
+
+[maker]
+name = "Example Audio"
+code = "Exmp"
+
+[frame]
+output = true
+
+[[param]]
+id = "sound"
+name = "Program"
+help = "Program 1 to 128 until a MIDI Program Change arrives. Channel 10 plays drums."
+steps = [@NAMES@]
+default = @FIRST@
+
+[[readout]]
+id = "missing"
+name = "Missing note"
+kind = "value"
+
+[[readout]]
+id = "bank_error"
+name = "Check SF2"
+kind = "value"

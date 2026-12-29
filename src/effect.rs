@@ -101,10 +101,25 @@ impl Default for Transport {
     }
 }
 
+/// The MIDI sound selected on one channel at the time of a note.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Program {
+    /// Bank in use, from 0 to 16383.
+    pub bank: u16,
+    /// Bank prepared by CC0 and CC32 for the next Program Change.
+    pub pending: u16,
+    /// Sound in the active bank, from 0 to 127.
+    pub number: u8,
+    /// False until the first Program Change, so a product can offer a manual choice.
+    pub selected: bool,
+}
+
 /// One note: a key was pressed or released
 #[derive(Clone, Copy, Debug, PartialEq)]
 #[non_exhaustive]
 pub struct Note {
+    /// Channel selection when this event arrived. A sounding voice keeps its original selection.
+    pub program: Program,
     /// The number of the key. 60 is middle C
     pub key: u8,
     /// `true` when pressed, `false` when released
@@ -140,7 +155,7 @@ pub struct Touch {
 impl Note {
     /// A key goes down, to be sent with [`Context::send`] or [`Block::send`]. `force` is 0 to 1
     pub fn on(key: u8, force: f32) -> Note {
-        Note { key, on: true, force, channel: 0, bend: 0.0, press: 0.0, slide: 0.0 }
+        Note { program: Program::default(), key, on: true, force, channel: 0, bend: 0.0, press: 0.0, slide: 0.0 }
     }
     /// A key is released
     pub fn off(key: u8) -> Note {

@@ -59,6 +59,7 @@ default = 0.0
 
 DAW とのやりとり、つまみの動きのなめらかさ、設定の保存と読み込み、バイパスは VOLUND が受け持つ。製品のコードに `unsafe` は要らない。音の計算が途中で止まっても（Rust の panic）、そのプラグインが無音になるだけで、DAW は落ちない。
 このプラグインの全体は [examples/plain-gain](examples/plain-gain) にある。
+手元の SoundFont で GM の全 128 音色と打楽器を鳴らすには [examples/gm](examples/gm/README.ja.md) を参照。
 
 ## 始め方
 

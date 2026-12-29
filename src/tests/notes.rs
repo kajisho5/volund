@@ -291,7 +291,7 @@ fn note_read_from_midi() {
     assert_eq!(Message::from_midi([0x90, 60, 0]), Some(Message::Off { channel: Some(0), key: Some(60), force: 0.0 }));
     assert_eq!([[0xe0, 0, 64], [0xe0, 0, 0], [0xe0, 127, 127]].map(Message::from_midi), [0.0, -1.0, 1.0].map(|to| Some(Message::Bend { channel: 0, to })));
     assert_eq!(Message::from_midi([0xb0, 64, 63]), Some(Message::Pedal { channel: 0, down: false }));
-    assert_eq!([[0xf8, 0, 0], [0xc0, 1, 0], [0xb0, 7, 100], [0, 0, 0]].map(Message::from_midi), [None; 4]);
+    assert_eq!([[0xf8, 0, 0], [0xf2, 1, 0], [0xb0, 7, 100], [0, 0, 0]].map(Message::from_midi), [None; 4]);
     // What moves a single note, or a channel (docs/spec.md 5.6)
     let lean = |channel, axis, to| Some(Message::Lean { channel, axis, to });
     assert_eq!(Message::from_midi([0xa3, 60, 127]), Some(Message::Move { channel: Some(3), key: Some(60), id: None, axis: Axis::Press, to: 1.0 }));
@@ -492,4 +492,72 @@ fn note_strange_events_of_clap() {
         [(0, &|t| Slot::note(t, abi::NOTE_ON, 60, 3, f64::NAN)), (9, &|t| Slot::note(t, abi::NOTE_ON, 64, 5, 1.0)), (4000, &|t| Slot::note(t, abi::NOTE_CHOKE, -1, -1, 0.0))];
     let out = play_clap(&mut rig, 9600, &events, 480);
     assert!(out[9] != 0.0 && out[8000..].iter().all(|x| *x == 0.0));
+}
+
+#[test]
+fn program_changes_stay_on_their_channel_and_in_sample_order() {
+    #[derive(Default)]
+    struct Instrument(f32);
+    impl Effect for Instrument {
+        type Params = Params;
+        fn note(&mut self, _: &Params, _: &Context, n: &Note) {
+            if n.on {
+                self.0 = f32::from(n.program.number) / 128.0;
+            }
+        }
+        fn process(&mut self, _: &Params, b: &mut Block) {
+            for i in 0..b.frames() {
+                b.put(i, [self.0; 2]);
+            }
+        }
+    }
+    let choose = |t| Slot::midi(t, [0xc0, 20, 0]);
+    let change = |t| Slot::midi(t, [0xc0, 40, 0]);
+    let press = |t| Slot::midi(t, [0x90, 60, 90]);
+    let other = |t| Slot::midi(t, [0x91, 60, 90]);
+    for block in [1, 32, 97, 512] {
+        let mut rig = Rig::new(product_of::<Instrument>(&SYNTH), &[], 48000.0, 2);
+        let out = play_clap(&mut rig, 256, &[(31, &choose), (31, &press), (31, &change), (97, &press), (194, &other)], block);
+        assert!(out[..31].iter().all(|&x| x == 0.0));
+        assert!(out[31..97].iter().all(|&x| x == 20.0 / 128.0));
+        assert!(out[97..194].iter().all(|&x| x == 40.0 / 128.0));
+        assert!(out[194..].iter().all(|&x| x == 0.0));
+
+        // Seek to the second press. The host sends the last selection before the note.
+        let state = rig.save();
+        rig.reset();
+        let replay = |rig: &mut Rig| play_clap(rig, 159, &[(0, &change), (0, &press), (97, &other)], block);
+        assert_eq!(replay(&mut rig), out[97..]);
+        let mut reopened = Rig::new(product_of::<Instrument>(&SYNTH), &[], 48000.0, 2);
+        assert!(reopened.load(&state));
+        assert_eq!(replay(&mut reopened), out[97..]);
+        reopened.reset();
+        assert_eq!(play_clap(&mut reopened, 32, &[(0, &press)], block), [0.0; 32]);
+    }
+}
+
+#[test]
+fn program_bank_is_pending_until_selected() {
+    let mut keys = Keys::new();
+    let mut expected = [crate::Program::default(); 16];
+    for action in super::rest::every_order(&[0, 1, 2, 3, 4], 4) {
+        for channel in 0..16_u8 {
+            let p = &mut expected[usize::from(channel)];
+            let bytes = match action {
+                0 => { p.pending = 384 + p.pending % 128; [0xb0 | channel, 0, 3] }
+                1 => { p.pending = p.pending / 128 * 128 + 9; [0xb0 | channel, 32, 9] }
+                2 => { p.bank = p.pending; p.number = 127 - channel; p.selected = true; [0xc0 | channel, p.number, 0] }
+                3 => { keys.all(Event::Stop, false); expected.fill(Default::default()); break; }
+                _ => { keys.all(Event::Bypass, false); [0xb0 | channel, 121, 0] }
+            };
+            let m = Message::from_midi(bytes).unwrap();
+            assert_eq!(m.to_midi(), Some(bytes));
+            keys.take(m, true, |_| panic!("unexpected note"));
+            let mut seen = None;
+            keys.take(Message::from_midi([0x90 | channel, 60, 1]).unwrap(), false, |n| {
+                if n.on { seen = Some(n.program); }
+            });
+            assert_eq!(seen, Some(*p));
+        }
+    }
 }
