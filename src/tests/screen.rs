@@ -191,6 +191,24 @@ static LONG: PluginInfo = PluginInfo {
     ..info(false)
 };
 
+#[test]
+fn a_long_list_shows_only_whole_columns() {
+    static PROGRAMS: PluginInfo = PluginInfo {
+        params: &[stepped(1, "volund.bypass", "Bypass", OFF_ON), ParamInfo { slot: Some(0), ..stepped(6, "many", "Many", &["P001 Piano"; 128]) }],
+        ..info(false)
+    };
+    let mut desk = Desk::new(&PROGRAMS);
+    desk.click(spot(&PROGRAMS, "many"));
+    desk.settle();
+    let words = desk.screen.words();
+    assert!(words.iter().any(|(_, w)| w.text == "P001 Piano"));
+    for (_, word) in words {
+        assert!(!word.cut, "{}", word.text);
+    }
+    desk.click(at(desk.screen.face.width - 4.0, 70.0));
+    assert_eq!(desk.values[1], 0.0);
+}
+
 /// Even with more choices than fit in the window, you can reach the last one
 #[test]
 fn touch_long_list() {

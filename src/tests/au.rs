@@ -1581,7 +1581,7 @@ fn midi(message: Message) -> [u32; 3] {
         Message::Wheel { channel, to } => [0xb0 | u32::from(channel), 1, seven(to)],
         Message::Cut { .. } => [0xb0, 120, 0],
         Message::Calm { .. } => [0xb0, 121, 0],
-        Message::Lean { .. } | Message::Move { .. } | Message::Set { .. } => unreachable!(),
+        Message::Select { .. } | Message::Lean { .. } | Message::Move { .. } | Message::Set { .. } => unreachable!(),
     }
 }
 fn strike(face: Face, message: Message, time: usize) -> Answer {
@@ -1681,7 +1681,7 @@ fn au_instrument_interface() {
     assert!(!channels.is_empty() && channels.iter().all(|x| x.input == 0 && x.output > 0));
     assert_eq!(strike(host.face, Message::Bend { channel: 0, to: 0.0 }, 0), Answer::NOT_STARTED);
     assert_eq!(host.start(), Answer::OK);
-    // Not used: program changes, long messages
+    // Program changes and long messages
     assert_eq!(call!(host, Midi MIDI(0xc0, 5, 0, 0)), Answer::OK);
     assert_eq!(call!(host, MidiLong MIDI_LONG([0xf0_u8, 0xf7].as_ptr(), 2)), Answer::OK);
 

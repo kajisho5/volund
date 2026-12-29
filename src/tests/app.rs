@@ -262,7 +262,7 @@ fn app_reads_the_messages_of_a_midi_device() {
     assert_eq!(read(&[0x90, 60, 100, 0x81, 60, 0, 0xe0, 0, 64]), [on, off, bend]);
     assert_eq!(read(&[0xf8, 0x90, 0xfe, 60, 0xf8, 100, 0xf8]), [on], "the clock is in between");
     assert_eq!(read(&[0xf0, 0x7e, 0x10, 0x20, 0xf7, 0x81, 60, 0]), [off], "a long message of a maker comes first");
-    assert_eq!(read(&[0xc0, 5, 0x90, 60, 100]), [on], "choosing a sound is not used, and has only one value");
+    assert_eq!(read(&[0xc0, 5, 0x90, 60, 100]), [one([0xc0, 5, 0]), on], "a program has only one value");
     assert_eq!(read(&[0xd0, 80, 0x90, 60, 100]), [one([0xd0, 80, 0]), on], "the pressure of a channel has only one value too");
     for cut in [&[0x90][..], &[0x90, 60], &[60, 100], &[], &[0xf0, 1, 2]] {
         assert_eq!(read(cut), [], "{cut:x?}");

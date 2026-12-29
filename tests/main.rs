@@ -11,6 +11,8 @@ mod doctor;
 mod english;
 #[cfg(target_os = "linux")]
 mod forge;
+#[path = "../examples/gm/verify.rs"]
+mod gm;
 mod guide;
 mod library;
 mod listen;

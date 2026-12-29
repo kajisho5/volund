@@ -291,6 +291,13 @@ The lines in the figure are drawn from an order found by really running the step
 
 ### 7.7 How a note arrives
 
+Each of the 16 channels remembers the pending bank separately from the active sound. Copy both to the note when it arrives. Even at the same sample, a later change cannot alter an earlier note.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="images/figures/program-en-dark.svg">
+  <img src="images/figures/program-en-light.svg" width="760" alt="From left to right, high byte 1 and low byte 2 prepare bank 130 while bank 0 still plays. Program Change 5 selects sound 5 in bank 130.">
+</picture>
+
 An instrument starts to sound on the exact sample of the note. VOLUND splits `process()` where a note arrives and calls `note()` in between, so the product never counts samples.
 
 <picture>
@@ -488,6 +495,8 @@ By default, what you distribute has no isolation, and no sheath either. `seal` a
 If a DAW forbids starting child processes, it runs in the same process, and the window says so.
 
 ## 11. The window
+
+When a long list stops moving, only whole columns appear. Pressing the margin cannot select a hidden item.
 
 - Placing parts such as `<v-knob param="drive">` in `ui/index.html` is all it takes. No JavaScript is needed.
 - Without the file, a standard window is made automatically from the parameters.

@@ -1196,6 +1196,29 @@ fn notes(english: bool) -> (Paper, Say) {
 
 // ---- Everything that can happen to a key (docs/design.md 7.7) ----
 
+fn program(english: bool) -> (Paper, Say) {
+    use crate::runtime::keys::{Select, select};
+    let mut to = Paper::new(english, 136.0);
+    let mut now = crate::Program::default();
+    to.note(Say("次のバンク", "Pending bank"), at(EDGE, 78.0), Left);
+    to.head(Say("バンク / 音色", "Bank / program"), at(EDGE, 111.0), Left);
+    let steps = [(Select::High(1), "CC0 = 1"), (Select::Low(2), "CC32 = 2"), (Select::Sound(5), "Program Change 5")];
+    for (i, (change, label)) in steps.into_iter().enumerate() {
+        now = select(now, change);
+        let x = 230.0 + 197.0 * i as f32;
+        to.head(Say(label, label), at(x, 32.0), Middle);
+        if i < 2 {
+            to.line(&format!("M{} 27h32m-6 -5l6 5l-6 5", x + 72.0), THIN, 1.0);
+        }
+        let pending = match now.pending { 128 => "128", 130 => "130", _ => unreachable!() };
+        let active = match (now.bank, now.number) { (0, 0) => "0 / 0", (130, 5) => "130 / 5", _ => unreachable!() };
+        to.note(Say(pending, pending), at(x, 78.0), Middle);
+        to.head(Say(active, active), at(x, 111.0), Middle);
+    }
+    to.line("M20 50H740", THIN, 0.5);
+    (to, Say("次のバンクと今の音色", "Preparing a bank and choosing a sound"))
+}
+
 /// All of it comes from the table that the real code looks up (next() in src/runtime/keys.rs)
 fn keys(english: bool) -> (Paper, Say) {
     let events = [
@@ -2024,7 +2047,7 @@ fn replay(english: bool) -> (Paper, Say) {
 }
 
 type Figure = fn(bool) -> (Paper, Say);
-const FIGURES: [(&str, Figure); 38] = [("pieces", pieces), ("over", over), ("blueprint", blueprint), ("freeze", freeze), ("make", make), ("alone", alone), ("foot", foot), ("focus", focus), ("guard", guard), ("suite", suite), ("core", other), ("library", library), ("windowless", windowless), ("install", install), ("listen", listen), ("probe", probe), ("inside", inside), ("paths", paths), ("notes", notes), ("keys", keys), ("fingers", fingers), ("sending", sending), ("weight", weight), ("rests", rests), ("replay", replay), ("job", job), ("saved", saved), ("touch", touch), ("press", press), ("sounds", sounds), ("letters", letters_from), ("meters", meters), ("change", change), ("button", button), ("piece", piece), ("list", list), ("sheath", sheath), ("knob", knob)];
+const FIGURES: [(&str, Figure); 39] = [("program", program), ("pieces", pieces), ("over", over), ("blueprint", blueprint), ("freeze", freeze), ("make", make), ("alone", alone), ("foot", foot), ("focus", focus), ("guard", guard), ("suite", suite), ("core", other), ("library", library), ("windowless", windowless), ("install", install), ("listen", listen), ("probe", probe), ("inside", inside), ("paths", paths), ("notes", notes), ("keys", keys), ("fingers", fingers), ("sending", sending), ("weight", weight), ("rests", rests), ("replay", replay), ("job", job), ("saved", saved), ("touch", touch), ("press", press), ("sounds", sounds), ("letters", letters_from), ("meters", meters), ("change", change), ("button", button), ("piece", piece), ("list", list), ("sheath", sheath), ("knob", knob)];
 
 /// All the figures: (file name, contents)
 fn figures() -> Vec<(String, String)> {
