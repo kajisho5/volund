@@ -912,7 +912,7 @@ The order is: input → the product → Auto gain → Mix → Output → Delta �
 
 - The dry signal for Mix, Delta and Bypass is delayed by the product's latency so that both line up.
 - Auto gain compares the loudness of the last 3 seconds and follows within ±18 dB, taking 2 seconds. Below −60 LUFS it does not move (the same values as in the code base VOLUND grew out of).
-- Bypass switches over in 10 ms. It does not change the latency.
+- Bypass switches over in 10 ms. It does not change the latency. When leaving full Bypass, the fade back starts after the latency rounded up to whole grid cells, even if no other control moves. With zero latency it starts immediately.
 
 ### 8.2 The recording switch
 

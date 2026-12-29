@@ -225,8 +225,10 @@ What happens when is all in one table (`next()` in `src/runtime/rest.rs`). It is
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="images/figures/rests-en-dark.svg">
-  <img src="images/figures/rests-en-light.svg" width="760" alt="Down the side, running, passing the sound through and resting, once for normal use and once for Bypass. Across, four things: starting, stopping or jumping; the next grid beginning; no sound being left; sound or a note arriving. All 24 cells hold the next situation and what to do. Running always starts again from empty. Resting begins only when no sound is left. Sound arriving during Bypass does not start the processing">
+  <img src="images/figures/rests-en-light.svg" width="760" alt="Down the side, running, passing the sound through and resting, once for normal use and once for Bypass. Across, four things: starting, stopping or jumping; the next grid beginning; no sound being left; sound or a note arriving. All 24 cells hold the next situation and what to do. Running always starts again from empty. Resting begins only when no sound is left. Sound arriving during Bypass does not start the processing. Below, with 33 samples of latency, switching Bypass off gives two dry cells. The fade back starts in the next cell">
 </picture>
+
+When leaving full Bypass, pass the dry signal through for enough whole cells to cover the latency. Even the last of these cells must schedule the next one. Otherwise the sound stays dry until a knob moves. With zero latency the fade back starts in the same cell as the switch.
 
 Every order of "sound starts, sound stops, Bypass on, Bypass off, playback stops, a knob moves" happens to a product that may rest and to one that may not, at the same time, and the two have to sound the same (less than −120 dB apart). That includes the next thing happening before the last one has settled.
 
