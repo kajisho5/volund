@@ -18,7 +18,7 @@ kernel32.dll:
     WaitForSingleObject WaitForSingleObjectEx WideCharToMultiByte WriteConsoleW WriteFileEx lstrlenW
 
 ntdll.dll:
-    NtCreateFile NtCreateNamedPipeFile NtOpenFile NtReadFile NtSetInformationFile NtWriteFile RtlNtStatusToDosError
+    NtCreateFile NtCreateNamedPipeFile NtOpenFile NtQueryVolumeInformationFile NtReadFile NtSetInformationFile NtWriteFile RtlNtStatusToDosError
 
 api-ms-win-core-synch-l1-2-0.dll:
     WaitOnAddress WakeByAddressAll WakeByAddressSingle
