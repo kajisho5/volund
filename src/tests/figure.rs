@@ -1196,6 +1196,45 @@ fn notes(english: bool) -> (Paper, Say) {
 
 // ---- Everything that can happen to a key (docs/design.md 7.7) ----
 
+fn assets(english: bool) -> (Paper, Say) {
+    let mut to = Paper::new(english, 162.0);
+    for (x, title, detail) in [
+        (117.0, Say("音源を選ぶ", "Choose a file"), Say("SF2 と対応表 / WAV", "SF2 and map / WAV")),
+        (380.0, Say("音源を照合", "Check identity"), Say("SHA-256", "SHA-256")),
+        (643.0, Say("同じ音源を鳴らす", "Play the same sound"), Say("別の番号でもよい", "Any matching slot")),
+    ] {
+        to.head(title, at(x, 40.0), Middle);
+        to.note(detail, at(x, 66.0), Middle);
+    }
+    to.line("M224 44h49m-7 -6l7 6l-7 6 M487 44h49m-7 -6l7 6l-7 6", THIN, 1.0);
+    to.red("M380 79v31m-6 -7l6 7l6 -7", THIN, 1.0);
+    to.head(Say("見つからない、または中身が違うときは無音", "Missing or changed file or map stays silent"), at(380.0, 140.0), Middle);
+    (to, Say("音源の照合", "Restoring a sound"))
+}
+
+fn program(english: bool) -> (Paper, Say) {
+    use crate::runtime::keys::{Select, select};
+    let mut to = Paper::new(english, 136.0);
+    let mut now = crate::Program::default();
+    to.note(Say("次のバンク", "Pending bank"), at(EDGE, 78.0), Left);
+    to.head(Say("バンク / 音色", "Bank / program"), at(EDGE, 111.0), Left);
+    let steps = [(Select::High(1), "CC0 = 1"), (Select::Low(2), "CC32 = 2"), (Select::Sound(5), "Program Change 5")];
+    for (i, (change, label)) in steps.into_iter().enumerate() {
+        now = select(now, change);
+        let x = 230.0 + 197.0 * i as f32;
+        to.head(Say(label, label), at(x, 32.0), Middle);
+        if i < 2 {
+            to.line(&format!("M{} 27h32m-6 -5l6 5l-6 5", x + 72.0), THIN, 1.0);
+        }
+        let pending = match now.pending { 128 => "128", 130 => "130", _ => unreachable!() };
+        let active = match (now.bank, now.number) { (0, 0) => "0 / 0", (130, 5) => "130 / 5", _ => unreachable!() };
+        to.note(Say(pending, pending), at(x, 78.0), Middle);
+        to.head(Say(active, active), at(x, 111.0), Middle);
+    }
+    to.line("M20 50H740", THIN, 0.5);
+    (to, Say("次のバンクと今の音色", "Preparing a bank and choosing a sound"))
+}
+
 /// All of it comes from the table that the real code looks up (next() in src/runtime/keys.rs)
 fn keys(english: bool) -> (Paper, Say) {
     let events = [
@@ -2024,7 +2063,7 @@ fn replay(english: bool) -> (Paper, Say) {
 }
 
 type Figure = fn(bool) -> (Paper, Say);
-const FIGURES: [(&str, Figure); 38] = [("pieces", pieces), ("over", over), ("blueprint", blueprint), ("freeze", freeze), ("make", make), ("alone", alone), ("foot", foot), ("focus", focus), ("guard", guard), ("suite", suite), ("core", other), ("library", library), ("windowless", windowless), ("install", install), ("listen", listen), ("probe", probe), ("inside", inside), ("paths", paths), ("notes", notes), ("keys", keys), ("fingers", fingers), ("sending", sending), ("weight", weight), ("rests", rests), ("replay", replay), ("job", job), ("saved", saved), ("touch", touch), ("press", press), ("sounds", sounds), ("letters", letters_from), ("meters", meters), ("change", change), ("button", button), ("piece", piece), ("list", list), ("sheath", sheath), ("knob", knob)];
+const FIGURES: [(&str, Figure); 40] = [("assets", assets), ("program", program), ("pieces", pieces), ("over", over), ("blueprint", blueprint), ("freeze", freeze), ("make", make), ("alone", alone), ("foot", foot), ("focus", focus), ("guard", guard), ("suite", suite), ("core", other), ("library", library), ("windowless", windowless), ("install", install), ("listen", listen), ("probe", probe), ("inside", inside), ("paths", paths), ("notes", notes), ("keys", keys), ("fingers", fingers), ("sending", sending), ("weight", weight), ("rests", rests), ("replay", replay), ("job", job), ("saved", saved), ("touch", touch), ("press", press), ("sounds", sounds), ("letters", letters_from), ("meters", meters), ("change", change), ("button", button), ("piece", piece), ("list", list), ("sheath", sheath), ("knob", knob)];
 
 /// All the figures: (file name, contents)
 fn figures() -> Vec<(String, String)> {

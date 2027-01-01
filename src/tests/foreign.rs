@@ -304,7 +304,7 @@ fn foreign_everything_arrives() {
     it.prepare(&p, &Setup::new(96000.0, 2, true));
     it.reset();
     it.control(&p, &cx);
-    it.note(&p, &cx, &Note { key: 69, on: true, force: 0.5, channel: 3, bend: 2.5, press: 0.25, slide: -0.5 });
+    it.note(&p, &cx, &Note { program: Default::default(), key: 69, on: true, force: 0.5, channel: 3, bend: 2.5, press: 0.25, slide: -0.5 });
     it.touch(&p, &cx, &Touch { key: 69, channel: 3, bend: -1.5, press: 0.75, slide: 0.125 });
     assert_eq!((it.latency(&p), it.tail(&p), it.memory(&p)), (100, 0.25, 0.5));
     assert_eq!(cx.shown.iter().map(Cell::get).collect::<Vec<_>>(), [3.0, 2.0, 0.75]);
@@ -330,7 +330,7 @@ fn foreign_what_is_left_out_is_the_default() {
     it.prepare(&p, &Setup::new(48000.0, 1, false));
     it.reset();
     it.control(&p, &cx);
-    it.note(&p, &cx, &Note { key: 60, on: true, force: 1.0, channel: 0, bend: 0.0, press: 0.0, slide: 0.0 });
+    it.note(&p, &cx, &Note { program: Default::default(), key: 60, on: true, force: 1.0, channel: 0, bend: 0.0, press: 0.0, slide: 0.0 });
     let gain = Gain;
     assert_eq!((it.latency(&p), it.tail(&p)), (gain.latency(&p.0), 0.1));
     assert!((it.memory(&p) - 0.15).abs() < 1.0e-12);
@@ -354,7 +354,7 @@ fn foreign_sends_notes() {
 
     // Without midi_out it is told so. The panic comes after the call, because it cannot go through another language
     let (mut it, p, cx) = (Foreign::<Sends>::default(), Sends::new(), Context::new(4, 0, &[]));
-    let note = Note { key: 60, on: true, force: 1.0, channel: 0, bend: 0.0, press: 0.0, slide: 0.0 };
+    let note = Note { program: Default::default(), key: 60, on: true, force: 1.0, channel: 0, bend: 0.0, press: 0.0, slide: 0.0 };
     let said = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| it.note(&p, &cx, &note))).unwrap_err();
     assert!(said.downcast_ref::<&str>().is_some_and(|text| text.contains("midi_out")));
     drop(it);

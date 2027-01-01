@@ -247,7 +247,7 @@ impl Touches {
                 });
             }
             Message::Set { channel, control, to } => self.set(channel, control, to, rate),
-            Message::On { .. } | Message::Off { .. } | Message::Cut { .. } | Message::Pedal { .. } | Message::Wheel { .. } => {}
+            Message::Select { .. } | Message::On { .. } | Message::Off { .. } | Message::Cut { .. } | Message::Pedal { .. } | Message::Wheel { .. } => {}
         }
         matches!(message, Message::Calm { .. } | Message::Wheel { .. })
     }

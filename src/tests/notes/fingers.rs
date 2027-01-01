@@ -284,7 +284,7 @@ fn finger_every_note_ends_up_where_it_should() {
                 0..=3 => {
                     let is_new = !model.notes.contains_key(&(channel, key));
                     let on = is_new || dice.below(2) == 0;
-                    let mut note = Note { key, on, force: 1.0, channel, bend: 0.0, press: 0.0, slide: 0.0 };
+                    let mut note = Note { program: Default::default(), key, on, force: 1.0, channel, bend: 0.0, press: 0.0, slide: 0.0 };
                     touches.tell(&note, step);
                     if on {
                         if model.hands.role(channel) == Role::Finger {
@@ -354,7 +354,7 @@ fn finger_every_note_ends_up_where_it_should() {
 #[test]
 fn finger_moves_smoothly() {
     let mut touches = Touches::new();
-    let mut note = Note { key: 60, on: true, force: 1.0, channel: 3, bend: 0.0, press: 0.0, slide: 0.0 };
+    let mut note = Note { program: Default::default(), key: 60, on: true, force: 1.0, channel: 3, bend: 0.0, press: 0.0, slide: 0.0 };
     touches.tell(&note, -1);
     touches.fill(&mut note);
     touches.take(Message::Lean { channel: 3, axis: Press, to: 1.0 }, 48000.0);
@@ -377,7 +377,7 @@ fn finger_moves_smoothly() {
 fn finger_too_many_notes() {
     let mut touches = Touches::new();
     let mut tell = |key, on| {
-        let mut note = Note { key, on, force: 1.0, channel: 0, bend: 0.0, press: 0.0, slide: 0.0 };
+        let mut note = Note { program: Default::default(), key, on, force: 1.0, channel: 0, bend: 0.0, press: 0.0, slide: 0.0 };
         touches.tell(&note, key.into());
         touches.fill(&mut note);
     };
@@ -400,7 +400,7 @@ fn finger_leaves_a_ringing_note_alone() {
             touches.take(Message::Set { channel: 0, control, to }, 48000.0);
         }
         for (key, on) in [(60, true), (60, false), (64, true)] {
-            let mut note = Note { key, on, force: 1.0, channel: 1, bend: 0.0, press: 0.0, slide: 0.0 };
+            let mut note = Note { program: Default::default(), key, on, force: 1.0, channel: 1, bend: 0.0, press: 0.0, slide: 0.0 };
             touches.tell(&note, -1);
             touches.fill(&mut note);
         }
