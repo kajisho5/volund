@@ -409,10 +409,19 @@ pub struct Ends {
     pub after: usize,
 }
 
+/// The first sample that is not the same to the last bit, with the files as they are: nothing is moved, and however small it is
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct FirstBit {
+    pub at: usize,
+    pub side: Side,
+    pub ended: Option<usize>, // up to there they are the same, and then this one of the two (0 or 1) has ended
+}
+
 /// How the second differs from the first. Places are those in the first
 #[derive(Debug)]
 pub struct Difference {
     pub same: bool,
+    pub bit: Option<FirstBit>,            // None if they are the same
     pub long: [usize; 2],                 // how many samples each of them has
     pub both: usize,                      // how many are there in both once the second is moved back. What follows is measured of these
     pub missing: Ends,                    // only in the first
@@ -434,9 +443,23 @@ fn apart(a: f32, b: f32) -> f64 {
     if gap.is_finite() { f64::from(gap) } else { (f64::from(a) - f64::from(b)).abs() }
 }
 
+fn first_bit(a: &Wave, b: &Wave) -> Option<FirstBit> {
+    let sides: Vec<Option<usize>> = a.sound.iter().zip(&b.sound).map(|(a, b)| a.iter().zip(b).position(|(a, b)| a.to_bits() != b.to_bits())).collect();
+    if let Some(at) = sides.iter().flatten().min().copied() {
+        let side = match sides[..] {
+            [left, Some(right)] if right == at => if left == Some(at) { Side::Both } else { Side::Right },
+            _ => Side::Left,
+        };
+        return Some(FirstBit { at, side, ended: None });
+    }
+    let side = if sides.len() == 2 { Side::Both } else { Side::Left };
+    (a.len() != b.len()).then(|| FirstBit { at: a.len().min(b.len()), side, ended: Some(usize::from(b.len() < a.len())) })
+}
+
 pub fn compare(a: &Wave, b: &Wave) -> Difference {
     // Whether they are the same is a matter of the samples as they are, and everything else of the sound
-    let same = a.sound.len() == b.sound.len() && a.sound.iter().zip(&b.sound).all(|(a, b)| a.len() == b.len() && a.iter().zip(b).all(|(a, b)| a.to_bits() == b.to_bits()));
+    let bit = first_bit(a, b);
+    let same = a.sound.len() == b.sound.len() && bit.is_none();
     let long = [a.len(), b.len()];
     let ((wrong_a, a), (wrong_b, b)) = (finite(a), finite(b));
     let shift = if same { 0 } else { shift(&a, &b) };
@@ -467,7 +490,7 @@ pub fn compare(a: &Wave, b: &Wave) -> Difference {
         likeness(&all_a, &all_b)
     });
     Difference {
-        same, long, alike, largest,
+        same, bit, long, alike, largest,
         both: count,
         missing: ends(long[0], from),
         extra: ends(long[1], late),

@@ -1,7 +1,7 @@
 //! Measuring a finished sound (docs/spec.md 16.1): every fault made on purpose is found where it was put, and good sounds bring up nothing
 
 use crate::listen::{Places, told};
-use crate::sound::{Ends, Heard, Side, compare, hear};
+use crate::sound::{Ends, FirstBit, Heard, Side, compare, hear};
 use crate::wav::{Wave, read};
 use std::f64::consts::TAU;
 
@@ -413,6 +413,51 @@ fn two_files_of_different_lengths() {
         assert_eq!((found.shift, found.largest, found.long), (Some(a as i64 - c as i64), 0.0, [b - a, d - c]), "{a} {b} {c} {d}");
         assert_eq!((found.missing, found.extra, found.both), (missing, extra, b.min(d) - a.max(c)), "{a} {b} {c} {d}");
         assert_eq!(found.same, [a, b] == [c, d]);
+    }
+}
+
+/// The first sample that is not the same to the last bit. Nothing is moved for it, and what is measured after moving stays as it was
+#[test]
+fn first_different_bit() {
+    let wave = Wave::new(RATE, good("chord", RATE).sound.iter().map(|x| x[..30_000].to_vec()).collect());
+    let one = Wave::new(RATE, vec![wave.sound[0].clone()]);
+    let bit = |at, side, ended| Some(FirstBit { at, side, ended });
+    let changed = |wave: &Wave, places: &[(usize, usize, f32)]| {
+        let mut sound = wave.sound.clone();
+        places.iter().for_each(|&(side, at, more)| sound[side][at] += more);
+        Wave::new(RATE, sound)
+    };
+    // A difference that nobody hears, with a larger one later. One channel, the other, both
+    for (wave, places, wanted) in [
+        (&one, &[(0, 4_800, 1e-6)][..], bit(4_800, Side::Left, None)), (&one, &[(0, 29_999, 1e-6), (0, 0, 1e-6)], bit(0, Side::Left, None)),
+        (&wave, &[(0, 4_800, 1e-6), (0, 20_000, 0.5)], bit(4_800, Side::Left, None)), (&wave, &[(1, 4_800, 1e-6), (0, 4_801, 0.5)], bit(4_800, Side::Right, None)),
+        (&wave, &[(0, 4_800, 1e-6), (1, 4_800, 1e-6)], bit(4_800, Side::Both, None)), (&wave, &[], None),
+    ] {
+        let other = changed(wave, places);
+        for (a, b) in [(wave, &other), (&other, wave)] {
+            let found = compare(a, b);
+            assert_eq!((found.bit, found.same, found.shift), (wanted, wanted.is_none(), Some(0)), "{places:?}");
+            let is_loud = places.iter().any(|place| place.2 > 0.1);
+            assert_eq!((found.first.is_some(), found.largest > 0.1), (is_loud, is_loud), "{places:?}");
+        }
+    }
+    // One is longer: where the shorter one ends, and which one that is. Also with nothing in it
+    for long in [0, 20_000, 29_999] {
+        for (wave, side) in [(&one, Side::Left), (&wave, Side::Both)] {
+            let short = Wave::new(RATE, wave.sound.iter().map(|x| x[..long].to_vec()).collect());
+            assert_eq!([compare(wave, &short).bit, compare(&short, wave).bit], [bit(long, side, Some(1)), bit(long, side, Some(0))]);
+        }
+    }
+    // One sample later: different from where the sound begins, although it is the same once it is moved back
+    let late = Wave::new(RATE, wave.sound.iter().map(|x| [&[0.0], &x[..29_999]].concat()).collect());
+    let begins = (0..30_000).find(|&i| wave.sound.iter().zip(&late.sound).any(|(a, b)| a[i].to_bits() != b[i].to_bits())).unwrap();
+    let found = compare(&wave, &late);
+    assert_eq!((found.bit.unwrap().at, found.bit.unwrap().ended, found.shift, found.largest), (begins, None, Some(1), 0.0));
+    // The sign of 0, and values that are not numbers, are bits too
+    let with = |value: f32| { let mut all = wave.sound.clone(); all[1][77] = value; Wave::new(RATE, all) };
+    for (a, b) in [(0.0, -0.0), (0.0, f32::NAN), (f32::INFINITY, f32::NEG_INFINITY)] {
+        let found = compare(&with(a), &with(b));
+        assert_eq!((found.bit, found.largest), (bit(77, Side::Right, None), 0.0));
     }
 }
 

@@ -1822,6 +1822,7 @@ typedef struct volund_replay {
 | --- | --- |
 | `same` | 全部のサンプルと長さが同じ |
 | `samples`, `header_samples`, `rest_bytes` | 2 つ目のファイルの長さ。`file` と同じ |
+| `first_bit` | 最後の 1 ビットまで見て、初めて同じでないサンプル（`at_sample`・`at_s`・`channel`）。ずれを戻す前に、どんなに小さい差でも見つける。`same` なら `null`。そこまでは同じで、片方のファイルがそこで終わるときは、`ended` が `first` か `second`。それ以外は `null` |
 | `shift_samples` | 同じ音が、2 つ目のファイルで何サンプル遅れて来るか。16,384 サンプルまで。この下は、戻してから測る |
 | `both_samples` | 戻したあと、両方にあるサンプルの数。この下は、そこだけを測る |
 | `missing_samples`, `extra_samples` | 1 つ目だけにある分と、2 つ目だけにある分。両方にある所の、前（`before`）と後ろ（`after`） |
@@ -1833,7 +1834,7 @@ typedef struct volund_replay {
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="../images/figures/laid-ja-dark.svg">
-  <img src="../images/figures/laid-ja-light.svg" width="760" alt="2 つのファイルの重なり方 4 つ。2 つ目が遅れて来るとき、1 つ目が始まる前の分が、ずれ。早く終わるときは、1 つ目の残りが足りない分。数でない値は、どちらのファイルでも 0 として比べ、あることを知らせる。空のファイルには、比べられる所がない。">
+  <img src="../images/figures/laid-ja-light.svg" width="760" alt="2 つのファイルの重なり方 5 つ。2 つ目が遅れて来るとき、1 つ目が始まる前の分が、ずれ。早く終わるときは、1 つ目の残りが足りない分。数でない値は、どちらのファイルでも 0 として比べ、あることを知らせる。空のファイルには、比べられる所がない。同じでない最初のビットは、このどれよりも前に、ファイルのままで探す。">
 </picture>
 
 2 つのファイルの違い方ごとに、何と答えるか：
@@ -1849,7 +1850,7 @@ typedef struct volund_replay {
 | どちらかに、サンプルがない | `false` | ない | `null` | 比べられる所がない |
 | どちらにも、サンプルがない | `true` | ない | `null` | 比べられる所がない |
 
-`same` は読んだままのサンプルを見て、ほかは音を見る。だから、数でない値の代わりに 0 があるファイルは、音が同じでも `same` ではない。`missing_samples` と `extra_samples` は、`shift_samples` があるときだけ付く。ないときは、2 つがどう重なるか、誰にも分からないため。
+`same` と `first_bit` は、読んだままのサンプル（32 ビット浮動小数点）を見て、ほかは音を見る。だから、数でない値の代わりに 0 があるファイルは、音が同じでも `same` ではない。`missing_samples` と `extra_samples` は、`shift_samples` があるときだけ付く。ないときは、2 つがどう重なるか、誰にも分からないため。
 
 図は `build/listen/<ファイルの名前>.png` に、`--out` があればそのフォルダに置く。左から右までで、ファイルの全体。上がチャンネルごとの波、その下が高さごとの強さで、下が 20 Hz、上が 20 kHz。段差・音切れ・振り切れ・数でない値の所に、赤い線が入る。すぐ隣に続く所では、線は両端だけで、その間は波の下に赤い帯が入る。
 

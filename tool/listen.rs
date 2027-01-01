@@ -170,6 +170,9 @@ fn not_numbers(all: &[(usize, Side)], place: &Places) -> Value {
 }
 pub fn difference_data(difference: &Difference, name: &str, place: &Places) -> Value {
     let mut out = table([("path", name.into()), ("same", difference.same.into()), ("samples", difference.long[1].into()), ("both_samples", difference.both.into())]);
+    out.set("first_bit", difference.bit.map_or(Value::Null, |bit| {
+        place.one(bit.at, Some(bit.side), [("ended", bit.ended.map_or(Value::Null, |k| ["first", "second"][k].into()))])
+    }));
     if let Some(shift) = difference.shift {
         out.set("shift_samples", Value::Whole(shift));
         out.set("shift_ms", round(shift as f64 * 1000.0 / place.rate, 3));

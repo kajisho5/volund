@@ -1822,6 +1822,7 @@ With `--compare`, `difference` says how the second file differs. Both need the s
 | --- | --- |
 | `same` | Every sample is the same, and so is the length |
 | `samples`, `header_samples`, `rest_bytes` | The length of the second file, as in `file` |
+| `first_bit` | The first sample that is not the same to the last bit (`at_sample`, `at_s`, `channel`), before anything is moved and however small the difference is. `null` if `same`. If one file ends there and all before is the same, `ended` is `first` or `second`, and otherwise `null` |
 | `shift_samples` | How much later the same sound comes in the second file, up to 16,384 samples. What follows is measured after moving it back |
 | `both_samples` | How many samples are there in both after that. What follows is measured of these |
 | `missing_samples`, `extra_samples` | What only the first file has, and what only the second has: `before` those samples, and `after` them |
@@ -1833,7 +1834,7 @@ With `--compare`, `difference` says how the second file differs. Both need the s
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="images/figures/laid-en-dark.svg">
-  <img src="images/figures/laid-en-light.svg" width="760" alt="Two files laid over each other in four ways. When the second comes later, what it has before the first begins is the shift. When it ends earlier, the rest of the first is missing. A value that is not a number counts as 0, in both files, and is told. An empty file has nothing to compare.">
+  <img src="images/figures/laid-en-light.svg" width="760" alt="Two files laid over each other in five ways. When the second comes later, what it has before the first begins is the shift. When it ends earlier, the rest of the first is missing. A value that is not a number counts as 0, in both files, and is told. An empty file has nothing to compare. The first different bit is looked for before all this, in the files as they are.">
 </picture>
 
 What is said for every way in which two files can differ:
@@ -1849,7 +1850,7 @@ What is said for every way in which two files can differ:
 | Either file has no samples | `false` | Not there | `null` | Nothing to compare |
 | Neither file has samples | `true` | Not there | `null` | Nothing to compare |
 
-`same` looks at the samples as they were read, everything else at the sound. So 0 in place of a value that is not a number is not the same, even though the two then sound alike. `missing_samples` and `extra_samples` are only there together with `shift_samples`: without it, nobody knows how the two lie over each other.
+`same` and `first_bit` look at the samples as they were read, as 32-bit floating point, and everything else at the sound. So 0 in place of a value that is not a number is not the same, even though the two then sound alike. `missing_samples` and `extra_samples` are only there together with `shift_samples`: without it, nobody knows how the two lie over each other.
 
 The image goes to `build/listen/<name of the file>.png`, or into the folder of `--out`. From left to right it is the whole file. At the top is the wave of each channel, below it the strength of each pitch from 20 Hz (bottom) to 20 kHz (top). A red line marks every step, gap, clip and value that is not a number. Where they follow closely on each other, the lines are at both ends and a red band runs below each wave between them.
 
