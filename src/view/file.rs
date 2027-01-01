@@ -128,7 +128,7 @@ impl Piece for Shelf {
             (State::Reading, _) => ("reading", SOFT),
             _ => (self.about.as_str(), SOFT),
         };
-        to.fitted(more, at(after, 14.0), NAME, shade, Side::Left, w - after - 90.0);
+        to.fitted(more, at(after, 14.0), NAME, shade, Side::Left, w - after - if self.no_window { 150.0 } else { 90.0 });
 
         // ---- The recording, or what to do
         match self.state {
@@ -166,8 +166,12 @@ impl Piece for Shelf {
         // ---- The words to press
         for word in self.words() {
             if self.no_window && word.wish == Wish::Choose {
-                let text = if matches!(self.state, State::Reading | State::Ready) { "Drop another here" } else { "No window for files opened here. Drop it instead" };
-                to.fitted(text, word.at, NAME, SOFT, word.side, if word.side == Side::Middle { w * 0.5 } else { 140.0 });
+                let (text, room) = match self.state {
+                    State::Reading | State::Ready => ("Drop another here", 140.0),
+                    State::Changed => ("Or drop it here", 140.0),
+                    State::Empty | State::Missing | State::Broken(_) => ("No window for files opened. Drop it here instead", w - 24.0),
+                };
+                to.fitted(text, word.at, NAME, SOFT, word.side, room);
                 continue;
             }
             to.text(word.text, word.at, NAME, INK, word.side);

@@ -1,25 +1,32 @@
 //! Files the user chooses: reading, handing over, finding again and saving (docs/spec.md 6.6)
 
+use super::place::{Desk, placed, put};
 use crate::effect::{Block, Context, Effect, Setup};
-use crate::glue::{File, FileInfo, Knobs, ParamInfo, PluginInfo, Seat};
+use crate::glue::{File, FileInfo, Knobs, OwnInfo, ParamInfo, PluginInfo, Reading, ReadoutInfo, Seat, What, gauge};
 use crate::params::File as Chosen;
 use crate::runtime::files::{Place, State};
 use crate::runtime::hash::sha256;
 use crate::runtime::core::make;
 use crate::runtime::engine::Io;
 use crate::runtime::instance::{Instance, Product, Stage};
+use crate::runtime::wire::News;
+use crate::view::bar::Want;
+use crate::view::file::{self, Shown};
+use crate::view::line::at;
+use crate::view::piece::{Key, Phase, Wish};
+use crate::view::screen::aloud;
 use crate::wave::{self, Wave};
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU32, Ordering};
 
-static INFO: PluginInfo = PluginInfo { files: &[FileInfo { id: "sample", name: "Sample", max_mb: 1 }, FileInfo { id: "other", name: "Other", max_mb: 1 }], params: &const { [bypass()] }, ..super::info(false) };
+pub(super) static INFO: PluginInfo = PluginInfo { files: &[FileInfo { id: "sample", name: "Sample", max_mb: 1 }, FileInfo { id: "other", name: "Other", max_mb: 1 }], params: &const { [bypass()] }, ..super::info(false) };
 const fn bypass() -> ParamInfo {
     let [bypass, ..] = super::params();
     bypass
 }
 
-struct Params {
+pub(super) struct Params {
     sample: Chosen,
     other: Chosen,
 }
@@ -37,7 +44,7 @@ impl Knobs for Params {
 
 /// Puts out the first sample of each file, and in the third place how often one has changed
 #[derive(Default)]
-struct Reader {
+pub(super) struct Reader {
     at_start: f32,
     changes: f32,
 }
@@ -60,15 +67,15 @@ fn first(file: &Chosen) -> f32 {
 }
 
 /// A folder of its own for each test, which goes away with it
-struct Folder(PathBuf);
+pub(super) struct Folder(pub PathBuf);
 impl Folder {
-    fn new() -> Self {
+    pub fn new() -> Self {
         static COUNT: AtomicU32 = AtomicU32::new(0);
         let path = std::env::temp_dir().join(format!("volund-files-{}-{}", std::process::id(), COUNT.fetch_add(1, Ordering::Relaxed)));
         fs::create_dir_all(&path).unwrap();
         Folder(path)
     }
-    fn put(&self, name: &str, level: f32) -> PathBuf {
+    pub fn put(&self, name: &str, level: f32) -> PathBuf {
         let path = self.0.join(name);
         fs::write(&path, wav(3, 32, 1, 44100, &[level; 8].map(f32::to_le_bytes).concat())).unwrap();
         path
@@ -277,4 +284,145 @@ fn files_are_freed_behind_the_sound() {
     drop(held);
     rig.it().files().unwrap().tidy();
     assert_eq!(rig.it().files().unwrap().lent(), 1);
+}
+
+/// The checks put a recording into every file without one on the disk. Into a project that was loaded only where it has one
+#[test]
+fn files_lent_by_the_checks() {
+    let data = wav(3, 32, 1, 44100, &[0.25_f32; 8].map(f32::to_le_bytes).concat());
+    let mut rig = stand();
+    let lend = |rig: &Stand, all| rig.it().files().unwrap().lend(&data, all);
+    lend(&rig, false);
+    assert_eq!(rig.level()[0], 0.0);
+    lend(&rig, true);
+    assert_eq!(rig.level()[0], 0.5, "both files");
+    let saved = rig.it().save();
+    let mut other = stand();
+    assert!(other.it().load(&saved));
+    lend(&other, false);
+    assert_eq!((state(&other, 1), other.level()[0]), (State::Ready, 0.5));
+    assert_eq!(other.it().save(), saved);
+}
+
+// ---- The part in the window -----------------------------------------------------
+
+/// Two files below each other, as wide as they can be and as narrow
+fn desk() -> Desk {
+    let own = |make| What::Own(OwnInfo { name: "volund.file", make, params: &[], readout: None });
+    Desk::new(placed(&INFO, vec![put(own(|_| file::file(0, file::WIDTHS.0)), 0.0, 0.0), put(own(|_| file::file(1, file::WIDTHS.1)), 0.0, 180.0)]))
+}
+const STATES: [State; 7] = [State::Empty, State::Reading, State::Ready, State::Missing, State::Changed, State::Broken("not a WAV file"), State::Broken("more than 2 channels")];
+/// Tells both how it is with their file
+fn show(desk: &mut Desk, state: &State, name: &str, no_window: bool) {
+    let wave = wave::read(&wav(3, 32, 2, 44100, &(0..200).flat_map(|i| ((i as f32) * 0.01 - 1.0).to_le_bytes()).collect::<Vec<_>>())).unwrap();
+    for i in 0..2 {
+        let name = if *state == State::Empty { String::new() } else { name.into() };
+        desk.screen.file(i, &Shown { state: state.clone(), name, wave: (*state == State::Ready).then_some(&wave), no_window });
+    }
+    desk.rest();
+}
+
+/// Nothing is cut off, and nothing lies over anything else, whatever the state. A name that is too long ends in …
+#[test]
+fn files_every_state_can_be_read() {
+    let long = "A very long name of a recording from a field trip, take twenty-three, the one with the birds.wav";
+    for state in STATES {
+        for (name, no_window) in [("a.wav", false), ("a.wav", true), (long, false), (long, true)] {
+            let mut desk = desk();
+            show(&mut desk, &state, name, no_window);
+            let words = desk.screen.words();
+            let what = format!("{state:?} {name} {no_window}");
+            for (_, said) in &words {
+                assert!(!said.cut || name == long, "{what}: {} does not fit", said.text);
+                assert_eq!(said.lost, 0, "{what}: {}", said.text);
+            }
+            for (i, (_, a)) in words.iter().enumerate() {
+                for (_, b) in &words[i + 1..] {
+                    let apart = a.area.x1 <= b.area.x0 || b.area.x1 <= a.area.x0 || a.area.y1 <= b.area.y0 || b.area.y1 <= a.area.y0;
+                    assert!(apart, "{what}: {} lies over {}", a.text, b.text);
+                }
+            }
+            if state != State::Empty && name != long {
+                assert_eq!(words.iter().filter(|(_, said)| said.text == name).count(), 2, "{what}: the name is missing");
+            }
+        }
+    }
+}
+
+/// What is asked for by pressing each word, and with the keys
+#[test]
+fn files_ask_for_what_was_pressed() {
+    for state in STATES {
+        let mut desk = desk();
+        show(&mut desk, &state, "a.wav", false);
+        let empty = desk.picture();
+        for (text, wish) in [("Choose a file", Wish::Choose), ("Choose", Wish::Choose), ("Find the file", Wish::Choose), ("Find the other", Wish::Choose), ("Choose another", Wish::Choose), ("Use it anyway", Wish::Accept)] {
+            let words = desk.screen.words();
+            let Some((_, said)) = words.iter().find(|(_, said)| said.text == text) else { continue };
+            let (x, y) = ((said.area.x0 + said.area.x1) * 0.5, (said.area.y0 + said.area.y1) * 0.5);
+            desk.touch(Phase::Over, x, y);
+            assert!(desk.picture() != empty, "{text}: nothing shows that it can be pressed");
+            desk.touch(Phase::Down, x, y);
+            assert_eq!(desk.screen.wants().len(), 0, "{text}: too early");
+            desk.touch(Phase::Up, x, y);
+            assert_eq!(desk.screen.wants(), [Want::File(0, wish)], "{text}");
+            // let go somewhere else
+            desk.touch(Phase::Down, x, y);
+            desk.touch(Phase::Up, x, y + 60.0);
+            assert_eq!(desk.screen.wants(), [], "{text}: it was called off");
+            desk.touch(Phase::Leave, 0.0, 0.0);
+        }
+        assert_eq!(desk.acts, [], "no knob moved");
+
+        // with the keys: the second one
+        let who = desk.screen.aloud().items.iter().filter(|item| item.name == "Other").map(|item| item.who).next().unwrap();
+        desk.screen.grant(who, aloud::Wish::Focus, &mut Vec::new());
+        let mut press = |key| {
+            desk.key(key, false);
+            desk.screen.wants()
+        };
+        assert_eq!(press(Key::Enter), [Want::File(1, Wish::Choose)]);
+        assert_eq!(press(Key::Delete), if state == State::Empty { vec![] } else { vec![Want::File(1, Wish::Clear)] });
+        assert_eq!(press(Key::Char('u')), if state == State::Changed { vec![Want::File(1, Wish::Accept)] } else { vec![] });
+    }
+}
+
+/// A screen reader hears which file it is and what is wrong with it
+#[test]
+fn files_are_read_aloud() {
+    let mut desk = desk();
+    for (state, want) in STATES.iter().zip(["no file", "a.wav, reading", "a.wav", "a.wav, not found", "a.wav, has changed", "a.wav, not a WAV file", "a.wav, more than 2 channels"]) {
+        show(&mut desk, state, "a.wav", false);
+        let told = desk.screen.aloud();
+        let item = told.items.iter().find(|item| item.name == "Sample").unwrap();
+        assert_eq!((item.value.as_str(), item.keys), (want, true));
+    }
+}
+
+/// With several files, a drop goes to the one under it. With one, it may miss
+#[test]
+fn files_a_drop_finds_its_place() {
+    let two = desk();
+    assert_eq!([at(50.0, 50.0), at(50.0, 250.0), at(50.0, 174.0), at(700.0, 250.0)].map(|p| two.screen.file_at(p)), [Some(0), Some(1), None, None]);
+    let only = Desk::new(placed(&INFO, vec![put(What::Own(OwnInfo { name: "volund.file", make: |_| file::file(1, 728.0), params: &[], readout: None }), 0.0, 0.0)]));
+    assert_eq!(only.screen.file_at(at(5.0, 9000.0)), Some(1));
+}
+
+/// The line is where the sound is, and goes when it ends
+#[test]
+fn files_the_line_follows_the_sound() {
+    let readouts = &[ReadoutInfo { id: "play", name: "Playing", unit: "", reading: Reading::Value { slot: 0, min: 0.0, max: 1.0 }, look: &gauge::TRACE }];
+    let info = super::place::leak(PluginInfo { readouts, ..INFO });
+    let mut desk = Desk::new(placed(info, vec![put(What::Own(OwnInfo { name: "volund.file", make: |_| file::file(0, 728.0), params: &[], readout: Some(0) }), 0.0, 0.0)]));
+    let wave = wave::read(&wav(3, 32, 1, 44100, &[0.5_f32; 8].map(f32::to_le_bytes).concat())).unwrap();
+    desk.screen.file(0, &Shown { state: State::Ready, name: "a.wav".into(), wave: Some(&wave), no_window: false });
+    let mut picture = |x: f32| {
+        desk.screen.hear(&News { shown: vec![vec![x]], rate: 48000.0, ..News::default() });
+        desk.rest();
+        desk.picture()
+    };
+    let still = picture(-1.0);
+    let early = picture(0.25);
+    assert!(early != still && early != picture(0.75));
+    assert!(picture(-1.0) == still && picture(1.5) == still);
 }

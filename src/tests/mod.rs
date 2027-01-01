@@ -22,6 +22,8 @@ mod letters;
 mod library;
 mod math;
 mod figure;
+#[cfg(target_os = "linux")]
+mod brought;
 mod files;
 mod foreign;
 mod order;

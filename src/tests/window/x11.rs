@@ -135,6 +135,69 @@ impl Peer {
         self.pipe.ask(4, 0, &[self.parent as u32], &[]);
         self.sync();
     }
+    // ---- Dragging files onto a window (XDND), as a file manager does -------------
+
+    /// The windows that take files, from the outside in: whom to tell it to, and for which window
+    pub fn taker(&mut self, window: usize) -> Option<(u32, u32)> {
+        let mut now = window as u32;
+        loop {
+            if self.property(now, "XdndAware").is_some() {
+                return Some((self.property(now, "XdndProxy").unwrap_or(now), now));
+            }
+            self.pipe.ask(15, 0, &[now], &[]);
+            let reply = self.pipe.reply().unwrap();
+            now = Some(u32_at(&reply, 12)).filter(|up| *up != 0)?;
+        }
+    }
+    fn property(&mut self, window: u32, name: &str) -> Option<u32> {
+        let name = self.pipe.atom(name).unwrap();
+        self.pipe.ask(20, 0, &[window, name, 0, 0, 1], &[]);
+        let reply = self.pipe.reply().unwrap();
+        (u32_at(&reply, 16) != 0).then(|| u32_at(&reply, 32))
+    }
+    /// One message of the protocol
+    pub fn say(&mut self, (to, window): (u32, u32), name: &str, words: [u32; 4]) {
+        let name = self.pipe.atom(name).unwrap();
+        let [a, b, c, d] = words;
+        self.pipe.ask(25, 0, &[to, 0, u32::from_ne_bytes([33, 32, 0, 0]), window, name, self.parent as u32, a, b, c, d], &[]);
+        self.sync();
+    }
+    pub fn atom(&mut self, name: &str) -> u32 {
+        self.pipe.atom(name).unwrap()
+    }
+    /// Now whoever asks for what is dragged asks us
+    pub fn own_the_drag(&mut self) {
+        let name = self.pipe.atom("XdndSelection").unwrap();
+        self.pipe.ask(22, 0, &[self.parent as u32, name, 0], &[]);
+        self.sync();
+    }
+    /// What kinds of things are dragged, if there are more than 3
+    pub fn list_kinds(&mut self, kinds: &[u32]) {
+        let name = self.pipe.atom("XdndTypeList").unwrap();
+        let data: Vec<u8> = kinds.iter().flat_map(|kind| kind.to_ne_bytes()).collect();
+        self.pipe.ask(18, 0, &[self.parent as u32, name, 4, u32::from_ne_bytes([32, 0, 0, 0]), kinds.len() as u32], &data);
+        self.sync();
+    }
+    /// The answer to a message: its name, and the last 4 words
+    pub fn heard(&mut self) -> Option<(u32, [u32; 4])> {
+        self.sync();
+        let e = self.pipe.event().unwrap()?;
+        (e[0] & 0x7f == 33).then(|| (u32_at(&e, 8), [16, 20, 24, 28].map(|at| u32_at(&e, at))))
+    }
+    /// Somebody asks for what is dragged. None: it is not given
+    pub fn hand_over(&mut self, what: Option<&str>) {
+        self.sync();
+        let e = self.pipe.event().unwrap().expect("nobody asked for the files");
+        assert_eq!(e[0] & 0x7f, 30);
+        let [who, selection, kind, name] = [12, 16, 20, 24].map(|at| u32_at(&e, at));
+        if let Some(what) = what {
+            self.pipe.ask(18, 0, &[who, name, kind, u32::from_ne_bytes([8, 0, 0, 0]), what.len() as u32], what.as_bytes());
+        }
+        let name = if what.is_some() { name } else { 0 };
+        self.pipe.ask(25, 0, &[who, 0, 31, 0, who, selection, kind, name, 0, 0], &[]);
+        self.sync();
+    }
+
     /// Waits until the clock is asked for, and moves it once
     pub(in crate::tests) fn turn_clock(rig: &Rig) {
         let (before, start) = (rig.callbacks(), Instant::now());
