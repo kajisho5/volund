@@ -486,6 +486,45 @@ fn library(english: bool) -> (Paper, Say) {
     (to, Say("音の部品のコードは 1 つだけ。Rust の製品からも、読み込むライブラリからも、組み込むライブラリからも、1 ビットも違わない音が出る", "There is one code for the DSP parts. A product in Rust, the library that is loaded and the library that is built in all make the same sound, down to the bit"))
 }
 
+// ---- A control in a window of another program (docs/spec.md, chapter 26) ----
+
+fn surface(english: bool) -> (Paper, Say) {
+    let mut to = Paper::new(english, 430.0);
+    let (left, right, end) = (150.0, 430.0, 590.0);
+    let (rows, top, low) = ([90.0, 200.0, 310.0], 56.0, 350.0);
+    to.line(&format!("M{left} {top}V{low}"), THIN, 1.0); // your program
+    to.line(&format!("M{right} {top}V{low}"), BOLD, 1.0); // the surface
+    let texts = [
+        (Say("何かが起きた", "Something happened"), Say("touch()、key()、leave()、change()", "touch(), key(), leave(), change()")),
+        (Say("まだ動くか？", "Does it still move?"), Say("step()\nはい：次のコマで、もう 1 度\nいいえ：何かが起きるまで、何もしない", "step()\nYes: once more for the next picture\nNo: wait until something happens")),
+        (Say("変わった所だけ", "Only what changed"), Say("paint()", "paint()")),
+    ];
+    for (i, (y, (head, note))) in rows.into_iter().zip(texts).enumerate() {
+        let (from, to_x) = if i == 1 { (right, left) } else { (left, right) };
+        let way = format!("M{from} {y}H{to_x}");
+        to.line(&way, THIN, 1.0);
+        to.flow(&way, 5.0, 4.0, i as f32 * 1.3);
+        to.dot(at(to_x, y), 6.0);
+        to.head(head, at(left + 20.0, y - 14.0), Left);
+        to.note(note, at(left + 20.0, y + 24.0), Left);
+    }
+    // where the pixels go
+    for (i, (y, text)) in [(rows[2] - 50.0, Say("自分の窓", "A window of yours")), (rows[2] + 50.0, Say("ブラウザの canvas", "A browser canvas"))].into_iter().enumerate() {
+        let way = format!("M{right} {}C{} {} {} {y} {} {y}H{end}", rows[2], right + 50.0, rows[2], right + 50.0, right + 100.0);
+        to.line(&way, THIN, 1.0);
+        to.flow(&way, 5.0, 4.0, 2.6 + i as f32 * 0.6);
+        to.dot(at(end, y), 6.0);
+        to.head(text, at(end + 16.0, y + 5.0), Left);
+    }
+    to.note(Say("同じ絵", "The same\npicture"), at(end + 16.0, rows[2] - 4.0), Left);
+    to.head(Say("自分の\nプログラム", "Your\nprogram"), at(EDGE, 90.0), Left);
+    to.note(Say("窓、時計、\n出来事", "The window,\nthe clock,\nthe events"), at(EDGE, 140.0), Left);
+    to.head(Say("Surface", "Surface"), at(right + 20.0, 90.0), Left);
+    to.note(Say("部品と、その絵", "The part and its picture"), at(right + 20.0, 112.0), Left);
+    to.note(Say("静かなあいだは、計算も塗り直しもない", "While nothing moves, nothing is computed and nothing is painted"), at(left + 20.0, 404.0), Left);
+    (to, Say("窓と時計と出来事は、自分のプログラムが持つ。何かが起きたら Surface に渡す。まだ動くかを聞き、はいなら次のコマでもう 1 度、いいえなら、何かが起きるまで何もしない。塗るのは、変わった所だけ。自分の窓でも、ブラウザの canvas でも、同じ絵になる", "Your program has the window, the clock and the events. When something happens, it tells the surface. It asks whether the part still moves: if so, once more for the next picture, and if not, there is nothing to do until something happens. Only what changed is painted. A window of yours and a canvas in a browser show the same picture"))
+}
+
 // ---- Several products in one file (docs/spec.md, chapter 13) ----
 
 fn suite(english: bool) -> (Paper, Say) {
@@ -2316,7 +2355,7 @@ fn replay(english: bool) -> (Paper, Say) {
 }
 
 type Figure = fn(bool) -> (Paper, Say);
-const FIGURES: [(&str, Figure); 48] = [("named", named), ("gather", gather), ("history", history), ("repeat", repeat), ("engine", engine), ("pedals", pedals), ("place", place), ("laid", laid), ("assets", assets), ("program", program), ("pieces", pieces), ("over", over), ("blueprint", blueprint), ("freeze", freeze), ("make", make), ("alone", alone), ("foot", foot), ("focus", focus), ("guard", guard), ("suite", suite), ("core", other), ("library", library), ("windowless", windowless), ("install", install), ("listen", listen), ("probe", probe), ("inside", inside), ("paths", paths), ("notes", notes), ("keys", keys), ("fingers", fingers), ("sending", sending), ("weight", weight), ("rests", rests), ("replay", replay), ("job", job), ("saved", saved), ("touch", touch), ("press", press), ("sounds", sounds), ("letters", letters_from), ("meters", meters), ("change", change), ("button", button), ("piece", piece), ("list", list), ("sheath", sheath), ("knob", knob)];
+const FIGURES: [(&str, Figure); 49] = [("surface", surface), ("named", named), ("gather", gather), ("history", history), ("repeat", repeat), ("engine", engine), ("pedals", pedals), ("place", place), ("laid", laid), ("assets", assets), ("program", program), ("pieces", pieces), ("over", over), ("blueprint", blueprint), ("freeze", freeze), ("make", make), ("alone", alone), ("foot", foot), ("focus", focus), ("guard", guard), ("suite", suite), ("core", other), ("library", library), ("windowless", windowless), ("install", install), ("listen", listen), ("probe", probe), ("inside", inside), ("paths", paths), ("notes", notes), ("keys", keys), ("fingers", fingers), ("sending", sending), ("weight", weight), ("rests", rests), ("replay", replay), ("job", job), ("saved", saved), ("touch", touch), ("press", press), ("sounds", sounds), ("letters", letters_from), ("meters", meters), ("change", change), ("button", button), ("piece", piece), ("list", list), ("sheath", sheath), ("knob", knob)];
 
 // ---- A window put together by hand (docs/spec.md 11.2) ----
 

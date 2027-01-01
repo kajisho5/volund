@@ -4,7 +4,7 @@
 
 use crate::view::font::{Contour, Glyph, Knot, Segment};
 use std::fs::{self, File};
-use std::io::{Read, Seek, SeekFrom};
+use std::io::{Cursor, Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, PoisonError};
 
@@ -107,10 +107,11 @@ pub(crate) fn files(folders: &[PathBuf]) -> [Vec<PathBuf>; 2] {
 
 /// What has been looked up so far. The files are asked once for each letter, and only the shapes stay in memory, for as long as the plugin is loaded
 struct Shelf {
+    given: Vec<&'static [u8]>, // by the program that shows the window. Asked before the files
     files: Option<[Vec<PathBuf>; 2]>,
     known: Vec<(char, Option<&'static Glyph>)>, // sorted
 }
-static SHELF: Mutex<Shelf> = Mutex::new(Shelf { files: None, known: Vec::new() });
+static SHELF: Mutex<Shelf> = Mutex::new(Shelf { given: Vec::new(), files: None, known: Vec::new() });
 
 pub(crate) fn find(c: char) -> Option<&'static Glyph> {
     if is_joined(c) || c.is_control() {
@@ -121,12 +122,26 @@ pub(crate) fn find(c: char) -> Option<&'static Glyph> {
         Ok(at) => return shelf.known[at].1,
         Err(at) => at,
     };
-    let files = shelf.files.get_or_insert_with(|| files(&folders()));
-    let found = files[usize::from(!is_square(c))].iter().find_map(|path| read(path, c)).map(|glyph| &*Box::leak(Box::new(glyph)));
+    let given = shelf.given.iter().find_map(|data| glyph(Cursor::new(data), c));
+    let found = given.or_else(|| {
+        let files = shelf.files.get_or_insert_with(|| files(&folders()));
+        files[usize::from(!is_square(c))].iter().find_map(|path| read(path, c))
+    });
+    let found = found.map(|glyph| &*Box::leak(Box::new(glyph)));
     shelf.known.insert(place, (c, found));
     found
 }
 
+/// Adds a typeface that the program brings. false if it cannot be read: it has no list of letters, or no shapes in a form that is known
+pub(crate) fn give(data: Vec<u8>) -> bool {
+    if !Book::open(Cursor::new(&data)).is_some_and(|book| [b"cmap", b"head", b"hhea", b"hmtx"].iter().all(|name| book.has(name)) && (book.has(b"glyf") || book.has(b"CFF "))) {
+        return false;
+    }
+    let mut shelf = SHELF.lock().unwrap_or_else(PoisonError::into_inner);
+    shelf.given.push(data.leak());
+    shelf.known.clear(); // those that were not there may be there now
+    true
+}
 fn read(path: &Path, c: char) -> Option<Glyph> {
     glyph(File::open(path).ok()?, c)
 }

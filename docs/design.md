@@ -110,6 +110,7 @@ Everything else that other frameworks can do and VOLUND cannot is either planned
 | D18 | The DSP parts can also be had as a library with C functions, loaded or built in, whose names all begin with `volund_` | Rust only; leaving the names as the compiler makes them | Programs that are not plugins get the same sound. Left as they are, the names of a static library take the place of the `sin` and `pow` of the whole program, and two libraries written in Rust cannot be in one program. `volund library` changes them inside the object files, so nothing but Rust is needed. The functions are few and simple, and each part is one pointer, so any language can call them |
 | D19 | Several products can go into one file per format. Each stays a project of its own, and `forge` makes the package that joins them | One project that describes several products; a workspace that the person sets up | A product can be sold alone and in a bundle without being written twice, and with the same ids, numbers and sound. VOLUND, which is most of a file, is in there once: three products of the templates take a third of the space |
 | D20 | A product can also be a program that runs without a DAW. It opens the sound and MIDI devices with what every system has, and no library is added | A window toolkit and a sound library from outside; a small host that loads the plugin | The product, its window and the way of its sound are the same code as in the plugin, so there is nothing that could sound different, and still nothing to install but Rust. The input stays off until someone chooses one, because a microphone next to a loudspeaker howls. Two devices with two clocks are joined by a small supply, and not by converting the rate, so that the sound goes through without a change |
+| D21 | A program can show the parts in a window of its own, and a page in a browser, through one module: `volund::surface` | Promising all of `src/view/`; a crate of its own for drawing; copying the files | The window of a product can go on changing. The parts stay one code, so a picture in a browser is the one in the plugin, to the pixel. For a browser the sound is left out, so none of its tests has to be relaxed |
 
 ## 6. The whole picture
 
@@ -133,7 +134,7 @@ src/runtime/      what is the same in every format: grid, numbers, saving, prese
 src/formats/      interfaces for each format: CLAP, VST3, AU
 src/dsp/          optional DSP parts: filters, distortion, level, reverb, modulation, measurement
 src/window/       the plugin's window on Windows, macOS and Linux
-src/view/         draws the window and its parts. Products reach it as volund::draw
+src/view/         draws the window and its parts. Products reach it as volund::draw, other programs as volund::surface (src/surface.rs)
 src/replay/       replay memory (the second pass is not computed)
 src/sheath/       the sheath (swapping and isolation)
 license/          optional parts: license activation and update notices
@@ -641,6 +642,23 @@ Out of 3 proposals shown as images, the one drawn with lines only was chosen. It
 
 **The window is kept as formulas and numbers, not as a picture.** No picture of the whole window is held in memory. When a value changes, only the 16×16 pixel tiles that change are computed from the formulas and handed to the OS. A test makes sure that a picture painted piece by piece is the same, to the pixel, as one painted from scratch.
 
+### 11.3 In a window of another program
+
+A program with a window of its own can show the same parts (`volund::surface`, spec chapter 26), and a page in a browser can, too:
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="images/figures/surface-en-dark.svg">
+  <img src="images/figures/surface-en-light.svg" width="760" alt="Your program has the window, the clock and the events. When something happens, it tells the surface. It asks whether the part still moves: if so, once more for the next picture, and if not, there is nothing to do until something happens. Only what changed is painted. A window of yours and a canvas in a browser show the same picture">
+</picture>
+
+| Question | Answer | Reason |
+| --- | --- | --- |
+| Whose are the window, the clock and the events | The program's. `Surface` has one part and its picture, and never calls back | Every toolkit and every browser has its own. Nothing has to be agreed on but numbers |
+| What is promised | `volund::surface` and `volund::draw`. The rest of `src/view/` stays inside | The window of a product is free to change. What a program needs is what a part of your own in a product already uses |
+| What is built for a browser | Only the parts and how they are drawn, without the sound, the formats and the windows | Chapter 7 cannot be promised there: a browser has other rules for very small numbers, and a panic ends the page. So the sound is left out instead of its tests being relaxed. The sound in a browser is [#58](https://github.com/kajisho5/volund/issues/58) |
+| Where the letters come from in a browser | VOLUND has those of Europe. The program gives the file of a typeface for the others (`add_typeface()`) | A page cannot read the typefaces of the computer, and VOLUND does not bring a typeface of several megabytes that nobody asked for |
+| How is it kept the same | A test builds the example outside of the repository, as a program and for a browser, and compares 8 pictures | Not one value of a pixel differs |
+
 ## 12. Checks
 
 | Group | Number | Examples |
@@ -991,7 +1009,7 @@ Two promises hold for rows 3 and 4, because breaking them later would break the 
 | --- | --- |
 | The additions for AAX are not accepted by the original project | They are kept as patches. Each has a check and is tested at every update |
 | Problems appear that only show in the real Pro Tools | Stage 3 comes early |
-| It is a lot for one person to maintain | The promised API is limited to 4 files in `src/` (`lib.rs`, `effect.rs`, `params.rs`, `memory.rs`). There is no promise of compatibility before 1.0 |
+| It is a lot for one person to maintain | The promised API is limited to what `lib.rs`, `effect.rs`, `params.rs`, `memory.rs` and `surface.rs` in `src/` show. There is no promise of compatibility before 1.0 |
 | The list of OS functions has to be maintained | Even if a new Rust uses a name that is not in the list, it can be inferred and built, with a warning. The list is made again from the names the standard library uses |
 | The math functions have to be maintained | Changes in those of the OS have no effect. After a change, the test that goes through every f32 input is run |
 | The original code base has not been tested in real DAWs | From stage 3 on, every stage is tested in DAWs and recorded |

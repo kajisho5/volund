@@ -110,6 +110,7 @@ const FILES: &[(&str, &[u8])] = files![
     "runtime/values.rs"
     "runtime/vault.rs"
     "runtime/wire.rs"
+    "surface.rs"
     "view/bar.rs"
     "view/beat.rs"
     "view/button.rs"

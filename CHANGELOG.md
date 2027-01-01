@@ -26,6 +26,7 @@ The first release.
 - Tell two builds apart that have the same version: a record next to each plugin says which source its sound was made from.
 - Keep a sound with the state, the moves and the notes that made it, and play it again on another computer to see whether it is the same to the last bit: `volund repeat`.
 - Play a product from a host of your own: `examples/host` is a small one for CLAP, with the order of the calls and the thread of each.
+- Show a part in the window of your own program, or on a page in a browser, with `volund::surface`: `examples/surface` does both. The pictures are the same in every pixel.
 - Let a host start in the middle of a song and get the same sound to the last bit: a product can promise how many samples back it looks (`history()`), the host can ask for it, and S23 tries it out.
 - Put the test results of several systems side by side: `volund gather` makes a table for each product, and says "bit-identical" only if nothing failed, was skipped or is missing.
 - Let a preset carry numbers that are not knobs: a `[[saved]]` row with `preset = true` goes into it. `volund.lock` records how many numbers each row has, and `volund check` stops a change that saved songs could not be read with.

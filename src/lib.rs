@@ -29,20 +29,28 @@
 //! ```
 
 // A panic in the product could not be caught and would take the DAW down with it
-#[cfg(panic = "abort")]
+#[cfg(all(panic = "abort", not(target_family = "wasm")))]
 compile_error!("VOLUND does not work with panic = \"abort\" in Cargo.toml: remove it");
 
 #[cfg(any(test, volund_app))]
 mod app;
+#[cfg(not(target_family = "wasm"))]
 pub mod dsp;
+#[cfg(not(target_family = "wasm"))]
 mod effect;
+#[cfg(not(target_family = "wasm"))]
 mod foreign;
+#[cfg(not(target_family = "wasm"))]
 mod formats;
+#[cfg(not(target_family = "wasm"))]
 mod job;
 #[cfg(any(test, volund_library, volund_parts))]
 mod library;
+#[cfg(not(target_family = "wasm"))]
 mod math;
+#[cfg(not(target_family = "wasm"))]
 mod memory;
+#[cfg(not(target_family = "wasm"))]
 mod params;
 #[cfg(all(volund_kit, target_os = "linux"))]
 #[path = "platform/linux.rs"]
@@ -50,20 +58,28 @@ mod platform;
 #[cfg(all(volund_kit, windows))]
 #[path = "platform/windows.rs"]
 mod platform;
+#[cfg(not(target_family = "wasm"))]
 mod runtime;
+pub mod surface;
 #[cfg(test)]
 mod tests;
-/// Products use `draw`. The rest may still change
+/// Products use `draw`, and programs `surface`. The rest may still change
 #[doc(hidden)]
 pub mod view;
+#[cfg(not(target_family = "wasm"))]
 mod window;
 
+#[cfg(not(target_family = "wasm"))]
 #[doc(hidden)]
 pub mod glue;
 
+#[cfg(not(target_family = "wasm"))]
 pub use effect::{Block, Context, Cut, Effect, GRID, MAX_CHANNELS, Note, Pedal, PedalKind, Program, Setup, Touch, Transport};
+#[cfg(not(target_family = "wasm"))]
 pub use job::{Job, Mix};
+#[cfg(not(target_family = "wasm"))]
 pub use memory::{Buffer, Number};
+#[cfg(not(target_family = "wasm"))]
 pub use params::{Button, Choice, Level, Range, Readout, Saved, Shown, Steps, Writable, gain};
 
 /// Brings in what is made from `volund.toml`: the set of parameters (`Params`) and the types of the steps.
@@ -178,12 +194,15 @@ macro_rules! suite {
 /// What a part of your own for the window brings in all at once (`own` in a `[[place]]`, docs/window.md)
 pub mod draw {
     pub use crate::view::motion::Spring;
-    pub use crate::view::piece::{Change, Key, Knob, Phase, Piece, Sound, Touch};
-    pub use crate::view::sheet::{ALARM, BOLD, FAINT, GROUND, HINT, INK, MARKS, NAME, PLAIN, SOFT, Sheet, Side, THIN, TITLE, UNIT, VALUE};
-    pub use crate::view::{Area, Point, at};
+    #[cfg(not(target_family = "wasm"))]
+    pub use crate::view::own::Knob;
+    pub use crate::view::piece::{Change, Key, Phase, Piece, Sound, Touch};
+    pub use crate::view::sheet::{ALARM, BOLD, FAINT, GROUND, HINT, INK, MARKS, NAME, PLAIN, SOFT, Shade, Sheet, Side, THIN, TITLE, UNIT, VALUE, wide};
+    pub use crate::view::{Area, Point, Type, at};
 }
 
 /// What the code of a product brings in all at once
+#[cfg(not(target_family = "wasm"))]
 pub mod prelude {
     pub use crate::{Block, Buffer, Choice, Context, Cut, Effect, GRID, Job, Level, Note, Pedal, PedalKind, Range, Setup, Touch, Transport, gain};
 }

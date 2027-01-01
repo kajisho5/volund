@@ -25,7 +25,8 @@ pub use crate::view::{Area, Point, at, beat, gauge, look, sheet};
 use crate::Effect;
 use crate::view::gauge::Gauge;
 use crate::view::look::Look;
-use crate::view::piece::{Knob, Piece};
+use crate::view::own::Knob;
+use crate::view::piece::Piece;
 #[cfg(target_os = "macos")]
 use crate::formats::au;
 use crate::formats::{clap, vst3};

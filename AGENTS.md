@@ -32,7 +32,7 @@ A framework for audio plugins. All of it is written in Rust (1.91 or later), wit
 
 | Place | Contents |
 | --- | --- |
-| `src/lib.rs`, `effect.rs`, `params.rs`, `memory.rs` | The API that products use. Compatibility is promised only here and for the use of the tool |
+| `src/lib.rs`, `effect.rs`, `params.rs`, `memory.rs`, `surface.rs` | The API that products use, and programs that show parts in their own window. Compatibility is promised only here and for the use of the tool |
 | `src/dsp/` | The DSP parts (`volund::dsp`). Also part of the promised API. When you change one, compare the numbers before and after in `src/tests/dsp/`, and correct the numbers in `docs/parts.md` |
 | `src/runtime/`, `src/formats/` | The audio core (grid, knobs, the common frame, memory, saving) and the ways into CLAP, VST3 and AU. `src/tests/` holds their tests |
 | `src/view/`, `src/window/` | The window parts and how they are drawn (no `unsafe`; the same picture on every OS), and the window of each OS. On Linux the window tests need Xvfb |
@@ -59,7 +59,7 @@ cargo test --test all                          # the commands. Narrow it down by
 #   guide    whether the examples in the guide can be made by its steps and pass the checks, and whether the samples sound the same to the last bit
 ```
 
-- The `forge` tests build plugins for five other targets. Run `rustup target add x86_64-pc-windows-msvc aarch64-pc-windows-msvc x86_64-apple-darwin aarch64-apple-darwin x86_64-unknown-linux-gnu aarch64-unknown-linux-gnu` once beforehand.
+- The `forge` tests build plugins for five other targets. Run `rustup target add x86_64-pc-windows-msvc aarch64-pc-windows-msvc x86_64-apple-darwin aarch64-apple-darwin x86_64-unknown-linux-gnu aarch64-unknown-linux-gnu` once beforehand. The `surface` test builds for a browser: `rustup target add wasm32-unknown-unknown`, and it runs the page with Node (on Linux only).
 - If you changed the audio core, run `cargo test --lib --release` as well (it finds mistakes that appear with optimisation).
 - If you changed `src/math/`, run `cargo test --release --lib every_input -- --ignored --nocapture` as well (about 30 minutes on a 4-core PC). If a fingerprint of the answers changes (`PRINTS` in `src/tests/math.rs`), the sound of some product changes. Check that ARM and Windows give the same fingerprint.
 - If you changed something that exists only for another OS, run `RUSTFLAGS="--cfg volund_kit" cargo clippy --lib --bin volund --target <target> -- -D warnings` as well.

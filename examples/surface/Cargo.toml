@@ -1,0 +1,16 @@
+[package]
+name = "surface"
+edition = "2024"
+publish = false
+
+[lib]
+crate-type = ["cdylib"] # the page
+path = "src/web.rs"
+
+[[bin]]
+name = "surface"
+
+[dependencies]
+volund = { path = "../.." }
+
+[workspace] # lets this folder build on its own, even inside another folder that has a Cargo.toml
