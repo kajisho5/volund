@@ -23,7 +23,7 @@ c1:'間違いは、使う人より<br>先に見つける',
 c2:'できあがったプラグインに、50 項目の検査をかけます。下は、First Blade に 1 行足して、ブロックの頭でフィルターを消すようにしたもの。DAW のバッファの長さで音が変わってしまいます。VOLUND は、こう答えました。',
 d1:'いまの状態',d2:'VOLUND は開発中です。リリースはまだありません。',d3:'できること',d4:'まだのこと',
 s1:'最初の 1 つを作る',s2:'Rust 1.91 以上が要ります。ほかのライブラリは使いません。',
-l1:'人と AI のための説明書',l2:'音の部品 35 個',l3:'仕様書',z1:'Apache License 2.0 のオープンソースです。'};
+l1:'人と AI のための説明書',l2:'音の部品 36 個',l3:'仕様書',z1:'Apache License 2.0 のオープンソースです。'};
 const TERM=[
 `<span class="c">$</span> volund temper --quick
 <span class="bad">error S01:</span> <b>The sound depends on the block length</b>
@@ -40,7 +40,7 @@ const DOES=[
 ['Builds for Windows, macOS and Linux on one Linux PC','Linux の PC 1 台で、Windows・macOS・Linux 用を作る'],
 ['The same sound on every OS and CPU, down to the last bit','どの OS・CPU でも、1 ビットも違わない音'],
 ['A stop when an update would change the sound of existing songs','更新で前の曲の音が変わるときは、止めて知らせる'],
-['18 project templates and 35 DSP parts, from filters to a synth','ひな形 18 種類と、フィルターからシンセまで音の部品 35 個'],
+['18 project templates and 36 DSP parts, from filters to a synth','ひな形 18 種類と、フィルターからシンセまで音の部品 36 個'],
 ['Presets you can save in one DAW and open in another','DAW が変わっても開ける、音色の保存（プリセット）'],
 ['The sound in C, C++ or Zig, if you prefer','音の処理は、C・C++・Zig でも書ける'],
 ['Programs that run without a DAW','DAW なしで動くプログラムも作れる'],

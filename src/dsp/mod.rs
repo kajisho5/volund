@@ -59,7 +59,7 @@ use crate::effect::GRID;
 
 pub use convolution::{Convolution, Impulse};
 pub use filter::{Dc, Filter, Ladder, Pole, Quadrature, Shift, Slope, Split};
-pub use level::{Compressor, Follower, Gate, Limiter, Smooth, Transient};
+pub use level::{Compressor, Follower, Gate, Limiter, Rms, Smooth, Transient};
 pub use measure::{Fft, Loudness, Together, TruePeak};
 pub use motion::{Lfo, Noise, Random, Wave};
 pub use over::Oversample;

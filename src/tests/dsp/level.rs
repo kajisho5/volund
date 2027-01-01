@@ -141,3 +141,69 @@ fn follower_and_smooth_settle_at_the_same_value() {
         assert!((low - 0.7 * 0.367_88).abs() < 0.001, "{low}");
     }
 }
+
+/// The sum of the squares in the window, added up anew for every sample
+fn rms_by_hand(x: &[[f32; 2]], long: usize) -> Vec<f64> {
+    let power = |x: &[f32; 2]| x.iter().map(|x| f64::from(*x).powi(2)).sum::<f64>() / 2.0;
+    (1..=x.len()).map(|end| (x[end.saturating_sub(long)..end].iter().map(power).sum::<f64>() / long as f64).sqrt()).collect()
+}
+
+#[test]
+fn rms_is_the_root_of_the_mean_square_in_the_window() {
+    for rate in [44100.0, 48000.0, 192000.0] {
+        for window in [0.0, 1.0, 10.0] {
+            let mut part = Rms::default();
+            part.prepare(&setup(rate), window);
+            let long = ((f64::from(window) * 0.001 * rate).round() as usize).max(1);
+            assert_eq!((part.memory() * rate).round() as usize, long);
+            // 120 dB between loud and quiet, and both sides different
+            let x: Vec<[f32; 2]> = noise(11, 6000).iter().enumerate().map(|(i, [l, r])| [[1000.0, 1.0, 0.001][i / 700 % 3] * l, *r]).collect();
+            for (i, (x, want)) in x.iter().zip(rms_by_hand(&x, long)).enumerate() {
+                let got = f64::from(part.next(*x));
+                assert!((got - want).abs() <= want * 1e-6, "{rate} {window} {i}: {got} {want}");
+            }
+        }
+    }
+}
+
+#[test]
+fn rms_of_plain_sounds() {
+    let mut part = Rms::default();
+    assert_eq!(part.next([1.0; 2]), 0.0, "before prepare()");
+    part.prepare(&setup(FS), 10.0);
+    let long = 480;
+    let run = |part: &mut Rms, x: [f32; 2], count: usize| (0..count).map(|_| part.next(x)).collect::<Vec<f32>>();
+    assert!(run(&mut part, [0.0; 2], 2 * long).iter().all(|y| *y == 0.0));
+    // one click counts as long as it is in the window, and not a sample longer
+    let click = part.next([1.0; 2]);
+    assert!((f64::from(click) - (1.0 / long as f64).sqrt()).abs() < 1e-7);
+    assert!(run(&mut part, [0.0; 2], long - 1).iter().all(|y| *y == click));
+    assert_eq!(part.next([0.0; 2]), 0.0);
+    // a steady sound. The window begins full of silence
+    part.reset();
+    let steady = run(&mut part, [0.5; 2], 2 * long);
+    assert!((steady[long / 2 - 1] - 0.5 * 0.5_f32.sqrt()).abs() < 1e-6 && steady[long - 1..].iter().all(|y| *y == 0.5));
+    // opposite sides do not cancel, and one side alone is 3 dB less
+    assert!(run(&mut part, [0.5, -0.5], long)[long - 1] == 0.5 && (run(&mut part, [0.5, 0.0], long)[long - 1] - 0.5 * 0.5_f32.sqrt()).abs() < 1e-6);
+    // a sine
+    let sine = sine(1000.0, FS, 4800).iter().map(|x| part.next([*x; 2])).last().unwrap();
+    assert!((sine - 0.5_f32.sqrt()).abs() < 1e-4, "{sine}");
+}
+
+/// Something broken, or very loud, leaves no trace once it is out of the window. After a long time nothing has added up either
+#[test]
+fn rms_forgets_what_has_left_the_window() {
+    let (mut used, mut new) = (Rms::default(), Rms::default());
+    [&mut used, &mut new].iter_mut().for_each(|part| part.prepare(&setup(FS), 7.0));
+    for (i, x) in noise(12, 2_000_000).into_iter().enumerate() {
+        used.next(x.map(|x| x * [1e-4, 1.0, 3e4, 1e-9][i / 1000 % 4]));
+    }
+    for broken in [f32::NAN, f32::INFINITY, f32::NEG_INFINITY, f32::MAX] {
+        assert!(used.next([broken, 0.1]).is_finite());
+    }
+    let long = (0.007 * FS) as usize;
+    for (i, x) in noise(13, 3 * long).into_iter().enumerate() {
+        let (a, b) = (used.next(x), new.next(x));
+        assert!(i + 1 < long || a.to_bits() == b.to_bits(), "{i}: {a} {b}");
+    }
+}

@@ -110,7 +110,7 @@ The DSP can also be in C, C++ or Zig: `volund new first-blade --core cpp` makes 
 | The same sound, however the DAW splits the audio into blocks | Done |
 | Sound that is bit-identical on every OS and CPU | Done. Confirmed on Windows, macOS and Linux, on both x86 and ARM |
 | A new version of your plugin does not change the sound of existing songs | Done. If the sound changes, the test stops you. If you meant it, a person has to approve it |
-| No need to write filters and reverbs from scratch | 35 DSP parts are done: filters, distortion, compressor, reverb, convolution, linear-phase EQ, echo, modulation, measurement, voices for a synth and more |
+| No need to write filters and reverbs from scratch | 36 DSP parts are done: filters, distortion, compressor, reverb, convolution, linear-phase EQ, echo, modulation, measurement, voices for a synth and more |
 | Heavy processing is not computed again when the same passage plays a second time | Done for results kept in memory. Keeping them on the SSD is still to come |
 | An AI agent can build a plugin and check its own work | The guide, the checks and `volund look`, which draws the window into an image, are done. `volund listen` tells it in numbers how the plugin sounds, and what is in a finished sound. Connecting it to an AI app is still to come |
 | Save a sound under a name, and get it back in any DAW | Done: the window has the list, and a product can come with sounds of its own. Confirmed in one DAW on Linux |

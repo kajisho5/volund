@@ -188,6 +188,8 @@ void volund_crush_run(volund_crush *it, const float *const *in, float *const *ou
 
 /* Follows the level of a sound */
 typedef struct volund_follower volund_follower;
+/* The level of a sound over a window of fixed length */
+typedef struct volund_rms volund_rms;
 /* Turns down loud sound */
 typedef struct volund_compressor volund_compressor;
 /* Removes quiet sound */
@@ -204,6 +206,11 @@ volund_follower *volund_follower_new(const volund_setup *setup);
 void volund_follower_set(volund_follower *it, float attack, float release);
 /* out receives the level (from 0) */
 void volund_follower_run(volund_follower *it, const float *const *in, float *const *out, uint32_t frames);
+
+/* window is its length (up to 10 000) */
+volund_rms *volund_rms_new(const volund_setup *setup, float window);
+/* level receives one number for each sample, for left and right together (from 0). It can be the key of a compressor or a gate */
+void volund_rms_run(volund_rms *it, const float *const *in, float *level, uint32_t frames);
 
 /* Starts with -18 dB, a ratio of 4, a knee of 6 dB, 10 and 100 ms */
 volund_compressor *volund_compressor_new(const volund_setup *setup);

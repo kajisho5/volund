@@ -159,6 +159,7 @@ volund::plugin!(WornEcho);
 | `Transient` | `set(attack, sustain)`（dB） | `(key)` → 倍率 | 音の頭と、伸びている所を、別々に上げ下げする |
 | `Limiter` | `prepare(s, look_ahead)`、`set(ceiling, release)` | `([l, r])` | 決めた大きさを、1 サンプルも超えさせない。`look_ahead`（ミリ秒）が遅延になる |
 | `Follower` | `set(attack, release)` | `(c, x)` → 大きさ | 音の大きさを追いかける |
+| `Rms` | `prepare(s, window)`（ミリ秒） | `([l, r])` → 大きさ | 決まった長さの範囲の大きさ（RMS）。`Compressor` や `Gate` の `key` に渡すと、一瞬の山ではなく、続いている音に反応する。左右の 2 乗の平均なので、逆向きの音でも打ち消し合わない。片側だけの音は 3 dB 小さくなる。`reset()` のあとは、範囲が無音で埋まった状態から始まる |
 | `Smooth` | `set(milliseconds)`、`to(goal)` | `()` | 計算で出した値を、なめらかに近づける。つまみはもうなめらかなので、要らない |
 
 ## 4. 歪み

@@ -51,6 +51,57 @@ impl Part for Follower {
     }
 }
 
+/// The level of a sound over a window of fixed length: the square root of the mean of the squares. A single peak moves it little, sound that lasts
+/// moves it fully. Only the window decides, so a sound that has left it has no effect at all, not even a rounding error
+///
+/// ```ignore
+/// let level = self.rms.next([l, r]);          // in process(), once per sample
+/// let down = self.comp.next(level);           // or self.gate.next(level)
+/// ```
+#[derive(Default)]
+pub struct Rms {
+    rate: f64,
+    line: Buffer<f64>, // the squares in the window
+    at: usize,
+    sum: u128, // of whole numbers, so what goes in comes out again exactly
+}
+/// The sum counts in steps of this. A sound below −190 dB counts as silence
+const STEPS: f64 = (1_u128 << 64) as f64;
+impl Rms {
+    /// Call before the sound starts. `window` is its length (milliseconds, up to 10 000)
+    pub fn prepare(&mut self, s: &Setup, window: f32) {
+        self.rate = s.rate;
+        self.line = s.buffer(((within(window, 0.0, 10_000.0) * 0.001 * s.rate).round() as usize).max(1));
+        self.reset();
+    }
+    /// Advances by 1 sample. Returns the level of left and right together (from 0): the mean of both squares, so opposite sides do not cancel.
+    /// After `reset()` the window is full of silence, and the level rises from 0
+    #[inline]
+    pub fn next(&mut self, x: [f32; MAX_CHANNELS]) -> f32 {
+        let Some(old) = self.line.get_mut(self.at) else { return 0.0 }; // before prepare()
+        let [l, r] = x.map(f64::from);
+        // Up to +120 dB. What is not a number counts as silence
+        let new = (0.5 * (l * l + r * r)).clamp(0.0, 1e12);
+        let new = if new.is_nan() { 0.0 } else { new };
+        self.sum = self.sum + (new * STEPS) as u128 - (*old * STEPS) as u128;
+        *old = new;
+        self.at = if self.at + 1 == self.line.len() { 0 } else { self.at + 1 };
+        (self.sum as f64 / (STEPS * self.line.len() as f64)).sqrt() as f32
+    }
+}
+impl Part for Rms {
+    fn reset(&mut self) {
+        self.line.fill(0.0);
+        (self.at, self.sum) = (0, 0);
+    }
+    fn tail(&self) -> f64 {
+        0.0
+    }
+    fn memory(&self) -> f64 {
+        self.line.len() as f64 / self.rate.max(1.0)
+    }
+}
+
 /// Turns down loud sound and narrows the differences in level. Left and right are multiplied by the same amount, so the position does not move
 ///
 /// ```ignore
