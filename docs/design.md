@@ -333,6 +333,17 @@ This table is not a copy made for explaining (`next()` in `src/runtime/keys.rs`)
 3. Mistakes in the table itself are caught by rules, such as "with finger and pedal both up, it is always quiet" and "nothing is told during Bypass".
 4. Every order of five events (32,768 of them) runs through the real code, and each step is checked against the table.
 
+**When the product wants the pedals itself.** A real damper does not only go up and down: it can touch the strings a little. So a product can ask for the pedals (`audio.pedals = true`), and then VOLUND no longer holds back a release:
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="images/figures/pedals-en-dark.svg">
+  <img src="images/figures/pedals-en-light.svg" width="760" alt="The same key and the same pedal, seen by two products. The key is pressed, the pedal goes half down and then all the way, the finger leaves the key, and at last the pedal comes up. An ordinary product hears two things: pressed, and released when the pedal comes up. A product with audio.pedals hears five, each at its own time: pressed, the pedal at 64, at 127, released when the finger leaves, and the pedal at 0">
+</picture>
+
+- The table above stays as it is. The keys are simply never told that the sustain pedal is down, so every release goes straight on (`src/runtime/feet.rs`).
+- After every `reset()` the product believes that all pedals are up. So VOLUND keeps what the product has been told, and tells it again. Every order of four events (14,641 of them) runs through the real code: whenever it computes, the product knows how deep the pedals are.
+- As long as a pedal holds notes, the product may sound without a key. So it does not rest.
+
 **What a finger does to a single note.** On some keyboards a finger that is already down can bend its note, press harder or slide along the key, and a DAW can draw the same as a line for one note. Every format says this in its own way, and one of them says it through the channel: each finger plays on a channel of its own (MPE). So before anything moves, it has to be clear whom a message is for. That is one table, and what happens to a note is another:
 
 <picture>

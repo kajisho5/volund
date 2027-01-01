@@ -1,7 +1,7 @@
 //! A product whose sound is written in another language (docs/spec.md 6.9). The shapes here are those of `build/core.h`,
 //! which the tool makes from tool/core.h. Change them only together: src/tests/foreign.rs compares the two
 
-use crate::effect::{Block, Context, Effect, GRID, MAX_CHANNELS, Note, Setup, Touch, Transport, no_sender};
+use crate::effect::{Block, Context, Cut, Effect, GRID, MAX_CHANNELS, Note, Pedal, Setup, Touch, Transport, no_sender};
 use crate::glue::Knobs;
 use crate::memory::NoMemory;
 use crate::params::{Choice, Knob, Level, Range, Readout, Saved, Steps};
@@ -80,6 +80,23 @@ pub(crate) struct WiredTouch {
     pub channel: u8,
 }
 
+/// `volund_pedal`
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub(crate) struct WiredPedal {
+    pub depth: f32,
+    pub kind: u8, // the order of PedalKind
+    pub channel: u8,
+}
+
+/// `volund_cut`. −1 is all of them
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub(crate) struct WiredCut {
+    pub channel: i16,
+    pub key: i16,
+}
+
 /// `volund_context`. `inside` is for the functions in `door`
 #[repr(C)]
 #[derive(Clone, Copy)]
@@ -134,6 +151,8 @@ pub struct Table {
     pub(crate) control: Option<unsafe extern "C" fn(It, Knobs_, *const WiredContext)>,
     pub(crate) note: Option<unsafe extern "C" fn(It, Knobs_, *const WiredContext, *const WiredNote)>,
     pub(crate) touch: Option<unsafe extern "C" fn(It, Knobs_, *const WiredContext, *const WiredTouch)>,
+    pub(crate) pedal: Option<unsafe extern "C" fn(It, Knobs_, *const WiredContext, *const WiredPedal)>,
+    pub(crate) cut: Option<unsafe extern "C" fn(It, Knobs_, *const WiredContext, *const WiredCut)>,
     pub(crate) process: Option<unsafe extern "C" fn(It, Knobs_, *const WiredBlock)>,
     pub(crate) latency: Option<unsafe extern "C" fn(*const c_void, Knobs_) -> u32>,
     pub(crate) tail: Option<unsafe extern "C" fn(*const c_void, Knobs_) -> f64>,
@@ -336,6 +355,22 @@ impl<P: Wired> Effect for Foreign<P> {
             let touch = WiredTouch { bend: touch.bend, press: touch.press, slide: touch.slide, key: touch.key, channel: touch.channel };
             // SAFETY: the same
             Self::lend(p, |p| unsafe { follow(self.it, p, &Self::context(cx), &touch) });
+            Self::check(cx);
+        }
+    }
+    fn pedal(&mut self, p: &P, cx: &Context, pedal: &Pedal) {
+        if let Some(step) = self.table.and_then(|t| t.pedal) {
+            let pedal = WiredPedal { depth: pedal.depth, kind: pedal.kind as u8, channel: pedal.channel };
+            // SAFETY: the same
+            Self::lend(p, |p| unsafe { step(self.it, p, &Self::context(cx), &pedal) });
+            Self::check(cx);
+        }
+    }
+    fn cut(&mut self, p: &P, cx: &Context, cut: &Cut) {
+        if let Some(stop) = self.table.and_then(|t| t.cut) {
+            let cut = WiredCut { channel: cut.channel.map_or(-1, Into::into), key: cut.key.map_or(-1, Into::into) };
+            // SAFETY: the same
+            Self::lend(p, |p| unsafe { stop(self.it, p, &Self::context(cx), &cut) });
             Self::check(cx);
         }
     }

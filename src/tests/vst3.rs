@@ -1334,7 +1334,7 @@ fn vst3_notes_are_sent() {
                 match *message {
                     Message::On { channel, key, force, .. } => list.push(abi::Event { time, ..abi::Event::key(true, channel, key, force) }),
                     Message::Off { key, force, .. } => list.push(abi::Event { time, ..abi::Event::key(false, 0, key.unwrap(), force) }),
-                    Message::Pedal { down, .. } => point(pedal, f64::from(u8::from(down))),
+                    Message::Pedal { to, .. } => point(pedal, f64::from(to) / 127.0),
                     Message::Bend { to: x, .. } => point(bend, if x == 0.0 { 8192.0 / 16383.0 } else { f64::from(x) * 0.5 + 0.5 }),
                     Message::Wheel { to, .. } => point(wheel, to.into()),
                     _ => unreachable!(),
@@ -1393,7 +1393,7 @@ fn vst3_notes_arrive() {
                 match *message {
                     Message::On { key, force, .. } => list.push(note(abi::NOTE_ON, key, 0.0, force)),
                     Message::Off { key, force, .. } => list.push(note(abi::NOTE_OFF, key.unwrap(), force, 0.0)),
-                    Message::Pedal { down, .. } => point(pedal, f64::from(u8::from(down))),
+                    Message::Pedal { to, .. } => point(pedal, f64::from(to) / 127.0),
                     Message::Bend { to: x, .. } => point(bend, if x == 0.0 { 8192.0 / 16383.0 } else { f64::from(x) * 0.5 + 0.5 }),
                     Message::Wheel { to, .. } => point(wheel, to.into()),
                     _ => unreachable!(),
@@ -1407,6 +1407,56 @@ fn vst3_notes_arrive() {
         }
         assert_eq!(notes::first_difference(&out.0[0], &whole), None, "{length}");
     }
+}
+
+/// The pedals of a product with audio.pedals come through hidden knobs. Products without it keep the same knobs as before
+#[test]
+fn vst3_pedals_arrive() {
+    use crate::tests::notes::feet::{BYTES, PIANO, Scribe, WHOLE, told, wipe};
+    for length in [64, 511] {
+        let mut host = Host::new(product_of::<Scribe<true>>(&PIANO), &[]);
+        wipe();
+        for at in (0..1024).step_by(length) {
+            let frames = length.min(1024 - at);
+            let (mut list, mut queues): (Vec<abi::Event>, BTreeMap<u32, Points>) = Default::default();
+            for (when, [status, a, b]) in BYTES.iter().filter(|x| (at..at + frames).contains(&x.0)) {
+                let (time, channel) = ((when - at) as i32, status & 15);
+                match status >> 4 {
+                    11 => queues.entry(hand(&host, channel.into(), (*a).into()).unwrap()).or_default().push((time, f64::from(*b) / 127.0)),
+                    kind => list.push(abi::Event { time, ..abi::Event::key(kind == 9, channel, *a, f32::from(*b) / 127.0) }),
+                }
+            }
+            let (list, queues) = (events(list), changes(queues));
+            let mut out = Audio::new(frames);
+            let mut to = out.0.each_mut().map(|c| c.as_mut_ptr());
+            let mut output = bus(2, to.as_mut_ptr());
+            host.process(&mut abi::ProcessData { output_count: 1, outputs: &mut output, in_changes: queues.object(), in_events: list.object(), ..blank(frames as i32) });
+        }
+        // At the same sample VST3 does not say which came first, a key or a controller
+        let sorted = |mut all: Vec<_>| {
+            all.sort_by_key(|(at, told)| (*at, format!("{told:?}")));
+            all
+        };
+        assert_eq!(sorted(told()), sorted(WHOLE.to_vec()), "{length}");
+    }
+    let knobs = |info| {
+        let host = Host::new(product_of::<Scribe<true>>(info), &[]);
+        let count = call!(host.controller => param_count());
+        (count, [64, 66, 67].map(|controller| hand(&host, 15, controller)))
+    };
+    let (plain, more) = (knobs(&notes::SYNTH), knobs(&PIANO));
+    assert_eq!((more.0 - plain.0, plain.1[0], plain.1[1], plain.1[2]), (32, more.1[0], None, None));
+    // Each of them has one number of its own, and that number is in the list
+    static EVERYTHING: PluginInfo = PluginInfo { mpe: true, ..PIANO };
+    for info in [&PIANO, &EVERYTHING, &fingers::BOWED, &notes::SYNTH] {
+        let host = Host::new(product_of::<Scribe<true>>(info), &[]);
+        let ids: Vec<u32> = (0..call!(host.controller => param_count())).map(|i| ask::<abi::ParamInfo>(|to| call!(host.controller => param_info(i, to))).unwrap().id).collect();
+        assert_eq!(ids.iter().collect::<std::collections::BTreeSet<_>>().len(), ids.len());
+        for (channel, controller) in (0..16).flat_map(|channel| [1, 6, 64, 66, 67, 74, 100, 101, 120, 121, 123, 128, 129].map(|controller| (channel, controller))) {
+            assert!(hand(&host, channel, controller).is_none_or(|id| ids.contains(&id)), "{channel} {controller}");
+        }
+    }
+    assert_eq!(knobs(&EVERYTHING).1, more.1);
 }
 
 /// What a finger does to a single note: through the note expressions of VST3, and through the hidden knobs that carry MIDI

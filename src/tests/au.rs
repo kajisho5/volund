@@ -1573,7 +1573,7 @@ fn midi(message: Message) -> [u32; 3] {
     match message {
         Message::On { key, force, .. } => [0x90, key.into(), seven(force)],
         Message::Off { key, force, .. } => [0x80, key.unwrap().into(), seven(force)],
-        Message::Pedal { down, .. } => [0xb0, 64, if down { 127 } else { 0 }],
+        Message::Pedal { to, .. } => [0xb0, 64, to.into()],
         Message::Bend { to: x, .. } => {
             let x = 8192 + (x * 8192.0) as i32;
             [0xe0, x as u32 & 127, x as u32 >> 7]
@@ -1729,7 +1729,7 @@ fn au_note_overflow_releases_every_note() {
     let mut host = synth();
     assert_eq!(host.start(), Answer::OK);
     let mut out = Audio::new(512);
-    strike(host.face, Message::Pedal { channel: 0, down: true }, 0);
+    strike(host.face, Message::sustain(0, true), 0);
     for i in 0..1500 {
         strike(host.face, Message::On { channel: (i / 128) as u8, key: (i % 128) as u8, force: 1.0, id: -1 }, 0);
     }

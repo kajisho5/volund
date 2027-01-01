@@ -94,6 +94,24 @@ fn notes_that_are_sent() {
     }
 }
 
+/// The pedals themselves. Only where there are notes, and not yet where notes are sent
+#[test]
+fn pedals_of_the_product() {
+    let plain = synth("synthesizer");
+    for (text, pedals) in [
+        (replaced(&plain, "sidechain = false", "pedals = true"), true),
+        (plain.clone(), false),
+        (changed("sidechain = false", "midi_in = true\npedals = true"), true),
+    ] {
+        assert_eq!(good(&text).pedals, pedals);
+        assert!(made(&text).0.contains(&format!("            pedals: {pedals},")));
+    }
+    for text in [changed("sidechain = false", "pedals = true"), replaced(&plain, "sidechain = false", "midi_out = true\npedals = true")] {
+        let (project, report) = read(&Scene::with(&text));
+        assert!(project.is_none() && report.errors() == 1 && report.problems[0].title.contains("audio.pedals"), "{:?}", report.problems.iter().map(|p| &p.title).collect::<Vec<_>>());
+    }
+}
+
 /// What a finger does to a single note. Only where there are notes
 #[test]
 fn movements_of_each_finger() {

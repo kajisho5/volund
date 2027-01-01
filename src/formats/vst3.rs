@@ -4,6 +4,7 @@ pub mod abi;
 mod view;
 
 use super::{Member, Members, REPLAY_SWITCH, ReplaySwitch, Unit, apart, complain, hush, list};
+use crate::effect::PedalKind;
 use crate::glue::{Curve, ParamInfo, PluginInfo, WINDOW};
 use crate::runtime::denormals::NoDenormals;
 use crate::runtime::engine::{Io, Place};
@@ -55,24 +56,40 @@ const HAND_COUNT: u32 = 2 + 16 * EACH.len() as u32;
 /// After those, in products with audio.mpe, 6 more per channel. There every channel has a pitch bend of its own
 const MORE: [(i16, &str); 6] = [(abi::PITCH_BEND, "Pitch bend"), (abi::CHANNEL_PRESSURE, "Pressure"), (74, "Slide"), (101, "Setting"), (100, "Setting, fine"), (6, "Value")];
 const MORE_COUNT: u32 = 16 * MORE.len() as u32;
+/// After those, in products with audio.pedals. Their numbers are the same with and without audio.mpe
+const FEET: [(i16, &str); 2] = [(66, "Sostenuto"), (67, "Soft pedal")];
+const FEET_COUNT: u32 = 16 * FEET.len() as u32;
 
-/// Only in products that receive notes
+/// Only in products that receive notes: the lists that there are, as (the first number, how many)
+fn hand_lists(info: &PluginInfo) -> [(u32, u32); 3] {
+    let only = |is_there: bool, count| if info.notes && is_there { count } else { 0 };
+    [(0, only(true, HAND_COUNT)), (HAND_COUNT, only(info.mpe, MORE_COUNT)), (HAND_COUNT + MORE_COUNT, only(info.pedals, FEET_COUNT))]
+}
 fn hands(it: &Instance) -> u32 {
-    match (it.info().notes, it.info().mpe) {
-        (false, _) => 0,
-        (true, false) => HAND_COUNT,
-        (true, true) => HAND_COUNT + MORE_COUNT,
+    hand_lists(it.info()).iter().map(|list| list.1).sum()
+}
+/// The one at place `i` of all there are
+fn hand_at(it: &Instance, mut i: u32) -> Option<u32> {
+    for (first, count) in hand_lists(it.info()) {
+        if i < count {
+            return Some(first + i);
+        }
+        i -= count;
     }
+    None
 }
 /// Which channel, and which controller of the list
 fn each_hand(hand: u32) -> Option<(u8, (i16, &'static str))> {
-    let k = hand.checked_sub(2)?;
-    let (k, list) = k.checked_sub(HAND_COUNT - 2).map_or((k, &EACH[..]), |k| (k, &MORE[..]));
+    let (k, list) = match hand {
+        0..2 => return None,
+        2..HAND_COUNT => (hand - 2, &EACH[..]),
+        _ => (hand - HAND_COUNT).checked_sub(MORE_COUNT).map_or((hand - HAND_COUNT, &MORE[..]), |k| (k, &FEET[..])),
+    };
     let k = k as usize;
     Some(((k / list.len()) as u8, list[k % list.len()]))
 }
 fn hand_of(it: &Instance, param: u32) -> Option<u32> {
-    param.checked_sub(HANDS).filter(|hand| *hand < hands(it))
+    param.checked_sub(HANDS).filter(|hand| hand_lists(it.info()).iter().any(|(first, count)| (*first..first + count).contains(hand)))
 }
 fn hand_name(hand: u32) -> String {
     match each_hand(hand) {
@@ -88,11 +105,13 @@ fn hand_default(hand: u32) -> f64 {
         _ => 0.0,
     }
 }
-fn hand_for(channel: i16, controller: i16, mpe: bool) -> Option<u32> {
+fn hand_for(channel: i16, controller: i16, info: &PluginInfo) -> Option<u32> {
     let channel = u32::try_from(channel).ok().filter(|channel| *channel < 16)?;
-    let more = MORE.iter().position(|x| mpe && x.0 == controller);
+    let more = MORE.iter().position(|x| info.mpe && x.0 == controller);
+    let foot = FEET.iter().position(|x| info.pedals && x.0 == controller);
     match controller {
         _ if more.is_some() => more.map(|k| HAND_COUNT + channel * MORE.len() as u32 + k as u32),
+        _ if foot.is_some() => foot.map(|k| HAND_COUNT + MORE_COUNT + channel * FEET.len() as u32 + k as u32),
         abi::PITCH_BEND => Some(0),
         1 => Some(1),
         _ => EACH.iter().position(|x| x.0 == controller).map(|k| 2 + channel * EACH.len() as u32 + k as u32),
@@ -111,7 +130,9 @@ fn hand_message(hand: u32, x: f64) -> Message {
         abi::CHANNEL_PRESSURE => Message::Lean { channel, axis: Axis::Press, to: x as f32 },
         74 => Message::Lean { channel, axis: Axis::Slide, to: around(seven.into(), 64) },
         6 | 100 | 101 => Message::Set { channel, control: controller as u8, to: seven },
-        64 => Message::Pedal { channel, down: x >= 0.5 },
+        64 => Message::Pedal { channel, kind: PedalKind::Sustain, to: seven },
+        66 => Message::Pedal { channel, kind: PedalKind::Sostenuto, to: seven },
+        67 => Message::Pedal { channel, kind: PedalKind::Soft, to: seven },
         120 => Message::Cut { channel: Some(channel), key: None },
         121 => Message::Calm { channel },
         _ => Message::Off { channel: Some(channel), key: None, force: 0.0 },
@@ -1035,7 +1056,7 @@ methods! {
     // ---- Knobs ----
 
     fn assignment(me, bus: i32, channel: i16, controller: i16, to: *mut u32) -> Answer {
-        let hand = hand_for(channel, controller, me.unit.it.info().mpe).filter(|_| bus == 0 && me.unit.it.info().notes);
+        let hand = hand_for(channel, controller, me.unit.it.info()).filter(|_| bus == 0 && me.unit.it.info().notes);
         // SAFETY: as written above
         hand.map_or(Answer::NO, |hand| unsafe { give(to, Some(HANDS + hand)) })
     }
@@ -1114,7 +1135,7 @@ methods! {
             flags: flag(p.automate, abi::CAN_AUTOMATE) | flag(p.steps.len() > 2, abi::IS_LIST) | flag(p.is_bypass(), abi::IS_BYPASS),
         });
         let first = me.unit.it.info().params.len();
-        let hand = usize::try_from(index).ok().and_then(|i| i.checked_sub(first)).map(|i| i as u32).filter(|hand| *hand < hands(&me.unit.it));
+        let hand = usize::try_from(index).ok().and_then(|i| i.checked_sub(first)).and_then(|i| hand_at(&me.unit.it, i as u32));
         let info = info.or_else(|| hand.map(|hand| abi::ParamInfo {
             id: HANDS + hand,
             title: wide(&hand_name(hand)),

@@ -1,6 +1,6 @@
 //! The product and its knobs. The state here alone decides the sound that follows
 
-use crate::effect::{Block, Context, Effect, GRID, MAX_CHANNELS, Note, Setup, Touch, Transport};
+use crate::effect::{Block, Context, Cut, Effect, GRID, MAX_CHANNELS, Note, Pedal, Setup, Touch, Transport};
 use crate::glue::{Knobs as _, ParamInfo, PluginInfo, Reading};
 use crate::runtime::board::{Board, Shelf, Socket};
 use crate::runtime::keys::Wheels;
@@ -17,6 +17,8 @@ pub(crate) trait Body: Send {
     fn control(&mut self, cx: &Context);
     fn note(&mut self, cx: &Context, note: &Note);
     fn touch(&mut self, cx: &Context, touch: &Touch);
+    fn pedal(&mut self, cx: &Context, pedal: &Pedal);
+    fn cut(&mut self, cx: &Context, cut: &Cut);
     fn process(&mut self, b: &mut Block);
     fn latency(&self) -> usize;
     fn tail(&self) -> f64;
@@ -55,6 +57,12 @@ impl<E: Effect> Body for Made<E> {
     }
     fn touch(&mut self, cx: &Context, touch: &Touch) {
         self.effect.touch(self.board.get(), cx, touch);
+    }
+    fn pedal(&mut self, cx: &Context, pedal: &Pedal) {
+        self.effect.pedal(self.board.get(), cx, pedal);
+    }
+    fn cut(&mut self, cx: &Context, cut: &Cut) {
+        self.effect.cut(self.board.get(), cx, cut);
     }
     fn process(&mut self, b: &mut Block) {
         self.effect.process(self.board.get(), b);
@@ -181,6 +189,12 @@ impl Core {
     }
     pub(crate) fn touch(&mut self, touch: &Touch) {
         self.body.touch(&self.cx, touch);
+    }
+    pub(crate) fn pedal(&mut self, pedal: &Pedal) {
+        self.body.pedal(&self.cx, pedal);
+    }
+    pub(crate) fn cut(&mut self, cut: &Cut) {
+        self.body.cut(&self.cx, cut);
     }
     pub(crate) fn note(&mut self, note: &Note) {
         self.body.note(&self.cx, note);

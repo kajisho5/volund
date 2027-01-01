@@ -133,6 +133,7 @@ pub struct Project {
     pub sidechain: bool,
     pub notes: bool,      // receives notes
     pub mpe: bool,        // and the movements of each finger
+    pub pedals: bool,     // and the pedals themselves
     pub sends: bool,      // sends notes
     pub instrument: bool, // an instrument. It has no audio input
     pub silent: bool,     // notes only (note-effect). It has no audio at all
@@ -340,6 +341,7 @@ fn audio() -> Vec<Rule> {
         flag("midi_in", false),
         flag("midi_out", false),
         flag("mpe", false),
+        flag("pedals", false),
         choice("live", &["process", "bypass"]).or("process"),
         flag("replay", true),
     ]
@@ -1027,11 +1029,22 @@ pub fn load(root: &Path, report: &mut Report) -> Done<Project> {
         }
     }
 
-    if is_on(a.at("mpe")) && !instrument && !silent && !is_on(a.at("midi_in")) {
-        let problem = Problem::new("", say!("{0} は、音符を受け取る製品だけで使える", "{0} works only in a product that receives notes", tables[4].label("mpe")))
-            .why(pick("1 音ごとの動きは、音符に付いて届く", "the movements belong to notes"))
-            .fix(pick("audio.midi_in = true を書くか、plugin.features を楽器のものにする", "write audio.midi_in = true, or make plugin.features those of an instrument"));
-        source.bad(&tables[4], "mpe", problem);
+    for (key, why) in [
+        ("mpe", pick("1 音ごとの動きは、音符に付いて届く", "the movements belong to notes")),
+        ("pedals", pick("ペダルは、音符をどう鳴らすかを変えるもの", "the pedals change how notes sound")),
+    ] {
+        if is_on(a.at(key)) && !instrument && !silent && !is_on(a.at("midi_in")) {
+            let problem = Problem::new("", say!("{0} は、音符を受け取る製品だけで使える", "{0} works only in a product that receives notes", tables[4].label(key)))
+                .why(why)
+                .fix(pick("audio.midi_in = true を書くか、plugin.features を楽器のものにする", "write audio.midi_in = true, or make plugin.features those of an instrument"));
+            source.bad(&tables[4], key, problem);
+        }
+    }
+    if is_on(a.at("pedals")) && (silent || is_on(a.at("midi_out"))) {
+        let problem = Problem::new("", say!("{0} は、音符を送る製品ではまだ使えない", "{0} does not work yet in a product that sends notes", tables[4].label("pedals")))
+            .why(pick("ペダルの動きを、次の楽器へ送る方法がまだない", "there is no way yet to send the pedals on to the next instrument"))
+            .fix(pick("どちらか 1 つにする", "keep only one of the two"));
+        source.bad(&tables[4], "pedals", problem);
     }
 
     let listed = source.tables(&top, "param");
@@ -1109,6 +1122,7 @@ pub fn load(root: &Path, report: &mut Report) -> Done<Project> {
         sidechain: is_on(a.at("sidechain")),
         notes: instrument || silent || is_on(a.at("midi_in")),
         mpe: is_on(a.at("mpe")),
+        pedals: is_on(a.at("pedals")),
         sends: silent || is_on(a.at("midi_out")),
         instrument,
         silent,

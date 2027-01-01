@@ -1239,6 +1239,57 @@ fn notes(english: bool) -> (Paper, Say) {
     (to, Say("鍵とペダルが、サンプルちょうどの所で製品に届く", "Keys and the pedal reach the product on the exact sample"))
 }
 
+/// The same key and pedal for two products. What each of them hears comes from the real code
+fn pedals(english: bool) -> (Paper, Say) {
+    use crate::runtime::feet::{Feet, Said};
+    use crate::runtime::keys::{Keys, Message};
+    use crate::{Note, PedalKind};
+    let mut to = Paper::new(english, 262.0);
+    let (key, floor, plain, own) = (40.0, 104.0, 156.0, 214.0);
+    let foot = |to| Message::Pedal { channel: 0, kind: PedalKind::Sustain, to };
+    let steps = [(190.0, Message::On { channel: 0, key: 60, force: 1.0, id: -1 }), (290.0, foot(64)), (400.0, foot(127)), (510.0, Message::Off { channel: Some(0), key: Some(60), force: 0.0 }), (650.0, foot(0))];
+    let (end, mut keys, mut bare, mut feet) = (WIDE - EDGE, Keys::new(), Keys::new(), Feet::default());
+    let mut told: Vec<(f32, f32, Said)> = Vec::new();
+    for (x, message) in steps {
+        keys.take(message, false, |note| told.push((x, plain, Said::Note(note))));
+        if !matches!(message, Message::Pedal { .. }) {
+            bare.take(message, false, |note| told.push((x, own, Said::Note(note))));
+        }
+        feet.take(message, |said| told.push((x, own, said)));
+    }
+    for (x, _) in steps {
+        to.line(&format!("M{x} {key}V{own}"), THIN, 0.35);
+    }
+    to.line(&format!("M190 {key}H510"), BOLD, 1.0);
+    to.line(&format!("M190 {floor}H290V{}H400V{}H650V{floor}H{end}", floor - 16.0, floor - 32.0), BOLD, 1.0);
+    for y in [plain, own] {
+        to.line(&format!("M190 {y}H{end}"), THIN, 0.5);
+    }
+    to.head(Say("鍵", "Key"), at(EDGE, key + 5.0), Left);
+    to.head(Say("ペダル", "Pedal"), at(EDGE, floor - 8.0), Left);
+    to.head(Say("ふつうの製品", "Ordinary product"), at(EDGE, plain + 5.0), Left);
+    to.head(Say("audio.pedals", "audio.pedals"), at(EDGE, own + 5.0), Left);
+    for (x, y, said) in told {
+        to.dot(at(x, y), 7.5);
+        let words = match said {
+            Said::Note(Note { on: true, .. }) => Say("押された", "Pressed"),
+            Said::Note(_) => Say("離れた", "Released"),
+            Said::Pedal(pedal) => match (pedal.depth * 127.0).round() as u8 {
+                0 => Say("ペダル 0", "Pedal 0"),
+                64 => Say("ペダル 64", "Pedal 64"),
+                _ => Say("ペダル 127", "Pedal 127"),
+            },
+            Said::Cut(_) => unreachable!(),
+        };
+        if y == plain {
+            to.note(words, at(x + 10.0, y - 9.0), Left); // beside the line that goes on down
+        } else {
+            to.note(words, at(x, y + 27.0), Middle);
+        }
+    }
+    (to, Say("ペダルを製品が受け持つとき", "When the product takes care of the pedals"))
+}
+
 // ---- Everything that can happen to a key (docs/design.md 7.7) ----
 
 fn assets(english: bool) -> (Paper, Say) {
@@ -2108,7 +2159,7 @@ fn replay(english: bool) -> (Paper, Say) {
 }
 
 type Figure = fn(bool) -> (Paper, Say);
-const FIGURES: [(&str, Figure); 42] = [("place", place), ("laid", laid), ("assets", assets), ("program", program), ("pieces", pieces), ("over", over), ("blueprint", blueprint), ("freeze", freeze), ("make", make), ("alone", alone), ("foot", foot), ("focus", focus), ("guard", guard), ("suite", suite), ("core", other), ("library", library), ("windowless", windowless), ("install", install), ("listen", listen), ("probe", probe), ("inside", inside), ("paths", paths), ("notes", notes), ("keys", keys), ("fingers", fingers), ("sending", sending), ("weight", weight), ("rests", rests), ("replay", replay), ("job", job), ("saved", saved), ("touch", touch), ("press", press), ("sounds", sounds), ("letters", letters_from), ("meters", meters), ("change", change), ("button", button), ("piece", piece), ("list", list), ("sheath", sheath), ("knob", knob)];
+const FIGURES: [(&str, Figure); 43] = [("pedals", pedals), ("place", place), ("laid", laid), ("assets", assets), ("program", program), ("pieces", pieces), ("over", over), ("blueprint", blueprint), ("freeze", freeze), ("make", make), ("alone", alone), ("foot", foot), ("focus", focus), ("guard", guard), ("suite", suite), ("core", other), ("library", library), ("windowless", windowless), ("install", install), ("listen", listen), ("probe", probe), ("inside", inside), ("paths", paths), ("notes", notes), ("keys", keys), ("fingers", fingers), ("sending", sending), ("weight", weight), ("rests", rests), ("replay", replay), ("job", job), ("saved", saved), ("touch", touch), ("press", press), ("sounds", sounds), ("letters", letters_from), ("meters", meters), ("change", change), ("button", button), ("piece", piece), ("list", list), ("sheath", sheath), ("knob", knob)];
 
 // ---- A window put together by hand (docs/spec.md 11.2) ----
 

@@ -288,7 +288,7 @@ pub fn code(project: &Project, lock: &Lock) -> String {
     // Without a window, the parts of the product do not go into it either
     let places = if places.is_empty() { "&[]".into() } else { format!("if volund::glue::WINDOW {{ &[\n{places}            ] }} else {{ &[] }}") };
 
-    let Project { id, name, version, summary, maker_name, maker_url, maker_code, mono, stereo, sidechain, notes, mpe, sends, instrument, silent, live_bypass, replay, size, zoom, dark, .. } = project;
+    let Project { id, name, version, summary, maker_name, maker_url, maker_code, mono, stereo, sidechain, notes, mpe, pedals, sends, instrument, silent, live_bypass, replay, size, zoom, dark, .. } = project;
     let features: Vec<String> = clap_features(project).into_iter().map(|name| format!("c{name:?}")).collect();
     let vst3: Vec<String> = lock.id("vst3").as_bytes().chunks(2).map(|two| format!("0x{}", String::from_utf8_lossy(two))).collect();
     let unused = if own.is_empty() { "            let _ = visit;\n" } else { "" };
@@ -335,6 +335,7 @@ const _: () = {{
             sidechain: {sidechain},
             notes: {notes},
             mpe: {mpe},
+            pedals: {pedals},
             sends: {sends},
             instrument: {no_input},
             silent: {silent},

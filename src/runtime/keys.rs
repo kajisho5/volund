@@ -1,7 +1,7 @@
 //! Turns the MIDI that comes in into notes for the product: pressing again, the sustain pedal, pitch bend (docs/spec.md 5.6)
 
 use super::touch::Axis;
-use crate::effect::{Note, Program};
+use crate::effect::{Note, PedalKind, Program};
 
 const KEYS: usize = 128;
 const CHANNELS: usize = 16;
@@ -36,7 +36,8 @@ pub(crate) enum Message {
     Off { channel: Option<u8>, key: Option<u8>, force: f32 },
     /// Releases even while the pedal is down
     Cut { channel: Option<u8>, key: Option<u8> },
-    Pedal { channel: u8, down: bool },
+    /// How deep a pedal is, 0 to 127. From 64 on it counts as down. Only the sustain pedal does anything to the keys
+    Pedal { channel: u8, kind: PedalKind, to: u8 },
     /// −1 to 1
     Bend { channel: u8, to: f32 },
     /// The pressure or the slide of everything on a channel (docs/spec.md 5.6)
@@ -52,6 +53,11 @@ pub(crate) enum Message {
 }
 
 impl Message {
+    /// For tests: the sustain pedal as a switch
+    #[cfg(test)]
+    pub(crate) const fn sustain(channel: u8, down: bool) -> Self {
+        Message::Pedal { channel, kind: PedalKind::Sustain, to: if down { 127 } else { 0 } }
+    }
     /// None if it is one that is not used
     pub(crate) fn from_midi([status, a, b]: [u8; 3]) -> Option<Self> {
         let (channel, a, b) = (status & 15, a & 127, b & 127);
@@ -67,7 +73,9 @@ impl Message {
             (11, 1) => Message::Wheel { channel, to: force },
             (11, 6 | 100 | 101) => Message::Set { channel, control: a, to: b },
             (11, 74) => Message::Lean { channel, axis: Axis::Slide, to: around(b.into(), 64) },
-            (11, 64) => Message::Pedal { channel, down: b >= 64 },
+            (11, 64) => Message::Pedal { channel, kind: PedalKind::Sustain, to: b },
+            (11, 66) => Message::Pedal { channel, kind: PedalKind::Sostenuto, to: b },
+            (11, 67) => Message::Pedal { channel, kind: PedalKind::Soft, to: b },
             (11, 120) => Message::Cut { channel: Some(channel), key: None },
             (11, 121) => Message::Calm { channel },
             (11, 123..=127) => Message::Off { channel: Some(channel), key: None, force: 0.0 },
@@ -88,7 +96,7 @@ impl Message {
             },
             Message::On { channel, key, force, .. } => [0x90 | channel, key, seven(force).max(1)], // 0 would release it
             Message::Off { channel: Some(channel), key: Some(key), force } => [0x80 | channel, key, seven(force)],
-            Message::Pedal { channel, down } => [0xb0 | channel, 64, if down { 127 } else { 0 }],
+            Message::Pedal { channel, kind, to } => [0xb0 | channel, kind.controller(), to],
             Message::Bend { channel, to } => {
                 let x = away(to, 8192);
                 [0xe0 | channel, (x & 127) as u8, (x >> 7) as u8]
@@ -224,8 +232,9 @@ impl Keys {
             Message::On { channel, key, force, .. } => (Event::Press, Some(channel), Some(key), force),
             Message::Off { channel, key, force } => (Event::Lift, channel, key, force),
             Message::Cut { channel, key } => (Event::Cut, channel, key, 0.0),
-            Message::Pedal { channel, down: true } => (Event::PedalDown, Some(channel), None, 0.0),
-            Message::Pedal { channel, down: false } | Message::Calm { channel } => (Event::PedalUp, Some(channel), None, 0.0),
+            Message::Pedal { channel, kind: PedalKind::Sustain, to } => (if to >= 64 { Event::PedalDown } else { Event::PedalUp }, Some(channel), None, 0.0),
+            Message::Calm { channel } => (Event::PedalUp, Some(channel), None, 0.0),
+            Message::Pedal { kind: PedalKind::Sostenuto | PedalKind::Soft, .. } => return,
             Message::Bend { .. } | Message::Wheel { .. } | Message::Lean { .. } | Message::Move { .. } | Message::Set { .. } => return,
         };
         self.happen(event, bypass, channel, key, force, tell);
