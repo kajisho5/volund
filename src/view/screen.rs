@@ -34,6 +34,8 @@ pub(crate) enum Act {
     Free(usize),
     /// A button was pressed. The number is the index in `PluginInfo::actions`
     Press(usize),
+    /// A sound with numbers of `[[saved]]` was chosen. Comes after its knobs
+    Fill,
 }
 
 /// What is in the middle of being pressed

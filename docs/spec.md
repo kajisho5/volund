@@ -184,6 +184,7 @@ An unknown item is an error, so that a typo is never missed.
 | `saved.id` | yes | | Same rules as `param.id`. Its name in Rust must not repeat that of a parameter either. Never changes after release |
 | `saved.count` | | `1` | How many numbers. A whole number from 1 to 4096 |
 | `saved.default` | | `0.0` | What each of them is at first. A finite number |
+| `saved.preset` | | `false` | Whether these numbers are part of a sound and go into presets (10.1). All rows with `true` together can have up to 4,096 numbers |
 | `ui.size` | | automatic | Width and height at 100 %, 200 to 4000. The parts are drawn in the middle, as large as they fit. With `[[place]]`, they stay where they were put |
 | `ui.theme` | | `auto` | `light`, `dark`, or `auto`, which follows the setting of the OS (11.5) |
 | `ui.engine` | | `auto` | `auto` and `light` are the light window, `web` the free window in a WebView (11.4) |
@@ -249,6 +250,10 @@ kind  = "range"
 min   = 0.0
 max   = 24.0
 curve = "lin"
+
+[[saved]]
+id    = "profile"
+count = 64
 ```
 
 - `n` is assigned from 1, in the order in which parameters first appear. The first order is: Bypass, what you chose in the frame, the product's parameters.
@@ -256,6 +261,7 @@ curve = "lin"
 - The VST3 id is a UUID (v5) of `plugin.id`, and the 4-character codes come from SHA-256. The AU type is `aufx`. This recipe never changes, because it would change the ids of released products.
 - **Committed records are protected.** Before the commit you can change anything. In a folder without git, everything in the record at hand is protected.
 - If `plugin.id`, `maker.code`, `kind`, `min`, `max`, `curve`, `k` or the order of steps differs from a protected record, `check` stops with C03. For steps, only adding at the end and renaming are accepted.
+- Of `[[saved]]` (6.6), the `id` and the `count` are recorded. With another `count` than in a protected record, `check` stops with C03, because the numbers in saved songs could not be read. A row that is removed stays with `retired = true`, so its `id` does not come back with another `count`. A new name is a new row.
 - If the record has been edited by hand or deleted, it is put back to the committed numbers, and you are told.
 - If a merge conflict is left in it, the tool stops and advises you to keep the record of the side that has been released. The next `check` assigns the missing numbers.
 - When there is no other way, use `volund check --break`. It works only at an interactive terminal, after you type the name of the product.
@@ -698,7 +704,7 @@ fn control(&mut self, p: &Params, cx: &Context) {
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="images/figures/saved-en-dark.svg">
-  <img alt="What the product keeps is there from the next grid cell and goes into the project, and what an opened project holds is there from the next grid cell" src="images/figures/saved-en-light.svg">
+  <img alt="What the product keeps is there from the next grid cell and goes into the project, and what an opened project or a chosen sound holds is there from the next grid cell" src="images/figures/saved-en-light.svg">
 </picture>
 
 | Item | Rules |
@@ -709,9 +715,10 @@ fn control(&mut self, p: &Params, cx: &Context) {
 | NaN and ∞ | That number stays as it was |
 | `reset()`, stopping, another sample rate | The numbers stay, as the values of the knobs do |
 | Opening a project | The knobs and these numbers change together. What the product was about to keep at that moment is dropped |
-| When a new version has another `count`, or a row is new | The numbers of that `id` become the default. An `id` the product no longer has is skipped |
+| When a new version has another `count` (only after `volund check --break`, chapter 4), or a row is new | The numbers of that `id` become the default. An `id` the product no longer has is skipped |
 | Telling the host | The project counts as changed, so that the host asks before closing it (`mark_dirty` in CLAP, `setDirty` in VST3. AU has nothing for it) |
-| Automation, presets, undo | Not part of them. Use a parameter and `write()` for a value that the user should see, record or turn |
+| Presets | A row goes into them only with `preset = true` (10.1). Write it for what belongs to the sound, such as which recording an instrument plays. Leave it out for what belongs to the song, such as the noise in one recording: otherwise choosing a sound would throw it away |
+| Automation, undo | Not part of them. Use a parameter and `write()` for a value that the user should see, record or turn |
 | The audio thread | Never waits, and never allocates or frees memory |
 | Replay memory | Products with `[[saved]]` do not use it (8.3) |
 
@@ -1078,7 +1085,8 @@ volund.mix=100
 
 - The first two lines come first, in this order. After them, one parameter per line as `id=value`, in any order. A number has a `.` and no unit; for a parameter with steps, it is the name of the step.
 - Every parameter goes in except Bypass and Delta. Those two are for listening, not part of the sound, so loading a preset leaves them as they are.
-- A parameter that is not in the file gets its default. A number outside the range becomes the nearest end. A line that cannot be used (an unknown id, a value that is not a number or not the name of a step) is skipped, and the window says how many were.
+- The rows of `[[saved]]` with `preset = true` (6.6) go in too, as `profile=0.5 0.25 -3e-20`: all numbers of the row, with spaces in between. A row that is too long for one line takes several, each beginning with the `id`, in the order of the numbers. A row is used as a whole. If it does not have exactly `count` numbers or one of them cannot be read, the row gets its default and its lines count as skipped.
+- A parameter that is not in the file gets its default, and so does such a row. A number outside the range becomes the nearest end. A line that cannot be used (an unknown id, a value that is not a number or not the name of a step) is skipped, and the window says how many were.
 - A number is written with as many digits as it takes to come back as the same value. So a file saved in one format or DAW gives exactly the same sound in another.
 - Up to 256 KB, 8,192 lines, and 1,024 bytes per line (the same values as in the code base VOLUND grew out of). It is treated as a file received from someone else and is not trusted: if it is over the limits, or is for another product, it is not loaded.
 - It is written to a temporary file first, which then takes the place of the old one. If the power goes out in the middle, the old one is still there.
@@ -1097,7 +1105,7 @@ volund.mix=100
 
 ### 10.3 In the window
 
-The name of the current sound is in the top row, between the name of the product and Bypass. A dot after it means that a knob has moved since. The arrows on both sides go to the previous and the next sound. Pressing the name opens the list, from the top:
+The name of the current sound is in the top row, between the name of the product and Bypass. A dot after it means that a knob has moved since, or that numbers of a row with `preset = true` have changed. The arrows on both sides go to the previous and the next sound. Pressing the name opens the list, from the top:
 
 1. **Save as…** Writes a name, then saves. If you already have a sound with that name, it asks before replacing it.
 2. **Back to …** Only after changing to another sound. Goes back to how it was before, including what had not been saved. After going through several sounds, that is the last one you saved or changed.
@@ -1113,13 +1121,13 @@ The name of the current sound is in the top row, between the name of the product
 - A name can have up to 40 characters. The characters that cannot be used in a file name on some OS (`< > : " / \ | ? *`), a dot at the start, and the names Windows keeps for itself (such as `CON`) cannot be used on any OS, so that the file can be handed to anyone. For the same reason, the window does not take a character that not every PC can show (11.6).
 - If the file cannot be written or read, the window says so in the same place.
 - Which sound it is, and whether a knob has moved since, are saved with the project.
-- To the DAW, changing the sound looks like moving each knob that differs. So it can be undone in the DAW, and it is recorded if automation is being written.
+- To the DAW, changing the sound looks like moving each knob that differs. So it can be undone in the DAW, and it is recorded if automation is being written. This is not so for the numbers of `[[saved]]`, which a DAW does not know: undoing in the DAW brings back the knobs only. **Back to …** brings back both.
 - To take a sound out, remove its file from the folder.
 - With the keys, Tab reaches the row after the last button, before it goes back to the first knob. Left and right go to the previous and the next sound, and Enter opens the list. There, the arrows mark a row and Enter chooses it.
 
 ### 10.4 Sounds that come with the product
 
-Put `.vpreset` files in `presets/` of the project folder. `volund check` reads them all, and `volund forge` puts them inside the plugin, so no file has to be installed. They are listed in the order of their names. Here a line that cannot be used, a number outside the range and a parameter written twice are errors (C01), since they can still be corrected. There can be up to 512 files, directly in that folder.
+Put `.vpreset` files in `presets/` of the project folder. `volund check` reads them all, and `volund forge` puts them inside the plugin, so no file has to be installed. They are listed in the order of their names. Here a line that cannot be used, a number outside the range, a parameter written twice and a row of `[[saved]]` with another count are errors (C01), since they can still be corrected. There can be up to 512 files, directly in that folder.
 
 The easiest way to make one is to save it in the window, then copy the file from the folder in 10.2.
 

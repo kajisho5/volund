@@ -29,7 +29,10 @@ impl Home {
         PLACE.set(Some(home.0.clone()));
         home
     }
-    fn put(&self, info: &PluginInfo, name: &str, text: impl AsRef<[u8]>) -> Sound {
+    pub(super) fn text(&self, info: &PluginInfo, name: &str) -> String {
+        fs::read_to_string(folder(info).unwrap().join(format!("{name}.vpreset"))).unwrap()
+    }
+    pub(super) fn put(&self, info: &PluginInfo, name: &str, text: impl AsRef<[u8]>) -> Sound {
         let folder = folder(info).unwrap();
         fs::create_dir_all(&folder).unwrap();
         fs::write(folder.join(format!("{name}.vpreset")), text).unwrap();
@@ -67,7 +70,7 @@ fn sounds_the_file_is_as_in_the_spec() {
         values[n as usize - 1] = INFO.params[n as usize - 1].to_host(plain);
     }
     let mut now = Now::new(&INFO);
-    now.save(&INFO, "Warm Bus", &values).unwrap();
+    now.save(&INFO, "Warm Bus", &values, &[]).unwrap();
     assert_eq!(now.sound, of(Origin::User, "Warm Bus"));
     let folder = folder(&INFO).unwrap();
     let own = if cfg!(target_os = "macos") { home.0.join("Example Audio/Unit") } else { home.0.join("Example Audio/Unit/Presets") };
@@ -89,8 +92,8 @@ fn sounds_the_values_come_back_exactly() {
                 seed = seed.wrapping_mul(0x5851_F42D_4C95_7F2D).wrapping_add(0x1405_7B7E_F767_814F);
                 p.clean_host((seed >> 11) as f64 / (1_u64 << 53) as f64 * (p.host_max() + if p.steps.is_empty() { 0.0 } else { 0.999 }))
             }).collect();
-            Now::new(info).save(info, "Any", &values).unwrap();
-            let (back, skipped) = Now::read(info, &of(Origin::User, "Any")).unwrap();
+            Now::new(info).save(info, "Any", &values, &[]).unwrap();
+            let (back, _, skipped) = Now::read(info, &of(Origin::User, "Any")).unwrap();
             assert_eq!(skipped, 0);
             for ((p, before), after) in info.params.iter().zip(&values).zip(back) {
                 match after {
@@ -108,11 +111,11 @@ fn sounds_a_file_from_someone_else() {
     let of_gain = |values: &[Option<f64>]| INFO.params[GAIN as usize - 1].to_plain(values[GAIN as usize - 1].unwrap());
     let read = |text: &[u8]| Now::read(&INFO, &home.put(&INFO, "It", text));
     // by hand, in another editor
-    let (values, skipped) = read(format!("\u{feff}{}\r\n gain = -6 \r\n\r\nmode=C\r\n", START.replace('\n', "\r\n").trim_end()).as_bytes()).unwrap();
+    let (values, _, skipped) = read(format!("\u{feff}{}\r\n gain = -6 \r\n\r\nmode=C\r\n", START.replace('\n', "\r\n").trim_end()).as_bytes()).unwrap();
     assert_eq!((of_gain(&values).round(), values[MODE as usize - 1], skipped), (-6.0, Some(2.0), 0));
     assert_eq!(values[MIX as usize - 1], Some(1.0), "what is not in it gets its default");
     // the nearest end, and lines that cannot be used
-    let (values, skipped) = read(format!("{START}gain=900\nlevel=nan\nmode=D\nlevel=\nspeed=3\nwords\nvolund.bypass=On\n").as_bytes()).unwrap();
+    let (values, _, skipped) = read(format!("{START}gain=900\nlevel=nan\nmode=D\nlevel=\nspeed=3\nwords\nvolund.bypass=On\n").as_bytes()).unwrap();
     assert_eq!((of_gain(&values), skipped), (12.0, 5));
     assert_eq!((values[0], values[DELTA as usize - 1]), (None, None), "Bypass is not moved, even if someone wrote it");
 
@@ -130,7 +133,7 @@ fn sounds_a_file_from_someone_else() {
     assert!(matches!(Now::read(&INFO, &of(Origin::User, "Gone")), Err(Refusal::Unread(_))));
     // just inside the limits
     let most = format!("{START}{}\n{}", "x".repeat(1024), "\n".repeat(8189));
-    assert_eq!(read(most.as_bytes()).unwrap().1, 1);
+    assert_eq!(read(most.as_bytes()).unwrap().2, 1);
     assert_eq!(lines(format!("{START}\na=b=c").as_bytes(), "com.example.unit"), Ok(vec![Line { number: 4, id: "a", value: "b=c" }]));
     assert_eq!([value_of("1e3", &[] as &[&str]), value_of("inf", &[] as &[&str]), value_of("b", &["a", "b"]), value_of("B", &["a", "b"])], [Some(1000.0), None, Some(1.0), None]);
 }
@@ -145,20 +148,20 @@ fn sounds_names_that_every_os_can_have() {
     for name in ["", " ", " a", "a ", ".a", "a.", "a/b", "a\\b", "a:b", "a*", "a?", "\"a\"", "<a>", "a|b", "a\nb", "CON", "con", "Aux", "nul.x", "COM1", "lpt9", "PRN .a", &longer] {
         assert!(!is_name(name), "{name:?}");
         let _home = Home::new();
-        assert!(Now::new(&INFO).save(&INFO, name, &defaults(&INFO)).is_err());
+        assert!(Now::new(&INFO).save(&INFO, name, &defaults(&INFO), &[]).is_err());
     }
     // the maker and the product may be called anything
     let _home = Home::new();
     let odd: &'static PluginInfo = Box::leak(Box::new(PluginInfo { vendor: c"A/C: \"D\".", name: c"NUL", ..super::info(false) }));
     let folder = folder(odd).unwrap();
     assert!(folder.iter().any(|part| part == "A_C_ _D_") && folder.iter().any(|part| part == "_NUL"), "{folder:?}");
-    Now::new(odd).save(odd, "It", &defaults(odd)).unwrap();
+    Now::new(odd).save(odd, "It", &defaults(odd), &[]).unwrap();
 }
 
 // ---- The list ----
 
 static WITH: PluginInfo = PluginInfo {
-    sounds: &[SoundInfo { name: "Air", values: &[(GAIN, -6.0), (MODE, 2.0)] }, SoundInfo { name: "Zero", values: &[] }],
+    sounds: &[SoundInfo { name: "Air", values: &[(GAIN, -6.0), (MODE, 2.0)], saved: &[] }, SoundInfo { name: "Zero", values: &[], saved: &[] }],
     ..super::info(false)
 };
 
@@ -186,11 +189,11 @@ fn sounds_the_list_and_the_order() {
     now.sound = of(Origin::User, "from another computer");
     assert_eq!((now.next(&all, 1).unwrap().name, now.next(&all, -1).unwrap().name), ("Default".into(), "gamma".into()));
 
-    let (values, _) = Now::read(&WITH, &all[1]).unwrap();
+    let (values, ..) = Now::read(&WITH, &all[1]).unwrap();
     assert_eq!((INFO.params[GAIN as usize - 1].to_plain(values[GAIN as usize - 1].unwrap()).round(), values[MODE as usize - 1]), (-6.0, Some(2.0)));
     assert_eq!(values[0], None);
     // a product can bring its own Default
-    static OWN: PluginInfo = PluginInfo { sounds: &[SoundInfo { name: "Default", values: &[] }], ..super::info(false) };
+    static OWN: PluginInfo = PluginInfo { sounds: &[SoundInfo { name: "Default", values: &[], saved: &[] }], ..super::info(false) };
     assert_eq!(Now::all(&OWN).iter().filter(|sound| sound.name == "Default").count(), 1);
 }
 
@@ -204,24 +207,24 @@ fn sounds_the_way_back() {
         values
     };
     let mut now = Now::new(info);
-    assert!(!now.is_changed(info, |i| defaults(info)[i]) && now.is_changed(info, |i| turned(0.25)[i]) && now.way_back(info).is_none());
+    assert!(!now.is_changed(info, |i| defaults(info)[i], &[]) && now.is_changed(info, |i| turned(0.25)[i], &[]) && now.way_back(info).is_none());
     // only listening does not change the sound
-    assert!(!now.is_changed(info, |i| if [0, DELTA as usize - 1].contains(&i) { 1.0 } else { defaults(info)[i] }));
-    now.became(info, of(Origin::Product, "Air"), &turned(0.25), turned(0.5));
-    now.became(info, of(Origin::Product, "Zero"), &turned(0.5), turned(0.75));
+    assert!(!now.is_changed(info, |i| if [0, DELTA as usize - 1].contains(&i) { 1.0 } else { defaults(info)[i] }, &[]));
+    now.became(info, of(Origin::Product, "Air"), (turned(0.25), Vec::new()), (turned(0.5), Vec::new()));
+    now.became(info, of(Origin::Product, "Zero"), (turned(0.5), Vec::new()), (turned(0.75), Vec::new()));
     assert_eq!(now.way_back(info), Some(("Default", true)));
-    let back = now.back(info).unwrap();
+    let (back, _) = now.back(info).unwrap();
     assert_eq!((back[LEVEL as usize - 1], back[0], now.sound.clone(), now.way_back(info)), (Some(0.25), None, Sound::start(), None));
-    assert!(now.is_changed(info, |i| turned(0.25)[i]) && !now.is_changed(info, |i| defaults(info)[i]));
+    assert!(now.is_changed(info, |i| turned(0.25)[i], &[]) && !now.is_changed(info, |i| defaults(info)[i], &[]));
     // one that was changed in the middle is the one to go back to
-    now.became(info, of(Origin::Product, "Air"), &turned(0.0), turned(0.5));
-    now.became(info, of(Origin::Product, "Zero"), &turned(0.6), turned(0.75));
+    now.became(info, of(Origin::Product, "Air"), (turned(0.0), Vec::new()), (turned(0.5), Vec::new()));
+    now.became(info, of(Origin::Product, "Zero"), (turned(0.6), Vec::new()), (turned(0.75), Vec::new()));
     assert_eq!(now.way_back(info), Some(("Air", true)));
     // and so is one that was saved
     let _home = Home::new();
-    now.save(info, "Mine", &turned(0.1)).unwrap();
+    now.save(info, "Mine", &turned(0.1), &[]).unwrap();
     assert_eq!(now.way_back(info), None);
-    now.became(info, of(Origin::Product, "Air"), &turned(0.1), turned(0.5));
+    now.became(info, of(Origin::Product, "Air"), (turned(0.1), Vec::new()), (turned(0.5), Vec::new()));
     assert_eq!(now.way_back(info), Some(("Mine", false)));
 }
 
@@ -229,22 +232,22 @@ fn sounds_the_way_back() {
 fn sounds_the_old_file_stays_until_the_new_one_is_complete() {
     let home = Home::new();
     let mut now = Now::new(&INFO);
-    now.save(&INFO, "It", &defaults(&INFO)).unwrap();
+    now.save(&INFO, "It", &defaults(&INFO), &[]).unwrap();
     let before = fs::read(folder(&INFO).unwrap().join("It.vpreset")).unwrap();
     // it cannot write the new one: something that is not a file is in the way
     let blocked = folder(&INFO).unwrap().join(format!(".It.vpreset.{}.new", std::process::id()));
     fs::create_dir(&blocked).unwrap();
     let mut values = defaults(&INFO);
     values[LEVEL as usize - 1] = 0.5;
-    assert!(now.save(&INFO, "It", &values).is_err());
+    assert!(now.save(&INFO, "It", &values, &[]).is_err());
     assert_eq!(fs::read(folder(&INFO).unwrap().join("It.vpreset")).unwrap(), before);
-    assert!(now.is_changed(&INFO, |i| values[i]), "it was not saved, so it is still changed");
+    assert!(now.is_changed(&INFO, |i| values[i], &[]), "it was not saved, so it is still changed");
     fs::remove_dir(&blocked).unwrap();
-    now.save(&INFO, "It", &values).unwrap();
-    assert!(!now.is_changed(&INFO, |i| values[i]));
+    now.save(&INFO, "It", &values, &[]).unwrap();
+    assert!(!now.is_changed(&INFO, |i| values[i], &[]));
     assert_eq!(home.files(&INFO), ["It.vpreset"]);
     PLACE.set(None);
-    assert!(now.save(&INFO, "It", &values).is_err() && Now::all(&INFO).len() == 1, "an OS without a place for it");
+    assert!(now.save(&INFO, "It", &values, &[]).is_err() && Now::all(&INFO).len() == 1, "an OS without a place for it");
 }
 
 // ---- The project ----
@@ -263,14 +266,14 @@ fn sounds_the_name_is_saved_with_the_project() {
     let plain = from.save();
     assert!(!plain.windows(4).any(|four| four == b"NAME"), "the default needs no name");
     let values: Vec<f64> = (0..info.params.len()).map(|i| from.value(i)).collect();
-    from.sounds().save(info, "Warm Bus", &values).unwrap();
+    from.sounds().save(info, "Warm Bus", &values, &[]).unwrap();
     let saved = from.save();
     from.turn(GAIN as usize - 1, 0.5);
     let changed = from.save();
     for (data, name, is_changed) in [(&saved, "Warm Bus", false), (&changed, "Warm Bus", true), (&plain, "Default", true)] {
         let it = make(Some(data));
         let now = it.sounds();
-        assert_eq!((&*now.sound.name, now.is_changed(info, |i| it.value(i))), (name, is_changed));
+        assert_eq!((&*now.sound.name, now.is_changed(info, |i| it.value(i), &[])), (name, is_changed));
     }
     // it goes through every format as it is
     let clap = rig::<Gain>(&[]);

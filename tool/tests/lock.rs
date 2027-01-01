@@ -3,6 +3,7 @@
 use super::scene::{SPEC, Scene, between, changed, example, replaced};
 use super::{errors, read};
 use crate::lock::{FILE, Lock, code, update};
+use crate::text::pick;
 use crate::report::{FAILED, Problem, Report, Stop};
 use std::fs;
 
@@ -188,6 +189,47 @@ fn changes_of_meaning() {
         }
         assert_eq!(expected(&case.refused(&changed("[\"Soft\", \"Hard\"]", "[\"Hard\", \"Soft\"]"))), "Soft is number 1");
     });
+}
+
+/// The numbers of [[saved]] are found by their id, and only if there are as many as before
+#[test]
+fn rows_that_are_saved() {
+    let row = |id: &str, count: usize| format!("\n[[saved]]\nid = \"{id}\"\ncount = {count}\n");
+    let with = |rows: &[String]| format!("{}{}", example(), rows.concat());
+    for git in [true, false] {
+        let case = Case::new(git);
+        case.numbers(&with(&[row("profile", 64), row("times", 1)]));
+        let text = case.scene.text(FILE);
+        assert!(text.ends_with("\n[[saved]]\nid    = \"profile\"\ncount = 64\n\n[[saved]]\nid    = \"times\"\ncount = 1\n"), "{text}");
+
+        let problem = case.refused(&with(&[row("profile", 128), row("times", 1)]));
+        assert_eq!((found(&problem), expected(&problem)), ("count = 128", "count = 64"));
+        assert!(problem.line.is_some() && fix(&problem).contains(pick("新しい id", "new id")), "{}", fix(&problem));
+
+        // one that is gone stays on record, so that its name does not come back with another meaning
+        case.numbers(&with(&[row("times", 1), row("more", 2)]));
+        assert!(case.scene.text(FILE).contains("id    = \"profile\"\ncount = 64\nretired = true\n"));
+        case.refused(&with(&[row("profile", 65)]));
+        case.numbers(&with(&[row("profile", 64), row("times", 1), row("more", 2)]));
+        assert!(!case.scene.text(FILE).contains("retired"));
+
+        // a person can accept it
+        let (lock, report) = case.update(&with(&[row("profile", 128), row("times", 1), row("more", 2)]), true);
+        assert!(lock.is_some() && errors(&report).is_empty() && case.scene.text(FILE).contains("count = 128"));
+    }
+}
+
+/// Before the commit everything is free, and nothing is left behind
+#[test]
+fn rows_are_free_until_committed() {
+    let case = Case::new(true);
+    case.numbers(example());
+    for (id, count) in [("profile", 64), ("profile", 32), ("other", 8)] {
+        let (lock, report) = case.update(&format!("{}\n[[saved]]\nid = \"{id}\"\ncount = {count}\n", example()), false);
+        assert!(lock.is_some() && report.problems.is_empty());
+        assert_eq!(case.scene.text(FILE).matches("[[saved]]").count(), 1);
+        assert!(case.scene.text(FILE).ends_with(&format!("id    = \"{id}\"\ncount = {count}\n")));
+    }
 }
 
 #[test]

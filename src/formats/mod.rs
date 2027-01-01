@@ -235,7 +235,7 @@ impl<T> Unit<T> {
 fn screen_of(it: &Instance, look: &Look, values: &[f64]) -> Screen {
     let mut screen = Screen::of(it.info(), look, values);
     let now = it.sounds();
-    screen.name(&now.sound.name, now.is_changed(it.info(), |i| values[i]));
+    screen.name(&now.sound.name, now.is_changed(it.info(), |i| values[i], &it.kept(&now)));
     screen
 }
 

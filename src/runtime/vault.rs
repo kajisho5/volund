@@ -41,6 +41,14 @@ impl Vault {
     pub(crate) fn copy(&self) -> (Vec<f32>, u32) {
         self.open().map_or_else(|| (defaults(self.info), 0), |chest| (chest.now.clone(), chest.count))
     }
+    /// Puts in only the rows that are part of a sound. Not from the audio thread
+    pub(crate) fn fill(&self, all: &[f32]) {
+        if let Some(mut chest) = self.open() {
+            let rows = self.info.iter().flat_map(|one| std::iter::repeat_n(one.preset, one.count));
+            chest.now.iter_mut().zip(all).zip(rows).filter(|(_, preset)| *preset).for_each(|((to, x), _)| *to = *x);
+            (chest.count, chest.loaded) = (chest.count.wrapping_add(1), true);
+        }
+    }
     /// Puts in what was loaded, or the defaults if there was nothing. Not from the audio thread
     pub(crate) fn load(&self, all: Option<Vec<f32>>) {
         if let Some(mut chest) = self.open() {

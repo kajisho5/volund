@@ -857,8 +857,8 @@ fn saved(english: bool) -> (Paper, Say) {
         to.flow(&path, 6.0, 3.0, late);
     }
     to.note(Say("ブロックの終わりに入る。\n保存すると、この数が残る", "Arrives at the end of the block.\nThis is what gets saved"), at(block, project + 48.0), Middle);
-    to.note(Say("プロジェクトを開く。\nつまみと一緒に、次の格子から変わる", "A project is opened. It changes from\nthe next grid cell, together with the knobs"), at(opened + 56.0, project + 48.0), Middle);
-    (to, Say("製品が覚えた数は次の格子から使え、プロジェクトに入る。開いたプロジェクトの数も、次の格子から使える", "What the product keeps is there from the next grid cell and goes into the project, and what an opened project holds is there from the next grid cell"))
+    to.note(Say("プロジェクトを開くか、音色を選ぶ。\nつまみと一緒に、次の格子から変わる", "A project is opened or a sound chosen.\nIt changes from the next cell, with the knobs"), at(opened + 56.0, project + 48.0), Middle);
+    (to, Say("製品が覚えた数は次の格子から使え、プロジェクトに入る。開いたプロジェクトや選んだ音色の数も、次の格子から使える", "What the product keeps is there from the next grid cell and goes into the project, and what an opened project or a chosen sound holds is there from the next grid cell"))
 }
 
 // ---- How volund listen tells a fault from a good sound (docs/spec.md 16.1) ----

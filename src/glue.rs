@@ -167,6 +167,7 @@ pub struct SavedInfo {
     pub id: &'static str,
     pub count: usize,
     pub default: f32,
+    pub preset: bool, // part of a sound with a name (docs/spec.md 10.1)
 }
 
 /// The description of a product. What goes to the host as a pointer is text that ends in 0

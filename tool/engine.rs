@@ -66,7 +66,7 @@ fn settings(project: &Project, lock: &Lock) -> String {
         out += &format!("param {id:?} {:?} {min:?} {max:?} {default:?} {steps:?} {curve:?} {k:?} {smooth_ms:?} {restart} {frame}\n", lock.numbers.get(id));
     }
     actions.iter().for_each(|action| out += &format!("button {:?} {}\n", action.id, action.hold));
-    saved.iter().for_each(|Saved { id, count, default }| out += &format!("saved {id:?} {count} {default:?}\n"));
+    saved.iter().for_each(|Saved { id, count, default, preset: _, line: _ }| out += &format!("saved {id:?} {count} {default:?}\n"));
     out
 }
 

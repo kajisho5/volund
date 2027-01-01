@@ -251,7 +251,7 @@ product!(Sends SENDS &notes::sending::RUNNING);
 struct Keeps(Params, Saved<3>, Saved<1>);
 impl Knobs for Keeps {
     const INFO: &'static PluginInfo = &const {
-        PluginInfo { saved: &[SavedInfo { id: "profile", count: 3, default: 0.25 }, SavedInfo { id: "last", count: 1, default: 0.0 }], ..MORE }
+        PluginInfo { saved: &[SavedInfo { id: "profile", count: 3, default: 0.25, preset: false }, SavedInfo { id: "last", count: 1, default: 0.0, preset: false }], ..MORE }
     };
     fn new() -> Self {
         Keeps(Params::new(), Saved::new(0, 0.25), Saved::new(1, 0.0))

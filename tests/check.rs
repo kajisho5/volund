@@ -82,6 +82,33 @@ fn sounds_that_come_with_the_product() {
     assert_eq!((texts_of(&errors(&data), "found"), texts_of(&errors(&data), "expected")), (vec!["513"], vec!["up to 512"]));
 }
 
+/// The numbers of [[saved]] in a sound
+#[test]
+fn rows_of_numbers_in_a_sound() {
+    let row = |id: &str, count: usize, preset: bool| format!("\n[[saved]]\nid = \"{id}\"\ncount = {count}\npreset = {preset}\n");
+    let scene = Scene::with(&(free() + &row("profile", 4, true) + &row("times", 1, false)));
+    let head = "VOLUND-PRESET 1\nplugin=com.example.first-blade\n";
+    scene.put("presets/Good.vpreset", format!("{head}profile=1 2\ndrive=24\nprofile=-3e-20 4\n"));
+    scene.json(&["check"], 0);
+    let wrong = [
+        ("profile=1 2 3\n", 3, "not as many numbers as the count in [[saved]]"), ("profile=1 2\nprofile=3 4 5\n", 4, "not as many numbers as the count in [[saved]]"),
+        ("profile=1 2 x 4\n", 3, "a value that cannot be used"), ("times=1\n", 3, "numbers that are not part of a sound"),
+    ];
+    for (body, line, title) in wrong {
+        scene.put("presets/Wrong.vpreset", format!("{head}{body}"));
+        let data = scene.json(&["check"], 1);
+        let found = errors(&data);
+        assert_eq!((found.len(), text(found[0], "title"), found[0].at("where").at("line").number()), (1, title, Some(f64::from(line))), "{body}");
+    }
+    fs::remove_file(scene.path("presets/Wrong.vpreset")).unwrap();
+    // all of them together
+    for (counts, code) in [([4000, 96], 0), ([4000, 97], 2)] {
+        let scene = Scene::with(&(free() + &row("a", counts[0], true) + &row("b", counts[1], true) + &row("c", 4096, false)));
+        let data = scene.json(&["check"], code);
+        assert_eq!(texts_of(&errors(&data), "found"), if code == 0 { vec![] } else { vec!["4097"] });
+    }
+}
+
 // ---- C06 ----
 
 #[test]

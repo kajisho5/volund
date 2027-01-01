@@ -1,13 +1,13 @@
 //! The sounds that come with the product: presets/*.vpreset (docs/spec.md 10.4)
 
 use crate::files::{from, list};
-use crate::project::{Param, Project};
+use crate::project::{Param, Project, Saved};
 use crate::report::{Problem, Report};
 use crate::text::{pick, say};
 use std::io::ErrorKind;
 use std::fs;
 use std::path::{Path, PathBuf};
-use volund::glue::sounds::{KIND, LONGEST, Line, Refusal, counts, is_name, lines, value_of};
+use volund::glue::sounds::{KIND, LONGEST, Line, Refusal, counts, is_name, lines, numbers_of, value_of};
 
 pub const FOLDER: &str = "presets";
 const MOST: usize = 512;
@@ -17,6 +17,7 @@ const MOST: usize = 512;
 pub struct Preset {
     pub name: String,
     pub values: Vec<(String, f64)>, // the id of the parameter, and its value. For a knob with steps, which one it is
+    pub saved: Vec<(usize, Vec<f32>)>, // which row of [[saved]], and its numbers
 }
 
 /// Reads all of them, in the order of their names. What cannot be used is an error, since here it can still be corrected
@@ -77,13 +78,48 @@ fn one(project: &Project, path: &Path, name: String, report: &mut Report) -> Opt
         }
     };
     let mut values: Vec<(String, f64)> = Vec::new();
+    let mut saved: Vec<(usize, Vec<f32>)> = Vec::new();
+    let mut ends = Vec::new(); // the last line of each row
     for line in all {
+        if let Some(i) = project.saved.iter().position(|row| row.id == line.id) {
+            match row(&project.saved[i], &line) {
+                Ok(more) => match saved.iter().position(|one| one.0 == i) {
+                    Some(at) => {
+                        saved[at].1.extend(more);
+                        ends[at] = line.number;
+                    }
+                    None => {
+                        saved.push((i, more));
+                        ends.push(line.number);
+                    }
+                },
+                Err((title, fix)) => report.problem(Problem::new("C01", title).at(&file, line.number).found(line.id).fix(fix)),
+            }
+            continue;
+        }
         match value(&project.params, &line, &values) {
             Ok(value) => values.push((line.id.into(), value)),
             Err((title, fix)) => report.problem(Problem::new("C01", title).at(&file, line.number).found(format!("{}={}", line.id, line.value)).fix(fix)),
         }
     }
-    Some(Preset { name, values })
+    for ((i, numbers), line) in saved.iter().zip(ends) {
+        let Saved { id, count, .. } = &project.saved[*i];
+        if numbers.len() != *count {
+            let title = pick("数の個数が、[[saved]] の count と違う", "not as many numbers as the count in [[saved]]");
+            let problem = Problem::new("C01", title).at(&file, line).found(say!("{id}：{} 個", "{id}: {}", numbers.len())).expected(count.to_string());
+            report.problem(problem.fix(pick("窓の Save as… で保存し直したファイルを使う", "use a file saved again with Save as… in the window")));
+        }
+    }
+    Some(Preset { name, values, saved })
+}
+
+/// The numbers in one line of a row of [[saved]]
+fn row(saved: &Saved, line: &Line) -> Result<Vec<f32>, (&'static str, String)> {
+    if !saved.preset {
+        let fix = say!("その行を消すか、[[saved]] の {} に preset = true と書く", "remove the line, or write preset = true for {} in [[saved]]", saved.id);
+        return Err((pick("音色に入らない数", "numbers that are not part of a sound"), fix));
+    }
+    numbers_of(line.value).ok_or_else(|| (pick("使えない値", "a value that cannot be used"), pick("数を、空白で区切って書く", "write numbers with spaces in between").into()))
 }
 
 /// What one line sets. If it cannot be used, what is wrong and how to correct it

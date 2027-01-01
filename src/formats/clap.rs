@@ -9,6 +9,8 @@ use crate::runtime::denormals::NoDenormals;
 use crate::runtime::engine::{Io, Place};
 use crate::runtime::inspect::{INSPECTOR, Inspector};
 use crate::runtime::keys::Message;
+#[cfg(test)]
+use crate::runtime::instance::Instance;
 use crate::runtime::instance::{ASK_DIRTY, ASK_REPORT, ASK_RESTART, Note, Product, Stage, catch_panics, shielded};
 use crate::runtime::room::Room;
 use crate::runtime::state::read_state;
@@ -132,6 +134,13 @@ unsafe fn events(events: *const abi::InputEvents) -> impl Iterator<Item = (usize
             Some((head.time as usize, event))
         }
     })
+}
+
+/// What the window uses, for the tests
+#[cfg(test)]
+pub(crate) unsafe fn instance_of<'a>(plugin: *const abi::Plugin) -> &'a Instance {
+    // SAFETY: the caller says that it was made here and lives as long
+    unsafe { &(*(*plugin).data.cast::<Plugin>()).unit.it }
 }
 
 impl Plugin {

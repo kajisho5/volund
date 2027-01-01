@@ -170,6 +170,17 @@ fn numbers_follow_the_lock() {
     assert_eq!(run(&product, &format!("{head}{moved}"), COUNT), row(2, 0, 1));
 }
 
+/// The numbers of [[saved]] in a sound, with the number of the row
+#[test]
+fn sounds_arrive_with_their_numbers() {
+    let product = product("numbers");
+    product.put("presets/It.vpreset", "VOLUND-PRESET 1\nplugin=com.example.first-blade\nprofile=1 -2.5\nprofile=3e-20\n");
+    let text = format!("{}\n[[saved]]\nid = \"times\"\n\n[[saved]]\nid = \"profile\"\ncount = 3\npreset = true\n", example());
+    let dump = COUNT.replace("println!(\"{}", "println!(\"{:?} {:?}\", it.sounds[0].saved, it.saved.iter().map(|s| s.preset).collect::<Vec<_>>());\n    println!(\"{}");
+    let shown = run(&product, &text, &dump);
+    assert_eq!(shown.lines().next(), Some("[(1, [1.0, -2.5, 3e-20])] [false, true]"));
+}
+
 /// The sounds in presets/, in the order of their names, with the numbers of volund.lock
 #[test]
 fn sounds_arrive_unchanged() {

@@ -450,6 +450,12 @@ CLAP, clap-wrapper and the VST3 SDK are all under the MIT license (confirmed: th
 - Parameters are numbered from 1 "in the order in which they first appear". Shared ones such as Bypass and Mix stand in the same row. A removed number is never used again.
 - The reason: in AU, the order by number affects automation in Logic and GarageBand (stated in clap-wrapper's headers; not confirmed on a real machine). If a new number always comes last, the order does not move. The AU interface always lists the parameters in the order of their numbers.
 - Changing a range, a curve or the number of steps changes the meaning of saved automation. `volund check` stops it.
+- The same goes for the count of a `[[saved]]` row. Its numbers are found by the `id`, and with another count they would silently become the default.
+
+**What goes into a preset**
+
+- All knobs do. Of `[[saved]]`, only the product can tell: the recording an instrument plays is part of the sound, but the noise learned from one track is not, and a sound chosen later must not throw it away. So each row says it with `preset`, and without a word it stays out.
+- The numbers of a chosen sound take the way of an opened project (the figure in 6.6 of the specification). So they change in the same grid cell as the knobs, and the audio thread has no second way to wait for.
 
 ## 9. AAX
 

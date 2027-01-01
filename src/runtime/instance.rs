@@ -9,10 +9,10 @@ use crate::runtime::denormals::NoDenormals;
 use crate::runtime::engine::{Engine, Io, Place, Trouble};
 use crate::runtime::keys::Message;
 use crate::runtime::replay::{Plan, Use, WORTH};
-use crate::runtime::sounds::{Now, Origin};
+use crate::runtime::sounds::{Now, Origin, has_rows};
 use crate::runtime::state::{Extra, load_state, save_state};
 use crate::runtime::taste::{self, Taste};
-use crate::runtime::vault::Vault;
+use crate::runtime::vault::{Vault, defaults};
 use crate::runtime::wire::{News, Watch, Wire};
 use crate::view::screen::Listen;
 use std::any::Any;
@@ -433,7 +433,7 @@ impl Instance {
 
     pub(crate) fn save(&self) -> Vec<u8> {
         let now = self.sounds();
-        let changed = now.is_changed(self.info(), |i| self.value(i));
+        let changed = now.is_changed(self.info(), |i| self.value(i), &self.kept(&now));
         // The default does not need a name. Which knobs have moved can be seen from the values
         let sound = (now.sound.from != Origin::Default).then(|| (now.sound.clone(), changed));
         save_state(self.info(), |i| self.value(i), &Extra { zoom: self.zoom(), sound, saved: self.vault.as_ref().map(|vault| vault.copy().0) })
@@ -442,7 +442,7 @@ impl Instance {
     pub(crate) fn load(&self, data: &[u8]) -> bool {
         let Some((values, extra)) = load_state(self.info(), data) else { return false };
         extra.zoom.into_iter().for_each(|zoom| self.keep_zoom(zoom));
-        self.sounds().opened(self.info(), extra.sound, &values);
+        self.sounds().opened(self.info(), extra.sound, &values, extra.saved.as_ref().unwrap_or(&defaults(self.info().saved)));
         let mut restart = false;
         self.loads.fetch_add(1, Ordering::Relaxed); // while it is odd, writing is under way
         if let Some(vault) = &self.vault {
@@ -457,6 +457,23 @@ impl Instance {
             self.ask_restart();
         }
         true
+    }
+
+    /// The numbers of `[[saved]]` as they are now, or are about to be. Empty if none of them is part of a sound. Not for the audio thread
+    pub(crate) fn kept(&self, now: &Now) -> Vec<f32> {
+        let vault = self.vault.as_ref().filter(|_| has_rows(self.info()));
+        vault.map_or(Vec::new(), |vault| now.fill.clone().unwrap_or_else(|| vault.copy().0))
+    }
+    /// Hands over the numbers of the sound that was just chosen. Call it after its knobs were turned: all of them reach the sound together,
+    /// in the way of a project that was opened
+    pub(crate) fn fill(&self) {
+        let fill = self.sounds().fill.take();
+        if let Some((vault, all)) = self.vault.as_ref().zip(fill) {
+            self.loads.fetch_add(1, Ordering::Relaxed); // while it is odd, writing is under way
+            vault.fill(&all);
+            self.loads.fetch_add(1, Ordering::Release);
+            self.ask(ASK_DIRTY);
+        }
     }
 
     /// Which of the sounds with names it is. Not for the audio thread

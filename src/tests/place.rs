@@ -115,6 +115,7 @@ impl Desk {
                 Act::Turn(i, _) => assert!(grabbed.contains(i), "moved without a grab: {:?}", self.acts),
                 Act::Free(i) => assert_eq!(grabbed.iter().position(|x| x == i).map(|i| grabbed.remove(i)), Some(*i), "{:?}", self.acts),
                 Act::Press(_) => {}
+                Act::Fill => unreachable!("only the window hands over sounds"),
             }
         }
         assert!(grabbed.is_empty(), "still grabbed: {:?}", self.acts);

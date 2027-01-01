@@ -90,9 +90,13 @@ fn product_ids(project: &Project) -> Ids {
 struct Record {
     ids: Ids,
     params: Vec<Entry>,
+    saved: Vec<Row>,
 }
 
 impl Record {
+    fn row(&self, id: &str) -> Option<&Row> {
+        self.saved.iter().find(|row| row.id == id)
+    }
     fn param(&self, id: &str) -> Option<&Entry> {
         self.params.iter().find(|entry| entry.id == id)
     }
@@ -101,6 +105,14 @@ impl Record {
         let differs = |entry: &&Entry| other.param(&entry.id).is_none_or(|here| here.n != entry.n);
         self.params.iter().filter(differs).map(|entry| entry.id.as_str()).collect()
     }
+}
+
+/// The record of one `[[saved]]`. Its numbers are saved under the id, and with another count they cannot be read
+#[derive(Clone)]
+struct Row {
+    id: String,
+    count: usize,
+    retired: bool,
 }
 
 /// The record of one knob
@@ -190,6 +202,11 @@ fn param() -> Vec<Rule> {
     ]
 }
 
+fn saved() -> Vec<Rule> {
+    let count = Rule::new("count", pick("1 以上の整数", "a whole number from 1"), "64", |value| value.whole().is_some_and(|n| (1..1 << 31).contains(&n)));
+    vec![text("id", 64, "profile").need(), count.need(), flag("retired", false)]
+}
+
 fn parse(raw: &[u8], report: &mut Report) -> Done<Record> {
     let fix = say!(
         "手で直さず、コミットしてあるものに戻す：git checkout HEAD -- {FILE}。コミットしたことがなく、まだ誰にも配っていないなら、消してもう一度実行する",
@@ -219,7 +236,7 @@ fn parse(raw: &[u8], report: &mut Report) -> Done<Record> {
         source.bad(&top, "format", problem);
         return Err(Stop(FAILED));
     }
-    source.unknown(&top, &["format", "ids", "param"]);
+    source.unknown(&top, &["format", "ids", "param", "saved"]);
     let table = source.table(&top, "ids");
     let native = source.table(&table, "aax_native");
     let (mut plain, codes) = (ids(), ids().split_off(6));
@@ -254,6 +271,16 @@ fn parse(raw: &[u8], report: &mut Report) -> Done<Record> {
         };
         record.params.push(Entry { n, id: id.to_string(), kind, retired: v.at("retired").flag() == Some(true) });
     }
+    let rules = saved();
+    for table in source.tables(&top, "saved") {
+        let v = source.read(&table, &rules);
+        let (Some(id), Some(count)) = (v.at("id").text(), v.at("count").whole()) else { continue };
+        if record.row(id).is_some() {
+            let title = say!("{FILE} に、同じ番号か id が 2 つある", "repeated number or id in {FILE}");
+            source.bad(&table, "id", Problem::new("", title).found(format!("id = {id}")));
+        }
+        record.saved.push(Row { id: id.to_string(), count: count as usize, retired: v.at("retired").flag() == Some(true) });
+    }
     if source.errors > 0 { Err(Stop(FAILED)) } else { Ok(record) }
 }
 
@@ -286,7 +313,7 @@ fn committed(root: &Path, here: &Record) -> Option<Record> {
     Some(if sides.is_empty() { Record::default() } else { sides.swap_remove(chosen) })
 }
 
-fn content(ids: &Ids, params: &[Entry]) -> String {
+fn content(ids: &Ids, params: &[Entry], saved: &[Row]) -> String {
     let mut out = format!("# Written by volund. Do not edit it; commit it together with volund.toml\nformat = {FORMAT}\n\n[ids]\n");
     for (i, (key, value)) in ids.iter().enumerate() {
         if i == 6 {
@@ -302,6 +329,12 @@ fn content(ids: &Ids, params: &[Entry]) -> String {
         items.extend(retired.then_some(("retired", true.into())));
         for (key, value) in items {
             out += &format!("{key:<5} = {value}\n");
+        }
+    }
+    for Row { id, count, retired } in saved {
+        out += &format!("\n[[saved]]\nid    = {}\ncount = {count}\n", Value::from(id.as_str()));
+        if *retired {
+            out += "retired = true\n";
         }
     }
     out
@@ -446,8 +479,30 @@ pub fn update(project: &Project, report: &mut Report, force: bool) -> Done<Lock>
         entry.retired |= !is_live(&entry.id);
     }
     known.sort_by_key(|entry| entry.n);
+
+    // a row has no number, so one that was never committed leaves nothing behind
+    let mut rows = kept.saved.clone();
+    for s in &project.saved {
+        let Some(row) = rows.iter_mut().find(|row| row.id == s.id) else {
+            rows.push(Row { id: s.id.clone(), count: s.count, retired: false });
+            continue;
+        };
+        if row.count != s.count {
+            let problem = Problem::new("C03", say!("[[saved]] の個数が、記録と変わっている：{0}", "the count of a recorded [[saved]] changed: {0}", s.id))
+                .at(project::FILE, s.line)
+                .found(format!("count = {}", s.count))
+                .expected(format!("count = {}", row.count))
+                .why(pick("保存した曲や音色の数を読めず、黙って初めの値に戻る", "the numbers in saved songs and presets could not be read, and would silently become the default"));
+            let accepted = here.row(&s.id).is_some_and(|here| here.count == s.count);
+            breaks.tell(report, problem, pick("元に戻すか、新しい id で足す", "restore it, or add a row with a new id"), accepted);
+        }
+        (row.count, row.retired) = (s.count, false);
+    }
+    for row in &mut rows {
+        row.retired |= !project.saved.iter().any(|s| s.id == row.id);
+    }
     if report.errors() == before {
-        write(&project.root, &content(&ids, &known), report)?;
+        write(&project.root, &content(&ids, &known, &rows), report)?;
     }
     let numbers = known.into_iter().filter(|entry| !entry.retired).map(|entry| (entry.id, entry.n)).collect();
     Ok(Lock { numbers, ids })

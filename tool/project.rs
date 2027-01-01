@@ -77,6 +77,8 @@ pub struct Saved {
     pub id: String,
     pub count: usize,
     pub default: f64,
+    pub preset: bool,        // part of a sound with a name
+    pub line: Option<usize>, // the line on which the id is written
 }
 
 #[derive(Clone, Debug)]
@@ -400,7 +402,7 @@ pub fn action() -> Vec<Rule> {
 pub fn saved() -> Vec<Rule> {
     let count = pick("1〜4096 の整数", "a whole number from 1 to 4096");
     let test = |value: &Value| value.number().is_some_and(|n| n.fract() == 0.0 && (1.0..=4096.0).contains(&n));
-    vec![id("profile"), Rule::new("count", count, "64", test).or(1.0), Rule::new("default", finite(), "0.0", is_finite).or(0.0)]
+    vec![id("profile"), Rule::new("count", count, "64", test).or(1.0), Rule::new("default", finite(), "0.0", is_finite).or(0.0), flag("preset", false)]
 }
 fn ui() -> Vec<Rule> {
     let size = pick("[幅, 高さ]。どちらも 200〜4000", "[width, height], from 200 to 4000");
@@ -742,6 +744,8 @@ fn read_pages(source: &mut Source, tables: &[Section], params: &[Param]) -> Vec<
 
 /// The number of measured values that can be shown in the window. The same number for buttons and for [[saved]]
 const MAX_READOUTS: usize = 8;
+/// How many numbers of [[saved]] a sound can have, so that its file stays within its limits
+const MAX_IN_PRESET: usize = 4096;
 
 fn count_up(source: &mut Source, tables: &[Section], name: &str) {
     if let Some(more) = tables.get(MAX_READOUTS) {
@@ -837,7 +841,15 @@ fn read_saved(source: &mut Source, tables: &[Section], members: &mut Owners) -> 
         }
         take(source, at, names::member(id), members); // goes into Params
         let number = |key| v.at(key).number().unwrap_or_default();
-        all.push(Saved { id: id.into(), count: number("count") as usize, default: number("default") });
+        let preset = v.at("preset").flag() == Some(true);
+        let count = number("count") as usize;
+        let sum = count + all.iter().filter(|other| other.preset).map(|other| other.count).sum::<usize>();
+        if preset && sum > MAX_IN_PRESET {
+            let title = pick("音色に入る数が多すぎる", "too many numbers in a sound");
+            let problem = Problem::new("", title).found(sum.to_string()).expected(say!("preset = true の行を全部合わせて {MAX_IN_PRESET} 個まで", "up to {MAX_IN_PRESET} in all rows with preset = true"));
+            source.bad(at, "preset", problem.fix(pick("個数を減らすか、preset を消す", "lower the count, or remove preset")));
+        }
+        all.push(Saved { id: id.into(), count, default: number("default"), preset, line: at.line("id") });
     }
     all
 }
