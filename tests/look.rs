@@ -1,6 +1,6 @@
 //! volund look (docs/spec.md 16.2)
 
-use crate::scene::Scene;
+use crate::scene::{Scene, replaced};
 use crate::temper::{product, sample};
 use crate::value::Value;
 use crate::{only, summary, text, texts};
@@ -104,6 +104,57 @@ fn values_size_and_place() {
     scene.json(&["look", "--theme", "light", "--zoom", "2"], 0);
     let double = |key: &str| plain.at(key).whole().unwrap() as u32 * 2;
     assert_eq!(size(&scene, "build/look/light.png"), (double("width"), double("height")));
+}
+
+/// A window put together by hand. Everything is where `[[place]]` says, a part of the product tells which knobs it moves, and what runs
+/// over the edge is reported. `--places` writes the window that lines up by itself in a form that can go on from there
+#[test]
+fn places() {
+    let scene = product("placed");
+    let said = scene.json(&["look", "--theme", "light", "--places"], 2);
+    assert_eq!(text(&said.at("problems").list()[0], "title"), "volund.toml already has a [[place]]");
+    let said = scene.json(&["look", "--theme", "light"], 0);
+    assert_eq!(said.at("problems").list(), []);
+    assert_eq!((said.at("width").whole(), said.at("height").whole()), (Some(460), Some(380)));
+    let parts = said.at("parts").list();
+    assert_eq!(texts(parts, "kind"), ["v-switch", "v-knob", "v-select", "v-own"]);
+    let area = |part: &Value| ["x", "y", "width", "height"].map(|key| part.at(key).number().unwrap());
+    let ends = [area(part(&said, "size")), area(part(&said, "shape")), area(&parts[3])];
+    assert_eq!(ends.map(|area| [area[0], area[1]]), [[28.0, 70.0], [40.0, 300.0], [260.0, 70.0]]);
+    assert_eq!((ends[0][2], ends[1][2], ends[2][2]), (147.0, 200.0, 160.0));
+    assert_eq!((text(&parts[3], "own"), texts_of(parts[3].at("params"))), ("parts::pad", vec!["drive", "volund.mix"]));
+    assert_eq!(texts(said.at("names").list(), "kind"), ["v-title"]);
+    let words: Vec<_> = said.at("words").list().iter().filter(|word| word.at("of").text() == Some("parts::pad")).map(|word| text(word, "text")).collect();
+    assert_eq!(words, ["0.0 dB", "100%"]);
+
+    let scene = product("placed_outside");
+    let said = scene.json(&["look", "--theme", "light"], 0);
+    let told: Vec<_> = said.at("problems").list().iter().filter(|problem| text(problem, "code") == "U02").map(|problem| text(problem, "title")).collect();
+    assert_eq!(told, ["runs over the edge of the window: shape"]);
+
+    // Of a window that lines up by itself: put into volund.toml, it is accepted, and names every part
+    let scene = product("good");
+    let said = scene.json(&["look", "--theme", "light", "--places"], 0);
+    let made = scene.text("build/look/places.toml");
+    let before = scene.text("volund.toml");
+    scene.put("volund.toml", before + "\n" + &made);
+    assert_eq!(scene.json(&["check"], 0).at("problems").list(), []);
+    assert_eq!(made.matches("[[place]]").count(), said.at("parts").list().len() + 2, "{made}");
+    assert!(made.contains("id = \"volund.title\"\nat = [28, 18]\nwidth = "), "{made}");
+
+    // Of one that was divided into pages by itself and made smaller to fit ui.size, looked at in twice the size: everything is inside, and it is accepted too
+    let scene = product("crowded");
+    let said = scene.json(&["look", "--theme", "light", "--places", "--zoom", "2"], 0);
+    assert!(said.at("problems").list().iter().all(|problem| text(problem, "code") != "U02"), "{}", said.pretty());
+    let scale = said.at("parts").list()[0].at("scale").number().unwrap();
+    assert!(scale < 1.0, "{scale}");
+    let made = scene.text("build/look/places.toml");
+    assert!(made.contains("size = [420, 300]") && made.contains("[[page]]\nname = \"Main 2\"") && made.contains("page = \"Main 2\"") && made.contains("scale = 0."), "{made}");
+    scene.put("volund.toml", replaced(&scene.text("volund.toml"), "[ui]\nsize = [420, 300]\n", &made));
+    assert_eq!(scene.json(&["check"], 0).at("problems").list(), []);
+}
+fn texts_of(list: &Value) -> Vec<&str> {
+    list.list().iter().filter_map(Value::text).collect()
 }
 
 /// A window divided into pages can be drawn page by page. The list of parts has those of every page

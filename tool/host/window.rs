@@ -70,11 +70,29 @@ fn reach(b: &Bench) -> Done<Verdict> {
         return Ok(verdict);
     }
     let places = places(&*b.create()?);
-    let is_placed = |id: u32| places.iter().any(|place| place.param == id && !matches!(KINDS[place.kind as usize], "v-meter" | "v-button"));
-    let lost: Vec<&str> = b.params.iter().filter(|param| !param.read_only && !is_placed(param.id)).map(|param| param.name.as_str()).collect();
+    let moves = |place: &Place, id: u32| match KINDS[place.kind as usize] {
+        "v-knob" | "v-switch" | "v-select" => place.param == id,
+        "v-own" => place.params[..place.count as usize].contains(&id),
+        _ => false,
+    };
+    let is_needed = |id: u32| !b.options.hidden.contains(&id);
+    let of = |found: &dyn Fn(u32) -> bool| b.params.iter().filter(|param| !param.read_only && found(param.id)).map(|param| param.name.as_str()).collect::<Vec<_>>();
+    let lost = of(&|id| is_needed(id) && !places.iter().any(|place| moves(place, id)));
     if !lost.is_empty() {
         let title = say!("窓から動かせないつまみがある", "A parameter cannot be moved in the window");
         return Ok(failed(title, lost.join(", "), say!("どのつまみも、窓のどこかにある", "every parameter is somewhere in the window")));
+    }
+    // put where nobody can reach it
+    let mut size = Look { zoom: 1.0, ..Look::default() };
+    let p = b.create()?;
+    let it = inspector(&*p);
+    // SAFETY: this is passed, as the interface asks. If it is null, only the size is written
+    unsafe { (it.look)(it.this, &raw mut size, null_mut()) };
+    let is_inside = |place: &Place| place.x + place.width <= size.width as f32 + 0.5 && place.y + place.height <= size.height as f32 + 0.5;
+    let outside = of(&|id| places.iter().any(|place| moves(place, id) && !is_inside(place)));
+    if !outside.is_empty() {
+        let title = say!("窓からはみ出しているつまみがある", "A parameter is partly outside the window");
+        return Ok(failed(title, outside.join(", "), say!("窓（{} × {}）の中に収まる", "inside the window ({} x {})", size.width, size.height)));
     }
     Ok(passed(say!("つまみ {} 個", "{} parameters", b.params.len())))
 }

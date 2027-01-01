@@ -112,7 +112,7 @@ fn meter_layout_without_overlap() {
             })
             .collect();
         let face = Face::standard(with(&gauges));
-        assert_eq!(face.meters.iter().map(|m| m.readout).collect::<Vec<_>>(), (0..count).collect::<Vec<_>>());
+        assert_eq!(face.meters.iter().filter_map(|m| m.readout()).collect::<Vec<_>>(), (0..count).collect::<Vec<_>>());
         for (i, meter) in face.meters.iter().enumerate() {
             // the line of the name is included
             let whole = Area { y0: meter.area.y0 - 20.0, ..meter.area };
@@ -123,7 +123,7 @@ fn meter_layout_without_overlap() {
             // a row with a broad one uses the window up to its right edge
             let row: Vec<_> = face.meters.iter().filter(|other| other.area.y0 == meter.area.y0).collect();
             let end = row.iter().fold(0.0_f32, |most, other| most.max(other.area.x1));
-            assert!(row.iter().all(|other| !gauges[other.readout].is_broad()) || end > face.width - 30.0, "{gauges:?}, the row of number {i} does not reach the right edge");
+            assert!(row.iter().all(|other| !gauges[other.readout().unwrap()].is_broad()) || end > face.width - 30.0, "{gauges:?}, the row of number {i} does not reach the right edge");
         }
     }
 }
@@ -140,7 +140,7 @@ fn meter_draws_inside_its_own_place() {
             let paper = Paper { theme: LIGHT, zoom: 1.0, shift: at(200.0, 100.0) };
             let (w, h) = (1200, 600);
             let mut canvas = Canvas::new(w, h, LIGHT.ground);
-            canvas.show(0, window.screen.face.meter(0, &paper, &*window.screen.meters[0]));
+            canvas.show(0, window.screen.face.meter(0, &paper, &*window.screen.meters[0], false));
             let mut dots = vec![0; w * h];
             canvas.paint(|tile| {
                 for y in 0..tile.height {

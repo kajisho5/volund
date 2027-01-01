@@ -593,12 +593,12 @@ example = """
 [U02]
 title = ["窓から動かせないつまみがある", "A parameter cannot be moved in the window"]
 why = [
-  "[[page]] を自分で書くと、そこに書いたつまみだけが窓に並ぶ。書き忘れたものは、DAW の一覧からしか動かせない。",
-  "When you write [[page]] yourself, only the parameters listed there are in the window. One you forgot can be moved only from the list in the DAW.",
+  "[[place]] か [[page]] を自分で書くと、そこに書いたつまみだけが窓に出る。書き忘れたものは、DAW の一覧からしか動かせない。窓の端からはみ出したものも、触れない所が残る。",
+  "When you write [[place]] or [[page]] yourself, only the parameters named there are in the window. One you forgot can be moved only from the list in the DAW, and one that runs over the edge of the window cannot be reached everywhere.",
 ]
 fix = [
-  "足りない ID を、どれかの [[page]] の params に足す。[[page]] を全部消せば、自動で並ぶ。",
-  "Add the missing id to params of a [[page]]. Or remove every [[page]] to have them laid out automatically.",
+  "足りない ID の [[place]] を足すか、どれかの [[page]] の params に足す。わざと出さないなら ui.hidden に書く。全部消せば、自動で並ぶ。",
+  "Add a [[place]] with the missing id, or add it to params of a [[page]]. If you leave it out on purpose, name it in ui.hidden. Without any of them, everything is laid out automatically.",
 ]
 example = """
 [[page]]
@@ -649,14 +649,14 @@ example = [
 ]
 
 [U06]
-title = ["軽い窓と WebView で、見た目が違う", "The light window and the WebView look different"]
+title = ["自由な窓の見た目が、OS によって違う", "The free window looks different from one OS to the next"]
 why = [
-  "軽い窓が知らない書き方を使っているか、VOLUND の描き方が合っていない。",
-  "The page uses something the light window does not know, or VOLUND draws it wrongly.",
+  "自由な窓は、OS ごとに違う WebView が描く。使った書き方の働きが、そのうちのどれかで違う。",
+  "The free window is drawn by a different WebView on each OS. Something the page uses works differently in one of them.",
 ]
 fix = [
-  "標準の部品と、色などの変数だけで書く。自由な見た目が要るなら ui.engine = \"web\" にする。",
-  "Write it with the standard parts and variables such as colors only. For a free design, set ui.engine = \"web\".",
+  "どの WebView でも同じに働く書き方にする。線と文字で作れる窓なら [[place]] で組み立てる。どの OS でも同じ絵になる。",
+  "Use only what works the same in all of them. If lines and text are enough for the window, put it together with [[place]]: that looks the same on every OS.",
 ]
 example = """
 [ui]
