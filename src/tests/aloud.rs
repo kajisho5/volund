@@ -255,6 +255,7 @@ fn aloud_any_wish_at_any_moment() {
                         (desk.values[*param], moved) = (*to, moved + 1);
                     }
                     Act::Press(_) => {}
+                    Act::Fill => unreachable!("only the window hands over sounds"),
                 }
             }
             assert!((0..=2).contains(&held), "{who:?} {wish:?}");
