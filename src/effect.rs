@@ -55,7 +55,7 @@ pub trait Effect: Default + Send + 'static {
     /// How many samples back the oldest input is that can still change the sound now by even one bit, with the latency in it. 0 if only the sample itself counts.
     /// It has to hold wherever the knobs are turned while it plays, and at every tempo, so return the longest. `p` is for the knobs that ask for a restart.
     /// `None`, if nobody can promise that: for a filter, a follower or anything else that only fades away, for what runs by itself since the start, for knobs that the product moves itself, and for random numbers.
-    /// After `reset()` and this many samples, the sound has to be what it would be if it had played from the start of the song. A host uses this to start in the middle (`temper` checks it with S22)
+    /// After `reset()` and this many samples, the sound has to be what it would be if it had played from the start of the song. A host uses this to start in the middle (`temper` checks it with S23)
     fn history(&self, _p: &Self::Params) -> Option<usize> {
         None
     }

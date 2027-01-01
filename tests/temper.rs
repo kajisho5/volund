@@ -15,7 +15,7 @@ use std::path::{Path, PathBuf};
 use std::sync::LazyLock;
 
 /// Every item the host looks at, apart from S02 (which looks at the same things at other rates)
-const HOST: &str = "S01,S03,S04,S05,S06,S07,S08,S09,S10,S11,S12,S13,S16,S17,S18,S19,S20,S21,S22,P01,P02,P03,P06,R01,R05,U02,U04";
+const HOST: &str = "S01,S03,S04,S05,S06,S07,S08,S09,S10,S11,S12,S13,S16,S17,S18,S19,S20,S21,S23,P01,P02,P03,P06,R01,R05,U02,U04";
 /// These cannot be seen in plugins not made with VOLUND, or in products that move their knobs themselves
 const REPLAY: [&str; 3] = ["S16", "S17", "S18"];
 /// In plugins not made with VOLUND, the inside of the window cannot be seen either
@@ -267,7 +267,7 @@ fn fails(name: &str, wanted: &str) {
     let buttons: &[&str] = if name.starts_with("button") { &[] } else { &["S19"] };
     let fingers: &[&str] = if name == "touch_unread" { &[] } else { &["S20"] };
     let letters: &[&str] = if name.starts_with("letters") { &[] } else { &["S21"] };
-    let history: &[&str] = if name.starts_with("history") { &[] } else { &["S22"] };
+    let history: &[&str] = if name.starts_with("history") { &[] } else { &["S23"] };
     assert_eq!(codes(data.at("skipped")), unseen.iter().chain(window).chain(buttons).chain(fingers).chain(letters).chain(history).chain(UNCOUNTED).copied().collect(), "{}", data.pretty());
 }
 
@@ -300,7 +300,7 @@ samples! { BROKEN broken:
     button_uneven "S19",
     button_forgets "P02",
     button_unread "S19",
-    history_short "S22",
+    history_short "S23",
     latency "S03",
     latency_setting "S03",
     leaks "R05",

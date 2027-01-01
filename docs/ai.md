@@ -274,7 +274,7 @@ volund::plugin!(KeyDuck);
 | Forgetting `volund::plugin!`, writing it twice, using `.gain(i)` on a parameter that is not in dB, or building with `cargo` instead of `forge` after changing `volund.toml` | Compilation stops |
 | Something that moves once per call to `process()`, or a value shared by left and right that moves in a loop with channels on the outside | S01, S08 |
 | Coefficients, times or buffer sizes that assume 48 kHz | S02 |
-| `latency()` differs from the real delay, the output is not written, `tail()` is too short, or `history()` promises too few samples | S03, S04, S22 |
+| `latency()` differs from the real delay, the output is not written, `tail()` is too short, or `history()` promises too few samples | S03, S04, S23 |
 | Something `reset()` forgets to clear, an old value still in use after a second `prepare()`, or a value that is not a parameter (earlier settings, something learned by listening) deciding the sound | S05, S09, S10, S16, S18 |
 | Random numbers or the time of day change the sound from one export to the next | S10, S18 |
 | Dividing by `tempo` when it is 0 | S11 |

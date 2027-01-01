@@ -86,7 +86,7 @@ fn make(product: &Scene, words: &[&str], unread: &[&str]) {
         expected.insert("S19".to_string()); // there are no buttons
     }
     if !product.text("src/lib.rs").contains("fn history(") {
-        expected.insert("S22".to_string()); // it does not promise how far back it looks
+        expected.insert("S23".to_string()); // it does not promise how far back it looks
     }
     if !product.text("volund.toml").contains("mpe = true") {
         expected.insert("S20".to_string()); // the fingers cannot move

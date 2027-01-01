@@ -1030,7 +1030,7 @@ typedef struct volund_history {
 - Turn the replay memory off (8.3) or export. Where that memory computes again, the sound can differ below −120 dBFS.
 - "The same" counts 0 and −0 as equal. Which of the two comes out at the end of a rest depends on how the blocks are cut.
 - −1 always: products that take notes (a held note is not in the input), products with a `Job` (6.6) unless it is an export (nobody knows when the answer comes), and products with Auto Gain while it is on, or with `moving`. Without `history()` in the product it is −1 too; for a filter, a follower or a random number there is no honest number, and none for a product that moves its own knobs (`write()`, 7.5). A product whose sound is in C, C++ or Zig (6.9) cannot promise one yet.
-- `temper` tries out a promise with S22.
+- `temper` tries out a promise with S23.
 
 ## 9. The saved format
 
@@ -1511,6 +1511,7 @@ Every command has `--help`, `--json`, `--quiet`, `--lang en|ja` and `-C <folder>
 | `forge` | `--install`, `--uninstall`, `--target`, `--format`, `--debug`, `--no-window`, `--clean` | Builds with cargo and puts the result in `build/` (`build/debug/` with `--debug`). `--install` also puts it where the DAW looks. Does not start if `check` fails |
 | `live` | `--isolate process\|off`, `--ui`, `--remove` | Swaps the code while you develop |
 | `temper` | `--quick`, `--only S01,R03`, `--record` | Runs the checks. `--quick` takes at most 60 seconds. `--record` keeps songs of the current version and their sound (chapter 15) |
+| `gather <report>...` | `--expect linux-x86_64` | Puts the reports that `temper` wrote on several systems side by side, one table for each product (chapter 16) |
 | `listen` | `--file a.wav`, `--set drive=12`, `--input a.wav`, `--compare <WAV or earlier build>`, `--out <folder>` | Measures a finished sound, or the sound of the product (chapter 16) |
 | `repeat <folder>` | `--record`, `--input a.wav`, `--side b.wav`, `--events a.toml`, `--set drive=12`, `--plugin <.clap or .vst3>`, `--out <folder>` | Plays a kept sound again from its saved state and compares it, also on another computer (chapter 16) |
 | `look` | `--set drive=12`, `--theme light\|dark`, `--zoom 2`, `--page 2`, `--out <folder>` | Turns the window into an image (chapter 16) |
@@ -1782,7 +1783,7 @@ The shape of `--json` is the same for all commands. Standard output contains thi
 | S19 | Pressing the buttons in the window | No crash, finite values. The sound after a press differs by less than −120 dBFS between block lengths. The product asks about every button with `cx.pressed()` |
 | S20 | What a finger does to a single note | No crash, finite values. In a product with `audio.mpe`, bending one note changes the sound |
 | S21 | The notes that are sent | The same ones at the same samples at other block sizes and the second time. Every key is pressed and released in turns, and nothing rings after the host has stopped |
-| S22 | Starting `history()` samples before a place | Every sample from that place on is the same as when played from the start, with knobs that stand still and with knobs that move. Skipped if the product promises nothing |
+| S23 | Starting `history()` samples before a place | Every sample from that place on is the same as when played from the start, with knobs that stand still and with knobs that move. Skipped if the product promises nothing |
 
 ### P Parameters and saving (6)
 
@@ -1826,7 +1827,7 @@ The shape of `--json` is the same for all commands. Standard output contains thi
 | F04 | The AAX description (when the SDK is there) | Numbers, categories and layouts are the same as in `volund.lock` |
 | F05 | The Pro Tools checklist | A person fills it in, and every item has a result |
 
-`--quick` runs all of C, and S01, S03, S06, S14, S15, S16, S19, S20, S21, S22, P02, P03, P04, R01, U01, U02 and F01.
+`--quick` runs all of C, and S01, S03, S06, S14, S15, S16, S19, S20, S21, S23, P02, P03, P04, R01, U01, U02 and F01.
 
 ### How things are measured
 
@@ -1846,7 +1847,7 @@ Only what matters for reading the results is written here.
 - S19: presses each one alone, all at once, the same one 3 times in a row, and all of them during rest. Block lengths are 7, 480 and 4096. Products without buttons, and products not made with VOLUND, are skipped. R01 presses each one too, with sound playing.
 - S20: one key is held, and its pitch, its pressure and its slide are moved, one at a time. The pitch has to be heard; the result says which of the other two are. Products without `audio.mpe` are skipped. In products with it, the fingers also move in the song that all other checks play, except S14.
 - S21: 1.5 seconds with keys held and 0.5 seconds without, at tempo 120 and with 4 settings, in blocks of 480, 1, 64 and 4096 samples and of changing lengths, 0 among them. Then the host stops. A product that never sends a note fails. In a `note-effect` the checks that compare sound are skipped, because on silence they would pass without having looked at anything.
-- S22: the default and 4 random settings. Loud, quiet and silent parts come in turns, so that something loud lies just before most places. It starts at 3 cells of the grid, in blocks of 480, 1, and 4096, 33 and 7 samples. Products with a `history()` longer than 30 seconds, and products that move a knob by themselves, are skipped.
+- S23: the default and 4 random settings. Loud, quiet and silent parts come in turns, so that something loud lies just before most places. It starts at 3 cells of the grid, in blocks of 480, 1, and 4096, 33 and 7 samples. Products with a `history()` longer than 30 seconds, and products that move a knob by themselves, are skipped.
 - P03: if the saved values come back unchanged even though the data is broken, it passes.
 - R05: it fails if memory keeps growing every time after the 50th.
 - U04: reads back every text the window drew, with its place. Values are the defaults, both ends, two points in between and every step; all pages and the opened lists are included. Overlap is judged only between different parts.
@@ -2067,6 +2068,43 @@ Not in it: pedals, pitch bend and the movements of each finger, the window, a te
 - `silent` is `true` if nothing but silence came out after `lead`. That would be the same whatever the product does.
 - The replay memory (8.3) is off, and a `Job` of the product waits for its answer, as in a bounce.
 - A folder can come from anyone. The names in it must be files inside it; no plugin is opened because the folder says so; nothing is sent anywhere.
+
+### 16.4 gather
+
+Puts the results of several systems side by side, one table for each product. `temper` tests on one computer; a CI has one report from each of its machines.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="images/figures/gather-en-dark.svg">
+  <img src="images/figures/gather-en-light.svg" width="760" alt="How the results of several systems are put side by side. Each system writes its own report. If a check failed somewhere, the product failed. Otherwise it is asked whether everything is there and about the same thing: the source of the sound, the songs, the systems and the formats. If not, or if the songs were skipped, the product stays undecided. Otherwise it is bit-identical if the songs were so on every system, and within the limit if they were not.">
+</picture>
+
+```bash
+volund temper                                             # on every system. Keep build/temper/report.json
+volund gather reports/ --expect linux-x86_64 macos-aarch64 windows-x86_64
+```
+
+Each word is a report or a folder; in a folder, all the reports in it and in the folders inside are read, and other files are passed over. `--expect` names the systems that have to be there, as `<system>-<cpu>`. Without it, nobody can know that one is missing if no other report tells.
+
+| `result` of a product | Meaning |
+| --- | --- |
+| `bit_identical` | On every system and in every format, the songs on record (S14) were the same to the last bit, and no check failed |
+| `within_limit` | No check failed, but somewhere the songs were only within the limit |
+| `failed` | A check failed somewhere. This is so even if something else is missing |
+| `undecided` | It cannot be said. `reasons` says why |
+
+| `kind` of a reason | Meaning |
+| --- | --- |
+| `failed` | Which check, where, and what was found |
+| `missing` | A system, a format or a check that others have is not there, or a report cannot be read |
+| `unidentified` | A report does not say which source of the sound (`engine`, chapter 13) or which songs it is about |
+| `other_source`, `other_songs` | They are not the same everywhere, so the results are not about the same thing |
+| `twice` | There are two reports from one system |
+| `skipped` | S14 did not run, for example because nothing is on record yet |
+
+- The exit code is 0 if every product is `bit_identical` or `within_limit`, or if `skipped` is the only reason. Otherwise it is 1.
+- `runs` has one row for each system, format and sample rate: how many checks passed, which failed, which were skipped and why, and how the songs were. For people, only the rows with songs or with a failure are shown.
+- A report that cannot be read makes every product `undecided`, because nobody knows which one it was about.
+- For this, `report.json` says where it is from and about what: `system` and `cpu`, and in `products` the `id`, the `version`, the `engine` and `songs` (one number for all the records in `tests/states/`). `engine` is there only if every format has the same. In the result of S14, `same` is `bits` or `limit`.
 
 ## 17. Connecting AI
 

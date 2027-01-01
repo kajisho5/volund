@@ -85,6 +85,10 @@ fn cannot_load(found: &str) -> Verdict {
 
 // ---- S14 the sound of songs from earlier versions ---------------------------
 
+/// For programs too: the same to the last bit, or only within the limit
+fn told_same(how: &str, measured: String) -> Verdict {
+    Verdict { more: vec![("same", how.into())], ..passed(measured) }
+}
 fn same_sound(b: &Bench) -> Done<Verdict> {
     let first = || skipped(pick("前の曲を開けないので、鳴らしていない。先に P04 を直す", "the old songs do not open; fix P04 first"));
     let Ok(records) = songs::read(&b.options.songs) else { return Ok(first()) };
@@ -103,8 +107,8 @@ fn same_sound(b: &Bench) -> Done<Verdict> {
     let Some((_, worst)) = bad.into_iter().next() else {
         return Ok(match () {
             () if count == 0 => nothing_yet(),
-            () if top == 0.0 => passed(say!("{count} 曲。1 ビットも違わない", "{count} songs, bit-identical")),
-            () => passed(say!("{count} 曲。差 およそ {} まで", "{count} songs, differences up to about {}", about(top))),
+            () if top == 0.0 => told_same("bits", say!("{count} 曲。1 ビットも違わない", "{count} songs, bit-identical")),
+            () => told_same("limit", say!("{count} 曲。差 およそ {} まで", "{count} songs, differences up to about {}", about(top))),
         });
     };
     let more = if rest > 0 { say!("。ほか {rest} 曲", "; {rest} more songs") } else { String::new() };

@@ -10,6 +10,7 @@ mod engine;
 mod explain;
 mod files;
 mod forge;
+mod gather;
 mod git;
 mod hash;
 mod header;

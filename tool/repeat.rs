@@ -3,8 +3,6 @@
 
 use crate::cli::{Args, Opt};
 use crate::files::{self, Trouble, from};
-use crate::hash::{hex, sha256};
-use crate::json;
 use crate::listen::{self, Places};
 use crate::lock::{Lock, vst3_id};
 use crate::look::settings;
@@ -222,17 +220,6 @@ impl Render {
     }
 }
 
-/// What is known of the sound in this plug-in, from the record next to it (chapter 13). None if there is no record, or if the file is not the one in it
-fn engine_of(plugin: &Path, id: &str) -> Option<String> {
-    let record = json::read(&fs::read_to_string(engine::place(plugin)).ok()?)?;
-    let file = record.at("file");
-    let binary = fs::read(plugin.parent()?.join(file.at("path").text()?)).ok()?;
-    if file.at("sha256").text() != Some(&hex(&sha256(&binary))) {
-        return None;
-    }
-    record.at("products").list().iter().find(|one| one.at("id").text() == Some(id))?.at("engine").text().map(str::to_string)
-}
-
 /// A folder for what goes between the two processes. It is gone afterwards
 struct Work(PathBuf);
 impl Work {
@@ -351,7 +338,7 @@ fn record(args: &Args, folder: &Path, report: &mut Report) -> Done<()> {
     let text = |key: &str| said.at(key).text().unwrap_or_default().to_string();
     (render.id, render.version, render.state) = (text("id"), text("version"), decode(&text("saved")).unwrap_or_default());
     render.plugin = player.file.extension().unwrap_or_default().to_string_lossy().into_owned();
-    render.engine = engine_of(&player.file, &render.id).unwrap_or_default();
+    render.engine = engine::of_file(&player.file, &render.id).unwrap_or_default();
     render.tail = said.at("tail").whole().and_then(|tail| usize::try_from(tail).ok());
     render.output = Some("output.wav".into());
     for name in copies.iter().map(|(name, _)| *name).chain(["output.wav"]) {
@@ -442,7 +429,7 @@ fn repeat(args: &Args, folder: &Path, report: &mut Report) -> Done<()> {
 
     // What is not as it was when this was recorded
     let plugin = player.file.extension().unwrap_or_default().to_string_lossy().into_owned();
-    let engine = engine_of(&player.file, &render.id);
+    let engine = engine::of_file(&player.file, &render.id);
     let sources = match &engine {
         Some(engine) if !render.engine.is_empty() => if *engine == render.engine { "same" } else { "different" },
         _ => "unknown",

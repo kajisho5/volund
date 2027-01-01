@@ -89,6 +89,15 @@ fn three_products_in_one_file() {
         assert_eq!(mine.iter().filter(|one| text(one, "code") == "F03" && text(one, "state") == "passed").count(), usize::from(cfg!(target_os = "macos")), "{}", report.pretty());
     }
 
+    // which products and which sound this was, for the table of several computers
+    let here = format!("{}-{}", std::env::consts::OS, std::env::consts::ARCH);
+    assert_eq!((text(&report, "system").to_string() + "-" + text(&report, "cpu"), report.at("products").list().iter().map(|one| text(one, "engine").to_string()).collect::<Vec<_>>()), (here.clone(), own.to_vec()));
+    let data = top.json(&["gather", "all/build/temper", "--expect", &here], 0);
+    let all = data.at("products").list();
+    assert_eq!(all.iter().map(|one| text(one, "result")).collect::<Vec<_>>(), ["bit_identical"; 3], "{}", data.pretty());
+    let data = top.json(&["gather", "all/build/temper", "--expect", "plan9-mips"], 1);
+    assert!(data.at("products").list().iter().all(|one| text(one, "result") == "undecided"), "{}", data.pretty());
+
     // a mistake in one of them is shown with its place
     top.put("echo/src/lib.rs", format!("{}\nfn wrong() -> f32 {{ \"\" }}\n", top.text("echo/src/lib.rs")));
     let data = run(&top, &["forge"], 4);

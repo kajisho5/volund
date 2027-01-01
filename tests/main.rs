@@ -20,6 +20,7 @@ mod listen;
 mod look;
 mod new;
 mod project;
+mod gather;
 mod repeat;
 mod scene;
 mod strict;

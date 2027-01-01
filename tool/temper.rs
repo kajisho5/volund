@@ -15,7 +15,7 @@ use crate::songs::{self, Record};
 use crate::suite::{self, Package, Part};
 use crate::text::{is_english, pick, say};
 use crate::value::{Value, table};
-use crate::{AS_HOST, check, forge, install};
+use crate::{AS_HOST, check, engine, forge, install};
 use std::env;
 use std::ffi::OsString;
 use std::fs::{File, TryLockError};
@@ -28,18 +28,18 @@ use std::time::{Duration, Instant};
 
 const CODES: [&str; 51] = [
     "C01", "C02", "C03", "C04", "C05", "C06", "C07", //
-    "S01", "S02", "S03", "S04", "S05", "S06", "S07", "S08", "S09", "S10", "S11", "S12", "S13", "S14", "S15", "S16", "S17", "S18", "S19", "S20", "S21", "S22", //
+    "S01", "S02", "S03", "S04", "S05", "S06", "S07", "S08", "S09", "S10", "S11", "S12", "S13", "S14", "S15", "S16", "S17", "S18", "S19", "S20", "S21", "S23", //
     "P01", "P02", "P03", "P04", "P05", "P06", "R01", "R02", "R03", "R04", "R05", //
     "U01", "U02", "U03", "U04", "U05", "U06", "F01", "F02", "F03", "F04", "F05",
 ];
 /// What --quick looks at, besides all of C
-const QUICK: [&str; 17] = ["S01", "S03", "S06", "S14", "S15", "S16", "S19", "S20", "S21", "S22", "P02", "P03", "P04", "R01", "U01", "U02", "F01"];
+const QUICK: [&str; 17] = ["S01", "S03", "S06", "S14", "S15", "S16", "S19", "S20", "S21", "S23", "P02", "P03", "P04", "R01", "U01", "U02", "F01"];
 
 /// Items other than S02 are looked at with the first rate. S02 compares the sound at the last rate with the sound at half that rate
 const RATES: [u32; 6] = [48000, 44100, 88200, 96000, 176_400, 192_000];
 /// Of the items the host looks at, those that S02 also looks at with every rate
 const SOUND: [&str; 23] = [
-    "S01", "S03", "S04", "S05", "S06", "S07", "S08", "S09", "S10", "S11", "S12", "S13", "S16", "S17", "S18", "S19", "S20", "S21", "S22", "P01", "P02",
+    "S01", "S03", "S04", "S05", "S06", "S07", "S08", "S09", "S10", "S11", "S12", "S13", "S16", "S17", "S18", "S19", "S20", "S21", "S23", "P01", "P02",
     "P03", "P06",
 ];
 /// These measure time, so they do not run at the same time as other items
@@ -157,8 +157,30 @@ pub fn run(args: &Args, report: &mut Report) -> Done<()> {
         report.skip(code, if is_all { reason } else { format!("{}: {reason}", folders.join(", ")) });
     }
     report.summary = summaries.join(" / ");
+    report.extra = identity(&package, &files);
     write(&package.root, &results, report);
     Ok(())
+}
+/// Whose results these are and from where, so that `gather` can put those of several computers side by side
+fn identity(package: &Package, files: &Files) -> Vec<(&'static str, Value)> {
+    let products = package.parts.iter().map(|Part { project, folder, .. }| {
+        let mut one = table([("id", project.id.as_str().into()), ("version", project.version.as_str().into())]);
+        if package.is_suite {
+            one.set("folder", folder.as_str().into());
+        }
+        // Only if all the formats have the same sound in them
+        let mut engines = files.iter().map(|(_, file)| engine::of_file(file, &project.id));
+        if let Some(Some(first)) = engines.next()
+            && engines.all(|other| other.as_ref() == Some(&first))
+        {
+            one.set("engine", first.into());
+        }
+        if let Some(songs) = songs::digest(&project.root.join(songs::FOLDER)) {
+            one.set("songs", songs.into());
+        }
+        one
+    });
+    vec![("system", env::consts::OS.into()), ("cpu", env::consts::ARCH.into()), ("products", Value::List(products.collect()))]
 }
 /// In a suite, the place of a problem begins with the folder of the product
 fn name_product(package: &Package, part: &Part, problems: &mut [Problem]) {
@@ -182,7 +204,7 @@ fn only(text: &str, report: &mut Report) -> Done<Vec<&'static str>> {
     let unknown: Vec<&str> = asked.iter().map(String::as_str).filter(|word| !is_code(word)).collect();
     if !unknown.is_empty() {
         let title = say!("知らない番号：{}", "unknown check: {}", unknown.join(pick("、", ", ")));
-        let expected = pick("C01〜C07、S01〜S22、P01〜P06、R01〜R05、U01〜U06、F01〜F05", "C01-C07, S01-S22, P01-P06, R01-R05, U01-U06, F01-F05");
+        let expected = pick("C01〜C07、S01〜S21、S23、P01〜P06、R01〜R05、U01〜U06、F01〜F05", "C01-C07, S01-S21, S23, P01-P06, R01-R05, U01-U06, F01-F05");
         return report.stop(USAGE, Problem::new("usage", title).expected(expected));
     }
     Ok(CODES.into_iter().filter(|code| asked.iter().any(|word| word == code)).collect())
@@ -318,7 +340,7 @@ impl Outcome {
         if let Some(rate) = self.rate {
             out.set("rate", (rate as usize).into());
         }
-        for key in ["state", "title", "found", "expected", "why", "measured"] {
+        for key in ["state", "title", "found", "expected", "why", "measured", "same"] {
             if let Some(text) = self.said.at(key).text() {
                 out.set(key, text.into());
             }

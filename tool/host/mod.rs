@@ -67,7 +67,7 @@ fn open(b: &Bench) -> Done<Verdict> {
 }
 
 /// The checks that compare sound. On silence they would pass without having looked at anything
-const SOUND: [&str; 17] = ["S01", "S02", "S03", "S04", "S05", "S06", "S08", "S09", "S10", "S12", "S13", "S14", "S15", "S17", "S18", "S20", "S22"];
+const SOUND: [&str; 17] = ["S01", "S02", "S03", "S04", "S05", "S06", "S08", "S09", "S10", "S12", "S13", "S14", "S15", "S17", "S18", "S20", "S23"];
 
 /// Checks one item, prints the result, and then closes the plug-in. Even if closing crashes, the result stays
 fn examine(path: &Path, code: &str, check: Check, options: Options) -> Done<()> {

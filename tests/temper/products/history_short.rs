@@ -1,4 +1,4 @@
-//! S22: promises to look back one sample less than it does
+//! S23: promises to look back one sample less than it does
 
 mod delay;
 

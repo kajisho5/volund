@@ -1,4 +1,4 @@
-//! S22: how far before a place a host has to start to get the same sound there (docs/spec.md 8.4). Plays from the start of a song and from the middle, and compares every sample
+//! S23: how far before a place a host has to start to get the same sound there (docs/spec.md 8.4). Plays from the start of a song and from the middle, and compares every sample
 
 use super::bench::{Bench, Sound, Take, play_in};
 use super::check::{Items, Verdict, failed, passed, skipped};
@@ -9,7 +9,7 @@ use crate::songs::Move;
 use crate::text::say;
 use volund::glue::abi::History;
 
-pub const ITEMS: Items = &[("S22", history)];
+pub const ITEMS: Items = &[("S23", history)];
 
 const LONGEST: f64 = 30.0; // seconds
 const CELL: usize = 32; // a host starts at the start of a cell

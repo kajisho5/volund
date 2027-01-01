@@ -1,7 +1,7 @@
 //! The songs saved with released versions, and the fingerprints of their sound (tests/states/<version>.toml). The rules are in docs/spec.md, chapter 15
 
 use crate::files;
-use crate::hash::sha256;
+use crate::hash::{hex, sha256};
 use crate::text::{pick, say};
 use crate::toml;
 use crate::value::Value;
@@ -132,6 +132,18 @@ pub fn read(folder: &Path) -> Result<Vec<Record>, String> {
     }
     records.sort_by_key(|record| order(&record.version));
     Ok(records)
+}
+
+/// One number for all the records in folder, so that results from several computers can be compared. None if there is no record, or if one cannot be read
+pub fn digest(folder: &Path) -> Option<String> {
+    let mut all = Vec::new();
+    for path in files::list(folder).ok()?.into_iter().filter(|path| path.extension().is_some_and(|end| end == "toml")) {
+        for part in [path.file_name()?.to_string_lossy().into_owned(), fs::read_to_string(&path).ok()?.replace("\r\n", "\n")] {
+            all.extend((part.len() as u64).to_le_bytes());
+            all.extend(part.into_bytes());
+        }
+    }
+    (!all.is_empty()).then(|| hex(&sha256(&all)))
 }
 
 /// If it is no good, the line and the reason

@@ -1087,6 +1087,43 @@ fn probe(english: bool) -> (Paper, Say) {
 
 // ---- What --install does with what is already there (docs/spec.md, chapter 13) ----
 
+/// The results of several systems side by side (docs/spec.md 16.4)
+fn gather(english: bool) -> (Paper, Say) {
+    let mut to = Paper::new(english, 268.0);
+    let (left, join, first) = (150.0, 190.0, 230.0);
+    let (top, step) = (64.0, 44.0);
+    let middle = top + step;
+    to.note(Say("環境ごとの報告", "A report from each system"), at(EDGE, 30.0), Left);
+    for (i, name) in ["Linux", "macOS", "Windows"].into_iter().enumerate() {
+        let y = top + step * i as f32;
+        to.text(Say(name, name), at(EDGE, y + 5.0), BODY, 1.0, Left);
+        let way = format!("M{left} {y}H{join}V{middle}H{first}");
+        to.line(&way, BOLD, 1.0);
+        to.flow(&way, 7.5, 3.0, i as f32 * 0.6);
+    }
+    let asks = [
+        (first, Say("落ちた検査は", "Did a check fail?"), Say("", ""), Say("ある", "Yes"), Say("不合格", "Failed")),
+        (first + 150.0, Say("そろっているか", "All there, all the same?"), Say("ソース、曲、環境、形式", "source, songs, systems, formats"), Say("いいえ", "No"), Say("決められない", "Undecided")),
+        (first + 352.0, Say("曲は完全に同じか", "Songs to the bit?"), Say("", ""), Say("いいえ", "No"), Say("許した差の中", "Within the limit")),
+    ];
+    let low = middle + 92.0;
+    for (x, ask, more, no, end) in asks {
+        to.dot(at(x, middle), 7.5);
+        to.head(ask, at(x, middle - 34.0), Left);
+        to.note(more, at(x, middle - 16.0), Left);
+        to.line(&format!("M{x} {middle}V{low}"), THIN, 0.6);
+        to.note(no, at(x + 12.0, middle + 50.0), Left);
+        to.head(end, at(x, low + 24.0), Left);
+    }
+    let last = asks[2].0;
+    let end = last + 150.0;
+    to.line(&format!("M{first} {middle}H{end}"), BOLD, 1.0);
+    to.dot(at(end, middle), 7.5);
+    to.head(Say("1 ビットも違わない", "Bit-identical"), at(end, middle + 30.0), Right);
+    to.note(Say("曲を見ていないときも、「決められない」", "If the songs were skipped, it is undecided too"), at(asks[1].0, low + 46.0), Left);
+    (to, Say("いくつもの環境の結果を並べる", "The results of several systems side by side"))
+}
+
 /// How far before a place to start (docs/spec.md 8.4)
 fn history(english: bool) -> (Paper, Say) {
     let mut to = Paper::new(english, 268.0);
@@ -2254,7 +2291,7 @@ fn replay(english: bool) -> (Paper, Say) {
 }
 
 type Figure = fn(bool) -> (Paper, Say);
-const FIGURES: [(&str, Figure); 46] = [("history", history), ("repeat", repeat), ("engine", engine), ("pedals", pedals), ("place", place), ("laid", laid), ("assets", assets), ("program", program), ("pieces", pieces), ("over", over), ("blueprint", blueprint), ("freeze", freeze), ("make", make), ("alone", alone), ("foot", foot), ("focus", focus), ("guard", guard), ("suite", suite), ("core", other), ("library", library), ("windowless", windowless), ("install", install), ("listen", listen), ("probe", probe), ("inside", inside), ("paths", paths), ("notes", notes), ("keys", keys), ("fingers", fingers), ("sending", sending), ("weight", weight), ("rests", rests), ("replay", replay), ("job", job), ("saved", saved), ("touch", touch), ("press", press), ("sounds", sounds), ("letters", letters_from), ("meters", meters), ("change", change), ("button", button), ("piece", piece), ("list", list), ("sheath", sheath), ("knob", knob)];
+const FIGURES: [(&str, Figure); 47] = [("gather", gather), ("history", history), ("repeat", repeat), ("engine", engine), ("pedals", pedals), ("place", place), ("laid", laid), ("assets", assets), ("program", program), ("pieces", pieces), ("over", over), ("blueprint", blueprint), ("freeze", freeze), ("make", make), ("alone", alone), ("foot", foot), ("focus", focus), ("guard", guard), ("suite", suite), ("core", other), ("library", library), ("windowless", windowless), ("install", install), ("listen", listen), ("probe", probe), ("inside", inside), ("paths", paths), ("notes", notes), ("keys", keys), ("fingers", fingers), ("sending", sending), ("weight", weight), ("rests", rests), ("replay", replay), ("job", job), ("saved", saved), ("touch", touch), ("press", press), ("sounds", sounds), ("letters", letters_from), ("meters", meters), ("change", change), ("button", button), ("piece", piece), ("list", list), ("sheath", sheath), ("knob", knob)];
 
 // ---- A window put together by hand (docs/spec.md 11.2) ----
 

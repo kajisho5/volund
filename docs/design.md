@@ -429,7 +429,7 @@ A host that exports one passage, or prepares the sound of a track ahead of time,
 | Why not use the tail or `memory()` | A number of its own, in samples | The tail says how long something can be heard after the input. `memory()` allows a difference below −120 dB. Neither says that the sound is the same |
 | What if the product cannot say | "Unknown" is an answer, and it is the default | An ordinary filter fades away without ever ending. A guess would be believed |
 | Who adds what the common frame needs | VOLUND | The product does not know how long a knob is joined, or that a change waits for the next cell |
-| How is the promise kept honest | S22 starts at the promised place and compares every sample | One sample too few is found |
+| How is the promise kept honest | S23 starts at the promised place and compares every sample | One sample too few is found |
 
 ## 8. Formats and numbers
 
@@ -652,7 +652,7 @@ Out of 3 proposals shown as images, the one drawn with lines only was chosen. It
 - **The sound of songs from previous versions is protected.** At every release, songs and fingerprints of their sound are kept. If a change alters the sound of earlier songs it stops, and if you meant it, a person approves. Because the sound is bit-identical on every OS (chapter 7), one record works everywhere.
 - **The checks themselves are checked.** Each has an example that is broken on purpose. If it is not found, that is a failure of VOLUND.
 
-With the 3 checks of chapter 14 (S22, F06, F07) there will be 53. They are added when they are made.
+With the 3 checks of chapter 14 (S22, F06, F07) there will be 54. They are added when they are made.
 
 Many of these found real bugs in the products VOLUND grew out of (confirmed). Examples: endless loops on abnormal values, reverb that remains after a stop, results that change with every export, races that appear only on macOS on ARM.
 
@@ -666,6 +666,16 @@ To find out whether a product sounds the same on another computer, a render is k
 - Each time, the product runs in a new process, so nothing can be left over from before. The second pass is there because a DAW loads states into a product that has already played.
 - "The same", "different", "not compared" and "cannot play" are four answers. Without a sound to compare with, and with silence, it says so and never "the same".
 - It is only about one product. How plugins are connected, and the history of a song, belong to the DAW.
+
+To find out whether a product is the same on every system, each of them tests it and writes a report, and `volund gather` puts them side by side (16.4 of the specification).
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="images/figures/gather-en-dark.svg">
+  <img src="images/figures/gather-en-light.svg" width="760" alt="How the results of several systems are put side by side. Each system writes its own report. If a check failed somewhere, the product failed. Otherwise it is asked whether everything is there and about the same thing: the source of the sound, the songs, the systems and the formats. If not, or if the songs were skipped, the product stays undecided. Otherwise it is bit-identical if the songs were so on every system, and within the limit if they were not.">
+</picture>
+
+- The result of a table like this is believed without reading it. So "the same" is said only when everything is there: every system, every format, the same source and the same songs. In all other cases it says what is missing.
+- It does not play anything. Each system has compared itself with the songs on record, and those are one file for all.
 
 ### 12.1 When a bug is found
 
