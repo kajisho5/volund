@@ -25,10 +25,11 @@ The first release.
 - Measure how your plugin sounds, or any finished sound, with `volund listen`: level, distortion, frequency response, aliasing, clicks and more.
 - Tell two builds apart that have the same version: a record next to each plugin says which source its sound was made from.
 - Keep a sound with the state, the moves and the notes that made it, and play it again on another computer to see whether it is the same to the last bit: `volund repeat`.
+- Play a product from a host of your own: `examples/host` is a small one for CLAP, with the order of the calls and the thread of each.
 - Let a host start in the middle of a song and get the same sound to the last bit: a product can promise how many samples back it looks (`history()`), the host can ask for it, and S23 tries it out.
 - Put the test results of several systems side by side: `volund gather` makes a table for each product, and says "bit-identical" only if nothing failed, was skipped or is missing.
 - Let a preset carry numbers that are not knobs: a `[[saved]]` row with `preset = true` goes into it. `volund.lock` records how many numbers each row has, and `volund check` stops a change that saved songs could not be read with.
-- Put several products into one file per format. Every host lists each of them, and the file is hardly larger than that of one product.
+- Put several products into one file per format. Every host lists each of them, and the file is hardly larger than that of one product. Products written in C, C++ and Zig can go in too.
 - Leave the window out for games and other programs with `volund forge --no-window`. The file gets about 40 % smaller, and the sound is the same.
 - Make a program that runs without a DAW, for Windows, macOS and Linux, with `volund forge --format app`. It has the same window and the same sound as the plugin, and a row below the window for choosing the devices.
 - Write a blueprint before the code: `volund docs blueprint` shows how, with tables that leave no case out and a test that visits them all.

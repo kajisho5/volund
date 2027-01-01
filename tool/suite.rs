@@ -4,7 +4,9 @@ use crate::check;
 use crate::code;
 use crate::files::{self, At, Trouble, from};
 use crate::forge::unpack;
+use crate::header;
 use crate::lock::Lock;
+use crate::object::Object;
 use crate::project::{self, FILE, Project};
 use crate::report::{Done, FAILED, Problem, Report, Stop, USAGE};
 use crate::rules::{Rule, Source, is_text, outside};
@@ -12,6 +14,7 @@ use crate::source;
 use crate::text::{pick, say};
 use crate::toml;
 use crate::value::{Table, Value, quoted};
+use std::collections::BTreeSet;
 use std::fs;
 use std::path::{Component, Path, PathBuf};
 
@@ -112,11 +115,6 @@ fn open(root: &Path, report: &mut Report) -> Done<Package> {
     let text = |key: &str| read.at(key).text().unwrap_or_default().to_string();
     let (id, name, version) = (text("id"), text("name"), text("version"));
     let (products, bad) = check::several(&folders, report);
-    for (folder, _, _) in products.iter().filter(|one| one.1.foreign) {
-        let title = say!("{folder} は、音をほかの言語で書いた製品。まだ、まとまりに入れられない", "the sound of {folder} is written in another language; a suite cannot hold it yet");
-        let fix = say!("suite.products から消し、そのフォルダで volund forge をかける", "remove it from suite.products and run volund forge in its folder");
-        report.problem(Problem::new("C01", title).at(FILE, None).fix(fix));
-    }
     let failed = report.errors() - before;
     if failed > 0 {
         let names = if bad.is_empty() { FILE.to_string() } else { bad.join(", ") };
@@ -161,22 +159,41 @@ pub fn workshop(build: &Path) -> PathBuf {
 pub fn write(package: &Package, build: &Path) -> Result<(), Trouble> {
     let top = workshop(build);
     unpack(&top.join("volund"), &source::manifest())?;
-    let mut names: Vec<String> = vec!["volund".to_string(), "suite".to_string()];
-    let (mut needs, mut list) = (String::new(), String::new());
+    let mut names: Vec<String> = ["volund".to_string(), "suite".to_string()].into_iter().chain(package.parts.iter().enumerate().map(|(i, part)| core_name(i, &part.project))).collect();
+    let (mut needs, mut list, mut cores) = (String::new(), String::new(), Vec::new());
     for (i, part) in package.parts.iter().enumerate() {
         let home = top.join(format!("p{i}"));
-        let (name, text) = manifest(&part.project.root, &names)?;
+        let (name, text) = manifest(&part.project, Use::Product, &names)?;
         needs += &format!("p{i} = {{ package = {}, path = \"p{i}\" }}\n", quoted(&name));
         list += &format!("    ::p{i}::VOLUND, // {}. If it is missing, write volund::plugin!(YourType); at the end of its src/lib.rs\n", part.folder);
         names.push(name);
         files::put(&home.join(MANIFEST), text.as_bytes(), false)?;
         files::put(&home.join(FILE), &part.project.data, false)?; // build/volund.rs compares itself with it
-        files::put(&home.join("build").join("volund.rs"), code::code(&part.project, &part.lock).as_bytes(), false)?;
+        let own = code::code(&part.project, &part.lock).replace(&format!("fn {ENTRY}("), &format!("#[link_name = \"{}{ENTRY}\"]\n        fn {ENTRY}(", front(i)));
+        files::put(&home.join("build").join("volund.rs"), own.as_bytes(), false)?;
+        if part.project.foreign {
+            files::put(&home.join("build.rs"), passes("../", &format!("p{i}.txt")).as_bytes(), false)?;
+            let home = core(build, i);
+            copy(&part.project.root, &home, build)?;
+            let (_, text) = manifest(&part.project, Use::Core(i), &names)?;
+            files::put(&home.join(MANIFEST), text.as_bytes(), false)?;
+            files::put(&home.join(NOTHING), b"", false)?;
+            files::put(&home.join("build").join("core.h"), header::finished(&header::header(&part.project)).as_bytes(), false)?;
+            files::put(&home.join("build").join("volund.h"), header::PARTS.as_bytes(), false)?;
+            cores.push(format!("\"c{i}\""));
+        }
+    }
+    let script = top.join("build.rs");
+    if cores.is_empty() {
+        files::remove(&script)?;
+    } else {
+        files::put(&script, passes("", LINKER).as_bytes(), false)?;
     }
     let own = format!(
         "# Made by volund forge\n[package]\nname = \"suite\"\nversion = {}\nedition = \"2024\"\npublish = false\n\n[lib]\ncrate-type = [\"cdylib\"]\n\n\
-         [dependencies]\nvolund = {{ path = \"volund\" }}\n{needs}\n[profile.release]\ncodegen-units = 1\nstrip = \"symbols\"\n\n[workspace]\n",
-        quoted(&package.version)
+         [dependencies]\nvolund = {{ path = \"volund\" }}\n{needs}\n[profile.release]\ncodegen-units = 1\nstrip = \"symbols\"\n\n[workspace]\nmembers = [{}]\n",
+        quoted(&package.version),
+        cores.join(", ")
     );
     files::put(&top.join(MANIFEST), own.as_bytes(), false)?;
     files::put(&top.join("src").join("lib.rs"), format!("//! Made by volund forge\n\nvolund::suite![\n{list}];\n").as_bytes(), false)?;
@@ -193,31 +210,50 @@ pub fn keep(package: &Package, build: &Path) -> Result<(), Trouble> {
     files::put(&package.root.join(LOCK), &fs::read(&made).at(&made)?, false).map(|_| ())
 }
 
-/// The Cargo.toml of a product, as a library that the suite brings in. Returns the name of the package too, which differs from those already taken
-fn manifest(root: &Path, taken: &[String]) -> Result<(String, String), Trouble> {
+/// What the Cargo.toml of a product becomes
+enum Use {
+    Product,     // a library that the suite brings in
+    Core(usize), // only its build.rs, which compiles the other language
+}
+
+/// The Cargo.toml of a product for this use. Returns the name of the package too, which differs from those already taken
+fn manifest(project: &Project, what: Use, taken: &[String]) -> Result<(String, String), Trouble> {
+    let (root, is_core) = (&project.root, matches!(what, Use::Core(_)));
     let file = root.join(MANIFEST);
     let text = fs::read_to_string(&file).at(&file)?;
     let wrong = |wrong: toml::Wrong| std::io::Error::other(say!("{0} 行目を読めない：{1}", "cannot read line {0}: {1}", wrong.line, pick(wrong.why.0, wrong.why.1)));
     let mut top = toml::read(&text.replace("\r\n", "\n")).map_err(wrong).at(&file)?;
-    // what belongs to building it on its own
-    top.items.retain(|item| ["package", "lib", "dependencies", "build-dependencies", "target", "features", "lints"].contains(&item.key.as_str()));
+    // not what belongs to building it on its own, and no rules for the code in Rust of a core: it has none
+    top.items.retain(|item| ["package", "lib", "dependencies", "build-dependencies", "target", "features", "lints"].contains(&item.key.as_str()) && !(is_core && item.key == "lints"));
     let mut name = "product".to_string();
     for item in &mut top.items {
         let Value::Table(table) = &mut item.value else { continue };
         match item.key.as_str() {
             "package" => {
                 name = table.get("name").and_then(Value::text).unwrap_or(&name).to_string();
-                while taken.contains(&name) {
-                    name += "-2";
+                if let Use::Core(i) = what {
+                    name = core_name(i, project);
+                } else {
+                    while taken.contains(&name) {
+                        name += "-2";
+                    }
                 }
                 put(table, "name", name.as_str().into());
                 let script = table.get("build").and_then(Value::text).unwrap_or("build.rs").to_string();
-                if root.join(&script).is_file() {
+                if project.foreign && !is_core {
+                    // its own runs as a core. This one says what that one said for the code in Rust
+                    put(table, "build", "build.rs".into());
+                    table.items.retain(|item| item.key != "links");
+                } else if root.join(&script).is_file() {
                     put(table, "build", place(root, &script));
                 }
                 table.items.retain(|item| !["workspace", "readme", "license-file"].contains(&item.key.as_str()));
             }
-            "dependencies" | "build-dependencies" => bring(table, root),
+            "dependencies" | "build-dependencies" => {
+                table.items.retain(|need| !is_core || need.key != "volund"); // its build.rs does without
+                bring(table, root);
+            }
+            "lib" if is_core => *table = Table::default(),
             "target" => {
                 for system in &mut table.items {
                     let Value::Table(system) = &mut system.value else { continue };
@@ -236,7 +272,7 @@ fn manifest(root: &Path, taken: &[String]) -> Result<(String, String), Trouble> 
         _ => Table::default(),
     };
     let source = library.get("path").and_then(Value::text).unwrap_or("src/lib.rs").to_string();
-    put(&mut library, "path", place(root, &source));
+    put(&mut library, "path", if is_core { NOTHING.into() } else { place(root, &source) });
     put(&mut library, "crate-type", Value::List(vec!["rlib".into()]));
     put(&mut top, "lib", Value::Table(library));
     let rows: String = top.items.iter().map(|item| format!("{} = {}\n", quoted(&item.key), inline(&item.value))).collect();
@@ -271,4 +307,186 @@ fn inline(value: &Value) -> String {
         Value::Table(table) => format!("{{ {} }}", join(table.items.iter().map(|item| format!("{} = {}", quoted(&item.key), inline(&item.value))).collect())),
         value => value.to_string(),
     }
+}
+
+// ---- Products whose sound is in another language. cargo does not pass what their build.rs makes on to the suite, and all of them use the same names.
+// So each build.rs runs first, on a copy of the product, and its object files go into the suite with a name of their own before each of their names ----
+
+/// The function that every one of them has
+const ENTRY: &str = "volund_core_entry";
+/// Where the parts for the linker are, and which they are, for each system
+const CORES: &str = "cores";
+const LINKER: &str = "link.txt";
+/// The source of a core for Rust: an empty file
+const NOTHING: &str = "nothing.rs";
+
+/// What goes before the names of this product
+fn front(i: usize) -> String {
+    format!("volund_p{i}_")
+}
+/// What its package is called. cargo says this name when its build.rs fails
+pub fn core_name(i: usize, product: &Project) -> String {
+    let own = product.id.rsplit('.').next().unwrap_or_default();
+    format!("core-{i}-{}", own.replace(|c: char| !c.is_ascii_alphanumeric(), "-"))
+}
+/// The copy of a product, in which its build.rs runs
+pub fn core(build: &Path, i: usize) -> PathBuf {
+    workshop(build).join(format!("c{i}"))
+}
+
+/// Makes `to` the same as the folder of the product, without what is made there. `build` is the folder that `to` is in
+fn copy(from: &Path, to: &Path, build: &Path) -> Result<(), Trouble> {
+    let made = [fs::canonicalize(build).at(build)?];
+    let (mut files, mut old) = (Vec::new(), Vec::new());
+    collect(from, "", &mut made.to_vec(), &mut files)?;
+    if to.is_dir() {
+        collect(to, "", &mut Vec::new(), &mut old)?;
+    }
+    let own = [MANIFEST, LOCK, NOTHING];
+    for inside in old.iter().filter(|inside| !own.contains(&inside.as_str()) && !files.contains(inside)) {
+        files::remove(&to.join(inside))?;
+    }
+    for inside in files.iter().filter(|inside| !own.contains(&inside.as_str())) {
+        let path = from.join(inside);
+        files::put(&to.join(inside), &fs::read(&path).at(&path)?, runs(&path))?;
+    }
+    Ok(())
+}
+/// All files below `top`, seen from there. At the top itself, not what is made there, and nothing hidden. `seen` are the folders it does not go into:
+/// those it is in already, so as not to go around in circles
+fn collect(top: &Path, inside: &str, seen: &mut Vec<PathBuf>, found: &mut Vec<String>) -> Result<(), Trouble> {
+    let folder = top.join(inside);
+    let real = fs::canonicalize(&folder).at(&folder)?;
+    if seen.contains(&real) {
+        return Ok(());
+    }
+    seen.push(real);
+    for path in files::list(&folder).at(&folder)? {
+        let name = from(top, &path);
+        if path.is_file() {
+            found.push(name);
+        } else if path.is_dir() && !(inside.is_empty() && check::is_made(&name)) {
+            collect(top, &name, seen, found)?;
+        }
+    }
+    seen.pop();
+    Ok(())
+}
+#[cfg(unix)]
+fn runs(path: &Path) -> bool {
+    fs::metadata(path).is_ok_and(|about| std::os::unix::fs::PermissionsExt::mode(&about.permissions()) & 0o111 != 0)
+}
+#[cfg(not(unix))]
+fn runs(_: &Path) -> bool {
+    false
+}
+
+/// The files that the build.rs of a core looked at. What was copied is named by its place in the product
+pub fn originals(used: Vec<PathBuf>, build: &Path, i: usize, product: &Path) -> Vec<PathBuf> {
+    let home = core(build, i);
+    let back = |path: PathBuf| match path.strip_prefix(&home) {
+        Ok(inside) if inside == Path::new(NOTHING) || inside == Path::new(MANIFEST) => None,
+        Ok(inside) if !inside.starts_with("build") => Some(product.join(inside)),
+        _ => Some(path), // core.h and volund.h, or a file from somewhere else
+    };
+    used.into_iter().filter_map(back).collect()
+}
+
+/// What one build.rs said, for the linker and for the code in Rust, in its order
+#[derive(Default)]
+struct Said {
+    linker: Vec<Word>,
+    code: Vec<String>,
+}
+enum Word {
+    Line(String),
+    File(PathBuf, Vec<u8>), // it goes to the linker as it is, unless it is an object file
+}
+
+/// Reads what a build.rs printed in `home`. Places are written from the root of the computer, because the suite is linked from another folder
+fn listen(said: &str, home: &Path) -> Said {
+    let mut out = Said::default();
+    let place = |path: &str| home.join(path).display().to_string();
+    let search = |value: &str| match value.split_once('=') {
+        Some((kind, path)) => format!("rustc-link-search={kind}={}", place(path)),
+        None => format!("rustc-link-search={}", place(value)),
+    };
+    for line in said.lines() {
+        let Some((key, value)) = line.strip_prefix("cargo::").or(line.strip_prefix("cargo:")).and_then(|line| line.split_once('=')) else { continue };
+        match key {
+            "rustc-link-arg" | "rustc-link-arg-cdylib" | "rustc-cdylib-link-arg" => {
+                let file = home.join(value);
+                let folder = value.strip_prefix("-L").filter(|path| !path.is_empty() && home.join(path).is_dir());
+                out.linker.push(match (fs::read(&file), folder) {
+                    (Ok(data), _) => Word::File(file, data),
+                    (_, Some(path)) => Word::Line(format!("rustc-link-arg=-L{}", place(path))),
+                    _ => Word::Line(format!("rustc-link-arg={value}")),
+                });
+            }
+            "rustc-link-lib" => out.linker.push(Word::Line(format!("{key}={value}"))),
+            "rustc-link-search" => out.linker.push(Word::Line(search(value))),
+            "rerun-if-changed" => out.linker.push(Word::Line(format!("{key}={}", place(value)))),
+            "rustc-flags" => {
+                // cargo takes only -l and -L here, with the name behind it or as the next word
+                let mut words = value.split_whitespace();
+                while let Some(word) = words.next() {
+                    let (flag, name) = word.split_at(word.len().min(2));
+                    let name = if name.is_empty() { words.next().unwrap_or_default() } else { name };
+                    out.linker.push(Word::Line(if flag == "-L" { search(name) } else { format!("rustc-link-lib={name}") }));
+                }
+            }
+            "rustc-env" | "rustc-cfg" | "rustc-check-cfg" => out.code.push(format!("{key}={value}")),
+            _ => {} // for cargo, which has read it already
+        }
+    }
+    out
+}
+
+/// Passes what the build.rs of each core said to the linker of the suite, for one system. `said` has the number of the product, its folder and the text.
+/// Returns what is wrong with a product, if it cannot go in
+pub fn join(build: &Path, triple: &str, said: &[(usize, &str, String)]) -> Result<Option<Problem>, Trouble> {
+    let place = workshop(build).join(CORES).join(triple);
+    let (mut lines, mut kept) = (String::new(), vec![place.join(LINKER)]);
+    for (i, folder, said) in said {
+        let said = listen(said, &core(build, *i));
+        let object = |word: &Word| if let Word::File(_, data) = word { Object::read(data).map(|object| object.names().map(<[u8]>::to_vec).collect::<Vec<_>>()) } else { None };
+        let names: BTreeSet<Vec<u8>> = said.linker.iter().filter_map(object).flatten().collect();
+        // macOS writes a _ before the names of C
+        if !names.iter().any(|name| name.strip_prefix(b"_").unwrap_or(name) == ENTRY.as_bytes()) {
+            let title = say!("{folder} の {ENTRY} が、build.rs の渡すオブジェクトファイルにない", "{ENTRY} of {folder} is in no object file that its build.rs passes on");
+            let why = pick("まとまりでは、製品ごとに名前を変えてつなぐ。ライブラリの中の名前と、-flto で作ったものの名前は変えられない", "in a suite the names of each product are changed before they are joined; those in a library, or in a file made with -flto, cannot be");
+            let fix = pick("build.rs で cargo::rustc-link-arg=<オブジェクトファイル> と出す", "have build.rs print cargo::rustc-link-arg=<object file>");
+            return Ok(Some(Problem::new("link", title).why(why).fix(fix)));
+        }
+        for (n, word) in said.linker.into_iter().enumerate() {
+            let line = match word {
+                Word::Line(line) => line,
+                Word::File(file, data) => {
+                    let mut path = file;
+                    if let Some(object) = Object::read(&data) {
+                        let Some(data) = object.renamed(&names, &front(*i)) else {
+                            return Ok(Some(Problem::new("link", say!("{} が大きすぎる", "{} is too large", path.display()))));
+                        };
+                        path = place.join(format!("p{i}-{n}-{}", path.file_name().unwrap_or_default().to_string_lossy()));
+                        files::put(&path, &data, false)?;
+                        kept.push(path.clone());
+                    }
+                    lines += &format!("rerun-if-changed={}\n", path.display());
+                    format!("rustc-link-arg={}", path.display())
+                }
+            };
+            lines += &(line + "\n");
+        }
+        let code = place.join(format!("p{i}.txt"));
+        files::put(&code, said.code.into_iter().map(|line| line + "\n").collect::<String>().as_bytes(), false)?;
+        kept.push(code);
+    }
+    files::put(&place.join(LINKER), lines.as_bytes(), false)?;
+    files::list(&place).at(&place)?.into_iter().filter(|path| !kept.contains(path)).try_for_each(|path| files::remove(&path))?;
+    Ok(None)
+}
+
+/// A build.rs that passes on the lines of this list. `up` is the way from its package to the suite
+fn passes(up: &str, list: &str) -> String {
+    include_str!("suite/build.rs").replace("UP", up).replace("LIST", list)
 }

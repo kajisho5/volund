@@ -15,11 +15,13 @@ mod forge;
 #[path = "../examples/gm/verify.rs"]
 mod gm;
 mod guide;
+mod host;
 mod library;
 mod listen;
 mod look;
 mod new;
 mod project;
+mod reference;
 mod gather;
 mod repeat;
 mod scene;

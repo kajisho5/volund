@@ -4,7 +4,7 @@ use crate::new::kinds;
 use crate::bench::Bench;
 use crate::scene::{SPEC, Scene, between, chapter, ticked};
 use crate::temper::{UNCOUNTED, has_validator};
-use crate::{json, text, texts};
+use crate::{host, json, reference, text, texts};
 use std::collections::BTreeSet;
 use std::fs;
 use std::path::Path;
@@ -127,6 +127,13 @@ fn every_kind_of_product() {
                 assert_eq!(product.json(&["temper", "--only", "F03"], 0).at("skipped").list(), [], "{kind}");
             }
             listen(&product, kind);
+            match *kind {
+                "synth" => host::plays_notes(&product, "build/Worn Blade.clap"),
+                "compressor" => reference::compressor(&product),
+                "eq" => reference::eq(&product),
+                "deesser" => reference::deesser(&product),
+                _ => {}
+            }
         }
     };
     thread::scope(|all| (0..3).for_each(|_| drop(all.spawn(work))));
@@ -198,7 +205,7 @@ fn every_part() {
     assert_eq!(missing, Vec::<String>::new());
 }
 
-fn an_example(name: &str) {
+fn an_example(name: &str) -> Scene {
     let from = Path::new(env!("CARGO_MANIFEST_DIR")).join("examples").join(name);
     let product = Scene::new();
     for file in ["Cargo.toml", "Cargo.lock", "volund.toml", "volund.lock", "src/lib.rs", "tests/states/0.1.0.toml"] {
@@ -210,6 +217,7 @@ fn an_example(name: &str) {
     let report = json::read(&product.text("build/temper/report.json")).unwrap();
     let sounds: Vec<_> = report.at("results").list().iter().filter(|one| text(one, "code") == "S14").map(|one| text(one, "measured")).collect();
     assert_eq!(sounds, ["4 songs, bit-identical"; 2]);
+    product
 }
 #[test]
 fn first_blade() {
@@ -217,5 +225,6 @@ fn first_blade() {
 }
 #[test]
 fn plain_gain() {
-    an_example("plain-gain");
+    let product = an_example("plain-gain");
+    host::plays(&product, "build/Plain Gain.clap", &["--set", "gain=-6"]);
 }

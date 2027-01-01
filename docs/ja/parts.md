@@ -139,7 +139,7 @@ volund::plugin!(WornEcho);
 
 | 部品 | 設定 | `next` | すること |
 | --- | --- | --- | --- |
-| `Filter` | `low_pass(hz, q)`・`high_pass(hz, q)`・`band_pass(hz, q)`・`notch(hz, q)`・`all_pass(hz, q)`・`bell(hz, q, db)`・`low_shelf(hz, q, db)`・`high_shelf(hz, q, db)`・`tilt(hz, db)` | `(c, x)` | 2 次のフィルター。設定を速く動かしても跳ねない。`response(hz)` は、その高さが何倍になるか（画面の曲線に使う） |
+| `Filter` | `low_pass(hz, q)`・`high_pass(hz, q)`・`band_pass(hz, q)`・`notch(hz, q)`・`all_pass(hz, q)`・`bell(hz, q, db)`・`low_shelf(hz, q, db)`・`high_shelf(hz, q, db)`・`tilt(hz, db)` | `(c, x)` | 2 次のフィルター。設定を速く動かしても跳ねない。`response(hz)` は、その高さが何倍になるか（画面の曲線に使う）。`prepare()` で渡したサンプルレートでの値。続けて通すフィルターの曲線は、それぞれの値を掛け合わせたもの |
 | `Pole` | `low_pass(hz)`・`high_pass(hz)`・`all_pass(hz)` | `(c, x)` | いちばん軽い、1 次のフィルター（6 dB/oct） |
 | `Slope` | `low_pass(hz, 24)`・`high_pass(hz, 24)` | `(c, x)` | 急に切る。6〜96 dB/oct |
 | `Ladder` | `set(hz, resonance)` | `(c, x)` | 24 dB/oct の、つまみを回して歌わせるフィルター。`resonance` は 0〜1 で、0.91 から上は鳴り続ける |

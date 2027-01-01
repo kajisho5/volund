@@ -514,6 +514,31 @@ fn suite(english: bool) -> (Paper, Say) {
     (to, Say("製品のフォルダは 1 つずつ別のまま、1 つのファイルに入る。VOLUND はその中に 1 つだけで、DAW の一覧には全部の製品が出る。音は、1 つずつ作ったときと同じ", "The products stay in their own folders and go into one file. VOLUND is in there once, and the DAW lists every product. Each sounds the way it does on its own"))
 }
 
+fn named(english: bool) -> (Paper, Say) {
+    let mut to = Paper::new(english, 290.0);
+    let (start, compiled, renamed, left, right) = (196.0, 300.0, 430.0, 516.0, 732.0);
+    to.line(&format!("M{left} 62H{right}V246H{left}Z"), THIN, 1.0); // the file
+    let products = [(Say("first-blade", "first-blade"), Say("volund_p0_mix", "volund_p0_mix")), (Say("second-blade", "second-blade"), Say("volund_p1_mix", "volund_p1_mix"))];
+    for (i, (y, (product, name))) in [112.0, 196.0].into_iter().zip(products).enumerate() {
+        let way = format!("M{start} {y}H{}", left + 28.0);
+        to.line(&way, THIN, 1.0);
+        to.flow(&way, 5.0, 4.0, i as f32 * 1.3);
+        to.dot(at(start, y), 9.0);
+        to.dot(at(compiled, y), 6.0);
+        to.dot(at(renamed, y), 9.0);
+        to.head(product, at(EDGE, y), Left);
+        to.note(Say("src/core.c の mix", "mix in src/core.c"), at(EDGE, y + 20.0), Left);
+        to.head(name, at(left + 42.0, y + 5.0), Left);
+    }
+    to.note(Say("製品のフォルダ", "The product folders"), at(EDGE, 40.0), Left);
+    to.note(Say("build.rs", "build.rs"), at(compiled, 40.0), Middle);
+    to.note(Say("forge", "forge"), at(renamed, 40.0), Middle);
+    to.note(Say("1 つのファイル", "One file"), at(left, 40.0), Left);
+    to.note(Say("1 つずつ\n組み立てる", "Compiles each\nby itself"), at(compiled, 246.0), Middle);
+    to.note(Say("名前の前に\n印を付ける", "Marks each\nname"), at(renamed, 246.0), Middle);
+    (to, Say("C で書いた 2 つの製品が、どちらも mix という名前の関数を持つ。build.rs が 1 つずつ別に組み立てる。forge が、1 つめの名前の前に volund_p0_、2 つめの前に volund_p1_ を付けるので、互いにじゃまをせず、1 つのファイルに入る", "Two products in C each have a function with the name mix. build.rs compiles each of them by itself. forge puts volund_p0_ before the names of the first and volund_p1_ before those of the second, and both go into one file without getting in each other's way"))
+}
+
 // ---- For another program that runs the plugin (docs/spec.md, chapter 13) ----
 
 fn guard(english: bool) -> (Paper, Say) {
@@ -2291,7 +2316,7 @@ fn replay(english: bool) -> (Paper, Say) {
 }
 
 type Figure = fn(bool) -> (Paper, Say);
-const FIGURES: [(&str, Figure); 47] = [("gather", gather), ("history", history), ("repeat", repeat), ("engine", engine), ("pedals", pedals), ("place", place), ("laid", laid), ("assets", assets), ("program", program), ("pieces", pieces), ("over", over), ("blueprint", blueprint), ("freeze", freeze), ("make", make), ("alone", alone), ("foot", foot), ("focus", focus), ("guard", guard), ("suite", suite), ("core", other), ("library", library), ("windowless", windowless), ("install", install), ("listen", listen), ("probe", probe), ("inside", inside), ("paths", paths), ("notes", notes), ("keys", keys), ("fingers", fingers), ("sending", sending), ("weight", weight), ("rests", rests), ("replay", replay), ("job", job), ("saved", saved), ("touch", touch), ("press", press), ("sounds", sounds), ("letters", letters_from), ("meters", meters), ("change", change), ("button", button), ("piece", piece), ("list", list), ("sheath", sheath), ("knob", knob)];
+const FIGURES: [(&str, Figure); 48] = [("named", named), ("gather", gather), ("history", history), ("repeat", repeat), ("engine", engine), ("pedals", pedals), ("place", place), ("laid", laid), ("assets", assets), ("program", program), ("pieces", pieces), ("over", over), ("blueprint", blueprint), ("freeze", freeze), ("make", make), ("alone", alone), ("foot", foot), ("focus", focus), ("guard", guard), ("suite", suite), ("core", other), ("library", library), ("windowless", windowless), ("install", install), ("listen", listen), ("probe", probe), ("inside", inside), ("paths", paths), ("notes", notes), ("keys", keys), ("fingers", fingers), ("sending", sending), ("weight", weight), ("rests", rests), ("replay", replay), ("job", job), ("saved", saved), ("touch", touch), ("press", press), ("sounds", sounds), ("letters", letters_from), ("meters", meters), ("change", change), ("button", button), ("piece", piece), ("list", list), ("sheath", sheath), ("knob", knob)];
 
 // ---- A window put together by hand (docs/spec.md 11.2) ----
 
