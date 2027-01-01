@@ -2420,7 +2420,7 @@ Rust のプログラムは、自分の窓に VOLUND の部品を出せる。ペ�
 
 ```toml
 [dependencies]
-volund = { path = "path/to/volund" }   # VOLUND のフォルダ
+volund = { path = "path/to/volund", default-features = false }   # VOLUND のフォルダ
 ```
 
 ```rust
@@ -2439,9 +2439,9 @@ if let Some(area) = level.paint(&mut pixels) {
 | 呼ぶもの | すること |
 | --- | --- |
 | `Surface::new(part, theme, zoom)` | 部品 1 つと、その絵。`theme` は `LIGHT` か `DARK`。`zoom` は 100 % で 1、0.25〜8。外れた値は、範囲の中に入れる |
-| `size()` | 幅と高さ（画素）。`look()` と `change()` の後は、聞き直す |
+| `size()` | 幅と高さ（画素）。`paint()` の前に毎回聞く。部品はいつでも大きさを変えられ、絵もそれに合わせる |
 | `look(theme, zoom)` | 色か大きさを変える。次に全部を塗る |
-| `piece()`、`change(work)` | 部品を読む。外から変える。大きさが変わったら、絵の大きさも変わる |
+| `piece()`、`change(work)` | 部品を読む。外から変える |
 | `touch(touch)` | マウス・指・ホイール。100 % での画素で渡す（窓での場所を、拡大率で割る）。押し始めた場所の `from` は、ここで埋める |
 | `key(key, fine)` | 部品がキーを使ったら true。使わなければ、プログラムのもの |
 | `leave()` | 窓からフォーカスが外れた、またはシステムが操作を取り上げた。押している操作を終え、その続きが来ても無視する |
@@ -2450,15 +2450,16 @@ if let Some(area) = level.paint(&mut pixels) {
 | `hear(sound)` | 音を見せる部品に、音を渡す |
 | `step(seconds)` | 時間を進める。false なら、何かが起きるまで何もしなくてよい |
 | `paint(pixels)` | 変わった所を塗り、それがどこかを返す。`None` は、何も変わっていない。`pixels` は絵の全体で、上の行から順に並ぶ。次に呼ぶまで、そのまま持っておく。1 つは `0xffBBGGRR` で、メモリでは赤・緑・青・255 の順。canvas にそのまま渡せる。足りないと panic する |
-| `add_typeface(file)` | VOLUND が持たない文字のための、TrueType か OpenType のファイルの中身（`.ttf`・`.otf`・`.ttc`）。パソコンの書体（11.6）より先に使う。最初の絵の前に呼ぶか、後で `look()` を呼ぶ。false なら使えない。プログラムが終わるまで、メモリに残る |
+| `add_typeface(file)` | VOLUND が持たない文字のための、TrueType か OpenType のファイルの中身（`.ttf`・`.otf`・`.ttc`）。パソコンの書体（11.6）より先に使い、いくつもあれば新しいものから使う。最初の絵の前に呼ぶか、後で `look()` を呼ぶ。false なら使えない。途中で切れているか、読めない種類のもの。プログラムが終わるまで、メモリに残る |
 
+- **`default-features = false` と書く。** `plugin` という機能、つまり音・形式・窓を外す。書かないと、VOLUND の `sin`・`pow` などの計算の関数（設計書の D16）が、プログラム全体で OS のものに置き換わり、プログラム自身の計算の最後の桁が変わりうる。プラグインでは、それが、どこでも同じ音になる理由。
 - 21 章の約束は、`volund::surface` と `volund::draw` にだけ当てはまる。`volund::view` は隠してあり、いつでも変わりうる。
 - つまみの番号と結び付く `Knob` は、製品だけのもの。ここでは、部品が自分で値を持つ。
 - `Surface` 1 つが部品 1 つ。部品がいくつもある窓は、`Surface` をいくつも持ち、置く場所はプログラムが決める。
 - 部品の panic は、ここでは止めない。製品の中では止める（11.2）。DAW を巻き込むため。
 - 同じ呼び方をすれば、どの画素も同じ絵になる。
 
-**ブラウザで。** `rustup target add wasm32-unknown-unknown` のあと、`cargo build --release --lib --target wasm32-unknown-unknown` で作れる。ほかの道具は要らない。この相手では、VOLUND は `volund::surface` と `volund::draw` だけになり、音・形式・窓は入らない。ブラウザで絵が正しくても、音については何も言えない。
+**ブラウザで。** `rustup target add wasm32-unknown-unknown` のあと、`cargo build --release --lib --target wasm32-unknown-unknown` で作れる。ほかの道具は要らない。VOLUND のほかの部分はブラウザ用に作れないので、`default-features = false` が要る。ブラウザで絵が正しくても、音については何も言えない。
 
 - できたファイルは、ページに何も求めない。ページは、自分で書いた関数を呼び、画素を canvas に写す。
 - パソコンの書体は使えない。VOLUND にも、`add_typeface()` の書体にもない文字は □ になる。WOFF と WOFF2 は読めない。

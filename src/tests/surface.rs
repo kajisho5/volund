@@ -94,6 +94,42 @@ fn surface_paints_only_what_changed() {
     assert_eq!(it.size(), (200, 40));
 }
 
+/// A part that unfolds by itself. Its picture is as large as it is, whatever made it change
+#[test]
+fn surface_follows_the_size_of_the_part() {
+    struct Fold(f32);
+    impl Piece for Fold {
+        fn size(&self) -> (f32, f32) {
+            (20.0, self.0)
+        }
+        fn draw(&self, _: &mut Sheet) {}
+        fn touch(&mut self, touch: &Touch) {
+            self.0 = if touch.phase == Phase::Down { 40.0 } else { 10.0 };
+        }
+        fn key(&mut self, _: Key, _: bool) -> bool {
+            self.0 = 50.0;
+            true
+        }
+        fn step(&mut self, _: f32) -> bool {
+            self.0 = 60.0;
+            false
+        }
+    }
+    let mut it = Surface::new(Fold(10.0), LIGHT, 2.0);
+    let mut see = |act: fn(&mut Surface<Fold>), high: usize| {
+        act(&mut it);
+        assert_eq!(it.size(), (40, high));
+        let all = Painted { x: 0, y: 0, width: 40, height: high };
+        assert_eq!(it.paint(&mut vec![0; 40 * high]), Some(all));
+    };
+    see(|_| (), 20);
+    see(|it| it.touch(touch(Phase::Down, 1.0)), 80);
+    see(|it| it.leave(), 20);
+    see(|it| assert!(it.key(Key::Up, false)), 100);
+    see(|it| assert!(!it.step(0.1)), 120);
+    see(|it| it.change(|fold| fold.0 = 15.0), 30);
+}
+
 #[test]
 #[should_panic(expected = "the picture is 50 × 20 pixels, and there is room for 999")]
 fn surface_says_that_there_is_no_room() {
@@ -107,7 +143,7 @@ fn surface_zoom_stays_in_its_range() {
     }
 }
 
-/// Files that are not typefaces, and one that is cut short
+/// Files that are not typefaces. Those that are cut short are in `letters.rs`
 #[test]
 fn surface_refuses_what_is_not_a_typeface() {
     for data in [&b""[..], b"a text that is longer than 16 bytes", &[0; 200], &[0xff; 200], b"wOF2\0\x01\0\0\0\0\0\x10\0\x0a\0\0 and so on"] {

@@ -11,10 +11,10 @@
 <canvas aria-label="Threshold"></canvas>
 <label>Typeface for other letters: <input type="file" accept=".ttf,.otf,.ttc"></label>
 <script type="module">
-  const { instance } = await WebAssembly.instantiateStreaming(fetch("surface.wasm"));
+  const { instance } = await WebAssembly.instantiateStreaming(fetch("page.wasm"));
   const rust = instance.exports, canvas = document.querySelector("canvas"), to = canvas.getContext("2d");
   const dark = matchMedia("(prefers-color-scheme: dark)");
-  let last = 0, asked = false;
+  let last = 0, asked = false, finger = null; // one press at a time, so a second finger does nothing
 
   // Asks for a picture only when something has happened or still moves
   const wake = () => { if (!asked) { asked = true; last = performance.now(); requestAnimationFrame(frame); } };
@@ -35,14 +35,18 @@
   addEventListener("resize", look);
 
   const touch = phase => event => {
-    if (phase === 0) canvas.setPointerCapture(event.pointerId);
+    if (phase === 0 && finger === null) canvas.setPointerCapture(finger = event.pointerId);
+    if (event.pointerId !== finger) return;
+    if (phase === 2) finger = null;
     rust.touch(phase, event.offsetX, event.offsetY);
     wake();
   };
   canvas.addEventListener("pointerdown", touch(0));
   canvas.addEventListener("pointermove", touch(1));
   canvas.addEventListener("pointerup", touch(2));
-  for (const [where, what] of [[canvas, "pointercancel"], [window, "blur"]]) where.addEventListener(what, () => { rust.leave(); wake(); });
+  const leave = () => { finger = null; rust.leave(); wake(); };
+  canvas.addEventListener("pointercancel", event => { if (event.pointerId === finger) leave(); });
+  addEventListener("blur", leave);
 
   document.querySelector("input").addEventListener("change", async event => {
     const data = new Uint8Array(await event.target.files[0].arrayBuffer());

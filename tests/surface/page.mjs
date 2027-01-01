@@ -1,5 +1,5 @@
 // Runs the page of examples/surface without a browser, and compares each picture with the one of the program.
-// node page.mjs <surface.wasm> <folder of the pictures> [typeface]
+// node page.mjs <page.wasm> <folder of the pictures> [typeface]
 import { readFileSync } from "node:fs";
 
 const [wasm, folder, typeface] = process.argv.slice(2);

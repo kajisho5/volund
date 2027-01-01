@@ -147,15 +147,17 @@ impl<P: Piece + ?Sized> Stage<P> {
     pub fn piece(&self) -> &P {
         &self.piece
     }
-    /// Something else than a touch or a key changes the part. If that gives it another size, the picture gets it too
+    /// Something else than a touch or a key changes the part
     pub fn change<R>(&mut self, work: impl FnOnce(&mut P) -> R) -> R {
-        let before = self.piece.size();
-        let answer = work(&mut self.piece);
         self.stale = true;
-        if self.piece.size() != before {
+        work(&mut self.piece)
+    }
+    /// If the part has another size than its picture, the picture gets it too
+    pub fn fit(&mut self) {
+        let (w, h) = self.piece.size();
+        if ((w * self.zoom).round() as usize, (h * self.zoom).round() as usize) != (self.width, self.height) {
             self.look(self.theme, self.zoom);
         }
-        answer
     }
     /// Changes the colors or the size and paints everything again
     pub fn look(&mut self, theme: Theme, zoom: f32) {

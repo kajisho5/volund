@@ -53,7 +53,7 @@ impl<P: Piece> Surface<P> {
         Surface { stage: Stage::new(Box::new(piece), theme, fair(zoom)), last: at(0.0, 0.0) }
     }
 
-    /// Width and height of the picture in pixels. Ask again after `look()` and `change()`
+    /// Width and height of the picture in pixels. Ask before each `paint()`: a part can change its size at any time
     pub fn size(&self) -> (usize, usize) {
         (self.stage.width, self.stage.height)
     }
@@ -70,7 +70,9 @@ impl<P: Piece> Surface<P> {
 
     /// Changes the part from outside: another value, another size
     pub fn change<R>(&mut self, work: impl FnOnce(&mut P) -> R) -> R {
-        self.stage.change(work)
+        let answer = self.stage.change(work);
+        self.stage.fit();
+        answer
     }
 
     /// Drawn faint, and touches and keys do nothing. A press that is going on ends
@@ -90,16 +92,19 @@ impl<P: Piece> Surface<P> {
     pub fn touch(&mut self, touch: Touch) {
         self.last = touch.at;
         self.stage.touch(touch);
+        self.stage.fit();
     }
 
     /// true if the part used the key. If not, it is for the program
     pub fn key(&mut self, key: Key, fine: bool) -> bool {
-        self.stage.key(key, fine)
+        let used = self.stage.key(key, fine);
+        self.stage.fit();
+        used
     }
 
     /// The window lost the focus, or the system took the press away. A press ends where it was, and the release that may still come is ignored
     pub fn leave(&mut self) {
-        self.stage.touch(Touch { phase: Phase::Leave, at: self.last, from: self.last, turn: at(0.0, 0.0), taps: 0, fine: false });
+        self.touch(Touch { phase: Phase::Leave, at: self.last, from: self.last, turn: at(0.0, 0.0), taps: 0, fine: false });
     }
 
     /// Sound for a part that shows it
@@ -109,7 +114,9 @@ impl<P: Piece> Surface<P> {
 
     /// Moves time on. While it is true, call it again for the next picture. When it is false, nothing has to be done until something happens
     pub fn step(&mut self, seconds: f32) -> bool {
-        self.stage.step(seconds)
+        let moves = self.stage.step(seconds);
+        self.stage.fit();
+        moves
     }
 
     /// Paints what has changed into `to`, which holds the whole picture, row by row. Each pixel is 0xffBBGGRR: red, green, blue and 255 in memory.
@@ -127,7 +134,8 @@ impl<P: Piece> Surface<P> {
 }
 
 /// Brings a typeface of your own, as the bytes of a TrueType or OpenType file (`.ttf`, `.otf`, `.ttc`). It is asked for the letters that VOLUND
-/// does not have, before the typefaces of the computer. In a browser there are no others. Call it before the first picture. false if it cannot be used
+/// does not have, before the typefaces of the computer. In a browser there are no others. Of several, the newest is asked first.
+/// Call it before the first picture, or `look()` afterwards. false if it cannot be used: it is cut short, or of a kind that is not known
 #[must_use]
 pub fn add_typeface(data: Vec<u8>) -> bool {
     outside::give(data)

@@ -56,6 +56,37 @@ fn typeface(letters: &[char]) -> Vec<u8> {
     out
 }
 
+/// Uses `sin`, `pow` and so on, with a surface next to it and without
+const NUMBERS: &str = r#"
+#[cfg(not(alone))]
+fn surface() {
+    use volund::{draw::*, surface::*};
+    struct Dot;
+    impl Piece for Dot {
+        fn size(&self) -> (f32, f32) {
+            (20.0, 20.0)
+        }
+        fn draw(&self, to: &mut Sheet) {
+            to.dot(at(9.0, 9.0), 5.0, INK);
+        }
+    }
+    assert!(Surface::new(Dot, LIGHT, 1.0).paint(&mut [0; 400]).is_some());
+}
+fn main() {
+    #[cfg(not(alone))]
+    surface();
+    let start = std::env::args().count() as f64;
+    let mut sum = 0_u64;
+    for i in 0..200_000 {
+        let x = start + f64::from(i) * 0.37;
+        for y in [x.sin(), x.powf(1.37), (x * 0.001).exp(), x.ln(), (x as f32).tan().into()] {
+            sum = (sum ^ y.to_bits()).wrapping_mul(0x100_0000_01b3);
+        }
+    }
+    println!("{sum:016x}");
+}
+"#;
+
 const STORY: &str = "\
 0 the first picture: 200 x 48, painted 200 x 48 at 0, 0
 1 pressed and dragged: 200 x 48, painted 176 x 48 at 0, 0
@@ -71,14 +102,21 @@ fn a_program_and_a_page_show_the_same() {
     let (scene, here) = (Scene::new(), Path::new(env!("CARGO_MANIFEST_DIR")));
     let read = |name: &str| std::fs::read_to_string(here.join("examples/surface").join(name)).unwrap();
     let manifest = read("Cargo.toml");
-    assert!(manifest.contains("path = \"../..\""));
+    assert!(manifest.contains("path = \"../..\", default-features = false"));
     scene.put("Cargo.toml", manifest.replace("path = \"../..\"", &format!("path = '{}'", here.display())));
     for name in ["src/main.rs", "src/panel.rs", "src/web.rs"] {
         scene.put(name, read(name));
     }
     let letters: Vec<char> = "しきい値".chars().collect();
     scene.put("blocks.ttf", typeface(&letters));
-    works(scene.command("cargo").env("RUSTFLAGS", "-Dwarnings").args(["build", "--release", "--offline"]));
+    scene.put("src/bin/numbers.rs", NUMBERS);
+    works(scene.command("cargo").env("RUSTFLAGS", "-Dwarnings --check-cfg=cfg(alone)").args(["build", "--release", "--offline"]));
+    // the program keeps the math of its system
+    let alone = scene.path("alone.exe");
+    works(scene.command("rustc").args(["--edition", "2024", "-Copt-level=3", "--cfg", "alone", "src/bin/numbers.rs", "-o"]).arg(&alone));
+    let numbers = scene.path("target/release").join(format!("numbers{}", std::env::consts::EXE_SUFFIX));
+    assert_eq!(works(&mut scene.command(numbers)), works(&mut scene.command(alone)));
+
     let program = scene.path("target/release").join(format!("surface{}", std::env::consts::EXE_SUFFIX));
 
     let said = works(scene.command(&program).args(["pictures", "blocks.ttf"]));
@@ -101,7 +139,7 @@ fn a_program_and_a_page_show_the_same() {
     if cfg!(target_os = "linux") {
         works(scene.command("cargo").env("RUSTFLAGS", "-Dwarnings").args(["build", "--release", "--offline", "--lib", "--target", "wasm32-unknown-unknown"]));
         let page = here.join("tests/surface/page.mjs");
-        let said = works(scene.command("node").arg(page).args(["target/wasm32-unknown-unknown/release/surface.wasm", "pictures", "blocks.ttf"]));
+        let said = works(scene.command("node").arg(page).args(["target/wasm32-unknown-unknown/release/page.wasm", "pictures", "blocks.ttf"]));
         let same = |n: usize, bytes: usize| format!("{n}: painted {}, 0 of {bytes} differ, by 0 at most\n", u8::from(n != 3));
         let sizes = [38400, 38400, 38400, 38400, 38400, 153600, 199680, 199680];
         let want: String = sizes.iter().enumerate().map(|(n, &bytes)| same(n, bytes)).collect();

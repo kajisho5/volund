@@ -28,29 +28,32 @@
 //! volund::plugin!(PlainGain);
 //! ```
 
+#[cfg(all(target_family = "wasm", feature = "plugin"))]
+compile_error!("for a browser, only the parts of the window can be built: write default-features = false for volund in Cargo.toml (docs/spec.md, chapter 26)");
+
 // A panic in the product could not be caught and would take the DAW down with it
-#[cfg(all(panic = "abort", not(target_family = "wasm")))]
+#[cfg(all(panic = "abort", feature = "plugin"))]
 compile_error!("VOLUND does not work with panic = \"abort\" in Cargo.toml: remove it");
 
 #[cfg(any(test, volund_app))]
 mod app;
-#[cfg(not(target_family = "wasm"))]
+#[cfg(feature = "plugin")]
 pub mod dsp;
-#[cfg(not(target_family = "wasm"))]
+#[cfg(feature = "plugin")]
 mod effect;
-#[cfg(not(target_family = "wasm"))]
+#[cfg(feature = "plugin")]
 mod foreign;
-#[cfg(not(target_family = "wasm"))]
+#[cfg(feature = "plugin")]
 mod formats;
-#[cfg(not(target_family = "wasm"))]
+#[cfg(feature = "plugin")]
 mod job;
 #[cfg(any(test, volund_library, volund_parts))]
 mod library;
-#[cfg(not(target_family = "wasm"))]
+#[cfg(feature = "plugin")]
 mod math;
-#[cfg(not(target_family = "wasm"))]
+#[cfg(feature = "plugin")]
 mod memory;
-#[cfg(not(target_family = "wasm"))]
+#[cfg(feature = "plugin")]
 mod params;
 #[cfg(all(volund_kit, target_os = "linux"))]
 #[path = "platform/linux.rs"]
@@ -58,7 +61,7 @@ mod platform;
 #[cfg(all(volund_kit, windows))]
 #[path = "platform/windows.rs"]
 mod platform;
-#[cfg(not(target_family = "wasm"))]
+#[cfg(feature = "plugin")]
 mod runtime;
 pub mod surface;
 #[cfg(test)]
@@ -66,20 +69,20 @@ mod tests;
 /// Products use `draw`, and programs `surface`. The rest may still change
 #[doc(hidden)]
 pub mod view;
-#[cfg(not(target_family = "wasm"))]
+#[cfg(feature = "plugin")]
 mod window;
 
-#[cfg(not(target_family = "wasm"))]
+#[cfg(feature = "plugin")]
 #[doc(hidden)]
 pub mod glue;
 
-#[cfg(not(target_family = "wasm"))]
+#[cfg(feature = "plugin")]
 pub use effect::{Block, Context, Cut, Effect, GRID, MAX_CHANNELS, Note, Pedal, PedalKind, Program, Setup, Touch, Transport};
-#[cfg(not(target_family = "wasm"))]
+#[cfg(feature = "plugin")]
 pub use job::{Job, Mix};
-#[cfg(not(target_family = "wasm"))]
+#[cfg(feature = "plugin")]
 pub use memory::{Buffer, Number};
-#[cfg(not(target_family = "wasm"))]
+#[cfg(feature = "plugin")]
 pub use params::{Button, Choice, Level, Range, Readout, Saved, Shown, Steps, Writable, gain};
 
 /// Brings in what is made from `volund.toml`: the set of parameters (`Params`) and the types of the steps.
@@ -194,7 +197,7 @@ macro_rules! suite {
 /// What a part of your own for the window brings in all at once (`own` in a `[[place]]`, docs/window.md)
 pub mod draw {
     pub use crate::view::motion::Spring;
-    #[cfg(not(target_family = "wasm"))]
+    #[cfg(feature = "plugin")]
     pub use crate::view::own::Knob;
     pub use crate::view::piece::{Change, Key, Phase, Piece, Sound, Touch};
     pub use crate::view::sheet::{ALARM, BOLD, FAINT, GROUND, HINT, INK, MARKS, NAME, PLAIN, SOFT, Shade, Sheet, Side, THIN, TITLE, UNIT, VALUE, wide};
@@ -202,7 +205,7 @@ pub mod draw {
 }
 
 /// What the code of a product brings in all at once
-#[cfg(not(target_family = "wasm"))]
+#[cfg(feature = "plugin")]
 pub mod prelude {
     pub use crate::{Block, Buffer, Choice, Context, Cut, Effect, GRID, Job, Level, Note, Pedal, PedalKind, Range, Setup, Touch, Transport, gain};
 }

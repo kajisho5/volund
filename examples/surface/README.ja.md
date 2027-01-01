@@ -39,7 +39,7 @@ cargo run --release -- pictures
 rustup target add wasm32-unknown-unknown
 cargo build --release --lib --target wasm32-unknown-unknown
 mkdir -p page
-cp index.html target/wasm32-unknown-unknown/release/surface.wasm page/
+cp index.html target/wasm32-unknown-unknown/release/page.wasm page/
 python3 -m http.server --directory page
 ```
 
