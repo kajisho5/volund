@@ -42,7 +42,7 @@ fn three_products_in_one_file() {
 
     let data = run(&top, &["forge"], 0);
     assert_eq!(data.at("problems").list(), [], "{}", data.pretty());
-    let mut made: Vec<_> = fs::read_dir(top.path("all/build")).unwrap().map(|one| one.unwrap().file_name().into_string().unwrap()).filter(|name| name.starts_with("Every")).collect();
+    let mut made: Vec<_> = fs::read_dir(top.path("all/build")).unwrap().map(|one| one.unwrap().file_name().into_string().unwrap()).filter(|name| name.starts_with("Every") && !name.ends_with(".json")).collect();
     made.sort();
     assert_eq!(made, if cfg!(target_os = "macos") { &["Every Thing.clap", "Every Thing.component", "Every Thing.vst3"][..] } else { &["Every Thing.clap", "Every Thing.vst3"] });
     if cfg!(not(target_os = "macos")) {
@@ -50,6 +50,12 @@ fn three_products_in_one_file() {
         let size = |path| fs::metadata(path).unwrap().len();
         assert!(size(top.path("all/build/Every Thing.clap")) * 10 < alone.map(size).iter().sum::<u64>() * 6);
     }
+    // what each of them sounds like has the same number as on its own
+    let record = |path: &str| crate::json::read(&top.text(path)).unwrap();
+    let engines: Vec<_> = record("all/build/Every Thing.clap.json").at("products").list().iter().map(|one| text(one, "engine").to_string()).collect();
+    let own = ["all/drive/build/Drive", "all/more/synth/build/Synth", "echo/build/Echo"].map(|path| text(&record(&format!("{path}.clap.json")).at("products").list()[0], "engine").to_string());
+    assert_eq!(engines, own);
+    assert!(own[0] != own[1] && own[1] != own[2]);
     // nothing of the products has changed, and which versions were used is kept
     assert!(["all/drive", "echo"].iter().zip(before).all(|(product, before)| (top.text(&format!("{product}/Cargo.toml")), top.text(&format!("{product}/build/volund.rs"))) == before));
     assert!(top.text("all/Cargo.lock").contains("name = \"echo\""));

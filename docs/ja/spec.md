@@ -1622,6 +1622,49 @@ typedef struct volund_replay {
 
 `set()` はどのスレッドから呼んでもよく、次に音を始めるときから効く。記憶を止めると、1 回目の再生と同じように、毎回全部を計算する。
 
+### どの音が入ったビルドか（記録）
+
+`plugin.id` とバージョンが同じでも、音の違うビルドはありうる。そこで `forge` は、できたものの隣に記録を置く。`build/First Blade.clap` なら `build/First Blade.clap.json`。ホストは、手元のプラグインの記録と、曲を作ったときの記録を、音を鳴らす前に比べられる。
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="../images/figures/engine-ja-dark.svg">
+  <img src="../images/figures/engine-ja-light.svg" width="760" alt="音の番号に入るものと、入らないもの。製品のソースとそれが読むファイル、音に届く設定、ほかのライブラリ、VOLUND の音の部分が、1 つの番号 engine にまとまる。名前、説明文、バージョン、窓の見た目、OS と CPU は入らない。Windows 用と macOS 用は、別のファイルだが engine は同じ。">
+</picture>
+
+```json
+{
+  "format": 1,
+  "volund": "0.1.0",
+  "rust": "rustc 1.91.0 (f8297e351 2025-10-28)",
+  "options": { "debug": false, "window": true },
+  "file": { "path": "First Blade.clap", "format": "clap", "os": "linux", "cpu": ["x86_64"], "sha256": "5b1c…" },
+  "products": [{ "id": "com.example.first-blade", "name": "First Blade", "version": "0.1.0", "engine": "c07e…", "state_format": 1 }]
+}
+```
+
+| 項目 | 意味 |
+| --- | --- |
+| `format` | 記録のバージョン |
+| `volund`・`rust`・`options` | 何で、どう作ったか。`--debug` なら `debug`、`--no-window` でなければ `window` |
+| `file` | このファイルのこと：形式、OS、CPU、中のプログラムの SHA-256。`path` は、記録のある所から見た、そのプログラムの場所 |
+| `products` | 中の製品。まとまりでなければ 1 つ。`state_format` は、保存の形式のバージョン（9 章） |
+| `engine` | 音を決めるもの全部の番号。形式・OS・CPU が違っても同じ |
+
+`engine` に入るもの：コンパイラが読んだソース（`build.rs` のものと、`include_bytes!` で取り込んだファイルも）、`Cargo.toml`、cargo が取ってきたライブラリの名前・バージョン・チェックサム、`volund.toml` のうち音に届く設定（`[audio]`、`[frame]`、つまみの番号・範囲・曲線・初めの値、ボタンと `[[saved]]` の id）、VOLUND のうち音に関わる部分。名前、説明文、単位、バージョン、プリセット、`volund.toml` の窓の設定は入らない。
+
+2 つの記録から言えること：
+
+| 記録 | 分かること |
+| --- | --- |
+| `id` も `engine` も同じ | 同じ音のソースから作られている。音が同じだという証明ではない。何も鳴らしていないため |
+| `id` は同じで、`engine` が違う | 音を変えうる何かが違う。それでも音は同じかもしれない。ソースのコメントや、自分で描く部品のコードも数に入るため |
+| 記録がない、または `sha256` がファイルに合わない | 誰にも分からない。記録がなかった頃のビルドや、あとから変えられたファイルがそう |
+
+- 音が同じかどうかは、鳴らして確かめる（`volund temper` の S14）か、2 つのファイルを比べる（`volund listen --compare` の `first_bit`）。
+- 番号に入らないもの：`build.rs` が呼ぶ C のコンパイラ、`RUSTFLAGS`、`build.rs` が cargo に知らせずに（`rerun-if-changed`）読むファイル。
+- `--install` は、記録を置かない。プラグインを配るときは、隣に記録も置く。署名するとファイルが変わるので、`sha256` はそのあとで取り直す。
+- `--json` の `files` には、`record/clap` のように記録も入る。
+
 ## 14. 機械向けの出力
 
 `--json` の形は全コマンド共通。標準出力には、この JSON だけを出す。

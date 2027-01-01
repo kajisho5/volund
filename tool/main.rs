@@ -6,6 +6,7 @@ mod cli;
 mod code;
 mod docs;
 mod doctor;
+mod engine;
 mod explain;
 mod files;
 mod forge;

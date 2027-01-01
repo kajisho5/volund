@@ -1622,6 +1622,49 @@ typedef struct volund_replay {
 
 `set()` can be called on any thread and holds from the next time the sound is started. Without the memory, everything is computed every time, as in the first playback.
 
+### Which sound is in a build (the record)
+
+Two builds can have the same `plugin.id` and the same version and still sound different. So `forge` puts a record next to every result: `build/First Blade.clap.json` for `build/First Blade.clap`. A host can compare the record of its own plugin with the one that a song was made with, before it plays anything.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="images/figures/engine-en-dark.svg">
+  <img src="images/figures/engine-en-light.svg" width="760" alt="What goes into the number of the sound, and what does not. The source of the product and the files it reads, the settings that reach the sound, the other libraries, and the sound part of VOLUND run together into one number, engine. Names, help texts, the version, the look of the window, and the system and CPU stay outside. A build for Windows and one for macOS are two different files with the same engine.">
+</picture>
+
+```json
+{
+  "format": 1,
+  "volund": "0.1.0",
+  "rust": "rustc 1.91.0 (f8297e351 2025-10-28)",
+  "options": { "debug": false, "window": true },
+  "file": { "path": "First Blade.clap", "format": "clap", "os": "linux", "cpu": ["x86_64"], "sha256": "5b1c…" },
+  "products": [{ "id": "com.example.first-blade", "name": "First Blade", "version": "0.1.0", "engine": "c07e…", "state_format": 1 }]
+}
+```
+
+| Item | Meaning |
+| --- | --- |
+| `format` | The version of the record |
+| `volund`, `rust`, `options` | What built it, and how: `debug` with `--debug`, `window` unless `--no-window` |
+| `file` | This one file: its format, system and CPUs, and the SHA-256 of the program in it. `path` is the place of that program, seen from the record |
+| `products` | The products in it, one unless it is a suite. `state_format` is the version of the saved format (chapter 9) |
+| `engine` | The number of everything that decides the sound. It is the same for every format, system and CPU |
+
+What goes into `engine`: the source files that the compiler read, also those of a `build.rs` and the files brought in with `include_bytes!`; `Cargo.toml`; the name, version and checksum of every library that cargo fetched; the settings in `volund.toml` that reach the sound (`[audio]`, `[frame]`, the numbers, ranges, curves and defaults of the parameters, the ids of buttons and of `[[saved]]`); and the parts of VOLUND that take part in the sound. Names, help texts, units, the version, presets and everything about the window in `volund.toml` do not.
+
+What can be said from two records:
+
+| The records | What it means |
+| --- | --- |
+| The same `id` and the same `engine` | Made from the same source of the sound. It does not prove that the sound is the same: nothing was played |
+| The same `id`, another `engine` | Something that could change the sound is different. It may still sound the same: a comment in the source, or the code of a part that you draw yourself, counts too |
+| No record, or `sha256` does not fit the file | Nobody can say. So it is with builds from before there were records, and with a file that was changed afterwards |
+
+- To find out whether the sound is the same, play it (`volund temper`, S14) or compare two files (`volund listen --compare`, `first_bit`).
+- Not in the number: the C compiler that a `build.rs` calls, `RUSTFLAGS`, and files that a `build.rs` reads without telling cargo (`rerun-if-changed`).
+- `--install` does not copy the record. When you hand out a plugin, put the record next to it. Signing changes the file, so its `sha256` has to be taken again after that.
+- With `--json`, `files` has the records as `record/clap` and so on.
+
 ## 14. Output for machines
 
 The shape of `--json` is the same for all commands. Standard output contains this JSON and nothing else.

@@ -8,6 +8,7 @@ mod code;
 mod core;
 mod docs;
 mod doctor;
+mod engine;
 mod english;
 #[cfg(target_os = "linux")]
 mod forge;

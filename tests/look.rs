@@ -40,9 +40,13 @@ fn a_build_without_a_window() {
     run(&["forge"], 0);
     run(&["temper", "--record"], 0);
     run(&["look"], 0);
-    let whole = made("build");
+    let record = || crate::json::read(&scene.text("gate/build/Gate.clap.json")).unwrap();
+    let (whole, with) = (made("build"), record());
     run(&["forge", "--no-window"], 0);
-    let small = made("build");
+    let (small, without) = (made("build"), record());
+    // the record says that the sound comes from the same source
+    let [with, without] = [with, without].map(|one| (one.at("options").at("window").flag(), text(&one.at("products").list()[0], "engine").to_string()));
+    assert_eq!((with.0, without.0, with.1), (Some(true), Some(false), without.1));
     assert!(whole.len() == 1 && small.len() == 1 && small[0] * 10 < whole[0] * 8, "{whole:?} {small:?}");
 
     // all checks pass, the recorded songs still sound the same, and those of the window say why they did not run

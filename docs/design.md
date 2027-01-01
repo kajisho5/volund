@@ -749,6 +749,17 @@ Some things still cannot be known. Tests may not find a trap that only springs o
 
 On one Linux PC, the 5 builds for Windows, macOS and Linux were each made twice in different folders, and not a single byte differed (confirmed, 2026-12-24). Builds made on a Windows or macOS PC are not confirmed.
 
+The other way round does not hold: builds for two systems are two files, although they sound the same. So there is a second number, for what decides the sound (`tool/engine.rs`), and it lies in a record next to each file:
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="images/figures/engine-en-dark.svg">
+  <img src="images/figures/engine-en-light.svg" width="760" alt="What goes into the number of the sound, and what does not. The source of the product and the files it reads, the settings that reach the sound, the other libraries, and the sound part of VOLUND run together into one number, engine. Names, help texts, the version, the look of the window, and the system and CPU stay outside. A build for Windows and one for macOS are two different files with the same engine.">
+</picture>
+
+- It is made of contents and not of results, so it costs nothing and needs no agreement about what to play. In return it can only say "made from the same source", never "sounds the same".
+- When in doubt, something counts. Then the number differs once too often, and the host asks again. The other mistake, the same number for two sounds, would be silent.
+- All settings are listed by name in the code, those that count and those that do not. A new setting does not compile until someone has decided.
+
 ### 14.3 Looking inside: volund assay
 
 It works on plugins by other makers too.

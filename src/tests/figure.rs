@@ -1087,6 +1087,43 @@ fn probe(english: bool) -> (Paper, Say) {
 
 // ---- What --install does with what is already there (docs/spec.md, chapter 13) ----
 
+/// What decides the number of the sound, and what does not (docs/design.md 14.2)
+fn engine(english: bool) -> (Paper, Say) {
+    let mut to = Paper::new(english, 440.0);
+    let (left, join, number, files) = (256.0, 306.0, 356.0, 510.0);
+    let (top, step) = (64.0, 44.0);
+    let middle = top + step * 1.5;
+    to.note(Say("音を決めるもの", "What decides the sound"), at(EDGE, 30.0), Left);
+    let counts = [
+        Say("製品のソースと、それが読むファイル", "The source, and the files it reads"), Say("音に届く設定", "The settings that reach the sound"),
+        Say("ほかのライブラリ", "Other libraries"), Say("VOLUND の音の部分", "The sound part of VOLUND"),
+    ];
+    for (i, name) in counts.into_iter().enumerate() {
+        let y = top + step * i as f32;
+        to.text(name, at(EDGE, y + 5.0), BODY, 1.0, Left);
+        let way = format!("M{left} {y}H{join}V{middle}H{number}");
+        to.line(&way, BOLD, 1.0);
+        to.flow(&way, 7.5, 3.0, i as f32 * 0.6);
+    }
+    to.dot(at(number, middle), 7.5);
+    to.head(Say("engine", "engine"), at(number + 18.0, middle + 5.0), Left);
+    to.line(&format!("M{} {middle}H{}M{files} {}V{}", number + 92.0, files, middle - 44.0, middle + 44.0), THIN, 0.5);
+    for (y, name) in [(middle - 44.0, "Windows, x86"), (middle + 44.0, "macOS, ARM")] {
+        to.line(&format!("M{files} {y}h20"), THIN, 0.5);
+        to.head(Say(name, name), at(files + 32.0, y - 2.0), Left);
+        to.note(Say("別のファイル、同じ engine", "Another file, the same engine"), at(files + 32.0, y + 18.0), Left);
+    }
+    let under = top + step * 4.0 + 36.0;
+    to.note(Say("数に入らないもの", "What does not count"), at(EDGE, under - 34.0), Left);
+    for (i, name) in [Say("名前・説明文・バージョン", "Names, help texts, the version"), Say("窓の見た目", "The look of the window"), Say("OS と CPU", "The system and the CPU")].into_iter().enumerate() {
+        let y = under + step * i as f32;
+        to.text(name, at(EDGE, y + 5.0), BODY, 1.0, Left);
+        to.line(&format!("M{left} {y}H{}", join - 20.0), THIN, 0.5);
+        to.line(&format!("M{} {}v24", join - 20.0, y - 12.0), THIN, 1.0);
+    }
+    (to, Say("音の番号に入るものと、入らないもの", "What goes into the number of the sound, and what does not"))
+}
+
 fn install(english: bool) -> (Paper, Say) {
     let mut to = Paper::new(english, 356.0);
     let (left, right, top, step) = (292.0, 470.0, 96.0, 68.0);
@@ -2160,7 +2197,7 @@ fn replay(english: bool) -> (Paper, Say) {
 }
 
 type Figure = fn(bool) -> (Paper, Say);
-const FIGURES: [(&str, Figure); 43] = [("pedals", pedals), ("place", place), ("laid", laid), ("assets", assets), ("program", program), ("pieces", pieces), ("over", over), ("blueprint", blueprint), ("freeze", freeze), ("make", make), ("alone", alone), ("foot", foot), ("focus", focus), ("guard", guard), ("suite", suite), ("core", other), ("library", library), ("windowless", windowless), ("install", install), ("listen", listen), ("probe", probe), ("inside", inside), ("paths", paths), ("notes", notes), ("keys", keys), ("fingers", fingers), ("sending", sending), ("weight", weight), ("rests", rests), ("replay", replay), ("job", job), ("saved", saved), ("touch", touch), ("press", press), ("sounds", sounds), ("letters", letters_from), ("meters", meters), ("change", change), ("button", button), ("piece", piece), ("list", list), ("sheath", sheath), ("knob", knob)];
+const FIGURES: [(&str, Figure); 44] = [("engine", engine), ("pedals", pedals), ("place", place), ("laid", laid), ("assets", assets), ("program", program), ("pieces", pieces), ("over", over), ("blueprint", blueprint), ("freeze", freeze), ("make", make), ("alone", alone), ("foot", foot), ("focus", focus), ("guard", guard), ("suite", suite), ("core", other), ("library", library), ("windowless", windowless), ("install", install), ("listen", listen), ("probe", probe), ("inside", inside), ("paths", paths), ("notes", notes), ("keys", keys), ("fingers", fingers), ("sending", sending), ("weight", weight), ("rests", rests), ("replay", replay), ("job", job), ("saved", saved), ("touch", touch), ("press", press), ("sounds", sounds), ("letters", letters_from), ("meters", meters), ("change", change), ("button", button), ("piece", piece), ("list", list), ("sheath", sheath), ("knob", knob)];
 
 // ---- A window put together by hand (docs/spec.md 11.2) ----
 
