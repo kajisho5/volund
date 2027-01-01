@@ -548,8 +548,8 @@ fn without_validators(scene: &Scene, words: &[&str]) -> Value {
 fn everything() {
     let scene = product("good");
     let data = without_validators(&scene, &[]);
-    let count = 22 + UNCOUNTED.len();
-    assert_eq!(summary(&data), format!("51 checks: {} passed, 0 failed, {count} skipped", 51 - count));
+    let count = 23 + UNCOUNTED.len();
+    assert_eq!(summary(&data), format!("52 checks: {} passed, 0 failed, {count} skipped", 52 - count));
     let skipped = data.at("skipped").list();
     assert_eq!(skipped.len(), count);
     assert!(skipped.iter().any(|one| text(one, "code") == "F01" && text(one, "reason").contains("VOLUND_CLAP_VALIDATOR")));
@@ -562,8 +562,8 @@ fn everything() {
 
 #[test]
 fn the_quick_ones() {
-    let count = 11 + UNCOUNTED.contains(&"R01") as usize;
-    assert_eq!(summary(&without_validators(&product("good"), &["--quick"])), format!("24 checks: {} passed, 0 failed, {count} skipped", 24 - count));
+    let count = 12 + UNCOUNTED.contains(&"R01") as usize;
+    assert_eq!(summary(&without_validators(&product("good"), &["--quick"])), format!("25 checks: {} passed, 0 failed, {count} skipped", 25 - count));
 }
 
 #[test]
