@@ -53,6 +53,24 @@ fn filter_shapes_are_as_named_and_agree_with_response() {
     near(gain_at(&y, 20.0) + gain_at(&y, 20000.0), 0.0, 0.1, "tilt ends");
 }
 
+/// The curve of several filters in a row is the product of what each says, at every rate. This is how the curve of an EQ is drawn
+#[test]
+fn filter_response_of_a_whole_eq_at_every_rate() {
+    let sets: [Set; 3] = [|p| p.low_shelf(120.0, 0.7, 6.0), |p| p.bell(1500.0, 2.0, -9.0), |p| p.high_shelf(8000.0, 0.7, 4.0)];
+    for rate in [44100.0, 48000.0, 96000.0] {
+        let mut bands: [Filter; 3] = Default::default();
+        for (band, set) in bands.iter_mut().zip(sets) {
+            band.prepare(&setup(rate));
+            set(band);
+        }
+        let y = click(rate as usize, |x| bands.iter_mut().fold(x, |x, band| band.next(0, x)));
+        for hz in [25.0, 120.0, 400.0, 1500.0, 1800.0, 8000.0, 19000.0] {
+            let drawn: f32 = bands.iter().map(|band| band.response(hz as f32)).product();
+            near(db(drawn.into()), gain_at(&y, hz * FS / rate), 0.01, &format!("{hz} Hz at {rate}")); // gain_at counts in FS
+        }
+    }
+}
+
 /// The sound does not jump when it is moved: every cell, it goes from one end to the other
 #[test]
 fn filter_does_not_go_wild_when_the_setting_moves_fast() {

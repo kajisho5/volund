@@ -139,7 +139,7 @@ volund::plugin!(WornEcho);
 
 | Part | Settings | `next` | What it does |
 | --- | --- | --- | --- |
-| `Filter` | `low_pass(hz, q)`, `high_pass(hz, q)`, `band_pass(hz, q)`, `notch(hz, q)`, `all_pass(hz, q)`, `bell(hz, q, db)`, `low_shelf(hz, q, db)`, `high_shelf(hz, q, db)`, `tilt(hz, db)` | `(c, x)` | A second-order filter. It does not jump, even when the settings move fast. `response(hz)` gives the gain at that frequency, for drawing the curve |
+| `Filter` | `low_pass(hz, q)`, `high_pass(hz, q)`, `band_pass(hz, q)`, `notch(hz, q)`, `all_pass(hz, q)`, `bell(hz, q, db)`, `low_shelf(hz, q, db)`, `high_shelf(hz, q, db)`, `tilt(hz, db)` | `(c, x)` | A second-order filter. It does not jump, even when the settings move fast. `response(hz)` gives the gain at that frequency, for drawing the curve, at the sample rate it was prepared for. The curve of several in a row is what they give, multiplied |
 | `Pole` | `low_pass(hz)`, `high_pass(hz)`, `all_pass(hz)` | `(c, x)` | The lightest one, a first-order filter (6 dB/oct) |
 | `Slope` | `low_pass(hz, 24)`, `high_pass(hz, 24)` | `(c, x)` | Cuts steeply, 6 to 96 dB/oct |
 | `Ladder` | `set(hz, resonance)` | `(c, x)` | A 24 dB/oct filter made to sing as you turn it. `resonance` is 0 to 1; above 0.91 it keeps sounding by itself |

@@ -4,7 +4,7 @@ use crate::new::kinds;
 use crate::bench::Bench;
 use crate::scene::{SPEC, Scene, between, chapter, ticked};
 use crate::temper::{UNCOUNTED, has_validator};
-use crate::{host, json, text, texts};
+use crate::{host, json, reference, text, texts};
 use std::collections::BTreeSet;
 use std::fs;
 use std::path::Path;
@@ -127,8 +127,12 @@ fn every_kind_of_product() {
                 assert_eq!(product.json(&["temper", "--only", "F03"], 0).at("skipped").list(), [], "{kind}");
             }
             listen(&product, kind);
-            if *kind == "synth" {
-                host::plays_notes(&product, "build/Worn Blade.clap");
+            match *kind {
+                "synth" => host::plays_notes(&product, "build/Worn Blade.clap"),
+                "compressor" => reference::compressor(&product),
+                "eq" => reference::eq(&product),
+                "deesser" => reference::deesser(&product),
+                _ => {}
             }
         }
     };

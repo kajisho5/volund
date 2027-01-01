@@ -21,6 +21,7 @@ mod listen;
 mod look;
 mod new;
 mod project;
+mod reference;
 mod gather;
 mod repeat;
 mod scene;
