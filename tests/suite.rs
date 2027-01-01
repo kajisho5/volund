@@ -136,7 +136,13 @@ fn products_in_other_languages() {
     top.put("third/vendor/dist/less.h", "float less(float x);\n");
     let library = |factor: &str| {
         top.put("less.c", format!("float less(float x) {{ return x * {factor}; }}\n"));
-        for words in [&["cc", "-O2", "-fPIC", "-c", "less.c", "-o", "less.o"][..], &["ar", "rcs", "third/lib/libless.a", "less.o"]] {
+        // for macOS, every product is made for both kinds of CPU, so the library has to hold both
+        let ways: [&[&str]; 2] = if cfg!(target_os = "macos") {
+            [&["cc", "-arch", "x86_64", "-arch", "arm64", "-O2", "-c", "less.c", "-o", "less.o"], &["libtool", "-static", "-o", "third/lib/libless.a", "less.o"]]
+        } else {
+            [&["cc", "-O2", "-fPIC", "-c", "less.c", "-o", "less.o"], &["ar", "rcs", "third/lib/libless.a", "less.o"]]
+        };
+        for words in ways {
             assert_eq!(finish(top.command(words[0]).args(&words[1..])).code, Some(0));
         }
     };

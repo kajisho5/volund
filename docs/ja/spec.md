@@ -1654,6 +1654,7 @@ build = ["clap", "vst3", "au"]
 - `build.rs` は、音の計算をオブジェクトファイルのまま `cargo::rustc-link-arg=` で渡す。`volund new` が作るものは、そうなっている。ライブラリ（`.a`、`.lib`）の中の名前は変わらない。だから、2 つの製品に、同じライブラリの違うバージョンを入れない。
 - オブジェクトファイルの中の名前は変わる。ライブラリや、`src/lib.rs` に自分で足したコードから、その中の関数を名前で呼ぶことはできない。呼ぶと、その名前が見つからないとリンカーが知らせる。
 - ライブラリのフォルダは、`cargo::rustc-link-search=native={CARGO_MANIFEST_DIR}/lib` のように `CARGO_MANIFEST_DIR` から書く。短く書くと、cargo はまとまりのフォルダから探す。
+- macOS 向けは、1 つの製品でも、Intel 用と ARM 用の両方を作る。自分で用意するライブラリにも両方を入れる：`cc -arch x86_64 -arch arm64 -c` のあと、`ar` ではなく `libtool -static`。片方だけだと、名前が見つからないとリンカーが知らせる。
 - `build.rs` が Rust のコードに渡すもの（`rustc-env`、`rustc-cfg`）は、単独のときと同じように製品に届く。
 
 ### ゲームやほかのプログラムのために（`forge --no-window`）
