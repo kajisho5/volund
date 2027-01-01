@@ -640,6 +640,17 @@ With the 3 checks of chapter 14 (S22, F06, F07) there will be 53. They are added
 
 Many of these found real bugs in the products VOLUND grew out of (confirmed). Examples: endless loops on abnormal values, reverb that remains after a stop, results that change with every export, races that appear only on macOS on ARM.
 
+To find out whether a product sounds the same on another computer, a render is kept with everything that decides it: the state, the sound that goes in, and the moves and notes with their samples (`volund repeat`, 16.3 of the specification).
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="images/figures/repeat-en-dark.svg">
+  <img src="images/figures/repeat-en-light.svg" width="760" alt="How a kept sound is played again. The folder holds the saved state, the sound that goes in, and the moves and notes. All three go into a product that was just made in a new process. What comes out is compared with the sound in the folder. Then the same product plays something else with other settings, loads the state again and plays the same once more, and that is compared with the first time.">
+</picture>
+
+- Each time, the product runs in a new process, so nothing can be left over from before. The second pass is there because a DAW loads states into a product that has already played.
+- "The same", "different", "not compared" and "cannot play" are four answers. Without a sound to compare with, and with silence, it says so and never "the same".
+- It is only about one product. How plugins are connected, and the history of a song, belong to the DAW.
+
 ### 12.1 When a bug is found
 
 A bug in something that moves between states is a cell that the design did not have, or decided wrongly. So the design is corrected first, and the code after it.

@@ -168,6 +168,6 @@ fn base64() {
 #[test]
 fn the_version_in_a_state() {
     let state = b"VOLUND\x01\0\x99\0\0\0INFO\x0c\0\0\0????com.a\x000.1.0\0PARM";
-    assert_eq!(made_by(state).as_deref(), Some("0.1.0"));
+    assert_eq!(made_by(state).unwrap().1, "0.1.0");
     assert!([&b"VOLUND"[..], b"", b"OTHER!\x01\0\x99\0\0\0INFO\x0c\0\0\0????com.a\x000.1.0\0", &state[..30]].into_iter().all(|bad| made_by(bad).is_none()));
 }

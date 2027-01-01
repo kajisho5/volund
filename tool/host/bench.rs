@@ -155,6 +155,7 @@ pub struct Take {
     pub side: Sound, // if empty, no sidechain is connected
     pub keys: Vec<Key>, // the notes to play, in the order of time
     pub curves: Vec<Curve>,
+    pub exact: bool, // knobs that jump do so at their own sample, also in CLAP. For curves that only jump
     pub from: i64,                             // where in the song it starts (in samples)
     pub transport: Rc<dyn Fn(i64) -> Transport>, // position in the song → the values the host gives
 }
@@ -186,7 +187,7 @@ impl Take {
                 keys.retain(|held| held.key != key.key);
             }
         }
-        Take { input: cut(&self.input), side: cut(&self.side), keys, curves: curves.collect(), from: self.from + start as i64, transport: self.transport.clone() }
+        Take { input: cut(&self.input), side: cut(&self.side), keys, curves: curves.collect(), exact: self.exact, from: self.from + start as i64, transport: self.transport.clone() }
     }
     /// Keeps a knob at `value` during `part`. `normal` is the usual value of a knob without movement
     pub fn hold(&mut self, param: usize, normal: f64, part: Range<usize>, value: f64) {
@@ -313,7 +314,7 @@ pub fn play_in(p: &mut dyn Plugin, take: &Take, blocks: &[usize]) -> Done<Sound>
 pub fn timed(p: &mut dyn Plugin, take: &Take, blocks: &[usize]) -> Done<(Sound, u64)> {
     let total = take.input.frames();
     let mut out = Sound::silence(p.face().channels, total);
-    let mut automation = Automation::new(&take.curves, p.draws_lines(), take.from);
+    let mut automation = Automation::new(&take.curves, p.draws_lines() || take.exact, take.from);
     let (mut points, mut keys, mut spent, mut at) = (Vec::new(), Vec::new(), 0, 0);
     let mut left = &take.keys[..];
     for length in blocks.iter().cycle() {
@@ -510,7 +511,7 @@ impl<'a> Bench<'a> {
             Transport { beat, bar: (beat / meter).floor() * meter, ..now }
         };
         let keys = if self.notes { phrase(&input, rate, self.options.mpe) } else { Vec::new() };
-        Take { input, side, keys, curves: Vec::new(), from, transport: Rc::new(transport) }
+        Take { input, side, keys, curves: Vec::new(), exact: false, from, transport: Rc::new(transport) }
     }
 
     /// The knobs whose values the product sets by itself. The first time this is asked, it plays something and finds out

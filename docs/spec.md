@@ -1473,6 +1473,7 @@ Every command has `--help`, `--json`, `--quiet`, `--lang en|ja` and `-C <folder>
 | `live` | `--isolate process\|off`, `--ui`, `--remove` | Swaps the code while you develop |
 | `temper` | `--quick`, `--only S01,R03`, `--record` | Runs the checks. `--quick` takes at most 60 seconds. `--record` keeps songs of the current version and their sound (chapter 15) |
 | `listen` | `--file a.wav`, `--set drive=12`, `--input a.wav`, `--compare <WAV or earlier build>`, `--out <folder>` | Measures a finished sound, or the sound of the product (chapter 16) |
+| `repeat <folder>` | `--record`, `--input a.wav`, `--side b.wav`, `--events a.toml`, `--set drive=12`, `--plugin <.clap or .vst3>`, `--out <folder>` | Plays a kept sound again from its saved state and compares it, also on another computer (chapter 16) |
 | `look` | `--set drive=12`, `--theme light\|dark`, `--zoom 2`, `--page 2`, `--out <folder>` | Turns the window into an image (chapter 16) |
 | `explain <code>` | | Shows the cause, the fix and a corrected example |
 | `docs [<word>...]` | | Looks things up in the documents inside the tool (17.1) |
@@ -1975,6 +1976,55 @@ In `--json`, each of the `parts` has `kind` (the names in 11.1), `param` (id; a 
 `words` is all the text that was drawn, so you know what can be read and where without looking at the image. Each has `text` (exactly as drawn), `of` (the id of the part; `null` for the names of the product and the pages), `x`, `y`, `width` and `height` (from the top of the capitals to the baseline, pixels at 100 %), `cut` (`true` if it did not fit and was cut off) and `missing` (how many letters are □ in this image, because neither VOLUND nor this computer has them). Text that is cut off or shown as □ is also reported as a U04 warning, and a part that runs over the edge of the window as a U02 warning.
 
 If there are meters, a sample sound (3 seconds of a drum and three notes) is run through the product, and the image shows how it looks at the end. It is the same image every time.
+
+### 16.3 repeat
+
+Keeps one render of a product in a folder, with everything that decides it, and plays it again in a new process. So someone else can find out on another computer whether the product sounds the same there.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="images/figures/repeat-en-dark.svg">
+  <img src="images/figures/repeat-en-light.svg" width="760" alt="How a kept sound is played again. The folder holds the saved state, the sound that goes in, and the moves and notes. All three go into a product that was just made in a new process. What comes out is compared with the sound in the folder. Then the same product plays something else with other settings, loads the state again and plays the same once more, and that is compared with the first time.">
+</picture>
+
+```bash
+volund repeat take --record --input a.wav --events events.toml --set drive=12   # makes the folder "take"
+volund repeat take                                                              # plays it again and compares
+volund repeat take --plugin "First Blade.clap"                                  # with this plugin; no project is needed
+```
+
+`--record` makes a folder with copies of what went in (`input.wav`, `side.wav`), what came out (`output.wav`, 32 bits floating point, as the host gets it: with the latency and the tail) and `repeat.toml`. It only writes into an empty or new folder. Without `--record`, nothing is written unless `--out` asks for the sound that came out now, and never over a file that is there.
+
+| In `repeat.toml` | In `--events` | Meaning |
+| --- | --- | --- |
+| `format` | | The version of this form, 1 |
+| `id`, `version`, `engine`, `plugin` | | The product, its version, which sound is in it (chapter 13; empty if that was not known), and `clap` or `vst3` |
+| `state` | | What the product saved (chapter 9), in Base64 |
+| `input`, `side`, `output` | | Files in this folder. `side` is the side-chain. Without `output` there is nothing to compare with |
+| `rate` | | The sample rate. That of the sound that goes in, otherwise 48000 |
+| `blocks` | yes | The lengths of the blocks, one after another and from the start again. `[512]` if left out, up to 4096 |
+| `from`, `tempo`, `meter` | yes | Where in the song it starts (in samples), the tempo, and the meter as in `[3, 4]`. 0, 120 and `[4, 4]` if left out. The song is playing |
+| `moves` | yes | `[sample, knob, value]`, in the order of time, from sample 1. The knob is its number in `volund.lock`; in a project, its `id` works in `--events` too. The value is the position from 0 to 1, or which step it is, from 0. It jumps there at exactly that sample |
+| `notes` | yes | `[sample, key, force]`, on the first channel. Force 0 lets the key go |
+| `length` | yes | How long it is, in samples, for a product without an audio input |
+| `tail` | yes | How long it goes on after that. If left out, as long as the product says, up to 20 seconds |
+| `lead` | yes | How many samples at the start are played but not compared. 0 if left out |
+
+Not in it: pedals, pitch bend and the movements of each finger, the window, a tempo that changes, and other plugins. How plugins are connected is for the DAW to keep. A product that makes no sound (5.7) cannot be kept.
+
+| `result` | Exit code | Meaning |
+| --- | --- | --- |
+| `recorded` | 0 | The folder was made |
+| `same` | 0 | Every sample after `lead` is the same to the last bit |
+| `different` | 1 | `difference` says where and by how much, as for two files (16.1); its `first_bit` is the first sample that differs |
+| `not_compared` | 0 | It plays, but the folder has no `output` |
+| `cannot_play` | 1 | Another product, a state that does not load, a knob that is not there, a rate that does not fit |
+
+- Before it plays, it makes sure that the plugin and the state are of the product named in `id`. Only products made with VOLUND can be told apart, so others are refused.
+- `sources` says whether the source of the sound is the `same` as when it was recorded, `different`, or `unknown` (chapter 13). It helps to find the reason and decides nothing.
+- `reloaded`: the same product then plays noise with other settings, loads the state again without being stopped, is reset, and plays the same once more. If that is not the same as the first time (`different`), something that decides the sound is neither saved nor cleared, and the exit code is 1. Knobs with `restart` keep their values for this.
+- `silent` is `true` if nothing but silence came out. That would be the same whatever the product does.
+- The replay memory (8.3) is off, and a `Job` of the product waits for its answer, as in a bounce.
+- A folder can come from anyone. The names in it must be files inside it; no plugin is opened because the folder says so; nothing is sent anywhere.
 
 ## 17. Connecting AI
 

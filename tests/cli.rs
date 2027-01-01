@@ -6,7 +6,7 @@ use std::fs;
 use std::process::Stdio;
 
 const KEYS: [&str; 8] = ["volund", "command", "ok", "summary", "relaxed", "problems", "skipped", "files"];
-const COMMANDS: [&str; 13] = ["new", "check", "forge", "live", "temper", "listen", "look", "explain", "docs", "mcp", "seal", "ship", "doctor"];
+const COMMANDS: [&str; 14] = ["new", "check", "forge", "live", "temper", "listen", "repeat", "look", "explain", "docs", "mcp", "seal", "ship", "doctor"];
 const NOT_YET: [&str; 4] = ["live", "mcp", "seal", "ship"];
 
 /// However it ends, standard output is JSON and nothing else. The exit code and ok agree

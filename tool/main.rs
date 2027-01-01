@@ -28,6 +28,7 @@ mod presets;
 mod probe;
 mod process;
 mod project;
+mod repeat;
 mod report;
 mod rules;
 mod songs;
