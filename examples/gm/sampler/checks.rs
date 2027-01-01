@@ -187,6 +187,11 @@ fn a_new_file_never_pushes_out_a_registered_one() {
     assert_eq!(Library::prepare(&dir, 48000.0).find(used), Some(49));
     fs::remove_file(super::library::index(&dir, 2)).unwrap();
     add(1, 3).unwrap();
+    // A registered file on a drive that is away still has its place.
+    fs::rename(dir.join("1.wav"), dir.join("away.wav")).unwrap();
+    assert!(add(2, 2).unwrap_err().contains("Does not fit"));
+    fs::rename(dir.join("away.wav"), dir.join("1.wav")).unwrap();
+    assert_eq!(Library::prepare(&dir, 48000.0).find(used), Some(49));
     fs::remove_dir_all(dir).unwrap();
 }
 

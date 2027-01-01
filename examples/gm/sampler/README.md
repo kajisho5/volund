@@ -22,9 +22,9 @@ The optional last number in `build` pins a default sound by identity. The plugin
 ## Play
 
 1. Run `shelf` by itself for a file picker and the first free slot. You can also pass a file path. The picker uses the system dialog through PowerShell on Windows, AppleScript on macOS, and Zenity or Python 3 with Tk on Linux. It runs separately from the DAW.
-2. Open or reactivate the plugin after registering or moving files. It reads the index during preparation. Select **Slot** (1–128), then press **Use slot**. The **Active slot** readout shows the current file. Choosing an unavailable slot lights **Check file** and keeps the previous selection.
-3. Play notes on the keyboard. For WAV, **WAV pitch** reads the root key from the file's smpl chunk or uses 60 if absent. Choose Manual to set **WAV root**. For SF2, use **Map**, **Bank MSB**, **Bank LSB** and **Program**. All three numbers run from 0 to 127.
-4. Save the DAW project. The file's SHA-256 and any bank overrides determine its identity. On another machine register the same file and rules in any slot before opening the project. A missing or changed sound is silent and lights **Check file**. A missing SF2 preset or region lights **Missing note**.
+2. Open or reactivate the plugin after registering or moving files. It reads the index during preparation. Select **Slot** (1–128), then press **Use slot**. The **Active slot** readout shows the current file. Choosing an unavailable slot fills the line of **Check file** and keeps the previous selection.
+3. Play notes on the keyboard. For WAV, **Root from file** reads the root key from the file's smpl chunk or uses 60 if absent. Choose **Root from knob** to set it with **WAV root**. For SF2, choose a map from the list (**GM map** at first), then use **Bank MSB**, **Bank LSB** and **Program**. All three numbers run from 0 to 127.
+4. Save the DAW project. The file's SHA-256 and any bank overrides determine its identity. On another machine register the same file and rules in any slot before opening the project. A missing or changed sound is silent and fills the line of **Check file**. A missing SF2 preset or region fills the line of **Missing note**.
 
 ## Bank selection
 
@@ -61,5 +61,5 @@ XG 0 8 8
 - `list` prints a TSV inventory with slot, role, external location type, identity, file digest and status. It omits paths and reports broken links. The local `.slot` files contain private paths. The default folder is `~/.volund/library`. Set `VOLUND_LIBRARY` to the same absolute folder for both programs to override it.
 - `relink` accepts identical content. Register a different file in a free slot. Only redistribute files whose terms permit it.
 - `audit` tests the first region of each SF2 preset for finite, nonzero output during 0.5 seconds at 48 kHz. It picks the closest key and velocity in that region to 60 and 100. Slow attacks can fail the probe. For WAV it checks the decoded frames for nonzero data.
-- Files load in slot order with a combined 256 MiB budget per instance. Each file counts as the larger of its file size and the decoded audio plus SF2 regions. Temporary buffers and index overhead are extra. `shelf` refuses a file that does not fit beside those already registered.
+- Files load in slot order with a combined 256 MiB budget per instance. Each file counts as the larger of its file size and the decoded audio plus SF2 regions. Temporary buffers and index overhead are extra. `shelf` refuses a file that does not fit beside those already registered, including those that are missing right now.
 - WAV supports one or two channels, integer PCM at 8, 16, 24 or 32 bits and floating point at 32 or 64 bits. Rates range from 8 to 384 kHz. The limit is 16,777,216 frames. Playback uses linear interpolation and a 10 ms release. Samples play once. Up to 128 voices play at once.

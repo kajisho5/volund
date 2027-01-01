@@ -252,6 +252,27 @@ fn the_margin_slides_a_long_list_and_chooses_nothing() {
     }
 }
 
+/// A finger stays down for a while, and the list slides under it. What was hidden when it went down is not chosen when it goes up
+#[test]
+fn the_margin_chooses_nothing_while_the_list_slides() {
+    for frames in 0..40 {
+        let mut desk = Desk::new(&LONG);
+        desk.click(spot(&LONG, "many"));
+        desk.settle();
+        let (first, right) = (desk.values[1], desk.screen.face.width - 4.0);
+        for x in [right, right, 4.0, 4.0] {
+            desk.touch(Phase::Down, at(x, 70.0), at(0.0, 0.0), 1, false);
+            (0..frames).for_each(|_| _ = desk.screen.step(&desk.values, 1.0 / 60.0));
+            desk.touch(Phase::Up, at(x, 70.0), at(0.0, 0.0), 1, false);
+            assert_eq!(desk.values[1], first, "{frames} frames, x {x}");
+            desk.settle();
+        }
+        // What is shown can still be chosen
+        desk.click(at(40.0, 70.0 + 26.0));
+        assert_ne!(desk.values[1], first, "{frames} frames");
+    }
+}
+
 #[test]
 fn touch_typing_a_number() {
     let mut desk = Desk::new(&SAMPLE);

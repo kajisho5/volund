@@ -4,6 +4,7 @@ use super::bank::{Bank, Region};
 #[derive(Default, Clone, Copy)]
 struct Voice {
     region: Region,
+    preset: (u16, u8),
     channel: u8,
     key: u8,
     position: f64,
@@ -132,10 +133,10 @@ impl Player {
             (r.keys.0..=r.keys.1).contains(&key) && (r.velocity.0..=r.velocity.1).contains(&velocity)
         };
         // Stop each group before adding anything, so the layers of this press stay together
-        // and an earlier press stops even if it came at the same sample.
+        // and an earlier press stops even if it came at the same sample. A group belongs to its preset.
         for r in zones.iter().filter(sounds).filter(|r| r.group != 0) {
             self.voices
-                .retain(|v| v.channel != channel || v.region.group != r.group);
+                .retain(|v| (v.channel, v.preset, v.region.group) != (channel, preset, r.group));
         }
         let mut played = false;
         for &r in zones.iter().filter(sounds) {
@@ -151,6 +152,7 @@ impl Player {
             let volume = (f32::from(velocity) / 127.0).powi(2) / 65536.0;
             self.voices.push(Voice {
                 region: r,
+                preset,
                 channel,
                 key,
                 position: r.start as f64,

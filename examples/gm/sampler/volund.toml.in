@@ -18,6 +18,7 @@ name = "Slot"
 help = "Choose a library slot and press Use slot. Reopen after editing the library."
 steps = [@SLOTS@]
 default = "1"
+look = "notch"
 
 [[action]]
 id = "use_slot"
@@ -28,8 +29,8 @@ help = "Remember the sound in the selected slot with this project."
 id = "mode"
 name = "Map"
 help = "How MIDI bank numbers select SF2 banks. Raw uses the full 14-bit address."
-steps = ["GM", "GM2", "GS", "XG", "Raw"]
-default = "GM"
+steps = ["GM map", "GM2 map", "GS map", "XG map", "Raw map"]
+default = "GM map"
 
 [[param]]
 id = "msb"
@@ -37,6 +38,7 @@ name = "Bank MSB"
 help = "High seven bits of the manual bank selection."
 steps = [@NUMBERS@]
 default = "0"
+look = "notch"
 
 [[param]]
 id = "lsb"
@@ -44,6 +46,7 @@ name = "Bank LSB"
 help = "Low seven bits of the manual bank selection."
 steps = [@NUMBERS@]
 default = "0"
+look = "notch"
 
 [[param]]
 id = "sound"
@@ -51,6 +54,7 @@ name = "Program"
 help = "Program 0 to 127 until a MIDI Program Change arrives."
 steps = [@NUMBERS@]
 default = "0"
+look = "notch"
 
 [[param]]
 id = "root"
@@ -58,13 +62,14 @@ name = "WAV root"
 help = "Original pitch of the WAV file in MIDI notes."
 steps = [@NUMBERS@]
 default = "60"
+look = "notch"
 
 [[param]]
 id = "pitch"
 name = "WAV pitch"
-help = "Read the WAV root key from the sample or set it by hand."
-steps = ["File", "Manual"]
-default = "File"
+help = "Take the root key from the WAV file or from the WAV root knob."
+steps = ["Root from file", "Root from knob"]
+default = "Root from file"
 
 [[saved]]
 id = "identity"
@@ -75,13 +80,18 @@ default = 0.0
 id = "missing"
 name = "Missing note"
 kind = "value"
+look = "level"
 
 [[readout]]
 id = "unlinked"
 name = "Check file"
 kind = "value"
+look = "level"
 
 [[readout]]
 id = "active"
 name = "Active slot"
 kind = "value"
+min = 0
+max = 128
+look = "level"

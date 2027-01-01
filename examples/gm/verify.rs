@@ -228,3 +228,22 @@ fn an_exclusive_group_stops_a_note_of_the_same_sample() {
     // The layers of one press belong together.
     assert_eq!(play(&[46, 42], 2), closed.iter().map(|x| x * 2.0).collect::<Vec<_>>());
 }
+
+#[test]
+fn an_exclusive_group_stays_within_its_preset() {
+    let mut bytes = fixture();
+    let zone = bytes.windows(4).position(|x| x == b"igen").unwrap() + 12;
+    put(&mut bytes, zone, 57);
+    put(&mut bytes, zone + 2, 1);
+    let play = |notes: &[(u8, u8)]| {
+        let mut p = Player::new(Bank::read(&bytes, None).unwrap(), 48000.0);
+        for &(key, program) in notes {
+            assert!(p.press(0, key, 100, 0, program));
+        }
+        (0..256).map(|_| p.next(0.0)[0]).collect::<Vec<_>>()
+    };
+    let (first, second) = (play(&[(60, 0)]), play(&[(64, 1)]));
+    let both: Vec<_> = first.iter().zip(&second).map(|(a, b)| a + b).collect();
+    assert_eq!(play(&[(60, 0), (64, 1)]), both, "another preset of the channel goes on");
+    assert_eq!(play(&[(60, 0), (64, 0)]), play(&[(64, 0)]), "the same preset stops");
+}

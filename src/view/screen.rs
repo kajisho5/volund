@@ -1074,11 +1074,11 @@ impl Screen {
     fn on_list(&self, p: Point) -> bool {
         p.y > HEAD - 8.0 && (self.foot.is_none() || p.y < self.face.height)
     }
-    /// The row at that place in the opened list, if it is shown
+    /// The row at that place in the opened list, if its whole column is shown
     fn row(&self, p: Point) -> Option<usize> {
         self.spot(p).filter(|(_, shown)| *shown).map(|(i, _)| i)
     }
-    /// The row at that place, and whether its column is shown
+    /// The row at that place, and whether its whole column is shown
     fn spot(&self, p: Point) -> Option<(usize, bool)> {
         let open = self.open.as_ref().filter(|open| !open.closing)?;
         let grid @ Grid { high, rows, wide, .. } = Grid::of(&self.face, open);
@@ -1086,7 +1086,7 @@ impl Screen {
         if column < 0.0 || !(0.0..rows as f32).contains(&row) || !(0.0..self.face.width).contains(&p.x) {
             return None;
         }
-        Some(column as usize * rows + row as usize).filter(|i| *i < open.rows.len()).map(|i| (i, grid.visible(column, open.slide.at)))
+        Some(column as usize * rows + row as usize).filter(|i| *i < open.rows.len()).map(|i| (i, grid.whole(column, open.slide.at)))
     }
 
     // ---- Values ----
@@ -1139,6 +1139,10 @@ impl Grid {
     // Only a column moving across an edge can be partly visible.
     fn visible(&self, column: f32, slide: f32) -> bool {
         column > slide - 1.0 && column < slide + self.fit as f32
+    }
+    // A column that is still coming in was hidden when the finger went down, so it cannot be chosen yet.
+    fn whole(&self, column: f32, slide: f32) -> bool {
+        column >= slide && column + 1.0 <= slide + self.fit as f32
     }
 
     /// As many rows as fit in the height of the window, then the next column. If the names are long, the columns get wider.

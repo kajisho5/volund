@@ -148,6 +148,7 @@ pub struct Record {
     pub id: String,
     pub role: String,
     pub digest: String,
+    pub size: usize,
     pub path: String,
     pub rules: String,
 }
@@ -158,11 +159,12 @@ pub fn entry(dir: &Path, slot: usize) -> Result<Record> {
     let mut fields = text.splitn(3, '\n');
     let header = fields.next().unwrap_or_default();
     let mut h = header.split('\t');
-    let (Some("v1"), Some(role @ ("sf2" | "wav")), Some(id), Some(digest), None) =
-        (h.next(), h.next(), h.next(), h.next(), h.next())
+    let (Some("v1"), Some(role @ ("sf2" | "wav")), Some(id), Some(digest), Some(size), None) =
+        (h.next(), h.next(), h.next(), h.next(), h.next(), h.next())
     else {
         return Err("Invalid library entry".into());
     };
+    let size = size.parse().map_err(|_| "Invalid library entry")?;
     let path = fields.next().ok_or("No local path")?;
     if ![id, digest]
         .iter()
@@ -175,6 +177,7 @@ pub fn entry(dir: &Path, slot: usize) -> Result<Record> {
         id: id.into(),
         role: role.into(),
         digest: digest.into(),
+        size,
         path: path.into(),
         rules: fields.next().unwrap_or_default().into(),
     })

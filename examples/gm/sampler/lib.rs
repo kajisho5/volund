@@ -132,5 +132,9 @@ impl Effect for Sampler {
     fn tail(&self, _: &Params) -> f64 {
         10.1
     }
+    /// Never rests, so that Use slot takes effect and is saved even if nothing is played.
+    fn memory(&self, _: &Params) -> f64 {
+        3600.0
+    }
 }
 volund::plugin!(Sampler);

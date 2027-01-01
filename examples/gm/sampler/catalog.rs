@@ -56,9 +56,10 @@ pub fn add_within(
         return Err("Slot is occupied. Use an empty slot.".into());
     }
     // Files load in slot order. One more than fits would silence a project that uses a later slot.
+    // The recorded size counts, so a file on a drive that is away keeps its place.
     let used: usize = (1..=SLOTS)
         .filter(|&other| other != slot)
-        .filter_map(|other| Asset::load(dir, other, 48000.0, limit).ok())
+        .filter_map(|other| entry(dir, other).ok())
         .map(|other| other.size)
         .sum();
     if used + asset.size > limit {
@@ -68,10 +69,11 @@ pub fn add_within(
         ));
     }
     let data = format!(
-        "v1\t{}\t{}\t{}\n{file}\n{rules}",
+        "v1\t{}\t{}\t{}\t{}\n{file}\n{rules}",
         asset.role(),
         hex(asset.id),
-        hex(asset.digest)
+        hex(asset.digest),
+        asset.size
     );
     if data.len() > 65536 {
         return Err("Mapping is too long".into());
