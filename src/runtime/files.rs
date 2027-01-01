@@ -6,12 +6,13 @@ use crate::runtime::atom::AtomicBool;
 use crate::runtime::hash::{Print, sha256};
 use crate::runtime::instance::{lock, shielded};
 use crate::runtime::room::Room;
+use crate::view::file::Shown;
 use crate::wave::{self, Wave};
 use std::fs::File;
 use std::io::Read as _;
 use std::ops::Deref;
 use std::path::Path;
-use std::sync::atomic::Ordering;
+use std::sync::atomic::{AtomicU32, Ordering}; // the audio thread has no part in news
 use std::sync::{Arc, Mutex};
 use std::thread::JoinHandle;
 
@@ -88,6 +89,7 @@ pub(crate) struct Files {
     lent: Mutex<Vec<Wave>>, // everything that was ever handed over and is still in use. So the last one to let go is never the audio thread
     tray: Room<Tray>,
     handed: Arc<AtomicBool>, // the same as in the Instance
+    news: AtomicU32, // goes up whenever there is something new to show
 }
 
 impl Files {
@@ -95,7 +97,7 @@ impl Files {
     pub(crate) fn of(info: &'static [FileInfo], handed: &Arc<AtomicBool>) -> Option<Owner> {
         let seat = |_| Seat { place: None, state: State::Empty, turn: 0, reading: Vec::new() };
         (!info.is_empty()).then(|| {
-            Owner(Arc::new(Files { info, seats: Mutex::new(info.iter().map(seat).collect()), lent: Mutex::default(), tray: Room::new(Tray { now: vec![None; info.len()], fresh: 0 }), handed: Arc::clone(handed) }))
+            Owner(Arc::new(Files { info, seats: Mutex::new(info.iter().map(seat).collect()), lent: Mutex::default(), tray: Room::new(Tray { now: vec![None; info.len()], fresh: 0 }), handed: Arc::clone(handed), news: AtomicU32::new(0) }))
         })
     }
 
@@ -128,6 +130,9 @@ impl Files {
     pub(crate) fn places(&self) -> Vec<Option<Place>> {
         lock(&self.seats).iter().map(|seat| seat.place.clone()).collect()
     }
+    pub(crate) fn news(&self) -> u32 {
+        self.news.load(Ordering::Acquire)
+    }
     pub(crate) fn state(&self, i: usize) -> State {
         lock(&self.seats)[i].state.clone()
     }
@@ -143,6 +148,29 @@ impl Files {
                 return;
             }
             reading.into_iter().for_each(|one| drop(one.join()));
+        }
+    }
+    /// How it is with each of them, for the window
+    pub(crate) fn show(&self, no_window: bool, mut to: impl FnMut(usize, &Shown)) {
+        for (i, place) in self.places().iter().enumerate() {
+            let (state, wave) = (self.state(i), self.wave(i));
+            let name = place.as_ref().map_or(String::new(), |place| place.name().into());
+            to(i, &Shown { state, name, wave: wave.as_ref(), no_window });
+        }
+    }
+    /// For the checks (`Inspector::lend`): these bytes as the contents of every file, or only of those that were chosen
+    pub(crate) fn lend(&self, data: &[u8], all: bool) {
+        for i in 0..self.info.len() {
+            let turn = {
+                let seat = &mut lock(&self.seats)[i];
+                if !all && seat.place.is_none() {
+                    continue;
+                }
+                seat.turn = seat.turn.wrapping_add(1);
+                seat.place = Some(Place { path: "volund-test.wav".into(), size: 0, print: None });
+                seat.turn
+            };
+            self.arrive(i, turn, understood(data));
         }
     }
     /// Frees what nobody plays any more
@@ -163,6 +191,7 @@ impl Files {
             seat.place.clone_from(&place);
             seat.turn
         };
+        self.news.fetch_add(1, Ordering::Release);
         let Some(place) = place else {
             self.hand(i, turn, None);
             return;
@@ -217,6 +246,7 @@ impl Files {
             }
         }
         self.handed.store(true, Ordering::Release);
+        self.news.fetch_add(1, Ordering::Release);
     }
 
     // ---- audio thread ----
@@ -243,12 +273,14 @@ fn look(place: &Place, most: u64) -> Found {
         Ok(_) => {}
         Err(_) => return Found::Nothing,
     }
-    let (size, print) = (data.len() as u64, sha256(&data));
-    if place.print.is_some_and(|wanted| wanted != print) {
+    if place.print.is_some_and(|wanted| wanted != sha256(&data)) {
         return Found::Other;
     }
-    match wave::read(&data) {
-        Ok(wave) => Found::Sound(wave, size, print),
+    understood(&data)
+}
+fn understood(data: &[u8]) -> Found {
+    match wave::read(data) {
+        Ok(wave) => Found::Sound(wave, data.len() as u64, sha256(data)),
         Err(why) => Found::Broken(why),
     }
 }

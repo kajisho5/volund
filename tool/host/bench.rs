@@ -1,7 +1,7 @@
 //! The workbench of the checks: puts the same sound and the same knob movements through the plug-in under many conditions
 
 use super::look;
-use super::plugin::{Block, CHANNELS, Done, Face, Finger, Key, Module, Param, Plugin, Point, Stop, Transport};
+use super::plugin::{Block, CHANNELS, Done, Face, Finger, Key, Module, Param, Plugin, Point, Stop, Transport, lend};
 use crate::text::say;
 use super::watch::thread_time;
 use std::cell::RefCell;
@@ -384,6 +384,8 @@ pub struct Bench<'a> {
     /// Whether a Job of the product waits for its answer, as in a bounce. The checks run much faster than the sound plays, so without it the sound would depend on the speed of the PC.
     /// Off for the checks that measure time or look at the audio thread itself
     pub patient: bool,
+    /// Whether it stays as it is when it is new, without a file the user chose. Only for a picture of the window
+    pub empty: bool,
     pub mix: Option<usize>,
     pub bypass: Option<usize>,
     pub framed: Vec<bool>,   // is it a knob of the common frame?
@@ -407,6 +409,7 @@ impl<'a> Bench<'a> {
             sends,
             silent: options.silent || p.face().outputs == 0,
             patient: false,
+            empty: false,
             mix: params.iter().rposition(|p| Some(p.id) == options.mix),
             bypass: params.iter().rposition(|p| p.bypass),
             framed: params.iter().map(|p| options.frame.contains(&p.id)).collect(),
@@ -481,6 +484,9 @@ impl<'a> Bench<'a> {
         if let Some(it) = p.face().inspector {
             // SAFETY: the interface exists until the plug-in is gone
             unsafe { (it.as_ref().patient)(it.as_ref().this, self.patient.into()) };
+        }
+        if !self.empty {
+            lend(p.face(), true);
         }
         Ok(p)
     }

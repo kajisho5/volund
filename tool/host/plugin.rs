@@ -1,9 +1,12 @@
 //! A plug-in as the checks see it. Everything below here hides the differences between .clap and .vst3
 
+use crate::wav::{self, Wave};
 use std::cell::{Cell, RefCell};
+use std::f64::consts::TAU;
 use std::ffi::c_char;
 use std::ops::Deref;
 use std::ptr::NonNull;
+use std::sync::OnceLock;
 use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
 use volund::glue::abi::{History, Inspector};
 
@@ -121,6 +124,24 @@ impl Face {
         }
         Stop::Broken(read_text(&text))
     }
+}
+
+/// Gives a product that plays files of the user something to play: every `[[file]]`, or without `all` only those a project that was loaded has a file for.
+/// The path in that project leads nowhere on this computer
+pub fn lend(face: &Face, all: bool) {
+    static DATA: OnceLock<Vec<u8>> = OnceLock::new();
+    let Some(inspector) = face.inspector else { return };
+    let data = DATA.get_or_init(|| wav::write(&Wave::new(48000, vec![note()])));
+    // SAFETY: the interface exists until the plug-in is gone
+    unsafe { (inspector.as_ref().lend)(inspector.as_ref().this, data.as_ptr(), data.len(), all.into()) };
+}
+/// 4 seconds of a middle C that fades, like a struck string
+fn note() -> Vec<f32> {
+    (0..4 * 48000).map(|i| {
+        let t = f64::from(i) / 48000.0;
+        let sum: f64 = (1..=6).map(|k| f64::from(k).powi(-2) * (-t * f64::from(k)).exp() * (TAU * 261.625_565 * f64::from(k) * t).sin()).sum();
+        (sum * 0.5 * (1.0 - t / 4.0)) as f32
+    }).collect()
 }
 
 pub trait Plugin {

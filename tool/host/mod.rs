@@ -76,6 +76,7 @@ fn examine(path: &Path, code: &str, check: Check, options: Options) -> Done<()> 
     let module = if is_vst3 { vst3::open(path, &options.which)? } else { clap::open(path, &options.which)? };
     let mut bench = Bench::new(&*module, options)?;
     bench.patient = !matches!(code, "S07" | "S11" | "R01");
+    bench.empty = code == "look";
     bench.folded = matches!(code, "listen" | "through" | "keep" | "repeat"); // these write one sound, as a host with one output plays it
     let verdict = if bench.silent && SOUND.contains(&code) {
         check::skipped(say!("この製品は音を出さない。音符は S21 が見る", "This product makes no sound. S21 looks at its notes"))

@@ -2,6 +2,8 @@
 
 use crate::view::canvas::{Canvas, TILE};
 use crate::view::line::{Point, at};
+#[cfg(feature = "plugin")]
+use crate::view::file::Shown;
 use crate::view::sheet::{Sheet, Theme};
 
 /// What the finger or the mouse does
@@ -85,6 +87,17 @@ pub enum Ask {
     Side(bool),
     /// Make the other one the same as what is heard
     Copy,
+    /// The file with this number
+    File(usize, Wish),
+}
+/// What to do with a file
+#[doc(hidden)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Wish {
+    Choose,
+    /// Play it although it is not the one the project was saved with
+    Accept,
+    Clear,
 }
 
 pub trait Piece: Send {
@@ -108,6 +121,16 @@ pub trait Piece: Send {
     #[doc(hidden)]
     fn told(&mut self, host: &Host) {
         let _ = host;
+    }
+    /// For the parts of VOLUND itself: the number of the file that is dropped and shown here
+    #[doc(hidden)]
+    fn holds(&self) -> Option<usize> {
+        None
+    }
+    #[doc(hidden)]
+    #[cfg(feature = "plugin")]
+    fn show_file(&mut self, file: &Shown) {
+        let _ = file;
     }
     /// For the parts of VOLUND itself: what they want besides moving knobs. Asked after each touch and key, until there is nothing more
     #[doc(hidden)]

@@ -2,6 +2,7 @@
 //! What to do in which situation is all written in [`next`]
 
 use crate::runtime::sounds::{self, Origin, Sound};
+use crate::view::piece::Wish;
 use crate::view::font;
 use crate::view::line::{Area, Point, at};
 use crate::view::sheet::{ALARM, FAINT, HINT, INK, NAME, PLAIN, SOFT, Sheet, Side, THIN};
@@ -117,6 +118,8 @@ pub(crate) enum Want {
     Side(bool),
     /// Makes the other one the same
     Copy,
+    /// Something about the file with this number
+    File(usize, Wish),
 }
 
 /// What is where it was pressed

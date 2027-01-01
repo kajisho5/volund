@@ -21,7 +21,7 @@ pub use crate::runtime::state::FORMAT as STATE_FORMAT;
 pub use crate::view::font::unexpected as unexpected_letter;
 pub use crate::view::button::Feel;
 pub use crate::view::parts::{SOUNDS_WIDTH, least, takes_width};
-pub use crate::view::{Area, Point, at, beat, curve, gauge, look, sheet};
+pub use crate::view::{Area, Point, at, beat, curve, file, gauge, look, sheet};
 use crate::Effect;
 use crate::view::gauge::Gauge;
 use crate::view::look::Look;
@@ -309,7 +309,7 @@ impl OwnInfo {
     }
     /// Whether the keys of the computer reach it although it moves no knob
     pub(crate) fn takes_keys(&self) -> bool {
-        self.name == "volund.compare"
+        matches!(self.name, "volund.compare" | "volund.file")
     }
 }
 

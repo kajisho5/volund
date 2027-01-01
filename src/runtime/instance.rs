@@ -471,7 +471,6 @@ impl Instance {
         self.handed.store(true, Ordering::Release);
     }
 
-    /// A key was pressed in the window (how hard, 0 to 1), or released. It reaches the sound in the next block. The host is not told
     pub(crate) fn files(&self) -> Option<&Arc<Files>> {
         self.files.as_deref()
     }
@@ -483,6 +482,15 @@ impl Instance {
         }
     }
 
+    /// The user wants the file that is there, although it is not the one the project was saved with
+    pub(crate) fn accept(&self, i: usize) {
+        if let Some(files) = &self.files {
+            files.accept(i);
+            self.ask(ASK_DIRTY);
+        }
+    }
+
+    /// A key was pressed in the window (how hard, 0 to 1), or released. It reaches the sound in the next block. The host is not told
     pub(crate) fn finger(&self, key: u8, force: Option<f32>) {
         if let Some(fingers) = &self.fingers {
             fingers.play(key, force);

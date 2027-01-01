@@ -13,6 +13,7 @@ use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 use volund::glue::beat;
 use volund::glue::curve;
+use volund::glue::file;
 use volund::glue::gauge::{self, Gauge, Reads};
 use volund::glue::look::{self, Look};
 use volund::glue::{SOUNDS_WIDTH, least, takes_width};
@@ -82,6 +83,14 @@ pub struct Saved {
     pub line: Option<usize>, // the line on which the id is written
 }
 
+/// `[[file]]`: a file the user chooses in the window. Only WAV
+#[derive(Clone, Debug)]
+pub struct File {
+    pub id: String,
+    pub name: String,
+    pub max_mb: u32,
+}
+
 /// `[[output]]` or `[[sidechain]]`: one more besides the first. Hosts save its place in the list, and volund.lock guards it
 #[derive(Clone, Debug)]
 pub struct Port {
@@ -126,6 +135,7 @@ pub enum Curve {
     Envelope([Option<usize>; 4]),       // attack, decay, sustain, release
     Keyboard,                           // moves no knob, but plays notes
     Compare,                            // moves all of them at once
+    File(usize),                        // moves none, and shows the `[[file]]` at this place
 }
 #[derive(Clone, Debug, PartialEq)]
 pub struct Band {
@@ -148,6 +158,7 @@ impl Curve {
             Curve::Envelope(_) => "envelope",
             Curve::Keyboard => "keyboard",
             Curve::Compare => "compare",
+            Curve::File(_) => "file",
         }
     }
     /// How wide it is by itself, and at the least. None if the width cannot be changed
@@ -157,6 +168,7 @@ impl Curve {
             Curve::Compressor { .. } | Curve::Compare => None,
             Curve::Keyboard => Some(curve::KEYBOARD),
             Curve::Envelope(_) => Some(curve::ENVELOPE),
+            Curve::File(_) => Some(file::WIDTHS),
         }
     }
 }
@@ -205,6 +217,7 @@ pub struct Project {
     pub readouts: Vec<Readout>,
     pub actions: Vec<Action>,
     pub saved: Vec<Saved>,
+    pub files: Vec<File>,
     pub pages: Vec<Page>,
     pub auto_pages: bool, // divided automatically, without writing [[page]]
     pub allows: Vec<Allow>,
@@ -459,6 +472,11 @@ pub fn saved() -> Vec<Rule> {
     let test = |value: &Value| value.number().is_some_and(|n| n.fract() == 0.0 && (1.0..=4096.0).contains(&n));
     vec![id("profile"), Rule::new("count", count, "64", test).or(1.0), Rule::new("default", finite(), "0.0", is_finite).or(0.0), flag("preset", false)]
 }
+pub fn file() -> Vec<Rule> {
+    let most = pick("1〜512 の整数", "a whole number from 1 to 512");
+    let test = |value: &Value| value.number().is_some_and(|n| n.fract() == 0.0 && (1.0..=512.0).contains(&n));
+    vec![id("sample"), text("name", 32, "Sample").need(), Rule::new("max_mb", most, "64", test).or(64.0)]
+}
 pub fn port() -> Vec<Rule> {
     vec![id("snare"), text("name", 32, "Snare").need()]
 }
@@ -486,7 +504,8 @@ pub fn place() -> Vec<Rule> {
     vec![
         Rule::new("id", pick("つまみ・readout・action の id か、volund.title などの名前", "the id of a parameter, readout or action, or a name such as volund.title"), "\"drive\"", |value| is_text(value, 64)),
         Rule::new("own", path, "\"parts::pad\"", fits(is_path)),
-        choice("look", &["eq", "compressor", "envelope", "keyboard", "compare"]),
+        choice("look", &["eq", "compressor", "envelope", "keyboard", "compare", "file"]),
+        Rule::new("file", pick("[[file]] の id", "the id of a [[file]]"), "\"sample\"", |value| is_text(value, 64)),
         Rule::new("bands", bands, "[{ shape = \"bell\", hz = \"mid.hz\", gain = \"mid.gain\", q = \"mid.q\" }]", |value| (1..=curve::MOST_BANDS).contains(&value.list().len()) && value.list().iter().all(|band| matches!(band, Value::Table(_)))),
         Rule::new("knobs", pick("役割と、つまみの id の組", "what each parameter is for, and its id"), "{ threshold = \"threshold\", ratio = \"ratio\" }", |value| matches!(value, Value::Table(_))),
         Rule::new("params", some, "[\"drive\", \"tone\"]", |value| (1..=16).contains(&value.list().len()) && is_set(value)),
@@ -920,6 +939,27 @@ fn read_saved(source: &mut Source, tables: &[Section], members: &mut Owners) -> 
     all
 }
 
+fn read_files(source: &mut Source, tables: &[Section], foreign: bool, members: &mut Owners) -> Vec<File> {
+    if let Some(first) = tables.first().filter(|_| foreign) {
+        let why = pick("C の関数の表には、ファイルの中身を渡す欄がまだない", "the table of functions for C has no place for the contents of a file yet");
+        let problem = Problem::new("", pick("[[file]] は、音を別の言語で書いた製品では使えない", "[[file]] does not work in a product whose sound is written in another language"));
+        source.bad(first, "", problem.why(why).fix(pick("[[file]] を消すか、音を Rust で書く", "remove [[file]], or write the sound in Rust")));
+    }
+    count_up(source, tables, "file", MAX_READOUTS);
+    let mut all: Vec<File> = Vec::new();
+    for at in tables {
+        let v = source.read(at, &file());
+        let Some(id) = v.at("id").text() else { continue };
+        if all.iter().any(|other| other.id == id) {
+            repeated(source, at, id);
+            continue;
+        }
+        take(source, at, names::member(id), members); // goes into Params
+        all.push(File { id: id.into(), name: string(v.at("name")), max_mb: v.at("max_mb").number().unwrap_or_default() as u32 });
+    }
+    all
+}
+
 /// `wrong` says why the product cannot have any: the reason, and what to do
 fn read_ports(source: &mut Source, tables: &[Section], name: &str, most: usize, wrong: Option<(&str, String)>, members: &mut Owners) -> Vec<Port> {
     if let (Some(first), Some((why, fix))) = (tables.first(), wrong) {
@@ -1081,6 +1121,7 @@ struct Things<'a> {
     params: &'a [Param],
     readouts: &'a [Readout],
     actions: &'a [Action],
+    files: &'a [File],
     pages: &'a [Page],
     listed: bool, // are the pages written with [[page]]?
     notes: bool,  // does it receive notes?
@@ -1106,6 +1147,9 @@ fn read_places(source: &mut Source, tables: &[Section], it: &Things) -> Vec<Plac
                 source.bad(at, key, Problem::new("", title).found(shown(found)).fix(say!("{key} を消す", "remove {key}")));
             }
         };
+        if v.at("look").text() != Some("file") {
+            refuse("file", say!("{0} は、look = \"file\" と一緒に書く", "{0} goes with look = \"file\"", at.label("file")));
+        }
         for key in ["bands", "knobs"].into_iter().filter(|_| !at.data.has("look")) {
             refuse(key, say!("{0} は、look と一緒に書く", "{0} goes with look", at.label(key)));
         }
@@ -1130,6 +1174,38 @@ fn read_places(source: &mut Source, tables: &[Section], it: &Things) -> Vec<Plac
             }
             (wide, curve_width) = (curve.widths().is_some(), curve.widths().map(|widths| widths.1));
             Put::Curve { curve, params: Vec::new(), readout: None }
+        } else if v.at("look").text() == Some("file") {
+            for key in ["bands", "knobs", "params"] {
+                refuse(key, say!("look = \"file\" では {0} を使わない", "look = \"file\" does not use {0}", at.label(key)));
+            }
+            let files: Vec<&str> = it.files.iter().map(|file| file.id.as_str()).collect();
+            let Some(id) = v.at("file").text() else {
+                if !at.data.has("file") {
+                    let title = say!("look = \"file\" には {0} が要る", "look = \"file\" needs {0}", at.label("file"));
+                    source.bad(at, "file", Problem::new("", title).fix(pick("file に、[[file]] の id を書く", "write the id of a [[file]] in file")));
+                }
+                continue;
+            };
+            let Some(which) = files.iter().position(|one| *one == id) else {
+                stranger(source, at, "file", id, &files);
+                continue;
+            };
+            if places.iter().any(|other| matches!(&other.what, Put::Curve { curve: Curve::File(placed), .. } if *placed == which)) {
+                source.bad(at, "file", Problem::new("", say!("{id} を 2 回置いている", "{id} is placed twice")).fix(pick("片方を消す", "remove one of them")));
+            }
+            let readout = v.at("readout").text().and_then(|id| {
+                let Some(found) = readouts.iter().position(|one| *one == id) else {
+                    stranger(source, at, "readout", id, &readouts);
+                    return None;
+                };
+                if it.readouts[found].kind != "value" {
+                    let problem = Problem::new("", say!("look = \"file\" は、この readout を聞けない：{id}", "look = \"file\" cannot hear this readout: {id}")).found(format!("kind = {:?}", it.readouts[found].kind));
+                    source.bad(at, "readout", problem.fix(pick("kind = value の readout を書く。0〜1 で、今鳴っている位置を示す", "name one with kind = value. From 0 to 1, it shows where the sound is now")));
+                }
+                Some(found)
+            });
+            curve_width = Some(file::WIDTHS.1);
+            Put::Curve { curve: Curve::File(which), params: Vec::new(), readout }
         } else if let Some(look) = v.at("look").text() {
             refuse("params", say!("{0} は、own と一緒に書く", "{0} goes with own", at.label("params")));
             let (key, other) = if look == "eq" { ("bands", "knobs") } else { ("knobs", "bands") };
@@ -1279,7 +1355,7 @@ pub fn load(root: &Path, report: &mut Report) -> Done<Project> {
     source.homes = known.iter().map(|(name, rules)| (*name, rules.iter().map(|rule| rule.key).collect())).collect();
 
     let top = outside(&top);
-    let others = ["param", "page", "readout", "action", "saved", "output", "sidechain", "place", "temper", "sign", "ship", "license"];
+    let others = ["param", "page", "readout", "action", "saved", "file", "output", "sidechain", "place", "temper", "sign", "ship", "license"];
     source.unknown(&top, &known.iter().map(|table| table.0).chain(others).collect::<Vec<_>>());
     let tables = known.each_ref().map(|(name, _)| source.table(&top, name));
     let mut read = |i: usize| source.read(&tables[i], &known[i].1);
@@ -1368,6 +1444,8 @@ pub fn load(root: &Path, report: &mut Report) -> Done<Project> {
     let actions = read_actions(source, &buttons, &mut members);
     let kept = source.tables(&top, "saved");
     let saved = read_saved(source, &kept, &mut members);
+    let chosen_files = source.tables(&top, "file");
+    let files = read_files(source, &chosen_files, build.at("core").text() == Some("c"), &mut members);
     let more = source.tables(&top, "output");
     let wrong = (!instrument || silent).then(|| {
         let why = pick("出力を分けられるのは楽器だけ。エフェクトの Mix や Bypass は、入力と同じ並びの出力でしか意味を持たない", "only an instrument can have several outputs; Mix and Bypass of an effect need an output that matches the input");
@@ -1383,7 +1461,14 @@ pub fn load(root: &Path, report: &mut Report) -> Done<Project> {
     let window = source.read(&tables[6], &known[6].1);
     let spots = source.tables(&top, "place");
     let notes = instrument || silent || is_on(a.at("midi_in"));
-    let places = read_places(source, &spots, &Things { params: &params, readouts: &readouts, actions: &actions, pages: &pages, listed: !listed.is_empty(), notes });
+    let places = read_places(source, &spots, &Things { params: &params, readouts: &readouts, actions: &actions, files: &files, pages: &pages, listed: !listed.is_empty(), notes });
+    for (i, at) in chosen_files.iter().enumerate().take(files.len()) {
+        // only if the tables and the files go together: otherwise something else is wrong, and already reported
+        if files.len() == chosen_files.len() && !spots.iter().any(|spot| spot.data.get("file").and_then(Value::text) == Some(&files[i].id)) {
+            let problem = Problem::new("", say!("{} を選ぶ所が、窓にない", "there is no place in the window to choose {}", files[i].id));
+            source.bad(at, "id", problem.fix(say!("look = \"file\" と file = \"{0}\" の [[place]] を足す", "add a [[place]] with look = \"file\" and file = \"{0}\"", files[i].id)));
+        }
+    }
     let hidden = strings(window.at("hidden"));
     for id in hidden.iter().filter(|id| !params.iter().any(|p| p.id == **id)) {
         stranger(source, &tables[6], "hidden", id, &params.iter().map(|p| p.id.as_str()).collect::<Vec<_>>());
@@ -1443,6 +1528,7 @@ pub fn load(root: &Path, report: &mut Report) -> Done<Project> {
         readouts,
         actions,
         saved,
+        files,
         pages,
         auto_pages: listed.is_empty(),
         allows,

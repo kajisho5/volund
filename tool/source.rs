@@ -121,6 +121,7 @@ const FILES: &[(&str, &[u8])] = files![
     "view/canvas.rs"
     "view/curve.rs"
     "view/dial.rs"
+    "view/file.rs"
     "view/font.rs"
     "view/foot.rs"
     "view/note.rs"
@@ -168,13 +169,18 @@ const FILES: &[(&str, &[u8])] = files![
     "view/screen.rs"
     "view/screen/aloud.rs"
     "wave.rs"
+    "window/brought.rs"
     "window/cocoa.rs"
     "window/cocoa/ax.rs"
+    "window/cocoa/pick.rs"
     "window/focus.rs"
     "window/mod.rs"
     "window/uia.rs"
     "window/win32.rs"
+    "window/win32/pick.rs"
     "window/x11.rs"
+    "window/x11/drag.rs"
+    "window/x11/portal.rs"
 ];
 
 /// The Cargo.toml of VOLUND as the product sees it

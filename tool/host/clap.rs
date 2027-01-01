@@ -2,7 +2,7 @@
 
 use super::bench::Which;
 use super::library::Library;
-use super::plugin::{Block, Done, Face, Finger, Fixed, Heard, Key, Letter, Module, Param, Plugin, Point, Post, CHANNELS, ENDLESS, read_text, refused};
+use super::plugin::{Block, Done, Face, Finger, Fixed, Heard, Key, Letter, Module, Param, Plugin, Point, Post, CHANNELS, ENDLESS, lend, read_text, refused};
 use super::watch::Call;
 use std::ffi::{CStr, CString, c_char, c_void};
 use std::mem::MaybeUninit;
@@ -504,7 +504,9 @@ impl Plugin for ClapPlugin<'_> {
         }
         let mut reader = Reader { left: data, piece };
         let stream = abi::InStream { ctx: (&raw mut reader).cast(), read: Some(read) };
-        self.state.is_some_and(|state| call!(self.plugin, state => load(&stream)))
+        let went = self.state.is_some_and(|state| call!(self.plugin, state => load(&stream)));
+        lend(&self.face, false);
+        went
     }
 
     fn take_sent(&mut self) -> Vec<Letter> {

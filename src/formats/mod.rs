@@ -225,9 +225,14 @@ impl<T> Unit<T> {
             let unit = unsafe { &*this.cast::<Unit<T>>() };
             shielded(|| unit.room.enter().map_or(0, |sound| sound.stage.engine().heeded())).unwrap_or(0)
         }
+        unsafe extern "C" fn lend<T>(this: *mut c_void, data: *const u8, size: usize, all: c_int) {
+            // SAFETY: the same. size bytes can be read from data
+            let (it, data) = unsafe { (&(*this.cast::<Unit<T>>()).it, std::slice::from_raw_parts(data, size)) };
+            let _ = shielded(|| it.files().inspect(|files| files.lend(data, all != 0)));
+        }
         Inspector {
             this: this.cast_mut().cast(), force: force::<T>, patient: patient::<T>, memory: memory::<T>, spared: spared::<T>, trouble, look: look::<T>, part: part::<T>, words: words::<T>,
-            press: press::<T>, heeded: heeded::<T>,
+            press: press::<T>, heeded: heeded::<T>, lend: lend::<T>,
         }
     }
 }
@@ -237,6 +242,7 @@ fn screen_of(it: &Instance, look: &Look, values: &[f64]) -> Screen {
     let mut screen = Screen::of(it.info(), look, values);
     let now = it.sounds();
     screen.name(&now.sound.name, now.is_changed(it.info(), |i| values[i], &it.kept(&now)));
+    it.files().inspect(|files| files.show(false, |i, shown| screen.file(i, shown)));
     screen
 }
 

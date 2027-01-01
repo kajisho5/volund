@@ -1,5 +1,8 @@
 //! The window on Windows. Messages from the OS are received with the clock the window has, collected, and handed over in `poll()`
 
+mod pick;
+
+use super::brought::{Basket, Brought};
 use super::uia::{ROOT, Reader};
 use super::{BEAT, Beat, Event};
 use crate::runtime::instance::shielded;
@@ -13,6 +16,7 @@ use std::os::windows::ffi::OsStringExt;
 use std::path::PathBuf;
 use std::ptr::{null, null_mut};
 use std::sync::Arc;
+use std::thread::JoinHandle;
 
 type Handle = *mut c_void;
 
@@ -129,6 +133,7 @@ pub(crate) struct Surface {
     dc: Handle, // only while drawing
     class: Vec<u16>,
     module: Handle,
+    asking: Option<JoinHandle<()>>, // the window for choosing a file is open
 }
 // SAFETY: only the thread that opened the window (the host's main thread) uses it. Every format has the window interface called on the main thread
 unsafe impl Send for Surface {}
@@ -141,6 +146,7 @@ struct Inside {
     before: Cell<Handle>, // where the keys were before they came here. null if the OS does not say
     reader: OnceCell<Reader>,
     beat: Beat,
+    basket: Basket,
 }
 
 impl Surface {
@@ -158,7 +164,7 @@ impl Surface {
         let class: Vec<u16> = format!("volund {:x}", receive as *const () as usize).encode_utf16().chain([0]).collect();
         let mut module = null_mut();
         let inside = Box::new(Inside { events: RefCell::default(), held: Cell::new(false), gone: Cell::new(false), before: Cell::new(null_mut()),
-            reader: OnceCell::new(), beat });
+            reader: OnceCell::new(), beat, basket: Basket::default() });
         // SAFETY: everything that is passed lives until the call ends. inside lives longer than the window
         unsafe {
             GetModuleHandleExW(BY_ADDRESS, receive as *const c_void, &raw mut module);
@@ -172,7 +178,7 @@ impl Surface {
             if window.is_null() {
                 return Err(Error::last_os_error());
             }
-            let surface = Surface { window, inside, dc: null_mut(), class, module };
+            let surface = Surface { window, inside, dc: null_mut(), class, module, asking: None };
             SetWindowLongPtrW(window, USER_DATA, (&raw const *surface.inside).expose_provenance() as isize);
             if SetTimer(window, 1, BEAT, null()) == 0 {
                 return Err(Error::last_os_error());
@@ -257,6 +263,25 @@ impl Surface {
             unsafe { ReleaseDC(self.window, std::mem::replace(&mut self.dc, null_mut())) };
         }
         Ok(())
+    }
+
+    /// From now on, files can be dropped on it
+    #[expect(clippy::unnecessary_wraps, reason = "keeps the same form as on other systems")]
+    pub(crate) fn welcome_files(&mut self) -> Result<()> {
+        pick::welcome(self.window);
+        Ok(())
+    }
+    /// Opens the window of Windows for choosing a file. Does nothing while one is open
+    pub(crate) fn choose_file(&mut self, who: usize, title: &str) {
+        if self.asking.as_ref().is_none_or(JoinHandle::is_finished) {
+            self.asking = pick::choose(self.window, who, title, self.inside.basket.clone());
+            if self.asking.is_none() {
+                self.inside.basket.put(Brought::Failed);
+            }
+        }
+    }
+    pub(crate) fn brought(&mut self) -> Vec<Brought> {
+        self.inside.basket.empty()
     }
 
     /// Hands over what arrived. Err if the window is gone
@@ -356,6 +381,10 @@ fn tell(inside: &Inside, window: Handle, message: u32, a: usize, b: isize) -> Op
             None => Some(0),
         },
         0x08 => give(Event::KeysGone),
+        0x233 => {
+            pick::dropped(std::ptr::with_exposed_provenance_mut(a)).into_iter().for_each(|one| inside.basket.put(one));
+            Some(0)
+        }
         0x0f => {
             // SAFETY: the window is alive. null is the whole window
             unsafe { ValidateRect(window, null()) };
