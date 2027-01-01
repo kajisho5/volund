@@ -58,7 +58,7 @@ fn news(info: &PluginInfo, frame: usize, loud: f32) -> News {
     let sound = [part(0), part(1)];
     let slots = info.readouts.iter().filter(|r| !r.look.reads.is_heard());
     let shown = slots.map(|r| (0..25).map(|i| if r.look.reads == Reads::Drop { 40.0 * loud } else { -999.9 * loud * ((frame * 25 + i) as f32 * 0.01).sin() }).collect());
-    News { rate: RATE, late: 0, sound: [sound.clone(), sound], shown: shown.collect() }
+    News { rate: RATE, late: 0, lit: [0; 4], sound: [sound.clone(), sound], shown: shown.collect() }
 }
 
 struct Window {
@@ -189,7 +189,7 @@ fn meter_shows_what_arrived() {
     let mut window = Window::new(info, LIGHT, 1.0);
     let half = vec![0.5, -0.5, 0.25];
     for _ in 0..60 {
-        let news = News { rate: RATE, late: 0, sound: [[half.clone(), half.clone()], [vec![], vec![]]], shown: vec![vec![6.0; 20], vec![f32::NAN, 250.0]] };
+        let news = News { rate: RATE, late: 0, lit: [0; 4], sound: [[half.clone(), half.clone()], [vec![], vec![]]], shown: vec![vec![6.0; 20], vec![f32::NAN, 250.0]] };
         window.screen.hear(&news);
         window.screen.step(&window.values, FRAME);
     }

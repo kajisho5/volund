@@ -2,9 +2,10 @@
 //! While no window is watching, nothing is copied. Peaks and frequencies are all computed on the side of the window
 
 use crate::effect::GRID;
-use crate::glue::{PluginInfo, Reading, What};
+use crate::glue::{OwnInfo, PluginInfo, Reading};
 use crate::runtime::atom::{AtomicU32, AtomicU64, fence};
 use crate::runtime::core::readings;
+use crate::runtime::keys::Lit;
 use std::sync::atomic::Ordering;
 use std::sync::{Arc, OnceLock};
 
@@ -75,6 +76,8 @@ impl Ring {
 /// The wire of one plugin, from the sound to the window
 pub(crate) struct Wire {
     readings: Vec<Reading>, // the values the product shows, in the order of slot
+    lights: bool,           // whether the window shows the keys that are held
+    lit: [AtomicU32; 4],    // those keys. Each number is right by itself, so they need not arrive together
     hears: [bool; 2],       // whether the sound coming in and the sound going out are used
     eyes: AtomicU32,        // the number of windows watching
     rate: AtomicU32,        // the bits of an f32
@@ -90,9 +93,9 @@ impl Wire {
         let count = readings(info).count();
         let readings = (0..count).map_while(of).collect();
         let hears = [Reading::Input, Reading::Output].map(|sound| info.readouts.iter().any(|r| r.reading == sound || r.reading == Reading::Change));
-        let needs_rate = info.ui.places.iter().any(|place| matches!(&place.what, What::Own(own) if own.needs_rate()));
-        (count > 0 || needs_rate).then(|| {
-            Arc::new(Wire { readings, hears, eyes: AtomicU32::new(0), rate: AtomicU32::new(48000.0_f32.to_bits()), late: AtomicU32::new(0), rings: OnceLock::new() })
+        let lights = info.notes && info.ui.has(OwnInfo::plays);
+        (count > 0 || lights || info.ui.has(OwnInfo::needs_rate)).then(|| {
+            Arc::new(Wire { readings, hears, lights, lit: Default::default(), eyes: AtomicU32::new(0), rate: AtomicU32::new(48000.0_f32.to_bits()), late: AtomicU32::new(0), rings: OnceLock::new() })
         })
     }
     /// Before the audio thread starts
@@ -115,6 +118,14 @@ impl Wire {
     #[cfg(test)]
     pub(crate) fn reading(&self, slot: usize) -> Reading {
         self.readings[slot]
+    }
+    /// Whether the window shows the keys that are held
+    #[inline]
+    pub(crate) fn lights(&self) -> bool {
+        self.lights
+    }
+    pub(crate) fn light(&self, keys: Lit) {
+        self.lit.iter().zip(keys).for_each(|(to, now)| to.store(now, Ordering::Relaxed));
     }
     /// Carries sound. `which` is 0 for the sound coming in and 1 for the sound going out
     pub(crate) fn hear(&self, which: usize, left: &[f32], right: &[f32]) {
@@ -154,6 +165,8 @@ pub(crate) struct News {
     pub sound: [[Vec<f32>; 2]; 2],
     /// The values the product showed, for each slot, in the order of the cells. NaN means as before
     pub shown: Vec<Vec<f32>>,
+    /// The keys that are held
+    pub lit: Lit,
 }
 
 impl Watch {
@@ -174,6 +187,7 @@ impl Watch {
     pub(crate) fn read(&mut self, seconds: f32) -> &News {
         let Watch { wire, from, raw, more, news, idle } = self;
         news.rate = f32::from_bits(wire.rate.load(Ordering::Relaxed));
+        news.lit = wire.lit.each_ref().map(|keys| keys.load(Ordering::Relaxed));
         news.late = wire.late.load(Ordering::Relaxed) as usize;
         news.shown.iter_mut().chain(news.sound.iter_mut().flatten()).for_each(Vec::clear);
         let Some(rings) = wire.rings.get() else { return news };

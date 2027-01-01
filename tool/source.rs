@@ -88,6 +88,7 @@ const FILES: &[(&str, &[u8])] = files![
     "runtime/frame.rs"
     "runtime/hint.rs"
     "runtime/feet.rs"
+    "runtime/fingers.rs"
     "runtime/inspect.rs"
     "runtime/instance.rs"
     "runtime/keys.rs"

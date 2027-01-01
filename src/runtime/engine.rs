@@ -396,6 +396,16 @@ impl Engine {
         }
         self.count_sounding();
         self.noted = !self.notes.is_empty();
+        if self.watched {
+            self.light();
+        }
+    }
+    /// Shows the keys that are held in the window
+    #[inline(never)]
+    fn light(&self) {
+        if let (Some(wire), Some(keys)) = (self.wire.as_ref().filter(|wire| wire.lights()), &self.keys) {
+            wire.light(keys.held());
+        }
     }
     fn count_sounding(&mut self) {
         let feet = self.feet.as_ref().filter(|_| self.state == State::Running).map_or(0, |feet| feet.holding());
@@ -433,6 +443,7 @@ impl Engine {
         if let Some(keys) = &mut self.keys {
             keys.all(event, self.state == State::Bypassed);
             self.noted = false;
+            self.light();
         }
         if let Some(sender) = self.core.sender() {
             sender.forget();
@@ -1087,6 +1098,7 @@ impl Engine {
         }
         if phase + frames == GRID {
             wire.show(|i| self.shown(i));
+            self.light(); // for a window that was opened while keys are held
         }
     }
     /// A value the product showed in the window. None if the sound of the product is not coming out

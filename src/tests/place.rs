@@ -60,6 +60,7 @@ pub(super) struct Desk {
     pub values: Vec<f64>,
     from: Point,
     pub taps: u32,
+    pub turn: f32,
     pub acts: Vec<Act>,
 }
 impl Desk {
@@ -68,7 +69,7 @@ impl Desk {
     }
     pub fn at(info: &'static PluginInfo, theme: Theme, zoom: f32) -> Self {
         let values = defaults(info);
-        Desk { screen: Screen::new(info, theme, zoom, &values), values, from: at(0.0, 0.0), taps: 1, acts: Vec::new() }
+        Desk { screen: Screen::new(info, theme, zoom, &values), values, from: at(0.0, 0.0), taps: 1, turn: 1.0, acts: Vec::new() }
     }
     pub fn picture(&mut self) -> Vec<u32> {
         let mut to = vec![0xff00ff; self.screen.width * self.screen.height];
@@ -83,7 +84,7 @@ impl Desk {
             self.from = p;
         }
         let mut acts = Vec::new();
-        self.screen.touch(&Touch { phase, at: p, from: self.from, turn: at(0.0, 1.0), taps: self.taps, fine: false }, &mut acts);
+        self.screen.touch(&Touch { phase, at: p, from: self.from, turn: at(0.0, self.turn), taps: self.taps, fine: false }, &mut acts);
         self.follow(acts)
     }
     pub fn key(&mut self, key: Key, fine: bool) -> (bool, Vec<Act>) {
@@ -115,7 +116,7 @@ impl Desk {
                 }
                 Act::Turn(i, _) => assert!(grabbed.contains(i), "moved without a grab: {:?}", self.acts),
                 Act::Free(i) => assert_eq!(grabbed.iter().position(|x| x == i).map(|i| grabbed.remove(i)), Some(*i), "{:?}", self.acts),
-                Act::Press(_) => {}
+                Act::Press(_) | Act::Play(..) => {}
                 Act::Fill => unreachable!("only the window hands over sounds"),
             }
         }
@@ -493,7 +494,7 @@ fn place_a_part_of_the_product_hears_a_readout() {
     let ear = What::Own(OwnInfo { name: "parts::ear", make: |_| Box::new(Ear), params: &[], readout: Some(0) });
     let mut desk = Desk::new(placed(info, vec![put(ear, 0.0, 0.0)]));
     let part = || [vec![0.5; 800], vec![0.5; 800]];
-    desk.screen.hear(&crate::runtime::wire::News { rate: 48000.0, late: 0, sound: [part(), part()], shown: Vec::new() });
+    desk.screen.hear(&crate::runtime::wire::News { rate: 48000.0, late: 0, lit: [0; 4], sound: [part(), part()], shown: Vec::new() });
     assert_eq!(HEARD.load(Ordering::Relaxed), 800);
     // It moves nothing, so the keys pass it by
     assert!(!desk.key(Key::Tab, false).0);

@@ -195,14 +195,14 @@ size = [560, 320]
 | `ui.hidden` | | | わざと窓に出さないつまみの id。DAW からは動かせる |
 | `place.id` | ○ | | 置くもの。つまみ・`[[readout]]`・`[[action]]` の id か、`volund.title`・`volund.sounds`・`volund.pages`（11.2）。`id`・`own`・`look` のどれか 1 つが要る |
 | `place.own` | ○ | | 自分の部品。`parts::pad` のような、製品のコードの中の関数。`id` の代わりに書く |
-| `place.look` | ○ | | 何個かのつまみを動かす曲線。`eq`・`compressor`・`envelope`（11.2）。`id` の代わりに書く |
+| `place.look` | ○ | | 何個かのつまみを動かす曲線の `eq`・`compressor`・`envelope` か、`keyboard` か、`compare`（11.2）。`id` の代わりに書く |
 | `place.bands` | | | `look = "eq"` のとき必須。1〜8 個の帯域で、1 つは `{ shape, hz, gain, q }` |
 | `place.knobs` | | | `look = "compressor"` と `"envelope"` のとき必須。どのつまみが何の役か |
 | `place.params` | | | `own` のとき、その部品が動かすつまみの id。16 個まで |
-| `place.readout` | | | `own` のとき、その部品が聞く `[[readout]]` の id。`look` のときは、線と一緒に見せる音 |
+| `place.readout` | | | `own` のとき、その部品が聞く `[[readout]]` の id。`look = "eq"` と `"compressor"` のときは、線と一緒に見せる音 |
 | `place.at` | ○ | | `[左, 上]`。100 % のときのピクセルで、0〜4000。メーターでは、名前の左上 |
 | `place.scale` | | `1.0` | 何倍の大きさか。0.5〜4 |
-| `place.width` | | 要るだけ | `scale` を掛ける前のピクセル。20〜4000。横に並ぶ名前、ボタン、幅の広いメーター、枠の行、曲線の `eq` と `envelope` で使う。幅の広いメーターと曲線と `volund.sounds` は、描くものが入る幅より狭くできない。要る幅は `volund check` が知らせる |
+| `place.width` | | 要るだけ | `scale` を掛ける前のピクセル。20〜4000。横に並ぶ名前、ボタン、幅の広いメーター、枠の行、曲線の `eq` と `envelope`、`keyboard` で使う。幅の広いメーターと曲線と鍵盤と `volund.sounds` は、描くものが入る幅より狭くできない。要る幅は `volund check` が知らせる |
 | `place.page` | | どのページにも | `[[page]]` の `name` |
 | `temper.allow` | | なし | 検査の基準をゆるめる。`check`・`value`・`reason` が必須 |
 | `ai.connect` | | `true` | `false` で、利用者の AI とのつなぎ口を外す（17.3） |
@@ -1506,6 +1506,33 @@ knobs = { attack = "attack", release = "release" }
 - `eq` の `readout` は `kind = "input"` か `"output"`、`compressor` の `readout` は `kind = "input"` のもの。小さい点が、今の音。サイドチェインの音は表さない。`envelope` には書けない。
 - 幅（`width`）は、`eq` が 728 で 360 以上、`envelope` が 476 で 240 以上。`compressor` はいつも 224。
 - 曲線が出るのは、`[[place]]` で置いた製品だけ。自動で並ぶ窓は変わらない。
+
+**マウスで弾く鍵盤**は、音符を受け取る製品で使える。**A と B の聴き比べ**は、どの製品でも使える：
+
+```toml
+[[place]]
+look = "keyboard"
+at   = [28, 392]
+
+[[place]]
+look = "compare"
+at   = [532, 14]
+```
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="../images/figures/played-ja-dark.svg">
+  <img src="../images/figures/played-ja-light.svg" width="760" alt="窓の鍵盤に指がある。鍵が下りるか上がるたびに、窓はその鍵の回数を 1 つ増やす。次のブロックの初めに、音の処理が回数を読む。奇数なら、その鍵は押されている。その音符は DAW からの音符と合わさり、楽器が両方を鳴らす。押されている鍵は窓に戻り、窓がその鍵を光らせる">
+</picture>
+
+- `keyboard` の幅は 728 で、C2 から 4 オクターブ（中央のドが C4 で、番号は 60）。`width` で白鍵の数が変わる。白鍵 1 つが 26 で、182（1 オクターブ）以上。ホイールで、1 オクターブずつ上下に移る。
+- 鍵の手前を押すほど強い音になる。いちばん奥が 0.35、いちばん手前が 1。押したまま動かすと、次の鍵に移る。
+- DAW から来た音符でも、鍵が光る。どのチャンネルの音符でも光る。
+- ここで弾いた音は、聞こえるだけで、録音されない。DAW には伝えない。チャンネル 1 の音符として、ブロックの初めに届く。だからタイミングの細かさは、窓とブロックの間隔まで。音を試すためのもの。
+- マウスのためのもの。パソコンのキーでは弾けず、Tab も止まらない。
+- `compare` は、Bypass を除くすべてのつまみと、`preset = true` の `[[saved]]` の数値を、2 組持つ。初めは、B も A と同じ。A か B を押すと、その音になる。左・右・Enter のキーでも切り替わる。Copy を押すか C のキーを押すと、いま聞こえているほうを、もう片方に写す。
+- 切り替えると、DAW からは、違っているつまみが全部一度に動いたように見える。オートメーションを書き込んでいるときは、書き込まれる。
+- 聞こえていないほうは、プラグインがある間だけ残る。プロジェクトには保存しない。保存されるのは、聞こえているほう。
+- どちらも、1 つの製品に 1 つまで。U02 では、つまみを動かす部品に数えない。つまみは、それぞれ別に置く。
 
 **自分の部品**は、製品のコードの中の関数。`params` に書いたつまみを受け取り、`Piece`（自分を線と文字で描くもの）を返す。要るものは `use volund::draw::*;` でそろう。そのまま動く例は、[窓の部品](window.md) の 1.1 にある。
 

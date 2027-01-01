@@ -1,0 +1,39 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 296" width="760" height="296" fill="none" color="#eceef1" style="--alarm:#ff522e" font-family="Geist,'Hiragino Sans','Noto Sans JP','Noto Sans CJK JP','Yu Gothic UI',sans-serif" role="img">
+<title>窓の鍵盤に指がある。鍵が下りるか上がるたびに、窓はその鍵の回数を 1 つ増やす。次のブロックの初めに、音の処理が回数を読む。奇数なら、その鍵は押されている。その音符は DAW からの音符と合わさり、楽器が両方を鳴らす。押されている鍵は窓に戻り、窓がその鍵を光らせる</title>
+<style>@keyframes go{to{offset-distance:100%}}.go{offset-rotate:0deg;animation:go linear infinite}@media(prefers-reduced-motion:reduce){.go{display:none}}</style>
+<defs>
+</defs>
+<text x="20" y="24" font-size="15" font-weight="600" text-anchor="start" fill="currentColor">窓</text>
+<text x="440" y="24" font-size="15" font-weight="600" text-anchor="start" fill="currentColor">音の処理</text>
+<path d="M20 46V134" stroke="currentColor" stroke-width="1.2" stroke-opacity="0.5"/>
+<path d="M46 46V134" stroke="currentColor" stroke-width="1.2" stroke-opacity="0.5"/>
+<path d="M72 46V134" stroke="currentColor" stroke-width="1.2" stroke-opacity="0.5"/>
+<path d="M98 46V134" stroke="currentColor" stroke-width="1.2" stroke-opacity="0.5"/>
+<path d="M124 46V134" stroke="currentColor" stroke-width="1.2" stroke-opacity="0.5"/>
+<path d="M150 46V134" stroke="currentColor" stroke-width="1.2" stroke-opacity="0.5"/>
+<path d="M176 46V134" stroke="currentColor" stroke-width="1.2" stroke-opacity="0.5"/>
+<path d="M202 46V134" stroke="currentColor" stroke-width="1.2" stroke-opacity="0.5"/>
+<path d="M20 134H202" stroke="currentColor" stroke-width="6.5"/>
+<path d="M20 46H202" stroke="currentColor" stroke-width="1.2"/>
+<path d="M46 46V98" stroke="currentColor" stroke-width="14"/>
+<path d="M72 46V98" stroke="currentColor" stroke-width="14"/>
+<path d="M124 46V98" stroke="currentColor" stroke-width="14"/>
+<path d="M150 46V98" stroke="currentColor" stroke-width="14"/>
+<path d="M176 46V98" stroke="currentColor" stroke-width="14"/>
+<circle cx="111" cy="116" r="7" fill="currentColor"/>
+<path d="M123 116H740" stroke="currentColor" stroke-width="6.5"/>
+<circle cx="276" cy="116" r="5" fill="currentColor"/>
+<text x="276" y="102" font-size="13" font-weight="400" text-anchor="middle" fill="currentColor">回数 2 → 3</text>
+<circle cx="440" cy="116" r="5" fill="currentColor"/>
+<text x="440" y="102" font-size="13" font-weight="400" text-anchor="start" fill="currentColor">奇数：押された</text>
+<path d="M440 178H600V116" stroke="currentColor" stroke-width="1.2" stroke-opacity="0.6"/>
+<text x="440" y="164" font-size="13" font-weight="400" text-anchor="start" fill="currentColor">DAW からの音符</text>
+<circle cx="600" cy="116" r="5" fill="currentColor"/>
+<text x="740" y="102" font-size="13" font-weight="400" text-anchor="end" fill="currentColor">楽器</text>
+<path d="M640 116V234H111V144" stroke="currentColor" stroke-width="1.2" stroke-opacity="0.6"/>
+<text x="276" y="222" font-size="13" font-weight="400" text-anchor="start" fill="currentColor">押されている鍵</text>
+<text x="20" y="278" font-size="13" font-weight="400" text-anchor="start" fill="currentColor" fill-opacity="0.6">待つ処理はない。押した鍵は次のブロックで読まれ、押されている鍵は次の描画で窓に映る</text>
+<circle class="go" r="6" fill="currentColor" style="offset-path:path('M123 116H740');animation-duration:3s;animation-delay:-0s"/>
+<circle class="go" r="4" fill="currentColor" style="offset-path:path('M440 178H600V116');animation-duration:3s;animation-delay:-1s"/>
+<circle class="go" r="4" fill="currentColor" style="offset-path:path('M640 116V234H111V144');animation-duration:3s;animation-delay:-2s"/>
+</svg>

@@ -403,6 +403,7 @@ fn sounds_every_order_in_the_window() {
                 Want::Step(by) => (done[0], _) = (done[0] + 1, assert_eq!(by.abs(), 1)),
                 Want::Load(sound) => (done[1], _) = (done[1] + 1, assert!(all.contains(&sound) && was == Stand::Open)),
                 Want::Back => done[2] += 1,
+                Want::Side(_) | Want::Copy => unreachable!("there is no A and B here"),
                 Want::Save(name) => {
                     assert!(is_name(&name) && matches!(event, Enter | Finish), "{name:?} {event:?}");
                     assert_eq!(asked, name == "Bus", "it is written like the one it replaces: {name}");

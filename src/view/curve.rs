@@ -7,7 +7,7 @@ use crate::view::kit::ear::{BANDS, Ear, band_hertz};
 use crate::view::line::{Area, Point, at};
 use crate::view::motion::{Spring, mix, span};
 use crate::view::own::Knob;
-use crate::view::piece::{Key, Phase, Piece, Sound, Touch, far};
+use crate::view::piece::{Ask, Host, Key, Phase, Piece, Sound, Touch, far};
 use crate::view::sheet::{FAINT, GROUND, HINT, INK, MARKS, NAME, SOFT, Sheet, Side, wide};
 
 /// The most bands in one equalizer
@@ -15,6 +15,8 @@ pub const MOST_BANDS: usize = 8;
 /// How wide each of them is by itself, and at the least
 pub const EQ: (f32, f32) = (728.0, 360.0);
 pub const ENVELOPE: (f32, f32) = (476.0, 240.0);
+/// A keyboard has whole white keys, and at least one octave
+pub const KEYBOARD: (f32, f32) = (728.0, 182.0);
 
 /// How close to a point the finger has to be
 const REACH: f32 = 40.0;
@@ -349,9 +351,9 @@ impl Piece for Eq {
     fn hear(&mut self, sound: &Sound) {
         self.ear.hear(sound);
     }
-    fn rate(&mut self, rate: f32) {
-        if self.rate != rate {
-            self.rate = rate;
+    fn told(&mut self, host: &Host) {
+        if self.rate != host.rate {
+            self.rate = host.rate;
             self.bend(); // close to half the sample rate, the filters bend
             self.fresh = true;
         }
@@ -796,5 +798,208 @@ impl Piece for Shape {
     }
     fn says(&self) -> String {
         (0..self.hands.knobs.len()).map(|i| self.hands.named(i)).collect::<Vec<_>>().join(", ")
+    }
+}
+
+// ---- A keyboard ----
+
+/// One white key (pixels)
+const WHITE: f32 = 26.0;
+const LONG: f32 = 88.0;
+const SHORT: f32 = 54.0;
+/// How many white keys are between this one and the C below, for each of the 12, and whether it is black
+const ROW: [(u8, bool); 12] = [(0, false), (0, true), (1, false), (1, true), (2, false), (3, false), (3, true), (4, false), (4, true), (5, false), (5, true), (6, false)];
+const MIDDLE_C: u8 = 60;
+
+/// A keyboard to play with the mouse. It also shows the keys that come from the host
+pub fn keyboard(wide: f32) -> Box<dyn Piece> {
+    let whites = ((wide / WHITE).round() as u8).clamp(7, 70);
+    Box::new(Board { whites, low: MIDDLE_C - 12 * (whites / 7).div_ceil(2).min(5), lit: [0; 4], down: None, asks: Vec::new(), turned: 0.0, fresh: false })
+}
+
+struct Board {
+    whites: u8,
+    low: u8, // the lowest key, always a C
+    lit: [u32; 4],
+    down: Option<u8>,
+    asks: Vec<Ask>,
+    turned: f32,
+    fresh: bool,
+}
+
+impl Board {
+    fn long(&self) -> f32 {
+        f32::from(self.whites) * WHITE
+    }
+    /// The keys that are shown, with what is taken up by each. Black ones come last: they lie on top
+    fn keys(&self) -> Vec<(u8, bool, Area)> {
+        let mut keys: Vec<_> = (self.low..=127).map(|key| {
+            let (octave, (row, black)) = ((key - self.low) / 12, ROW[usize::from(key % 12)]);
+            let x = f32::from(octave * 7 + row) * WHITE;
+            (key, black, if black { Area::of(x + WHITE * 0.7, 0.0, WHITE * 0.6, SHORT) } else { Area::of(x, 0.0, WHITE, LONG) })
+        }).take_while(|(.., area)| area.x0 + WHITE * 0.5 < self.long()).filter(|(_, black, area)| !black || area.x1 < self.long()).collect();
+        keys.sort_by_key(|(_, black, _)| *black);
+        keys
+    }
+    /// The key there, and how hard it is pressed: the closer to its front, the harder
+    fn find(&self, p: Point) -> Option<(u8, f32)> {
+        let keys = self.keys();
+        let (key, _, area) = keys.iter().rev().find(|(.., area)| (area.x0..area.x1).contains(&p.x) && (area.y0..area.y1).contains(&p.y))?;
+        Some((*key, mix(0.35, 1.0, p.y / area.y1)))
+    }
+    fn lift(&mut self) {
+        self.asks.extend(self.down.take().map(|key| Ask::Play(key, None)));
+    }
+    fn is_lit(&self, key: u8) -> bool {
+        self.down == Some(key) || self.lit[usize::from(key / 32)] >> (key % 32) & 1 == 1
+    }
+    fn press(&mut self, p: Point) {
+        if let Some((key, force)) = self.find(p).filter(|(key, _)| self.down != Some(*key)) {
+            self.lift();
+            self.down = Some(key);
+            self.asks.push(Ask::Play(key, Some(force)));
+        }
+    }
+}
+
+impl Piece for Board {
+    fn size(&self) -> (f32, f32) {
+        (self.long(), LONG + 24.0)
+    }
+    fn draw(&self, to: &mut Sheet) {
+        let (keys, long) = (self.keys(), self.long());
+        for (key, _, area) in keys.iter().filter(|(_, black, _)| !black) {
+            if self.is_lit(*key) {
+                to.block(Area::of(area.x0 + 1.0, LONG - 62.0, WHITE - 2.0, 62.0), INK.times(0.75));
+            }
+            to.line(at(area.x0, 0.0), at(area.x0, LONG), 1.0, FAINT);
+            if key % 12 == 0 {
+                to.text(&format!("C{}", i16::from(key / 12) - 1), at(area.x0 + 3.0, LONG + 18.0), MARKS, SOFT, Side::Left);
+            }
+        }
+        to.line(at(long, 0.0), at(long, LONG), 1.0, FAINT);
+        to.line(at(0.0, LONG), at(long, LONG), 3.0, INK);
+        for (key, _, area) in keys.iter().filter(|(_, black, _)| *black) {
+            to.block(Area::of(area.x0 - 1.5, 0.0, area.x1 - area.x0 + 3.0, SHORT + 1.5), GROUND);
+            to.block(*area, INK);
+            if self.is_lit(*key) {
+                to.block(Area::of(area.x0 + 3.0, 12.0, area.x1 - area.x0 - 6.0, SHORT - 15.0), GROUND.times(0.75));
+            }
+        }
+        to.line(at(0.0, 0.0), at(long, 0.0), 1.6, INK);
+    }
+    fn step(&mut self, _: f32) -> bool {
+        std::mem::take(&mut self.fresh)
+    }
+    fn told(&mut self, host: &Host) {
+        self.fresh |= self.lit != host.lit;
+        self.lit = host.lit;
+    }
+    fn grabs(&self, p: Point) -> bool {
+        self.find(p).is_some()
+    }
+    fn touch(&mut self, touch: &Touch) {
+        match touch.phase {
+            Phase::Down => self.press(touch.at),
+            // once on the keys, the finger slides from one to the next, even when it is a little above or below them
+            Phase::Move if self.down.is_some() => self.press(at(touch.at.x, touch.at.y.clamp(0.0, LONG - 1.0))),
+            Phase::Up | Phase::Leave => self.lift(),
+            // another octave. Not with a key down: it would be another key
+            Phase::Wheel if self.down.is_none() => {
+                self.turned -= touch.turn.y;
+                if self.turned.abs() >= 1.0 {
+                    let to = i16::from(self.low) + if self.turned > 0.0 { 12 } else { -12 };
+                    let most = 120 - 12 * i16::from(self.whites.div_ceil(7) - 1);
+                    (self.low, self.turned) = (to.clamp(0, most.max(0)) as u8, 0.0);
+                }
+            }
+            Phase::Move | Phase::Over | Phase::Wheel => {}
+        }
+    }
+    fn twice(&mut self, p: Point) -> bool {
+        self.press(p); // two notes, and nothing to put back
+        true
+    }
+    fn ask(&mut self) -> Option<Ask> {
+        if self.asks.is_empty() { None } else { Some(self.asks.remove(0)) }
+    }
+    fn says(&self) -> String {
+        "Keyboard".into()
+    }
+}
+
+// ---- A and B ----
+
+const CELL: f32 = 44.0;
+const COPY: f32 = 2.0 * CELL + 28.0;
+
+/// Two states of all the knobs, to compare them
+pub fn compare() -> Box<dyn Piece> {
+    Box::new(Sides { second: false, line: Spring::new(0.0), asks: Vec::new() })
+}
+
+struct Sides {
+    second: bool,
+    line: Spring,
+    asks: Vec<Ask>,
+}
+
+impl Sides {
+    fn press(&mut self, p: Point) {
+        if p.x < 2.0 * CELL {
+            self.asks.push(Ask::Side(p.x >= CELL));
+        } else if p.x >= COPY - 8.0 {
+            self.asks.push(Ask::Copy);
+        }
+    }
+}
+
+impl Piece for Sides {
+    fn size(&self) -> (f32, f32) {
+        (COPY + 68.0, 34.0)
+    }
+    fn draw(&self, to: &mut Sheet) {
+        for (i, name) in ["A", "B"].into_iter().enumerate() {
+            let shade = if self.second == (i == 1) { INK } else { SOFT };
+            to.text(name, at((i as f32 + 0.5) * CELL, 16.0), NAME, shade, Side::Middle);
+        }
+        to.line(at(0.0, 30.0), at(2.0 * CELL, 30.0), 1.2, FAINT);
+        let x = self.line.at * CELL;
+        to.line(at(x, 30.0), at(x + CELL, 30.0), 4.0, INK);
+        to.text(if self.second { "Copy to A" } else { "Copy to B" }, at(COPY, 16.0), NAME, SOFT, Side::Left);
+    }
+    fn step(&mut self, seconds: f32) -> bool {
+        self.line.go(f32::from(self.second), 0.03, 0.004, seconds)
+    }
+    fn told(&mut self, host: &Host) {
+        self.second = host.second;
+    }
+    fn grabs(&self, p: Point) -> bool {
+        p.x < 2.0 * CELL || p.x >= COPY - 8.0
+    }
+    fn touch(&mut self, touch: &Touch) {
+        if touch.phase == Phase::Down {
+            self.press(touch.at);
+        }
+    }
+    fn twice(&mut self, p: Point) -> bool {
+        self.press(p);
+        true
+    }
+    fn key(&mut self, key: Key, _: bool) -> bool {
+        self.asks.push(match key {
+            Key::Left => Ask::Side(false),
+            Key::Right => Ask::Side(true),
+            Key::Enter => Ask::Side(!self.second),
+            Key::Char('c' | 'C') => Ask::Copy,
+            _ => return false,
+        });
+        true
+    }
+    fn ask(&mut self) -> Option<Ask> {
+        if self.asks.is_empty() { None } else { Some(self.asks.remove(0)) }
+    }
+    fn says(&self) -> String {
+        if self.second { "B" } else { "A" }.into()
     }
 }

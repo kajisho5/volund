@@ -144,6 +144,10 @@ impl Meter {
             Shows::Own(own, _) => own.readout,
         }
     }
+    /// Whether Tab stops at it
+    pub(crate) fn takes_keys(&self) -> bool {
+        matches!(&self.shows, Shows::Own(own, moves) if !moves.is_empty() || own.takes_keys())
+    }
     /// The knobs it moves
     pub(crate) fn moves(&self) -> &[usize] {
         match &self.shows {

@@ -17,7 +17,7 @@ use crate::runtime::taste::{CYCLE, Wave};
 use crate::runtime::wire::News;
 use crate::view::parts::{Face, Heard, Kind, LINE as ROW, MARGIN, Mood, Paper, Pose, Press, Shows, Typing};
 use crate::view::own::Knob;
-use crate::view::piece::{Change, Key, Phase, Piece, Sound, Touch, far};
+use crate::view::piece::{Ask, Change, Host, Key, Phase, Piece, Sound, Touch, far};
 use crate::view::sheet::{DARK, GROUND, HINT, INK, LIGHT, NAME, Side, THIN, Theme};
 
 #[cfg(any(windows, target_os = "macos", test))]
@@ -39,6 +39,8 @@ pub(crate) enum Act {
     Free(usize),
     /// A button was pressed. The number is the index in `PluginInfo::actions`
     Press(usize),
+    /// A key was played in the window, this hard. None: it was released
+    Play(u8, Option<f32>),
     /// A sound with numbers of `[[saved]]` was chosen. Comes after its knobs
     Fill,
 }
@@ -131,6 +133,7 @@ pub(crate) struct Screen {
     focus: Option<usize>, // what the keys move. If it is larger than the number of parts, the buttons that follow them
     typing: Option<Typing>,
     bar: Option<Bar>, // the name of the sound
+    host: Host,
     wants: Vec<Want>, // what was asked about the sounds and has not been handed over yet
     foot: Option<Foot>, // only in a program without a DAW
     note: Note,
@@ -165,7 +168,7 @@ impl Screen {
         let buttons = face.buttons.iter().map(button).collect();
         let mut screen = Screen {
             face, width: 0, height: 0, paper: Paper { theme, zoom, shift: at(0.0, 0.0) }, poses, meters, given, grabbed: Vec::new(), buttons, pressed: Vec::new(), over: None, page: 0, slide: Spring::new(0.0), tab, taste: None, shown: values.into(), turned: false, stale, hold: None, open: None,
-            called: false, focus: None, typing: None, bar, wants: Vec::new(), foot: None, note: Note::new(), canvas: Canvas::new(0, 0, theme.ground),
+            called: false, focus: None, typing: None, bar, host: Host { rate: 48_000.0, lit: [0; 4], second: false }, wants: Vec::new(), foot: None, note: Note::new(), canvas: Canvas::new(0, 0, theme.ground),
         };
         for i in 0..screen.meters.len() {
             screen.give(i);
@@ -263,9 +266,10 @@ impl Screen {
 
     /// Lets the meters hear the sound and values that arrived
     pub(crate) fn hear(&mut self, news: &News) {
+        (self.host.rate, self.host.lit) = (news.rate, news.lit);
         for (i, piece) in self.meters.iter_mut().enumerate() {
             let sound = |which: usize| Sound { left: &news.sound[which][0], right: &news.sound[which][1], rate: news.rate };
-            piece.rate(news.rate);
+            piece.told(&self.host);
             let Some(reading) = self.face.reading(i) else { continue };
             let ([left, right], rate) = match reading {
                 Reading::Input => (news.sound[0].each_ref(), news.rate),
@@ -284,6 +288,13 @@ impl Screen {
         }
         for (press, button) in self.face.buttons.iter().zip(&mut self.buttons) {
             button.hear(&news.shown[self.face.info().actions[press.action].slot]);
+        }
+    }
+    /// A or B
+    pub(crate) fn side(&mut self, second: bool) {
+        if self.host.second != second {
+            self.host.second = second;
+            self.meters.iter_mut().for_each(|piece| piece.told(&self.host));
         }
     }
     fn show_meters(&mut self) {
@@ -311,6 +322,7 @@ impl Screen {
             } else {
                 self.default_of(i, acts);
             }
+            self.serve(i, acts);
             return;
         }
         let before = self.meters[i].values().to_vec();
@@ -320,6 +332,17 @@ impl Screen {
         }
         if matches!(touch.phase, Phase::Up | Phase::Leave | Phase::Wheel) {
             self.let_go(i, acts);
+        }
+        self.serve(i, acts);
+    }
+    /// What a part wants besides moving knobs
+    fn serve(&mut self, i: usize, acts: &mut Vec<Act>) {
+        while let Some(ask) = self.meters[i].ask() {
+            match ask {
+                Ask::Play(key, force) => acts.push(Act::Play(key, force)),
+                Ask::Side(second) => self.wants.push(Want::Side(second)),
+                Ask::Copy => self.wants.push(Want::Copy),
+            }
         }
     }
 
@@ -370,6 +393,7 @@ impl Screen {
         let used = self.meters[i].key(key, fine);
         self.carry(i, &before, acts);
         self.let_go(i, acts);
+        self.serve(i, acts);
         match key {
             _ if used => {}
             Key::Delete | Key::Backspace => self.default_of(i, acts),
@@ -416,7 +440,7 @@ impl Screen {
         self.stale.len() + i
     }
     fn stops(&self) -> Vec<usize> {
-        let (bar, moving) = (self.stale.len() - 1, (0..self.meters.len()).filter(|&i| !self.face.meters[i].moves().is_empty()).map(|i| self.stop_of(i)));
+        let (bar, moving) = (self.stale.len() - 1, (0..self.meters.len()).filter(|&i| self.face.meters[i].takes_keys()).map(|i| self.stop_of(i)));
         let foot = (0..self.foot.as_ref().map_or(0, |foot| foot.choices().count())).map(|i| self.stop_of(self.meters.len() + i));
         (0..bar).chain(self.bar.as_ref().map(|_| bar)).chain(moving).chain(foot).collect()
     }

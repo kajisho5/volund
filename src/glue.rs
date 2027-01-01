@@ -293,6 +293,21 @@ impl OwnInfo {
     pub(crate) fn needs_rate(&self) -> bool {
         self.name == "eq"
     }
+    /// Whether keys are played in it. Then it shows the keys that are held, too
+    pub(crate) fn plays(&self) -> bool {
+        self.name == "keyboard"
+    }
+    /// Whether the keys of the computer reach it although it moves no knob
+    pub(crate) fn takes_keys(&self) -> bool {
+        self.name == "compare"
+    }
+}
+
+impl UiInfo {
+    /// Whether one of the parts in the window does this
+    pub(crate) fn has(&self, does: impl Fn(&OwnInfo) -> bool) -> bool {
+        self.places.iter().any(|place| matches!(&place.what, What::Own(own) if does(own)))
+    }
 }
 
 /// A value to see whether the generated code still comes from an old `volund.toml` (FNV-1a, 64 bits)

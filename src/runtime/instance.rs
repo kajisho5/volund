@@ -1,12 +1,13 @@
 //! One plugin. The part that is the same for every format of the host: the values of the settings, the start and the end of the sound, saving
 
 use crate::effect::Effect;
-use crate::glue::{Knobs, ParamInfo, PluginInfo};
+use crate::glue::{Knobs, OwnInfo, ParamInfo, PluginInfo};
 use crate::memory::NoMemory;
 use crate::runtime::atom::{AtomicBool, AtomicU8, AtomicU32, AtomicU64, fence};
 use crate::runtime::core::{Fresh, make};
 use crate::runtime::denormals::NoDenormals;
 use crate::runtime::engine::{Engine, Io, Place, Trouble};
+use crate::runtime::fingers::{Fingers, Followed};
 use crate::runtime::keys::Message;
 use crate::runtime::replay::{Plan, Use, WORTH};
 use crate::runtime::sounds::{Now, Origin, has_rows};
@@ -78,7 +79,8 @@ pub(crate) struct Instance {
     values: Box<[AtomicF64]>,     // the latest host values
     hands: Box<[AtomicU8]>,       // how the knobs are being moved in the window (HELD and TURNED)
     presses: Box<[AtomicU32]>,    // for each button in the window, how many times it was pressed. Only goes up
-    handed: AtomicBool,           // something in hands or presses has changed
+    fingers: Option<Fingers>,     // the keys pressed in the window. Only for products with a keyboard there
+    handed: AtomicBool,           // something in hands, presses or fingers has changed
     zoom: AtomicU32,              // the size of the window, as the bits of an f32. 0 if the user never changed it
     loads: AtomicU32,             // twice the number of loads. While it is odd, writing is under way
     asks: AtomicU8,
@@ -105,6 +107,7 @@ pub(crate) struct Stage {
     engine: Engine,
     values: Vec<f64>,   // the values that have reached the audio thread
     incoming: Vec<f64>, // where a loaded state is copied to
+    followed: Option<Followed>, // how far the sound is with fingers
     pressed: Vec<u32>,  // for each button, how many presses have been handed to the product
     told: Vec<u8>,      // what the host has been told of the values from write() and those moved in the window (GRABBED and DUE)
     waiting: bool,      // whether anything is left to tell
@@ -178,7 +181,7 @@ impl Instance {
         let main = if info.stereo { 2 } else { 1 };
         let it = Instance {
             product, index_of, values: info.params.iter().map(|p| AtomicF64::new(p.default_host())).collect(),
-            hands: info.params.iter().map(|_| AtomicU8::new(0)).collect(), presses: info.actions.iter().map(|_| AtomicU32::new(0)).collect(), handed: AtomicBool::new(false), zoom: AtomicU32::new(0),
+            hands: info.params.iter().map(|_| AtomicU8::new(0)).collect(), presses: info.actions.iter().map(|_| AtomicU32::new(0)).collect(), fingers: (info.notes && info.ui.has(OwnInfo::plays)).then(Fingers::new), handed: AtomicBool::new(false), zoom: AtomicU32::new(0),
             loads: AtomicU32::new(0), asks: AtomicU8::new(0), restarting: AtomicBool::new(false), active: AtomicBool::new(false),
             failed: AtomicBool::new(false), offline: AtomicBool::new(false), remembers: AtomicBool::new(true), main: AtomicU8::new(main), side: AtomicU8::new(if info.sidechain { main } else { 0 }),
             starts: AtomicU32::new(0), faults: AtomicU32::new(0), latency: AtomicU32::new(0), tail: AtomicU32::new(0),
@@ -186,7 +189,7 @@ impl Instance {
         };
         let values: Vec<f64> = info.params.iter().map(ParamInfo::default_host).collect();
         let stage = Stage {
-            engine: engine_of(product, &it.wire), incoming: values.clone(), told: vec![0; values.len()], values, pressed: vec![0; info.actions.len()],
+            engine: engine_of(product, &it.wire), incoming: values.clone(), told: vec![0; values.len()], values, pressed: vec![0; info.actions.len()], followed: it.fingers.as_ref().map(|_| Followed::new()),
             waiting: false, seen_loads: 0, rate: 48000.0, tail: 0.0, spoiled: false,
         };
         (it, stage)
@@ -241,6 +244,11 @@ impl Instance {
         [vec![self.failed.place(), self.asks.place()], vec![self.loads.place(), value(0), value(1)], vec![self.hands[0].place(), self.handed.place(), value(0)], self.presses.iter().map(AtomicU32::place).chain([self.handed.place()]).collect()]
     }
 
+    /// Like `presses` in `spots`: the count of one key, and the mark
+    #[cfg(test)]
+    pub(crate) fn finger_spots(&self, key: usize) -> [usize; 2] {
+        [self.fingers.as_ref().unwrap().spot(key), self.handed.place()]
+    }
     #[cfg(test)]
     pub(crate) fn vault(&self) -> &Vault {
         self.vault.as_ref().unwrap()
@@ -375,6 +383,10 @@ impl Instance {
             stage.engine.fill(&chest.now);
             (chest.loaded, chest.chosen) = (false, false);
         }
+        if let (Some(fingers), Some(followed)) = (&self.fingers, &mut stage.followed) {
+            fingers.skip(followed);
+            self.handed.store(true, Ordering::Release);
+        }
         let offline = self.offline.load(Ordering::Relaxed);
         let mut plan = *lock(&self.plan);
         if !self.info().replay || self.vault.is_some() || !self.remembers.load(Ordering::Relaxed) {
@@ -438,6 +450,14 @@ impl Instance {
     pub(crate) fn press(&self, i: usize) {
         self.presses[i].fetch_add(1, Ordering::Release);
         self.handed.store(true, Ordering::Release);
+    }
+
+    /// A key was pressed in the window (how hard, 0 to 1), or released. It reaches the sound in the next block. The host is not told
+    pub(crate) fn finger(&self, key: u8, force: Option<f32>) {
+        if let Some(fingers) = &self.fingers {
+            fingers.play(key, force);
+            self.handed.store(true, Ordering::Release);
+        }
     }
 
     pub(crate) fn save(&self) -> Vec<u8> {
@@ -578,6 +598,11 @@ impl Stage {
         for (i, (now, seen)) in it.presses.iter().zip(&mut self.pressed).enumerate() {
             let now = now.load(Ordering::Acquire);
             (0..now.wrapping_sub(std::mem::replace(seen, now))).for_each(|_| self.engine.press(i));
+        }
+        if let (Some(fingers), Some(followed)) = (&it.fingers, &mut self.followed)
+            && fingers.follow(followed, |message| self.engine.note(message))
+        {
+            let _ = it.handed.swap(true, Ordering::Relaxed); // a key went down and up since the last block. It goes up in the next one
         }
         for (i, hand) in it.hands.iter().enumerate() {
             let hand = if hand.load(Ordering::Relaxed) & TURNED != 0 { hand.fetch_and(!TURNED, Ordering::Acquire) } else { hand.load(Ordering::Relaxed) };

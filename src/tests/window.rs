@@ -27,12 +27,12 @@ pub(super) use win32::*;
 pub(crate) use x11::*;
 
 /// A CLAP window. The host has no clock
-struct Clap<'a> {
-    rig: &'a mut Rig,
+pub(super) struct Clap<'a> {
+    pub rig: &'a mut Rig,
     gui: &'static abi::Gui,
 }
 impl Clap<'_> {
-    fn open(rig: &mut Rig, parent: usize) -> Clap<'_> {
+    pub(super) fn open(rig: &mut Rig, parent: usize) -> Clap<'_> {
         let gui: &'static abi::Gui = rig.find(abi::GUI);
         let plugin = rig.plugin;
         // SAFETY: plugin lives until rig is gone. What is passed lives until the call ends
@@ -54,7 +54,7 @@ impl Clap<'_> {
     fn settle(&self) {
         self.wait(900);
     }
-    fn wait(&self, milliseconds: u64) {
+    pub(super) fn wait(&self, milliseconds: u64) {
         let start = Instant::now();
         while start.elapsed() < Duration::from_millis(milliseconds) {
             self.beat();
@@ -74,7 +74,7 @@ impl Clap<'_> {
         #[cfg(not(target_os = "linux"))]
         self.close();
     }
-    fn close(self) {
+    pub(super) fn close(self) {
         // SAFETY: the same
         unsafe { (self.gui.destroy)(self.rig.plugin) };
     }

@@ -113,6 +113,10 @@ pub(crate) enum Want {
     Load(Sound),
     Back,
     Save(String),
+    /// A (false) or B (true)
+    Side(bool),
+    /// Makes the other one the same
+    Copy,
 }
 
 /// What is where it was pressed

@@ -677,6 +677,21 @@ Out of 3 proposals shown as images, the one drawn with lines only was chosen. It
 | Where does the line come from | From `volund::dsp::Filter` and `Compressor`, with the values of the knobs | A second formula for the picture would drift away from the sound. A test plays sines through the filters and compares them with the pixels |
 | What if the finger leaves the range | The goal goes on with the finger, and the knob stays at its end | Coming back, the point is under the finger again |
 
+**A keyboard, and A and B** (spec 11.2). A key played in the window goes to the sound without a lock, and what is held comes back:
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="images/figures/played-en-dark.svg">
+  <img src="images/figures/played-en-light.svg" width="760" alt="A finger on the keyboard in the window. Each time a key goes down or up, the window adds one to the count of that key. At the start of the next block the sound reads the counts: an odd count is a key that is down. The note joins those from the DAW, and the instrument plays both. The keys that are held go back to the window, which lights them">
+</picture>
+
+| Question | Answer | Reason |
+| --- | --- | --- |
+| How does a key reach the sound | As a count for each key, how often it went down or up. Only the window writes it, and an odd count is a key that is down | A queue can be full when the host stops asking for sound. A count cannot, and the key never stays down |
+| What if a key is pressed and released between two blocks | It goes down in this block and up in the next one | It is heard. Of more presses than that, only the last one is |
+| What does the DAW get | Nothing of the keyboard | The keyboard is for trying a sound. Sending notes out is a promise of its own (`audio.midi_out`), and a click in a window should not write into a song |
+| Where do A and B live | In the plugin, not in the window and not in the project | Closing the window must not lose the other one. A project that holds a sound nobody hears would surprise whoever opens it |
+| How do the parameters change | All are grabbed, all move, all are let go | A host that joins what overlaps has one step to undo |
+
 ### 11.3 In a window of another program
 
 A program with a window of its own can show the same parts (`volund::surface`, spec chapter 26), and a page in a browser can, too:

@@ -26,6 +26,9 @@ pub(crate) const fn select(now: Program, change: Select) -> Program {
     }
 }
 
+/// A bit for each of the 128 keys
+pub(crate) type Lit = [u32; 4];
+
 /// One message that came in. There are no differences between the formats any more
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) enum Message {
@@ -219,6 +222,17 @@ impl Keys {
     /// The number of keys whose release the product has not been told yet
     pub(crate) fn sounding(&self) -> u32 {
         self.sounding
+    }
+
+    /// The keys that are held, whatever their channel: bit `key % 32` of number `key / 32`
+    pub(crate) fn held(&self) -> Lit {
+        let mut held = [0; 4];
+        if self.sounding > 0 {
+            for (key, lit) in self.state.iter().flat_map(|channel| channel.iter().enumerate()) {
+                held[key / 32] |= u32::from(*lit == Key::Held) << (key % 32);
+            }
+        }
+        held
     }
 
     /// Hands them on as notes. A release comes only for what was pressed, once each

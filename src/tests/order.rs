@@ -8,6 +8,8 @@
 
 use super::Late;
 use super::au::mac;
+use super::notes::Chimes;
+use super::played::with_keys;
 use super::press::{Louder, SHORT};
 use crate::formats::au::{Turned, rehearse};
 use crate::runtime::atom::watched::{Act, seen};
@@ -603,6 +605,25 @@ fn order_presses_arrive_with_the_knobs_moved_before_them() {
     let spots = [spots[0], spots[2]]; // the first button, and the mark
     same("press", &press(Release), &spots, || it.press(0));
     same("take", &count(Acquire), &spots, || stage.begin(&it, 32));
+}
+
+/// `Fingers` in fingers.rs. Places: how often the key went down or up (0), the mark that the window did something (1), the value of a knob (2).
+/// A key that is pressed is heard, now or in the next block, and the knob moved before it has arrived by then
+#[test]
+fn order_a_key_arrives_with_the_knob_moved_before_it() {
+    let play = |mark| [write(2, 7, Relaxed), read(0, 0, Relaxed), write(0, 1, mark), write(1, 1, mark)];
+    let follow = |stop, count| [read(1, 1, Relaxed), when(1, 1, swap(1, Is(0), 2, stop)), when(2, 1, read(0, 3, count)), when(2, 1, read(2, 4, Relaxed))];
+    let slips: &[Slip] = &[
+        ("no promise on the writing side", &[&play(Relaxed), &follow(Acquire, Acquire)], ARM),
+        ("no promise on the reading side", &[&play(Release), &follow(Relaxed, Relaxed)], ARM),
+    ];
+    check("played key", &[0, 0, 0], &[&play(Release), &follow(Acquire, Acquire)], slips, |memory, kept| {
+        (memory[1] == 1 || kept[3] == 1) && (kept[3] != 1 || kept[4] == 7)
+    });
+    let (it, mut stage) = Instance::new(Product { info: with_keys(), create: make::<Chimes> });
+    let spots = it.finger_spots(0);
+    same("play", &play(Release), &spots, || it.finger(0, Some(1.0)));
+    same("take", &follow(Acquire, Acquire), &spots, || stage.begin(&it, 32));
 }
 
 /// `Room` in room.rs. Places: is someone in? (0), the contents (1; a plain variable, not compared). Never two at once, and each sees what the last one wrote

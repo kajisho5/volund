@@ -195,14 +195,14 @@ An unknown item is an error, so that a typo is never missed.
 | `ui.hidden` | | | Ids of parameters that are not in the window on purpose. They can still be moved in the DAW |
 | `place.id` | ○ | | What goes there: the id of a parameter, a `[[readout]]` or an `[[action]]`, or `volund.title`, `volund.sounds`, `volund.pages` (11.2). One of `id`, `own` and `look` is needed |
 | `place.own` | ○ | | A part of your own: a function in the code of the product, such as `parts::pad`. Instead of `id` |
-| `place.look` | ○ | | A curve that moves several parameters: `eq`, `compressor` or `envelope` (11.2). Instead of `id` |
+| `place.look` | ○ | | A curve that moves several parameters: `eq`, `compressor` or `envelope`. Or `keyboard`, or `compare` (11.2). Instead of `id` |
 | `place.bands` | | | With `look = "eq"`, required: 1 to 8 bands, each `{ shape, hz, gain, q }` |
 | `place.knobs` | | | With `look = "compressor"` or `"envelope"`, required: which parameter does what |
 | `place.params` | | | With `own`: the ids of the parameters it moves. Up to 16 |
-| `place.readout` | | | With `own`: the id of the `[[readout]]` it hears. With `look`: the sound it shows |
+| `place.readout` | | | With `own`: the id of the `[[readout]]` it hears. With `look = "eq"` or `"compressor"`: the sound it shows |
 | `place.at` | ○ | | `[left, top]` in pixels at 100 %, 0 to 4000. For a meter, the top left of its name |
 | `place.scale` | | `1.0` | How many times as large. 0.5 to 4 |
-| `place.width` | | what it needs | In pixels before `scale`, 20 to 4000. For names side by side, buttons, wide meters, the rows of the frame, and the curves `eq` and `envelope`. A wide meter, a curve and `volund.sounds` cannot be narrower than what they draw needs. `volund check` says how much that is |
+| `place.width` | | what it needs | In pixels before `scale`, 20 to 4000. For names side by side, buttons, wide meters, the rows of the frame, the curves `eq` and `envelope`, and `keyboard`. A wide meter, a curve, a keyboard and `volund.sounds` cannot be narrower than what they draw needs. `volund check` says how much that is |
 | `place.page` | | every page | The `name` of a `[[page]]` |
 | `temper.allow` | | none | Relaxes the limit of a check. `check`, `value` and `reason` are required |
 | `ai.connect` | | `true` | `false` removes the connection to the user's AI (17.3) |
@@ -1506,6 +1506,33 @@ knobs = { attack = "attack", release = "release" }
 - `readout` of `eq` is one with `kind = "input"` or `"output"`, and that of `compressor` one with `kind = "input"`: the small dot is the sound now. It does not follow a side-chain. `envelope` has none.
 - `eq` is 728 wide and at least 360, `envelope` 476 and at least 240 (`width`). `compressor` is always 224.
 - Only what you place has a curve. The window that is made by itself stays as it is.
+
+**A keyboard to play with the mouse**, for a product that receives notes, and **A and B**, for any product:
+
+```toml
+[[place]]
+look = "keyboard"
+at   = [28, 392]
+
+[[place]]
+look = "compare"
+at   = [532, 14]
+```
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="images/figures/played-en-dark.svg">
+  <img src="images/figures/played-en-light.svg" width="760" alt="A finger on the keyboard in the window. Each time a key goes down or up, the window adds one to the count of that key. At the start of the next block the sound reads the counts: an odd count is a key that is down. The note joins those from the DAW, and the instrument plays both. The keys that are held go back to the window, which lights them">
+</picture>
+
+- `keyboard` is 728 wide, which is 4 octaves from C2 (the middle C is C4, number 60). `width` changes how many white keys there are, 26 each: at least 182, one octave. The wheel goes an octave up or down.
+- The closer to its front a key is pressed, the harder: from 0.35 at the top to 1. Sliding on goes to the next key.
+- Notes from the DAW light the keys too, those of all channels.
+- What is played here is heard and not recorded: the DAW is not told. It arrives on channel 1 at the start of a block, so its timing is as coarse as the window and the block. It is for trying a sound.
+- It is for the mouse. The keys of the computer do not play it, and Tab passes it by.
+- `compare` holds two states of all parameters except Bypass, and of the numbers in `[[saved]]` with `preset = true`. At first B is the same as A. Press A or B to hear it. Left, Right and Enter do the same, and C copies what is heard to the other one. So does Copy.
+- Going from A to B, the DAW sees all the parameters that differ move at once. With automation being written, they are written.
+- The other state lives as long as the plugin. It is not saved in the project: what is heard is.
+- A product can have one of each. Neither moves a parameter for U02: each parameter still needs a place of its own.
 
 **A part of your own** is a function in the code of the product. It gets the parameters named in `params` and returns a `Piece`: something that draws itself with lines and text. `use volund::draw::*;` brings in all that is needed. A complete example is in 1.1 of [Window parts](window.md).
 

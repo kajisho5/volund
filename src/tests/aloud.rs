@@ -254,7 +254,7 @@ fn aloud_any_wish_at_any_moment() {
                         assert!((0.0..=info.params[*param].host_max()).contains(to));
                         (desk.values[*param], moved) = (*to, moved + 1);
                     }
-                    Act::Press(_) => {}
+                    Act::Press(_) | Act::Play(..) => {}
                     Act::Fill => unreachable!("only the window hands over sounds"),
                 }
             }
@@ -406,7 +406,7 @@ fn aloud_meters() {
     let mut desk = Desk::new(info);
     let before = desk.item(Who::Meter(0));
     assert_eq!((&*before.name, before.is, before.keys), ("Reduction", Is::Meter, false));
-    desk.screen.hear(&News { rate: 48000.0, late: 0, sound: Default::default(), shown: vec![vec![6.0], vec![], vec![], vec![]] });
+    desk.screen.hear(&News { rate: 48000.0, late: 0, lit: [0; 4], sound: Default::default(), shown: vec![vec![6.0], vec![], vec![], vec![]] });
     desk.settle();
     let title = desk.item(Who::Meter(0)).title();
     assert!(title.starts_with("Reduction: ") && title.contains('6'), "{title}");

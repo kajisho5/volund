@@ -6,11 +6,13 @@ use crate::dsp::Filter;
 use crate::effect::Setup;
 use crate::glue::{Curve, OwnInfo, ParamInfo, PluginInfo, What};
 use crate::runtime::wire::{News, Wire};
-use crate::view::curve::{Band, Bend, Stages, Width, compressor, envelope, eq};
+use crate::view::bar::Want;
+use crate::view::curve::{Band, Bend, Stages, Width, compare, compressor, envelope, eq, keyboard};
 use crate::view::line::{Point, at};
 use crate::view::own::Knob;
 use crate::view::piece::{Key, Phase, Piece, Sound};
 use crate::view::screen::Act;
+use crate::view::screen::aloud::{Is, Wish};
 use std::f32::consts::TAU;
 use std::sync::LazyLock;
 
@@ -336,4 +338,156 @@ fn curve_every_corner_stays_inside() {
             desk.pairs();
         }
     }
+}
+
+fn played(acts: &[Act]) -> Vec<(u8, Option<f32>)> {
+    acts.iter().filter_map(|act| if let Act::Play(key, force) = act { Some((*key, *force)) } else { None }).collect()
+}
+fn a_keyboard(wide: f32) -> Desk {
+    let make: fn(&[Knob]) -> Box<dyn Piece> = if wide == 728.0 { |_| keyboard(728.0) } else { |_| keyboard(182.0) };
+    desk("keyboard", make, &[])
+}
+const fn white(n: u8) -> f32 {
+    26.0 * n as f32 + 13.0
+}
+
+/// A key sounds while it is down. The closer to its front it is pressed, the harder, and sliding goes on to the next key
+#[test]
+fn keyboard_plays_what_is_under_the_finger() {
+    let mut desk = a_keyboard(728.0);
+    desk.touch(Phase::Down, white(14), 80.0); // C4
+    let soft = desk.touch(Phase::Move, white(14) + 3.0, 60.0);
+    assert_eq!(played(&soft), [], "the same key twice");
+    desk.touch(Phase::Move, 26.0 * 15.0, 20.0); // C#4, a black one
+    desk.touch(Phase::Move, white(15), 300.0); // below the keys: still D4
+    desk.touch(Phase::Up, white(15), 300.0);
+    let all = played(&desk.acts);
+    assert_eq!(all.iter().map(|x| (x.0, x.1.is_some())).collect::<Vec<_>>(), [(60, true), (60, false), (61, true), (61, false), (62, true), (62, false)]);
+    let force = |i: usize| all[i].1.unwrap();
+    assert!(force(0) > 0.9 && (0.35..0.7).contains(&force(2)) && force(4) > 0.98, "{all:?}");
+    // two quick presses are two notes, and nothing is put back
+    desk.acts.clear();
+    for taps in [1, 2] {
+        desk.taps = taps;
+        desk.touch(Phase::Down, white(0), 80.0);
+        desk.touch(Phase::Up, white(0), 80.0);
+    }
+    assert_eq!(played(&desk.acts).iter().map(|x| (x.0, x.1.is_some())).collect::<Vec<_>>(), [(36, true), (36, false), (36, true), (36, false)]);
+    assert_eq!(desk.moved(), []);
+    // the window goes away with a key down
+    desk.taps = 1;
+    desk.touch(Phase::Down, white(0), 80.0);
+    assert_eq!(played(&desk.touch(Phase::Leave, 0.0, 0.0)), [(36, None)]);
+}
+
+/// The wheel goes to another octave, and never beyond the 128 keys. With a key down it does nothing
+#[test]
+fn keyboard_goes_to_other_octaves() {
+    for wide in [182.0, 728.0] {
+        let mut desk = a_keyboard(wide);
+        let lowest = |desk: &mut Desk| {
+            desk.acts.clear();
+            desk.touch(Phase::Down, white(0), 80.0);
+            desk.touch(Phase::Wheel, white(0), 80.0);
+            desk.touch(Phase::Up, white(0), 80.0);
+            let keys = played(&desk.acts);
+            assert_eq!(keys.len(), 2, "{keys:?}");
+            assert_eq!(keys[0].0, keys[1].0);
+            keys[0].0
+        };
+        let first = lowest(&mut desk);
+        desk.touch(Phase::Wheel, white(0), 80.0);
+        assert_eq!(first - lowest(&mut desk), 12);
+        for _ in 0..20 {
+            desk.touch(Phase::Wheel, white(0), 80.0);
+        }
+        assert_eq!(lowest(&mut desk), 0);
+        desk.turn = -1.0;
+        for _ in 0..20 {
+            desk.touch(Phase::Wheel, white(0), 80.0);
+        }
+        let most = lowest(&mut desk);
+        assert_eq!((most, most % 12), (if wide == 182.0 { 120 } else { 84 }, 0));
+        // every key that is drawn is one of the 128
+        for n in 0..(wide / 26.0) as u8 {
+            desk.touch(Phase::Down, white(n), 80.0);
+            desk.touch(Phase::Up, white(n), 80.0);
+        }
+        assert!(played(&desk.acts).iter().all(|x| x.0 < 128));
+    }
+}
+
+/// The keys that are held in the host light up, and no others
+#[test]
+fn keyboard_lights_what_is_held() {
+    let mut desk = a_keyboard(728.0);
+    let dark = desk.picture();
+    let mut news = News::default();
+    news.lit[1] = 1 << (60 - 32);
+    desk.screen.hear(&news);
+    desk.rest();
+    let lit = desk.picture();
+    let wide = desk.screen.width;
+    let changed: Vec<usize> = (0..lit.len()).filter(|&i| lit[i] != dark[i]).map(|i| i % wide).collect();
+    assert!(!changed.is_empty());
+    assert!(changed.iter().all(|x| (26 * 14..=26 * 15).contains(x)), "another key than C4 changed");
+    desk.screen.hear(&News::default());
+    desk.rest();
+    assert!(desk.picture() == dark);
+}
+
+/// Every key finds its own place: pressing anywhere on the keyboard plays one key, and all keys of the octave can be reached
+#[test]
+fn keyboard_has_no_gaps() {
+    let mut desk = a_keyboard(182.0);
+    for y in [2.0, 53.0, 55.0, 87.0] {
+        desk.acts.clear();
+        for x in 0..182 {
+            desk.touch(Phase::Down, x as f32 + 0.5, y);
+            desk.touch(Phase::Up, x as f32 + 0.5, y);
+        }
+        let mut keys: Vec<u8> = played(&desk.acts).iter().map(|x| x.0 % 12).collect();
+        assert_eq!(keys.len(), 2 * 182, "at {y}");
+        assert!(keys.is_sorted() || y < 54.0);
+        keys.sort_unstable();
+        keys.dedup();
+        assert_eq!(keys.len(), if y < 54.0 { 12 } else { 7 });
+    }
+}
+
+/// A and B say what they want, with the mouse and with the keys. Whoever holds the values does it
+#[test]
+fn compare_asks_for_the_other_side() {
+    let mut desk = desk("compare", |_| compare(), &[]);
+    let ask = |desk: &mut Desk, x: f32| {
+        desk.touch(Phase::Down, x, 16.0);
+        desk.touch(Phase::Up, x, 16.0);
+        desk.screen.wants()
+    };
+    assert_eq!(ask(&mut desk, 66.0), [Want::Side(true)]);
+    assert_eq!(ask(&mut desk, 20.0), [Want::Side(false)]);
+    assert_eq!(ask(&mut desk, 130.0), [Want::Copy]);
+    assert_eq!(ask(&mut desk, 98.0), []);
+    desk.taps = 2; // quickly there and back
+    assert_eq!(ask(&mut desk, 66.0), [Want::Side(true)]);
+    let before = desk.picture();
+    desk.screen.side(true);
+    desk.rest();
+    assert!(desk.picture() != before);
+    assert!(desk.key(Key::Tab, false).0);
+    for (key, want) in [(Key::Left, false), (Key::Enter, false), (Key::Right, true)] {
+        assert!(desk.key(key, false).0);
+        assert_eq!(desk.screen.wants(), [Want::Side(want)]);
+    }
+    assert!(desk.key(Key::Char('c'), false).0);
+    assert_eq!(desk.screen.wants(), [Want::Copy]);
+    // a screen reader finds it as one button
+    let told = desk.screen.aloud();
+    let item = told.find(told.focus.unwrap()).unwrap();
+    assert_eq!((item.title().as_str(), item.is), ("A or B: B", Is::Button));
+    for (wish, wants) in [(Wish::Press, vec![Want::Side(false)]), (Wish::Step(1), vec![]), (Wish::Put(1.0), vec![]), (Wish::Focus, vec![])] {
+        desk.screen.grant(item.who, wish, &mut Vec::new());
+        assert_eq!(desk.screen.wants(), wants);
+    }
+    assert_eq!(desk.acts, []);
 }

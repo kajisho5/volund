@@ -279,6 +279,9 @@ impl Screen {
             let says = self.meters[i].says();
             if let Shows::Readout(readout) = &meter.shows {
                 items.push(Item { name: self.face.info().readouts[*readout].name.into(), value: says, area, ..blank(Who::Meter(i), Is::Meter) });
+            } else if meter.moves().is_empty() && meter.takes_keys() {
+                let help = "Press to hear the other one. C makes the other one the same as this one".into();
+                items.push(Item { name: "A or B".into(), help, value: says, keys: true, area, ..blank(Who::Meter(i), Is::Button) });
             } else if meter.moves().is_empty() && !says.is_empty() {
                 items.push(Item { value: says, area, ..blank(Who::Meter(i), Is::Meter) });
             }
@@ -328,6 +331,7 @@ impl Screen {
             _ if stop < bar => Who::Button(stop - parts),
             _ if stop == bar => Who::Sound,
             _ if stop - bar > self.meters.len() => Who::Foot(stop - bar - 1 - self.meters.len()),
+            _ if self.face.meters[stop - bar - 1].moves().is_empty() => Who::Meter(stop - bar - 1),
             _ => Who::Own(stop - bar - 1, 0),
         }
     }
@@ -338,8 +342,9 @@ impl Screen {
             Who::Button(i) => Some(self.face.parts.len() + i),
             Who::Sound => Some(self.stale.len() - 1),
             Who::Own(i, _) => Some(self.stop_of(i)),
+            Who::Meter(i) => self.face.meters[i].takes_keys().then(|| self.stop_of(i)),
             Who::Foot(i) => Some(self.stop_of(self.meters.len() + i)),
-            Who::Meter(_) | Who::Page(_) | Who::Row(_) | Who::Text(_) => None,
+            Who::Page(_) | Who::Row(_) | Who::Text(_) => None,
         }
     }
     fn on_paper(&self, lens: Lens, area: Area) -> [f32; 4] {
@@ -372,7 +377,8 @@ impl Screen {
             }
             (Who::Text(_), Wish::Press) => _ = self.key(Key::Enter, false, acts),
             (Who::Text(_), Wish::Write(text)) => self.rewrite(&text, acts),
-            (Who::Row(_) | Who::Page(_) | Who::Text(_) | Who::Meter(_), _) => {}
+            (Who::Row(_) | Who::Page(_) | Who::Text(_), _) => {}
+            (Who::Meter(_), _) if self.stop_at(who).is_none() => {}
 
             // How long the sound waits can only be read
             (Who::Foot(_), _) if self.stop_at(who).and_then(|stop| self.foot_at(stop)).is_none() => {}
@@ -389,7 +395,7 @@ impl Screen {
                 self.key(Key::Enter, false, acts);
             }
             (Who::Sound, Wish::Step(by)) => self.press_bar(if by > 0 { On::Next } else { On::Previous }),
-            (Who::Button(_) | Who::Sound | Who::Foot(_), _) => {}
+            (Who::Button(_) | Who::Sound | Who::Foot(_) | Who::Meter(_), _) => {}
             (Who::Part(_) | Who::Own(..), wish) => {
                 let param = if let Who::Own(i, j) = who { self.face.meters[i].moves()[j] } else { self.stop_at(who).map_or(0, |i| self.face.parts[i].param) };
                 let info = &self.face.info().params[param];

@@ -124,6 +124,8 @@ pub enum Curve {
     Eq(Vec<Band>),
     Compressor { knee: Option<usize> }, // the threshold and the ratio come first
     Envelope([Option<usize>; 4]),       // attack, decay, sustain, release
+    Keyboard,                           // moves no knob, but plays notes
+    Compare,                            // moves all of them at once
 }
 #[derive(Clone, Debug, PartialEq)]
 pub struct Band {
@@ -144,13 +146,16 @@ impl Curve {
             Curve::Eq(_) => "eq",
             Curve::Compressor { .. } => "compressor",
             Curve::Envelope(_) => "envelope",
+            Curve::Keyboard => "keyboard",
+            Curve::Compare => "compare",
         }
     }
     /// How wide it is by itself, and at the least. None if the width cannot be changed
     pub fn widths(&self) -> Option<(f32, f32)> {
         match self {
             Curve::Eq(_) => Some(curve::EQ),
-            Curve::Compressor { .. } => None,
+            Curve::Compressor { .. } | Curve::Compare => None,
+            Curve::Keyboard => Some(curve::KEYBOARD),
             Curve::Envelope(_) => Some(curve::ENVELOPE),
         }
     }
@@ -481,7 +486,7 @@ pub fn place() -> Vec<Rule> {
     vec![
         Rule::new("id", pick("つまみ・readout・action の id か、volund.title などの名前", "the id of a parameter, readout or action, or a name such as volund.title"), "\"drive\"", |value| is_text(value, 64)),
         Rule::new("own", path, "\"parts::pad\"", fits(is_path)),
-        choice("look", &["eq", "compressor", "envelope"]),
+        choice("look", &["eq", "compressor", "envelope", "keyboard", "compare"]),
         Rule::new("bands", bands, "[{ shape = \"bell\", hz = \"mid.hz\", gain = \"mid.gain\", q = \"mid.q\" }]", |value| (1..=curve::MOST_BANDS).contains(&value.list().len()) && value.list().iter().all(|band| matches!(band, Value::Table(_)))),
         Rule::new("knobs", pick("役割と、つまみの id の組", "what each parameter is for, and its id"), "{ threshold = \"threshold\", ratio = \"ratio\" }", |value| matches!(value, Value::Table(_))),
         Rule::new("params", some, "[\"drive\", \"tone\"]", |value| (1..=16).contains(&value.list().len()) && is_set(value)),
@@ -1078,6 +1083,7 @@ struct Things<'a> {
     actions: &'a [Action],
     pages: &'a [Page],
     listed: bool, // are the pages written with [[page]]?
+    notes: bool,  // does it receive notes?
 }
 
 fn read_places(source: &mut Source, tables: &[Section], it: &Things) -> Vec<Place> {
@@ -1105,7 +1111,26 @@ fn read_places(source: &mut Source, tables: &[Section], it: &Things) -> Vec<Plac
         }
         let mut wide = true; // can it be given a width?
         let mut curve_width = None; // what a curve needs at the least
-        let what = if let Some(look) = v.at("look").text() {
+        let plain = match v.at("look").text() {
+            Some("keyboard") => Some(Curve::Keyboard),
+            Some("compare") => Some(Curve::Compare),
+            _ => None,
+        };
+        let what = if let Some(curve) = plain {
+            let look = curve.name();
+            for key in ["bands", "knobs", "params", "readout"] {
+                refuse(key, say!("look = \"{look}\" では {0} を使わない", "look = \"{look}\" does not use {0}", at.label(key)));
+            }
+            if curve == Curve::Keyboard && !it.notes {
+                let title = pick("鍵盤は、音符を受け取る製品だけで使える", "a keyboard works only in a product that receives notes");
+                source.bad(at, "look", Problem::new("", title).fix(pick("audio.midi_in = true を足すか、この [[place]] を消す", "add audio.midi_in = true, or remove this [[place]]")));
+            }
+            if places.iter().any(|other| matches!(&other.what, Put::Curve { curve: placed, .. } if *placed == curve)) {
+                source.bad(at, "look", Problem::new("", say!("{look} を 2 回置いている", "{look} is placed twice")).fix(pick("片方を消す", "remove one of them")));
+            }
+            (wide, curve_width) = (curve.widths().is_some(), curve.widths().map(|widths| widths.1));
+            Put::Curve { curve, params: Vec::new(), readout: None }
+        } else if let Some(look) = v.at("look").text() {
             refuse("params", say!("{0} は、own と一緒に書く", "{0} goes with own", at.label("params")));
             let (key, other) = if look == "eq" { ("bands", "knobs") } else { ("knobs", "bands") };
             refuse(other, say!("look = \"{look}\" では {0} を使わない", "look = \"{look}\" does not use {0}", at.label(other)));
@@ -1357,7 +1382,8 @@ pub fn load(root: &Path, report: &mut Report) -> Done<Project> {
     let sidechains = read_ports(source, &more, "sidechain", MAX_SIDECHAINS, wrong, &mut members);
     let window = source.read(&tables[6], &known[6].1);
     let spots = source.tables(&top, "place");
-    let places = read_places(source, &spots, &Things { params: &params, readouts: &readouts, actions: &actions, pages: &pages, listed: !listed.is_empty() });
+    let notes = instrument || silent || is_on(a.at("midi_in"));
+    let places = read_places(source, &spots, &Things { params: &params, readouts: &readouts, actions: &actions, pages: &pages, listed: !listed.is_empty(), notes });
     let hidden = strings(window.at("hidden"));
     for id in hidden.iter().filter(|id| !params.iter().any(|p| p.id == **id)) {
         stranger(source, &tables[6], "hidden", id, &params.iter().map(|p| p.id.as_str()).collect::<Vec<_>>());
@@ -1400,7 +1426,7 @@ pub fn load(root: &Path, report: &mut Report) -> Done<Project> {
         sidechain: is_on(a.at("sidechain")),
         sidechains,
         outputs,
-        notes: instrument || silent || is_on(a.at("midi_in")),
+        notes,
         mpe: is_on(a.at("mpe")),
         pedals: is_on(a.at("pedals")),
         sends: silent || is_on(a.at("midi_out")),

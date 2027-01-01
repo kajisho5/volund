@@ -195,6 +195,8 @@ fn made(curve: &Curve, wide: f32) -> String {
         Curve::Envelope([attack, decay, sustain, release]) => {
             format!("{HOME}::envelope(knobs, {HOME}::Stages {{ attack: {attack:?}, decay: {decay:?}, sustain: {sustain:?}, release: {release:?} }}, {wide:?})")
         }
+        Curve::Keyboard => format!("{HOME}::keyboard({wide:?})"),
+        Curve::Compare => format!("{HOME}::compare()"),
     }
 }
 
@@ -215,7 +217,7 @@ fn put(place: &Place, number: &dyn Fn(&str) -> i64) -> String {
         Put::Curve { curve, params, readout } => {
             let params: Vec<_> = params.iter().map(|id| number(id)).collect();
             let wide = curve.widths().map_or(0.0, |widths| width.map_or(widths.0, |width| width as f32));
-            format!("Own(volund::glue::OwnInfo {{ name: {:?}, make: |knobs| {}, params: &{params:?}, readout: {readout:?} }})", curve.name(), made(curve, wide))
+            format!("Own(volund::glue::OwnInfo {{ name: {:?}, make: |{}| {}, params: &{params:?}, readout: {readout:?} }})", curve.name(), if params.is_empty() { "_" } else { "knobs" }, made(curve, wide))
         }
     };
     format!("                volund::glue::PlaceInfo {{ what: volund::glue::What::{what}, at: ({x:?}, {y:?}), scale: {scale:?}, width: {width:?}, page: {page:?} }},\n")

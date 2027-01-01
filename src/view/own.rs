@@ -3,7 +3,7 @@
 use crate::glue::{OwnInfo, ParamInfo, PluginInfo};
 use crate::runtime::instance::shielded;
 use crate::view::line::{Area, Point, at};
-use crate::view::piece::{Change, Key, Piece, Sound, Touch};
+use crate::view::piece::{Ask, Change, Host, Key, Piece, Sound, Touch};
 use crate::view::sheet::{ALARM, FAINT, NAME, Sheet, Side, THIN};
 
 /// A parameter that a part of your own moves (`params` of a `[[place]]`). Its values run from 0 to 1, like the way of a knob
@@ -131,8 +131,11 @@ impl Piece for Careful {
     fn values(&self) -> &[f32] {
         &self.values
     }
-    fn rate(&mut self, rate: f32) {
-        self.with(|piece| piece.rate(rate));
+    fn told(&mut self, host: &Host) {
+        self.with(|piece| piece.told(host));
+    }
+    fn ask(&mut self) -> Option<Ask> {
+        self.with(|piece| piece.ask())
     }
     fn hear(&mut self, sound: &Sound) {
         self.with(|piece| piece.hear(sound));
