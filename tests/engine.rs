@@ -31,7 +31,7 @@ fn verdict(a: Option<&Value>, b: Option<&Value>) -> Verdict {
 }
 fn built(product: &Scene, words: &[&str]) -> Value {
     product.json(&[&["forge"], words].concat(), 0);
-    known(&product.path("build/Blade.clap.json")).unwrap()
+    known(&product.path("build/Worn Blade.clap.json")).unwrap()
 }
 fn engine(record: &Value) -> &str {
     text(&record.at("products").list()[0], "engine")
@@ -41,12 +41,12 @@ fn engine(record: &Value) -> &str {
 #[test]
 fn another_sound_in_the_same_version() {
     let bench = Bench::borrow();
-    let product = bench.new_product(&["blade"]);
+    let product = bench.new_product(&["worn-blade"]);
     let data = product.json(&["forge"], 0);
-    assert_eq!(text(data.at("files"), "record/clap"), "build/Blade.clap.json");
-    let [clap, vst3] = ["clap", "vst3"].map(|format| known(&product.path(&format!("build/Blade.{format}.json"))).unwrap());
+    assert_eq!(text(data.at("files"), "record/clap"), "build/Worn Blade.clap.json");
+    let [clap, vst3] = ["clap", "vst3"].map(|format| known(&product.path(&format!("build/Worn Blade.{format}.json"))).unwrap());
     let own = &clap.at("products").list()[0];
-    assert_eq!((text(own, "id"), text(own, "name"), text(own, "version"), own.at("state_format").whole()), ("com.example.blade", "Blade", "0.1.0", Some(1)));
+    assert_eq!((text(own, "id"), text(own, "name"), text(own, "version"), own.at("state_format").whole()), ("com.example.worn-blade", "Worn Blade", "0.1.0", Some(1)));
     assert_eq!((clap.at("format").whole(), text(&clap, "volund"), text(&clap, "rust").starts_with("rustc 1.")), (Some(1), env!("CARGO_PKG_VERSION"), true));
     let file = clap.at("file");
     assert_eq!((text(file, "format"), text(file, "os"), file.at("cpu").list().is_empty(), engine(&clap).len()), ("clap", std::env::consts::OS, false, 64));
@@ -92,12 +92,12 @@ fn another_sound_in_the_same_version() {
     assert_eq!(again.pretty(), clap.pretty());
 
     // A build from before there were records, and a file that was replaced: nobody can say
-    let place = product.path("build/Blade.clap");
+    let place = product.path("build/Worn Blade.clap");
     let inside = product.path("build").join(text(clap.at("file"), "path"));
     let mut data = fs::read(&inside).unwrap();
     *data.last_mut().unwrap() ^= 1;
     fs::write(&inside, data).unwrap();
-    let record = product.path("build/Blade.clap.json");
+    let record = product.path("build/Worn Blade.clap.json");
     assert_eq!((place.exists(), verdict(Some(&clap), known(&record).as_ref())), (true, Verdict::Unknown));
     fs::remove_file(&record).unwrap();
     assert_eq!(verdict(Some(&clap), known(&record).as_ref()), Verdict::Unknown);
@@ -107,7 +107,7 @@ fn another_sound_in_the_same_version() {
 #[test]
 fn steps_and_what_a_build_script_watches() {
     let bench = Bench::borrow();
-    let product = bench.new_product(&["blade"]);
+    let product = bench.new_product(&["worn-blade"]);
     let settings = product.text("volund.toml");
     let with = |steps: &str| {
         product.put("volund.toml", format!("{settings}\n[[param]]\nid = \"bend\"\nname = \"Bend\"\nhelp = \"how it bends\"\nsteps = {steps}\ndefault = \"Soft\"\n"));
@@ -131,11 +131,11 @@ fn steps_and_what_a_build_script_watches() {
 #[test]
 fn the_same_sound_for_every_system() {
     let bench = Bench::borrow();
-    let product = bench.new_product(&["blade"]);
+    let product = bench.new_product(&["worn-blade"]);
     let here = built(&product, &[]);
     let data = product.json(&["forge", "--target", "windows", "macos"], 0);
-    assert_eq!(text(data.at("files"), "record/macos/au"), "build/macos/Blade.component.json");
-    for (place, os, cpus) in [("windows/Blade.vst3", "windows", &["x86_64"][..]), ("macos/Blade.component", "macos", &["x86_64", "aarch64"])] {
+    assert_eq!(text(data.at("files"), "record/macos/au"), "build/macos/Worn Blade.component.json");
+    for (place, os, cpus) in [("windows/Worn Blade.vst3", "windows", &["x86_64"][..]), ("macos/Worn Blade.component", "macos", &["x86_64", "aarch64"])] {
         let record = known(&product.path(&format!("build/{place}.json"))).unwrap();
         let file = record.at("file");
         assert_eq!((engine(&record), text(file, "os")), (engine(&here), os));
@@ -149,8 +149,8 @@ fn the_same_sound_for_every_system() {
 #[test]
 fn a_sound_in_another_language() {
     let scene = Scene::new(); // not in a Bench: it is linked in another way, and VOLUND is compiled for that
-    scene.json(&["new", "blade", "--core", "c"], 0);
-    let product = Scene { root: scene.path("blade") };
+    scene.json(&["new", "worn-blade", "--core", "c"], 0);
+    let product = Scene { root: scene.path("worn-blade") };
     let before = built(&product, &[]);
     let source = product.text("src/core.c");
     product.put("src/core.c", format!("{source}\n/* another one */\n"));
