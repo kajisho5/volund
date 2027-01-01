@@ -1,5 +1,5 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 342" width="760" height="342" fill="none" color="#eceef1" style="--alarm:#ff522e" font-family="Geist,'Hiragino Sans','Noto Sans JP','Noto Sans CJK JP','Yu Gothic UI',sans-serif" role="img">
-<title>Where the keys of the keyboard go. Across, two situations in a DAW and four as a program of its own. Down the side, six things that happen. In a DAW, the window takes the keys only while something is typed, and returns them. As a program, it takes all that the frame gets. If the frame had them first, it takes them once it is shown. When the window is closed, it stops the typing and returns the keys</title>
+<title>Where the keys of the keyboard go. Across, two situations in a DAW and four as a program of its own. Down the side, six things that happen. In a DAW, the window takes the keys only while something is typed or a screen reader has brought them, and returns them. As a program, it takes all that the frame gets. If the frame had them first, it takes them once it is shown. When the window is closed, it stops the typing and returns the keys</title>
 <style></style>
 <defs>
 <path id="b33" d="m19 0l256-710l159 0l256 710l-136 0l-59-169l-281 0l-58 169l-137 0m233-280l205 0l-102-298l-103 298"/>
@@ -25,7 +25,6 @@
 <path id="n46" d="m87 0l0-710l135 0l332 588l0-588l104 0l0 710l-140 0l-327-575l0 575l-104 0"/>
 <path id="n52" d="m230 0l0-615l-218 0l0-95l541 0l0 95l-219 0l0 615l-104 0"/>
 <path id="n65" d="m223 12q-82 0-131-38q-50-38-50-106q0-69 42-108q40-39 127-56l185-35q0-62-30-94q-30-31-87-31q-52 0-82 23q-30 23-40 67l-106-7q15-78 75-125q59-46 153-46q107 0 163 57q55 58 55 161l0 210q0 19 6 27q8 7 23 7l19 0l0 82q-4 1-15 2q-12 1-22 1q-36 0-59-12q-24-10-36-36q-12-25-12-67l11 4q-8 34-34 62q-27 27-67 43q-40 15-88 15m16-82q49 0 84-18q35-20 54-53q19-33 19-76l0-35l-159 31q-50 9-69 28q-20 20-20 51q0 34 24 54q24 18 67 18"/>
-<path id="n66" d="m336 12q-55 0-97-24q-43-25-66-68l-3 80l-93 0l0-710l101 0l0 253q20-34 62-61q41-26 96-26q70 0 121 35q51 34 79 96q28 63 28 148q0 85-28 147q-28 62-79 96q-51 34-121 34m-14-90q63 0 99-50q37-51 37-137q0-89-37-139q-36-50-98-50q-45 0-78 22q-33 22-50 64q-17 43-17 103q0 57 17 99q17 43 49 66q33 22 78 22"/>
 <path id="n67" d="m293 12q-77 0-132-34q-57-34-88-97q-31-62-31-146q0-85 31-147q31-62 88-97q55-35 132-35q63 0 113 23q50 22 82 65q31 42 40 103l-106 6q-9-52-44-79q-34-28-85-28q-69 0-107 50q-38 50-38 139q0 87 38 137q38 50 107 50q51 0 86-28q35-30 43-88l106 6q-9 61-40 106q-31 45-81 70q-50 24-114 24"/>
 <path id="n68" d="m265 12q-69 0-119-34q-50-34-77-96q-27-62-27-147q0-86 27-148q27-62 77-97q51-34 119-34q54 0 97 23q44 23 66 64l0-253l101 0l0 710l-93 0l-3-80q-22 43-67 68q-45 24-101 24m25-90q45 0 75-22q31-22 47-65q16-42 16-100q0-61-16-103q-16-42-47-64q-30-22-75-22q-65 0-103 50q-39 50-39 139q0 86 39 136q38 51 103 51"/>
 <path id="n69" d="m292 12q-77 0-132-34q-57-34-87-97q-31-62-31-146q0-85 31-147q30-62 86-97q55-35 130-35q72 0 127 34q55 33 85 95q30 63 30 153l0 26l-383 0q5 79 43 119q38 40 102 40q48 0 80-23q31-22 44-60l106 8q-21 73-82 119q-62 45-149 45m-144-327l274 0q-5-72-41-106q-36-34-92-34q-57 0-94 36q-37 35-47 104"/>
@@ -106,7 +105,7 @@
 <path d="M660 162h20v-16h-20z" stroke="currentColor" stroke-width="1" stroke-opacity="0.3"/>
 <path d="M664.5 158h11v-8h-11z" stroke="currentColor" stroke-width="1" stroke-opacity="0.3"/>
 <path d="M668.2 154a1.8 1.8 0 1 0 3.6 0a1.8 1.8 0 1 0 -3.6 0" stroke="currentColor" stroke-width="3.6" stroke-opacity="0.3"/>
-<g transform="translate(20 195)scale(0.013)" fill="currentColor"><use href="#n52" x="0"/><use href="#n89" x="518"/><use href="#n80" x="1044"/><use href="#n73" x="1639"/><use href="#n78" x="1899"/><use href="#n71" x="2476"/><use href="#n66" x="3324"/><use href="#n69" x="3919"/><use href="#n71" x="4482"/><use href="#n73" x="5073"/><use href="#n78" x="5333"/><use href="#n83" x="5910"/></g>
+<g transform="translate(20 195)scale(0.013)" fill="currentColor"><use href="#n52" x="0"/><use href="#n72" x="537"/><use href="#n69" x="1114"/><use href="#n87" x="1930"/><use href="#n73" x="2747"/><use href="#n78" x="3007"/><use href="#n68" x="3584"/><use href="#n79" x="4179"/><use href="#n87" x="4738"/><use href="#n78" x="5809"/><use href="#n69" x="6386"/><use href="#n69" x="6948"/><use href="#n68" x="7511"/><use href="#n83" x="8106"/><use href="#n84" x="8883"/><use href="#n72" x="9274"/><use href="#n69" x="9851"/><use href="#n77" x="10413"/></g>
 <path d="M216 198h20v-16h-20z" stroke="currentColor" stroke-width="1"/>
 <path d="M220.5 194h11v-8h-11z" stroke="currentColor" stroke-width="1"/>
 <path d="M224.2 190a1.8 1.8 0 1 0 3.6 0a1.8 1.8 0 1 0 -3.6 0" stroke="currentColor" stroke-width="3.6"/>
@@ -122,7 +121,7 @@
 <path d="M660 198h20v-16h-20z" stroke="currentColor" stroke-width="1" stroke-opacity="0.3"/>
 <path d="M664.5 194h11v-8h-11z" stroke="currentColor" stroke-width="1" stroke-opacity="0.3"/>
 <path d="M668.2 190a1.8 1.8 0 1 0 3.6 0a1.8 1.8 0 1 0 -3.6 0" stroke="currentColor" stroke-width="3.6" stroke-opacity="0.3"/>
-<g transform="translate(20 231)scale(0.013)" fill="currentColor"><use href="#n52" x="0"/><use href="#n89" x="518"/><use href="#n80" x="1044"/><use href="#n73" x="1639"/><use href="#n78" x="1899"/><use href="#n71" x="2476"/><use href="#n73" x="3324"/><use href="#n83" x="3568"/><use href="#n79" x="4345"/><use href="#n86" x="4904"/><use href="#n69" x="5433"/><use href="#n82" x="5996"/></g>
+<g transform="translate(20 231)scale(0.013)" fill="currentColor"><use href="#n41" x="0"/><use href="#n84" x="240"/><use href="#n78" x="890"/><use href="#n69" x="1467"/><use href="#n69" x="2030"/><use href="#n68" x="2592"/><use href="#n83" x="3187"/><use href="#n84" x="3964"/><use href="#n72" x="4355"/><use href="#n69" x="4932"/><use href="#n77" x="5495"/><use href="#n78" x="6622"/><use href="#n79" x="7199"/><use href="#n77" x="8028"/><use href="#n79" x="8899"/><use href="#n82" x="9474"/><use href="#n69" x="9825"/></g>
 <path d="M216 234h20v-16h-20z" stroke="currentColor" stroke-width="1" stroke-opacity="0.3"/>
 <path d="M220.5 230h11v-8h-11z" stroke="currentColor" stroke-width="1" stroke-opacity="0.3"/>
 <path d="M302 234h20v-16h-20z" stroke="currentColor" stroke-width="1"/>

@@ -1066,7 +1066,7 @@ Without a word about the window in `volund.toml`, everything lines up by itself.
 | `v-button` | `[[action]]` (5.5) |
 | `v-own` | A part from the code of the product (11.2) |
 
-Every part with a value can be dragged, turned with the wheel, set to its default with a double click, typed into, and moved with the arrow keys. Its `help` comes up along the edge of the window when the mouse has rested on it for 0.7 seconds, or when the Tab key came to it, and goes when the part is used. The `help` of a button is shown the same way.
+Every part with a value can be dragged, turned with the wheel, set to its default with a double click, typed into, and moved with the arrow keys. Its `help` comes up along the edge of the window when the mouse has rested on it for 0.7 seconds, or when the Tab key came to it, and goes when the part is used. The `help` of a button is shown the same way. It does not come up on a part of the product's own (11.2).
 
 | Action | Knobs | Steps |
 | --- | --- | --- |
@@ -1412,6 +1412,7 @@ On Windows the window answers UI Automation, on macOS the accessibility interfac
 | An `[[action]]`, and the name of the sound | Button | Button | Its name and its `help`. For the sound, also which one it is and whether it was changed | A press |
 | The name of a page | Tab | Radio button | Its name, and whether it is shown | A press |
 | `[[readout]]` | Text | Text | Its name, and what it shows now if that can be said in words | |
+| A column of the row below the window (25) | Button, or Text for Delay | Button, or Text for Delay | Its title and what stands there, such as `Output: Default` | A press, which opens its list. Nothing of Delay |
 | A row of a list that is open | List item | Radio button | Its name, whether it is marked, and on Windows which one of how many it is | To be marked, or a press |
 | What is being typed | Edit | Text field | What it is for, what was typed, and in its help what Enter and Escape do | Another text, or on macOS a press for Enter |
 
@@ -2180,7 +2181,7 @@ The devices are chosen in the row below the window, which only the program has:
 
 - What is chosen plays at once and stays chosen the next time. If a device cannot be opened, or not at that rate, it stays as it was. The column says for 4 seconds what could not be, and why.
 - A chosen device that is not plugged in is shown in the alarm color, with "Not plugged in" above its name. Nothing else in the row ever takes that color.
-- It works with the keys alone: Tab goes on from the knobs to the columns, Enter opens the list, the arrows and Enter choose, Escape closes it.
+- It works with the keys alone: Tab goes on from the knobs to the columns, Enter opens the list, the arrows and Enter choose, Escape closes it. Screen readers find the columns too (11.7).
 - In a window too narrow for all columns side by side, Rate and Delay go into a second line. The row belongs to the size of the window: it grows and shrinks with it.
 
 The same can be said on the command line, and the length of the blocks only there:

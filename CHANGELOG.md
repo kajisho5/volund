@@ -16,6 +16,7 @@ The first release.
 - Use 35 DSP parts: filters, distortion, compressor, reverb, convolution, linear-phase EQ, echo, pitch, measurement, voices for a synth and more. The sound is the same to the last bit on every system.
 - Get a window made from your parameters, with more than 200 parts to choose from. It has presets, undo of a knob by a double press, a light and a dark look, and names in most languages.
 - Put the window together yourself when you want to: `[[place]]` says where each part goes, and a part of your own can be drawn in Rust, in the product. `volund look --places` writes the window as it is now, to start from.
+- See what a knob does: its `help` comes up when the mouse rests on it. Screen readers on Windows and macOS find, read and change everything in the window.
 - Let a single note be bent, pressed and slid while it sounds, from an MPE keyboard or from a line drawn for that note in the DAW (`audio.mpe`). The synth template does it.
 - Send notes to other instruments, at exact samples and without ever leaving one hanging (`audio.midi_out`). A product can also do only that, like the arpeggiator template (`note-effect`).
 - Write the sound in C, C++ or Zig instead of Rust, with `volund new --core c`. The DSP parts can be used there too.

@@ -4,7 +4,7 @@
 use crate::runtime::instance::shielded;
 use crate::view::screen::aloud::{Aloud, Is, Item, Who, Wish};
 use std::cell::OnceCell;
-use std::ffi::{c_char, c_void};
+use std::ffi::c_void;
 use std::mem::offset_of;
 use std::ptr::{null, null_mut};
 use std::sync::atomic::{AtomicU32, Ordering};
@@ -24,7 +24,7 @@ unsafe extern "system" {
 #[link(name = "kernel32")]
 unsafe extern "system" {
     fn LoadLibraryExW(name: *const u16, nothing: Handle, flags: u32) -> Handle;
-    fn GetProcAddress(module: Handle, name: *const c_char) -> *const c_void;
+    fn GetProcAddress(module: Handle, name: *const u8) -> Handle;
     fn GetModuleHandleExW(flags: u32, name: *const c_void, module: *mut Handle) -> i32;
 }
 
@@ -89,9 +89,9 @@ macro_rules! library {
             fn load(files: [Handle; 2]) -> Option<Self> {
                 Some(Uia { $($name: {
                     // SAFETY: both are open libraries. The name ends in 0
-                    let at = files.iter().map(|file| unsafe { GetProcAddress(*file, $real.as_ptr()) }).find(|at| !at.is_null())?;
+                    let at = files.iter().map(|file| unsafe { GetProcAddress(*file, $real.as_ptr().cast()) }).find(|at| !at.is_null())?;
                     // SAFETY: the types are those in the documents of Microsoft
-                    unsafe { std::mem::transmute::<*const c_void, unsafe extern "system" fn($($arg),*) -> $r>(at) }
+                    unsafe { std::mem::transmute::<Handle, unsafe extern "system" fn($($arg),*) -> $r>(at) }
                 }),* })
             }
         }

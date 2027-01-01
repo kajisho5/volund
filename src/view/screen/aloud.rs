@@ -4,6 +4,7 @@
 use super::{Act, Hand, On, Open, Screen, Stand};
 use crate::glue::{Curve, ParamInfo};
 use crate::view::bar::Bar;
+use crate::view::foot::Foot;
 use crate::view::line::Area;
 use crate::view::look::is_switch;
 use crate::view::parts::{Lens, Shows};
@@ -25,6 +26,8 @@ pub(crate) enum Who {
     Page(usize),
     /// A row of the list that is open
     Row(usize),
+    /// A column of the row below the window, from the left. Only in a program without a DAW
+    Foot(usize),
     /// What is being typed. When it cannot be read, or has to be confirmed, it is another thing, so that the reader reads what changed
     Text(usize),
 }
@@ -41,6 +44,7 @@ impl Who {
             Who::Page(i) => (6, i),
             Who::Row(i) => (7, i),
             Who::Text(i) => (8, i),
+            Who::Foot(i) => (9, i),
         };
         kind << 24 | i as i32
     }
@@ -276,6 +280,10 @@ impl Screen {
                 items.push(Item { value: says, area, ..blank(Who::Meter(i), Is::Meter) });
             }
         }
+        for (i, (title, value, is_choice, area)) in self.foot.iter().flat_map(Foot::says).enumerate() {
+            let is = if is_choice { Is::Button } else { Is::Meter };
+            items.push(Item { name: title.into(), value, keys: is_choice, area: self.pixels(area), ..blank(Who::Foot(i), is) });
+        }
         let focus = self.focus.map(|stop| self.who_at(stop)).filter(|&who| items.iter().any(|item| item.who == who));
         Told { title, items, focus }
     }
@@ -316,6 +324,7 @@ impl Screen {
             _ if stop < parts => Who::Part(stop),
             _ if stop < bar => Who::Button(stop - parts),
             _ if stop == bar => Who::Sound,
+            _ if stop - bar > self.meters.len() => Who::Foot(stop - bar - 1 - self.meters.len()),
             _ => Who::Own(stop - bar - 1, 0),
         }
     }
@@ -326,6 +335,7 @@ impl Screen {
             Who::Button(i) => Some(self.face.parts.len() + i),
             Who::Sound => Some(self.stale.len() - 1),
             Who::Own(i, _) => Some(self.stop_of(i)),
+            Who::Foot(i) => Some(self.stop_of(self.meters.len() + i)),
             Who::Meter(_) | Who::Page(_) | Who::Row(_) | Who::Text(_) => None,
         }
     }
@@ -352,13 +362,16 @@ impl Screen {
             (Who::Text(_), Wish::Write(text)) => self.rewrite(&text, acts),
             (Who::Row(_) | Who::Page(_) | Who::Text(_) | Who::Meter(_), _) => {}
 
+            // How long the sound waits can only be read
+            (Who::Foot(_), _) if self.stop_at(who).and_then(|stop| self.foot_at(stop)).is_none() => {}
+
             (_, Wish::Focus) => self.go_to(who),
             (_, Wish::Press) => {
                 self.go_to(who);
                 self.key(Key::Enter, false, acts);
             }
             (Who::Sound, Wish::Step(by)) => self.press_bar(if by > 0 { On::Next } else { On::Previous }),
-            (Who::Button(_) | Who::Sound, _) => {}
+            (Who::Button(_) | Who::Sound | Who::Foot(_), _) => {}
             (Who::Part(_) | Who::Own(..), wish) => {
                 let param = if let Who::Own(i, j) = who { self.face.meters[i].moves()[j] } else { self.stop_at(who).map_or(0, |i| self.face.parts[i].param) };
                 let info = &self.face.info().params[param];

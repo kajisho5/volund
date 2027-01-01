@@ -6,6 +6,7 @@ use super::view::{SAMPLE, defaults};
 use crate::glue::{ActionInfo, Curve, PageInfo, ParamInfo, PlaceInfo, PluginInfo, ReadoutInfo, Reading, What};
 use crate::runtime::wire::News;
 use crate::view::kit::meter;
+use crate::view::foot::{Column, Entry, Foot, Want};
 use crate::view::line::at;
 use crate::view::parts::Kind;
 use crate::view::piece::{Key, Phase, Touch};
@@ -223,13 +224,17 @@ fn aloud_any_wish_at_any_moment() {
         seed = seed.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
         (seed >> 8) as usize % n
     };
-    for info in [explained(), with_pad()] {
+    for (info, alone) in [(explained(), false), (with_pad(), false), (with_pad(), true)] {
         let mut desk = Desk::new(info);
+        if alone {
+            desk.screen.stand_alone();
+            desk.settle();
+        }
         let (mut held, mut moved) = (0_i32, 0);
         for _ in 0..3000 {
             let all = desk.told().items;
             // One time in 8, something that is not there now
-            let who = if dice(8) == 0 { [Who::Row(2), Who::Text(9), Who::Part(200), Who::Own(7, 3), Who::Page(9), Who::Meter(0)][dice(6)] } else { all[dice(all.len())].who };
+            let who = if dice(8) == 0 { [Who::Row(2), Who::Text(9), Who::Part(200), Who::Own(7, 3), Who::Page(9), Who::Meter(0), Who::Foot(1)][dice(7)] } else { all[dice(all.len())].who };
             let wish = [Wish::Focus, Wish::Press, Wish::Step(1), Wish::Step(-1), Wish::Put(dice(140) as f64 - 20.0), Wish::Write("3".into()), Wish::Write("ü\u{0}\n".into())][dice(7)].clone();
             let mut acts = Vec::new();
             match dice(12) {
@@ -255,12 +260,62 @@ fn aloud_any_wish_at_any_moment() {
             assert!((0..=2).contains(&held), "{who:?} {wish:?}");
             desk.screen.step(&desk.values, FRAME);
             desk.screen.wants();
+            for want in desk.screen.foot().map(Foot::wants).unwrap_or_default() {
+                if let Want::Rows(column) = want {
+                    desk.screen.unfold_foot(column, vec!["None".into(), "Studio".into(), "Hall".into()], 1);
+                }
+            }
             let told = desk.told();
             assert!(!told.items.is_empty() && told.focus.is_none_or(|who| told.find(who).is_some()), "{who:?} {wish:?}");
         }
         desk.touch(Phase::Up, 0.0, 0.0);
         assert!(moved > 100, "{moved}");
     }
+}
+
+/// In a program without a DAW, the row below the window is there too. What its list shows is read and chosen like any other
+#[test]
+fn aloud_row_of_the_devices() {
+    let mut desk = Desk::new(explained());
+    desk.screen.stand_alone();
+    desk.settle();
+    for (column, text, unit) in [(Column::Output, "Studio Out", ""), (Column::Rate, "48", "kHz"), (Column::Delay, "11", "ms")] {
+        desk.screen.foot().unwrap().show(column, Entry { text: text.into(), unit, gone: false });
+    }
+    let row: Vec<_> = desk.told().items.into_iter().filter(|item| matches!(item.who, Who::Foot(_))).collect();
+    assert_eq!(row.iter().map(|item| (item.title(), item.is, item.keys)).collect::<Vec<_>>(), [
+        ("Output: Studio Out".to_string(), Is::Button, true), ("Input".into(), Is::Button, true), ("Rate: 48 kHz".into(), Is::Button, true), ("Delay: 11 ms".into(), Is::Meter, false),
+    ]);
+    // The keys go through the whole window and then along the row
+    let mut way = Vec::new();
+    for _ in 0..desk.told().items.iter().filter(|item| item.keys).count() {
+        desk.key(Key::Tab);
+        way.extend(desk.told().focus);
+    }
+    assert_eq!(way[way.len() - 3..], [Who::Foot(0), Who::Foot(1), Who::Foot(2)]);
+
+    for (i, column) in [Column::Output, Column::Input, Column::Rate].into_iter().enumerate() {
+        desk.grant(Who::Foot(i), Wish::Focus);
+        assert_eq!(desk.told().focus, Some(Who::Foot(i)));
+        desk.grant(Who::Foot(i), Wish::Press);
+        assert_eq!(desk.screen.foot().unwrap().wants(), [Want::Rows(column)]);
+        desk.screen.unfold_foot(column, vec!["None".into(), "Studio In".into()], 0);
+        desk.settle();
+        assert_eq!(desk.told().items.iter().map(|item| (&*item.name, item.on)).collect::<Vec<_>>(), [("None", true), ("Studio In", false)]);
+        // What is told of a row is where it is drawn
+        let [left, top, right, bottom] = desk.item(Who::Row(1)).area;
+        let p = desk.screen.place((left + right) * 0.5, (top + bottom) * 0.5);
+        desk.touch(Phase::Over, p.x, p.y);
+        assert_eq!(desk.told().focus, Some(Who::Row(1)));
+        desk.grant(Who::Row(1), Wish::Press);
+        assert_eq!(desk.screen.foot().unwrap().wants(), [Want::Take(column, 1)]);
+        desk.settle();
+    }
+    // The delay can only be read, and a refusal is read in the place of what it is about
+    desk.grant(Who::Foot(3), Wish::Press);
+    assert_eq!((desk.screen.foot().unwrap().wants(), desk.told().focus), (vec![], Some(Who::Foot(2))));
+    desk.screen.foot().unwrap().refuse(Column::Rate, "96".into(), "Cannot be used");
+    assert_eq!(desk.item(Who::Foot(2)).title(), "Cannot be used: 96");
 }
 
 /// The names of the pages are always there. Of the rest, only what is on the page that is shown

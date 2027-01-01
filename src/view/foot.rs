@@ -173,6 +173,22 @@ impl Foot {
         false
     }
 
+    /// What a screen reader needs to know of each column: its title, what stands there, whether something can be chosen, and where it is
+    #[cfg(any(windows, target_os = "macos", test))]
+    pub(crate) fn says(&self) -> impl Iterator<Item = (&'static str, String, bool, Area)> + '_ {
+        self.cells.iter().map(|cell| {
+            let (title, entry) = self.seen(cell);
+            (title, format!("{} {}", entry.text, entry.unit).trim().into(), cell.column != Column::Delay, cell.area)
+        })
+    }
+    /// What can be read in that column just now: what it is set to, or for a while why something cannot be
+    fn seen(&self, Cell { column, entry, .. }: &Cell) -> (&'static str, Entry) {
+        match &self.refused {
+            Some((about, why, what, _)) if about == column => (why, Entry { text: what.clone(), ..Entry::default() }),
+            _ => (if entry.gone { "Not plugged in" } else { column.title() }, entry.clone()),
+        }
+    }
+
     // ---- Touching ----
 
     pub(crate) fn is_open(&self) -> bool {
@@ -225,16 +241,10 @@ impl Foot {
     /// `open` is the column whose list is open and how far it is (0 to 1), and `focus` the one that the keys choose
     pub(crate) fn draw(&self, to: &mut Sheet, open: Option<(Column, f32)>, focus: Option<Column>) {
         to.line(at(MARGIN, self.top), at(self.right, self.top), THIN, HINT);
-        for Cell { column, area, entry } in &self.cells {
-            let refused = self.refused.as_ref().filter(|(about, ..)| about == column).map(|(_, why, what, _)| (*why, Entry { text: what.clone(), ..Entry::default() }));
-            let entry = refused.as_ref().map_or(entry, |(_, what)| what);
+        for cell in &self.cells {
+            let (Cell { column, area, .. }, (title, entry)) = (cell, self.seen(cell));
             let (Area { x0, x1, y0, .. }, shade) = (*area, if entry.gone { ALARM } else { INK });
             let (y, line) = (y0 + 39.0, y0 + 49.0);
-            let title = match &refused {
-                Some((why, _)) => why,
-                None if entry.gone => "Not plugged in",
-                None => column.title(),
-            };
             to.fitted(title, at(x0, y0 + 18.0), UNIT, SOFT, Side::Left, x1 - x0);
             let choice = *column != Column::Delay;
             let room = x1 - x0 - if choice { 18.0 } else { 0.0 } - if entry.unit.is_empty() { 0.0 } else { 4.0 + font::width(entry.unit, UNIT) };

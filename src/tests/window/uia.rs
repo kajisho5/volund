@@ -27,7 +27,7 @@ struct Point {
 }
 #[link(name = "ole32")]
 unsafe extern "system" {
-    fn CoInitializeEx(nothing: Object, how: u32) -> i32;
+    fn CoInitializeEx(nothing: *const c_void, how: u32) -> i32;
     fn CoUninitialize();
     fn CoCreateInstance(class: *const Id, outer: Object, context: u32, id: *const Id, to: *mut Object) -> i32;
 }

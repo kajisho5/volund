@@ -728,8 +728,8 @@ fn focus(english: bool) -> (Paper, Say) {
         let name = match turn {
             focus::Turn::Frame => Say("枠にキーが来る", "The frame gets the keys"),
             focus::Turn::Show => Say("窓が出る", "The window is shown"),
-            focus::Turn::Write => Say("文字を打ち始める", "Typing begins"),
-            focus::Turn::Rest => Say("打ち終わる", "Typing is over"),
+            focus::Turn::Write => Say("窓がキーを使う", "The window needs them"),
+            focus::Turn::Rest => Say("もう使わない", "It needs them no more"),
             focus::Turn::Gone => Say("キーがほかへ移った", "The keys have gone elsewhere"),
             focus::Turn::Leave => Say("窓が隠れる、移る、閉じる", "It is hidden, moved or closed"),
         };
@@ -749,8 +749,8 @@ fn focus(english: bool) -> (Paper, Say) {
         }
     }
     (to, Say(
-        "キーボードのキーがどこへ行くか。横は、DAW の中の 2 つの様子と、1 つのプログラムとしての 4 つの様子。縦は、起こること 6 つ。DAW の中では、文字を打つあいだだけ受け取って、返す。プログラムとしては、枠に来たキーをいつも受け取る。枠に先に来ていたら、窓が出たときに受け取る。窓が閉じるときは、打ちかけのものをやめて返す",
-        "Where the keys of the keyboard go. Across, two situations in a DAW and four as a program of its own. Down the side, six things that happen. In a DAW, the window takes the keys only while something is typed, and returns them. As a program, it takes all that the frame gets. If the frame had them first, it takes them once it is shown. When the window is closed, it stops the typing and returns the keys",
+        "キーボードのキーがどこへ行くか。横は、DAW の中の 2 つの様子と、1 つのプログラムとしての 4 つの様子。縦は、起こること 6 つ。DAW の中では、文字を打つあいだと、読み上げソフトがキーを持ってきたあいだだけ受け取って、返す。プログラムとしては、枠に来たキーをいつも受け取る。枠に先に来ていたら、窓が出たときに受け取る。窓が閉じるときは、打ちかけのものをやめて返す",
+        "Where the keys of the keyboard go. Across, two situations in a DAW and four as a program of its own. Down the side, six things that happen. In a DAW, the window takes the keys only while something is typed or a screen reader has brought them, and returns them. As a program, it takes all that the frame gets. If the frame had them first, it takes them once it is shown. When the window is closed, it stops the typing and returns the keys",
     ))
 }
 /// The row of the devices: every cell of its table (src/view/foot.rs)
