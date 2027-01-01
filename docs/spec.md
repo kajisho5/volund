@@ -1747,6 +1747,7 @@ Products whose DSP is in C, C++ or Zig (6.9) go in as well. All of them have a f
 - `build.rs` has to pass on the DSP as object files, with `cargo::rustc-link-arg=`, as the one from `volund new` does. Names inside a library (`.a`, `.lib`) stay as they are. So two products must not bring in different versions of the same library.
 - Names in the object files do change. A library, or code in `src/lib.rs` other than the core itself, cannot call a function in them by its name; the linker then says that the name is missing.
 - Write the folder of a library from `CARGO_MANIFEST_DIR`, as in `cargo::rustc-link-search=native={CARGO_MANIFEST_DIR}/lib`. cargo looks for a shorter one from the folder of the suite.
+- For macOS, every product is made for Intel and for ARM, also when it is alone. A library of your own has to hold both: `cc -arch x86_64 -arch arm64 -c`, and then `libtool -static`, not `ar`. Otherwise the linker says that its names are missing.
 - What `build.rs` says for the code in Rust (`rustc-env`, `rustc-cfg`) reaches the product as on its own.
 
 ### For a game or another program (`forge --no-window`)
