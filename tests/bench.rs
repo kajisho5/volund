@@ -1,5 +1,6 @@
 //! The folders in which the tests build products, so that VOLUND is not compiled for every product
 
+use crate::gm::hash::{hex, sha256};
 use crate::scene::Scene;
 use std::fs::{self, File};
 use std::mem::ManuallyDrop;
@@ -11,7 +12,7 @@ use std::time::{Duration, SystemTime};
 /// The id has to be the same: for macOS it is part of what rustc is told, and VOLUND is compiled again for another one
 pub struct Bench {
     place: PathBuf,
-    before: (Vec<(PathBuf, SystemTime)>, Vec<Vec<u8>>),
+    before: Vec<Compiled>,
     _key: File, // once this is closed, another test can use the place
 }
 
@@ -24,7 +25,7 @@ impl Bench {
                 fs::create_dir_all(&place).unwrap();
                 let _key = File::create(place.join("key")).unwrap();
                 if _key.try_lock().is_ok() {
-                    let before = (compiled(&place), source(&place));
+                    let before = compiled(&place);
                     return Bench { place, before, _key };
                 }
             }
@@ -59,31 +60,51 @@ impl Bench {
     }
 }
 
-/// VOLUND as compiled for the products in place, with the time of each
-fn compiled(place: &Path) -> Vec<(PathBuf, SystemTime)> {
-    let build = Scene { root: place.join("product/build") };
-    let build = ManuallyDrop::new(build);
+/// VOLUND as compiled for the products in a place
+struct Compiled {
+    file: PathBuf,
+    time: SystemTime,
+    source: String, // what it was compiled from, as far as it is known
+}
+/// Each line has the source and the file. A product leaves what is for other kinds of products as it was, perhaps from an older VOLUND, so each file needs its own
+fn sources(place: &Path) -> PathBuf {
+    place.join("sources")
+}
+fn compiled(place: &Path) -> Vec<Compiled> {
+    let build = ManuallyDrop::new(Scene { root: place.join("product/build") });
     let all = if build.path("cargo").is_dir() { build.files("cargo") } else { Vec::new() };
+    let known = fs::read_to_string(sources(place)).unwrap_or_default();
     let all = all.into_iter().filter(|file| file.ends_with(".rlib") && file.contains("/libvolund"));
-    all.map(|file| build.path("cargo").join(file)).map(|path| (path.clone(), fs::metadata(path).unwrap().modified().unwrap())).collect()
+    let one = |name: String| {
+        let file = build.path("cargo").join(&name);
+        let source = known.lines().filter_map(|line| line.split_once(' ')).find(|line| line.1 == name).map_or("", |line| line.0).to_string();
+        Compiled { time: fs::metadata(&file).unwrap().modified().unwrap(), source, file: PathBuf::from(name) }
+    };
+    all.map(one).collect()
 }
 
 /// The contents of VOLUND's source in the last product. Its dates say nothing: written afresh, the same contents have new ones
-fn source(place: &Path) -> Vec<Vec<u8>> {
+fn source(place: &Path) -> String {
     let volund = ManuallyDrop::new(Scene { root: place.join("product/build/volund") });
     let all = if volund.root.is_dir() { volund.files("") } else { Vec::new() };
-    all.iter().map(|file| fs::read(volund.path(file)).unwrap()).collect()
+    hex(&sha256(&all.iter().flat_map(|file| fs::read(volund.path(file)).unwrap()).collect::<Vec<_>>()))
 }
 
 /// Was VOLUND compiled again although its source had not changed? That alone once took more than half the time of these tests
 impl Drop for Bench {
     fn drop(&mut self) {
-        let (before, source_before) = &self.before;
-        if std::thread::panicking() || *source_before != source(&self.place) {
+        let list = sources(&self.place);
+        let _ = fs::remove_file(&list); // if this test has failed, nobody knows what the files are from
+        if std::thread::panicking() {
             return;
         }
-        for (path, now) in compiled(&self.place) {
-            assert!(before.iter().all(|one| one.0 != path || one.1 == now), "VOLUND was compiled again without a change: {path:?}");
+        let (source, mut lines) = (source(&self.place), String::new());
+        for now in compiled(&self.place) {
+            let before = self.before.iter().find(|one| one.file == now.file);
+            let is_old = before.is_some_and(|one| one.time == now.time);
+            assert!(is_old || before.is_none_or(|one| one.source != source), "VOLUND was compiled again without a change: {:?}", now.file);
+            lines += &format!("{} {}\n", if is_old { &before.unwrap().source } else { &source }, now.file.display());
         }
+        fs::write(list, lines).unwrap();
     }
 }
