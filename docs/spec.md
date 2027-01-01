@@ -1737,7 +1737,7 @@ There are two ways to use it. `--file` measures a sound that is already finished
 - A step counts if it is at least −50 dBFS and a tenth of the level around it, larger than the change in slope, and 4 times larger than any other within 1.5 ms. If the sound is 1.5 times louder both 5 ms and 20 ms long after it, it is taken as the start of a sound, such as a drum, and not reported.
 - So a click is not found while noise or cymbals sound that are about as sharp, and neither is one at the very moment a loud sound starts. In our samples, 97 % of the steps were found in a bass, all of them in a chord, and about half of them in music with drums. What was reported was always in the right place. A block that is played twice is not found either, unless its ends do not join.
 - 3 minutes in stereo take 5 seconds at most.
-- A file that ends before its header says, as when a recording was cut off, is measured as far as it goes. That something is missing is told in the summary.
+- A file that ends before its header says, as when a recording was cut off, is measured as far as it goes. That something is missing is told in the summary. A header with 0, or with a length of 2 or 4 GiB or up to 64 KiB less that the file does not reach, is taken as one that does not say: programs that write into a pipe leave it so.
 - JSON has no numbers for ∞ and for what is not a number. No command writes them with `--json`: they are `null`.
 
 With `--compare`, `difference` says how the second file differs. Both need the same sample rate and number of channels.

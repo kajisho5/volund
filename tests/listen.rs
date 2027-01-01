@@ -223,7 +223,7 @@ fn against_a_file_of_another_length() {
 fn a_file_that_was_cut_off() {
     let scene = Scene::new();
     let whole = wav::bytes(RATE, &[notes(1.0)[0].clone()], 32);
-    let (cut, unknown) = (&whole[..whole.len() - 96_001], [0_u32, u32::MAX].map(|long| {
+    let (cut, unknown) = (&whole[..whole.len() - 96_001], [0_u32, u32::MAX, u32::MAX - 36, 0x7fff_effc, 0x7fff_f000, 0x7fff_ff00, 0x8000_0000].map(|long| {
         let mut data = whole.clone();
         data[40..44].copy_from_slice(&long.to_le_bytes());
         data

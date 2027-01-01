@@ -66,9 +66,10 @@ pub fn read(data: &[u8]) -> Result<Wave, String> {
             form = Some((kind, channels.ok_or_else(broken)? as usize, whole::<4>(data, from + 4).ok_or_else(broken)? as u32, bits.ok_or_else(broken)?));
         } else if name == b"data" {
             let (kind, channels, rate, bits) = form.ok_or_else(broken)?;
-            // A program that was stopped while writing leaves 0 or a length that is too large. One that writes into a pipe leaves 0 or the largest there is
+            // A program that was stopped while writing leaves 0 or a length that is too large. One that writes into a pipe leaves 0 or about the largest there is: just below 2 or 4 GiB
             let there = data.len() - from;
-            let is_known = long != u32::MAX as usize && (long > 0 || there == 0);
+            let is_largest = long > there && [1_u64 << 31, 1 << 32].iter().any(|most| (most - 0x1_0000..=*most).contains(&(long as u64)));
+            let is_known = !is_largest && (long > 0 || there == 0);
             let data = &data[from..][..if long == 0 { there } else { long.min(there) }];
             return samples(data, is_known.then_some(long), kind, channels, rate, bits);
         }
