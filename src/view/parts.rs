@@ -1,7 +1,7 @@
 //! The standard screen. From the list of knobs, decides how the parts are lined up and how they are drawn. Sizes are in pixels at 100 %
 
 use crate::glue::{Curve, OwnInfo, ParamInfo, PlaceInfo, PluginInfo, Reading, What};
-use crate::runtime::inspect::Place;
+use crate::runtime::inspect::{MOVED, Place};
 use crate::runtime::sounds::counts;
 use crate::runtime::taste::{CYCLE, Wave};
 use crate::view::canvas::Mark;
@@ -558,7 +558,7 @@ impl Face {
                 Shows::Own(own, _) => {
                     let which = self.info.ui.places.iter().position(|place| matches!(&place.what, What::Own(other) if std::ptr::eq(other, *own)));
                     let mut place = put(5, which.unwrap_or_default(), meter.page, meter.lens, area);
-                    place.count = own.params.len().min(own::MOST) as i32;
+                    place.count = own.params.len().min(MOVED) as i32;
                     place.params.iter_mut().zip(own.params).for_each(|(to, n)| *to = *n);
                     place
                 }

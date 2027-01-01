@@ -5,6 +5,7 @@ use super::view::{SAMPLE, defaults};
 use crate::dsp::Filter;
 use crate::effect::Setup;
 use crate::glue::{Curve, OwnInfo, ParamInfo, PluginInfo, What};
+use crate::runtime::wire::{News, Wire};
 use crate::view::curve::{Band, Bend, Stages, Width, compressor, envelope, eq};
 use crate::view::line::{Point, at};
 use crate::view::own::Knob;
@@ -105,7 +106,7 @@ fn curve_a_point_of_the_equalizer_moves_two_knobs() {
     desk.touch(Phase::Move, p.x, p.y);
     desk.touch(Phase::Up, p.x, p.y);
     close(desk.plain(GAIN), 9.0, 0.02);
-    assert!(!desk.acts.iter().any(|act| *act == Act::Grab(HZ)), "a knob that did not move was recorded");
+    assert!(!desk.acts.contains(&Act::Grab(HZ)), "a knob that did not move was recorded");
     // Away from every point, a press does nothing
     desk.acts.clear();
     desk.drag(at(x_of(300.0), 20.0), at(x_of(600.0), 60.0));
@@ -159,6 +160,74 @@ fn curve_the_equalizer_draws_what_is_heard() {
     }
 }
 
+/// A point whose frequency is outside of the picture comes along at once when it is pulled, and can be put back there
+#[test]
+fn curve_a_cut_that_rests_outside_of_the_picture() {
+    let mut desk = an_eq();
+    assert_eq!(desk.plain(CUT), 10.0);
+    let (picture, width) = (desk.picture(), desk.screen.width);
+    assert!(picture[95 * width + 8] & 0xff < 0x60, "the point is not on the line");
+    desk.drag(at(8.0, 100.0), at(x_of(100.0), 100.0));
+    let off = x_of(desk.plain(CUT) as f32) - x_of(100.0);
+    assert!(off.abs() <= 8.1, "{off} pixels away from the finger");
+    desk.drag(at(x_of(desk.plain(CUT) as f32), 100.0), at(0.0, 100.0));
+    assert_eq!(desk.plain(CUT), 10.0);
+    desk.pairs();
+}
+
+/// The point of a shelf stays under the finger, and its amount is what the finger asked for
+#[test]
+fn curve_a_shelf_follows_the_finger() {
+    const SHELF: &[Band] = &[Band { bend: Bend::LowShelf, hz: 0, gain: Some(1), q: Width::Fixed(0.7) }];
+    let mut desk = desk("eq", |knobs| eq(knobs, SHELF, 728.0), &[1, 2]);
+    desk.touch(Phase::Down, x_of(1000.0), 100.0);
+    desk.touch(Phase::Move, x_of(1000.0), 72.0); // 6 dB up
+    close(desk.plain(GAIN), 12.0, 0.02);
+    desk.touch(Phase::Up, x_of(1000.0), 72.0);
+    desk.acts.clear();
+    desk.touch(Phase::Down, x_of(1000.0), 72.0 - 13.0); // within reach of the point only if it is there
+    desk.touch(Phase::Move, x_of(1000.0), 72.0 - 13.0 + 28.0);
+    close(desk.plain(GAIN), 0.0, 0.02);
+    desk.touch(Phase::Up, x_of(1000.0), 72.0 - 13.0 + 28.0);
+    desk.pairs();
+}
+
+/// Close to half the sample rate a filter sounds different at another rate. The line follows, with or without a readout
+#[test]
+fn curve_the_line_follows_the_sample_rate() {
+    let mut desk = an_eq();
+    desk.set(HZ, 10_000.0);
+    desk.set(GAIN, 15.0);
+    assert!(Wire::new(desk.screen.face.info()).is_some(), "the window would never hear of the sample rate");
+    let at_48 = desk.picture();
+    desk.screen.hear(&News { rate: 96_000.0, ..News::default() });
+    desk.follow(Vec::new());
+    assert!(desk.picture() != at_48);
+    desk.screen.hear(&News { rate: 48_000.0, ..News::default() });
+    desk.follow(Vec::new());
+    assert!(desk.picture() == at_48);
+}
+
+/// A Q that stands at 0 comes away from there
+#[test]
+fn curve_a_q_of_zero() {
+    const ONE: &[Band] = &[Band { bend: Bend::LowCut, hz: 0, gain: None, q: Width::Knob(1) }];
+    let mut desk = desk("eq", |knobs| eq(knobs, ONE, 728.0), &[0, 6]); // the knee runs from 0
+    desk.set(KNEE, 0.0);
+    desk.key(Key::Tab, false);
+    desk.key(Key::Char(']'), false);
+    assert!(desk.plain(KNEE) > 0.0);
+}
+
+/// The checks see every knob of an equalizer with 8 full bands
+#[test]
+fn curve_every_knob_of_8_bands_is_seen() {
+    const MANY: &[u32] = &[0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 0, 1];
+    let desk = desk("eq", |knobs| eq(knobs, BANDS, 728.0), MANY);
+    let place = desk.screen.face.place(0).unwrap();
+    assert_eq!(&place.params[..place.count as usize], MANY);
+}
+
 /// The bend of the compressor moves the threshold whichever way it is pulled along the line. The right end moves the ratio, and stops at the ends of the knob
 #[test]
 fn curve_the_compressor() {
@@ -169,6 +238,15 @@ fn curve_the_compressor() {
         desk.drag(at(side(-20.0), level(-20.0)), to);
         close(desk.plain(THRESHOLD), -32.0, 0.05);
     }
+    // In steps of one pixel, now sideways and now down, it is the same
+    desk.set(THRESHOLD, -20.0);
+    let p = at(side(-20.0), level(-20.0));
+    desk.touch(Phase::Down, p.x, p.y);
+    for i in 1..=80_u8 {
+        desk.touch(Phase::Move, p.x - f32::from(i.div_ceil(2)), p.y + f32::from(i / 2));
+    }
+    desk.touch(Phase::Up, p.x - 40.0, p.y + 40.0);
+    close(desk.plain(THRESHOLD), -32.0, 0.05);
     desk.set(THRESHOLD, -24.0);
     desk.drag(at(200.0, level(-18.0)), at(200.0, level(-12.0)));
     close(desk.plain(RATIO), 2.0, 0.01);

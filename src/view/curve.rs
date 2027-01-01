@@ -112,6 +112,7 @@ struct Held {
     point: usize,
     last: Point,
     goal: Point,
+    from: f32, // for the threshold of the compressor: where it was at the press
 }
 impl Held {
     /// How far the finger moved since the last time
@@ -156,6 +157,8 @@ fn hertz(x: f32) -> f32 {
 fn place_of(hz: f32) -> f32 {
     (hz.max(1.0) / 20.0).ln() / 1000.0_f32.ln()
 }
+/// A point is never closer to the left and right ends than this
+const RIM: f32 = 8.0;
 
 /// An equalizer. Its points move two knobs at once
 pub fn eq(knobs: &[Knob], bands: &'static [Band], wide: f32) -> Box<dyn Piece> {
@@ -165,7 +168,7 @@ pub fn eq(knobs: &[Knob], bands: &'static [Band], wide: f32) -> Box<dyn Piece> {
     let mark = [3.0, 6.0, 12.0, 24.0].into_iter().find(|mark| mark * 1.25 >= most).unwrap_or(48.0);
     let mut eq = Eq {
         hands, bands, wide, mark, rate: 48_000.0, filters: vec![Filter::default(); bands.len()], line: Vec::new(), points: Vec::new(),
-        grow: vec![Spring::new(0.0); bands.len()], here: 0, held: None, ear: Ear::default(), level: [-90.0; BANDS],
+        grow: vec![Spring::new(0.0); bands.len()], here: 0, held: None, ear: Ear::default(), level: [-90.0; BANDS], fresh: false,
     };
     eq.bend();
     Box::new(eq)
@@ -185,6 +188,7 @@ struct Eq {
     held: Option<Held>,
     ear: Ear,
     level: [f32; BANDS],
+    fresh: bool, // the line is another one than in the last picture
 }
 
 impl Eq {
@@ -227,15 +231,50 @@ impl Eq {
         let point = |x: f32, db: f32| at(x * long, self.y(db));
         let line = (0..=steps as usize).map(|i| i as f32 / steps).map(|x| point(x, self.db(hertz(x)))).collect();
         let points = self.bands.iter().map(|band| {
-            let hz = self.hands.value(band.hz);
-            let p = point(place_of(hz), self.db(hz));
-            at(p.x.clamp(8.0, long - 8.0), p.y.clamp(14.0, FLOOR - 8.0))
+            // on the line, even if its frequency is outside of the picture
+            let x = place_of(self.hands.value(band.hz)).clamp(RIM / long, 1.0 - RIM / long);
+            let p = point(x, self.db(hertz(x)));
+            at(p.x, p.y.clamp(14.0, FLOOR - 8.0))
         });
         (self.points, self.line) = (points.collect(), line);
     }
+    /// The frequencies between which a point can be drawn where it is, and the ends of the knob
+    fn rims(&self, knob: usize) -> ([f32; 2], [f32; 2]) {
+        let (low, high) = self.hands.ends(knob);
+        ([hertz(RIM / self.long()), hertz(1.0 - RIM / self.long())], [low.max(1.0), high.max(1.0)])
+    }
+    /// Where the finger holds a frequency (pixels). What lies outside of the picture is within the last pixels, so that the finger gets there, and
+    /// so that a point comes along at once when it is pulled out of there
+    fn spot(&self, knob: usize) -> f32 {
+        let (hz, long, ([low, high], [least, most])) = (self.hands.value(knob), self.long(), self.rims(knob));
+        let part = |from: f32, to: f32| (hz.max(1.0) / from).ln() / (to / from).ln();
+        if hz < low {
+            RIM * part(least, low)
+        } else if hz > high {
+            long - RIM + RIM * part(high, most)
+        } else {
+            place_of(hz) * long
+        }
+    }
+    fn put_spot(&mut self, knob: usize, x: f32) {
+        let (long, ([low, high], [least, most])) = (self.long(), self.rims(knob));
+        let hz = if x <= 0.0 {
+            f32::MIN
+        } else if x >= long {
+            f32::MAX
+        } else if x < RIM && least < low {
+            least * (low / least).powf(x / RIM)
+        } else if x > long - RIM && most > high {
+            high * (most / high).powf((x - long + RIM) / RIM)
+        } else {
+            hertz(x / long)
+        };
+        self.hands.put(knob, hz);
+    }
     fn widen(&mut self, i: usize, by: f32) {
         if let Width::Knob(q) = self.bands[i].q {
-            self.hands.put(q, self.hands.value(q) * by);
+            let now = self.hands.value(q);
+            self.hands.put(q, if by > 1.0 { now.max(0.05) * by } else { now * by }); // a knob that begins at 0 comes away from there
         }
     }
     fn band_home(&mut self, i: usize) {
@@ -296,7 +335,7 @@ impl Piece for Eq {
     }
     fn step(&mut self, seconds: f32) -> bool {
         self.ear.listen();
-        let mut moving = swell(&mut self.grow, self.held.map(|held| held.point), seconds);
+        let mut moving = swell(&mut self.grow, self.held.map(|held| held.point), seconds) | std::mem::take(&mut self.fresh);
         for (i, level) in self.level.iter_mut().enumerate() {
             // as in the spectrum among the meters: higher bands are lifted by 3 dB per octave
             let now = (self.ear.bands[i] + 3.0 * (band_hertz(i as f32) / 1000.0).log2()).max(-90.0);
@@ -309,9 +348,12 @@ impl Piece for Eq {
     }
     fn hear(&mut self, sound: &Sound) {
         self.ear.hear(sound);
-        if self.rate != sound.rate {
-            self.rate = sound.rate;
+    }
+    fn rate(&mut self, rate: f32) {
+        if self.rate != rate {
+            self.rate = rate;
             self.bend(); // close to half the sample rate, the filters bend
+            self.fresh = true;
         }
     }
     fn grabs(&self, p: Point) -> bool {
@@ -323,18 +365,20 @@ impl Piece for Eq {
                 if let Some(i) = nearest(&self.points, touch.at) {
                     let band = self.bands[i];
                     self.here = i;
-                    let goal = at(place_of(self.hands.value(band.hz)), band.gain.map_or(0.0, |gain| self.hands.value(gain)));
-                    self.held = Some(Held { point: i, last: touch.at, goal });
+                    let goal = at(self.spot(band.hz), band.gain.map_or(0.0, |gain| self.hands.value(gain)));
+                    self.held = Some(Held { point: i, last: touch.at, goal, from: 0.0 });
                 }
             }
             Phase::Move => {
                 let Some(mut held) = self.held else { return };
                 let by = held.moved(touch);
-                held.goal = at(held.goal.x + by.x / self.long(), held.goal.y - by.y / self.per_db());
-                self.held = Some(held);
                 let band = self.bands[held.point];
+                // at its frequency, a shelf has half of its amount, and that is where the point is
+                let twice = if matches!(band.bend, Bend::LowShelf | Bend::HighShelf) { 2.0 } else { 1.0 };
+                held.goal = at(held.goal.x + by.x, held.goal.y - by.y * twice / self.per_db());
+                self.held = Some(held);
                 if by.x != 0.0 {
-                    self.hands.put(band.hz, hertz(held.goal.x));
+                    self.put_spot(band.hz, held.goal.x);
                 }
                 if let Some(gain) = band.gain.filter(|_| by.y != 0.0) {
                     self.hands.put(gain, held.goal.y);
@@ -501,8 +545,8 @@ impl Piece for Squeeze {
                 if let Some(point) = nearest(&self.points(), touch.at) {
                     self.here = point;
                     // for the threshold, the goal is how far the finger went each way. For the ratio, its y is the level at the right end
-                    let goal = if point == THRESHOLD { at(0.0, self.hands.value(THRESHOLD)) } else { at(0.0, self.rise()) };
-                    self.held = Some(Held { point, last: touch.at, goal });
+                    let goal = if point == THRESHOLD { at(0.0, 0.0) } else { at(0.0, self.rise()) };
+                    self.held = Some(Held { point, last: touch.at, goal, from: self.hands.value(THRESHOLD) });
                 }
             }
             Phase::Move => {
@@ -510,10 +554,12 @@ impl Piece for Squeeze {
                 let by = held.moved(touch);
                 let db = -QUIET / SQUARE;
                 if held.point == THRESHOLD {
-                    // the bend is on the diagonal, so right and up are the same
-                    let along = if by.x.abs() >= by.y.abs() { by.x } else { -by.y };
-                    held.goal.y += along * db;
-                    self.hands.put(THRESHOLD, held.goal.y);
+                    // The bend is on the diagonal, so right and up are the same. Along the diagonal they count once, and against each other they
+                    // cancel out. Counted from the press: in small steps, the finger goes now one way and now the other
+                    held.goal = at(held.goal.x + by.x, held.goal.y - by.y);
+                    let Point { x, y } = held.goal;
+                    let along = if x * y < 0.0 { x + y } else if x.abs() > y.abs() { x } else { y };
+                    self.hands.put(THRESHOLD, held.from + along * db);
                 } else {
                     held.goal.y -= by.y * db;
                     let over = -self.hands.value(THRESHOLD);
@@ -694,7 +740,7 @@ impl Piece for Shape {
                 if let Some(point) = nearest(&self.places(), touch.at) {
                     let (_, time, level) = self.corners()[point];
                     self.here = time;
-                    self.held = Some(Held { point, last: touch.at, goal: at(self.hands.at[time], level.map_or(0.0, |i| self.hands.at[i])) });
+                    self.held = Some(Held { point, last: touch.at, goal: at(self.hands.at[time], level.map_or(0.0, |i| self.hands.at[i])), from: 0.0 });
                 }
             }
             Phase::Move => {

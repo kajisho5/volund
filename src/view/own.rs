@@ -6,9 +6,6 @@ use crate::view::line::{Area, Point, at};
 use crate::view::piece::{Change, Key, Piece, Sound, Touch};
 use crate::view::sheet::{ALARM, FAINT, NAME, Sheet, Side, THIN};
 
-/// The most knobs one part can move
-pub const MOST: usize = 16;
-
 /// A parameter that a part of your own moves (`params` of a `[[place]]`). Its values run from 0 to 1, like the way of a knob
 #[derive(Clone, Copy, Debug)]
 pub struct Knob(pub(crate) &'static ParamInfo);
@@ -133,6 +130,9 @@ impl Piece for Careful {
     }
     fn values(&self) -> &[f32] {
         &self.values
+    }
+    fn rate(&mut self, rate: f32) {
+        self.with(|piece| piece.rate(rate));
     }
     fn hear(&mut self, sound: &Sound) {
         self.with(|piece| piece.hear(sound));

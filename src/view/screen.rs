@@ -265,6 +265,7 @@ impl Screen {
     pub(crate) fn hear(&mut self, news: &News) {
         for (i, piece) in self.meters.iter_mut().enumerate() {
             let sound = |which: usize| Sound { left: &news.sound[which][0], right: &news.sound[which][1], rate: news.rate };
+            piece.rate(news.rate);
             let Some(reading) = self.face.reading(i) else { continue };
             let ([left, right], rate) = match reading {
                 Reading::Input => (news.sound[0].each_ref(), news.rate),

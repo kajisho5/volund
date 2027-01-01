@@ -285,8 +285,14 @@ pub enum What {
 pub struct OwnInfo {
     pub name: &'static str, // the path written in volund.toml
     pub make: fn(&[Knob]) -> Box<dyn Piece>,
-    pub params: &'static [u32], // the knobs it moves. Up to 16
+    pub params: &'static [u32], // the knobs it moves. Up to 16, and up to 24 for a curve of VOLUND itself
     pub readout: Option<usize>, // what it hears
+}
+impl OwnInfo {
+    /// Whether it draws another picture at another sample rate, even if it hears nothing
+    pub(crate) fn needs_rate(&self) -> bool {
+        self.name == "eq"
+    }
 }
 
 /// A value to see whether the generated code still comes from an old `volund.toml` (FNV-1a, 64 bits)

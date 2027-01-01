@@ -2,7 +2,7 @@
 //! While no window is watching, nothing is copied. Peaks and frequencies are all computed on the side of the window
 
 use crate::effect::GRID;
-use crate::glue::{PluginInfo, Reading};
+use crate::glue::{PluginInfo, Reading, What};
 use crate::runtime::atom::{AtomicU32, AtomicU64, fence};
 use crate::runtime::core::readings;
 use std::sync::atomic::Ordering;
@@ -83,14 +83,15 @@ pub(crate) struct Wire {
 }
 
 impl Wire {
-    /// None if there are no values to show in the window
+    /// None if the window shows neither values nor anything that depends on the sample rate
     pub(crate) fn new(info: &PluginInfo) -> Option<Arc<Self>> {
         // slots are numbered in order from 0
         let of = |slot| readings(info).find(|r| r.slot() == Some(slot));
         let count = readings(info).count();
         let readings = (0..count).map_while(of).collect();
         let hears = [Reading::Input, Reading::Output].map(|sound| info.readouts.iter().any(|r| r.reading == sound || r.reading == Reading::Change));
-        (count > 0).then(|| {
+        let needs_rate = info.ui.places.iter().any(|place| matches!(&place.what, What::Own(own) if own.needs_rate()));
+        (count > 0 || needs_rate).then(|| {
             Arc::new(Wire { readings, hears, eyes: AtomicU32::new(0), rate: AtomicU32::new(48000.0_f32.to_bits()), late: AtomicU32::new(0), rings: OnceLock::new() })
         })
     }

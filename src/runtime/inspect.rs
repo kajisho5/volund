@@ -3,7 +3,9 @@
 use std::ffi::{c_char, c_int, c_void};
 
 /// Used as the name of an extension in CLAP, and as a 16-byte number in VST3. When its form changes, give it another name, also of 16 characters
-pub const INSPECTOR: &[u8; 16] = b"volund.inspect.8";
+pub const INSPECTOR: &[u8; 16] = b"volund.inspect.9";
+/// The most knobs one part moves: an equalizer of 8 bands has 3 for each
+pub const MOVED: usize = 24;
 
 #[repr(C)]
 #[allow(missing_docs)]
@@ -59,7 +61,7 @@ pub struct Place {
     pub height: f32,
     pub scale: f32,        // how large it is drawn at 100 %: that of its [[place]], or what makes everything fit in ui.size
     pub count: c_int,      // for v-own, how many knobs it moves
-    pub params: [u32; 16], // and which (the numbers in volund.lock)
+    pub params: [u32; MOVED], // and which (the numbers in volund.lock)
 }
 
 /// One text that was drawn. The position is in pixels at 100 %, from the top of the capitals to the line under the letters

@@ -86,6 +86,11 @@ pub trait Piece: Send {
     fn touch(&mut self, touch: &Touch) {
         let _ = touch;
     }
+    /// The sample rate of the host, for the curves of VOLUND itself. It comes without a readout too
+    #[doc(hidden)]
+    fn rate(&mut self, rate: f32) {
+        let _ = rate;
+    }
     /// Pressed twice in a row at that place. Without an answer (false), every parameter of the part goes back to its default and `reset()` is called.
     /// A part that puts back only what is there does so itself and returns true. `values()` is asked afterwards, as after a touch
     fn twice(&mut self, at: Point) -> bool {
