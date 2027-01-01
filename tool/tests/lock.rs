@@ -243,6 +243,23 @@ fn rows_in_a_merge() {
     assert!(case.record().contains("count = 64\n"));
     git(&["reset", "-q", "--hard"]);
 
+    // the knobs decide before the rows, also when a person has changed the count since. Here both branches gave the same number to another knob
+    git(&["checkout", "-q", "-b", "fifth", "third~1"]);
+    case.numbers(&before("[[page]]", &width()));
+    git(&["checkout", "-q", "-b", "fourth", "third"]);
+    case.numbers(&format!("{}\n[[saved]]\nid = \"profile\"\ncount = 64\n", before("[[page]]", PAN)));
+    git(&["checkout", "-q", "-f", "fifth"]);
+    assert!(case.scene.try_git(&["merge", "-q", "fourth"]).is_err());
+    git(&["checkout", "--theirs", FILE]);
+    let both = before("[[page]]", &format!("{PAN}\n{}", width()));
+    let number = |case: &Case| case.record().split("[[param]]").find(|one| one.contains("\"pan\"")).unwrap().lines().find(|line| line.starts_with("n ")).unwrap().to_string();
+    let before_it = number(&case);
+    for force in [true, true, false] {
+        case.update(&format!("{both}\n[[saved]]\nid = \"profile\"\ncount = 128\n"), force);
+        assert_eq!(number(&case), before_it);
+    }
+    git(&["reset", "-q", "--hard"]);
+
     // released, and then removed
     git(&["checkout", "-q", "-f", "main"]);
     case.numbers(example());

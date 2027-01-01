@@ -100,9 +100,9 @@ impl Record {
     fn param(&self, id: &str) -> Option<&Entry> {
         self.params.iter().find(|entry| entry.id == id)
     }
-    /// Does other have every number of this one?
-    fn is_in(&self, other: &Record) -> bool {
-        self.moved(other).is_empty() && self.saved.iter().all(|row| other.row(&row.id).is_some_and(|there| there.count == row.count))
+    /// Does other have every row of this one?
+    fn has_rows_of(&self, other: &Record) -> bool {
+        self.saved.iter().all(|row| other.row(&row.id).is_some_and(|there| there.count == row.count))
     }
     /// Of the knobs here, those that are not in other or have another number there
     fn moved(&self, other: &Record) -> Vec<&str> {
@@ -313,7 +313,9 @@ fn committed(root: &Path, here: &Record) -> Option<Record> {
         }
     }
     // if numbers clash during a merge, protects the side that a person chose to keep at hand
-    let chosen = sides.iter().position(|side| side.is_in(here)).unwrap_or(0);
+    let fits: Vec<usize> = (0..sides.len()).filter(|i| sides[*i].moved(here).is_empty()).collect();
+    // The knobs fit both sides? Then the rows tell, if nobody has changed them since
+    let chosen = fits.iter().find(|i| sides[**i].has_rows_of(here)).or(fits.first()).copied().unwrap_or(0);
     if sides.is_empty() {
         return Some(Record::default());
     }
