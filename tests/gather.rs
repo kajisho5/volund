@@ -14,7 +14,7 @@ fn report(system: &str, cpu: &str) -> String {
     }));
     let results = results.collect::<Vec<_>>().join(",\n");
     let product = |name: &str| format!("{{\"id\": \"com.example.{name}\", \"version\": \"1.0.0\", \"folder\": \"{name}\", \"engine\": \"e-{name}\", \"songs\": \"s-{name}\"}}");
-    format!("{{\"command\": \"temper\", \"problems\": [], \"system\": \"{system}\", \"cpu\": \"{cpu}\", \"products\": [{}, {}],\n\"results\": [{results}]}}", product("blade"), product("echo"))
+    format!("{{\"command\": \"temper\", \"problems\": [], \"system\": \"{system}\", \"cpu\": \"{cpu}\", \"formats\": [\"clap\", \"vst3\"], \"products\": [{}, {}],\n\"results\": [{results}]}}", product("blade"), product("echo"))
 }
 /// The reports of six systems, each in its own folder as a CI hands them out
 fn six() -> Scene {
@@ -54,6 +54,7 @@ fn one_difference_in_one_place() {
         ("it sounds different", songs("\"state\": \"failed\", \"title\": \"A song\", \"found\": \"-43 dBFS\""), "failed", "failed", "bit_identical"),
         ("another check", to(&row("S01"), &row("S01").replace("passed", "failed")), "failed", "failed", "bit_identical"),
         ("the settings", to("\"problems\": []", "\"problems\": [{\"code\": \"C03\", \"severity\": \"error\", \"title\": \"A number\", \"where\": {\"file\": \"blade/volund.lock\"}}]"), "failed", "failed", "bit_identical"),
+        ("a check without a file", to("\"problems\": []", "\"problems\": [{\"code\": \"R02\", \"severity\": \"error\", \"title\": \"A lock\", \"where\": {\"file\": \"blade\"}}]"), "failed", "failed", "bit_identical"),
         ("skipped", songs("\"state\": \"skipped\", \"title\": \"nothing is recorded\""), "undecided", "skipped", "bit_identical"),
         ("not told how close", songs("\"state\": \"passed\""), "undecided", "unidentified", "bit_identical"),
         ("no such check", to(&row("S01"), ""), "undecided", "missing", "bit_identical"),
@@ -95,6 +96,52 @@ fn reports_that_are_not_there() {
     assert_eq!(results(&scene.json(&["gather", "all", "all/Blade.clap.json"], 1)), ["undecided"; 2]);
     assert_eq!(scene.json(&["gather", "nowhere.json"], 1).at("products"), &Value::Null);
     scene.json(&["gather"], 2);
+}
+
+/// What is missing everywhere is missing all the same, and a new product is not a mistake
+#[test]
+fn what_no_system_has() {
+    let change = |old: &str, new: &str| {
+        let scene = Scene::new();
+        for (system, cpu) in PLACES {
+            let text = report(system, cpu);
+            assert!(text.contains(old), "{old}");
+            scene.put(&format!("all/{system}-{cpu}/report.json"), text.replace(old, new));
+        }
+        scene
+    };
+    let data = change("[\"clap\", \"vst3\"]", "[\"clap\", \"vst3\", \"vst4\"]").json(&["gather", "all"], 1);
+    assert_eq!((results(&data), kinds(&data, 0)[0]), (vec!["undecided"; 2], "missing"), "{}", data.pretty());
+    // nothing is on record yet
+    let scene = change("\"passed\", \"same\": \"bits\"", "\"skipped\"");
+    for (system, cpu) in PLACES {
+        let place = format!("all/{system}-{cpu}/report.json");
+        scene.put(&place, scene.text(&place).replace(", \"songs\": \"s-blade\"", "").replace(", \"songs\": \"s-echo\"", ""));
+    }
+    let data = scene.json(&["gather", "all"], 0);
+    assert_eq!(results(&data), ["undecided"; 2]);
+    assert!(kinds(&data, 0).iter().all(|kind| *kind == "skipped"), "{}", data.pretty());
+}
+
+/// The official checkers have no sample rate. An AU is expected on every Mac, and nowhere else
+#[test]
+fn official_checkers() {
+    let scene = six();
+    let add = |place: &str, format: &str, code: &str| {
+        let place = format!("all/{place}/report.json");
+        let row = format!("\"results\": [{{\"code\": \"{code}\", \"format\": \"{format}\", \"product\": \"blade\", \"state\": \"passed\"}},");
+        scene.put(&place, scene.text(&place).replace("\"results\": [", &row));
+    };
+    let blade = |code: i32| {
+        let data = scene.json(&["gather", "all"], code);
+        (text(&data.at("products").list()[0], "result").to_string(), kinds(&data, 0).into_iter().map(str::to_string).collect::<Vec<_>>())
+    };
+    add("macos-aarch64", "au", "F03");
+    assert_eq!(blade(1), ("undecided".into(), vec!["missing".into()]));
+    add("macos-x86_64", "au", "F03");
+    assert_eq!(blade(0), ("bit_identical".into(), vec![]));
+    add("linux-x86_64", "clap", "F01");
+    assert_eq!(blade(1).1, ["missing"; 5]);
 }
 
 #[test]

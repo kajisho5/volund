@@ -18,7 +18,7 @@ use crate::value::{Value, table};
 use crate::{AS_HOST, check, engine, forge, install};
 use std::env;
 use std::ffi::OsString;
-use std::fs::{File, TryLockError};
+use std::fs::{self, File, TryLockError};
 use std::io::{self, ErrorKind, Read as _};
 use std::path::{self, Path, PathBuf};
 use std::process::Command;
@@ -98,6 +98,7 @@ pub fn run(args: &Args, report: &mut Report) -> Done<()> {
         None if args.has("--quick") => CODES.into_iter().filter(|code| code.starts_with('C') || QUICK.contains(code)).collect(),
         None => CODES.to_vec(),
     };
+    forget(&args.root, report);
     let package = suite::load(&args.root, report).inspect_err(|_| not_tested(report))?;
     if !package.is_suite {
         let more = pick("ほかの製品との重なりは、volund check --all <フォルダ> で調べる", "use volund check --all <folder> to look for clashes with other products");
@@ -157,12 +158,15 @@ pub fn run(args: &Args, report: &mut Report) -> Done<()> {
         report.skip(code, if is_all { reason } else { format!("{}: {reason}", folders.join(", ")) });
     }
     report.summary = summaries.join(" / ");
-    report.extra = identity(&package, &files);
+    report.extra = identity(&package, &files, &codes);
     write(&package.root, &results, report);
     Ok(())
 }
 /// Whose results these are and from where, so that `gather` can put those of several computers side by side
-fn identity(package: &Package, files: &Files) -> Vec<(&'static str, Value)> {
+fn identity(package: &Package, files: &Files, codes: &[&str]) -> Vec<(&'static str, Value)> {
+    // also those that were not built here, so that nobody takes the results for complete
+    let has = |format: &str| matches!(format, "clap" | "vst3") || (format == "au" && cfg!(target_os = "macos") && codes.contains(&"F03"));
+    let formats: Vec<String> = package.formats.iter().filter(|format| has(format)).map(|format| format.to_string()).collect();
     let products = package.parts.iter().map(|Part { project, folder, .. }| {
         let mut one = table([("id", project.id.as_str().into()), ("version", project.version.as_str().into())]);
         if package.is_suite {
@@ -180,7 +184,7 @@ fn identity(package: &Package, files: &Files) -> Vec<(&'static str, Value)> {
         }
         one
     });
-    vec![("system", env::consts::OS.into()), ("cpu", env::consts::ARCH.into()), ("products", Value::List(products.collect()))]
+    vec![("system", env::consts::OS.into()), ("cpu", env::consts::ARCH.into()), ("formats", formats.into()), ("products", Value::List(products.collect()))]
 }
 /// In a suite, the place of a problem begins with the folder of the product
 fn name_product(package: &Package, part: &Part, problems: &mut [Problem]) {
@@ -886,9 +890,18 @@ fn summary(codes: &[&str], report: &Report) -> String {
     summary
 }
 
+const NAME: &str = "build/temper/report.json";
+/// The results of the last time go away first. If this run ends early, they would look like its own
+fn forget(root: &Path, report: &mut Report) {
+    if let Err(why) = fs::remove_file(root.join(NAME))
+        && !matches!(why.kind(), ErrorKind::NotFound | ErrorKind::NotADirectory)
+    {
+        let problem = Problem::new("file", pick("前の結果のファイルを消せない", "cannot remove the result file of the last time")).at(NAME, None);
+        report.problem(problem.why(why.to_string()));
+    }
+}
 /// The values measured in items that passed are kept too
 fn write(root: &Path, results: &[Outcome], report: &mut Report) {
-    const NAME: &str = "build/temper/report.json";
     report.files.push(("report".to_string(), NAME.to_string()));
     let mut data = report.data();
     data.set("results", Value::List(results.iter().map(Outcome::data).collect()));

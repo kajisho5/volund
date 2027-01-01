@@ -1741,7 +1741,7 @@ typedef struct volund_replay {
 - `relaxed` には、基準をゆるめた項目と理由が入る。空でないときは、`summary` にも必ず書く。
 - `where`・`why`・`fix` は、分かるときだけ入れる。推測で埋めない。
 - `code` は検査の番号。番号のないものは `usage`（使い方）・`tool`（道具が足りない）・`compile`・`link`・`cargo`・`file`（読み書き）・`person`（人の確認が要る）・`internal`（VOLUND の不具合）のどれか。
-- `temper` は、項目ごとの結果の全部を `build/temper/report.json` に書く。人が読む形のものは、見た目が決まってから作る。
+- `temper` は、項目ごとの結果の全部を `build/temper/report.json` に書く。前のときのファイルは先に消すので、途中で終わった回のものは残らない。人が読む形のものは、見た目が決まってから作る。
 - 項目は足すことはあっても、消したり意味を変えたりしない。
 
 ## 15. 検査項目
@@ -2104,7 +2104,7 @@ volund gather reports/ --expect linux-x86_64 macos-aarch64 windows-x86_64
 - 終了コードは、全部の製品が `bit_identical` か `within_limit` のとき、または理由が `skipped` だけのとき 0。ほかは 1。
 - `runs` には、環境・形式・サンプルレートごとに 1 行ずつ入る。合格の数、落ちた検査、見ていない検査とその理由、曲の結果。人に見せるのは、曲の結果がある行と、落ちた検査がある行だけ。
 - 読めない報告が 1 つでもあると、全部の製品が `undecided` になる。どの製品の報告だったのか、分からないから。
-- このために、`report.json` には、どこの、何についての報告かを書く。`system` と `cpu`、`products` の中に `id`・`version`・`engine`・`songs`（`tests/states/` の記録全部から作った 1 つの番号）。`engine` は、どの形式でも同じときだけ書く。S14 の結果の `same` は、`bits`（1 ビットも違わない）か `limit`（許した差の中）。
+- このために、`report.json` には、どこの、何についての報告かを書く。`system` と `cpu`、`formats`（この環境にあるはずの形式の全部。ビルドしていないものも入る）、`products` の中に `id`・`version`・`engine`・`songs`（`tests/states/` の記録全部から作った 1 つの番号）。`engine` は、どの形式でも同じときだけ書く。S14 の結果の `same` は、`bits`（1 ビットも違わない）か `limit`（許した差の中）。
 
 ## 17. AI とのつなぎ口
 

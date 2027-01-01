@@ -1741,7 +1741,7 @@ The shape of `--json` is the same for all commands. Standard output contains thi
 - `relaxed` lists the checks whose limit has been relaxed, with the reasons. When it is not empty, `summary` always says so too.
 - `where`, `why` and `fix` are there only when they are known. They are never filled in by guessing.
 - `code` is the code of a check. Problems without one use `usage`, `tool` (a tool is missing), `compile`, `link`, `cargo`, `file` (reading or writing), `person` (a person has to confirm) or `internal` (a bug in VOLUND).
-- `temper` writes the results of every check to `build/temper/report.json`. The version for people will be made once the look is decided.
+- `temper` writes the results of every check to `build/temper/report.json`. It removes the file of the last time first, so a run that ends early leaves none. The version for people will be made once the look is decided.
 - Items may be added, but they are never removed and never change their meaning.
 
 ## 15. Checks
@@ -2104,7 +2104,7 @@ Each word is a report or a folder; in a folder, all the reports in it and in the
 - The exit code is 0 if every product is `bit_identical` or `within_limit`, or if `skipped` is the only reason. Otherwise it is 1.
 - `runs` has one row for each system, format and sample rate: how many checks passed, which failed, which were skipped and why, and how the songs were. For people, only the rows with songs or with a failure are shown.
 - A report that cannot be read makes every product `undecided`, because nobody knows which one it was about.
-- For this, `report.json` says where it is from and about what: `system` and `cpu`, and in `products` the `id`, the `version`, the `engine` and `songs` (one number for all the records in `tests/states/`). `engine` is there only if every format has the same. In the result of S14, `same` is `bits` or `limit`.
+- For this, `report.json` says where it is from and about what: `system` and `cpu`, `formats` (all that this system has to have, also those that were not built), and in `products` the `id`, the `version`, the `engine` and `songs` (one number for all the records in `tests/states/`). `engine` is there only if every format has the same. In the result of S14, `same` is `bits` or `limit`.
 
 ## 17. Connecting AI
 

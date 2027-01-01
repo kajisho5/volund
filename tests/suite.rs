@@ -98,6 +98,13 @@ fn three_products_in_one_file() {
     let data = top.json(&["gather", "all/build/temper", "--expect", "plan9-mips"], 1);
     assert!(data.at("products").list().iter().all(|one| text(one, "result") == "undecided"), "{}", data.pretty());
 
+    // a run that ends early does not leave the results of the last one behind
+    let settings = top.text("all/volund.toml");
+    top.put("all/volund.toml", settings.replacen("version", "versoin", 1));
+    run(&top, &["temper", "--only", "S14"], 2);
+    assert!(!top.path("all/build/temper/report.json").exists());
+    top.put("all/volund.toml", settings);
+
     // a mistake in one of them is shown with its place
     top.put("echo/src/lib.rs", format!("{}\nfn wrong() -> f32 {{ \"\" }}\n", top.text("echo/src/lib.rs")));
     let data = run(&top, &["forge"], 4);

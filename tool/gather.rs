@@ -48,6 +48,7 @@ struct Entry {
     engine: String, // empty if it is not known
     songs: String,  // the same
     place: String,
+    formats: Vec<String>, // those that this system has to have
     rows: Vec<Row>,
 }
 
@@ -140,6 +141,7 @@ fn entries_of(text: &str) -> Result<Vec<Entry>, String> {
     };
     let place = format!("{system}-{cpu}");
     let products = top.at("products").list();
+    let formats: Vec<String> = top.at("formats").list().iter().filter_map(|one| one.text().map(str::to_string)).collect();
     let word = |one: &Value, key: &str| one.at(key).text().unwrap_or_default().to_string();
     let mut out = Vec::new();
     for product in products {
@@ -167,14 +169,15 @@ fn entries_of(text: &str) -> Result<Vec<Entry>, String> {
         let wrong = top.at("problems").list().iter().filter(|one| one.at("severity").text() == Some("error"));
         let belongs = |one: &Value| {
             let file = word(one.at("where"), "file");
-            folder.is_empty() || file.starts_with(&format!("{folder}/")) || !products.iter().any(|other| file.starts_with(&format!("{}/", word(other, "folder"))))
+            let is_in = |folder: &str| file == folder || file.starts_with(&format!("{folder}/")); // without a file, it is only the folder
+            folder.is_empty() || is_in(&folder) || !products.iter().any(|other| is_in(&word(other, "folder")))
         };
         let more = wrong.filter(|one| !seen.contains(&word(one, "code")) && belongs(one));
         let more: Vec<Check> = more.map(|one| Check { code: word(one, "code"), state: State::Failed, reason: word(one, "title"), same: None }).collect();
         if !more.is_empty() {
             rows.push(Row { place: place.clone(), format: String::new(), rate: 0, checks: more });
         }
-        out.push(Entry { id, version: word(product, "version"), engine: word(product, "engine"), songs: word(product, "songs"), place: place.clone(), rows });
+        out.push(Entry { id, version: word(product, "version"), engine: word(product, "engine"), songs: word(product, "songs"), place: place.clone(), formats: formats.clone(), rows });
     }
     if out.is_empty() {
         return Err(pick("どの製品の結果かが書かれていない", "it does not say which product it is about").into());
@@ -218,7 +221,9 @@ fn judge(entries: &[&Entry], places: &BTreeSet<String>, lost: usize) -> Judged {
     // Is it the same product everywhere, with the same songs?
     for (name, get) in [("engine", (|one| &one.engine) as fn(&Entry) -> &String), ("songs", |one| &one.songs)] {
         let without = unique(entries.iter().filter(|one| get(one).is_empty()).map(|one| one.place.as_str()));
-        if !without.is_empty() {
+        // Where nothing is on record there is no number either. That S14 was skipped is told below
+        let is_new = name == "songs" && entries.iter().all(|one| one.songs.is_empty()) && !rows.iter().any(|row| row.songs().is_some_and(|songs| songs != "skipped"));
+        if !without.is_empty() && !is_new {
             let what = if name == "engine" { pick("音の番号（engine）", "the number of the sound (engine)") } else { pick("基準の曲の番号（songs）", "the number of the songs on record (songs)") };
             add("unidentified", say!("{} の報告に{what}がないので、同じものか分からない", "the report from {} does not have {what}, so nobody can say whether it is the same thing", without.join(", ")));
         }
@@ -233,7 +238,10 @@ fn judge(entries: &[&Entry], places: &BTreeSet<String>, lost: usize) -> Judged {
     if lost > 0 {
         add("missing", say!("読めない報告が {lost} 個ある", "{lost} reports cannot be read"));
     }
-    let formats = unique(rows.iter().filter(|row| row.rate > 0).map(|row| row.format.as_str()));
+    let named = entries.iter().flat_map(|one| &one.formats).map(String::as_str);
+    let formats = unique(rows.iter().map(|row| row.format.as_str()).filter(|format| !format.is_empty()).chain(named));
+    // An AU exists only on macOS
+    let has = |place: &str, format: &str| format != "au" || place.starts_with("macos-");
     for place in places {
         let count = entries.iter().filter(|one| one.place == *place).count();
         if count == 0 {
@@ -243,7 +251,7 @@ fn judge(entries: &[&Entry], places: &BTreeSet<String>, lost: usize) -> Judged {
         if count > 1 {
             add("twice", say!("{place} の報告が {count} 個ある", "there are {count} reports from {place}"));
         }
-        for format in &formats {
+        for format in formats.iter().filter(|format| has(place, format)) {
             let here = |row: &&Row| row.place == *place && row.format == *format;
             if !rows.iter().any(|row| here(&row)) {
                 add("missing", say!("{place} に {format} の結果がない", "there is no result for {format} from {place}"));
@@ -251,7 +259,7 @@ fn judge(entries: &[&Entry], places: &BTreeSet<String>, lost: usize) -> Judged {
             }
             // what another computer looked at, and this one did not
             let of = |row: &Row| row.checks.iter().map(|one| (one.code.clone(), row.rate)).collect::<Vec<_>>();
-            let all: BTreeSet<_> = rows.iter().filter(|row| row.format == *format && row.rate > 0).flat_map(of).collect();
+            let all: BTreeSet<_> = rows.iter().filter(|row| row.format == *format).flat_map(of).collect();
             let mine: BTreeSet<_> = rows.iter().filter(here).flat_map(of).collect();
             let gone = all.difference(&mine).map(|(code, _)| code.as_str());
             let gone = unique(gone);
