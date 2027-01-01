@@ -309,6 +309,84 @@ fn order_mark_of_a_turned_knob_is_not_left_behind() {
     same("take", TAKE, &turned.spots(), || turned.take(&mut stage, &it, &mut Vec::new()));
 }
 
+/// `plan()` in au.rs while another thread is in the room of the list, where an older change (1) of the same knob waits.
+/// Places: is anyone in the room (0), the mark of the knob (1), the last change that did not get into the list (2). When the sound has taken the new value, it knows that the older one is out of date
+#[test]
+fn order_older_change_in_the_list_does_not_come_after_a_newer_value() {
+    let plan = |mark| [swap(0, Is(1), 0, Acquire), when(0, 1, write(2, 2, Relaxed)), when(0, 1, swap(1, Or(1), 1, mark))];
+    let gets_in = [when(0, 0, write(0, 0, Release))];
+    let take = |mark| [swap(1, Is(0), 2, mark), swap(0, Is(1), 3, Acquire), when(3, 0, write(0, 0, Release)), when(3, 0, read(2, 4, Relaxed))];
+    let daw = |mark| [&plan(mark)[..], &gets_in].concat();
+    let silent = [&plan(Release)[..1], &plan(Release)[2..], &gets_in].concat();
+    let other: &[Step] = &[write(0, 0, Release)];
+    let slips: &[Slip] = &[
+        ("does not say that the older one is out of date", &[&silent, other, &take(Acquire)], BOTH),
+        ("no promise on the writing side", &[&daw(Relaxed), other, &take(Acquire)], ARM), ("no promise on the reading side", &[&daw(Release), other, &take(Relaxed)], ARM),
+    ];
+    check("older change", &[1, 0, 1], &[&daw(Release), other, &take(Acquire)], slips, |_, kept| !(kept[2] == 1 && kept[3] == 0) || kept[4] == 2);
+    let (it, mut stage) = Instance::new(Product::of::<Late>());
+    let turned = Turned::new(it.info().params.len());
+    turned.jump(0, 10.0, 0.0);
+    let other = turned.hold();
+    same("plan", &plan(Release), &turned.list_spots(), || turned.jump(0, 20.0, 1.0));
+    drop(other);
+    same("take", &take(Acquire), &turned.list_spots(), || turned.take(&mut stage, &it, &mut Vec::with_capacity(8)));
+}
+
+/// What can happen to one knob in AU, in every order. While another thread is in the room of the list, neither a change with a set time nor the
+/// audio thread gets in. Whatever happens, the value the host gave last is the one that stays
+#[test]
+fn order_last_value_of_a_turned_knob_stays() {
+    #[derive(Clone, Copy, Debug, PartialEq)]
+    enum Event {
+        Set,   // at the start of the next block
+        Jump,  // at a set time, later than all before it in the same block
+        Other, // another thread enters the room, or leaves it
+        Block,
+    }
+    const LONG: u32 = 7;
+    const KNOB: usize = super::GAIN as usize - 1;
+    let all = [Event::Set, Event::Jump, Event::Other, Event::Block];
+    let (it, mut stage) = Instance::new(Product::of::<super::Gain>());
+    let (mut bad, mut tried) = (Vec::new(), 0);
+    for n in 0..4_usize.pow(LONG) {
+        let events: Vec<_> = (0..LONG).map(|k| all[n / 4_usize.pow(k) % 4]).collect();
+        // Within one block the host goes forward in time. Otherwise the later time wins, and that is right
+        if events.split(|&e| e == Event::Block).any(|part| part.iter().skip_while(|&&e| e != Event::Jump).any(|&e| e == Event::Set)) {
+            continue;
+        }
+        let (turned, mut other) = (Turned::new(it.info().params.len()), None);
+        let (mut time, mut last) = (0.0, it.value(KNOB));
+        for (k, event) in events.iter().enumerate() {
+            let x = 0.1 * (k + 1) as f64;
+            match event {
+                Event::Set => (turned.set(KNOB, x), last = x).0,
+                Event::Jump => {
+                    time += 10.0;
+                    turned.jump(KNOB, time, x);
+                    last = x;
+                }
+                Event::Other if other.is_some() => other = None,
+                Event::Other => other = Some(turned.hold()),
+                Event::Block => {
+                    turned.play(&mut stage, &it);
+                    time = 0.0;
+                }
+            }
+        }
+        drop(other);
+        turned.play(&mut stage, &it);
+        turned.play(&mut stage, &it);
+        tried += 1;
+        if (it.value(KNOB) - last).abs() > 1e-9 {
+            bad.push((events, it.value(KNOB), last));
+        }
+    }
+    bad.sort_by_key(|(events, ..)| events.iter().filter(|&&e| e != Event::Block).count());
+    assert!(tried > 5000, "{tried}");
+    assert!(bad.is_empty(), "{} of {tried}, such as {:?}", bad.len(), &bad[..3.min(bad.len())]);
+}
+
 /// `Struck` in struck.rs. Places: the mark that some notes could not be taken (0), is anyone in the room (1), is the pressed note in the list (2, an ordinary variable).
 /// After the press the list was full, and the release could not be taken. If the press waits for the next block, the mark must wait too, or the note rings on
 #[test]

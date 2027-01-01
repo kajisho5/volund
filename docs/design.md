@@ -277,7 +277,8 @@ The lines in the figure are drawn from an order found by really running the step
 | Handover | From, to | What must hold |
 | --- | --- | --- |
 | Turned knob (AU) | DAW → audio | A mark is never left behind. With the mark comes the new value |
-| Value moved in the window | window → audio | The same |
+| Change with a set time (AU) | DAW → audio | If the list is taken by another thread, the value goes the way of a turned knob. An older change that is still in the list does not come after it |
+| Value moved in the window | window → audio | The same as for a turned knob |
 | Loaded settings | DAW → audio | Never mixed with the old settings |
 | Pressed button | window → audio | Not one press is lost. With it come the knobs moved before it |
 | Requests | audio → main thread of the DAW | With the request comes its reason |
@@ -646,6 +647,13 @@ The table for the keys (11.1) came about like this:
 | In a DAW, a window that was moved while a number was typed never took the keys again | The window is hidden, moved or closed while it has them |
 | Found by the test, before anyone met it: a frame that had the keys was forgotten when the window in it closed | The window goes away while the frame has them |
 | Found by the test, before anyone met it: a click on the title of the program made the window believe that it had lost the keys | News of a loss that arrives after the keys have come back. It is not a cell: the system is now asked where they are |
+
+The same happened to the changes of knobs in AU. Every order of what can happen to one knob is run through the real code (`order_last_value_of_a_turned_knob_stays`):
+
+| What went wrong | The cell that was missing |
+| --- | --- |
+| An older value of a knob won over a newer one | The newer one arrives while another thread is in the room of the list, and the older one waits in it |
+| Found by the test: the same, one block later | The audio thread cannot get in, so the list is left over for the next block, whose own changes are newer |
 
 What cannot be put in a table, such as a device that behaves differently from what its maker wrote, gets a test that imitates it.
 
