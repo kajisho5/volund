@@ -9,10 +9,10 @@ use crate::runtime::denormals::NoDenormals;
 use crate::runtime::engine::{Engine, Io, Place, Trouble};
 use crate::runtime::keys::Message;
 use crate::runtime::replay::{Plan, Use, WORTH};
-use crate::runtime::sounds::{Now, Origin};
+use crate::runtime::sounds::{Now, Origin, has_rows};
 use crate::runtime::state::{Extra, load_state, save_state};
 use crate::runtime::taste::{self, Taste};
-use crate::runtime::vault::Vault;
+use crate::runtime::vault::{Vault, defaults, lay};
 use crate::runtime::wire::{News, Watch, Wire};
 use crate::view::screen::Listen;
 use std::any::Any;
@@ -242,6 +242,10 @@ impl Instance {
     }
 
     #[cfg(test)]
+    pub(crate) fn vault(&self) -> &Vault {
+        self.vault.as_ref().unwrap()
+    }
+    #[cfg(test)]
     pub(crate) fn vault_spot(&self) -> usize {
         self.vault.as_ref().unwrap().spots()[0]
     }
@@ -364,7 +368,7 @@ impl Instance {
         }
         if let Some(mut chest) = self.vault.as_ref().and_then(|vault| vault.open()) {
             stage.engine.fill(&chest.now);
-            chest.loaded = false;
+            (chest.loaded, chest.chosen) = (false, false);
         }
         let offline = self.offline.load(Ordering::Relaxed);
         let mut plan = *lock(&self.plan);
@@ -433,16 +437,22 @@ impl Instance {
 
     pub(crate) fn save(&self) -> Vec<u8> {
         let now = self.sounds();
-        let changed = now.is_changed(self.info(), |i| self.value(i));
+        let changed = now.is_changed(self.info(), |i| self.value(i), &self.kept(&now));
         // The default does not need a name. Which knobs have moved can be seen from the values
         let sound = (now.sound.from != Origin::Default).then(|| (now.sound.clone(), changed));
-        save_state(self.info(), |i| self.value(i), &Extra { zoom: self.zoom(), sound, saved: self.vault.as_ref().map(|vault| vault.copy().0) })
+        let saved = self.vault.as_ref().map(|vault| {
+            let mut all = vault.copy().0;
+            // A host may save while the knobs of a chosen sound are turning. Its numbers are on their way, and belong to them
+            now.fill.iter().for_each(|fill| lay(self.info().saved, &mut all, fill));
+            all
+        });
+        save_state(self.info(), |i| self.value(i), &Extra { zoom: self.zoom(), sound, saved })
     }
 
     pub(crate) fn load(&self, data: &[u8]) -> bool {
         let Some((values, extra)) = load_state(self.info(), data) else { return false };
         extra.zoom.into_iter().for_each(|zoom| self.keep_zoom(zoom));
-        self.sounds().opened(self.info(), extra.sound, &values);
+        self.sounds().opened(self.info(), extra.sound, &values, extra.saved.as_ref().unwrap_or(&defaults(self.info().saved)));
         let mut restart = false;
         self.loads.fetch_add(1, Ordering::Relaxed); // while it is odd, writing is under way
         if let Some(vault) = &self.vault {
@@ -457,6 +467,21 @@ impl Instance {
             self.ask_restart();
         }
         true
+    }
+
+    /// The numbers of `[[saved]]` as they are now, or are about to be. Empty if none of them is part of a sound. Not for the audio thread
+    pub(crate) fn kept(&self, now: &Now) -> Vec<f32> {
+        let vault = self.vault.as_ref().filter(|_| has_rows(self.info()));
+        vault.map_or(Vec::new(), |vault| now.fill.clone().unwrap_or_else(|| vault.copy().0))
+    }
+    /// Hands over the numbers of the sound that was just chosen. They reach the sound at the next begin(). Its knobs go their own way, as if by hand
+    pub(crate) fn fill(&self) {
+        let mut now = self.sounds(); // until they are in the vault, so that saving finds them in one place or the other
+        if let Some((vault, all)) = self.vault.as_ref().zip(now.fill.take()) {
+            vault.fill(&all);
+            self.handed.store(true, Ordering::Release);
+            self.ask(ASK_DIRTY);
+        }
     }
 
     /// Which of the sounds with names it is. Not for the audio thread
@@ -533,6 +558,17 @@ impl Stage {
         if !it.handed.swap(false, Ordering::Acquire) {
             return;
         }
+        if let Some(vault) = &it.vault {
+            match vault.try_open() {
+                Some(mut chest) => {
+                    if std::mem::take(&mut chest.chosen) {
+                        self.engine.choose(&chest.now);
+                    }
+                }
+                // Somebody is inside. Look again in the next block. A swap and not a store, so that what the main thread has just handed over is not lost
+                None => drop(it.handed.swap(true, Ordering::Relaxed)),
+            }
+        }
         // Look at these before the knobs. If a press can be seen, the knobs moved before it are sure to arrive with it
         for (i, (now, seen)) in it.presses.iter().zip(&mut self.pressed).enumerate() {
             let now = now.load(Ordering::Acquire);
@@ -573,7 +609,7 @@ impl Stage {
             self.engine.jump(&self.values);
             if let Some(chest) = &mut chest {
                 self.engine.deliver(&chest.now);
-                chest.loaded = false;
+                (chest.loaded, chest.chosen) = (false, false);
             }
         }
     }

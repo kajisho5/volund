@@ -1,5 +1,5 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 336" width="760" height="336" fill="none" color="#111317" style="--alarm:#ed3b17" font-family="Geist,'Hiragino Sans','Noto Sans JP','Noto Sans CJK JP','Yu Gothic UI',sans-serif" role="img">
-<title>製品が覚えた数は次の格子から使え、プロジェクトに入る。開いたプロジェクトの数も、次の格子から使える</title>
+<title>製品が覚えた数は次の格子から使え、プロジェクトに入る。開いたプロジェクトや選んだ音色の数も、次の格子から使える</title>
 <style>@keyframes go{to{offset-distance:100%}}.go{offset-rotate:0deg;animation:go linear infinite}@media(prefers-reduced-motion:reduce){.go{display:none}}</style>
 <defs>
 <path id="n14" d="m42 0l0-124l126 0l0 124l-126 0"/>
@@ -32,6 +32,6 @@
 <circle class="go" r="6" fill="currentColor" style="offset-path:path('M558 240V192Q558 130 628 130');animation-duration:3s;animation-delay:-1.5s"/>
 <text x="376" y="288" font-size="13" font-weight="400" text-anchor="middle" fill="currentColor" fill-opacity="0.6">ブロックの終わりに入る。</text>
 <text x="376" y="306" font-size="13" font-weight="400" text-anchor="middle" fill="currentColor" fill-opacity="0.6">保存すると、この数が残る</text>
-<text x="614" y="288" font-size="13" font-weight="400" text-anchor="middle" fill="currentColor" fill-opacity="0.6">プロジェクトを開く。</text>
-<text x="614" y="306" font-size="13" font-weight="400" text-anchor="middle" fill="currentColor" fill-opacity="0.6">つまみと一緒に、次の格子から変わる</text>
+<text x="614" y="288" font-size="13" font-weight="400" text-anchor="middle" fill="currentColor" fill-opacity="0.6">プロジェクトを開くか、音色を選ぶ。</text>
+<text x="614" y="306" font-size="13" font-weight="400" text-anchor="middle" fill="currentColor" fill-opacity="0.6">次の格子から変わる</text>
 </svg>

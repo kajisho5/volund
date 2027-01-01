@@ -1,0 +1,53 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 268" width="760" height="268" fill="none" color="#111317" style="--alarm:#ed3b17" font-family="Geist,'Hiragino Sans','Noto Sans JP','Noto Sans CJK JP','Yu Gothic UI',sans-serif" role="img">
+<title>いくつもの環境の結果を並べる</title>
+<style>@keyframes go{to{offset-distance:100%}}.go{offset-rotate:0deg;animation:go linear infinite}@media(prefers-reduced-motion:reduce){.go{display:none}}</style>
+<defs>
+<path id="n44" d="m87 0l0-710l104 0l0 670l-54-55l401 0l0 95l-451 0"/>
+<path id="n47" d="m374 16q-103 0-176-45q-75-44-114-127q-39-83-39-198q0-115 39-198q39-84 114-129q73-45 176-45q104 0 178 45q73 45 113 129q40 83 40 198q0 115-40 198q-40 83-113 127q-74 45-178 45m0-95q70 0 120-33q50-33 76-94q27-61 27-148q0-87-27-149q-27-61-77-94q-49-34-119-34q-70 0-119 34q-50 33-76 94q-27 62-27 149q0 87 27 148q26 61 76 94q49 33 119 33"/>
+<path id="n51" d="m341 16q-85 0-147-31q-62-31-98-86q-36-54-41-128l106-6q7 50 29 85q23 35 61 53q38 18 92 18q47 0 80-12q32-12 50-36q17-22 17-56q0-31-15-55q-14-23-55-43q-41-20-121-39q-84-21-135-46q-51-26-73-63q-22-37-22-92q0-61 29-107q29-47 84-72q56-26 131-26q81 0 138 30q58 29 91 82q33 51 41 117l-106 7q-6-41-27-73q-19-32-54-50q-36-18-85-18q-62 0-99 29q-36 30-36 77q0 31 15 52q14 20 53 35q37 16 107 33q92 22 146 52q54 31 77 71q23 40 23 93q0 63-33 109q-32 47-89 71q-58 25-134 25"/>
+<path id="n55" d="m226 0l-188-710l111 0l140 568l139-568l107 0l140 568l139-568l112 0l-188 710l-123 0l-133-524l-134 524l-122 0"/>
+<path id="n65" d="m223 12q-82 0-131-38q-50-38-50-106q0-69 42-108q40-39 127-56l185-35q0-62-30-94q-30-31-87-31q-52 0-82 23q-30 23-40 67l-106-7q15-78 75-125q59-46 153-46q107 0 163 57q55 58 55 161l0 210q0 19 6 27q8 7 23 7l19 0l0 82q-4 1-15 2q-12 1-22 1q-36 0-59-12q-24-10-36-36q-12-25-12-67l11 4q-8 34-34 62q-27 27-67 43q-40 15-88 15m16-82q49 0 84-18q35-20 54-53q19-33 19-76l0-35l-159 31q-50 9-69 28q-20 20-20 51q0 34 24 54q24 18 67 18"/>
+<path id="n67" d="m293 12q-77 0-132-34q-57-34-88-97q-31-62-31-146q0-85 31-147q31-62 88-97q55-35 132-35q63 0 113 23q50 22 82 65q31 42 40 103l-106 6q-9-52-44-79q-34-28-85-28q-69 0-107 50q-38 50-38 139q0 87 38 137q38 50 107 50q51 0 86-28q35-30 43-88l106 6q-9 61-40 106q-31 45-81 70q-50 24-114 24"/>
+<path id="n68" d="m265 12q-69 0-119-34q-50-34-77-96q-27-62-27-147q0-86 27-148q27-62 77-97q51-34 119-34q54 0 97 23q44 23 66 64l0-253l101 0l0 710l-93 0l-3-80q-22 43-67 68q-45 24-101 24m25-90q45 0 75-22q31-22 47-65q16-42 16-100q0-61-16-103q-16-42-47-64q-30-22-75-22q-65 0-103 50q-39 50-39 139q0 86 39 136q38 51 103 51"/>
+<path id="n73" d="m77 0l0-532l101 0l0 532l-101 0m-2-610l0-104l105 0l0 104l-105 0"/>
+<path id="n77" d="m77 0l0-532l92 0l4 133l-13-4q10-44 32-75q23-31 55-49q32-17 72-17q69 0 112 39q43 38 54 105l-17 0q8-47 31-78q21-32 55-49q34-17 76-17q57 0 96 23q39 24 60 69q21 45 21 110l0 342l-102 0l0-318q0-69-25-105q-26-35-78-35q-34 0-59 18q-25 16-40 49q-13 32-13 78l0 313l-97 0l0-313q0-69-24-107q-23-38-78-38q-35 0-60 18q-25 16-39 50q-14 32-14 77l0 313l-101 0"/>
+<path id="n78" d="m77 0l0-532l92 0l4 141l-13-8q10-50 35-82q25-32 61-47q35-16 77-16q60 0 100 27q40 26 60 72q20 45 20 103l0 342l-102 0l0-311q0-47-10-80q-10-33-34-49q-23-18-61-18q-57 0-92 38q-36 37-36 109l0 311l-101 0"/>
+<path id="n79" d="m293 12q-76 0-132-34q-57-34-88-97q-31-62-31-146q0-85 31-148q31-62 88-96q56-35 132-35q75 0 132 35q56 34 87 96q31 63 31 148q0 84-31 146q-31 63-87 97q-57 34-132 34m0-90q68 0 107-50q38-50 38-137q0-89-38-139q-39-50-107-50q-69 0-107 50q-38 50-38 139q0 87 38 137q38 50 107 50"/>
+<path id="n83" d="m279 12q-77 0-128-23q-51-23-78-64q-27-40-31-92l105-6q8 45 38 71q29 27 94 27q50 0 77-16q28-17 28-53q0-19-10-33q-9-13-35-22q-27-11-78-20q-77-14-120-35q-44-21-62-51q-17-31-17-74q0-72 55-118q53-47 156-47q73 0 119 24q46 25 71 65q24 40 28 85l-104 6q-2-25-14-46q-13-22-37-34q-25-13-65-13q-53 0-78 20q-26 21-26 53q0 25 10 40q10 16 36 25q25 10 68 18q80 13 126 33q45 20 64 50q19 31 19 74q0 75-59 115q-58 41-152 41"/>
+<path id="n85" d="m251 12q-80 0-127-54q-47-53-47-147l0-343l101 0l0 316q0 73 25 107q25 35 78 35q58 0 92-38q33-38 33-107l0-313l102 0l0 532l-96 0l0-137l14 6q-15 69-60 106q-45 37-115 37"/>
+<path id="n87" d="m184 0l-162-532l108 0l115 421l119-421l98 0l119 421l116-421l108 0l-162 532l-117 0l-113-385l-113 385l-116 0"/>
+<path id="n88" d="m47 0l194-272l-186-260l115 0l132 193l129-193l117 0l-184 262l192 270l-115 0l-139-206l-139 206l-116 0"/>
+</defs>
+<text x="20" y="30" font-size="13" font-weight="400" text-anchor="start" fill="currentColor" fill-opacity="0.6">環境ごとの報告</text>
+<g transform="translate(20 69)scale(0.013)" fill="currentColor"><use href="#n44" x="0"/><use href="#n73" x="535"/><use href="#n78" x="795"/><use href="#n85" x="1369"/><use href="#n88" x="1936"/></g>
+<path d="M150 64H190V108H230" stroke="currentColor" stroke-width="6.5"/>
+<circle class="go" r="7.5" fill="currentColor" style="offset-path:path('M150 64H190V108H230');animation-duration:3s;animation-delay:-0s"/>
+<g transform="translate(20 113)scale(0.013)" fill="currentColor"><use href="#n77" x="0"/><use href="#n65" x="873"/><use href="#n67" x="1429"/><use href="#n47" x="1989"/><use href="#n51" x="2737"/></g>
+<path d="M150 108H190V108H230" stroke="currentColor" stroke-width="6.5"/>
+<circle class="go" r="7.5" fill="currentColor" style="offset-path:path('M150 108H190V108H230');animation-duration:3s;animation-delay:-0.6s"/>
+<g transform="translate(20 157)scale(0.013)" fill="currentColor"><use href="#n55" x="0"/><use href="#n73" x="941"/><use href="#n78" x="1201"/><use href="#n68" x="1778"/><use href="#n79" x="2373"/><use href="#n87" x="2931"/><use href="#n83" x="3732"/></g>
+<path d="M150 152H190V108H230" stroke="currentColor" stroke-width="6.5"/>
+<circle class="go" r="7.5" fill="currentColor" style="offset-path:path('M150 152H190V108H230');animation-duration:3s;animation-delay:-1.2s"/>
+<circle cx="230" cy="108" r="7.5" fill="currentColor"/>
+<text x="230" y="74" font-size="15" font-weight="600" text-anchor="start" fill="currentColor">落ちた検査は</text>
+<g transform="translate(230 92)scale(0.013)" fill="currentColor" fill-opacity="0.6"></g>
+<path d="M230 108V200" stroke="currentColor" stroke-width="1.2" stroke-opacity="0.6"/>
+<text x="242" y="158" font-size="13" font-weight="400" text-anchor="start" fill="currentColor" fill-opacity="0.6">ある</text>
+<text x="230" y="224" font-size="15" font-weight="600" text-anchor="start" fill="currentColor">不合格</text>
+<circle cx="380" cy="108" r="7.5" fill="currentColor"/>
+<text x="380" y="74" font-size="15" font-weight="600" text-anchor="start" fill="currentColor">そろっているか</text>
+<text x="380" y="92" font-size="13" font-weight="400" text-anchor="start" fill="currentColor" fill-opacity="0.6">ソース、曲、環境、形式</text>
+<path d="M380 108V200" stroke="currentColor" stroke-width="1.2" stroke-opacity="0.6"/>
+<text x="392" y="158" font-size="13" font-weight="400" text-anchor="start" fill="currentColor" fill-opacity="0.6">いいえ</text>
+<text x="380" y="224" font-size="15" font-weight="600" text-anchor="start" fill="currentColor">決められない</text>
+<circle cx="582" cy="108" r="7.5" fill="currentColor"/>
+<text x="582" y="74" font-size="15" font-weight="600" text-anchor="start" fill="currentColor">曲は完全に同じか</text>
+<g transform="translate(582 92)scale(0.013)" fill="currentColor" fill-opacity="0.6"></g>
+<path d="M582 108V200" stroke="currentColor" stroke-width="1.2" stroke-opacity="0.6"/>
+<text x="594" y="158" font-size="13" font-weight="400" text-anchor="start" fill="currentColor" fill-opacity="0.6">いいえ</text>
+<text x="582" y="224" font-size="15" font-weight="600" text-anchor="start" fill="currentColor">許した差の中</text>
+<path d="M230 108H732" stroke="currentColor" stroke-width="6.5"/>
+<circle cx="732" cy="108" r="7.5" fill="currentColor"/>
+<text x="732" y="138" font-size="15" font-weight="600" text-anchor="end" fill="currentColor">1 ビットも違わない</text>
+<text x="380" y="246" font-size="13" font-weight="400" text-anchor="start" fill="currentColor" fill-opacity="0.6">曲を見ていないときも、「決められない」</text>
+</svg>

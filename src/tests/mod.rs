@@ -13,6 +13,7 @@ mod gauge;
 pub(crate) use gauge::play;
 mod grid;
 mod hand;
+mod history;
 mod host;
 mod job;
 mod knobs;
@@ -49,11 +50,11 @@ pub(crate) mod window;
 
 use crate::effect::{Block, Context, Effect, Setup, Transport};
 use crate::formats::Member;
-use crate::formats::clap::{abi, factory_of};
+use crate::formats::clap::{abi, factory_of, instance_of};
 use crate::glue::{Curve, Knobs, ParamInfo, PluginInfo, Seat, UiInfo};
 use crate::memory::Buffer;
 use crate::params::{Choice, Level, Range, Steps};
-use crate::runtime::instance::Product;
+use crate::runtime::instance::{Instance, Product};
 use alloc::NoMemory;
 use std::cell::Cell;
 use std::ffi::{CStr, c_char, c_void};
@@ -515,6 +516,10 @@ fn other_gain(change: impl Fn(&mut ParamInfo)) -> &'static PluginInfo {
 }
 
 impl Front {
+    fn it<'a>(self) -> &'a Instance {
+        // SAFETY: made by Rig, and not used for longer than Rig
+        unsafe { instance_of(self.plugin) }
+    }
     fn desk(&self) -> &Desk {
         // SAFETY: it lives until Rig is gone
         unsafe { &*self.desk }

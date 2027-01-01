@@ -270,7 +270,7 @@ pub fn code(project: &Project, lock: &Lock) -> String {
     });
     let made = project.actions.iter().enumerate().map(|(i, a)| format!("                {}: volund::Button::new({i}, {}),\n", member(&a.id), given.len() + i));
 
-    let saved: String = project.saved.iter().map(|s| format!("                volund::glue::SavedInfo {{ id: {:?}, count: {}, default: {:?} }},\n", s.id, s.count, s.default)).collect();
+    let saved: String = project.saved.iter().map(|s| format!("                volund::glue::SavedInfo {{ id: {:?}, count: {}, default: {:?}, preset: {} }},\n", s.id, s.count, s.default, s.preset)).collect();
     let numbers = project.saved.iter().map(|s| {
         format!("    /// Numbers saved with the product. Read them with `p.{0}.now()`, change them with `cx.keep(&p.{0}, &x)`\n    pub {0}: volund::Saved<{1}>,\n", member(&s.id), s.count)
     });
@@ -280,7 +280,8 @@ pub fn code(project: &Project, lock: &Lock) -> String {
 
     let sounds = project.presets.iter().map(|sound| {
         let values: Vec<_> = sound.values.iter().map(|(id, value)| (number(id), value)).collect();
-        format!("                volund::glue::SoundInfo {{ name: {:?}, values: &{values:?} }},\n", sound.name)
+        let saved: String = sound.saved.iter().map(|(i, numbers)| format!("({i}, &{numbers:?}), ")).collect();
+        format!("                volund::glue::SoundInfo {{ name: {:?}, values: &{values:?}, saved: &[{saved}] }},\n", sound.name)
     });
     let sounds: String = sounds.collect();
 

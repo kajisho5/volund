@@ -9,7 +9,7 @@ use std::mem::MaybeUninit;
 use std::path::Path;
 use std::ptr::{NonNull, from_ref, null, null_mut};
 use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
-use volund::glue::abi::{INSPECTOR, Inspector, clap as abi};
+use volund::glue::abi::{HISTORY, History, INSPECTOR, Inspector, clap as abi};
 
 /// Calls a function of a table, passing the plug-in first. The very first argument watches while the call runs
 macro_rules! call {
@@ -197,7 +197,7 @@ impl<'a> ClapPlugin<'a> {
             call!(plugin, own => destroy());
             return refused("init");
         }
-        let inspector = CString::new(INSPECTOR).expect("there is no 0 inside");
+        let [inspector, history] = [INSPECTOR, HISTORY].map(|name| CString::new(name).expect("there is no 0 inside"));
         let mut it = ClapPlugin {
             ports: find(plugin, abi::AUDIO_PORTS),
             layouts: find(plugin, abi::CONFIGURABLE_PORTS),
@@ -206,7 +206,7 @@ impl<'a> ClapPlugin<'a> {
             latency: find(plugin, abi::LATENCY),
             tail: find(plugin, abi::TAIL),
             render: find(plugin, abi::RENDER),
-            face: Face { inspector: find::<Inspector>(plugin, &inspector).map(NonNull::from), ..Face::default() },
+            face: Face { inspector: find::<Inspector>(plugin, &inspector).map(NonNull::from), history: find::<History>(plugin, &history).map(NonNull::from), ..Face::default() },
             ranges: Vec::new(),
             events: Vec::new(),
             ears: Ears { heard: Heard::new(&[]), post: Post::new() },

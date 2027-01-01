@@ -145,6 +145,7 @@ impl Desk {
                     self.grabbed.retain(|k| *k != i);
                 }
                 Act::Press(_) => unreachable!("presses are handed over together by presses()"),
+                Act::Fill => unreachable!("only the window hands over sounds"),
             }
         }
         for phase in HEARD.take() {

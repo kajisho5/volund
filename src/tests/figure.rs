@@ -857,8 +857,8 @@ fn saved(english: bool) -> (Paper, Say) {
         to.flow(&path, 6.0, 3.0, late);
     }
     to.note(Say("ブロックの終わりに入る。\n保存すると、この数が残る", "Arrives at the end of the block.\nThis is what gets saved"), at(block, project + 48.0), Middle);
-    to.note(Say("プロジェクトを開く。\nつまみと一緒に、次の格子から変わる", "A project is opened. It changes from\nthe next grid cell, together with the knobs"), at(opened + 56.0, project + 48.0), Middle);
-    (to, Say("製品が覚えた数は次の格子から使え、プロジェクトに入る。開いたプロジェクトの数も、次の格子から使える", "What the product keeps is there from the next grid cell and goes into the project, and what an opened project holds is there from the next grid cell"))
+    to.note(Say("プロジェクトを開くか、音色を選ぶ。\n次の格子から変わる", "A project is opened or a sound chosen.\nIt changes from the next grid cell"), at(opened + 56.0, project + 48.0), Middle);
+    (to, Say("製品が覚えた数は次の格子から使え、プロジェクトに入る。開いたプロジェクトや選んだ音色の数も、次の格子から使える", "What the product keeps is there from the next grid cell and goes into the project, and what an opened project or a chosen sound holds is there from the next grid cell"))
 }
 
 // ---- How volund listen tells a fault from a good sound (docs/spec.md 16.1) ----
@@ -1086,6 +1086,66 @@ fn probe(english: bool) -> (Paper, Say) {
 }
 
 // ---- What --install does with what is already there (docs/spec.md, chapter 13) ----
+
+/// The results of several systems side by side (docs/spec.md 16.4)
+fn gather(english: bool) -> (Paper, Say) {
+    let mut to = Paper::new(english, 268.0);
+    let (left, join, first) = (150.0, 190.0, 230.0);
+    let (top, step) = (64.0, 44.0);
+    let middle = top + step;
+    to.note(Say("環境ごとの報告", "A report from each system"), at(EDGE, 30.0), Left);
+    for (i, name) in ["Linux", "macOS", "Windows"].into_iter().enumerate() {
+        let y = top + step * i as f32;
+        to.text(Say(name, name), at(EDGE, y + 5.0), BODY, 1.0, Left);
+        let way = format!("M{left} {y}H{join}V{middle}H{first}");
+        to.line(&way, BOLD, 1.0);
+        to.flow(&way, 7.5, 3.0, i as f32 * 0.6);
+    }
+    let asks = [
+        (first, Say("落ちた検査は", "Did a check fail?"), Say("", ""), Say("ある", "Yes"), Say("不合格", "Failed")),
+        (first + 150.0, Say("そろっているか", "All there, all the same?"), Say("ソース、曲、環境、形式", "source, songs, systems, formats"), Say("いいえ", "No"), Say("決められない", "Undecided")),
+        (first + 352.0, Say("曲は完全に同じか", "Songs to the bit?"), Say("", ""), Say("いいえ", "No"), Say("許した差の中", "Within the limit")),
+    ];
+    let low = middle + 92.0;
+    for (x, ask, more, no, end) in asks {
+        to.dot(at(x, middle), 7.5);
+        to.head(ask, at(x, middle - 34.0), Left);
+        to.note(more, at(x, middle - 16.0), Left);
+        to.line(&format!("M{x} {middle}V{low}"), THIN, 0.6);
+        to.note(no, at(x + 12.0, middle + 50.0), Left);
+        to.head(end, at(x, low + 24.0), Left);
+    }
+    let last = asks[2].0;
+    let end = last + 150.0;
+    to.line(&format!("M{first} {middle}H{end}"), BOLD, 1.0);
+    to.dot(at(end, middle), 7.5);
+    to.head(Say("1 ビットも違わない", "Bit-identical"), at(end, middle + 30.0), Right);
+    to.note(Say("曲を見ていないときも、「決められない」", "If the songs were skipped, it is undecided too"), at(asks[1].0, low + 46.0), Left);
+    (to, Say("いくつもの環境の結果を並べる", "The results of several systems side by side"))
+}
+
+/// How far before a place to start (docs/spec.md 8.4)
+fn history(english: bool) -> (Paper, Say) {
+    let mut to = Paper::new(english, 268.0);
+    let (song, place, end) = (190.0, 540.0, 732.0);
+    let start = place - 130.0;
+    let (first, second) = (74.0, 158.0);
+    to.head(Say("曲の初めから", "From the start"), at(EDGE, first + 5.0), Left);
+    to.head(Say("途中から", "From the middle"), at(EDGE, second + 5.0), Left);
+    to.note(Say("曲の初め", "Start of the song"), at(song, 34.0), Left);
+    to.note(Say("ほしい場所", "The place"), at(place, 34.0), Middle);
+    to.line(&format!("M{place} 46V{}", second + 46.0), THIN, 0.5);
+    to.line(&format!("M{song} {first}H{place}M{start} {second}H{place}"), THIN, 1.0);
+    to.line(&format!("M{place} {first}H{end}M{place} {second}H{end}"), BOLD, 1.0);
+    to.dot(at(song, first), 7.5);
+    to.dot(at(start, second), 7.5);
+    to.note(Say("reset() のあとの状態", "The state after reset()"), at(start - 16.0, second + 5.0), Right);
+    let low = second + 40.0;
+    to.line(&format!("M{start} {}V{}M{start} {low}H{place}", low - 6.0, low + 6.0), THIN, 1.0);
+    to.head(Say("history() サンプル", "history() samples"), at((start + place) * 0.5, low + 26.0), Middle);
+    to.note(Say("1 ビットも違わない", "The same to the last bit"), at((place + end) * 0.5, (first + second) * 0.5 + 5.0), Middle);
+    (to, Say("曲の途中から始める", "Starting in the middle of a song"))
+}
 
 /// A kept sound, played again (docs/design.md 12)
 fn repeat(english: bool) -> (Paper, Say) {
@@ -2231,7 +2291,7 @@ fn replay(english: bool) -> (Paper, Say) {
 }
 
 type Figure = fn(bool) -> (Paper, Say);
-const FIGURES: [(&str, Figure); 45] = [("repeat", repeat), ("engine", engine), ("pedals", pedals), ("place", place), ("laid", laid), ("assets", assets), ("program", program), ("pieces", pieces), ("over", over), ("blueprint", blueprint), ("freeze", freeze), ("make", make), ("alone", alone), ("foot", foot), ("focus", focus), ("guard", guard), ("suite", suite), ("core", other), ("library", library), ("windowless", windowless), ("install", install), ("listen", listen), ("probe", probe), ("inside", inside), ("paths", paths), ("notes", notes), ("keys", keys), ("fingers", fingers), ("sending", sending), ("weight", weight), ("rests", rests), ("replay", replay), ("job", job), ("saved", saved), ("touch", touch), ("press", press), ("sounds", sounds), ("letters", letters_from), ("meters", meters), ("change", change), ("button", button), ("piece", piece), ("list", list), ("sheath", sheath), ("knob", knob)];
+const FIGURES: [(&str, Figure); 47] = [("gather", gather), ("history", history), ("repeat", repeat), ("engine", engine), ("pedals", pedals), ("place", place), ("laid", laid), ("assets", assets), ("program", program), ("pieces", pieces), ("over", over), ("blueprint", blueprint), ("freeze", freeze), ("make", make), ("alone", alone), ("foot", foot), ("focus", focus), ("guard", guard), ("suite", suite), ("core", other), ("library", library), ("windowless", windowless), ("install", install), ("listen", listen), ("probe", probe), ("inside", inside), ("paths", paths), ("notes", notes), ("keys", keys), ("fingers", fingers), ("sending", sending), ("weight", weight), ("rests", rests), ("replay", replay), ("job", job), ("saved", saved), ("touch", touch), ("press", press), ("sounds", sounds), ("letters", letters_from), ("meters", meters), ("change", change), ("button", button), ("piece", piece), ("list", list), ("sheath", sheath), ("knob", knob)];
 
 // ---- A window put together by hand (docs/spec.md 11.2) ----
 

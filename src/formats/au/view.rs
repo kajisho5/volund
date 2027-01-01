@@ -61,6 +61,7 @@ impl Au {
                 }
                 Act::Free(i) => self.tell(i, abi::END_GESTURE),
                 Act::Press(i) => self.it().press(i),
+                Act::Fill => self.it().fill(),
             }
         }
         if !acts.is_empty() {

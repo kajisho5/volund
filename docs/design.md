@@ -42,7 +42,7 @@ The name comes from the legendary smith who made famous swords. The names of the
 | Every format has its own manners | You write the DSP once. VOLUND takes care of the differences between formats |
 | You need a computer and development tools for each OS | All you need is Rust. One computer builds for every OS (D15) |
 | AAX is a world of its own | It is included from the start: fixed numbers, checks in advance, and the features that are missing (chapter 9) |
-| Bugs in the sound are first found in the user's DAW | 50 checks come with it from the start (chapter 12) |
+| Bugs in the sound are first found in the user's DAW | 51 checks come with it from the start (chapter 12) |
 | Bugs in which the block size changes the sound appear again and again | The design does not let them happen (chapter 7) |
 | The same product sounds slightly different on Windows and Mac | VOLUND has its own math functions, so the sound is bit-identical everywhere (7.5) |
 | An update breaks the automation and saved settings of the users | The tool manages the numbers, and a breaking change stops the build (chapter 8) |
@@ -415,6 +415,22 @@ The figure is drawn from this table (`next()` in `src/dsp/convolution.rs`). A st
 
 - An equalizer can be designed in two ways. `Impulse::even` delays every frequency by the same time, half of its length, and the product reports that latency. `Impulse::quick` has none, and delays the frequencies around a bend in the curve a little, as analog circuits do.
 
+### 7.10 Starting in the middle of a song
+
+A host that exports one passage, or prepares the sound of a track ahead of time, does not want to play the whole song first. How much has to come before the passage is something only the product knows, so it is asked ([#115](https://github.com/kajisho5/volund/issues/115); 8.4 in the specification).
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="images/figures/history-en-dark.svg">
+  <img src="images/figures/history-en-light.svg" width="760" alt="Two ways to get the sound at one place in a song. One plays from the start of the song. The other starts a little before the place, from the state after reset(). What is before the place is thrown away. From the place on, both are the same to the last bit, if the start was history() samples before it or earlier.">
+</picture>
+
+| Question | Decision | Reason |
+| --- | --- | --- |
+| Why not use the tail or `memory()` | A number of its own, in samples | The tail says how long something can be heard after the input. `memory()` allows a difference below −120 dB. Neither says that the sound is the same |
+| What if the product cannot say | "Unknown" is an answer, and it is the default | An ordinary filter fades away without ever ending. A guess would be believed |
+| Who adds what the common frame needs | VOLUND | The product does not know how long a knob is joined, or that a change waits for the next cell |
+| How is the promise kept honest | S23 starts at the promised place and compares every sample | One sample too few is found |
+
 ## 8. Formats and numbers
 
 | Format | How it is made | OS |
@@ -434,6 +450,12 @@ CLAP, clap-wrapper and the VST3 SDK are all under the MIT license (confirmed: th
 - Parameters are numbered from 1 "in the order in which they first appear". Shared ones such as Bypass and Mix stand in the same row. A removed number is never used again.
 - The reason: in AU, the order by number affects automation in Logic and GarageBand (stated in clap-wrapper's headers; not confirmed on a real machine). If a new number always comes last, the order does not move. The AU interface always lists the parameters in the order of their numbers.
 - Changing a range, a curve or the number of steps changes the meaning of saved automation. `volund check` stops it.
+- The same goes for the count of a `[[saved]]` row. Its numbers are found by the `id`, and with another count they would silently become the default.
+
+**What goes into a preset**
+
+- All knobs do. Of `[[saved]]`, only the product can tell: the recording an instrument plays is part of the sound, but the noise learned from one track is not, and a sound chosen later must not throw it away. So each row says it with `preset`, and without a word it stays out.
+- The numbers of a chosen sound wait in the same room as those of an opened project (the figure in 6.6 of the specification), but only its own rows are taken from there. An opened project replaces everything at once. A chosen sound does not: its knobs glide, so that it does not click, and what the product is learning in the other rows goes on.
 
 ## 9. AAX
 
@@ -624,7 +646,7 @@ Out of 3 proposals shown as images, the one drawn with lines only was chosen. It
 | Group | Number | Examples |
 | --- | --- | --- |
 | C Settings and numbers | 7 | compatibility of the numbers, clashes between products of the same maker, missing AAX items, help texts |
-| S Sound | 21 | block size, measured latency, notes that hang, abnormal input, the recording switch, replayed sound, differences from the sound of previous versions |
+| S Sound | 22 | block size, measured latency, notes that hang, abnormal input, the recording switch, replayed sound, differences from the sound of previous versions |
 | P Parameters and saving | 6 | random settings, saved data cut short, loading old saved data |
 | R Real-time safety | 5 | 0 memory allocations on the audio thread, 0 data races |
 | U Window | 6 | opens without errors, 0 connections to the outside, keyboard use, the look of the two ways of drawing |
@@ -636,7 +658,7 @@ Out of 3 proposals shown as images, the one drawn with lines only was chosen. It
 - **The sound of songs from previous versions is protected.** At every release, songs and fingerprints of their sound are kept. If a change alters the sound of earlier songs it stops, and if you meant it, a person approves. Because the sound is bit-identical on every OS (chapter 7), one record works everywhere.
 - **The checks themselves are checked.** Each has an example that is broken on purpose. If it is not found, that is a failure of VOLUND.
 
-With the 3 checks of chapter 14 (S22, F06, F07) there will be 53. They are added when they are made.
+With the 3 checks of chapter 14 (S22, F06, F07) there will be 54. They are added when they are made.
 
 Many of these found real bugs in the products VOLUND grew out of (confirmed). Examples: endless loops on abnormal values, reverb that remains after a stop, results that change with every export, races that appear only on macOS on ARM.
 
@@ -650,6 +672,16 @@ To find out whether a product sounds the same on another computer, a render is k
 - Each time, the product runs in a new process, so nothing can be left over from before. The second pass is there because a DAW loads states into a product that has already played.
 - "The same", "different", "not compared" and "cannot play" are four answers. Without a sound to compare with, and with silence, it says so and never "the same".
 - It is only about one product. How plugins are connected, and the history of a song, belong to the DAW.
+
+To find out whether a product is the same on every system, each of them tests it and writes a report, and `volund gather` puts them side by side (16.4 of the specification).
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="images/figures/gather-en-dark.svg">
+  <img src="images/figures/gather-en-light.svg" width="760" alt="How the results of several systems are put side by side. Each system writes its own report. If a check failed somewhere, the product failed. Otherwise it is asked whether everything is there and about the same thing: the source of the sound, the songs, the systems and the formats. If not, or if the songs were skipped, the product stays undecided. Otherwise it is bit-identical if the songs were so on every system, and within the limit if they were not.">
+</picture>
+
+- The result of a table like this is believed without reading it. So "the same" is said only when everything is there: every system, every format, the same source and the same songs. In all other cases it says what is missing.
+- It does not play anything. Each system has compared itself with the songs on record, and those are one file for all.
 
 ### 12.1 When a bug is found
 
@@ -686,7 +718,7 @@ What cannot be put in a table, such as a device that behaves differently from wh
 | What you gain | Why |
 | --- | --- |
 | People have less to fix | The AI checks the sound as numbers and the window as images, and fixes things before handing over |
-| Quality holds even if an AI does the work | Whoever makes it, the same 50 checks stop it. Relaxed limits leave a record |
+| Quality holds even if an AI does the work | Whoever makes it, the same 51 checks stop it. Relaxed limits leave a record |
 | More people can make plugins (estimate) | They can describe the sound they want in words and decide by looking at what was measured |
 | No dependence on a particular AI | The way in is ordinary commands and JSON. The connection also follows a widely used common standard (MCP) |
 
@@ -926,7 +958,7 @@ As of 2026-12-25:
 | Stage | Done | Still to do |
 | --- | --- | --- |
 | 1 Skeleton | Everything, also with the DSP in C, C++ or Zig (specification 6.9). On 6 machines from GitHub (Windows, macOS and Linux, each on x86-64 and ARM64), the 2 examples and the example in the guide are built, pass both official validators, and sound bit-identical (G17). A Linux PC builds for Windows, macOS and Linux in one go | Running in DAWs on Windows and macOS. Building for the other systems on Windows and macOS PCs. Checking what Linux made on real Windows and macOS (G16) |
-| 2 Checks | `temper` (39 of 50 checks) and 42 examples broken on purpose. It stops when the sound of songs from previous versions changes. `look`. `listen` | `mcp`, the task collection, the remaining checks, all of chapter 14 |
+| 2 Checks | `temper` (40 of 51 checks) and 43 examples broken on purpose. It stops when the sound of songs from previous versions changes. `look`. `listen` | `mcp`, the task collection, the remaining checks, all of chapter 14 |
 | 3 AU and AAX | The AU interface. A Linux PC can build AU for the Mac. auval passes with every template on 2 Macs from GitHub, one with Apple silicon and one with Intel | Testing in DAWs on a real Mac. All of AAX |
 | 4 Speed, weight, latency | Replay memory (the part in RAM). It was made early to make sure that the promises of the API are enough. Instruments, and effects that receive notes. 36 DSP parts; those with latency also have a way of working with a latency of 0. The light window with the standard layout (CLAP, VST3 and AU; it opened and worked in Ardour on Linux), with 27 looks for the controls and 15 for the meters | The part on the SSD, managing the total of all plugins, opening the window in DAWs on Windows and macOS, the remaining parts, the recording switch, a convolution part |
 

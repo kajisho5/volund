@@ -184,6 +184,7 @@ An unknown item is an error, so that a typo is never missed.
 | `saved.id` | yes | | Same rules as `param.id`. Its name in Rust must not repeat that of a parameter either. Never changes after release |
 | `saved.count` | | `1` | How many numbers. A whole number from 1 to 4096 |
 | `saved.default` | | `0.0` | What each of them is at first. A finite number |
+| `saved.preset` | | `false` | Whether these numbers are part of a sound and go into presets (10.1). All rows with `true` together can have up to 4,096 numbers |
 | `ui.size` | | automatic | Width and height at 100 %, 200 to 4000. The parts are drawn in the middle, as large as they fit. With `[[place]]`, they stay where they were put |
 | `ui.theme` | | `auto` | `light`, `dark`, or `auto`, which follows the setting of the OS (11.5) |
 | `ui.engine` | | `auto` | `auto` and `light` are the light window, `web` the free window in a WebView (11.4) |
@@ -249,6 +250,10 @@ kind  = "range"
 min   = 0.0
 max   = 24.0
 curve = "lin"
+
+[[saved]]
+id    = "profile"
+count = 64
 ```
 
 - `n` is assigned from 1, in the order in which parameters first appear. The first order is: Bypass, what you chose in the frame, the product's parameters.
@@ -256,6 +261,7 @@ curve = "lin"
 - The VST3 id is a UUID (v5) of `plugin.id`, and the 4-character codes come from SHA-256. The AU type is `aufx`. This recipe never changes, because it would change the ids of released products.
 - **Committed records are protected.** Before the commit you can change anything. In a folder without git, everything in the record at hand is protected.
 - If `plugin.id`, `maker.code`, `kind`, `min`, `max`, `curve`, `k` or the order of steps differs from a protected record, `check` stops with C03. For steps, only adding at the end and renaming are accepted.
+- Of `[[saved]]` (6.6), the `id` and the `count` are recorded. With another `count` than in a protected record, `check` stops with C03, because the numbers in saved songs could not be read. A row that is removed stays with `retired = true`, so its `id` does not come back with another `count`. A new name is a new row.
 - If the record has been edited by hand or deleted, it is put back to the committed numbers, and you are told.
 - If a merge conflict is left in it, the tool stops and advises you to keep the record of the side that has been released. The next `check` assigns the missing numbers.
 - When there is no other way, use `volund check --break`. It works only at an interactive terminal, after you type the name of the product.
@@ -588,6 +594,7 @@ Only `type Params = Params;` and `process()` are required. `p` is always `&Param
 | `latency(&self, p) -> usize` | After `prepare()`. Returns the number of samples. Default 0 | main |
 | `tail(&self, p) -> f64` | Returns the seconds until the sound falls by 80 dB after the input stops. Default 0.1. If it never ends, `f64::INFINITY` | audio; main after `prepare()` |
 | `memory(&self, p) -> f64` | How many seconds back the sound still affects the sound now (down to −120 dB). Default 1.5 times `tail()`. It may change with the parameters | audio |
+| `history(&self, p) -> Option<usize>` | How many samples back the input can still change the sound now, even by one bit, with `latency()` in it (8.4). It has to hold wherever the knobs are turned while it plays and at every tempo, so it is the longest one; `p` is for the knobs that ask for a restart. Default `None`: not promised | main |
 
 What `Setup` contains:
 
@@ -697,7 +704,7 @@ fn control(&mut self, p: &Params, cx: &Context) {
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="images/figures/saved-en-dark.svg">
-  <img alt="What the product keeps is there from the next grid cell and goes into the project, and what an opened project holds is there from the next grid cell" src="images/figures/saved-en-light.svg">
+  <img alt="What the product keeps is there from the next grid cell and goes into the project, and what an opened project or a chosen sound holds is there from the next grid cell" src="images/figures/saved-en-light.svg">
 </picture>
 
 | Item | Rules |
@@ -708,9 +715,11 @@ fn control(&mut self, p: &Params, cx: &Context) {
 | NaN and ∞ | That number stays as it was |
 | `reset()`, stopping, another sample rate | The numbers stay, as the values of the knobs do |
 | Opening a project | The knobs and these numbers change together. What the product was about to keep at that moment is dropped |
-| When a new version has another `count`, or a row is new | The numbers of that `id` become the default. An `id` the product no longer has is skipped |
+| When a new version has another `count` (only after `volund check --break`, chapter 4), or a row is new | The numbers of that `id` become the default. An `id` the product no longer has is skipped |
+| Choosing a sound (chapter 10) | Only the rows with `preset = true` change, from the next grid cell, and what the product was about to keep in them at that moment is dropped. The knobs glide as when they are turned by hand. They go by way of the host, so they can arrive a block or so before or after the numbers |
 | Telling the host | The project counts as changed, so that the host asks before closing it (`mark_dirty` in CLAP, `setDirty` in VST3. AU has nothing for it) |
-| Automation, presets, undo | Not part of them. Use a parameter and `write()` for a value that the user should see, record or turn |
+| Presets | A row goes into them only with `preset = true` (10.1). Write it for what belongs to the sound, such as which recording an instrument plays. Leave it out for what belongs to the song, such as the noise in one recording: otherwise choosing a sound would throw it away |
+| Automation, undo | Not part of them. Use a parameter and `write()` for a value that the user should see, record or turn |
 | The audio thread | Never waits, and never allocates or frees memory |
 | Replay memory | Products with `[[saved]]` do not use it (8.3) |
 
@@ -993,6 +1002,44 @@ The order is: input → the product → Auto gain → Mix → Output → Delta �
 | When it is not used | When the program that runs the plugin has turned it off (chapter 13), during an export, while the recording switch is on, while the song is stopped, and when the host does not give the position |
 | Cleaning up | The file can be read only by its owner. It is deleted when the DAW closes. What a crash leaves behind is deleted at the next start |
 
+### 8.4 Starting in the middle (the history)
+
+A host that wants the sound at one place in a song, without playing everything before it, has to know how far before that place to start. The tail does not say so: a compressor has a silent tail and still follows what was loud a moment ago. `memory()` does not either: it is only until nothing can be heard. So a product can promise a number of samples, and the host can ask for it.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="images/figures/history-en-dark.svg">
+  <img src="images/figures/history-en-light.svg" width="760" alt="Two ways to get the sound at one place in a song. One plays from the start of the song. The other starts a little before the place, from the state after reset(). What is before the place is thrown away. From the place on, both are the same to the last bit, if the start was history() samples before it or earlier.">
+</picture>
+
+```c
+typedef struct volund_history {
+    void *self;
+    int64_t (*frames)(void *self, int moving); /* -1: nobody knows */
+} volund_history;
+```
+
+| Format | Where it is |
+| --- | --- |
+| CLAP | `get_extension()` with the name `volund.history.1` returns it |
+| VST3 | `queryInterface()` of the component with the 16 characters `volund.history.1` as the id. The object has one more function after the 3 of `FUnknown`, which returns it |
+| AU | Property 64116, global scope |
+
+| Answer | Meaning |
+| --- | --- |
+| −1 | Unknown. Play from the start of the song |
+| 0 | Only the sample itself counts |
+| 1 and more | Start this many samples before the place, or a little earlier: at the start of a cell. From the place on, the sound is the same to the last bit as if it had played from the start of the song |
+
+- What is in the number: what the product promises (`history()`, 6.3), the latency, and the common frame. With `moving` not 0, also the time in which a knob that moved is still joined smoothly (7.2), the fade of Bypass and Delta, and the grid: two cells, because a change takes effect at the start of the next one. Pass 0 only if no knob moves in the song before the place.
+- Start at the start of a cell of the grid: round the start down to a multiple of 32 samples from the start of the song. A product is told the position in the song once in a cell, and in a cell that starts late it is another one. This holds for the answer 0 too.
+- It counts for the audio input and the side-chain alike. Give both from the start on.
+- Before the start: a new instance or `reset()`, and every knob at the value that it has in the song at that place, before the sound is started. The position in the song has to be given, as always.
+- Ask while the sound is started and no `process()` runs. Before that, and while it runs, the answer is −1. Ask again after another sample rate, another setting, another state or another version: a number is good only for the one that gave it. To be sure about the build, compare its record (chapter 13).
+- Turn the replay memory off (8.3) or export. Where that memory computes again, the sound can differ below −120 dBFS.
+- "The same" counts 0 and −0 as equal. Which of the two comes out at the end of a rest depends on how the blocks are cut.
+- −1 always: products that take notes (a held note is not in the input), products with a `Job` (6.6) unless it is an export (nobody knows when the answer comes), and products with Auto Gain while it is on, or with `moving`. Without `history()` in the product it is −1 too; for a filter, a follower or a random number there is no honest number, and none for a product that moves its own knobs (`write()`, 7.5). A product whose sound is in C, C++ or Zig (6.9) cannot promise one yet.
+- `temper` tries out a promise with S23.
+
 ## 9. The saved format
 
 All numbers are little-endian.
@@ -1039,7 +1086,8 @@ volund.mix=100
 
 - The first two lines come first, in this order. After them, one parameter per line as `id=value`, in any order. A number has a `.` and no unit; for a parameter with steps, it is the name of the step.
 - Every parameter goes in except Bypass and Delta. Those two are for listening, not part of the sound, so loading a preset leaves them as they are.
-- A parameter that is not in the file gets its default. A number outside the range becomes the nearest end. A line that cannot be used (an unknown id, a value that is not a number or not the name of a step) is skipped, and the window says how many were.
+- The rows of `[[saved]]` with `preset = true` (6.6) go in too, as `profile=0.5 0.25 -3e-20`: all numbers of the row, with spaces in between. A row that is too long for one line takes several, each beginning with the `id`, in the order of the numbers. A row is used as a whole. If it does not have exactly `count` numbers or one of them cannot be read, the row gets its default and its lines count as skipped.
+- A parameter that is not in the file gets its default, and so does such a row. A number outside the range becomes the nearest end. A line that cannot be used (an unknown id, a value that is not a number or not the name of a step) is skipped, and the window says how many were.
 - A number is written with as many digits as it takes to come back as the same value. So a file saved in one format or DAW gives exactly the same sound in another.
 - Up to 256 KB, 8,192 lines, and 1,024 bytes per line (the same values as in the code base VOLUND grew out of). It is treated as a file received from someone else and is not trusted: if it is over the limits, or is for another product, it is not loaded.
 - It is written to a temporary file first, which then takes the place of the old one. If the power goes out in the middle, the old one is still there.
@@ -1058,7 +1106,7 @@ volund.mix=100
 
 ### 10.3 In the window
 
-The name of the current sound is in the top row, between the name of the product and Bypass. A dot after it means that a knob has moved since. The arrows on both sides go to the previous and the next sound. Pressing the name opens the list, from the top:
+The name of the current sound is in the top row, between the name of the product and Bypass. A dot after it means that a knob has moved since, or that numbers of a row with `preset = true` have changed. The arrows on both sides go to the previous and the next sound. Pressing the name opens the list, from the top:
 
 1. **Save as…** Writes a name, then saves. If you already have a sound with that name, it asks before replacing it.
 2. **Back to …** Only after changing to another sound. Goes back to how it was before, including what had not been saved. After going through several sounds, that is the last one you saved or changed.
@@ -1074,13 +1122,13 @@ The name of the current sound is in the top row, between the name of the product
 - A name can have up to 40 characters. The characters that cannot be used in a file name on some OS (`< > : " / \ | ? *`), a dot at the start, and the names Windows keeps for itself (such as `CON`) cannot be used on any OS, so that the file can be handed to anyone. For the same reason, the window does not take a character that not every PC can show (11.6).
 - If the file cannot be written or read, the window says so in the same place.
 - Which sound it is, and whether a knob has moved since, are saved with the project.
-- To the DAW, changing the sound looks like moving each knob that differs. So it can be undone in the DAW, and it is recorded if automation is being written.
+- To the DAW, changing the sound looks like moving each knob that differs. So it can be undone in the DAW, and it is recorded if automation is being written. This is not so for the numbers of `[[saved]]`, which a DAW does not know: undoing in the DAW brings back the knobs only. **Back to …** brings back both.
 - To take a sound out, remove its file from the folder.
 - With the keys, Tab reaches the row after the last button, before it goes back to the first knob. Left and right go to the previous and the next sound, and Enter opens the list. There, the arrows mark a row and Enter chooses it.
 
 ### 10.4 Sounds that come with the product
 
-Put `.vpreset` files in `presets/` of the project folder. `volund check` reads them all, and `volund forge` puts them inside the plugin, so no file has to be installed. They are listed in the order of their names. Here a line that cannot be used, a number outside the range and a parameter written twice are errors (C01), since they can still be corrected. There can be up to 512 files, directly in that folder.
+Put `.vpreset` files in `presets/` of the project folder. `volund check` reads them all, and `volund forge` puts them inside the plugin, so no file has to be installed. They are listed in the order of their names. Here a line that cannot be used, a number outside the range, a parameter written twice and a row of `[[saved]]` with another count are errors (C01), since they can still be corrected. There can be up to 512 files, directly in that folder.
 
 The easiest way to make one is to save it in the window, then copy the file from the folder in 10.2.
 
@@ -1472,6 +1520,7 @@ Every command has `--help`, `--json`, `--quiet`, `--lang en|ja` and `-C <folder>
 | `forge` | `--install`, `--uninstall`, `--target`, `--format`, `--debug`, `--no-window`, `--clean` | Builds with cargo and puts the result in `build/` (`build/debug/` with `--debug`). `--install` also puts it where the DAW looks. Does not start if `check` fails |
 | `live` | `--isolate process\|off`, `--ui`, `--remove` | Swaps the code while you develop |
 | `temper` | `--quick`, `--only S01,R03`, `--record` | Runs the checks. `--quick` takes at most 60 seconds. `--record` keeps songs of the current version and their sound (chapter 15) |
+| `gather <report>...` | `--expect linux-x86_64` | Puts the reports that `temper` wrote on several systems side by side, one table for each product (chapter 16) |
 | `listen` | `--file a.wav`, `--set drive=12`, `--input a.wav`, `--compare <WAV or earlier build>`, `--out <folder>` | Measures a finished sound, or the sound of the product (chapter 16) |
 | `repeat <folder>` | `--record`, `--input a.wav`, `--side b.wav`, `--events a.toml`, `--set drive=12`, `--plugin <.clap or .vst3>`, `--out <folder>` | Plays a kept sound again from its saved state and compares it, also on another computer (chapter 16) |
 | `look` | `--set drive=12`, `--theme light\|dark`, `--zoom 2`, `--page 2`, `--out <folder>` | Turns the window into an image (chapter 16) |
@@ -1675,7 +1724,7 @@ The shape of `--json` is the same for all commands. Standard output contains thi
   "volund": "0.1.0",
   "command": "temper",
   "ok": false,
-  "summary": "50 checks: 47 passed, 1 failed, 2 skipped",
+  "summary": "51 checks: 48 passed, 1 failed, 2 skipped",
   "relaxed": [],
   "problems": [
     {
@@ -1701,7 +1750,7 @@ The shape of `--json` is the same for all commands. Standard output contains thi
 - `relaxed` lists the checks whose limit has been relaxed, with the reasons. When it is not empty, `summary` always says so too.
 - `where`, `why` and `fix` are there only when they are known. They are never filled in by guessing.
 - `code` is the code of a check. Problems without one use `usage`, `tool` (a tool is missing), `compile`, `link`, `cargo`, `file` (reading or writing), `person` (a person has to confirm) or `internal` (a bug in VOLUND).
-- `temper` writes the results of every check to `build/temper/report.json`. The version for people will be made once the look is decided.
+- `temper` writes the results of every check to `build/temper/report.json`. It removes the file of the last time first, so a run that ends early leaves none. The version for people will be made once the look is decided.
 - Items may be added, but they are never removed and never change their meaning.
 
 ## 15. Checks
@@ -1718,7 +1767,7 @@ The shape of `--json` is the same for all commands. Standard output contains thi
 | C06 | Things that must not be included | 0 traces of the AAX SDK, keys, and builds made with `live` |
 | C07 | Help texts | Every parameter and button has `help` |
 
-### S Sound (20)
+### S Sound (22)
 
 | Code | What is checked | Passes when |
 | --- | --- | --- |
@@ -1743,6 +1792,7 @@ The shape of `--json` is the same for all commands. Standard output contains thi
 | S19 | Pressing the buttons in the window | No crash, finite values. The sound after a press differs by less than −120 dBFS between block lengths. The product asks about every button with `cx.pressed()` |
 | S20 | What a finger does to a single note | No crash, finite values. In a product with `audio.mpe`, bending one note changes the sound |
 | S21 | The notes that are sent | The same ones at the same samples at other block sizes and the second time. Every key is pressed and released in turns, and nothing rings after the host has stopped |
+| S23 | Starting `history()` samples before a place | Every sample from that place on is the same as when played from the start, with knobs that stand still and with knobs that move. Skipped if the product promises nothing |
 
 ### P Parameters and saving (6)
 
@@ -1786,7 +1836,7 @@ The shape of `--json` is the same for all commands. Standard output contains thi
 | F04 | The AAX description (when the SDK is there) | Numbers, categories and layouts are the same as in `volund.lock` |
 | F05 | The Pro Tools checklist | A person fills it in, and every item has a result |
 
-`--quick` runs all of C, and S01, S03, S06, S14, S15, S16, S19, S20, S21, P02, P03, P04, R01, U01, U02 and F01.
+`--quick` runs all of C, and S01, S03, S06, S14, S15, S16, S19, S20, S21, S23, P02, P03, P04, R01, U01, U02 and F01.
 
 ### How things are measured
 
@@ -1806,6 +1856,7 @@ Only what matters for reading the results is written here.
 - S19: presses each one alone, all at once, the same one 3 times in a row, and all of them during rest. Block lengths are 7, 480 and 4096. Products without buttons, and products not made with VOLUND, are skipped. R01 presses each one too, with sound playing.
 - S20: one key is held, and its pitch, its pressure and its slide are moved, one at a time. The pitch has to be heard; the result says which of the other two are. Products without `audio.mpe` are skipped. In products with it, the fingers also move in the song that all other checks play, except S14.
 - S21: 1.5 seconds with keys held and 0.5 seconds without, at tempo 120 and with 4 settings, in blocks of 480, 1, 64 and 4096 samples and of changing lengths, 0 among them. Then the host stops. A product that never sends a note fails. In a `note-effect` the checks that compare sound are skipped, because on silence they would pass without having looked at anything.
+- S23: the default and 4 random settings. Loud, quiet and silent parts come in turns, so that something loud lies just before most places. It starts at 3 cells of the grid, in blocks of 480, 1, and 4096, 33 and 7 samples. Products with a `history()` longer than 30 seconds, and products that move a knob by themselves, are skipped.
 - P03: if the saved values come back unchanged even though the data is broken, it passes.
 - R05: it fails if memory keeps growing every time after the 50th.
 - U04: reads back every text the window drew, with its place. Values are the defaults, both ends, two points in between and every step; all pages and the opened lists are included. Overlap is judged only between different parts.
@@ -2026,6 +2077,43 @@ Not in it: pedals, pitch bend and the movements of each finger, the window, a te
 - `silent` is `true` if nothing but silence came out after `lead`. That would be the same whatever the product does.
 - The replay memory (8.3) is off, and a `Job` of the product waits for its answer, as in a bounce.
 - A folder can come from anyone. The names in it must be files inside it; no plugin is opened because the folder says so; nothing is sent anywhere.
+
+### 16.4 gather
+
+Puts the results of several systems side by side, one table for each product. `temper` tests on one computer; a CI has one report from each of its machines.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="images/figures/gather-en-dark.svg">
+  <img src="images/figures/gather-en-light.svg" width="760" alt="How the results of several systems are put side by side. Each system writes its own report. If a check failed somewhere, the product failed. Otherwise it is asked whether everything is there and about the same thing: the source of the sound, the songs, the systems and the formats. If not, or if the songs were skipped, the product stays undecided. Otherwise it is bit-identical if the songs were so on every system, and within the limit if they were not.">
+</picture>
+
+```bash
+volund temper                                             # on every system. Keep build/temper/report.json
+volund gather reports/ --expect linux-x86_64 macos-aarch64 windows-x86_64
+```
+
+Each word is a report or a folder; in a folder, all the reports in it and in the folders inside are read, and other files are passed over. `--expect` names the systems that have to be there, as `<system>-<cpu>`. Without it, nobody can know that one is missing if no other report tells.
+
+| `result` of a product | Meaning |
+| --- | --- |
+| `bit_identical` | On every system and in every format, the songs on record (S14) were the same to the last bit, and no check failed |
+| `within_limit` | No check failed, but somewhere the songs were only within the limit |
+| `failed` | A check failed somewhere. This is so even if something else is missing |
+| `undecided` | It cannot be said. `reasons` says why |
+
+| `kind` of a reason | Meaning |
+| --- | --- |
+| `failed` | Which check, where, and what was found |
+| `missing` | A system, a format or a check that others have is not there, or a report cannot be read |
+| `unidentified` | A report does not say which source of the sound (`engine`, chapter 13) or which songs it is about |
+| `other_source`, `other_songs` | They are not the same everywhere, so the results are not about the same thing |
+| `twice` | There are two reports from one system |
+| `skipped` | S14 did not run, for example because nothing is on record yet |
+
+- The exit code is 0 if every product is `bit_identical` or `within_limit`, or if `skipped` is the only reason. Otherwise it is 1.
+- `runs` has one row for each system, format and sample rate: how many checks passed, which failed, which were skipped and why, and how the songs were. For people, only the rows with songs or with a failure are shown.
+- A report that cannot be read makes every product `undecided`, because nobody knows which one it was about.
+- For this, `report.json` says where it is from and about what: `system` and `cpu`, `formats` (all that this system has to have, also those that were not built), and in `products` the `id`, the `version`, the `engine` and `songs` (one number for all the records in `tests/states/`). `engine` is there only if every format has the same. In the result of S14, `same` is `bits` or `limit`.
 
 ## 17. Connecting AI
 

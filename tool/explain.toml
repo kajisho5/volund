@@ -34,8 +34,8 @@ id = "drive_amount"   # OK"""
 [C03]
 title = ["番号の互換が壊れる", "Recorded ids would no longer be compatible"]
 why = [
-  "パラメータの範囲・曲線・段階の順番を変えると、保存した曲の自動化が違う音になる。plugin.id か maker.code を変えると、DAW には別の製品に見え、保存した曲で開けない。volund.lock をコミットしないと、ほかの PC で違う番号が付くことがある。",
-  "Changing the range, the curve or the order of steps changes how automation in saved songs sounds. With another plugin.id or maker.code, a DAW sees a different product and saved songs cannot open it. Without a committed volund.lock, another computer may give parameters different numbers.",
+  "パラメータの範囲・曲線・段階の順番を変えると、保存した曲の自動化が違う音になる。[[saved]] の count を変えると、保存した数を読めない。plugin.id か maker.code を変えると、DAW には別の製品に見え、保存した曲で開けない。volund.lock をコミットしないと、ほかの PC で違う番号が付くことがある。",
+  "Changing the range, the curve or the order of steps changes how automation in saved songs sounds. With another count in [[saved]], the saved numbers cannot be read. With another plugin.id or maker.code, a DAW sees a different product and saved songs cannot open it. Without a committed volund.lock, another computer may give parameters different numbers.",
 ]
 fix = [
   "元に戻して、新しい意味のパラメータは新しい id で足す。段階は末尾にだけ足せる。volund.lock は volund.toml と一緒にコミットする。どうしても変えるときは、人が volund check --break を実行する。",
@@ -400,6 +400,21 @@ let beats = b.transport().tempo / 60.0 / f64::from(b.rate());  // in one sample
 for i in 0..b.frames() {
     let beat = b.transport().beat + (b.offset() + i) as f64 * beats;
     // ...
+}"""
+
+[S23]
+title = ["history() だけ前から始めても、同じ音にならない", "Starting history() samples earlier does not give the same sound"]
+why = [
+  "history() が返したサンプル数より前の入力が、まだ音に残っている。フィルターやエンベロープのように、小さくなるだけで消えないもの、始めてからの時間で動くもの、乱数があるか、遅延の数え方が足りないか、つまみやテンポで長さが変わる。ホストは、この数を信じて曲の途中から始める。",
+  "Input from before the number of samples that history() returned is still in the sound. There is something that only fades away and never ends, such as a filter or an envelope, something that runs on the time since the start, or random numbers, or the latency is not counted, or the length changes with a knob or the tempo. A host trusts this number when it starts in the middle of a song.",
+]
+fix = [
+  "いちばん長い遅延線の長さを、latency() も入れて返す。約束できなければ None を返す（書かなければ None）。memory() は秒で、聞こえなくなるまでの長さなので、代わりにならない。",
+  "Return the length of the longest delay line, with latency() in it. If it cannot be promised, return None (which is what you get without writing it). memory() is no substitute: it is in seconds, and only until nothing can be heard.",
+]
+example = """
+fn history(&self, _: &Params) -> Option<usize> {
+    Some(self.line.len())  // the output is made of the last line.len() samples, and of nothing else
 }"""
 
 [S19]

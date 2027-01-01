@@ -12,7 +12,7 @@ use std::mem::MaybeUninit;
 use std::path::Path;
 use std::ptr::{NonNull, null_mut};
 use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
-use volund::glue::abi::{INSPECTOR, vst3 as abi};
+use volund::glue::abi::{HISTORY, INSPECTOR, vst3 as abi};
 
 /// Calls a function of an object. The very first argument watches while the call runs
 macro_rules! call {
@@ -355,13 +355,18 @@ impl Vst3Plugin {
             call!(ours => unknown.release()); // can be used as long as component exists
             NonNull::new(inspector.cast_mut())
         });
+        let history = query::<_, abi::Past>(component, HISTORY).and_then(|past| {
+            let history = call!(past => history());
+            call!(past => unknown.release()); // the same
+            NonNull::new(history.cast_mut())
+        });
         let handler = handler();
         call!(controller => set_handler(handler.object()));
         let mut it = Vst3Plugin {
             component,
             processor,
             controller,
-            face: Face { inspector, ..Face::default() },
+            face: Face { inspector, history, ..Face::default() },
             waiting: Vec::new(),
             mode: abi::REALTIME,
             rate: 48000.0,

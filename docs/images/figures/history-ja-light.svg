@@ -1,0 +1,19 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 268" width="760" height="268" fill="none" color="#111317" style="--alarm:#ed3b17" font-family="Geist,'Hiragino Sans','Noto Sans JP','Noto Sans CJK JP','Yu Gothic UI',sans-serif" role="img">
+<title>曲の途中から始める</title>
+<style></style>
+<defs>
+</defs>
+<text x="20" y="79" font-size="15" font-weight="600" text-anchor="start" fill="currentColor">曲の初めから</text>
+<text x="20" y="163" font-size="15" font-weight="600" text-anchor="start" fill="currentColor">途中から</text>
+<text x="190" y="34" font-size="13" font-weight="400" text-anchor="start" fill="currentColor" fill-opacity="0.6">曲の初め</text>
+<text x="540" y="34" font-size="13" font-weight="400" text-anchor="middle" fill="currentColor" fill-opacity="0.6">ほしい場所</text>
+<path d="M540 46V204" stroke="currentColor" stroke-width="1.2" stroke-opacity="0.5"/>
+<path d="M190 74H540M410 158H540" stroke="currentColor" stroke-width="1.2"/>
+<path d="M540 74H732M540 158H732" stroke="currentColor" stroke-width="6.5"/>
+<circle cx="190" cy="74" r="7.5" fill="currentColor"/>
+<circle cx="410" cy="158" r="7.5" fill="currentColor"/>
+<text x="394" y="163" font-size="13" font-weight="400" text-anchor="end" fill="currentColor" fill-opacity="0.6">reset() のあとの状態</text>
+<path d="M410 192V204M410 198H540" stroke="currentColor" stroke-width="1.2"/>
+<text x="475" y="224" font-size="15" font-weight="600" text-anchor="middle" fill="currentColor">history() サンプル</text>
+<text x="636" y="121" font-size="13" font-weight="400" text-anchor="middle" fill="currentColor" fill-opacity="0.6">1 ビットも違わない</text>
+</svg>

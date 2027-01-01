@@ -10,7 +10,7 @@ pub(crate) mod win32;
 pub(crate) mod x11;
 
 use crate::runtime::instance::Instance;
-use crate::runtime::sounds::{Now, Refusal, Sound, Values};
+use crate::runtime::sounds::{Now, Refusal, Sound, Values, has_rows};
 use crate::runtime::wire::Watch;
 use crate::view::bar::Want;
 use crate::view::line::at;
@@ -176,7 +176,7 @@ impl Window {
         change(&mut screen);
         screen.listen(|| it.taste());
         let now = it.sounds();
-        screen.name(&now.sound.name, now.is_changed(it.info(), |i| values[i]));
+        screen.name(&now.sound.name, now.is_changed(it.info(), |i| values[i], &it.kept(&now)));
         drop(now);
         let own = screen.natural();
         let chosen = it.zoom().unwrap_or(1.0).clamp(ui.zoom.0, ui.zoom.1);
@@ -382,25 +382,27 @@ impl Window {
                 }
                 Want::Load(sound) => self.load(it, sound, acts),
                 Want::Back => {
-                    let values = it.sounds().back(info);
-                    values.into_iter().for_each(|values| self.turn_to(it, &values, acts));
+                    let before = it.sounds().back(info);
+                    before.into_iter().for_each(|(values, numbers)| self.turn_to(it, &values, numbers, acts));
                 }
                 Want::Save(name) => {
-                    if let Err(why) = it.sounds().save(info, &name, &self.values) {
+                    let mut now = it.sounds();
+                    let kept = it.kept(&now);
+                    if let Err(why) = now.save(info, &name, &self.values, &kept) {
                         self.screen.say(format!("Not saved: {why}"));
                     }
                 }
             }
         }
         let now = it.sounds();
-        self.screen.name(&now.sound.name, now.is_changed(info, |i| self.values[i]));
+        self.screen.name(&now.sound.name, now.is_changed(info, |i| self.values[i], &it.kept(&now)));
     }
     fn load(&mut self, it: &Instance, sound: Sound, acts: &mut Vec<Act>) {
         match Now::read(it.info(), &sound) {
-            Ok((values, skipped)) => {
-                let old = self.values.clone();
-                self.turn_to(it, &values, acts);
-                it.sounds().became(it.info(), sound, &old, self.values.clone());
+            Ok((values, numbers, skipped)) => {
+                let old = (self.values.clone(), it.kept(&it.sounds()));
+                self.turn_to(it, &values, numbers.clone(), acts);
+                it.sounds().became(it.info(), sound, old, (self.values.clone(), numbers));
                 if skipped > 0 {
                     self.screen.say(format!("{skipped} not used"));
                 }
@@ -415,12 +417,16 @@ impl Window {
         }
     }
     /// Moves every knob that differs, one after the other, as if by hand. So every host is told in the way it knows
-    fn turn_to(&mut self, it: &Instance, values: &Values, acts: &mut Vec<Act>) {
+    fn turn_to(&mut self, it: &Instance, values: &Values, numbers: Vec<f32>, acts: &mut Vec<Act>) {
         for (i, (to, now)) in values.iter().zip(&mut self.values).enumerate() {
             if let Some(x) = to.filter(|x| !it.info().params[i].same_host(*x, *now)) {
                 *now = x;
                 acts.extend([Act::Grab(i), Act::Turn(i, x), Act::Free(i)]);
             }
+        }
+        if has_rows(it.info()) {
+            it.sounds().fill = Some(numbers);
+            acts.push(Act::Fill);
         }
     }
 

@@ -316,6 +316,7 @@ impl Program {
                 Act::Turn(i, x) => it.turn(i, x),
                 Act::Free(i) => it.hold(i, false),
                 Act::Press(i) => it.press(i),
+                Act::Fill => it.fill(),
             }
         }
         if it.takes(ASK_RESTART)

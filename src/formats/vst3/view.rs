@@ -165,6 +165,7 @@ impl View {
             match *act {
                 Act::Turn(i, x) => it.show(i, x),
                 Act::Press(i) => it.press(i),
+                Act::Fill => it.fill(),
                 Act::Grab(_) | Act::Free(_) => {}
             }
             let Some(handler) = &handler else { continue };
@@ -174,7 +175,7 @@ impl View {
                     Act::Grab(i) => (handler.table().begin_edit)(handler.this(), it.param(i).n),
                     Act::Turn(i, x) => (handler.table().perform_edit)(handler.this(), it.param(i).n, to_normal(it.param(i), x)),
                     Act::Free(i) => (handler.table().end_edit)(handler.this(), it.param(i).n),
-                    Act::Press(_) => continue, // it is not a knob, so the host is not told
+                    Act::Press(_) | Act::Fill => continue, // it is not a knob, so the host is not told
                 }
             };
         }

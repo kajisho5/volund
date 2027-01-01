@@ -208,6 +208,16 @@ impl Engine {
     pub(crate) fn memory(&self) -> f64 {
         self.core.memory()
     }
+    /// How many samples to play after reset() until the sound is, to the last bit, the same as if it had played from the start of the song.
+    /// None if nobody can promise that. With `moving`, also if knobs moved before. Notes that are held are not in the input, so there is no such number for a product with notes.
+    /// Start at the start of a cell: the product is told the position in the song once in a cell, and in a cell that starts late it is another one
+    pub(crate) fn history(&self, moving: bool) -> Option<usize> {
+        if self.keys.is_some() || self.core.is_hurried() {
+            return None;
+        }
+        let (own, frame) = (self.core.history()?, self.frame.history(moving)?);
+        if moving { own.checked_add(frame.max((self.core.knobs.reach() + 2) * GRID)) } else { Some(own.max(frame)) }
+    }
     /// How many times a broken value came out. Goes back to 0 once asked
     pub(crate) fn take_faults(&mut self) -> u32 {
         std::mem::take(&mut self.faults)
@@ -241,6 +251,10 @@ impl Engine {
     /// Shows the product numbers of [[saved]] that were loaded, from the next cell
     pub(crate) fn deliver(&mut self, all: &[f32]) {
         self.core.deliver(all);
+    }
+    /// The same for a sound that was chosen. Its knobs come on their own, and glide
+    pub(crate) fn choose(&mut self, all: &[f32]) {
+        self.core.choose(all);
     }
     /// The same, right now. For before prepare()
     pub(crate) fn fill(&mut self, all: &[f32]) {

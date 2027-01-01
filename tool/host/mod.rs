@@ -11,6 +11,7 @@ mod buttons;
 mod check;
 mod clap;
 mod fingers;
+mod history;
 pub mod letters;
 mod library;
 mod listen;
@@ -66,7 +67,7 @@ fn open(b: &Bench) -> Done<Verdict> {
 }
 
 /// The checks that compare sound. On silence they would pass without having looked at anything
-const SOUND: [&str; 16] = ["S01", "S02", "S03", "S04", "S05", "S06", "S08", "S09", "S10", "S12", "S13", "S14", "S15", "S17", "S18", "S20"];
+const SOUND: [&str; 17] = ["S01", "S02", "S03", "S04", "S05", "S06", "S08", "S09", "S10", "S12", "S13", "S14", "S15", "S17", "S18", "S20", "S23"];
 
 /// Checks one item, prints the result, and then closes the plug-in. Even if closing crashes, the result stays
 fn examine(path: &Path, code: &str, check: Check, options: Options) -> Done<()> {
@@ -123,7 +124,7 @@ fn read(args: &[OsString]) -> Option<(OsString, &'static str, Check, Options)> {
     }
     let [path, code] = <[OsString; 2]>::try_from(plain).ok()?;
     let open: check::Items = &[("open", open)];
-    let mut items = [open, sound::ITEMS, replay::ITEMS, buttons::ITEMS, fingers::ITEMS, letters::ITEMS, state::ITEMS, songs::ITEMS, safety::ITEMS, window::ITEMS, look::ITEMS, listen::ITEMS, repeat::ITEMS].into_iter().flatten();
+    let mut items = [open, sound::ITEMS, replay::ITEMS, history::ITEMS, buttons::ITEMS, fingers::ITEMS, letters::ITEMS, state::ITEMS, songs::ITEMS, safety::ITEMS, window::ITEMS, look::ITEMS, listen::ITEMS, repeat::ITEMS].into_iter().flatten();
     let (code, check) = items.find(|item| code == item.0)?;
     Some((path, code, *check, options))
 }

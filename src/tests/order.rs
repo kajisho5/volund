@@ -538,6 +538,32 @@ fn order_saved_numbers_come_with_the_knobs_of_the_same_project() {
     same("take numbers", &receive, &spots, || stage.begin(&it, 32));
 }
 
+/// `fill()` and `follow()` in instance.rs, for the numbers of a sound that was chosen. Places: is there something to look at (0), is anyone in the vault (1),
+/// are there numbers of a sound in it (2), the numbers (3; 2 and 3 are plain variables, not compared). They are taken whole, or there is still something to look at.
+/// As above, the turns in which the main thread finds somebody inside are left out
+#[test]
+fn order_nothing_is_left_behind_of_a_chosen_sound() {
+    let numbers = [swap(1, Is(1), 0, Acquire), when(0, 0, write(3, 7, Relaxed)), when(0, 0, write(2, 1, Relaxed)), when(0, 0, write(1, 0, Release))];
+    let fill = [&numbers[..], &[write(0, 1, Release)]].concat();
+    let glance = [swap(1, Is(1), 7, Acquire), when(7, 0, write(1, 0, Release))]; // the window compares the numbers, or the host saves
+    let (then, hasty) = ([&fill[..], &glance].concat(), [&[write(0, 1, Release)][..], &numbers].concat());
+    let look = [
+        read(0, 1, Relaxed), when(1, 1, swap(0, Is(0), 2, Acquire)), when(2, 1, swap(1, Is(1), 3, Acquire)), when(3, 0, read(2, 4, Relaxed)), when(4, 1, read(3, 5, Relaxed)),
+        when(4, 1, write(2, 0, Relaxed)), when(3, 0, write(1, 0, Release)),
+    ];
+    let again = [&look[..], &[when(3, 1, swap(0, Is(1), 6, Relaxed))]].concat();
+    let slips: &[Slip] = &[
+        ("does not look again", &[&then, &look], BOTH), ("tells before the numbers are in", &[&hasty, &again], BOTH),
+    ];
+    check("chosen sound", &[1, 0, 0, 3], &[&then, &again], slips, |memory, kept| kept[0] != 0 || ((memory[2] == 0 || memory[0] == 1) && (kept[4] != 1 || kept[5] == 7)));
+    let (it, mut stage) = Instance::new(Product::of::<super::saved::Learns>());
+    let [_, _, hands, _] = it.spots();
+    let spots = [hands[1], it.vault_spot()];
+    it.sounds().fill = Some(vec![0.25; 5]);
+    same("hand over", &fill, &spots, || it.fill());
+    same("look", &look, &spots, || stage.begin(&it, 32));
+}
+
 /// `turn()` and `follow()` in instance.rs. Places: the state of each knob (0), one of them changed (1), the value (2). A 2 in the state marks a changed value
 #[test]
 fn order_nothing_is_left_behind_of_a_value_moved_in_the_window() {

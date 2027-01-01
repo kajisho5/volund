@@ -2,7 +2,7 @@
 
 use crate::report::{Done, FAILED, OK, Problem, Report, STOPPED, Stop, USAGE};
 use crate::text::{nearest, pick, say, speak_english};
-use crate::{VERSION, check, docs, doctor, explain, forge, library, listen, look, new, process, repeat, temper};
+use crate::{VERSION, check, docs, doctor, explain, forge, gather, library, listen, look, new, process, repeat, temper};
 use std::env;
 use std::ffi::{OsStr, OsString};
 use std::io::{ErrorKind, Write};
@@ -18,7 +18,7 @@ struct Command {
 /// The options of this command only, and its work
 type Does = (fn() -> Vec<Opt>, fn(&Args, &mut Report) -> Done<()>);
 
-const COMMANDS: [Command; 15] = {
+const COMMANDS: [Command; 16] = {
     const fn command(names: &'static [&'static str], ja: &'static str, en: &'static str, does: Option<Does>) -> Command {
         Command { names, about: (ja, en), does }
     }
@@ -28,6 +28,7 @@ const COMMANDS: [Command; 15] = {
         command(&["forge", "build"], "ビルドする", "build every format", Some((forge::options, forge::run))),
         command(&["live", "dev"], "DAW を開いたまま差し替えながら開発する", "develop with the DAW open", None),
         command(&["temper", "test"], "検査する", "test the plug-in", Some((temper::options, temper::run))),
+        command(&["gather"], "いくつもの環境での検査の結果を、製品ごとに並べる", "put the test results of several systems side by side", Some((gather::options, gather::run))),
         command(&["listen"], "音を測る", "measure the sound", Some((listen::options, listen::run))),
         command(&["repeat"], "保存した状態と操作から、同じ音を鳴らし直す", "play a kept sound again and compare it", Some((repeat::options, repeat::run))),
         command(&["look"], "画面を画像にする", "render the window to an image", Some((look::options, look::run))),

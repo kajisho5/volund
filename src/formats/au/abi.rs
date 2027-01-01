@@ -143,6 +143,8 @@ pub const INSTRUMENT_COUNT: u32 = 1000;
 pub const INSPECTOR: u32 = 64_118;
 /// The answer is the place of a `ReplaySwitch` (docs/spec.md 8.3)
 pub const REPLAY_SWITCH: u32 = 64_117;
+/// The answer is the place of a `History` (docs/spec.md 8.4)
+pub const HISTORY: u32 = 64_116;
 /// The name of the class that makes the window, and the place that holds it
 #[cfg(target_os = "macos")]
 pub const COCOA_UI: u32 = 31;

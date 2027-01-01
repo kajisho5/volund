@@ -3,6 +3,7 @@
 use super::scene::{SPEC, Scene, between, changed, example, replaced};
 use super::{errors, read};
 use crate::lock::{FILE, Lock, code, update};
+use crate::text::pick;
 use crate::report::{FAILED, Problem, Report, Stop};
 use std::fs;
 
@@ -188,6 +189,102 @@ fn changes_of_meaning() {
         }
         assert_eq!(expected(&case.refused(&changed("[\"Soft\", \"Hard\"]", "[\"Hard\", \"Soft\"]"))), "Soft is number 1");
     });
+}
+
+/// The numbers of [[saved]] are found by their id, and only if there are as many as before
+#[test]
+fn rows_that_are_saved() {
+    let row = |id: &str, count: usize| format!("\n[[saved]]\nid = \"{id}\"\ncount = {count}\n");
+    let with = |rows: &[String]| format!("{}{}", example(), rows.concat());
+    for git in [true, false] {
+        let case = Case::new(git);
+        case.numbers(&with(&[row("profile", 64), row("times", 1)]));
+        let text = case.scene.text(FILE);
+        assert!(text.ends_with("\n[[saved]]\nid    = \"profile\"\ncount = 64\n\n[[saved]]\nid    = \"times\"\ncount = 1\n"), "{text}");
+
+        let problem = case.refused(&with(&[row("profile", 128), row("times", 1)]));
+        assert_eq!((found(&problem), expected(&problem)), ("count = 128", "count = 64"));
+        assert!(problem.line.is_some() && fix(&problem).contains(pick("新しい id", "new id")), "{}", fix(&problem));
+
+        // one that is gone stays on record, so that its name does not come back with another meaning
+        case.numbers(&with(&[row("times", 1), row("more", 2)]));
+        assert!(case.scene.text(FILE).contains("id    = \"profile\"\ncount = 64\nretired = true\n"));
+        case.refused(&with(&[row("profile", 65)]));
+        case.numbers(&with(&[row("profile", 64), row("times", 1), row("more", 2)]));
+        assert!(!case.scene.text(FILE).contains("retired"));
+
+        // a person can accept it
+        let (lock, report) = case.update(&with(&[row("profile", 128), row("times", 1), row("more", 2)]), true);
+        assert!(lock.is_some() && errors(&report).is_empty() && case.scene.text(FILE).contains("count = 128"));
+    }
+}
+
+/// Both sides of a merge have a row with the same id, or one side has a row that the other never had
+#[test]
+fn rows_in_a_merge() {
+    let row = |count: usize| format!("{}\n[[saved]]\nid = \"profile\"\ncount = {count}\n", example());
+    let case = Case::new(true);
+    let git = |words: &[&str]| case.scene.git(words);
+    case.numbers(example());
+    git(&["branch", "-M", "main"]);
+    git(&["checkout", "-q", "-b", "other"]);
+    case.numbers(&row(128));
+    git(&["checkout", "-q", "-b", "third", "main"]);
+    case.numbers(&before("[[page]]", PAN));
+    git(&["checkout", "-q", "main"]);
+    case.numbers(&row(64)); // this is the one that was released
+    git(&["checkout", "-q", "-f", "other"]);
+    assert!(case.scene.try_git(&["merge", "-q", "main"]).is_err());
+    git(&["checkout", "--theirs", FILE]);
+    for _ in 0..2 {
+        let (_, report) = case.update(&row(64), false);
+        assert!(errors(&report).is_empty(), "{}", report.lines().join("\n"));
+    }
+    assert!(case.record().contains("count = 64\n"));
+    git(&["reset", "-q", "--hard"]);
+
+    // the knobs decide before the rows, also when a person has changed the count since. Here both branches gave the same number to another knob
+    git(&["checkout", "-q", "-b", "fifth", "third~1"]);
+    case.numbers(&before("[[page]]", &width()));
+    git(&["checkout", "-q", "-b", "fourth", "third"]);
+    case.numbers(&format!("{}\n[[saved]]\nid = \"profile\"\ncount = 64\n", before("[[page]]", PAN)));
+    git(&["checkout", "-q", "-f", "fifth"]);
+    assert!(case.scene.try_git(&["merge", "-q", "fourth"]).is_err());
+    git(&["checkout", "--theirs", FILE]);
+    let both = before("[[page]]", &format!("{PAN}\n{}", width()));
+    let number = |case: &Case| case.record().split("[[param]]").find(|one| one.contains("\"pan\"")).unwrap().lines().find(|line| line.starts_with("n ")).unwrap().to_string();
+    let before_it = number(&case);
+    for force in [true, true, false] {
+        case.update(&format!("{both}\n[[saved]]\nid = \"profile\"\ncount = 128\n"), force);
+        assert_eq!(number(&case), before_it);
+    }
+    git(&["reset", "-q", "--hard"]);
+
+    // released, and then removed
+    git(&["checkout", "-q", "-f", "main"]);
+    case.numbers(example());
+    assert!(case.record().contains("retired = true"));
+    git(&["checkout", "-q", "-f", "third"]);
+    let _ = case.scene.try_git(&["merge", "-q", "--no-commit", "--no-ff", "main"]);
+    let (_, report) = case.update(&before("[[page]]", PAN), false);
+    if !errors(&report).is_empty() {
+        git(&["checkout", "--ours", FILE]);
+        case.again(false);
+    }
+    assert!(case.record().contains("id    = \"profile\"\ncount = 64\nretired = true\n"), "{}", case.record());
+}
+
+/// Before the commit everything is free, and nothing is left behind
+#[test]
+fn rows_are_free_until_committed() {
+    let case = Case::new(true);
+    case.numbers(example());
+    for (id, count) in [("profile", 64), ("profile", 32), ("other", 8)] {
+        let (lock, report) = case.update(&format!("{}\n[[saved]]\nid = \"{id}\"\ncount = {count}\n", example()), false);
+        assert!(lock.is_some() && report.problems.is_empty());
+        assert_eq!(case.scene.text(FILE).matches("[[saved]]").count(), 1);
+        assert!(case.scene.text(FILE).ends_with(&format!("id    = \"{id}\"\ncount = {count}\n")));
+    }
 }
 
 #[test]

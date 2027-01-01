@@ -1,11 +1,13 @@
 //! The sounds that have a name: the file, the folder, and which one it is now (docs/spec.md, chapter 10)
 
-use crate::glue::{ParamInfo, PluginInfo};
+use crate::glue::{ParamInfo, PluginInfo, SavedInfo};
 use crate::runtime::state::saved_plain;
+use crate::runtime::vault::defaults;
 use std::ffi::CStr;
 use std::fmt::Write as _;
 use std::fs::{self, File, OpenOptions};
 use std::io::{self, Read, Write as _};
+use std::ops::Range;
 use std::path::{Path, PathBuf};
 
 /// What comes after the dot in the name of the file
@@ -15,6 +17,8 @@ const FORMAT: &str = "1";
 const MOST_BYTES: usize = 256 << 10;
 const MOST_LINES: usize = 8192;
 const MOST_LINE: usize = 1024;
+/// A number of `[[saved]]` that is longer than this is written with an exponent
+const LONG_NUMBER: usize = 15;
 /// How many characters a name can have
 pub const LONGEST: usize = 40;
 /// How many files are listed at most, so that a folder with something else in it does not stop the window
@@ -30,6 +34,8 @@ const DEFAULT: &str = "Default";
 pub struct SoundInfo {
     pub name: &'static str,
     pub values: &'static [(u32, f64)],
+    /// Which row of `[[saved]]`, and its numbers
+    pub saved: &'static [(usize, &'static [f32])],
 }
 
 /// Why the whole file cannot be used
@@ -91,6 +97,11 @@ pub fn value_of(text: &str, steps: &[impl AsRef<str>]) -> Option<f64> {
     if steps.is_empty() { text.parse().ok().filter(|value: &f64| value.is_finite()) } else { steps.iter().position(|step| step.as_ref() == text).map(|i| i as f64) }
 }
 
+/// The numbers in one line of a row of `[[saved]]`, with spaces in between. None if anything else is in it
+pub fn numbers_of(text: &str) -> Option<Vec<f32>> {
+    text.split_ascii_whitespace().map(|one| one.parse().ok().filter(|x: &f32| x.is_finite())).collect()
+}
+
 /// Bypass and Delta are for listening. They are not part of the sound
 pub fn counts(id: &str) -> bool {
     !matches!(id, "volund.bypass" | "volund.delta")
@@ -116,8 +127,41 @@ fn is_device(name: &str) -> bool {
     matches!(name.as_str(), "CON" | "PRN" | "AUX" | "NUL") || numbered(&name)
 }
 
-/// The text of the file. `value` gives the host values
-fn written(info: &PluginInfo, value: impl Fn(usize) -> f64) -> String {
+/// The rows of `[[saved]]` that are part of a sound: which one, and where it is among all the numbers
+fn rows(info: &'static PluginInfo) -> impl Iterator<Item = (usize, Range<usize>)> {
+    let place = |from: &mut usize, one: &SavedInfo| {
+        let own = *from..*from + one.count;
+        *from = own.end;
+        Some((one.preset, own))
+    };
+    info.saved.iter().scan(0, place).enumerate().filter(|(_, (preset, _))| *preset).map(|(i, (_, own))| (i, own))
+}
+/// Does a sound of this product have such rows?
+pub(crate) fn has_rows(info: &PluginInfo) -> bool {
+    info.saved.iter().any(|one| one.preset)
+}
+
+/// A row of numbers, in as many lines as it takes
+fn write_row(text: &mut String, id: &str, numbers: &[f32]) {
+    let mut line = String::new();
+    for x in numbers {
+        // both come back as the same number. The first is easier to read, and the second is short for very small and very large ones
+        let (plain, short) = (format!("{x}"), format!("{x:e}"));
+        let one = if plain.len() <= LONG_NUMBER { plain } else { short };
+        if id.len() + 1 + line.len() + 1 + one.len() > MOST_LINE {
+            let _ = writeln!(text, "{id}={line}");
+            line.clear();
+        }
+        if !line.is_empty() {
+            line.push(' ');
+        }
+        line += &one;
+    }
+    let _ = writeln!(text, "{id}={line}");
+}
+
+/// The text of the file. `value` gives the host values, and `kept` are all the numbers of `[[saved]]`
+fn written(info: &'static PluginInfo, value: impl Fn(usize) -> f64, kept: &[f32]) -> String {
     let mut text = format!("{HEAD}{FORMAT}\nplugin={}\n", text_of(info.id));
     for (i, p) in info.params.iter().enumerate().filter(|(_, p)| counts(p.id)) {
         let plain = saved_plain(p, value(i));
@@ -126,6 +170,7 @@ fn written(info: &PluginInfo, value: impl Fn(usize) -> f64) -> String {
             None => writeln!(text, "{}={plain}", p.id), // as many digits as it takes to come back as the same value
         };
     }
+    rows(info).for_each(|(i, own)| write_row(&mut text, info.saved[i].id, &kept[own]));
     text
 }
 
@@ -251,30 +296,36 @@ impl Sound {
 /// The host values of a sound. None for a knob that is not part of it
 pub(crate) type Values = Vec<Option<f64>>;
 
+/// All the host values, and all the numbers of `[[saved]]` in a row
+pub(crate) type Whole = (Vec<f64>, Vec<f32>);
+
 /// The sound it is now, and the one it was before
 #[derive(Debug)]
 pub(crate) struct Now {
     pub sound: Sound,
-    base: Option<Vec<f64>>, // the host values with which it is as it was loaded. None if they are not known, because a knob had moved when the project was saved
-    before: Option<(Sound, Option<Vec<f64>>, Vec<f64>)>, // the sound, its own values, and the values it had
+    base: Option<Whole>, // what it was as it was loaded. None if that is not known, because something had changed when the project was saved
+    before: Option<(Sound, Option<Whole>, Whole)>, // the sound, what it was as it was loaded, and what it was in the end
+    /// The numbers of a sound that was just chosen, until [`Instance::fill`](crate::runtime::instance::Instance::fill) takes them
+    pub fill: Option<Vec<f32>>,
 }
 
 impl Now {
     pub(crate) fn new(info: &PluginInfo) -> Self {
-        Now { sound: Sound::start(), base: Some(info.params.iter().map(ParamInfo::default_host).collect()), before: None }
+        Now { sound: Sound::start(), base: Some((info.params.iter().map(ParamInfo::default_host).collect(), defaults(info.saved))), before: None, fill: None }
     }
 
-    /// Has a knob moved since it was loaded?
-    pub(crate) fn is_changed(&self, info: &PluginInfo, value: impl Fn(usize) -> f64) -> bool {
-        let moved = |base: &Vec<f64>| info.params.iter().zip(base).enumerate().any(|(i, (p, x))| counts(p.id) && !p.same_host(*x, value(i)));
+    /// Has a knob moved since it was loaded, or a number of it changed? `kept` is only read if the product has such rows
+    pub(crate) fn is_changed(&self, info: &'static PluginInfo, value: impl Fn(usize) -> f64, kept: &[f32]) -> bool {
+        let turned = |base: &[f64]| info.params.iter().zip(base).enumerate().any(|(i, (p, x))| counts(p.id) && !p.same_host(*x, value(i)));
+        let moved = |(values, numbers): &Whole| turned(values) || rows(info).any(|(_, own)| numbers[own.clone()] != kept[own]);
         self.base.as_ref().is_none_or(moved)
     }
 
-    /// The project was loaded with these values
-    pub(crate) fn opened(&mut self, info: &PluginInfo, sound: Option<(Sound, bool)>, values: &[f64]) {
+    /// The project was loaded with these values and numbers
+    pub(crate) fn opened(&mut self, info: &PluginInfo, sound: Option<(Sound, bool)>, values: &[f64], kept: &[f32]) {
         *self = Now::new(info);
         if let Some((sound, changed)) = sound {
-            (self.sound, self.base) = (sound, (!changed).then(|| values.to_vec()));
+            (self.sound, self.base) = (sound, (!changed).then(|| (values.to_vec(), kept.to_vec())));
         }
     }
 
@@ -300,9 +351,10 @@ impl Now {
         all.get(to.rem_euclid(count.max(1)) as usize).cloned()
     }
 
-    /// The values of a sound, and how many lines could not be used
-    pub(crate) fn read(info: &PluginInfo, sound: &Sound) -> Result<(Values, usize), Refusal> {
+    /// The values of a sound, its numbers among all those of `[[saved]]`, and how many lines could not be used
+    pub(crate) fn read(info: &'static PluginInfo, sound: &Sound) -> Result<(Values, Vec<f32>, usize), Refusal> {
         let mut values: Values = info.params.iter().map(|p| counts(p.id).then(|| p.default_host())).collect();
+        let mut numbers = defaults(info.saved);
         let mut skipped = 0;
         match sound.from {
             Origin::Default => {}
@@ -313,53 +365,72 @@ impl Now {
                         *to = p.to_host(*plain);
                     }
                 }
+                for (i, place) in rows(info) {
+                    own.saved.iter().filter(|(row, own)| *row == i && own.len() == place.len()).for_each(|(_, own)| numbers[place.clone()].copy_from_slice(own));
+                }
             }
             Origin::User => {
                 let folder = folder(info).ok_or(Refusal::Unread("there is no folder for it".into()))?;
                 let data = read(&file(&folder, &sound.name))?;
+                let mut found: Vec<_> = rows(info).map(|(i, place)| (info.saved[i].id, place, Some(Vec::new()), 0)).collect();
                 for line in lines(&data, text_of(info.id))? {
+                    if let Some((_, _, all, count)) = found.iter_mut().find(|row| row.0 == line.id) {
+                        *count += 1;
+                        *all = all.take().zip(numbers_of(line.value)).map(|(mut all, more): (Vec<f32>, _)| {
+                            all.extend(more);
+                            all
+                        });
+                        continue;
+                    }
                     let known = info.params.iter().position(|p| p.id == line.id);
                     match known.and_then(|i| Some((i, info.params[i].to_host(value_of(line.value, info.params[i].steps)?)))) {
                         Some((i, x)) => values[i] = values[i].map(|_| x),
                         None => skipped += 1,
                     }
                 }
+                // a row is used as a whole or not at all
+                for (_, place, all, count) in found {
+                    match all.filter(|all| all.len() == place.len()) {
+                        Some(all) => numbers[place].copy_from_slice(&all),
+                        None => skipped += count,
+                    }
+                }
             }
         }
-        Ok((values, skipped))
+        Ok((values, numbers, skipped))
     }
 
-    /// It is that sound from now on. `old` are the values before it, and `new` those after
-    pub(crate) fn became(&mut self, info: &PluginInfo, sound: Sound, old: &[f64], new: Vec<f64>) {
+    /// It is that sound from now on. `old` is what it was before, and `new` what it is after
+    pub(crate) fn became(&mut self, info: &'static PluginInfo, sound: Sound, old: Whole, new: Whole) {
         // Going through several sounds one after the other, what comes back is the one it was before all of them
-        if self.before.is_none() || self.is_changed(info, |i| old[i]) {
-            self.before = Some((self.sound.clone(), self.base.take(), old.to_vec()));
+        if self.before.is_none() || self.is_changed(info, |i| old.0[i], &old.1) {
+            self.before = Some((self.sound.clone(), self.base.take(), old));
         }
         (self.sound, self.base) = (sound, Some(new));
     }
 
     /// What it would go back to: the name, and whether a knob had moved
-    pub(crate) fn way_back(&self, info: &PluginInfo) -> Option<(&str, bool)> {
-        let (sound, base, values) = self.before.as_ref()?;
-        let then = Now { sound: Sound::start(), base: base.clone(), before: None };
-        Some((&sound.name, then.is_changed(info, |i| values[i])))
+    pub(crate) fn way_back(&self, info: &'static PluginInfo) -> Option<(&str, bool)> {
+        let (sound, base, (values, numbers)) = self.before.as_ref()?;
+        let then = Now { sound: Sound::start(), base: base.clone(), before: None, fill: None };
+        Some((&sound.name, then.is_changed(info, |i| values[i], numbers)))
     }
-    /// Goes back. Returns the values it had
-    pub(crate) fn back(&mut self, info: &PluginInfo) -> Option<Values> {
-        let (sound, base, values) = self.before.take()?;
+    /// Goes back. Returns the values and the numbers it had
+    pub(crate) fn back(&mut self, info: &PluginInfo) -> Option<(Values, Vec<f32>)> {
+        let (sound, base, (values, numbers)) = self.before.take()?;
         (self.sound, self.base) = (sound, base);
-        Some(info.params.iter().zip(values).map(|(p, x)| counts(p.id).then_some(x)).collect())
+        Some((info.params.iter().zip(values).map(|(p, x)| counts(p.id).then_some(x)).collect(), numbers))
     }
 
     /// Saves it under this name. From now on it is that sound
-    pub(crate) fn save(&mut self, info: &PluginInfo, name: &str, values: &[f64]) -> io::Result<()> {
+    pub(crate) fn save(&mut self, info: &'static PluginInfo, name: &str, values: &[f64], kept: &[f32]) -> io::Result<()> {
         if !is_name(name) {
             return Err(io::ErrorKind::InvalidInput.into());
         }
         let folder = folder(info).ok_or(io::ErrorKind::NotFound)?;
-        write(&folder, &format!("{name}.{KIND}"), written(info, |i| values[i]).as_bytes())?;
+        write(&folder, &format!("{name}.{KIND}"), written(info, |i| values[i], kept).as_bytes())?;
         // What was before it is done with. From the next sound, this one is what to go back to
-        *self = Now { sound: Sound { from: Origin::User, name: name.into() }, base: Some(values.to_vec()), before: None };
+        *self = Now { sound: Sound { from: Origin::User, name: name.into() }, base: Some((values.to_vec(), kept.to_vec())), before: None, fill: None };
         Ok(())
     }
 }

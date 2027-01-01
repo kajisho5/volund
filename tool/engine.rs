@@ -3,6 +3,7 @@
 use crate::code::step_names;
 use crate::files::{At, Trouble, from};
 use crate::hash::{hex, sha256};
+use crate::json;
 use crate::lock::Lock;
 use crate::project::{Param, Project, Saved};
 use crate::source;
@@ -65,7 +66,7 @@ fn settings(project: &Project, lock: &Lock) -> String {
         out += &format!("param {id:?} {:?} {min:?} {max:?} {default:?} {steps:?} {curve:?} {k:?} {smooth_ms:?} {restart} {frame}\n", lock.numbers.get(id));
     }
     actions.iter().for_each(|action| out += &format!("button {:?} {}\n", action.id, action.hold));
-    saved.iter().for_each(|Saved { id, count, default }| out += &format!("saved {id:?} {count} {default:?}\n"));
+    saved.iter().for_each(|Saved { id, count, default, preset: _, line: _ }| out += &format!("saved {id:?} {count} {default:?}\n"));
     out
 }
 
@@ -158,4 +159,15 @@ pub fn record(package: &Package, engines: &[String], format: &str, (os, cpus): (
         ("products", Value::List(products.collect())),
     ]);
     record.pretty() + "\n"
+}
+
+/// What is known of the sound in this plug-in, from the record next to it (chapter 13). None if there is no record, or if the file is not the one in it
+pub fn of_file(plugin: &Path, id: &str) -> Option<String> {
+    let record = json::read(&fs::read_to_string(place(plugin)).ok()?)?;
+    let file = record.at("file");
+    let binary = fs::read(plugin.parent()?.join(file.at("path").text()?)).ok()?;
+    if file.at("sha256").text() != Some(&hex(&sha256(&binary))) {
+        return None;
+    }
+    record.at("products").list().iter().find(|one| one.at("id").text() == Some(id))?.at("engine").text().map(str::to_string)
 }

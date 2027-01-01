@@ -35,6 +35,12 @@ impl Program {
         command.env_remove("DISPLAY").args(words);
         command
     }
+    /// What was chosen, as it is written down for the next time
+    #[cfg(target_os = "linux")]
+    fn settings(&self) -> String {
+        let all = self.product.files("家").into_iter().filter(|file| file.ends_with("settings"));
+        all.map(|file| std::fs::read_to_string(self.product.path("家").join(file)).unwrap()).collect()
+    }
     fn run(&self, words: &[&str]) -> Said {
         finish(&mut self.command(words))
     }
@@ -141,10 +147,7 @@ fn the_window() {
     // With the keys alone, typed on the keyboard (window 0): from the last column of the row below the window to the one before it, and there the second choice
     #[cfg(target_os = "linux")]
     {
-        let is_chosen = || {
-            let home = program.product.path("家");
-            program.product.files("家").iter().filter(|file| file.ends_with("settings")).any(|file| std::fs::read_to_string(home.join(file)).unwrap().contains("\nmidi=\n"))
-        };
+        let is_chosen = || program.settings().contains("\nmidi=\n");
         assert!(!is_chosen());
         let keys = ["search", "--sync", "--onlyvisible", "--name", "^Worn Blade$", "windowfocus", "key", "--window", "0", "--delay", "150", "shift+Tab", "shift+Tab", "Return", "Down", "Return"];
         let mut hand = Running(Command::new("xdotool").args(keys).env("DISPLAY", &display).spawn().expect("needs xdotool"));
@@ -249,7 +252,8 @@ mod sound {
             let child = program.command(words).env("ALSA_CONFIG_PATH", settings).stderr(Stdio::null()).spawn().unwrap();
             let _running = Running(child);
             let size = || fs::metadata(it.path("out.raw")).map_or(0, |file| file.len());
-            wait("no sound came out", || size() == bytes as u64);
+            // What was chosen is written down right after the sound begins. Ended before that, the next one would begin with the devices from before
+            wait("no sound came out", || size() == bytes as u64 && program.settings().contains("\ninput=tape\n"));
             let program = numbers(&fs::read(it.path("out.raw")).unwrap());
             assert!(program[..2 * late].iter().all(|x| *x == 0.0));
             let differs = program[2 * late..].iter().zip(&plugin).position(|(a, b)| a.to_bits() != b.to_bits());

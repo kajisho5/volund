@@ -5,7 +5,7 @@ use super::notes::fingers;
 use super::*;
 use crate::runtime::keys::Message;
 use crate::effect::GRID;
-use crate::formats::REPLAY_SWITCH;
+use crate::formats::{HISTORY, REPLAY_SWITCH};
 use crate::formats::vst3::{abi, factory_of};
 use crate::runtime::inspect::INSPECTOR;
 use abi::{Answer, Object};
@@ -1615,4 +1615,17 @@ fn vst3_replay_memory_can_be_turned_off_from_outside() {
     });
     call!(ours => unknown.release());
     call!(switch => unknown.release());
+}
+
+/// How far back to start, found in the same way
+#[test]
+fn vst3_tells_how_far_back_to_start() {
+    let host = Host::new(super::history::told(), &[]);
+    host.stop();
+    let past = query::<_, abi::Past>(host.component, HISTORY).unwrap();
+    let inside = call!(past => history());
+    // SAFETY: it lives as long as the plugin
+    let history = unsafe { &*inside };
+    super::history::history_is_told(history, || host.start(48000.0), || host.stop());
+    call!(past => unknown.release());
 }

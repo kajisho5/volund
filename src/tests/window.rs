@@ -105,7 +105,7 @@ fn fresh(rig: &Rig, width: u32, height: u32) -> Vec<u32> {
 }
 pub(super) fn fresh_of(values: &[f64], width: u32, height: u32) -> Vec<u32> {
     let mut screen = Screen::new(&INFO, LIGHT, 1.0, values);
-    screen.name("Default", Now::new(&INFO).is_changed(&INFO, |i| values[i]));
+    screen.name("Default", Now::new(&INFO).is_changed(&INFO, |i| values[i], &[]));
     screen.resize(width as usize, height as usize);
     let mut to = vec![0; (width * height) as usize];
     screen.paint_into(&mut to);

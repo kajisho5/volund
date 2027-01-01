@@ -15,7 +15,7 @@ use std::path::{Path, PathBuf};
 use std::sync::LazyLock;
 
 /// Every item the host looks at, apart from S02 (which looks at the same things at other rates)
-const HOST: &str = "S01,S03,S04,S05,S06,S07,S08,S09,S10,S11,S12,S13,S16,S17,S18,S19,S20,S21,P01,P02,P03,P06,R01,R05,U02,U04";
+const HOST: &str = "S01,S03,S04,S05,S06,S07,S08,S09,S10,S11,S12,S13,S16,S17,S18,S19,S20,S21,S23,P01,P02,P03,P06,R01,R05,U02,U04";
 /// These cannot be seen in plugins not made with VOLUND, or in products that move their knobs themselves
 const REPLAY: [&str; 3] = ["S16", "S17", "S18"];
 /// In plugins not made with VOLUND, the inside of the window cannot be seen either
@@ -267,7 +267,8 @@ fn fails(name: &str, wanted: &str) {
     let buttons: &[&str] = if name.starts_with("button") { &[] } else { &["S19"] };
     let fingers: &[&str] = if name == "touch_unread" { &[] } else { &["S20"] };
     let letters: &[&str] = if name.starts_with("letters") { &[] } else { &["S21"] };
-    assert_eq!(codes(data.at("skipped")), unseen.iter().chain(window).chain(buttons).chain(fingers).chain(letters).chain(UNCOUNTED).copied().collect(), "{}", data.pretty());
+    let history: &[&str] = if name.starts_with("history") { &[] } else { &["S23"] };
+    assert_eq!(codes(data.at("skipped")), unseen.iter().chain(window).chain(buttons).chain(fingers).chain(letters).chain(history).chain(UNCOUNTED).copied().collect(), "{}", data.pretty());
 }
 
 macro_rules! samples {
@@ -280,6 +281,7 @@ macro_rules! samples {
 }
 samples! { GOOD good:
     good "",
+    history "",
     full_scale "",
     writes "",
     button "",
@@ -298,6 +300,7 @@ samples! { BROKEN broken:
     button_uneven "S19",
     button_forgets "P02",
     button_unread "S19",
+    history_short "S23",
     latency "S03",
     latency_setting "S03",
     leaks "R05",
@@ -529,8 +532,8 @@ fn without_validators(scene: &Scene, words: &[&str]) -> Value {
 fn everything() {
     let scene = product("good");
     let data = without_validators(&scene, &[]);
-    let count = 21 + UNCOUNTED.len();
-    assert_eq!(summary(&data), format!("50 checks: {} passed, 0 failed, {count} skipped", 50 - count));
+    let count = 22 + UNCOUNTED.len();
+    assert_eq!(summary(&data), format!("51 checks: {} passed, 0 failed, {count} skipped", 51 - count));
     let skipped = data.at("skipped").list();
     assert_eq!(skipped.len(), count);
     assert!(skipped.iter().any(|one| text(one, "code") == "F01" && text(one, "reason").contains("VOLUND_CLAP_VALIDATOR")));
@@ -543,8 +546,8 @@ fn everything() {
 
 #[test]
 fn the_quick_ones() {
-    let count = 10 + UNCOUNTED.contains(&"R01") as usize;
-    assert_eq!(summary(&without_validators(&product("good"), &["--quick"])), format!("23 checks: {} passed, 0 failed, {count} skipped", 23 - count));
+    let count = 11 + UNCOUNTED.contains(&"R01") as usize;
+    assert_eq!(summary(&without_validators(&product("good"), &["--quick"])), format!("24 checks: {} passed, 0 failed, {count} skipped", 24 - count));
 }
 
 #[test]
