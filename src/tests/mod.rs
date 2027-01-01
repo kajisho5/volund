@@ -45,6 +45,7 @@ mod suite;
 mod taste;
 mod values;
 mod kit;
+mod surface;
 mod view;
 mod vst3;
 mod wire;

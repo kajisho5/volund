@@ -32,7 +32,7 @@
 
 | 場所 | 中身 |
 | --- | --- |
-| `src/lib.rs`・`effect.rs`・`params.rs`・`memory.rs` | 製品が使う API。互換を約束するのは、ここと道具の使い方だけ |
+| `src/lib.rs`・`effect.rs`・`params.rs`・`memory.rs`・`surface.rs` | 製品と、自分の窓に部品を出すプログラムが使う API。互換を約束するのは、ここと道具の使い方だけ |
 | `src/dsp/` | 音の部品（`volund::dsp`）。これも約束する API。1 つ直したら、`src/tests/dsp/` で前と後の数字を比べ、`docs/parts.md` の数字も直す |
 | `src/runtime/`・`src/formats/` | 音の土台（格子、つまみ、共通の枠、記憶、保存）と、CLAP・VST3・AU の口。`src/tests/` は、その試験 |
 | `src/view/`・`src/window/` | 画面の部品と描き方（`unsafe` なし。どの OS でも同じ絵）と、OS ごとの窓。窓の試験は、Linux では Xvfb が要る |
@@ -59,7 +59,7 @@ cargo test --test all                          # コマンド。`cargo test --te
 #   guide    説明書の例と見本が、手順のとおりに作れて、検査に通るか。見本の音が、前と 1 ビットも違わないか
 ```
 
-- `forge` の試験は、5 つの相手のプラグインを全部作る。先に 1 度だけ `rustup target add x86_64-pc-windows-msvc aarch64-pc-windows-msvc x86_64-apple-darwin aarch64-apple-darwin x86_64-unknown-linux-gnu aarch64-unknown-linux-gnu` を流す。
+- `forge` の試験は、5 つの相手のプラグインを全部作る。先に 1 度だけ `rustup target add x86_64-pc-windows-msvc aarch64-pc-windows-msvc x86_64-apple-darwin aarch64-apple-darwin x86_64-unknown-linux-gnu aarch64-unknown-linux-gnu` を流す。`surface` の試験は、ブラウザ用にも作る：`rustup target add wasm32-unknown-unknown`。ページは Node で動かす（Linux だけ）。
 - 音の土台を変えたら、`cargo test --lib --release` も流す（最適化で変わる間違いを見つける）。
 - `src/math/` を変えたら、`cargo test --release --lib every_input -- --ignored --nocapture` も流す（4 コアの PC で 30 分ほど）。答えの指紋（`src/tests/math.rs` の `PRINTS`）が変わるのは、どこかの製品の音が変わるということ。ARM と Windows でも同じ指紋になるか確かめる。
 - ほかの OS だけの所を変えたら、`RUSTFLAGS="--cfg volund_kit" cargo clippy --lib --bin volund --target <相手> -- -D warnings` も流す。

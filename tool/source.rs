@@ -111,6 +111,7 @@ const FILES: &[(&str, &[u8])] = files![
     "runtime/values.rs"
     "runtime/vault.rs"
     "runtime/wire.rs"
+    "surface.rs"
     "view/bar.rs"
     "view/beat.rs"
     "view/button.rs"
@@ -174,7 +175,7 @@ const FILES: &[(&str, &[u8])] = files![
 /// The Cargo.toml of VOLUND as the product sees it
 pub fn manifest() -> String {
     format!(
-        "# Made by volund forge. The contents are inside the volund command\n[package]\nname = \"volund\"\nversion = \"{}\"\nedition = \"2024\"\nrust-version = \"{}\"\n\n[lints.rust]\nunexpected_cfgs = {{ level = \"warn\", check-cfg = [\"cfg(volund_app)\", \"cfg(volund_kit)\", \"cfg(volund_library)\", \"cfg(volund_parts)\", \"cfg(volund_suite)\", \"cfg(volund_windowless)\"] }}\n",
+        "# Made by volund forge. The contents are inside the volund command\n[package]\nname = \"volund\"\nversion = \"{}\"\nedition = \"2024\"\nrust-version = \"{}\"\n\n[features]\ndefault = [\"plugin\"]\nplugin = []\n\n[lints.rust]\nunexpected_cfgs = {{ level = \"warn\", check-cfg = [\"cfg(volund_app)\", \"cfg(volund_kit)\", \"cfg(volund_library)\", \"cfg(volund_parts)\", \"cfg(volund_suite)\", \"cfg(volund_windowless)\"] }}\n",
         env!("CARGO_PKG_VERSION"),
         env!("CARGO_PKG_RUST_VERSION")
     )

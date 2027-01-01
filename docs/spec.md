@@ -2357,7 +2357,7 @@ Included only when you write `[license]`.
 | The saved format, presets, `volund.lock`, records of songs (`tests/states/`) | What 0.1 made can always be read | the same |
 | Numbers | Never change | the same |
 | The message format of the recording switch | Only grows | the same |
-| The API of the `volund` crate (except `glue`), the JavaScript API, `volund.toml` | May change. The changes and how to adapt are written down | Changes only with a new major version |
+| The API of the `volund` crate (except `glue` and `view`), the JavaScript API, `volund.toml` | May change. The changes and how to adapt are written down | Changes only with a new major version |
 | Items of `--json` | Only grow | the same |
 | Everything else (`src/`, the text exchanged with the page) | No promise | No promise |
 
@@ -2510,3 +2510,59 @@ The same can be said on the command line, and the length of the blocks only ther
 - `temper` tests the plugin, which has the same code for the sound. In the automatic tests, a program and a plugin play the same sound through the driver of Linux, and not one bit may differ.
 - Not yet: ASIO, a device used alone, more than two channels, and suites. In a suite, `app` is skipped.
 - Confirmed: on Linux with ALSA, and the program for Windows on Wine, both with the mouse and with the keys. On Windows and macOS themselves, only that it lists the devices, opens its window and ends when that is closed, and on Windows that the keys go to the window, on machines from GitHub. Nobody has listened to it there yet.
+
+## 26. Parts in a window of your own program (`volund::surface`)
+
+A program in Rust can show VOLUND's parts in its own window, and a page can show them in a browser. This is not a plugin: there is no `volund.toml`, no parameter and no DAW. The flow is in the figure of 11.3 in the design document.
+
+```toml
+[dependencies]
+volund = { path = "path/to/volund", default-features = false }   # the folder of VOLUND
+```
+
+```rust
+use volund::draw::*;
+use volund::surface::{DARK, LIGHT, Surface};
+
+let mut level = Surface::new(Level::new("Threshold"), LIGHT, 1.0); // Level is a part of your own (docs/window.md)
+
+level.touch(touch);                          // something happened
+let moves = level.step(seconds);             // true: once more at the next picture
+if let Some(area) = level.paint(&mut pixels) {
+    show(&pixels, area);                     // only this part has changed
+}
+```
+
+| You call | What it does |
+| --- | --- |
+| `Surface::new(part, theme, zoom)` | One part and its picture. `theme` is `LIGHT` or `DARK`. `zoom` is 1 at 100 %, from 0.25 to 8. What is outside is brought into the range |
+| `size()` | Width and height in pixels. Ask before each `paint()`: a part can change its size at any time, and its picture follows |
+| `look(theme, zoom)` | Other colors or another zoom. Everything is painted the next time |
+| `piece()`, `change(work)` | Reads the part, and changes it from outside |
+| `touch(touch)` | The mouse, a finger or the wheel, in pixels at 100 %: divide the places in the window by the zoom. `from`, where the press began, is filled in for you |
+| `key(key, fine)` | true if the part used the key. If not, it is yours |
+| `leave()` | The window lost the focus, or the system took the press away. The press ends, and what may still come of it is ignored |
+| `grabs(at)` | Whether a press here belongs to the part. If not, a finger may scroll what is behind |
+| `turn_off(true)` | Drawn faint, without touches and keys |
+| `hear(sound)` | Sound for a part that shows it |
+| `step(seconds)` | Moves time on. false: nothing has to be done until something happens |
+| `paint(pixels)` | Paints what has changed and says where. `None`: nothing has. `pixels` is the whole picture, row by row, and stays yours from one call to the next. Each is `0xffBBGGRR`, which is red, green, blue and 255 in memory, as a canvas takes it. It panics if there is too little room |
+| `add_typeface(file)` | The bytes of a TrueType or OpenType file (`.ttf`, `.otf`, `.ttc`), for letters that VOLUND does not have. It is asked before the typefaces of the computer (11.6), and of several, the newest first. Call it before the first picture, or `look()` afterwards. false: it cannot be used, because it is cut short or of a kind that is not read. It stays in memory until the program ends |
+
+- **Write `default-features = false`.** It leaves out the feature `plugin`: the sound, the formats and the windows. Without it, the `sin`, `pow` and the other math functions of VOLUND (D16 in the design document) take the place of those of the system in your whole program, and its own numbers can change in the last digit. In a plugin that is what makes the sound the same everywhere.
+- The promise of chapter 21 holds for `volund::surface` and `volund::draw`. `volund::view` is hidden and may change at any time.
+- `Knob`, which goes with a parameter, is only for products. Here the part holds its value itself.
+- One `Surface` is one part. A window with several of them has several, and the program says where they go.
+- A panic in a part is not caught here. In a product it is (11.2), because it would take the DAW down.
+- The same calls give the same picture, in every pixel.
+
+**In a browser.** `cargo build --release --lib --target wasm32-unknown-unknown` builds it without any other tool, after `rustup target add wasm32-unknown-unknown`. It needs `default-features = false`, since nothing else of VOLUND can be built for a browser. That the picture is right in a browser says nothing about the sound.
+
+- The file asks for nothing from the page. The page calls the functions you write, and copies the pixels to a canvas.
+- There are no typefaces of the computer. Letters that are neither in VOLUND nor in a typeface from `add_typeface()` are shown as □. WOFF and WOFF2 cannot be read.
+- A panic ends the page's program.
+
+[examples/surface](../examples/surface) is a whole example: one control as a program that writes its pictures to files, and as a page. The page takes 264 KB, with the letters of Europe.
+
+- Confirmed: in the automatic tests on Linux, both are built outside of the repository, and 8 pictures are compared: pressed and dragged, without the focus, in the dark colors, at 200 %, in another size and with Japanese letters. Not one value differs. The page is run with Node there. On Windows and macOS, only the program is run. In Chromium on Linux it was also tried by hand, with the mouse, in both colors and with a typeface. Other browsers and phones have not been tried.
+- Not yet: text from an input method, the middle and right mouse buttons, and what a screen reader needs.

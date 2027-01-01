@@ -28,21 +28,32 @@
 //! volund::plugin!(PlainGain);
 //! ```
 
+#[cfg(all(target_family = "wasm", feature = "plugin"))]
+compile_error!("for a browser, only the parts of the window can be built: write default-features = false for volund in Cargo.toml (docs/spec.md, chapter 26)");
+
 // A panic in the product could not be caught and would take the DAW down with it
-#[cfg(panic = "abort")]
+#[cfg(all(panic = "abort", feature = "plugin"))]
 compile_error!("VOLUND does not work with panic = \"abort\" in Cargo.toml: remove it");
 
 #[cfg(any(test, volund_app))]
 mod app;
+#[cfg(feature = "plugin")]
 pub mod dsp;
+#[cfg(feature = "plugin")]
 mod effect;
+#[cfg(feature = "plugin")]
 mod foreign;
+#[cfg(feature = "plugin")]
 mod formats;
+#[cfg(feature = "plugin")]
 mod job;
 #[cfg(any(test, volund_library, volund_parts))]
 mod library;
+#[cfg(feature = "plugin")]
 mod math;
+#[cfg(feature = "plugin")]
 mod memory;
+#[cfg(feature = "plugin")]
 mod params;
 #[cfg(all(volund_kit, target_os = "linux"))]
 #[path = "platform/linux.rs"]
@@ -50,20 +61,28 @@ mod platform;
 #[cfg(all(volund_kit, windows))]
 #[path = "platform/windows.rs"]
 mod platform;
+#[cfg(feature = "plugin")]
 mod runtime;
+pub mod surface;
 #[cfg(test)]
 mod tests;
-/// Products use `draw`. The rest may still change
+/// Products use `draw`, and programs `surface`. The rest may still change
 #[doc(hidden)]
 pub mod view;
+#[cfg(feature = "plugin")]
 mod window;
 
+#[cfg(feature = "plugin")]
 #[doc(hidden)]
 pub mod glue;
 
+#[cfg(feature = "plugin")]
 pub use effect::{Block, Context, Cut, Effect, GRID, MAX_CHANNELS, Note, Pedal, PedalKind, Program, Setup, Touch, Transport};
+#[cfg(feature = "plugin")]
 pub use job::{Job, Mix};
+#[cfg(feature = "plugin")]
 pub use memory::{Buffer, Number};
+#[cfg(feature = "plugin")]
 pub use params::{Button, Choice, Level, Output, Range, Readout, Saved, Shown, Sidechain, Steps, Writable, gain};
 
 /// Brings in what is made from `volund.toml`: the set of parameters (`Params`) and the types of the steps.
@@ -178,12 +197,15 @@ macro_rules! suite {
 /// What a part of your own for the window brings in all at once (`own` in a `[[place]]`, docs/window.md)
 pub mod draw {
     pub use crate::view::motion::Spring;
-    pub use crate::view::piece::{Change, Key, Knob, Phase, Piece, Sound, Touch};
-    pub use crate::view::sheet::{ALARM, BOLD, FAINT, GROUND, HINT, INK, MARKS, NAME, PLAIN, SOFT, Sheet, Side, THIN, TITLE, UNIT, VALUE};
-    pub use crate::view::{Area, Point, at};
+    #[cfg(feature = "plugin")]
+    pub use crate::view::own::Knob;
+    pub use crate::view::piece::{Change, Key, Phase, Piece, Sound, Touch};
+    pub use crate::view::sheet::{ALARM, BOLD, FAINT, GROUND, HINT, INK, MARKS, NAME, PLAIN, SOFT, Shade, Sheet, Side, THIN, TITLE, UNIT, VALUE, wide};
+    pub use crate::view::{Area, Point, Type, at};
 }
 
 /// What the code of a product brings in all at once
+#[cfg(feature = "plugin")]
 pub mod prelude {
     pub use crate::{Block, Buffer, Choice, Context, Cut, Effect, GRID, Job, Level, Note, Pedal, PedalKind, Range, Setup, Touch, Transport, gain};
 }

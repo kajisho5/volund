@@ -21,7 +21,7 @@ Linux で窓の試験を流すときは、`xvfb` も要ります。
 試験は、全部の OS のプラグインを作ります。初めに 1 度だけ相手を足してから、下の 2 つを流してください。
 
 ```bash
-rustup target add x86_64-pc-windows-msvc aarch64-pc-windows-msvc x86_64-apple-darwin aarch64-apple-darwin x86_64-unknown-linux-gnu aarch64-unknown-linux-gnu
+rustup target add x86_64-pc-windows-msvc aarch64-pc-windows-msvc x86_64-apple-darwin aarch64-apple-darwin x86_64-unknown-linux-gnu aarch64-unknown-linux-gnu wasm32-unknown-unknown
 cargo clippy --all-targets -- -D warnings
 cargo test
 ```

@@ -2357,7 +2357,7 @@ dist/1.2.0/
 | 保存の形式、プリセット、`volund.lock`、曲の記録（`tests/states/`） | 0.1 で作ったものを、ずっと読める | 同じ |
 | 番号 | 変わらない | 同じ |
 | 録音スイッチの連絡の形 | 足すだけ | 同じ |
-| `volund` クレートの API（`glue` を除く）、JavaScript の API、`volund.toml` | 変わることがある。変更点と直し方を書く | 大きいバージョンを上げるときだけ変える |
+| `volund` クレートの API（`glue` と `view` を除く）、JavaScript の API、`volund.toml` | 変わることがある。変更点と直し方を書く | 大きいバージョンを上げるときだけ変える |
 | `--json` の項目 | 足すだけ | 同じ |
 | それ以外（`src/`、ページとのやり取りの文字） | 約束しない | 約束しない |
 
@@ -2510,3 +2510,59 @@ volund forge --format app --target windows macos linux # または全部
 - `temper` が調べるのはプラグインのほう。音のコードは同じ。自動の試験では、Linux のドライバーを通して、プログラムとプラグインに同じ音を鳴らさせ、1 ビットも違わないことを確かめる。
 - まだないもの：ASIO、機器の独占、3 チャンネル以上、まとまり。まとまりでは、`app` は飛ばす。
 - 確かめたこと：Linux の ALSA。Windows 用のプログラムを Wine で。どちらも、マウスでもキーでも。Windows と macOS そのものでは、GitHub の PC で、機器の一覧を出す、窓を開く、閉じると終わる、の所まで。Windows では、キーが中の窓に届くことも。耳で聴いた人はまだいない。
+
+## 26. 自分のプログラムの窓に部品を出す（`volund::surface`）
+
+Rust のプログラムは、自分の窓に VOLUND の部品を出せる。ページなら、ブラウザに出せる。プラグインではないので、`volund.toml` も、つまみの番号も、DAW もない。流れは、設計書 11.3 の図にある。
+
+```toml
+[dependencies]
+volund = { path = "path/to/volund", default-features = false }   # VOLUND のフォルダ
+```
+
+```rust
+use volund::draw::*;
+use volund::surface::{DARK, LIGHT, Surface};
+
+let mut level = Surface::new(Level::new("Threshold"), LIGHT, 1.0); // Level は自作の部品（docs/ja/window.md）
+
+level.touch(touch);                          // 何かが起きた
+let moves = level.step(seconds);             // true：次のコマで、もう 1 度
+if let Some(area) = level.paint(&mut pixels) {
+    show(&pixels, area);                     // 変わったのは、ここだけ
+}
+```
+
+| 呼ぶもの | すること |
+| --- | --- |
+| `Surface::new(part, theme, zoom)` | 部品 1 つと、その絵。`theme` は `LIGHT` か `DARK`。`zoom` は 100 % で 1、0.25〜8。外れた値は、範囲の中に入れる |
+| `size()` | 幅と高さ（画素）。`paint()` の前に毎回聞く。部品はいつでも大きさを変えられ、絵もそれに合わせる |
+| `look(theme, zoom)` | 色か大きさを変える。次に全部を塗る |
+| `piece()`、`change(work)` | 部品を読む。外から変える |
+| `touch(touch)` | マウス・指・ホイール。100 % での画素で渡す（窓での場所を、拡大率で割る）。押し始めた場所の `from` は、ここで埋める |
+| `key(key, fine)` | 部品がキーを使ったら true。使わなければ、プログラムのもの |
+| `leave()` | 窓からフォーカスが外れた、またはシステムが操作を取り上げた。押している操作を終え、その続きが来ても無視する |
+| `grabs(at)` | ここを押したら部品のものか。違うなら、指で後ろをスクロールしてよい |
+| `turn_off(true)` | 薄く描き、マウスもキーも受け付けない |
+| `hear(sound)` | 音を見せる部品に、音を渡す |
+| `step(seconds)` | 時間を進める。false なら、何かが起きるまで何もしなくてよい |
+| `paint(pixels)` | 変わった所を塗り、それがどこかを返す。`None` は、何も変わっていない。`pixels` は絵の全体で、上の行から順に並ぶ。次に呼ぶまで、そのまま持っておく。1 つは `0xffBBGGRR` で、メモリでは赤・緑・青・255 の順。canvas にそのまま渡せる。足りないと panic する |
+| `add_typeface(file)` | VOLUND が持たない文字のための、TrueType か OpenType のファイルの中身（`.ttf`・`.otf`・`.ttc`）。パソコンの書体（11.6）より先に使い、いくつもあれば新しいものから使う。最初の絵の前に呼ぶか、後で `look()` を呼ぶ。false なら使えない。途中で切れているか、読めない種類のもの。プログラムが終わるまで、メモリに残る |
+
+- **`default-features = false` と書く。** `plugin` という機能、つまり音・形式・窓を外す。書かないと、VOLUND の `sin`・`pow` などの計算の関数（設計書の D16）が、プログラム全体で OS のものに置き換わり、プログラム自身の計算の最後の桁が変わりうる。プラグインでは、それが、どこでも同じ音になる理由。
+- 21 章の約束は、`volund::surface` と `volund::draw` にだけ当てはまる。`volund::view` は隠してあり、いつでも変わりうる。
+- つまみの番号と結び付く `Knob` は、製品だけのもの。ここでは、部品が自分で値を持つ。
+- `Surface` 1 つが部品 1 つ。部品がいくつもある窓は、`Surface` をいくつも持ち、置く場所はプログラムが決める。
+- 部品の panic は、ここでは止めない。製品の中では止める（11.2）。DAW を巻き込むため。
+- 同じ呼び方をすれば、どの画素も同じ絵になる。
+
+**ブラウザで。** `rustup target add wasm32-unknown-unknown` のあと、`cargo build --release --lib --target wasm32-unknown-unknown` で作れる。ほかの道具は要らない。VOLUND のほかの部分はブラウザ用に作れないので、`default-features = false` が要る。ブラウザで絵が正しくても、音については何も言えない。
+
+- できたファイルは、ページに何も求めない。ページは、自分で書いた関数を呼び、画素を canvas に写す。
+- パソコンの書体は使えない。VOLUND にも、`add_typeface()` の書体にもない文字は □ になる。WOFF と WOFF2 は読めない。
+- panic すると、ページのプログラムが止まる。
+
+[examples/surface](../../examples/surface) に、見本が丸ごとある。1 つの部品を、絵をファイルに書くプログラムとしても、ページとしても動かす。ページのファイルは、ヨーロッパの文字を含めて 264 KB。
+
+- 確かめたこと：Linux での自動の試験が、両方をリポジトリの外で作り、8 枚の絵を比べる。押して引いたとき、フォーカスが外れたとき、暗い色、200 %、別の大きさ、日本語の文字など。値は 1 つも違わない。そこでは、ページを Node で動かす。Windows と macOS では、プログラムだけを動かす。Linux の Chromium では、手でも試した。マウス、両方の色、書体の読み込み。ほかのブラウザとスマートフォンは、試していない。
+- まだないもの：変換して打つ文字、マウスの中・右のボタン、画面の読み上げに要る情報。

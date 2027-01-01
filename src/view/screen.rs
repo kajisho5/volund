@@ -16,7 +16,8 @@ use crate::view::note::{Note, Topic};
 use crate::runtime::taste::{CYCLE, Wave};
 use crate::runtime::wire::News;
 use crate::view::parts::{Face, Heard, Kind, LINE as ROW, MARGIN, Mood, Paper, Pose, Press, Shows, Typing};
-use crate::view::piece::{Change, Key, Knob, Phase, Piece, Sound, Touch, far};
+use crate::view::own::Knob;
+use crate::view::piece::{Change, Key, Phase, Piece, Sound, Touch, far};
 use crate::view::sheet::{DARK, GROUND, HINT, INK, LIGHT, NAME, Side, THIN, Theme};
 
 #[cfg(any(windows, target_os = "macos", test))]
