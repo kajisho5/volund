@@ -283,7 +283,7 @@ pub enum What {
 #[derive(Clone, Copy, Debug)]
 #[allow(missing_docs)]
 pub struct OwnInfo {
-    pub name: &'static str, // the path written in volund.toml
+    pub name: &'static str, // the path written in volund.toml. For a part of VOLUND, "volund." and its `look`: no path has a dot in it
     pub make: fn(&[Knob]) -> Box<dyn Piece>,
     pub params: &'static [u32], // the knobs it moves. Up to 16, and up to 24 for a curve of VOLUND itself
     pub readout: Option<usize>, // what it hears
@@ -291,15 +291,15 @@ pub struct OwnInfo {
 impl OwnInfo {
     /// Whether it draws another picture at another sample rate, even if it hears nothing
     pub(crate) fn needs_rate(&self) -> bool {
-        self.name == "eq"
+        self.name == "volund.eq"
     }
     /// Whether keys are played in it. Then it shows the keys that are held, too
     pub(crate) fn plays(&self) -> bool {
-        self.name == "keyboard"
+        self.name == "volund.keyboard"
     }
     /// Whether the keys of the computer reach it although it moves no knob
     pub(crate) fn takes_keys(&self) -> bool {
-        self.name == "compare"
+        self.name == "volund.compare"
     }
 }
 

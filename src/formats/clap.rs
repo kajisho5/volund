@@ -730,7 +730,7 @@ static PARAMS: abi::Params = abi::Params {
                         me.turn(&mut sound.stage, param, value);
                     }
                 }
-                sound.stage.follow(&me.unit.it);
+                sound.stage.follow(&me.unit.it, false);
                 me.send_writes(&mut sound.stage, to, 0);
             }
         }

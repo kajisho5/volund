@@ -217,7 +217,7 @@ fn put(place: &Place, number: &dyn Fn(&str) -> i64) -> String {
         Put::Curve { curve, params, readout } => {
             let params: Vec<_> = params.iter().map(|id| number(id)).collect();
             let wide = curve.widths().map_or(0.0, |widths| width.map_or(widths.0, |width| width as f32));
-            format!("Own(volund::glue::OwnInfo {{ name: {:?}, make: |{}| {}, params: &{params:?}, readout: {readout:?} }})", curve.name(), if params.is_empty() { "_" } else { "knobs" }, made(curve, wide))
+            format!("Own(volund::glue::OwnInfo {{ name: \"volund.{}\", make: |{}| {}, params: &{params:?}, readout: {readout:?} }})", curve.name(), if params.is_empty() { "_" } else { "knobs" }, made(curve, wide))
         }
     };
     format!("                volund::glue::PlaceInfo {{ what: volund::glue::What::{what}, at: ({x:?}, {y:?}), scale: {scale:?}, width: {width:?}, page: {page:?} }},\n")

@@ -54,7 +54,7 @@ fn desk(name: &'static str, make: fn(&[Knob]) -> Box<dyn Piece>, params: &'stati
     Desk::new(placed(*INFO, vec![put(What::Own(OwnInfo { name, make, params, readout: None }), 0.0, 0.0)]))
 }
 fn an_eq() -> Desk {
-    desk("eq", |knobs| eq(knobs, BANDS, 728.0), &[0, 1, 2, 3])
+    desk("volund.eq", |knobs| eq(knobs, BANDS, 728.0), &[0, 1, 2, 3])
 }
 fn a_compressor() -> Desk {
     desk("compressor", |knobs| compressor(knobs, Some(2)), &[4, 5, 6])
@@ -181,7 +181,7 @@ fn curve_a_cut_that_rests_outside_of_the_picture() {
 #[test]
 fn curve_a_shelf_follows_the_finger() {
     const SHELF: &[Band] = &[Band { bend: Bend::LowShelf, hz: 0, gain: Some(1), q: Width::Fixed(0.7) }];
-    let mut desk = desk("eq", |knobs| eq(knobs, SHELF, 728.0), &[1, 2]);
+    let mut desk = desk("volund.eq", |knobs| eq(knobs, SHELF, 728.0), &[1, 2]);
     desk.touch(Phase::Down, x_of(1000.0), 100.0);
     desk.touch(Phase::Move, x_of(1000.0), 72.0); // 6 dB up
     close(desk.plain(GAIN), 12.0, 0.02);
@@ -214,7 +214,7 @@ fn curve_the_line_follows_the_sample_rate() {
 #[test]
 fn curve_a_q_of_zero() {
     const ONE: &[Band] = &[Band { bend: Bend::LowCut, hz: 0, gain: None, q: Width::Knob(1) }];
-    let mut desk = desk("eq", |knobs| eq(knobs, ONE, 728.0), &[0, 6]); // the knee runs from 0
+    let mut desk = desk("volund.eq", |knobs| eq(knobs, ONE, 728.0), &[0, 6]); // the knee runs from 0
     desk.set(KNEE, 0.0);
     desk.key(Key::Tab, false);
     desk.key(Key::Char(']'), false);
@@ -225,7 +225,7 @@ fn curve_a_q_of_zero() {
 #[test]
 fn curve_every_knob_of_8_bands_is_seen() {
     const MANY: &[u32] = &[0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 0, 1];
-    let desk = desk("eq", |knobs| eq(knobs, BANDS, 728.0), MANY);
+    let desk = desk("volund.eq", |knobs| eq(knobs, BANDS, 728.0), MANY);
     let place = desk.screen.face.place(0).unwrap();
     assert_eq!(&place.params[..place.count as usize], MANY);
 }
@@ -345,7 +345,7 @@ fn played(acts: &[Act]) -> Vec<(u8, Option<f32>)> {
 }
 fn a_keyboard(wide: f32) -> Desk {
     let make: fn(&[Knob]) -> Box<dyn Piece> = if wide == 728.0 { |_| keyboard(728.0) } else { |_| keyboard(182.0) };
-    desk("keyboard", make, &[])
+    desk("volund.keyboard", make, &[])
 }
 const fn white(n: u8) -> f32 {
     26.0 * n as f32 + 13.0
@@ -458,7 +458,7 @@ fn keyboard_has_no_gaps() {
 /// A and B say what they want, with the mouse and with the keys. Whoever holds the values does it
 #[test]
 fn compare_asks_for_the_other_side() {
-    let mut desk = desk("compare", |_| compare(), &[]);
+    let mut desk = desk("volund.compare", |_| compare(), &[]);
     let ask = |desk: &mut Desk, x: f32| {
         desk.touch(Phase::Down, x, 16.0);
         desk.touch(Phase::Up, x, 16.0);

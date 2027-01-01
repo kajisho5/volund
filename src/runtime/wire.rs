@@ -178,6 +178,9 @@ impl Watch {
             [of(wire.hears[0], SOUND), of(wire.hears[1], SOUND), of(count > 0, SOUND / GRID * count)]
         });
         let from = rings.each_ref().map(|ring| ring.done.load(Ordering::Acquire));
+        if !wire.is_watched() {
+            wire.light(Lit::default()); // from an earlier window. What is held now comes with the next block
+        }
         wire.eyes.fetch_add(1, Ordering::Release);
         let news = News { shown: vec![Vec::new(); count], ..News::default() };
         Watch { wire: Arc::clone(wire), from, raw: Vec::new(), more: Vec::new(), news, idle: 0.0 }

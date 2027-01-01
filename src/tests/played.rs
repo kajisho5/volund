@@ -18,12 +18,12 @@ use crate::view::piece::Piece;
 use std::sync::LazyLock;
 
 fn what(name: &'static str) -> What {
-    let make: fn(&[Knob]) -> Box<dyn Piece> = if name == "keyboard" { |_| keyboard(182.0) } else { |_| compare() };
+    let make: fn(&[Knob]) -> Box<dyn Piece> = if name == "volund.keyboard" { |_| keyboard(182.0) } else { |_| compare() };
     What::Own(OwnInfo { name, make, params: &[], readout: None })
 }
 /// An instrument with a keyboard in its window
 pub(super) fn with_keys() -> &'static PluginInfo {
-    static INFO: LazyLock<&'static PluginInfo> = LazyLock::new(|| placed(&SYNTH, vec![put(what("keyboard"), 0.0, 0.0)]));
+    static INFO: LazyLock<&'static PluginInfo> = LazyLock::new(|| placed(&SYNTH, vec![put(what("volund.keyboard"), 0.0, 0.0)]));
     *INFO
 }
 
@@ -111,7 +111,7 @@ fn played_after_very_many_presses() {
     assert_eq!(next(LAST - 1, 1), (1, Some(true), false));
 }
 
-/// Through the whole core: also out of rest, over a restart, and with the same key from the host
+/// Through the whole core: also out of rest, and over a restart
 #[test]
 fn played_reaches_the_sound() {
     let mut stand = Stand::new();
@@ -142,6 +142,55 @@ fn played_reaches_the_sound() {
     it.finger(60, Some(1.0));
 }
 
+/// Without any sound in between, a key would go down and up at the same moment. So it waits for a block with sound in it
+#[test]
+fn played_while_the_host_only_looks() {
+    let mut stand = Stand::new();
+    stand.start();
+    stand.it.finger(60, Some(0.5));
+    stand.stage.follow(&stand.it, false); // what CLAP does in flush()
+    stand.it.finger(60, None);
+    stand.stage.follow(&stand.it, false);
+    stand.stage.begin(&stand.it, 0);
+    stand.stage.end(&stand.it);
+    assert_eq!(stand.block(&[]), [Told::On(0, 60)]);
+    assert_eq!(stand.block(&[]), [Told::Off(0, 60)]);
+}
+
+/// The host clears the sound. A key that is still down sounds again, and one that was released does not
+#[test]
+fn played_over_a_reset() {
+    for (before, after, want) in [(true, true, vec![Told::On(0, 60)]), (true, false, vec![]), (false, true, vec![Told::On(0, 60)])] {
+        let mut stand = Stand::new();
+        stand.start();
+        if before {
+            stand.it.finger(60, Some(0.5));
+            stand.block(&[]);
+        }
+        stand.it.finger(60, after.then_some(0.5));
+        stand.stage.reset(&stand.it);
+        wipe();
+        assert_eq!(stand.block(&[]), want, "{before} {after}");
+        assert_eq!(stand.block(&[]), []);
+        stand.it.finger(60, None);
+        assert_eq!(stand.block(&[]), if after { vec![Told::Off(0, 60)] } else { vec![] });
+    }
+}
+
+/// The same key from the host is one key, as with two keyboards on one channel: whoever lets go first ends it, and nothing hangs
+#[test]
+fn played_together_with_the_host() {
+    let mut stand = Stand::new();
+    stand.start();
+    let (on, off) = (Message::On { channel: 0, key: 60, force: 1.0, id: -1 }, Message::Off { channel: Some(0), key: Some(60), force: 0.5 });
+    assert_eq!(stand.block(&[on]), [Told::On(0, 60)]);
+    stand.it.finger(60, Some(0.5));
+    assert_eq!(stand.block(&[]), [Told::Off(0, 60), Told::On(0, 60)]);
+    stand.it.finger(60, None);
+    assert_eq!(stand.block(&[]), [Told::Off(0, 60)]);
+    assert_eq!(stand.block(&[off]), []);
+}
+
 /// The window sees which keys are held, wherever they come from, and that they are let go
 #[test]
 fn played_keys_light_up_in_the_window() {
@@ -163,9 +212,14 @@ fn played_keys_light_up_in_the_window() {
     stand.block(&[Message::Off { channel: Some(0), key: Some(36), force: 0.5 }]);
     assert_eq!(lit(&mut watch), [127]);
     stand.it.deactivate(&mut stand.stage);
+    assert_eq!(lit(&mut watch), [], "there is no sound any more");
     stand.start();
-    stand.block(&[]);
-    assert_eq!(lit(&mut watch), []);
+    stand.block(&[on(0, 40)]);
+    assert_eq!(lit(&mut watch), [40]);
+    // let go while the window is closed, and then the host stops asking for sound
+    drop(watch);
+    stand.block(&[Message::Off { channel: Some(0), key: Some(40), force: 0.5 }]);
+    assert_eq!(lit(&mut stand.it.watch().unwrap()), []);
 }
 
 /// A real window in a real host: a click plays, B starts as A, each keeps its own knobs, and closing the window does not lose the other one
@@ -174,7 +228,7 @@ fn played_in_a_window() {
     let _server = Server::start();
     let _home = Home::new();
     let info = leak(PluginInfo { ui: crate::glue::UiInfo { size: Some((400, 300)), ..with_keys().ui }, ..*with_keys() });
-    let info = placed(info, vec![put(what("keyboard"), 0.0, 0.0), put(what("compare"), 0.0, 200.0)]);
+    let info = placed(info, vec![put(what("volund.keyboard"), 0.0, 0.0), put(what("volund.compare"), 0.0, 200.0)]);
     let mut peer = Peer::new();
     let mut rig = Rig::new(Product { info, create: make::<Scribe<false>> }, &[], 48000.0, 0);
     let level = info.params.iter().position(|p| p.n == LEVEL).unwrap();

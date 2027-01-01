@@ -197,6 +197,32 @@ fn sounds_the_list_and_the_order() {
     assert_eq!(Now::all(&OWN).iter().filter(|sound| sound.name == "Default").count(), 1);
 }
 
+/// A and B each have their own way back
+#[test]
+fn sounds_the_way_back_of_a_and_b() {
+    let info = &WITH;
+    let turned = |level: f64| {
+        let mut values = defaults(info);
+        values[LEVEL as usize - 1] = level;
+        (values, Vec::new())
+    };
+    let level = |back: Option<(Vec<Option<f64>>, Vec<f32>)>| back.unwrap().0[LEVEL as usize - 1].unwrap();
+    let mut now = Now::new(info);
+    now.became(info, of(Origin::Product, "Air"), turned(0.1), turned(0.2));
+    assert!(now.switch(info, false, turned(0.2)).is_none(), "it is A already");
+    assert!(now.switch(info, true, turned(0.2)).is_none(), "B begins as A");
+    assert_eq!(now.way_back(info), Some(("Default", true)), "a copy in every way");
+    now.became(info, of(Origin::Product, "Zero"), turned(0.3), turned(0.4));
+    assert_eq!(now.way_back(info), Some(("Air", true)));
+    assert_eq!(level(now.switch(info, false, turned(0.4))), 0.2);
+    assert_eq!((now.sound.name.as_ref(), now.way_back(info)), ("Air", Some(("Default", true))));
+    assert_eq!(level(now.back(info)), 0.1);
+    assert_eq!(level(now.switch(info, true, turned(0.1))), 0.4);
+    assert_eq!(level(now.back(info)), 0.3);
+    now.copy(turned(0.3));
+    assert_eq!((level(now.switch(info, false, turned(0.3))), now.sound.name.as_ref()), (0.3, "Air"));
+}
+
 /// When going through several sounds, what comes back is how it was before all of them
 #[test]
 fn sounds_the_way_back() {

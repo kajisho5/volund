@@ -304,18 +304,21 @@ pub(crate) type Whole = (Vec<f64>, Vec<f32>);
 pub(crate) struct Now {
     pub sound: Sound,
     base: Option<Whole>, // what it was as it was loaded. None if that is not known, because something had changed when the project was saved
-    before: Option<(Sound, Option<Whole>, Whole)>, // the sound, what it was as it was loaded, and what it was in the end
+    before: Option<Before>,
     /// The numbers of a sound that was just chosen, until [`Instance::fill`](crate::runtime::instance::Instance::fill) takes them
     pub fill: Option<Vec<f32>>,
     /// Is B heard, and not A? Lives as long as the plugin, and is not in the project
     pub second: bool,
     other: Option<Side>, // the one that is not heard. None until there is a difference to speak of
 }
+/// The sound, what it was as it was loaded, and what it was in the end
+type Before = (Sound, Option<Whole>, Whole);
 /// A or B, while the other one is heard
 #[derive(Debug)]
 struct Side {
     sound: Sound,
     base: Option<Whole>,
+    before: Option<Before>,
     whole: Whole,
 }
 
@@ -439,14 +442,18 @@ impl Now {
             return None;
         }
         self.second = second;
-        let other = self.other.replace(Side { sound: self.sound.clone(), base: self.base.clone(), whole })?;
-        (self.sound, self.base) = (other.sound, other.base);
+        let now = self.side(whole);
+        let other = self.other.replace(now)?;
+        (self.sound, self.base, self.before) = (other.sound, other.base, other.before);
         let (values, numbers) = other.whole;
         Some((info.params.iter().zip(values).map(|(p, x)| counts(p.id).then_some(x)).collect(), numbers))
     }
     /// Makes the one that is not heard the same as the one that is
     pub(crate) fn copy(&mut self, whole: Whole) {
-        self.other = Some(Side { sound: self.sound.clone(), base: self.base.clone(), whole });
+        self.other = Some(self.side(whole));
+    }
+    fn side(&self, whole: Whole) -> Side {
+        Side { sound: self.sound.clone(), base: self.base.clone(), before: self.before.clone(), whole }
     }
 
     /// Saves it under this name. From now on it is that sound

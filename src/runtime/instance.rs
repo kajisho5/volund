@@ -409,6 +409,7 @@ impl Instance {
             }
         }
         self.active.store(false, Ordering::Relaxed);
+        self.darken();
     }
 
     /// It panicked while computing sound. Until the next activate(), it makes no more sound
@@ -417,7 +418,15 @@ impl Instance {
         stage.engine.hang_up();
         self.active.store(false, Ordering::Relaxed);
         self.failed.store(true, Ordering::Relaxed);
+        self.darken();
         self.ask(ASK_REPORT);
+    }
+
+    /// There is no sound any more, so no key is held in the window
+    fn darken(&self) {
+        if let Some(wire) = &self.wire {
+            wire.light(Default::default());
+        }
     }
 
     // ---- values and saving ----
@@ -573,13 +582,14 @@ impl Stage {
             self.receive(it, now);
         }
         if it.handed.load(Ordering::Relaxed) {
-            self.follow(it);
+            self.follow(it, frames > 0);
         }
     }
 
-    /// Brings what was moved and pressed in the window to the sound. What was moved is remembered as something to tell the host
+    /// Brings what was moved and pressed in the window to the sound. What was moved is remembered as something to tell the host.
+    /// Without `plays` no sound follows, so the keys wait: one that went down and up would have no length
     #[cold]
-    pub(crate) fn follow(&mut self, it: &Instance) {
+    pub(crate) fn follow(&mut self, it: &Instance, plays: bool) {
         if !it.handed.swap(false, Ordering::Acquire) {
             return;
         }
@@ -600,9 +610,9 @@ impl Stage {
             (0..now.wrapping_sub(std::mem::replace(seen, now))).for_each(|_| self.engine.press(i));
         }
         if let (Some(fingers), Some(followed)) = (&it.fingers, &mut self.followed)
-            && fingers.follow(followed, |message| self.engine.note(message))
+            && (!plays || fingers.follow(followed, |message| self.engine.note(message)))
         {
-            let _ = it.handed.swap(true, Ordering::Relaxed); // a key went down and up since the last block. It goes up in the next one
+            let _ = it.handed.swap(true, Ordering::Relaxed); // something is left for the next block
         }
         for (i, hand) in it.hands.iter().enumerate() {
             let hand = if hand.load(Ordering::Relaxed) & TURNED != 0 { hand.fetch_and(!TURNED, Ordering::Acquire) } else { hand.load(Ordering::Relaxed) };
@@ -678,6 +688,10 @@ impl Stage {
         let _guard = NoDenormals::new();
         self.begin(it, 0);
         self.engine.reset();
+        if let (Some(fingers), Some(followed)) = (&it.fingers, &mut self.followed) {
+            fingers.again(followed);
+            it.handed.store(true, Ordering::Release);
+        }
         self.end(it);
     }
 

@@ -64,6 +64,13 @@ impl Fingers {
             *seen = now.wrapping_sub(now & 1) & COUNT;
         }
     }
+    /// The instrument forgot every key at once. Those that are still down go down again
+    pub(crate) fn again(&self, followed: &mut Followed) {
+        for (cell, seen) in self.0.iter().zip(&mut followed.0).filter(|(_, seen)| **seen & 1 == 1) {
+            let is_down = cell.load(Ordering::Acquire) & COUNT == *seen;
+            *seen = if is_down { *seen - 1 } else { (*seen + 1) & COUNT };
+        }
+    }
     #[cfg(test)]
     pub(crate) fn spot(&self, key: usize) -> usize {
         self.0[key].place()

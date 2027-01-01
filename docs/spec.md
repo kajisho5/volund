@@ -1528,10 +1528,11 @@ at   = [532, 14]
 - The closer to its front a key is pressed, the harder: from 0.35 at the top to 1. Sliding on goes to the next key.
 - Notes from the DAW light the keys too, those of all channels.
 - What is played here is heard and not recorded: the DAW is not told. It arrives on channel 1 at the start of a block, so its timing is as coarse as the window and the block. It is for trying a sound.
+- It is like a second keyboard on the same channel: if the DAW holds the same key, it is one key, and whoever lets go first ends it.
 - It is for the mouse. The keys of the computer do not play it, and Tab passes it by.
 - `compare` holds two states of all parameters except Bypass, and of the numbers in `[[saved]]` with `preset = true`. At first B is the same as A. Press A or B to hear it. Left, Right and Enter do the same, and C copies what is heard to the other one. So does Copy.
 - Going from A to B, the DAW sees all the parameters that differ move at once. With automation being written, they are written.
-- The other state lives as long as the plugin. It is not saved in the project: what is heard is.
+- Each has the name of its sound, and its own **Back to …**. The other state lives as long as the plugin. It is not saved in the project: what is heard is.
 - A product can have one of each. Neither moves a parameter for U02: each parameter still needs a place of its own.
 
 **A part of your own** is a function in the code of the product. It gets the parameters named in `params` and returns a `Piece`: something that draws itself with lines and text. `use volund::draw::*;` brings in all that is needed. A complete example is in 1.1 of [Window parts](window.md).
