@@ -7,8 +7,9 @@ use crate::params::File as Chosen;
 use crate::runtime::files::{Place, State};
 use crate::runtime::hash::sha256;
 use crate::runtime::core::make;
-use crate::runtime::engine::Io;
+use crate::runtime::engine::{Engine, Io};
 use crate::runtime::instance::{Instance, Product, Stage};
+use crate::runtime::replay::{Plan, Use};
 use crate::runtime::wire::News;
 use crate::view::bar::Want;
 use crate::view::file::{self, Shown};
@@ -302,6 +303,19 @@ fn files_lent_by_the_checks() {
     lend(&other, false);
     assert_eq!((state(&other, 1), other.level()[0]), (State::Ready, 0.5));
     assert_eq!(other.it().save(), saved);
+}
+
+/// Remembered sound knows nothing of a file: after another one is chosen, the old one would still be heard
+#[test]
+fn files_are_not_replayed() {
+    static WITHOUT: PluginInfo = PluginInfo { files: &[], replay: true, ..INFO };
+    static WITH: PluginInfo = PluginInfo { replay: true, ..INFO };
+    for (info, remembers) in [(&WITHOUT, true), (&WITH, false)] {
+        let mut engine = Engine::new(info, make::<Reader>());
+        engine.plan(Plan { usage: Use::Always, pace: 24, direct: true, ..Plan::default() });
+        engine.prepare(48000.0, 2, false, &[0.0]).unwrap();
+        assert_eq!(engine.replay().is_some(), remembers);
+    }
 }
 
 // ---- The part in the window -----------------------------------------------------

@@ -122,8 +122,8 @@ fn every_kind_of_product() {
             let bench = Bench::borrow();
             let product = bench.new_product(&["worn-blade", "--template", kind]);
             let mut unread = vec!["S03", "S14", "P04"]; // the latency cannot be read from a sound that spreads out. There is no previous version either
-            if ["synth", "drums", "arpeggiator", "convolution", "linear-eq"].contains(kind) {
-                unread.push("S16"); // products that receive notes, or have a Job, do not use replay
+            if ["synth", "sampler", "drums", "arpeggiator", "convolution", "linear-eq"].contains(kind) {
+                unread.push("S16"); // products that receive notes, or have a Job or a file, do not use replay
             }
             make(&product, &["--quick"], &unread);
             if cfg!(target_os = "macos") {
@@ -158,7 +158,7 @@ fn listen(product: &Scene, kind: &str) {
     if kind == "drums" {
         return; // most of the keys it plays have no pitch to read
     }
-    if kind == "synth" {
+    if ["synth", "sampler"].contains(&kind) {
         let notes = said.at("notes").list();
         assert_eq!(notes.len(), 4);
         assert!(notes.iter().all(|note| note.at("cents").number().is_some_and(|cents| cents.abs() < 10.0)), "{}", said.pretty());
