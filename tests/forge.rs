@@ -340,6 +340,17 @@ fn compile_errors() {
     shop.ok(&[]);
 }
 
+/// For macOS every product is built twice, for two kinds of CPU. A mistake in its build.rs is told once
+#[test]
+fn a_mistake_for_both_kinds_of_cpu() {
+    let shop = Shop::new();
+    // the second runs next to the first, so wait until both have begun: cargo starts nothing new after a failure
+    shop.put("build.rs", "fn main() {\n    std::thread::sleep(std::time::Duration::from_secs(2));\n    eprintln!(\"no, not like this\");\n    std::process::exit(1);\n}\n");
+    let data = shop.json(&["forge", "--target", "macos"], 4);
+    let problem = only(&data);
+    assert!(text(problem, "title").starts_with("failed to run custom build command") && text(problem, "found").contains("no, not like this"), "{}", data.pretty());
+}
+
 /// The fix the compiler suggests is passed on too. A mere explanation is not presented as a fix
 #[test]
 fn advice_from_the_compiler() {

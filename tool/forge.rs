@@ -933,6 +933,9 @@ impl Forge<'_> {
             if let Some((file, line)) = spot {
                 problem = problem.at(self.inside(file).unwrap_or(file.to_string()), line.parse().ok());
             }
+            if self.report.problems.iter().any(|old| old.title == problem.title && old.found == problem.found) {
+                continue; // the same mistake, for another system
+            }
             self.report.problem(problem);
         }
     }
