@@ -100,6 +100,10 @@ impl Record {
     fn param(&self, id: &str) -> Option<&Entry> {
         self.params.iter().find(|entry| entry.id == id)
     }
+    /// Does other have every number of this one?
+    fn is_in(&self, other: &Record) -> bool {
+        self.moved(other).is_empty() && self.saved.iter().all(|row| other.row(&row.id).is_some_and(|there| there.count == row.count))
+    }
     /// Of the knobs here, those that are not in other or have another number there
     fn moved(&self, other: &Record) -> Vec<&str> {
         let differs = |entry: &&Entry| other.param(&entry.id).is_none_or(|here| here.n != entry.n);
@@ -309,8 +313,18 @@ fn committed(root: &Path, here: &Record) -> Option<Record> {
         }
     }
     // if numbers clash during a merge, protects the side that a person chose to keep at hand
-    let chosen = sides.iter().position(|side| side.moved(here).is_empty()).unwrap_or(0);
-    Some(if sides.is_empty() { Record::default() } else { sides.swap_remove(chosen) })
+    let chosen = sides.iter().position(|side| side.is_in(here)).unwrap_or(0);
+    if sides.is_empty() {
+        return Some(Record::default());
+    }
+    let mut kept = sides.swap_remove(chosen);
+    // the rows that only the other side has. They have no number that could clash
+    for row in sides.into_iter().flat_map(|side| side.saved) {
+        if kept.row(&row.id).is_none() {
+            kept.saved.push(row);
+        }
+    }
+    Some(kept)
 }
 
 fn content(ids: &Ids, params: &[Entry], saved: &[Row]) -> String {

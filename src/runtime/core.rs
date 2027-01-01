@@ -108,6 +108,7 @@ pub(crate) struct Core {
     rolls: bool,       // whether the product takes notes
     drops: Vec<usize>, // of the values given with show(), those that start at 0 in every cell
     shelves: Vec<Shelf>,
+    chosen: u32, // which of them are part of a sound with a name, one bit each
     anew: bool, // at the next control(), all numbers of [[saved]] count as changed
 }
 
@@ -115,11 +116,12 @@ impl Core {
     pub(crate) fn new(Fresh { body, sockets, shelves }: Fresh, info: &PluginInfo) -> Self {
         let drops = readings(info).filter_map(|r| if let Reading::Drop { slot, .. } = r { Some(slot) } else { None }).collect();
         let count = readings(info).filter(|r| r.slot().is_some()).count();
+        let chosen = info.saved.iter().enumerate().map(|(i, one)| u32::from(one.preset) << i).sum();
         let mut cx = Context::new(sockets.len(), count, info.saved);
         cx.sender = info.sends.then(|| Box::new(Sender::new()));
         Core {
             inbox: Inbox::default(), knobs: Knobs::default(), body, cx, sockets, slots: Vec::new(),
-            channels: 2, latency: 0, background: false, hurried: false, writes: Vec::new(), read: 0, wrote: false, rolls: info.notes, drops, shelves, anew: false,
+            channels: 2, latency: 0, background: false, hurried: false, writes: Vec::new(), read: 0, wrote: false, rolls: info.notes, drops, shelves, chosen, anew: false,
         }
     }
 
@@ -219,12 +221,21 @@ impl Core {
     }
     /// Shows the product numbers that were loaded, from the next cell. What it kept before that is dropped
     pub(crate) fn deliver(&mut self, all: &[f32]) {
-        for (to, x) in self.cx.kept.iter().flatten().zip(all) {
-            to.set(*x);
+        self.lay_out(all, (1 << self.shelves.len()) - 1);
+    }
+    /// The same for a sound that was chosen: only the rows that are part of it
+    pub(crate) fn choose(&mut self, all: &[f32]) {
+        self.lay_out(all, self.chosen);
+    }
+    fn lay_out(&mut self, all: &[f32], rows: u32) {
+        let mut all = all.iter();
+        for (slot, row) in self.cx.kept.iter().enumerate() {
+            let own = row.iter().zip(&mut all);
+            if rows >> slot & 1 != 0 { own.for_each(|(to, x)| to.set(*x)) } else { own.for_each(drop) }
         }
-        self.cx.arrived.set((1 << self.shelves.len()) - 1);
-        self.cx.unsaved.set(0);
-        self.cx.loading.set(true);
+        self.cx.arrived.set(self.cx.arrived.get() | rows);
+        self.cx.unsaved.set(self.cx.unsaved.get() & !rows);
+        self.cx.loading.set(self.cx.loading.get() | rows);
         self.cx.lively.set(true);
     }
     /// The same, right now. For before prepare()
@@ -246,9 +257,12 @@ impl Core {
     /// Puts what the product kept into the vault. True if it differs from what was there
     #[cold]
     pub(crate) fn drain(&mut self, chest: &mut Chest) -> bool {
-        let unsaved = self.cx.unsaved.replace(0);
+        let mut unsaved = self.cx.unsaved.replace(0);
         if chest.loaded {
             return false; // a loaded state is on its way here, and it wins
+        }
+        if chest.chosen {
+            unsaved &= !self.chosen; // and so are the rows of a sound
         }
         let (mut at, mut differs) = (0, false);
         for (slot, row) in self.cx.kept.iter().enumerate() {
@@ -279,7 +293,7 @@ impl Core {
             }
             changed |= held.changed;
         }
-        self.cx.loading.set(false);
+        self.cx.loading.set(0);
         self.cx.lively.set(changed); // once more, to take it back
     }
 

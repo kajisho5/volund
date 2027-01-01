@@ -252,6 +252,10 @@ impl Engine {
     pub(crate) fn deliver(&mut self, all: &[f32]) {
         self.core.deliver(all);
     }
+    /// The same for a sound that was chosen. Its knobs come on their own, and glide
+    pub(crate) fn choose(&mut self, all: &[f32]) {
+        self.core.choose(all);
+    }
     /// The same, right now. For before prepare()
     pub(crate) fn fill(&mut self, all: &[f32]) {
         self.core.fill(all);

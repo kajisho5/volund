@@ -219,6 +219,44 @@ fn rows_that_are_saved() {
     }
 }
 
+/// Both sides of a merge have a row with the same id, or one side has a row that the other never had
+#[test]
+fn rows_in_a_merge() {
+    let row = |count: usize| format!("{}\n[[saved]]\nid = \"profile\"\ncount = {count}\n", example());
+    let case = Case::new(true);
+    let git = |words: &[&str]| case.scene.git(words);
+    case.numbers(example());
+    git(&["branch", "-M", "main"]);
+    git(&["checkout", "-q", "-b", "other"]);
+    case.numbers(&row(128));
+    git(&["checkout", "-q", "-b", "third", "main"]);
+    case.numbers(&before("[[page]]", PAN));
+    git(&["checkout", "-q", "main"]);
+    case.numbers(&row(64)); // this is the one that was released
+    git(&["checkout", "-q", "-f", "other"]);
+    assert!(case.scene.try_git(&["merge", "-q", "main"]).is_err());
+    git(&["checkout", "--theirs", FILE]);
+    for _ in 0..2 {
+        let (_, report) = case.update(&row(64), false);
+        assert!(errors(&report).is_empty(), "{}", report.lines().join("\n"));
+    }
+    assert!(case.record().contains("count = 64\n"));
+    git(&["reset", "-q", "--hard"]);
+
+    // released, and then removed
+    git(&["checkout", "-q", "-f", "main"]);
+    case.numbers(example());
+    assert!(case.record().contains("retired = true"));
+    git(&["checkout", "-q", "-f", "third"]);
+    let _ = case.scene.try_git(&["merge", "-q", "--no-commit", "--no-ff", "main"]);
+    let (_, report) = case.update(&before("[[page]]", PAN), false);
+    if !errors(&report).is_empty() {
+        git(&["checkout", "--ours", FILE]);
+        case.again(false);
+    }
+    assert!(case.record().contains("id    = \"profile\"\ncount = 64\nretired = true\n"), "{}", case.record());
+}
+
 /// Before the commit everything is free, and nothing is left behind
 #[test]
 fn rows_are_free_until_committed() {

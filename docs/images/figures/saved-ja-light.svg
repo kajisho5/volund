@@ -33,5 +33,5 @@
 <text x="376" y="288" font-size="13" font-weight="400" text-anchor="middle" fill="currentColor" fill-opacity="0.6">ブロックの終わりに入る。</text>
 <text x="376" y="306" font-size="13" font-weight="400" text-anchor="middle" fill="currentColor" fill-opacity="0.6">保存すると、この数が残る</text>
 <text x="614" y="288" font-size="13" font-weight="400" text-anchor="middle" fill="currentColor" fill-opacity="0.6">プロジェクトを開くか、音色を選ぶ。</text>
-<text x="614" y="306" font-size="13" font-weight="400" text-anchor="middle" fill="currentColor" fill-opacity="0.6">つまみと一緒に、次の格子から変わる</text>
+<text x="614" y="306" font-size="13" font-weight="400" text-anchor="middle" fill="currentColor" fill-opacity="0.6">次の格子から変わる</text>
 </svg>

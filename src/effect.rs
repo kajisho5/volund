@@ -246,7 +246,7 @@ pub struct Context {
     pub(crate) arrived: Cell<u32>, // which of them the product has not been shown yet, one bit each
     pub(crate) unsaved: Cell<u32>, // which of them are not in the vault yet
     pub(crate) lively: Cell<bool>, // the next control() has something to do with [[saved]]
-    pub(crate) loading: Cell<bool>, // what is in kept was loaded, and the product has not been shown it yet
+    pub(crate) loading: Cell<u32>, // where what is in kept was loaded, and the product has not been shown it yet. One bit each
     pub(crate) sender: Option<Box<Sender>>, // only for products that send notes
 }
 
@@ -270,7 +270,7 @@ impl Context {
             arrived: Cell::new(0),
             unsaved: Cell::new(0),
             lively: Cell::new(false),
-            loading: Cell::new(false),
+            loading: Cell::new(0),
             sender: None,
         }
     }
@@ -321,7 +321,7 @@ impl Context {
         self.keep_all(to.slot(), to.now(), values);
     }
     pub(crate) fn keep_all(&self, slot: usize, now: &[f32], values: &[f32]) {
-        if self.deaf.get() || self.loading.get() {
+        if self.deaf.get() || self.loading.get() >> slot & 1 != 0 {
             return; // it was decided from what is about to go away
         }
         for ((cell, x), old) in self.kept[slot].iter().zip(values).zip(now) {

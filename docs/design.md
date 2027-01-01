@@ -455,7 +455,7 @@ CLAP, clap-wrapper and the VST3 SDK are all under the MIT license (confirmed: th
 **What goes into a preset**
 
 - All knobs do. Of `[[saved]]`, only the product can tell: the recording an instrument plays is part of the sound, but the noise learned from one track is not, and a sound chosen later must not throw it away. So each row says it with `preset`, and without a word it stays out.
-- The numbers of a chosen sound take the way of an opened project (the figure in 6.6 of the specification). So they change in the same grid cell as the knobs, and the audio thread has no second way to wait for.
+- The numbers of a chosen sound wait in the same room as those of an opened project (the figure in 6.6 of the specification), but only its own rows are taken from there. An opened project replaces everything at once. A chosen sound does not: its knobs glide, so that it does not click, and what the product is learning in the other rows goes on.
 
 ## 9. AAX
 

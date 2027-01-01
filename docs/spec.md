@@ -716,6 +716,7 @@ fn control(&mut self, p: &Params, cx: &Context) {
 | `reset()`, stopping, another sample rate | The numbers stay, as the values of the knobs do |
 | Opening a project | The knobs and these numbers change together. What the product was about to keep at that moment is dropped |
 | When a new version has another `count` (only after `volund check --break`, chapter 4), or a row is new | The numbers of that `id` become the default. An `id` the product no longer has is skipped |
+| Choosing a sound (chapter 10) | Only the rows with `preset = true` change, from the next grid cell, and what the product was about to keep in them at that moment is dropped. The knobs glide as when they are turned by hand. They go by way of the host, so they can arrive a block or so before or after the numbers |
 | Telling the host | The project counts as changed, so that the host asks before closing it (`mark_dirty` in CLAP, `setDirty` in VST3. AU has nothing for it) |
 | Presets | A row goes into them only with `preset = true` (10.1). Write it for what belongs to the sound, such as which recording an instrument plays. Leave it out for what belongs to the song, such as the noise in one recording: otherwise choosing a sound would throw it away |
 | Automation, undo | Not part of them. Use a parameter and `write()` for a value that the user should see, record or turn |

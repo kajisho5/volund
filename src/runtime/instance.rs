@@ -12,7 +12,7 @@ use crate::runtime::replay::{Plan, Use, WORTH};
 use crate::runtime::sounds::{Now, Origin, has_rows};
 use crate::runtime::state::{Extra, load_state, save_state};
 use crate::runtime::taste::{self, Taste};
-use crate::runtime::vault::{Vault, defaults};
+use crate::runtime::vault::{Vault, defaults, lay};
 use crate::runtime::wire::{News, Watch, Wire};
 use crate::view::screen::Listen;
 use std::any::Any;
@@ -242,6 +242,10 @@ impl Instance {
     }
 
     #[cfg(test)]
+    pub(crate) fn vault(&self) -> &Vault {
+        self.vault.as_ref().unwrap()
+    }
+    #[cfg(test)]
     pub(crate) fn vault_spot(&self) -> usize {
         self.vault.as_ref().unwrap().spots()[0]
     }
@@ -364,7 +368,7 @@ impl Instance {
         }
         if let Some(mut chest) = self.vault.as_ref().and_then(|vault| vault.open()) {
             stage.engine.fill(&chest.now);
-            chest.loaded = false;
+            (chest.loaded, chest.chosen) = (false, false);
         }
         let offline = self.offline.load(Ordering::Relaxed);
         let mut plan = *lock(&self.plan);
@@ -436,7 +440,13 @@ impl Instance {
         let changed = now.is_changed(self.info(), |i| self.value(i), &self.kept(&now));
         // The default does not need a name. Which knobs have moved can be seen from the values
         let sound = (now.sound.from != Origin::Default).then(|| (now.sound.clone(), changed));
-        save_state(self.info(), |i| self.value(i), &Extra { zoom: self.zoom(), sound, saved: self.vault.as_ref().map(|vault| vault.copy().0) })
+        let saved = self.vault.as_ref().map(|vault| {
+            let mut all = vault.copy().0;
+            // A host may save while the knobs of a chosen sound are turning. Its numbers are on their way, and belong to them
+            now.fill.iter().for_each(|fill| lay(self.info().saved, &mut all, fill));
+            all
+        });
+        save_state(self.info(), |i| self.value(i), &Extra { zoom: self.zoom(), sound, saved })
     }
 
     pub(crate) fn load(&self, data: &[u8]) -> bool {
@@ -464,14 +474,12 @@ impl Instance {
         let vault = self.vault.as_ref().filter(|_| has_rows(self.info()));
         vault.map_or(Vec::new(), |vault| now.fill.clone().unwrap_or_else(|| vault.copy().0))
     }
-    /// Hands over the numbers of the sound that was just chosen. Call it after its knobs were turned: all of them reach the sound together,
-    /// in the way of a project that was opened
+    /// Hands over the numbers of the sound that was just chosen. They reach the sound at the next begin(). Its knobs go their own way, as if by hand
     pub(crate) fn fill(&self) {
-        let fill = self.sounds().fill.take();
-        if let Some((vault, all)) = self.vault.as_ref().zip(fill) {
-            self.loads.fetch_add(1, Ordering::Relaxed); // while it is odd, writing is under way
+        let mut now = self.sounds(); // until they are in the vault, so that saving finds them in one place or the other
+        if let Some((vault, all)) = self.vault.as_ref().zip(now.fill.take()) {
             vault.fill(&all);
-            self.loads.fetch_add(1, Ordering::Release);
+            self.handed.store(true, Ordering::Release);
             self.ask(ASK_DIRTY);
         }
     }
@@ -550,6 +558,17 @@ impl Stage {
         if !it.handed.swap(false, Ordering::Acquire) {
             return;
         }
+        if let Some(vault) = &it.vault {
+            match vault.try_open() {
+                Some(mut chest) => {
+                    if std::mem::take(&mut chest.chosen) {
+                        self.engine.choose(&chest.now);
+                    }
+                }
+                // Somebody is inside. Look again in the next block. A swap and not a store, so that what the main thread has just handed over is not lost
+                None => drop(it.handed.swap(true, Ordering::Relaxed)),
+            }
+        }
         // Look at these before the knobs. If a press can be seen, the knobs moved before it are sure to arrive with it
         for (i, (now, seen)) in it.presses.iter().zip(&mut self.pressed).enumerate() {
             let now = now.load(Ordering::Acquire);
@@ -590,7 +609,7 @@ impl Stage {
             self.engine.jump(&self.values);
             if let Some(chest) = &mut chest {
                 self.engine.deliver(&chest.now);
-                chest.loaded = false;
+                (chest.loaded, chest.chosen) = (false, false);
             }
         }
     }

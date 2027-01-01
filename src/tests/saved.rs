@@ -245,7 +245,7 @@ fn saved_numbers_that_are_part_of_a_sound() {
     assert_eq!(choose(it, &user("Mine")), 0);
     assert!(!is_changed(it));
     let out = play(&mut other, 1);
-    assert_eq!((out.0[0][0], out.0[1][0]), (0.75, 0.75), "the numbers and the knobs are there in the same cell");
+    assert_eq!((out.0[0][0], out.0[1][0]), (0.75, 0.75), "they are there in the next cell");
     let it = other.it();
     assert!(!is_changed(it));
     let row = |data: &[u8]| data[data.windows(6).position(|part| part == b"times\0").unwrap()..].to_vec();
@@ -266,6 +266,56 @@ fn saved_numbers_that_are_part_of_a_sound() {
     let data = other.it().save();
     let fresh = learns(&[]);
     assert!(fresh.load(&data) && !is_changed(fresh.it()));
+}
+
+/// An opened project takes its values at once. A chosen sound must not, or it would click
+#[test]
+fn saved_numbers_do_not_keep_the_knobs_from_gliding() {
+    let home = Home::new();
+    let mut rig = learns(&[]);
+    play(&mut rig, 5);
+    choose(rig.it(), &home.put(&SAVED, "Soft", "VOLUND-PRESET 1\nplugin=com.example.unit\nvolund.output=-24\nprofile=1 1 1 1\n"));
+    let out = play(&mut rig, 60);
+    assert!(out.0[0][0] > 0.9, "{}", out.0[0][0]);
+    assert!((out.0[0][60 * GRID - 1] - 0.0631).abs() < 1e-3, "{}", out.0[0][60 * GRID - 1]);
+}
+
+/// What the product learns in a row that is not part of a sound goes on, also if somebody was in the vault when it wanted to hand it in
+#[test]
+fn saved_numbers_that_are_learned_while_a_sound_is_chosen() {
+    let _home = Home::new();
+    let mut rig = learns(&[(MODE, B), (LEVEL, 0.75)]);
+    play(&mut rig, 5);
+    let it = rig.it();
+    let count = || it.vault().copy().0[4];
+    assert_eq!(count(), 5.0);
+    let inside = it.vault().open();
+    play(&mut rig, 3); // three more that cannot be handed in
+    drop(inside);
+    assert_eq!(count(), 5.0);
+    it.sounds().fill = Some(vec![0.25, 0.25, 0.25, 0.25, 99.0]);
+    it.fill();
+    let inside = it.vault().open();
+    let out = play(&mut rig, 1);
+    assert_eq!(out.0[0][0], 0.75, "nothing can be taken while somebody is inside");
+    drop(inside);
+    let out = play(&mut rig, 1);
+    assert_eq!(out.0[0][0], 0.25, "and it is not forgotten");
+    assert_eq!(count(), 10.0);
+}
+
+/// Some hosts save when a knob is let go. The numbers of the chosen sound have not been handed over by then
+#[test]
+fn saved_numbers_of_a_sound_that_is_being_chosen() {
+    let _home = Home::new();
+    let rig = learns(&[]);
+    let it = rig.it();
+    it.sounds().became(&SAVED, user("Mine"), (whole(it), vec![0.5; 5]), (whole(it), vec![0.25, 0.25, 0.25, 0.25, 0.0]));
+    it.sounds().fill = Some(vec![0.25, 0.25, 0.25, 0.25, 99.0]);
+    let data = it.save();
+    assert_eq!(saved_profile(&data), [0.25; 4]);
+    it.fill();
+    assert_eq!(it.save(), data);
 }
 
 /// A file from someone else. A row is used as a whole or not at all
