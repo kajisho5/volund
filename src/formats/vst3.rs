@@ -3,7 +3,7 @@
 pub mod abi;
 mod view;
 
-use super::{Member, Members, REPLAY_SWITCH, ReplaySwitch, Unit, apart, complain, hush, list};
+use super::{Member, Members, HISTORY, History, REPLAY_SWITCH, ReplaySwitch, Unit, apart, complain, hush, list};
 use crate::effect::PedalKind;
 use crate::glue::{Curve, ParamInfo, PluginInfo, WINDOW};
 use crate::runtime::denormals::NoDenormals;
@@ -462,12 +462,14 @@ struct Component {
     needs: *const abi::Needs,
     inspect: *const abi::Inspect,
     switch: *const abi::Switch,
+    past: *const abi::Past,
     mapping: *const abi::Mapping,
     expressions: *const abi::Expressions,
     fingers: *const abi::Fingers,
     references: AtomicU32,
     inspector: Inspector,
     replay: ReplaySwitch,
+    history: History,
     unit: Unit<Feeds>,
     handler: Mutex<Option<Handler>>,
     main: AtomicUsize,        // the id of the main thread
@@ -484,6 +486,7 @@ const CONTROLLER: usize = offset_of!(Component, controller);
 const NEEDS: usize = offset_of!(Component, needs);
 const INSPECT: usize = offset_of!(Component, inspect);
 const SWITCH: usize = offset_of!(Component, switch);
+const PAST: usize = offset_of!(Component, past);
 const MAPPING: usize = offset_of!(Component, mapping);
 const EXPRESS: usize = offset_of!(Component, expressions);
 const FINGERS: usize = offset_of!(Component, fingers);
@@ -494,7 +497,7 @@ impl Component {
         let params = product.info.params.len();
         let unit = Unit::new(product, |_| Feeds::new(params, product.info.notes));
         // SAFETY: it is made again below in its real place. Nobody uses it until then
-        let (inspector, replay) = unsafe { (Unit::inspector(&raw const unit), Unit::replay_switch(&raw const unit)) };
+        let (inspector, replay, history) = unsafe { (Unit::inspector(&raw const unit), Unit::replay_switch(&raw const unit), Unit::history(&raw const unit)) };
         let this = Box::into_raw(Box::new(Component {
             component: &raw const COMPONENT_TABLE,
             processor: &raw const PROCESSOR_TABLE,
@@ -502,12 +505,14 @@ impl Component {
             needs: &raw const NEEDS_TABLE,
             inspect: &raw const INSPECT_TABLE,
             switch: &raw const SWITCH_TABLE,
+            past: &raw const PAST_TABLE,
             mapping: &raw const MAPPING_TABLE,
             expressions: &raw const EXPRESSIONS_TABLE,
             fingers: &raw const FINGERS_TABLE,
             references: AtomicU32::new(1),
             inspector,
             replay,
+            history,
             unit,
             handler: Mutex::new(None),
             main: AtomicUsize::new(thread::id()),
@@ -521,6 +526,7 @@ impl Component {
         unsafe {
             (*this).inspector = Unit::inspector(&raw const (*this).unit);
             (*this).replay = Unit::replay_switch(&raw const (*this).unit);
+            (*this).history = Unit::history(&raw const (*this).unit);
         }
         this
     }
@@ -875,6 +881,7 @@ unsafe extern "system" fn query<const FACE: usize>(this: *mut c_void, id: *const
             abi::FINGERS if info.mpe => FINGERS,
             id if id == *INSPECTOR => INSPECT,
             id if id == *REPLAY_SWITCH => SWITCH,
+            id if id == *HISTORY => PAST,
             _ => {
                 to.write(null_mut());
                 return Answer::NO_INTERFACE;
@@ -914,6 +921,7 @@ methods! {
     }
     fn inspector(me) -> *const Inspector { &raw const me.inspector }
     fn replay_switch(me) -> *const ReplaySwitch { &raw const me.replay }
+    fn history(me) -> *const History { &raw const me.history }
 
     // ---- Buses ----
 
@@ -1263,6 +1271,7 @@ static FINGERS_TABLE: abi::Fingers = abi::Fingers { unknown: unknown::<FINGERS>(
 static MAPPING_TABLE: abi::Mapping = abi::Mapping { unknown: unknown::<MAPPING>(), assignment: assignment::<MAPPING> };
 static INSPECT_TABLE: abi::Inspect = abi::Inspect { unknown: unknown::<INSPECT>(), inspector: inspector::<INSPECT> };
 static SWITCH_TABLE: abi::Switch = abi::Switch { unknown: unknown::<SWITCH>(), replay_switch: replay_switch::<SWITCH> };
+static PAST_TABLE: abi::Past = abi::Past { unknown: unknown::<PAST>(), history: history::<PAST> };
 
 // ---- Entry --------------------------------------------------------------------
 

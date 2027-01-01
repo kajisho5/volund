@@ -1087,6 +1087,29 @@ fn probe(english: bool) -> (Paper, Say) {
 
 // ---- What --install does with what is already there (docs/spec.md, chapter 13) ----
 
+/// How far before a place to start (docs/spec.md 8.4)
+fn history(english: bool) -> (Paper, Say) {
+    let mut to = Paper::new(english, 268.0);
+    let (song, place, end) = (190.0, 540.0, 732.0);
+    let start = place - 130.0;
+    let (first, second) = (74.0, 158.0);
+    to.head(Say("曲の初めから", "From the start"), at(EDGE, first + 5.0), Left);
+    to.head(Say("途中から", "From the middle"), at(EDGE, second + 5.0), Left);
+    to.note(Say("曲の初め", "Start of the song"), at(song, 34.0), Left);
+    to.note(Say("ほしい場所", "The place"), at(place, 34.0), Middle);
+    to.line(&format!("M{place} 46V{}", second + 46.0), THIN, 0.5);
+    to.line(&format!("M{song} {first}H{place}M{start} {second}H{place}"), THIN, 1.0);
+    to.line(&format!("M{place} {first}H{end}M{place} {second}H{end}"), BOLD, 1.0);
+    to.dot(at(song, first), 7.5);
+    to.dot(at(start, second), 7.5);
+    to.note(Say("reset() のあとの状態", "The state after reset()"), at(start - 16.0, second + 5.0), Right);
+    let low = second + 40.0;
+    to.line(&format!("M{start} {}V{}M{start} {low}H{place}", low - 6.0, low + 6.0), THIN, 1.0);
+    to.head(Say("history() サンプル", "history() samples"), at((start + place) * 0.5, low + 26.0), Middle);
+    to.note(Say("1 ビットも違わない", "The same to the last bit"), at((place + end) * 0.5, (first + second) * 0.5 + 5.0), Middle);
+    (to, Say("曲の途中から始める", "Starting in the middle of a song"))
+}
+
 /// A kept sound, played again (docs/design.md 12)
 fn repeat(english: bool) -> (Paper, Say) {
     let mut to = Paper::new(english, 340.0);
@@ -2231,7 +2254,7 @@ fn replay(english: bool) -> (Paper, Say) {
 }
 
 type Figure = fn(bool) -> (Paper, Say);
-const FIGURES: [(&str, Figure); 45] = [("repeat", repeat), ("engine", engine), ("pedals", pedals), ("place", place), ("laid", laid), ("assets", assets), ("program", program), ("pieces", pieces), ("over", over), ("blueprint", blueprint), ("freeze", freeze), ("make", make), ("alone", alone), ("foot", foot), ("focus", focus), ("guard", guard), ("suite", suite), ("core", other), ("library", library), ("windowless", windowless), ("install", install), ("listen", listen), ("probe", probe), ("inside", inside), ("paths", paths), ("notes", notes), ("keys", keys), ("fingers", fingers), ("sending", sending), ("weight", weight), ("rests", rests), ("replay", replay), ("job", job), ("saved", saved), ("touch", touch), ("press", press), ("sounds", sounds), ("letters", letters_from), ("meters", meters), ("change", change), ("button", button), ("piece", piece), ("list", list), ("sheath", sheath), ("knob", knob)];
+const FIGURES: [(&str, Figure); 46] = [("history", history), ("repeat", repeat), ("engine", engine), ("pedals", pedals), ("place", place), ("laid", laid), ("assets", assets), ("program", program), ("pieces", pieces), ("over", over), ("blueprint", blueprint), ("freeze", freeze), ("make", make), ("alone", alone), ("foot", foot), ("focus", focus), ("guard", guard), ("suite", suite), ("core", other), ("library", library), ("windowless", windowless), ("install", install), ("listen", listen), ("probe", probe), ("inside", inside), ("paths", paths), ("notes", notes), ("keys", keys), ("fingers", fingers), ("sending", sending), ("weight", weight), ("rests", rests), ("replay", replay), ("job", job), ("saved", saved), ("touch", touch), ("press", press), ("sounds", sounds), ("letters", letters_from), ("meters", meters), ("change", change), ("button", button), ("piece", piece), ("list", list), ("sheath", sheath), ("knob", knob)];
 
 // ---- A window put together by hand (docs/spec.md 11.2) ----
 

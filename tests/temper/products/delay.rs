@@ -31,6 +31,10 @@ impl Delay {
     pub fn echo(&mut self, b: &mut Block) {
         self.run(b, |x, old| (x + 0.5 * old, x + 0.5 * old));
     }
+    /// `y = x + 0.5 * x[-size]`. Comes back once, and then it is over
+    pub fn once(&mut self, b: &mut Block) {
+        self.run(b, |x, old| (x, x + 0.5 * old));
+    }
     /// `f(input, previous value)` is (value to store, value to output)
     fn run(&mut self, b: &mut Block, f: impl Fn(f32, f32) -> (f32, f32)) {
         for i in 0..b.frames() {

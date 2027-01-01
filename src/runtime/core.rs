@@ -23,6 +23,7 @@ pub(crate) trait Body: Send {
     fn latency(&self) -> usize;
     fn tail(&self) -> f64;
     fn memory(&self) -> f64;
+    fn history(&self) -> Option<usize>;
 }
 
 struct Made<E: Effect> {
@@ -75,6 +76,9 @@ impl<E: Effect> Body for Made<E> {
     }
     fn memory(&self) -> f64 {
         self.effect.memory(self.board.get())
+    }
+    fn history(&self) -> Option<usize> {
+        self.effect.history(self.board.get())
     }
 }
 
@@ -307,6 +311,10 @@ impl Core {
     /// Seconds
     pub(crate) fn memory(&self) -> f64 {
         self.body.memory()
+    }
+    /// Samples. None if the product does not promise it
+    pub(crate) fn history(&self) -> Option<usize> {
+        self.body.history()
     }
     /// The values the product showed in the window in this cell
     pub(crate) fn shown(&self) -> &[Cell<f32>] {

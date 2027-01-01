@@ -402,6 +402,21 @@ for i in 0..b.frames() {
     // ...
 }"""
 
+[S22]
+title = ["history() だけ前から始めても、同じ音にならない", "Starting history() samples earlier does not give the same sound"]
+why = [
+  "history() が返したサンプル数より前の入力が、まだ音に残っている。フィルターやエンベロープのように、小さくなるだけで消えないもの、始めてからの時間で動くもの、乱数があるか、遅延の数え方が足りない。ホストは、この数を信じて曲の途中から始める。",
+  "Input from before the number of samples that history() returned is still in the sound. There is something that only fades away and never ends, such as a filter or an envelope, something that runs on the time since the start, or random numbers, or the latency is not counted. A host trusts this number when it starts in the middle of a song.",
+]
+fix = [
+  "いちばん長い遅延線の長さを、latency() も入れて返す。約束できなければ None を返す（書かなければ None）。memory() は秒で、聞こえなくなるまでの長さなので、代わりにならない。",
+  "Return the length of the longest delay line, with latency() in it. If it cannot be promised, return None (which is what you get without writing it). memory() is no substitute: it is in seconds, and only until nothing can be heard.",
+]
+example = """
+fn history(&self, _: &Params) -> Option<usize> {
+    Some(self.line.len())  // the output is made of the last line.len() samples, and of nothing else
+}"""
+
 [S19]
 title = ["窓のボタンを押したあとの動きがおかしい", "Pressing a button in the window does not work as it should"]
 why = [

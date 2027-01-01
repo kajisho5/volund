@@ -5,7 +5,7 @@ use std::ffi::c_char;
 use std::ops::Deref;
 use std::ptr::NonNull;
 use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
-use volund::glue::abi::Inspector;
+use volund::glue::abi::{History, Inspector};
 
 pub const CHANNELS: usize = 2; // only mono or stereo
 pub const ENDLESS: u32 = u32::MAX; // a tail that never ends
@@ -103,6 +103,7 @@ pub struct Face {
     pub notes: bool,   // is there an input for notes?
     pub sends: bool,   // is there an output for notes?
     pub side_channels: usize, // 0 if there is no sidechain input
+    pub history: Option<NonNull<History>>, // the same
     pub inspector: Option<NonNull<Inspector>>, // None if it was not made with VOLUND
 }
 impl Face {

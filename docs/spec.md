@@ -588,6 +588,7 @@ Only `type Params = Params;` and `process()` are required. `p` is always `&Param
 | `latency(&self, p) -> usize` | After `prepare()`. Returns the number of samples. Default 0 | main |
 | `tail(&self, p) -> f64` | Returns the seconds until the sound falls by 80 dB after the input stops. Default 0.1. If it never ends, `f64::INFINITY` | audio; main after `prepare()` |
 | `memory(&self, p) -> f64` | How many seconds back the sound still affects the sound now (down to −120 dB). Default 1.5 times `tail()`. It may change with the parameters | audio |
+| `history(&self, p) -> Option<usize>` | How many samples back the input can still change the sound now, even by one bit, with `latency()` in it (8.4). Default `None`: not promised | main |
 
 What `Setup` contains:
 
@@ -992,6 +993,43 @@ The order is: input → the product → Auto gain → Mix → Output → Delta �
 | Products that are not remembered | Those that need less than 0.8 µs per grid cell (there is little to gain), those that cannot catch up within the times above, those with a `memory()` of 30 seconds or more, those that use `write()`, those with a `Job` or `[[saved]]` (6.6), and those with `audio.replay = false` |
 | When it is not used | When the program that runs the plugin has turned it off (chapter 13), during an export, while the recording switch is on, while the song is stopped, and when the host does not give the position |
 | Cleaning up | The file can be read only by its owner. It is deleted when the DAW closes. What a crash leaves behind is deleted at the next start |
+
+### 8.4 Starting in the middle (the history)
+
+A host that wants the sound at one place in a song, without playing everything before it, has to know how far before that place to start. The tail does not say so: a compressor has a silent tail and still follows what was loud a moment ago. `memory()` does not either: it is only until nothing can be heard. So a product can promise a number of samples, and the host can ask for it.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="images/figures/history-en-dark.svg">
+  <img src="images/figures/history-en-light.svg" width="760" alt="Two ways to get the sound at one place in a song. One plays from the start of the song. The other starts a little before the place, from the state after reset(). What is before the place is thrown away. From the place on, both are the same to the last bit, if the start was history() samples before it or earlier.">
+</picture>
+
+```c
+typedef struct volund_history {
+    void *self;
+    int64_t (*frames)(void *self, int moving); /* -1: nobody knows */
+} volund_history;
+```
+
+| Format | Where it is |
+| --- | --- |
+| CLAP | `get_extension()` with the name `volund.history.1` returns it |
+| VST3 | `queryInterface()` of the component with the 16 characters `volund.history.1` as the id. The object has one more function after the 3 of `FUnknown`, which returns it |
+| AU | Property 64116, global scope |
+
+| Answer | Meaning |
+| --- | --- |
+| −1 | Unknown. Play from the start of the song |
+| 0 | Only the sample itself counts |
+| 1 and more | Start this many samples before the place. From the place on, the sound is the same to the last bit as if it had played from the start of the song |
+
+- What is in the number: what the product promises (`history()`, 6.3), the latency, and the common frame. With `moving` not 0, also the time in which a knob that moved is still joined smoothly (7.2), the fade of Bypass and Delta, and the grid: two cells, because a change takes effect at the start of the next one. Pass 0 only if no knob moves in the song before the place.
+- It counts for the audio input and the side-chain alike. Give both from the start on.
+- Before the start: a new instance or `reset()`, and every knob at the value that it has in the song at that place, before the sound is started. The position in the song has to be given, as always.
+- Ask while the sound is started and no `process()` runs. Before that, and while it runs, the answer is −1. Ask again after another sample rate, another setting, another state or another version: a number is good only for the one that gave it. To be sure about the build, compare its record (chapter 13).
+- Turn the replay memory off (8.3) or export. Where that memory computes again, the sound can differ below −120 dBFS.
+- "The same" counts 0 and −0 as equal. Which of the two comes out at the end of a rest depends on how the blocks are cut.
+- −1 always: products that take notes (a held note is not in the input), and products with Auto Gain while it is on, or with `moving`. Without `history()` in the product it is −1 too; for a filter, a follower or a random number there is no honest number. A product whose sound is in C, C++ or Zig (6.9) cannot promise one yet.
+- `temper` tries out a promise with S22.
 
 ## 9. The saved format
 
@@ -1675,7 +1713,7 @@ The shape of `--json` is the same for all commands. Standard output contains thi
   "volund": "0.1.0",
   "command": "temper",
   "ok": false,
-  "summary": "50 checks: 47 passed, 1 failed, 2 skipped",
+  "summary": "51 checks: 48 passed, 1 failed, 2 skipped",
   "relaxed": [],
   "problems": [
     {
@@ -1718,7 +1756,7 @@ The shape of `--json` is the same for all commands. Standard output contains thi
 | C06 | Things that must not be included | 0 traces of the AAX SDK, keys, and builds made with `live` |
 | C07 | Help texts | Every parameter and button has `help` |
 
-### S Sound (20)
+### S Sound (22)
 
 | Code | What is checked | Passes when |
 | --- | --- | --- |
@@ -1743,6 +1781,7 @@ The shape of `--json` is the same for all commands. Standard output contains thi
 | S19 | Pressing the buttons in the window | No crash, finite values. The sound after a press differs by less than −120 dBFS between block lengths. The product asks about every button with `cx.pressed()` |
 | S20 | What a finger does to a single note | No crash, finite values. In a product with `audio.mpe`, bending one note changes the sound |
 | S21 | The notes that are sent | The same ones at the same samples at other block sizes and the second time. Every key is pressed and released in turns, and nothing rings after the host has stopped |
+| S22 | Starting `history()` samples before a place | Every sample from that place on is the same as when played from the start, with knobs that stand still and with knobs that move. Skipped if the product promises nothing |
 
 ### P Parameters and saving (6)
 
@@ -1786,7 +1825,7 @@ The shape of `--json` is the same for all commands. Standard output contains thi
 | F04 | The AAX description (when the SDK is there) | Numbers, categories and layouts are the same as in `volund.lock` |
 | F05 | The Pro Tools checklist | A person fills it in, and every item has a result |
 
-`--quick` runs all of C, and S01, S03, S06, S14, S15, S16, S19, S20, S21, P02, P03, P04, R01, U01, U02 and F01.
+`--quick` runs all of C, and S01, S03, S06, S14, S15, S16, S19, S20, S21, S22, P02, P03, P04, R01, U01, U02 and F01.
 
 ### How things are measured
 
@@ -1806,6 +1845,7 @@ Only what matters for reading the results is written here.
 - S19: presses each one alone, all at once, the same one 3 times in a row, and all of them during rest. Block lengths are 7, 480 and 4096. Products without buttons, and products not made with VOLUND, are skipped. R01 presses each one too, with sound playing.
 - S20: one key is held, and its pitch, its pressure and its slide are moved, one at a time. The pitch has to be heard; the result says which of the other two are. Products without `audio.mpe` are skipped. In products with it, the fingers also move in the song that all other checks play, except S14.
 - S21: 1.5 seconds with keys held and 0.5 seconds without, at tempo 120 and with 4 settings, in blocks of 480, 1, 64 and 4096 samples and of changing lengths, 0 among them. Then the host stops. A product that never sends a note fails. In a `note-effect` the checks that compare sound are skipped, because on silence they would pass without having looked at anything.
+- S22: the default and 4 random settings. Loud, quiet and silent parts come in turns, so that something loud lies just before most places. It starts at 3 places that lie differently in a cell of the grid, in blocks of 480, 1, and 4096, 33 and 7 samples. Products with a `history()` longer than 30 seconds are skipped.
 - P03: if the saved values come back unchanged even though the data is broken, it passes.
 - R05: it fails if memory keeps growing every time after the 50th.
 - U04: reads back every text the window drew, with its place. Values are the defaults, both ends, two points in between and every step; all pages and the opened lists are included. Overlap is judged only between different parts.

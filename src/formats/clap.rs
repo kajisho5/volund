@@ -2,7 +2,7 @@
 
 pub mod abi;
 
-use super::{Member, Members, REPLAY_SWITCH, ReplaySwitch, Unit, apart, complain, hush, list};
+use super::{Member, Members, HISTORY, History, REPLAY_SWITCH, ReplaySwitch, Unit, apart, complain, hush, list};
 use crate::effect::{Effect, Transport};
 use crate::glue::{Curve, Knobs, Reading, WINDOW};
 use crate::runtime::denormals::NoDenormals;
@@ -28,6 +28,7 @@ struct Plugin {
     clap: abi::Plugin,
     inspector: Inspector,
     replay: ReplaySwitch,
+    history: History,
     unit: Unit<u32>, // what the audio thread uses is the tail the host was told
     host: *const abi::Host,
     known: OnceLock<Known>,
@@ -538,6 +539,9 @@ impl Plugin {
         if id.to_bytes() == REPLAY_SWITCH {
             return at(&self.replay);
         }
+        if id.to_bytes() == HISTORY {
+            return at(&self.history);
+        }
         if WINDOW && let Some((_, table)) = gui::tables().into_iter().find(|(name, _)| *name == id) {
             return table;
         }
@@ -814,9 +818,9 @@ impl Listed {
         };
         let unit = Unit::new(self.product, |_| 0);
         // SAFETY: it is made again below in its real place. Nobody uses it until then
-        let (inspector, replay) = unsafe { (Unit::inspector(&raw const unit), Unit::replay_switch(&raw const unit)) };
+        let (inspector, replay, history) = unsafe { (Unit::inspector(&raw const unit), Unit::replay_switch(&raw const unit), Unit::history(&raw const unit)) };
         let plugin = Box::into_raw(Box::new(Plugin {
-            clap, inspector, replay, unit, host, known: OnceLock::new(), side_on: AtomicBool::new(true), dirty: AtomicBool::new(false),
+            clap, inspector, replay, history, unit, host, known: OnceLock::new(), side_on: AtomicBool::new(true), dirty: AtomicBool::new(false),
             window: Room::new(None),
         }));
         // SAFETY: it has only just been made and cannot be seen from elsewhere. Its place does not change until destroy()
@@ -824,6 +828,7 @@ impl Listed {
             (*plugin).clap.data = plugin.cast();
             (*plugin).inspector = Unit::inspector(&raw const (*plugin).unit);
             (*plugin).replay = Unit::replay_switch(&raw const (*plugin).unit);
+            (*plugin).history = Unit::history(&raw const (*plugin).unit);
             &raw const (*plugin).clap
         }
     }

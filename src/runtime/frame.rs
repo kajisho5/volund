@@ -50,6 +50,10 @@ impl Fade {
     fn at(&self, k: usize) -> f32 {
         self.start + self.step * k as f32
     }
+    /// How long it takes
+    fn cells(&self) -> usize {
+        (1.0 / self.speed).ceil() as usize + 1 // the sum of the steps can end just short of it
+    }
     fn is(&self, value: f32) -> bool {
         self.start == value && self.step == 0.0
     }
@@ -321,6 +325,14 @@ impl Frame {
     /// How many seconds back a sound still affects the sound now
     pub(crate) fn memory(&self) -> f64 {
         if self.auto_on() { 3.2 } else { 0.0 }
+    }
+    /// How many samples back a sound or, with `moving`, a knob can still change the sound now by even one bit. None if the loudness is measured: that follows what was heard so far
+    pub(crate) fn history(&self, moving: bool) -> Option<usize> {
+        match moving {
+            false => (!self.auto_on()).then_some(self.latency),
+            // after Bypass the sound comes back once the delay is full
+            true => (!self.has_auto()).then(|| self.latency + (self.knobs.reach().max(self.bypass_fade.cells()) + 2) * GRID),
+        }
     }
 
     /// The start of a cell. Call it after the knobs have moved on

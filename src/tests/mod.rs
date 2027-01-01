@@ -13,6 +13,7 @@ mod gauge;
 pub(crate) use gauge::play;
 mod grid;
 mod hand;
+mod history;
 mod host;
 mod job;
 mod knobs;

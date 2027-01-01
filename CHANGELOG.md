@@ -25,6 +25,7 @@ The first release.
 - Measure how your plugin sounds, or any finished sound, with `volund listen`: level, distortion, frequency response, aliasing, clicks and more.
 - Tell two builds apart that have the same version: a record next to each plugin says which source its sound was made from.
 - Keep a sound with the state, the moves and the notes that made it, and play it again on another computer to see whether it is the same to the last bit: `volund repeat`.
+- Let a host start in the middle of a song and get the same sound to the last bit: a product can promise how many samples back it looks (`history()`), the host can ask for it, and S22 tries it out.
 - Put several products into one file per format. Every host lists each of them, and the file is hardly larger than that of one product.
 - Leave the window out for games and other programs with `volund forge --no-window`. The file gets about 40 % smaller, and the sound is the same.
 - Make a program that runs without a DAW, for Windows, macOS and Linux, with `volund forge --format app`. It has the same window and the same sound as the plugin, and a row below the window for choosing the devices.

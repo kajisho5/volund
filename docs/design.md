@@ -42,7 +42,7 @@ The name comes from the legendary smith who made famous swords. The names of the
 | Every format has its own manners | You write the DSP once. VOLUND takes care of the differences between formats |
 | You need a computer and development tools for each OS | All you need is Rust. One computer builds for every OS (D15) |
 | AAX is a world of its own | It is included from the start: fixed numbers, checks in advance, and the features that are missing (chapter 9) |
-| Bugs in the sound are first found in the user's DAW | 50 checks come with it from the start (chapter 12) |
+| Bugs in the sound are first found in the user's DAW | 51 checks come with it from the start (chapter 12) |
 | Bugs in which the block size changes the sound appear again and again | The design does not let them happen (chapter 7) |
 | The same product sounds slightly different on Windows and Mac | VOLUND has its own math functions, so the sound is bit-identical everywhere (7.5) |
 | An update breaks the automation and saved settings of the users | The tool manages the numbers, and a breaking change stops the build (chapter 8) |
@@ -415,6 +415,22 @@ The figure is drawn from this table (`next()` in `src/dsp/convolution.rs`). A st
 
 - An equalizer can be designed in two ways. `Impulse::even` delays every frequency by the same time, half of its length, and the product reports that latency. `Impulse::quick` has none, and delays the frequencies around a bend in the curve a little, as analog circuits do.
 
+### 7.10 Starting in the middle of a song
+
+A host that exports one passage, or prepares the sound of a track ahead of time, does not want to play the whole song first. How much has to come before the passage is something only the product knows, so it is asked ([#115](https://github.com/kajisho5/volund/issues/115); 8.4 in the specification).
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="images/figures/history-en-dark.svg">
+  <img src="images/figures/history-en-light.svg" width="760" alt="Two ways to get the sound at one place in a song. One plays from the start of the song. The other starts a little before the place, from the state after reset(). What is before the place is thrown away. From the place on, both are the same to the last bit, if the start was history() samples before it or earlier.">
+</picture>
+
+| Question | Decision | Reason |
+| --- | --- | --- |
+| Why not use the tail or `memory()` | A number of its own, in samples | The tail says how long something can be heard after the input. `memory()` allows a difference below −120 dB. Neither says that the sound is the same |
+| What if the product cannot say | "Unknown" is an answer, and it is the default | An ordinary filter fades away without ever ending. A guess would be believed |
+| Who adds what the common frame needs | VOLUND | The product does not know how long a knob is joined, or that a change waits for the next cell |
+| How is the promise kept honest | S22 starts at the promised place and compares every sample | One sample too few is found |
+
 ## 8. Formats and numbers
 
 | Format | How it is made | OS |
@@ -686,7 +702,7 @@ What cannot be put in a table, such as a device that behaves differently from wh
 | What you gain | Why |
 | --- | --- |
 | People have less to fix | The AI checks the sound as numbers and the window as images, and fixes things before handing over |
-| Quality holds even if an AI does the work | Whoever makes it, the same 50 checks stop it. Relaxed limits leave a record |
+| Quality holds even if an AI does the work | Whoever makes it, the same 51 checks stop it. Relaxed limits leave a record |
 | More people can make plugins (estimate) | They can describe the sound they want in words and decide by looking at what was measured |
 | No dependence on a particular AI | The way in is ordinary commands and JSON. The connection also follows a widely used common standard (MCP) |
 
@@ -926,7 +942,7 @@ As of 2026-12-25:
 | Stage | Done | Still to do |
 | --- | --- | --- |
 | 1 Skeleton | Everything, also with the DSP in C, C++ or Zig (specification 6.9). On 6 machines from GitHub (Windows, macOS and Linux, each on x86-64 and ARM64), the 2 examples and the example in the guide are built, pass both official validators, and sound bit-identical (G17). A Linux PC builds for Windows, macOS and Linux in one go | Running in DAWs on Windows and macOS. Building for the other systems on Windows and macOS PCs. Checking what Linux made on real Windows and macOS (G16) |
-| 2 Checks | `temper` (39 of 50 checks) and 42 examples broken on purpose. It stops when the sound of songs from previous versions changes. `look`. `listen` | `mcp`, the task collection, the remaining checks, all of chapter 14 |
+| 2 Checks | `temper` (40 of 51 checks) and 43 examples broken on purpose. It stops when the sound of songs from previous versions changes. `look`. `listen` | `mcp`, the task collection, the remaining checks, all of chapter 14 |
 | 3 AU and AAX | The AU interface. A Linux PC can build AU for the Mac. auval passes with every template on 2 Macs from GitHub, one with Apple silicon and one with Intel | Testing in DAWs on a real Mac. All of AAX |
 | 4 Speed, weight, latency | Replay memory (the part in RAM). It was made early to make sure that the promises of the API are enough. Instruments, and effects that receive notes. 36 DSP parts; those with latency also have a way of working with a latency of 0. The light window with the standard layout (CLAP, VST3 and AU; it opened and worked in Ardour on Linux), with 27 looks for the controls and 15 for the meters | The part on the SSD, managing the total of all plugins, opening the window in DAWs on Windows and macOS, the remaining parts, the recording switch, a convolution part |
 

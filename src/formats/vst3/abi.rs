@@ -552,6 +552,13 @@ pub struct Switch {
     pub replay_switch: unsafe extern "system" fn(This) -> *const crate::formats::ReplaySwitch,
 }
 
+/// The form in which a program gets what tells it how far back to start
+#[repr(C)]
+pub struct Past {
+    pub unknown: Unknown,
+    pub history: unsafe extern "system" fn(This) -> *const crate::formats::History,
+}
+
 /// The form in which the tool for the checks gets the interface in `runtime/inspect.rs`
 #[repr(C)]
 pub struct Inspect {

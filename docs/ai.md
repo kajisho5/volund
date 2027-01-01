@@ -96,6 +96,7 @@ Start with `use volund::prelude::*;` and `volund::params!();`. Give the struct `
 | `fn latency(&self, p) -> usize` | Once, right after `prepare()` | Returns the latency in samples. Default 0 |
 | `fn tail(&self, p) -> f64` | After `reset()` and when a parameter moves | Returns the seconds until the sound falls by 80 dB after the input stops. Default 0.1 |
 | `fn memory(&self, p) -> f64` | At about the same times, and while the input is silent | Returns how many seconds back the input still affects the sound now (until it falls by 120 dB). Default 1.5 times `tail()` |
+| `fn history(&self, p) -> Option<usize>` | When a host starts in the middle of a song | Return `Some(n)` only if input from more than n samples ago cannot change the output by even one bit: a gain (`Some(0)`), a delay line without feedback, a linear-phase filter. Here `latency()` is counted. With an ordinary filter, an envelope, feedback, an LFO of its own or random numbers, leave it out. Default `None` |
 
 `type Params = Params;` is required too. `prepare()` and `latency()` run on the main thread. The others may run on the audio thread, so follow the rules in chapter 4. Continuous parameters have the type `Range` (`Level` for dB), stepped ones `Choice<Shape>`. Numbers are `f32`. Pass parameters to your own functions by reference.
 
@@ -142,8 +143,7 @@ Start with `use volund::prelude::*;` and `volund::params!();`. Give the struct `
 - After `reset()`, the sound must be bit-identical to that of a new instance. Put everything back: filters, delays, LFO positions, random seeds, and values you smooth yourself.
 - When the input and the side-chain have been silent for `memory()` seconds, VOLUND stops computing. When sound returns, it starts from `reset()`.
 - Replay memory: in heavy products, the second time the same passage passes with the same sound and settings, VOLUND returns the sound it remembers without calling `process()`. When something changes, it calls `reset()` and catches up by running the audio from `memory()` seconds earlier. So only the input, the parameters, `transport()`, `cx.grid()` and what `reset()` restores may decide the sound. Do not let it depend on the time of day, the OS's random numbers, `static` variables, the iteration order of a `HashMap`, branches on the OS or CPU, or anything shared with another instance. Products that receive or send notes do not use replay memory. S16 and S18 are skipped. S17 still checks playback from the middle.
-- If an LFO has to keep moving during silence, return `f64::INFINITY` from `memory()`. Products that sound without any input (noise, oscillators) return it from `tail()`.
-- Do not include `latency()` in `tail()` or `memory()`. VOLUND adds it. Rough lengths: for something that repeats every T seconds at g times the level, T (1 + ln 0.0001 / ln g) (use 0.000001 for `memory()`). For something that decays with a time constant of t seconds, 9.3 t (13.9 t for `memory()`).
+- If an LFO has to keep moving during silence, return `f64::INFINITY` from `memory()`. Products that sound without any input (noise, oscillators) return it from `tail()`. Do not include `latency()` in `tail()` or `memory()`. VOLUND adds it. Rough lengths: for something that repeats every T seconds at g times the level, T (1 + ln 0.0001 / ln g) (use 0.000001 for `memory()`). For something that decays with a time constant of t seconds, 9.3 t (13.9 t for `memory()`).
 
 **Other rules**
 - Do not write Mix, Output or Bypass yourself. Choose them in `[frame]`. VOLUND delays the dry signal by `latency()` so that both line up.
@@ -274,7 +274,7 @@ volund::plugin!(KeyDuck);
 | Forgetting `volund::plugin!`, writing it twice, using `.gain(i)` on a parameter that is not in dB, or building with `cargo` instead of `forge` after changing `volund.toml` | Compilation stops |
 | Something that moves once per call to `process()`, or a value shared by left and right that moves in a loop with channels on the outside | S01, S08 |
 | Coefficients, times or buffer sizes that assume 48 kHz | S02 |
-| `latency()` differs from the real delay, the output is not written, or `tail()` is too short | S03, S04 |
+| `latency()` differs from the real delay, the output is not written, `tail()` is too short, or `history()` promises too few samples | S03, S04, S22 |
 | Something `reset()` forgets to clear, an old value still in use after a second `prepare()`, or a value that is not a parameter (earlier settings, something learned by listening) deciding the sound | S05, S09, S10, S16, S18 |
 | Random numbers or the time of day change the sound from one export to the next | S10, S18 |
 | Dividing by `tempo` when it is 0 | S11 |

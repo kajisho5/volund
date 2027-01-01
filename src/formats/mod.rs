@@ -30,6 +30,18 @@ pub struct ReplaySwitch {
     pub set: unsafe extern "C" fn(this: *mut c_void, on: c_int),
 }
 
+/// The name under which a program finds `History` (docs/spec.md 8.4)
+pub const HISTORY: &[u8; 16] = b"volund.history.1";
+
+/// Tells the program that runs the plugin how far before a place it has to start to get the same sound there
+#[repr(C)]
+#[allow(missing_docs)]
+pub struct History {
+    pub this: *mut c_void,
+    /// Samples, or −1 if nobody knows. `moving` is not 0 if a knob moves in the song. While the sound is started, and no process() runs
+    pub frames: unsafe extern "C" fn(this: *mut c_void, moving: c_int) -> i64,
+}
+
 /// One product, as the list of what is in a file holds it
 pub struct Member {
     pub(crate) product: Product,
@@ -103,6 +115,20 @@ impl<T> Unit<T> {
             unit.it.remember(on != 0);
         }
         ReplaySwitch { this: this.cast_mut().cast(), set: set::<T> }
+    }
+
+    /// What is handed to a program that wants to start in the middle of a song
+    ///
+    /// # Safety
+    /// While what is returned is in use, `this` must not move or go away
+    pub(crate) unsafe fn history(this: *const Self) -> History {
+        unsafe extern "C" fn frames<T>(this: *mut c_void, moving: c_int) -> i64 {
+            // SAFETY: as promised to history()
+            let unit = unsafe { &*this.cast::<Unit<T>>() };
+            let count = || unit.room.try_enter().filter(|_| unit.it.is_active())?.stage.engine().history(moving != 0);
+            shielded(count).ok().flatten().and_then(|n| i64::try_from(n).ok()).unwrap_or(-1)
+        }
+        History { this: this.cast_mut().cast(), frames: frames::<T> }
     }
 
     /// What is handed to the tool for the checks

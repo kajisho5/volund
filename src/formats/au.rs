@@ -5,7 +5,7 @@ pub(crate) mod mac;
 #[cfg(target_os = "macos")]
 mod view;
 
-use super::{Member, ReplaySwitch, Unit, apart, complain, hush, list};
+use super::{History, Member, ReplaySwitch, Unit, apart, complain, hush, list};
 #[cfg(target_os = "macos")]
 use crate::glue::WINDOW;
 use crate::glue::{Curve, ParamInfo, PluginInfo};
@@ -349,6 +349,7 @@ pub(crate) struct Au {
     unit: Unit<Desk>,
     inspector: OnceLock<Inspector>,
     replay: OnceLock<ReplaySwitch>,
+    history: OnceLock<History>,
     started: AtomicBool,
     formats: Mutex<[abi::Format; 3]>, // main input, side-chain, output
     most_frames: AtomicU32,
@@ -395,6 +396,7 @@ impl Au {
             unit,
             inspector: OnceLock::new(),
             replay: OnceLock::new(),
+            history: OnceLock::new(),
             started: AtomicBool::new(false),
             formats: Mutex::new([format(main), format(side), format(main)]),
             most_frames: AtomicU32::new(FIRST_FRAMES),
@@ -422,6 +424,8 @@ impl Au {
         let _ = au.inspector.set(unsafe { Unit::inspector(&raw const au.unit) });
         // SAFETY: the same
         let _ = au.replay.set(unsafe { Unit::replay_switch(&raw const au.unit) });
+        // SAFETY: the same
+        let _ = au.history.set(unsafe { Unit::history(&raw const au.unit) });
         if let Some(bell) = Bell::new(mac, Arc::downgrade(&au)) {
             let _ = au.bell.set(bell);
         }
@@ -1162,6 +1166,7 @@ impl Au {
                 abi::SELF => one(reply, false, || Ok(std::ptr::from_ref(self))),
                 abi::INSPECTOR => one(reply, false, || Ok(self.inspector.get().map_or(null(), std::ptr::from_ref))),
                 abi::REPLAY_SWITCH => one(reply, false, || Ok(self.replay.get().map_or(null(), std::ptr::from_ref))),
+                abi::HISTORY => one(reply, false, || Ok(self.history.get().map_or(null(), std::ptr::from_ref))),
                 _ => Err(Answer::INVALID_PROPERTY),
             }
         }

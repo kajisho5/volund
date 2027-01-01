@@ -208,6 +208,15 @@ impl Engine {
     pub(crate) fn memory(&self) -> f64 {
         self.core.memory()
     }
+    /// How many samples to play after reset() until the sound is, to the last bit, the same as if it had played from the start of the song.
+    /// None if nobody can promise that. With `moving`, also if knobs moved before. Notes that are held are not in the input, so there is no such number for a product with notes
+    pub(crate) fn history(&self, moving: bool) -> Option<usize> {
+        if self.keys.is_some() {
+            return None;
+        }
+        let (own, frame) = (self.core.history()?, self.frame.history(moving)?);
+        Some(if moving { own + frame.max((self.core.knobs.reach() + 2) * GRID) } else { own.max(frame) })
+    }
     /// How many times a broken value came out. Goes back to 0 once asked
     pub(crate) fn take_faults(&mut self) -> u32 {
         std::mem::take(&mut self.faults)
