@@ -8,6 +8,8 @@ pub(crate) mod bar;
 pub mod beat;
 pub(crate) mod canvas;
 #[cfg(feature = "plugin")]
+pub mod curve;
+#[cfg(feature = "plugin")]
 pub mod dial;
 pub(crate) mod font;
 #[cfg(feature = "plugin")]

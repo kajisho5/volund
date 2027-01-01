@@ -12,6 +12,7 @@ use std::fs;
 use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 use volund::glue::beat;
+use volund::glue::curve;
 use volund::glue::gauge::{self, Gauge, Reads};
 use volund::glue::look::{self, Look};
 use volund::glue::{SOUNDS_WIDTH, least, takes_width};
@@ -114,6 +115,45 @@ pub enum Put {
     Pages,
     /// The function in the code of the product, the knobs its part moves, and the readout it hears
     Own { path: String, params: Vec<String>, readout: Option<usize> },
+    /// A curve of VOLUND that moves several knobs (`look`), the knobs, and the readout it hears
+    Curve { curve: Curve, params: Vec<String>, readout: Option<usize> },
+}
+/// The numbers are places in `params` of the `Put`
+#[derive(Clone, Debug, PartialEq)]
+pub enum Curve {
+    Eq(Vec<Band>),
+    Compressor { knee: Option<usize> }, // the threshold and the ratio come first
+    Envelope([Option<usize>; 4]),       // attack, decay, sustain, release
+}
+#[derive(Clone, Debug, PartialEq)]
+pub struct Band {
+    pub shape: &'static str, // one of SHAPES
+    pub hz: usize,
+    pub gain: Option<usize>,
+    pub q: Q,
+}
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Q {
+    Fixed(f64),
+    Knob(usize),
+}
+impl Curve {
+    /// The name written in `look`
+    pub fn name(&self) -> &'static str {
+        match self {
+            Curve::Eq(_) => "eq",
+            Curve::Compressor { .. } => "compressor",
+            Curve::Envelope(_) => "envelope",
+        }
+    }
+    /// How wide it is by itself, and at the least. None if the width cannot be changed
+    pub fn widths(&self) -> Option<(f32, f32)> {
+        match self {
+            Curve::Eq(_) => Some(curve::EQ),
+            Curve::Compressor { .. } => None,
+            Curve::Envelope(_) => Some(curve::ENVELOPE),
+        }
+    }
 }
 
 /// A relaxed limit (temper.allow)
@@ -436,10 +476,14 @@ pub fn place() -> Vec<Rule> {
     };
     let some = pick("1〜16 個のつまみの id。重ねない", "1 to 16 parameter ids, without repeats");
     let path = pick("製品のコードの中の関数。crate:: は書かない", "a function in the code of the product, without crate::");
+    let bands = say!("1〜{} 個の帯域", "1 to {} bands", curve::MOST_BANDS);
     let is_path = |text: &str| text.len() <= 128 && text.split("::").all(|name| is_word(name) && names::is_usable(name));
     vec![
         Rule::new("id", pick("つまみ・readout・action の id か、volund.title などの名前", "the id of a parameter, readout or action, or a name such as volund.title"), "\"drive\"", |value| is_text(value, 64)),
         Rule::new("own", path, "\"parts::pad\"", fits(is_path)),
+        choice("look", &["eq", "compressor", "envelope"]),
+        Rule::new("bands", bands, "[{ shape = \"bell\", hz = \"mid.hz\", gain = \"mid.gain\", q = \"mid.q\" }]", |value| (1..=curve::MOST_BANDS).contains(&value.list().len()) && value.list().iter().all(|band| matches!(band, Value::Table(_)))),
+        Rule::new("knobs", pick("役割と、つまみの id の組", "what each parameter is for, and its id"), "{ threshold = \"threshold\", ratio = \"ratio\" }", |value| matches!(value, Value::Table(_))),
         Rule::new("params", some, "[\"drive\", \"tone\"]", |value| (1..=16).contains(&value.list().len()) && is_set(value)),
         Rule::new("readout", pick("[[readout]] の id", "the id of a [[readout]]"), "\"out\"", |value| is_text(value, 64)),
         pair("at", 0.0, 4000.0, pick("[左, 上]。どちらも 0〜4000", "[left, top], from 0 to 4000"), "[28, 84]").need(),
@@ -898,6 +942,135 @@ fn stranger(source: &mut Source, at: &Section, key: &str, id: &str, known: &[&st
     source.bad(at, key, Problem::new("", title).found(shown(&id.into())).fix(fix));
 }
 
+/// The forms of a band of an equalizer: how it is written, its name in `volund::glue::curve::Bend`, and whether it has an amount
+pub const SHAPES: [(&str, &str, bool); 5] =
+    [("low-cut", "LowCut", false), ("high-cut", "HighCut", false), ("low-shelf", "LowShelf", true), ("high-shelf", "HighShelf", true), ("bell", "Bell", true)];
+
+/// Reads the knobs of a curve, one after another
+struct Wiring<'s, 'r, 'a> {
+    source: &'s mut Source<'r>,
+    at: &'s Section<'a>,
+    params: &'s [Param],
+    ids: Vec<String>, // what the curve moves, in the order of its description
+    good: bool,
+}
+impl Wiring<'_, '_, '_> {
+    fn bad(&mut self, key: &str, problem: Problem) {
+        self.good = false;
+        self.source.bad(self.at, key, problem);
+    }
+    /// The knobs in one table. `place` is how the table is called in a message
+    fn table<const N: usize>(&mut self, key: &str, place: &str, value: &Value, known: [&'static str; N]) -> [Option<Value>; N] {
+        let Value::Table(table) = value else { return known.map(|_| None) };
+        for item in table.items.iter().filter(|item| !known.contains(&item.key.as_str())) {
+            let title = say!("{place} に、ない項目がある：{}", "{place} has an unknown item: {}", item.key);
+            let fix = nearest(&item.key, known).map_or(pick("その項目を消す", "remove it").to_string(), |near| say!("{near} の書き間違いなら直す", "did you mean {near}?"));
+            self.bad(key, Problem::new("", title).expected(known.join(", ")).fix(fix));
+        }
+        known.map(|name| table.get(name).cloned())
+    }
+    /// The place of one knob among those of the curve. `unit` is the unit it has to be in, if that matters
+    fn knob(&mut self, key: &str, label: &str, value: Option<Value>, unit: Option<&str>) -> Option<usize> {
+        let value = value?;
+        let Some(id) = value.text().map(str::to_string) else {
+            let title = say!("{label} の値が正しくない", "{label} has a wrong value");
+            self.bad(key, Problem::new("", title).found(shown(&value)).expected(pick("つまみの id", "the id of a parameter")).fix(say!("{label} には、つまみの id を書く", "write the id of a parameter for {label}")));
+            return None;
+        };
+        let params = self.params;
+        let Some(param) = params.iter().find(|p| p.id == id) else {
+            self.good = false;
+            let known: Vec<&str> = params.iter().map(|p| p.id.as_str()).collect();
+            stranger(self.source, self.at, key, &id, &known);
+            return None;
+        };
+        if self.ids.contains(&id) {
+            let title = say!("同じつまみを 2 回使っている：{id}", "uses the same parameter twice: {id}");
+            self.bad(key, Problem::new("", title).fix(pick("役割ごとに、別のつまみを書く", "give each job a parameter of its own")));
+        }
+        if !param.steps.is_empty() {
+            let title = say!("{label} に、選ぶつまみは使えない：{id}", "{label} needs a continuous parameter: {id}");
+            self.bad(key, Problem::new("", title).fix(pick("steps のない、数のつまみを書く", "name one with min and max instead of steps")));
+        } else if let Some(unit) = unit.filter(|unit| param.unit != *unit) {
+            let title = say!("{label} のつまみの単位が違う：{id}", "the parameter for {label} has another unit: {id}");
+            let found = if param.unit.is_empty() { pick("なし", "none").to_string() } else { param.unit.clone() };
+            self.bad(key, Problem::new("", title).found(found).expected(unit).fix(say!("unit = \"{unit}\" のつまみを書く。線は、その単位で描く", "name one with unit = \"{unit}\". The line is drawn in that unit")));
+        }
+        self.ids.push(id);
+        Some(self.ids.len() - 1)
+    }
+    fn lacks(&mut self, key: &str, label: &str, example: &str) {
+        let title = say!("{label} がない", "{label} is missing");
+        self.bad(key, Problem::new("", title).fix(say!("{example} のように足す", "add it, such as {example}")));
+    }
+    fn eq(&mut self, bands: &Value) -> Curve {
+        let mut all = Vec::new();
+        for (i, band) in bands.list().iter().enumerate() {
+            let place = say!("bands の {} 番目", "band {}", i + 1);
+            let [shape, hz, gain, q] = self.table("bands", &place, band, ["shape", "hz", "gain", "q"]);
+            let names = SHAPES.map(|shape| shape.0).join(", ");
+            let Some((shape, _, has_gain)) = shape.as_ref().and_then(Value::text).and_then(|text| SHAPES.into_iter().find(|shape| shape.0 == text)) else {
+                let title = say!("{place}の shape が正しくない", "{place} needs a shape");
+                let problem = Problem::new("", title).expected(names).fix(pick("shape = \"bell\" のように書く", "write it like shape = \"bell\""));
+                self.bad("bands", if let Some(found) = shape { problem.found(shown(&found)) } else { problem });
+                continue;
+            };
+            if hz.is_none() {
+                self.lacks("bands", &say!("{place}の hz", "hz of {place}"), "hz = \"mid.hz\"");
+            }
+            let hz = self.knob("bands", "hz", hz, Some("Hz"));
+            if has_gain && gain.is_none() {
+                self.lacks("bands", &say!("{place}の gain", "gain of {place}"), "gain = \"mid.gain\"");
+            } else if !has_gain && gain.is_some() {
+                let title = say!("{shape} に gain はない", "{shape} has no gain");
+                self.bad("bands", Problem::new("", title).fix(pick("gain を消す", "remove gain")));
+            }
+            let gain = self.knob("bands", "gain", gain, Some("dB"));
+            let q = match q.as_ref().and_then(Value::number) {
+                Some(q) if (0.1..=100.0).contains(&q) => Q::Fixed(q),
+                Some(q) => {
+                    let title = say!("{place}の q が正しくない", "q of {place} has a wrong value");
+                    self.bad("bands", Problem::new("", title).found(q.to_string()).expected(pick("0.1〜100 の数か、つまみの id", "a number from 0.1 to 100, or the id of a parameter")).fix("q = 0.7"));
+                    continue;
+                }
+                None => self.knob("bands", "q", q, None).map_or(Q::Fixed(f64::from(curve::USUAL_Q)), Q::Knob),
+            };
+            all.extend(hz.map(|hz| Band { shape, hz, gain, q }));
+        }
+        Curve::Eq(all)
+    }
+    fn compressor(&mut self, knobs: &Value) -> Curve {
+        let [threshold, ratio, knee] = self.table("knobs", "knobs", knobs, ["threshold", "ratio", "knee"]);
+        for (value, name) in [(&threshold, "threshold"), (&ratio, "ratio")] {
+            if value.is_none() {
+                self.lacks("knobs", &say!("knobs の {name}", "{name} in knobs"), &format!("{name} = {name:?}"));
+            }
+        }
+        self.knob("knobs", "threshold", threshold, Some("dB"));
+        self.knob("knobs", "ratio", ratio, None);
+        Curve::Compressor { knee: self.knob("knobs", "knee", knee, Some("dB")) }
+    }
+    fn envelope(&mut self, knobs: &Value) -> Curve {
+        const NAMES: [&str; 4] = ["attack", "decay", "sustain", "release"];
+        let found = self.table("knobs", "knobs", knobs, NAMES);
+        let [attack, decay, sustain, release] = [0, 1, 2, 3].map(|i| found[i].is_some());
+        if !(attack || decay || release) {
+            self.lacks("knobs", pick("attack・decay・release のどれか", "one of attack, decay and release"), "attack = \"attack\"");
+        }
+        if sustain && !decay {
+            self.lacks("knobs", pick("sustain と一緒に使う decay", "decay, which sustain needs"), "decay = \"decay\"");
+        }
+        if decay && release && !sustain {
+            self.lacks("knobs", pick("decay と release の間の sustain", "sustain, between decay and release"), "sustain = \"sustain\"");
+        }
+        let mut places = [None; 4];
+        for (i, value) in found.into_iter().enumerate() {
+            places[i] = self.knob("knobs", NAMES[i], value, None);
+        }
+        Curve::Envelope(places)
+    }
+}
+
 /// What can be put in the window
 struct Things<'a> {
     params: &'a [Param],
@@ -916,9 +1089,9 @@ fn read_places(source: &mut Source, tables: &[Section], it: &Things) -> Vec<Plac
     for at in tables {
         let v = source.read(at, &place());
         let (id, own) = (v.at("id").text(), v.at("own").text());
-        if at.data.has("id") == at.data.has("own") {
-            let title = pick("[[place]] には、id か own のどちらか 1 つを書く", "a [[place]] needs either id or own");
-            let fix = pick("置くものの id を書く。製品のコードで作った部品なら own に関数を書く", "write the id of what goes there, or in own the function that makes a part of your own");
+        if ["id", "own", "look"].iter().filter(|key| at.data.has(key)).count() != 1 {
+            let title = pick("[[place]] には、id・own・look のどれか 1 つを書く", "a [[place]] needs one of id, own and look");
+            let fix = pick("置くものの id を書く。曲線なら look、製品のコードで作った部品なら own に関数を書く", "write the id of what goes there, look for a curve, or in own the function that makes a part of your own");
             source.bad(at, "own", Problem::new("", title).fix(fix));
             continue;
         }
@@ -927,8 +1100,48 @@ fn read_places(source: &mut Source, tables: &[Section], it: &Things) -> Vec<Plac
                 source.bad(at, key, Problem::new("", title).found(shown(found)).fix(say!("{key} を消す", "remove {key}")));
             }
         };
+        for key in ["bands", "knobs"].into_iter().filter(|_| !at.data.has("look")) {
+            refuse(key, say!("{0} は、look と一緒に書く", "{0} goes with look", at.label(key)));
+        }
         let mut wide = true; // can it be given a width?
-        let what = if let Some(path) = own {
+        let mut curve_width = None; // what a curve needs at the least
+        let what = if let Some(look) = v.at("look").text() {
+            refuse("params", say!("{0} は、own と一緒に書く", "{0} goes with own", at.label("params")));
+            let (key, other) = if look == "eq" { ("bands", "knobs") } else { ("knobs", "bands") };
+            refuse(other, say!("look = \"{look}\" では {0} を使わない", "look = \"{look}\" does not use {0}", at.label(other)));
+            if !at.data.has(key) {
+                let example = if look == "eq" { "bands = [{ shape = \"bell\", hz = \"mid.hz\", gain = \"mid.gain\" }]" } else if look == "compressor" { "knobs = { threshold = \"threshold\", ratio = \"ratio\" }" } else { "knobs = { attack = \"attack\", release = \"release\" }" };
+                let title = say!("look = \"{look}\" には {0} が要る", "look = \"{look}\" needs {0}", at.label(key));
+                source.bad(at, key, Problem::new("", title).fix(say!("{example} のように足す", "add it, such as {example}")));
+                continue;
+            }
+            let readout = v.at("readout").text().and_then(|id| {
+                let Some(found) = readouts.iter().position(|one| *one == id) else {
+                    stranger(source, at, "readout", id, &readouts);
+                    return None;
+                };
+                let (kind, fits) = (it.readouts[found].kind.as_str(), if look == "eq" { &["input", "output"][..] } else if look == "compressor" { &["input"][..] } else { &[][..] });
+                if !fits.contains(&kind) {
+                    let title = say!("look = \"{look}\" は、この readout を聞けない：{id}", "look = \"{look}\" cannot hear this readout: {id}");
+                    let problem = Problem::new("", title).found(format!("kind = {kind:?}"));
+                    let fix = if fits.is_empty() { pick("readout を消す", "remove readout").to_string() } else { say!("kind = {} の readout を書く", "name one with kind = {}", fits.join(pick(" か ", " or "))) };
+                    source.bad(at, "readout", problem.fix(fix));
+                }
+                Some(found)
+            });
+            let mut wiring = Wiring { source: &mut *source, at, params: it.params, ids: Vec::new(), good: *v.at(key) != Value::Null };
+            let curve = match look {
+                "eq" => wiring.eq(v.at(key)),
+                "compressor" => wiring.compressor(v.at(key)),
+                _ => wiring.envelope(v.at(key)),
+            };
+            let Wiring { ids, good, .. } = wiring;
+            if !good {
+                continue; // already reported
+            }
+            (wide, curve_width) = (curve.widths().is_some(), curve.widths().map(|widths| widths.1));
+            Put::Curve { curve, params: ids, readout }
+        } else if let Some(path) = own {
             wide = false;
             let moves = strings(v.at("params"));
             for id in moves.iter().filter(|id| !params.contains(&id.as_str())) {
@@ -989,6 +1202,10 @@ fn read_places(source: &mut Source, tables: &[Section], it: &Things) -> Vec<Plac
             let need = least(it.readouts[*i].look);
             let problem = Problem::new("", say!("メーターが狭すぎる", "the meter is too narrow")).found(shown(v.at("width"))).expected(say!("{need} 以上", "{need} or more"));
             source.bad(at, "width", problem.fix(say!("width = {need} にして、小さく見せるなら scale を使う", "use width = {need}, and scale to make it smaller")));
+        }
+        if let Some((least, width)) = curve_width.zip(width).filter(|(least, width)| *width < f64::from(*least)) {
+            let problem = Problem::new("", pick("曲線が狭すぎる", "the curve is too narrow")).found(shown(&width.into())).expected(say!("{least} 以上", "{least} or more"));
+            source.bad(at, "width", problem.fix(say!("width = {least} にして、小さく見せるなら scale を使う", "use width = {least}, and scale to make it smaller")));
         }
         let names: Vec<&str> = it.pages.iter().filter(|_| it.listed).map(|page| page.name.as_str()).collect();
         let page = v.at("page").text().and_then(|name| {

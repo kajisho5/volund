@@ -86,6 +86,12 @@ pub trait Piece: Send {
     fn touch(&mut self, touch: &Touch) {
         let _ = touch;
     }
+    /// Pressed twice in a row at that place. Without an answer (false), every parameter of the part goes back to its default and `reset()` is called.
+    /// A part that puts back only what is there does so itself and returns true. `values()` is asked afterwards, as after a touch
+    fn twice(&mut self, at: Point) -> bool {
+        let _ = at;
+        false
+    }
     /// true if it took the key. For keys it does not use, returns false and leaves them to others
     fn key(&mut self, key: Key, fine: bool) -> bool {
         let _ = (key, fine);

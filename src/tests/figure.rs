@@ -2436,7 +2436,7 @@ fn replay(english: bool) -> (Paper, Say) {
 }
 
 type Figure = fn(bool) -> (Paper, Say);
-const FIGURES: [(&str, Figure); 52] = [("surface", surface), ("aloud", aloud), ("help", help), ("named", named), ("outputs", outputs), ("gather", gather), ("history", history), ("repeat", repeat), ("engine", engine), ("pedals", pedals), ("place", place), ("laid", laid), ("assets", assets), ("program", program), ("pieces", pieces), ("over", over), ("blueprint", blueprint), ("freeze", freeze), ("make", make), ("alone", alone), ("foot", foot), ("focus", focus), ("guard", guard), ("suite", suite), ("core", other), ("library", library), ("windowless", windowless), ("install", install), ("listen", listen), ("probe", probe), ("inside", inside), ("paths", paths), ("notes", notes), ("keys", keys), ("fingers", fingers), ("sending", sending), ("weight", weight), ("rests", rests), ("replay", replay), ("job", job), ("saved", saved), ("touch", touch), ("press", press), ("sounds", sounds), ("letters", letters_from), ("meters", meters), ("change", change), ("button", button), ("piece", piece), ("list", list), ("sheath", sheath), ("knob", knob)];
+const FIGURES: [(&str, Figure); 53] = [("curves", curves), ("surface", surface), ("aloud", aloud), ("help", help), ("named", named), ("outputs", outputs), ("gather", gather), ("history", history), ("repeat", repeat), ("engine", engine), ("pedals", pedals), ("place", place), ("laid", laid), ("assets", assets), ("program", program), ("pieces", pieces), ("over", over), ("blueprint", blueprint), ("freeze", freeze), ("make", make), ("alone", alone), ("foot", foot), ("focus", focus), ("guard", guard), ("suite", suite), ("core", other), ("library", library), ("windowless", windowless), ("install", install), ("listen", listen), ("probe", probe), ("inside", inside), ("paths", paths), ("notes", notes), ("keys", keys), ("fingers", fingers), ("sending", sending), ("weight", weight), ("rests", rests), ("replay", replay), ("job", job), ("saved", saved), ("touch", touch), ("press", press), ("sounds", sounds), ("letters", letters_from), ("meters", meters), ("change", change), ("button", button), ("piece", piece), ("list", list), ("sheath", sheath), ("knob", knob)];
 
 // ---- What lies between the window and a screen reader (docs/spec.md 11.7) ----
 
@@ -2538,6 +2538,47 @@ fn place(english: bool) -> (Paper, Say) {
     to.flow(&there, 6.0, 3.0, 0.0);
     to.flow(&here, 4.0, 3.0, 1.5);
     (to, Say("volund.toml の [[place]] が、つまみと自分の部品の置き場所を決める。自分の部品は、values() でつまみを動かし、set() で今の位置を受け取る", "Each [[place]] in volund.toml puts a knob or a part of your own in the window. The part moves its parameters with values() and hears where they are with set()"))
+}
+
+// ---- A curve that moves two knobs (docs/spec.md 11.2) ----
+
+fn curves(english: bool) -> (Paper, Say) {
+    let mut to = Paper::new(english, 318.0);
+    let (left, top, wide, high) = (EDGE, 46.0, 300.0, 150.0);
+    let point = at(left + 196.0, top + 42.0);
+    to.head(Say("窓", "The window"), at(left, 24.0), Left);
+    to.head(Say("つまみと DAW", "Parameters and the DAW"), at(412.0, 24.0), Left);
+    to.line(&format!("M{left} {}H{}", top + high * 0.6, left + wide), THIN, 0.3);
+    to.line(&format!("M{left} {top}V{}H{}", top + high, left + wide), THIN, 0.3);
+    // The hill: flat, up to the point, and down again
+    let flat = top + high * 0.6;
+    to.line(&format!("M{left} {flat}C{} {flat} {} {} {} {}S{} {flat} {} {flat}", left + 110.0, point.x - 46.0, point.y, point.x, point.y, point.x + 50.0, left + wide), BOLD, 1.0);
+    to.line(&format!("M{} {}V{}M{left} {}H{}", point.x, point.y, top + high, point.y, point.x), THIN, 0.6);
+    to.dot(point, 7.0);
+    // The two values, and the way to each
+    let rows = [(Say("量", "Amount"), 0.72, point.y), (Say("周波数", "Frequency"), 0.6, top + 118.0)];
+    let bus = 380.0;
+    let out = format!("M{} {}H{bus}", point.x + 12.0, point.y);
+    to.line(&out, BOLD, 1.0);
+    to.line(&format!("M{bus} {}V{}", rows[0].2, rows[1].2), BOLD, 1.0);
+    for (name, value, y) in rows {
+        to.text(name, at(412.0, y - 12.0), BODY, 1.0, Left);
+        to.line(&format!("M{bus} {y}H{}", WIDE - EDGE), THIN, 0.6);
+        to.dot(at(412.0 + (WIDE - EDGE - 412.0) * value, y), 5.0);
+    }
+    // Back from the values: once to the sound, once to the line
+    let y = 252.0;
+    let back = format!("M{} {}V{y}H{}", WIDE - EDGE - 60.0, rows[1].2 + 10.0, left + 236.0);
+    to.line(&back, THIN, 0.6);
+    to.text(Say("同じフィルターが、線を描き、音も変える", "The same filters draw the line and change the sound"), at(left + 246.0, y - 12.0), BODY, 1.0, Left);
+    let up = format!("M{} {y}H{}V{}", left + 236.0, left + 60.0, top + high + 10.0);
+    to.line(&up, THIN, 0.6);
+    to.dot(at(left + 236.0, y), 5.0);
+    to.note(Say("1 つの点が 2 つのつまみを動かす。DAW には、つまみを回したときと同じに記録される", "One point moves two parameters. The DAW records them as if two knobs were turned"), at(EDGE, 300.0), Left);
+    to.flow(&out, 6.0, 3.0, 0.0);
+    to.flow(&back, 4.0, 3.0, 1.0);
+    to.flow(&up, 4.0, 3.0, 2.0);
+    (to, Say("指が曲線の点を引く。部品はその場所を、周波数と量の 2 つのつまみの値にして、つまみを 2 つ回したときと同じように DAW へ渡す。音のフィルターがその値を受け取る。窓も、同じフィルターをもう 1 組持っていて、同じ値から線を描く", "A finger pulls a point of the curve. The part turns its place into two parameters, the frequency and the amount, and both go to the DAW as if two knobs had been turned. The filters in the sound take the two values, and so does a second set of the same filters in the window, which draws the line"))
 }
 
 /// All the figures: (file name, contents)

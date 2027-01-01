@@ -55,29 +55,29 @@ pub(super) fn written(face: &Face) -> Vec<PlaceInfo> {
     (0..).map_while(|i| face.place(i)).map(place).collect()
 }
 
-struct Desk {
-    screen: Screen,
-    values: Vec<f64>,
+pub(super) struct Desk {
+    pub screen: Screen,
+    pub values: Vec<f64>,
     from: Point,
-    taps: u32,
-    acts: Vec<Act>,
+    pub taps: u32,
+    pub acts: Vec<Act>,
 }
 impl Desk {
-    fn new(info: &'static PluginInfo) -> Self {
+    pub fn new(info: &'static PluginInfo) -> Self {
         Desk::at(info, LIGHT, 1.0)
     }
-    fn at(info: &'static PluginInfo, theme: Theme, zoom: f32) -> Self {
+    pub fn at(info: &'static PluginInfo, theme: Theme, zoom: f32) -> Self {
         let values = defaults(info);
         Desk { screen: Screen::new(info, theme, zoom, &values), values, from: at(0.0, 0.0), taps: 1, acts: Vec::new() }
     }
-    fn picture(&mut self) -> Vec<u32> {
+    pub fn picture(&mut self) -> Vec<u32> {
         let mut to = vec![0xff00ff; self.screen.width * self.screen.height];
         self.screen.canvas.spoil_all();
         self.screen.paint_into(&mut to);
         to
     }
     /// Does one thing and hands back what reached the host. The host follows
-    fn touch(&mut self, phase: Phase, x: f32, y: f32) -> Vec<Act> {
+    pub fn touch(&mut self, phase: Phase, x: f32, y: f32) -> Vec<Act> {
         let p = at(x, y);
         if phase == Phase::Down {
             self.from = p;
@@ -86,12 +86,12 @@ impl Desk {
         self.screen.touch(&Touch { phase, at: p, from: self.from, turn: at(0.0, 1.0), taps: self.taps, fine: false }, &mut acts);
         self.follow(acts)
     }
-    fn key(&mut self, key: Key, fine: bool) -> (bool, Vec<Act>) {
+    pub fn key(&mut self, key: Key, fine: bool) -> (bool, Vec<Act>) {
         let mut acts = Vec::new();
         let used = self.screen.key(key, fine, &mut acts);
         (used, self.follow(acts))
     }
-    fn follow(&mut self, acts: Vec<Act>) -> Vec<Act> {
+    pub fn follow(&mut self, acts: Vec<Act>) -> Vec<Act> {
         for act in &acts {
             if let Act::Turn(param, to) = act {
                 self.values[*param] = *to;
@@ -101,11 +101,11 @@ impl Desk {
         self.acts.extend(acts.iter().copied());
         acts
     }
-    fn rest(&mut self) {
+    pub fn rest(&mut self) {
         assert!((0..600).any(|_| !self.screen.step(&self.values, FRAME)), "it does not stop");
     }
     /// Every knob that was grabbed was let go, and none moved without being grabbed
-    fn pairs(&self) {
+    pub fn pairs(&self) {
         let mut grabbed = Vec::new();
         for act in &self.acts {
             match act {

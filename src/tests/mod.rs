@@ -24,6 +24,7 @@ mod math;
 mod figure;
 mod foreign;
 mod order;
+mod curve;
 mod place;
 mod plate;
 mod blueprint;

@@ -303,7 +303,13 @@ impl Screen {
             if !self.face.meters[i].moves().is_empty() {
                 self.hold = None; // its knobs are at the default now, and stay there while the finger is still down
             }
-            self.default_of(i, acts);
+            let before = self.meters[i].values().to_vec();
+            if self.meters[i].twice(near(touch.at)) {
+                self.carry(i, &before, acts);
+                self.let_go(i, acts);
+            } else {
+                self.default_of(i, acts);
+            }
             return;
         }
         let before = self.meters[i].values().to_vec();

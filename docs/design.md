@@ -111,6 +111,7 @@ Everything else that other frameworks can do and VOLUND cannot is either planned
 | D19 | Several products can go into one file per format. Each stays a project of its own, and `forge` makes the package that joins them | One project that describes several products; a workspace that the person sets up | A product can be sold alone and in a bundle without being written twice, and with the same ids, numbers and sound. VOLUND, which is most of a file, is in there once: three products of the templates take a third of the space |
 | D20 | A product can also be a program that runs without a DAW. It opens the sound and MIDI devices with what every system has, and no library is added | A window toolkit and a sound library from outside; a small host that loads the plugin | The product, its window and the way of its sound are the same code as in the plugin, so there is nothing that could sound different, and still nothing to install but Rust. The input stays off until someone chooses one, because a microphone next to a loudspeaker howls. Two devices with two clocks are joined by a small supply, and not by converting the rate, so that the sound goes through without a change |
 | D21 | A program can show the parts in a window of its own, and a page in a browser, through one module: `volund::surface` | Promising all of `src/view/`; a crate of its own for drawing; copying the files | The window of a product can go on changing. The parts stay one code, so a picture in a browser is the one in the plugin, to the pixel. The sound is left out, so the math of the program stays its own, and none of the tests of the sound has to be relaxed for a browser |
+| D22 | A curve that moves several parameters is chosen by name in `[[place]]`, and is a part like those of a product (`own`) | One more kind of part with its own way to the DAW; a parameter that holds a whole curve | The DAW sees ordinary parameters, so automation, presets and control surfaces work as before. Grabbing, letting go and recording are the code that is already tested |
 
 ## 6. The whole picture
 
@@ -662,6 +663,19 @@ Out of 3 proposals shown as images, the one drawn with lines only was chosen. It
 | Not used | Images. Shadows, gradients, cards with round corners (shades in pictures of sound come only from the measured sound or the shape) |
 
 **The window is kept as formulas and numbers, not as a picture.** No picture of the whole window is held in memory. When a value changes, only the 16×16 pixel tiles that change are computed from the formulas and handed to the OS. A test makes sure that a picture painted piece by piece is the same, to the pixel, as one painted from scratch.
+
+**Curves to drag** (spec 11.2). One point moves two parameters, and the line says what the sound does:
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="images/figures/curves-en-dark.svg">
+  <img src="images/figures/curves-en-light.svg" width="760" alt="A finger pulls a point of the curve. The part turns its place into two parameters, the frequency and the amount, and both go to the DAW as if two knobs had been turned. The filters in the sound take the two values, and so does a second set of the same filters in the window, which draws the line">
+</picture>
+
+| Question | Answer | Reason |
+| --- | --- | --- |
+| How does a drag reach the DAW | As the parameters themselves, each grabbed when it first moves | A knob that did not move must not be written over in the automation |
+| Where does the line come from | From `volund::dsp::Filter` and `Compressor`, with the values of the knobs | A second formula for the picture would drift away from the sound. A test plays sines through the filters and compares them with the pixels |
+| What if the finger leaves the range | The goal goes on with the finger, and the knob stays at its end | Coming back, the point is under the finger again |
 
 ### 11.3 In a window of another program
 

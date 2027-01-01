@@ -1,0 +1,29 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 318" width="760" height="318" fill="none" color="#eceef1" style="--alarm:#ff522e" font-family="Geist,'Hiragino Sans','Noto Sans JP','Noto Sans CJK JP','Yu Gothic UI',sans-serif" role="img">
+<title>指が曲線の点を引く。部品はその場所を、周波数と量の 2 つのつまみの値にして、つまみを 2 つ回したときと同じように DAW へ渡す。音のフィルターがその値を受け取る。窓も、同じフィルターをもう 1 組持っていて、同じ値から線を描く</title>
+<style>@keyframes go{to{offset-distance:100%}}.go{offset-rotate:0deg;animation:go linear infinite}@media(prefers-reduced-motion:reduce){.go{display:none}}</style>
+<defs>
+</defs>
+<text x="20" y="24" font-size="15" font-weight="600" text-anchor="start" fill="currentColor">窓</text>
+<text x="412" y="24" font-size="15" font-weight="600" text-anchor="start" fill="currentColor">つまみと DAW</text>
+<path d="M20 136H320" stroke="currentColor" stroke-width="1.2" stroke-opacity="0.3"/>
+<path d="M20 46V196H320" stroke="currentColor" stroke-width="1.2" stroke-opacity="0.3"/>
+<path d="M20 136C130 136 170 88 216 88S266 136 320 136" stroke="currentColor" stroke-width="6.5"/>
+<path d="M216 88V196M20 88H216" stroke="currentColor" stroke-width="1.2" stroke-opacity="0.6"/>
+<circle cx="216" cy="88" r="7" fill="currentColor"/>
+<path d="M228 88H380" stroke="currentColor" stroke-width="6.5"/>
+<path d="M380 88V164" stroke="currentColor" stroke-width="6.5"/>
+<text x="412" y="76" font-size="13" font-weight="400" text-anchor="start" fill="currentColor">量</text>
+<path d="M380 88H740" stroke="currentColor" stroke-width="1.2" stroke-opacity="0.6"/>
+<circle cx="648.16003" cy="88" r="5" fill="currentColor"/>
+<text x="412" y="152" font-size="13" font-weight="400" text-anchor="start" fill="currentColor">周波数</text>
+<path d="M380 164H740" stroke="currentColor" stroke-width="1.2" stroke-opacity="0.6"/>
+<circle cx="608.8" cy="164" r="5" fill="currentColor"/>
+<path d="M680 174V252H256" stroke="currentColor" stroke-width="1.2" stroke-opacity="0.6"/>
+<text x="266" y="240" font-size="13" font-weight="400" text-anchor="start" fill="currentColor">同じフィルターが、線を描き、音も変える</text>
+<path d="M256 252H80V206" stroke="currentColor" stroke-width="1.2" stroke-opacity="0.6"/>
+<circle cx="256" cy="252" r="5" fill="currentColor"/>
+<text x="20" y="300" font-size="13" font-weight="400" text-anchor="start" fill="currentColor" fill-opacity="0.6">1 つの点が 2 つのつまみを動かす。DAW には、つまみを回したときと同じに記録される</text>
+<circle class="go" r="6" fill="currentColor" style="offset-path:path('M228 88H380');animation-duration:3s;animation-delay:-0s"/>
+<circle class="go" r="4" fill="currentColor" style="offset-path:path('M680 174V252H256');animation-duration:3s;animation-delay:-1s"/>
+<circle class="go" r="4" fill="currentColor" style="offset-path:path('M256 252H80V206');animation-duration:3s;animation-delay:-2s"/>
+</svg>

@@ -97,3 +97,74 @@ kind = "gain-reduction"
 id   = "out"
 name = "Output"
 kind = "output"
+
+[ui] # {{窓は、下の [[place]] のとおりに並ぶ|the window is laid out by the [[place]] below}}
+size = [658, 600]
+
+[[place]]
+id = "volund.title"
+at = [28, 18]
+width = 173
+
+[[place]]
+id = "volund.sounds"
+at = [217, 14]
+width = 224
+
+[[place]]
+id = "volund.bypass"
+at = [532, 14]
+
+[[place]] # {{指で動かす曲線。折れ目と、右の端を引く|a curve to drag: the bend, and its right end}}
+look    = "compressor"
+at      = [28, 60]
+readout = "in"
+knobs   = { threshold = "threshold", ratio = "ratio", knee = "knee" }
+
+[[place]]
+id = "in"
+at = [292, 60]
+
+[[place]]
+id = "gr"
+at = [412, 60]
+
+[[place]]
+id = "out"
+at = [532, 60]
+
+[[place]]
+id = "attack"
+at = [28, 330]
+
+[[place]]
+id = "release"
+at = [154, 330]
+
+[[place]]
+id = "makeup"
+at = [280, 330]
+
+[[place]]
+id = "key.cut"
+at = [406, 330]
+
+[[place]]
+id = "volund.mix"
+at = [532, 330]
+
+[[place]]
+id = "volund.output"
+at = [28, 472]
+
+[[place]]
+id = "key"
+at = [172, 498]
+
+[[place]]
+id = "volund.autogain"
+at = [424, 498]
+
+[[place]]
+id = "volund.delta"
+at = [540, 498]

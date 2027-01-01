@@ -181,12 +181,17 @@ pub fn run(args: &Args, report: &mut Report) -> Done<()> {
                 let index = |key: &str| part.at(key).whole().and_then(|i| usize::try_from(i).ok());
                 let readout = index("readout").and_then(|i| project.readouts.get(i)).map(|r| ("readout", &r.id, &r.name));
                 let action = index("action").and_then(|i| project.actions.get(i)).map(|a| ("action", &a.id, &a.name));
-                if let Some(Put::Own { path, params, .. }) = index("own").and_then(|i| project.places.get(i)).map(|place| &place.what)
+                let own = index("own").and_then(|i| project.places.get(i)).and_then(|place| match &place.what {
+                    Put::Own { path, params, .. } => Some((path.as_str(), params)),
+                    Put::Curve { curve, params, .. } => Some((curve.name(), params)),
+                    _ => None,
+                });
+                if let Some((path, params)) = own
                     && let Value::Table(table) = part
                 {
                     for item in &mut table.items {
                         match item.key.as_str() {
-                            "own" => item.value = path.as_str().into(),
+                            "own" => item.value = path.into(),
                             "params" => item.value = Value::List(params.iter().map(|id| id.as_str().into()).collect()),
                             _ => {}
                         }

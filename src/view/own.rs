@@ -117,6 +117,11 @@ impl Piece for Careful {
         self.with(|piece| piece.touch(touch));
         self.keep();
     }
+    fn twice(&mut self, at: Point) -> bool {
+        let used = self.with(|piece| piece.twice(at));
+        self.keep();
+        used
+    }
     fn key(&mut self, key: Key, fine: bool) -> bool {
         let used = self.with(|piece| piece.key(key, fine));
         self.keep();

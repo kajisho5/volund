@@ -193,13 +193,16 @@ size = [560, 320]
 | `ui.engine` | | `auto` | `auto` と `light` は軽い窓、`web` は WebView の自由な窓（11.4） |
 | `ui.zoom` | | `[75, 300]` | 拡大率の下限と上限（%）。間に 100 があること |
 | `ui.hidden` | | | わざと窓に出さないつまみの id。DAW からは動かせる |
-| `place.id` | ○ | | 置くもの。つまみ・`[[readout]]`・`[[action]]` の id か、`volund.title`・`volund.sounds`・`volund.pages`（11.2）。`own` とは一緒に書けない |
-| `place.own` | ○ | | 自分の部品。`parts::pad` のような、製品のコードの中の関数。`id` とは一緒に書けない |
+| `place.id` | ○ | | 置くもの。つまみ・`[[readout]]`・`[[action]]` の id か、`volund.title`・`volund.sounds`・`volund.pages`（11.2）。`id`・`own`・`look` のどれか 1 つが要る |
+| `place.own` | ○ | | 自分の部品。`parts::pad` のような、製品のコードの中の関数。`id` の代わりに書く |
+| `place.look` | ○ | | 何個かのつまみを動かす曲線。`eq`・`compressor`・`envelope`（11.2）。`id` の代わりに書く |
+| `place.bands` | | | `look = "eq"` のとき必須。1〜8 個の帯域で、1 つは `{ shape, hz, gain, q }` |
+| `place.knobs` | | | `look = "compressor"` と `"envelope"` のとき必須。どのつまみが何の役か |
 | `place.params` | | | `own` のとき、その部品が動かすつまみの id。16 個まで |
-| `place.readout` | | | `own` のとき、その部品が聞く `[[readout]]` の id |
+| `place.readout` | | | `own` のとき、その部品が聞く `[[readout]]` の id。`look` のときは、線と一緒に見せる音 |
 | `place.at` | ○ | | `[左, 上]`。100 % のときのピクセルで、0〜4000。メーターでは、名前の左上 |
 | `place.scale` | | `1.0` | 何倍の大きさか。0.5〜4 |
-| `place.width` | | 要るだけ | `scale` を掛ける前のピクセル。20〜4000。横に並ぶ名前、ボタン、幅の広いメーター、枠の行で使う。幅の広いメーターと `volund.sounds` は、描くものが入る幅より狭くできない。要る幅は `volund check` が知らせる |
+| `place.width` | | 要るだけ | `scale` を掛ける前のピクセル。20〜4000。横に並ぶ名前、ボタン、幅の広いメーター、枠の行、曲線の `eq` と `envelope` で使う。幅の広いメーターと曲線と `volund.sounds` は、描くものが入る幅より狭くできない。要る幅は `volund check` が知らせる |
 | `place.page` | | どのページにも | `[[page]]` の `name` |
 | `temper.allow` | | なし | 検査の基準をゆるめる。`check`・`value`・`reason` が必須 |
 | `ai.connect` | | `true` | `false` で、利用者の AI とのつなぎ口を外す（17.3） |
@@ -1467,6 +1470,43 @@ at     = [260, 70]
 - 置いてもなく、`ui.hidden` にもないつまみは、`volund check` が知らせる（U02）。窓からはみ出していれば、`volund temper` が止める。
 - 同じつまみを、2 か所以上に置いてもよい。どれも一緒に動く。
 
+**指で動かす曲線**は、何個かのつまみを 1 度に動かす。`look` で選び、どのつまみが何の役かを書く：
+
+```toml
+[[place]]
+look    = "eq"
+at      = [28, 56]
+readout = "spectrum"         # 線の後ろに見せる音。なくてもよい
+bands   = [
+  { shape = "low-cut", hz = "cut" },
+  { shape = "bell",    hz = "mid.hz", gain = "mid.gain", q = "mid.q" },
+]
+
+[[place]]
+look  = "envelope"
+at    = [28, 320]
+knobs = { attack = "attack", release = "release" }
+```
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="../images/figures/curves-ja-dark.svg">
+  <img src="../images/figures/curves-ja-light.svg" width="760" alt="指が曲線の点を引く。部品はその場所を、周波数と量の 2 つのつまみの値にして、つまみを 2 つ回したときと同じように DAW へ渡す。音のフィルターがその値を受け取る。窓も、同じフィルターをもう 1 組持っていて、同じ値から線を描く">
+</picture>
+
+| `look` | 動かすもの | 操作 |
+| --- | --- | --- |
+| `eq` | 8 個までの `bands`。`shape` は `low-cut`・`high-cut`・`low-shelf`・`high-shelf`・`bell`。`hz` は単位が Hz のつまみ。`gain` は dB のつまみで、カットにはない。`q` はつまみか数で、書かなければ 0.7 | 点を引く。横が周波数、縦が量。ホイール・`[`・`]` で Q。Enter で次の帯域 |
+| `compressor` | `knobs = { threshold, ratio, knee }`。`knee` はなくてもよい。threshold と knee の単位は dB | 折れ目を引くと threshold、右の端を引くと ratio。ホイール・`[`・`]` で knee |
+| `envelope` | `knobs = { attack, decay, sustain, release }`。一部だけでもよい。`sustain` には `decay` が要る。`decay` と `release` があれば、`sustain` も要る | 角を引く。横が時間で、decay の終わりの点は、縦に引くと sustain も動く。Enter で次のつまみ |
+
+- DAW には、つまみを 1 つずつ回したときと同じように記録される。記録されるのは、本当に動いたつまみだけ。
+- 点を二度押しすると、その点が動かすものだけが初めの値に戻る。点のない所なら、全部が戻る。
+- `eq` の線は `volund::dsp::Filter`、`compressor` の線は `volund::dsp::Compressor` の式から描く。だから、音も同じ部品で、同じ Q と knee で作れば、絵と音が合う。`low-cut` は `high_pass()`、`high-cut` は `low_pass()`。別の種類のフィルターを使うと、音は線と違うものになる。
+- `envelope` の角は、つまみの位置をそのまま表す。時間の長さに比例した絵ではない。
+- `eq` の `readout` は `kind = "input"` か `"output"`、`compressor` の `readout` は `kind = "input"` のもの。小さい点が、今の音。サイドチェインの音は表さない。`envelope` には書けない。
+- 幅（`width`）は、`eq` が 728 で 360 以上、`envelope` が 476 で 240 以上。`compressor` はいつも 224。
+- 曲線が出るのは、`[[place]]` で置いた製品だけ。自動で並ぶ窓は変わらない。
+
 **自分の部品**は、製品のコードの中の関数。`params` に書いたつまみを受け取り、`Piece`（自分を線と文字で描くもの）を返す。要るものは `use volund::draw::*;` でそろう。そのまま動く例は、[窓の部品](window.md) の 1.1 にある。
 
 | 何 | どうなるか |
@@ -1475,7 +1515,7 @@ at     = [260, 70]
 | DAW から | 窓が開く前と、つまみがほかで動くたびに `set(values)` が呼ばれる。その部品を押している間は呼ばれない。最初の絵の前に、そこへ動くための `step()` が 1 秒ぶんまで呼ばれる |
 | DAW へ | 触る・キーのたびに `values()` を読み、変わったものを DAW に渡す。「つかんだ」「離した」の組は VOLUND が送る。押している間に窓が消えたときも送る |
 | 段階 | DAW に渡るのは、いちばん近い段階。離したときに、本当の位置が `set` で届く |
-| 初めの値に戻す | 二度押しか Delete で、その部品のつまみが全部初めの値に戻り、`reset()` が呼ばれる |
+| 初めの値に戻す | 二度押しか Delete で、その部品のつまみが全部初めの値に戻り、`reset()` が呼ばれる。押した所のつまみだけを戻したいときは、`twice(at)` の中で戻して `true` を返す |
 | キー | `params` があれば、Tab で止まる。使ったキーには `key()` が `true` を返す |
 | 音 | `readout` を書けば `hear()`。`kind = "change"` なら `weigh()` |
 | 中の間違い | panic したら、その場所に名前を赤で出す。窓のほかの部分・音・DAW は続く |
