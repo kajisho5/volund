@@ -582,7 +582,8 @@ impl Stage {
             self.receive(it, now);
         }
         if it.handed.load(Ordering::Relaxed) {
-            self.follow(it, frames > 0);
+            let plays = self.engine.has_length(); // and not `frames`, which would have to be kept until here in every block
+            self.follow(it, plays);
         }
     }
 
