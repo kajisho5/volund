@@ -112,6 +112,7 @@ Everything else that other frameworks can do and VOLUND cannot is either planned
 | D20 | A product can also be a program that runs without a DAW. It opens the sound and MIDI devices with what every system has, and no library is added | A window toolkit and a sound library from outside; a small host that loads the plugin | The product, its window and the way of its sound are the same code as in the plugin, so there is nothing that could sound different, and still nothing to install but Rust. The input stays off until someone chooses one, because a microphone next to a loudspeaker howls. Two devices with two clocks are joined by a small supply, and not by converting the rate, so that the sound goes through without a change |
 | D21 | A program can show the parts in a window of its own, and a page in a browser, through one module: `volund::surface` | Promising all of `src/view/`; a crate of its own for drawing; copying the files | The window of a product can go on changing. The parts stay one code, so a picture in a browser is the one in the plugin, to the pixel. The sound is left out, so the math of the program stays its own, and none of the tests of the sound has to be relaxed for a browser |
 | D22 | A curve that moves several parameters is chosen by name in `[[place]]`, and is a part like those of a product (`own`) | One more kind of part with its own way to the DAW; a parameter that holds a whole curve | The DAW sees ordinary parameters, so automation, presets and control surfaces work as before. Grabbing, letting go and recording are the code that is already tested |
+| D23 | The recording the user chose is not put into the project. The project keeps its place, its length and its SHA-256, and what is missing or has changed is silent | Putting the sound into the project; playing whatever has the same name now | Nobody passes on a recording without knowing it, and projects stay small. Another sound in its place would be noticed only after the bounce. The price: whoever takes the project to another computer takes the file along |
 
 ## 6. The whole picture
 
@@ -290,6 +291,7 @@ The lines in the figure are drawn from an order found by really running the step
 | Space for remembered sound | background thread ⇄ audio | Once it is known to be there, its content is visible |
 | Heavy computing (`Job`) | audio ⇄ background thread | Only the side whose turn it is touches the question and the answer, and it sees all that the other side wrote |
 | Numbers that are not knobs (`[[saved]]`) | audio ⇄ main thread | Kept in a room that one thread enters at a time. The audio thread does not wait: if somebody is inside, it comes back in the next block |
+| Files the user chose (`[[file]]`) | reading thread → audio | The same kind of room, with the same notice that something new is in it |
 
 ### 7.7 How a note arrives
 
@@ -691,6 +693,21 @@ Out of 3 proposals shown as images, the one drawn with lines only was chosen. It
 | What does the DAW get | Nothing of the keyboard | The keyboard is for trying a sound. Sending notes out is a promise of its own (`audio.midi_out`), and a click in a window should not write into a song |
 | Where do A and B live | In the plugin, not in the window and not in the project | Closing the window must not lose the other one. A project that holds a sound nobody hears would surprise whoever opens it |
 | How do the parameters change | All are grabbed, all move, all are let go | A host that joins what overlaps has one step to undo |
+
+**A file the user chooses** (spec 6.6). The project holds what tells whether it is still the same file:
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="images/figures/files-en-dark.svg">
+  <img src="images/figures/files-en-light.svg" width="760" alt="What a project holds of a file is its place, its length and its SHA-256. A thread behind the sound reads the file and compares. The same contents: the waveform is shown and it plays. Other contents: silent until the user says that it is meant. Not there: silent until the user shows where it is. A note that already sounds keeps the recording it began with">
+</picture>
+
+| Question | Answer | Reason |
+| --- | --- | --- |
+| Who reads the file | A thread of its own, for each choice. The last choice counts, whichever is read first | A file on a slow disk must not hold up the sound or the window |
+| When does the sound start after a project is opened | After everything has been read | A bounce has the recording from its first sample |
+| Who frees a recording that is no longer used | The main thread. It keeps a list of all that were handed over | The last note to let go would otherwise free memory on the audio thread |
+| How is it chosen | With the window of the system, or by dropping it. On Linux through the desktop portal, which needs no library. Where there is none, by dropping | Each system already has one that people know |
+| Is the replay memory used | Not in a product with a `[[file]]` | It knows nothing of a file. The old recording would still be heard after choosing another |
 
 ### 11.3 In a window of another program
 

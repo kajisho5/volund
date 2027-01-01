@@ -2436,7 +2436,7 @@ fn replay(english: bool) -> (Paper, Say) {
 }
 
 type Figure = fn(bool) -> (Paper, Say);
-const FIGURES: [(&str, Figure); 54] = [("played", played), ("curves", curves), ("surface", surface), ("aloud", aloud), ("help", help), ("named", named), ("outputs", outputs), ("gather", gather), ("history", history), ("repeat", repeat), ("engine", engine), ("pedals", pedals), ("place", place), ("laid", laid), ("assets", assets), ("program", program), ("pieces", pieces), ("over", over), ("blueprint", blueprint), ("freeze", freeze), ("make", make), ("alone", alone), ("foot", foot), ("focus", focus), ("guard", guard), ("suite", suite), ("core", other), ("library", library), ("windowless", windowless), ("install", install), ("listen", listen), ("probe", probe), ("inside", inside), ("paths", paths), ("notes", notes), ("keys", keys), ("fingers", fingers), ("sending", sending), ("weight", weight), ("rests", rests), ("replay", replay), ("job", job), ("saved", saved), ("touch", touch), ("press", press), ("sounds", sounds), ("letters", letters_from), ("meters", meters), ("change", change), ("button", button), ("piece", piece), ("list", list), ("sheath", sheath), ("knob", knob)];
+const FIGURES: [(&str, Figure); 55] = [("files", files), ("played", played), ("curves", curves), ("surface", surface), ("aloud", aloud), ("help", help), ("named", named), ("outputs", outputs), ("gather", gather), ("history", history), ("repeat", repeat), ("engine", engine), ("pedals", pedals), ("place", place), ("laid", laid), ("assets", assets), ("program", program), ("pieces", pieces), ("over", over), ("blueprint", blueprint), ("freeze", freeze), ("make", make), ("alone", alone), ("foot", foot), ("focus", focus), ("guard", guard), ("suite", suite), ("core", other), ("library", library), ("windowless", windowless), ("install", install), ("listen", listen), ("probe", probe), ("inside", inside), ("paths", paths), ("notes", notes), ("keys", keys), ("fingers", fingers), ("sending", sending), ("weight", weight), ("rests", rests), ("replay", replay), ("job", job), ("saved", saved), ("touch", touch), ("press", press), ("sounds", sounds), ("letters", letters_from), ("meters", meters), ("change", change), ("button", button), ("piece", piece), ("list", list), ("sheath", sheath), ("knob", knob)];
 
 // ---- What lies between the window and a screen reader (docs/spec.md 11.7) ----
 
@@ -2625,6 +2625,39 @@ fn played(english: bool) -> (Paper, Say) {
     to.flow(&host, 4.0, 3.0, 1.0);
     to.flow(&back, 4.0, 3.0, 2.0);
     (to, Say("窓の鍵盤に指がある。鍵が下りるか上がるたびに、窓はその鍵の回数を 1 つ増やす。次のブロックの初めに、音の処理が回数を読む。奇数なら、その鍵は押されている。その音符は DAW からの音符と合わさり、楽器が両方を鳴らす。押されている鍵は窓に戻り、窓がその鍵を光らせる", "A finger on the keyboard in the window. Each time a key goes down or up, the window adds one to the count of that key. At the start of the next block the sound reads the counts: an odd count is a key that is down. The note joins those from the DAW, and the instrument plays both. The keys that are held go back to the window, which lights them"))
+}
+
+/// A file the user chose, from the project to the sound (docs/design.md 11.2)
+fn files(english: bool) -> (Paper, Say) {
+    let mut to = Paper::new(english, 330.0);
+    let (reader, split, end) = (270.0, 330.0, 430.0);
+    to.head(Say("プロジェクト", "The project"), at(EDGE, 28.0), Left);
+    to.head(Say("音の裏で読む", "Read behind the sound"), at(reader, 28.0), Middle);
+    to.head(Say("中身と、音", "The contents, and the sound"), at(end, 28.0), Left);
+    let y = 150.0;
+    to.text(Say("場所\n長さ\nSHA-256", "Place\nLength\nSHA-256"), at(EDGE, y - 20.0), BODY, 1.0, Left);
+    let go = format!("M{} {y}H{split}", EDGE + 84.0);
+    to.line(&go, BOLD, 1.0);
+    to.dot(at(reader, y), 6.0);
+    to.text(Say("比べる", "Compare"), at(reader, y - 18.0), BODY, 1.0, Middle);
+    let rows = [
+        (74.0, Say("同じ", "The same"), Say("波形が出て、鳴る", "The waveform is shown, and it plays")),
+        (y, Say("中身が違う", "Another one"), Say("使うと決めるまで、無音", "Silent until you say that it is meant")),
+        (226.0, Say("ない", "Not there"), Say("場所を教えるまで、無音", "Silent until you show where it is")),
+    ];
+    for (i, (row, name, what)) in rows.into_iter().enumerate() {
+        let path = format!("M{split} {y}C{} {y} {} {row} {} {row}", split + 40.0, split + 40.0, end - 16.0);
+        to.line(&path, if i == 0 { BOLD } else { THIN }, 1.0);
+        to.dot(at(end - 12.0, row), if i == 0 { 6.0 } else { 3.0 });
+        to.text(name, at(end + 4.0, row - 4.0), BODY, 1.0, Left);
+        to.note(what, at(end + 4.0, row + 16.0), Left);
+        if i == 0 {
+            to.flow(&path, 6.0, 3.0, 1.0);
+        }
+    }
+    to.flow(&go, 6.0, 3.0, 0.0);
+    to.note(Say("もう鳴っている音は、始めの録音のまま鳴り終わる。音の処理は、何も待たない", "A note that already sounds keeps the recording it began with. The sound waits for nothing"), at(EDGE, 300.0), Left);
+    (to, Say("プロジェクトがファイルについて持つのは、場所と長さと SHA-256。音の裏のスレッドがファイルを読み、比べる。中身が同じなら、波形が出て鳴る。中身が違えば、使うと決めるまで無音。なければ、場所を教えるまで無音。もう鳴っている音は、始めの録音のまま鳴り終わる", "What a project holds of a file is its place, its length and its SHA-256. A thread behind the sound reads the file and compares. The same contents: the waveform is shown and it plays. Other contents: silent until the user says that it is meant. Not there: silent until the user shows where it is. A note that already sounds keeps the recording it began with"))
 }
 
 /// All the figures: (file name, contents)
