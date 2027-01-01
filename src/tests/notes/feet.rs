@@ -22,6 +22,7 @@ struct Log {
     told: Vec<(usize, Told)>,
     held: i32,
     depths: [u8; 3], // on the first channel
+    spoil: bool,     // the next value it gives is broken
 }
 thread_local! { static LOG: RefCell<Log> = RefCell::default() }
 
@@ -54,7 +55,8 @@ impl<const FOREVER: bool> Effect for Scribe<FOREVER> {
         Self::told(Told::Cut(cut.channel, cut.key));
     }
     fn process(&mut self, _: &Params, b: &mut Block) {
-        (0..b.frames()).for_each(|i| b.put(i, [0.0; 2]));
+        let y = if LOG.with_borrow_mut(|log| std::mem::take(&mut log.spoil)) { f32::NAN } else { 0.0 };
+        (0..b.frames()).for_each(|i| b.put(i, [y; 2]));
         LOG.with_borrow_mut(|log| log.at += b.frames());
     }
     fn tail(&self, _: &Params) -> f64 {
@@ -165,7 +167,7 @@ fn feet_no_rest_while_notes_are_held() {
     }
 }
 
-/// Runs every order of four events (14,641 of them) through the real code. Whenever it computes, the product knows how deep the pedals are and which key is down
+/// Runs every order of four events (20,736 of them) through the real code. Whenever it computes, the product knows how deep the pedals are and which key is down
 #[test]
 fn feet_product_always_knows_which_pedals_are_down() {
     #[derive(Clone, Copy, Debug, PartialEq)]
@@ -178,9 +180,10 @@ fn feet_product_always_knows_which_pedals_are_down() {
         Stop,
         Bypass,
         Return,
+        Spoil,
     }
-    const EVENTS: [Event; 11] = [
-        Event::On, Event::Off, Event::Foot(Sustain, 90), Event::Foot(Sustain, 127), Event::Foot(Sustain, 0), Event::Foot(Soft, 50), Event::Calm, Event::Cut, Event::Stop, Event::Bypass, Event::Return,
+    const EVENTS: [Event; 12] = [
+        Event::On, Event::Off, Event::Foot(Sustain, 90), Event::Foot(Sustain, 127), Event::Foot(Sustain, 0), Event::Foot(Soft, 50), Event::Calm, Event::Cut, Event::Stop, Event::Bypass, Event::Return, Event::Spoil,
     ];
     const LONG: u32 = 4;
     fn every(info: &'static PluginInfo, x: f32) {
@@ -231,8 +234,13 @@ fn feet_product_always_knows_which_pedals_are_down() {
                         deck.engine.set(bypass, 0.0);
                         off = false;
                     }
+                    Event::Spoil => LOG.with_borrow_mut(|log| log.spoil = true),
                 }
                 deck.go(if *event == Event::Bypass { 1024 } else { 32 }, x);
+                if *event == Event::Spoil {
+                    // The reset after it also forgets the key, and the key is not pressed again. Only the pedals are told again
+                    LOG.with_borrow_mut(|log| (log.held, log.spoil) = (i32::from(held), false));
+                }
                 let what = || format!("{events:?}, number {}", i + 1);
                 let told: Vec<_> = told().into_iter().map(|x| x.1).filter(|x| !matches!(x, Told::Foot(..))).collect();
                 assert_eq!(told, wanted, "{}", what());

@@ -341,7 +341,7 @@ This table is not a copy made for explaining (`next()` in `src/runtime/keys.rs`)
 </picture>
 
 - The table above stays as it is. The keys are simply never told that the sustain pedal is down, so every release goes straight on (`src/runtime/feet.rs`).
-- After every `reset()` the product believes that all pedals are up. So VOLUND keeps what the product has been told, and tells it again. Every order of four events (14,641 of them) runs through the real code: whenever it computes, the product knows how deep the pedals are.
+- After every `reset()` the product believes that all pedals are up. So VOLUND keeps what the product has been told, and tells it again. Every order of four events (20,736 of them) runs through the real code: whenever it computes, the product knows how deep the pedals are.
 - As long as a pedal holds notes, the product may sound without a key. So it does not rest.
 
 **What a finger does to a single note.** On some keyboards a finger that is already down can bend its note, press harder or slide along the key, and a DAW can draw the same as a line for one note. Every format says this in its own way, and one of them says it through the channel: each finger plays on a channel of its own (MPE). So before anything moves, it has to be clear whom a message is for. That is one table, and what happens to a note is another:

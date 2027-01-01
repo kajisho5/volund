@@ -995,6 +995,7 @@ impl Engine {
             replay.quit(&mut self.core);
         }
         self.core.knobs.tell_all(true);
+        self.tell_pedals();
         self.broken = true;
         self.faults = self.faults.saturating_add(1);
     }
