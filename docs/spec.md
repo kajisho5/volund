@@ -54,6 +54,7 @@ first-blade/
 | `crusher` | Lowers the resolution of the sound |
 | `stereo` | Sets the width, and where the lows sit |
 | `synth` | A synth played from a keyboard, with chords, pedal and pitch bend |
+| `drums` | Four drums, and each can go to a track of its own in the DAW (5.8) |
 | `arpeggiator` | Plays the chord you hold one note at a time, in time with the song. Sends notes and has no sound (5.7) |
 
 With `--lang ja`, the comments and help texts in these files are in Japanese. Everything else is the same.
@@ -147,6 +148,8 @@ An unknown item is an error, so that a typo is never missed.
 | `build.core` | | `rust` | The language of the DSP. `c`: a language that can make C functions, such as C, C++ or Zig (6.9) |
 | `audio.layouts` | | `mono`, `stereo` | Input and output have the same count |
 | `audio.sidechain` | | `false` | `true` adds a second input |
+| `output.id`, `output.name` | ○ in `[[output]]` | | One more output of an instrument, up to 15 (5.8). The id follows the rules of `param.id`, the name has up to 32 characters. Never change the order after release |
+| `sidechain.id`, `sidechain.name` | ○ in `[[sidechain]]` | | One more side-chain, up to 3 (5.8). Only with `audio.sidechain = true`. The same rules |
 | `audio.midi_in` | | `false` | `true` lets an effect receive notes too. An instrument receives them without it (5.6) |
 | `audio.midi_out` | | `false` | `true` lets the product send notes (5.7). A `note-effect` sends them without it |
 | `audio.mpe` | | `false` | `true` gives each note a pitch, a pressure and a slide of its own (5.6). Only for products that receive notes |
@@ -262,6 +265,7 @@ count = 64
 - **Committed records are protected.** Before the commit you can change anything. In a folder without git, everything in the record at hand is protected.
 - If `plugin.id`, `maker.code`, `kind`, `min`, `max`, `curve`, `k` or the order of steps differs from a protected record, `check` stops with C03. For steps, only adding at the end and renaming are accepted.
 - Of `[[saved]]` (6.6), the `id` and the `count` are recorded. With another `count` than in a protected record, `check` stops with C03, because the numbers in saved songs could not be read. A row that is removed stays with `retired = true`, so its `id` does not come back with another `count`. A new name is a new row.
+- Of `[[output]]` and `[[sidechain]]` (5.8), the order of the ids is recorded. What a protected record has must stay at the front, in the same order. Otherwise `check` stops with C03, because hosts save the place in the list, and saved songs would send another sound to each track.
 - If the record has been edited by hand or deleted, it is put back to the committed numbers, and you are told.
 - If a merge conflict is left in it, the tool stops and advises you to keep the record of the side that has been released. The next `check` assigns the missing numbers.
 - When there is no other way, use `volund check --break`. It works only at an interactive terminal, after you type the name of the product.
@@ -381,6 +385,7 @@ For CLAP MIDI, AU MIDI and the standalone app, CC0 and CC32 set the high and low
 - Read pitch bend and modulation with `b.bend(i)` and `b.wheel(i)` (6.2).
 - While any key is held, there is no rest (7.4). `tail()` returns the time from releasing every key until the sound has fallen by 80 dB.
 - When playback stops, the position in the song jumps or Bypass goes off, `reset()` is called and held keys are forgotten.
+- It has one output. `[[output]]` adds more (5.8).
 - The frame has only Bypass and Output. `frame.mix`, `frame.autogain`, `frame.delta` and `audio.sidechain` cannot be written for an instrument. During Bypass it is silent.
 - An effect with `audio.midi_in = true` receives both audio and notes. While notes are held it does not rest, even if the input is silent.
 - Products that receive notes do not use replay memory (8.3) yet.
@@ -481,6 +486,63 @@ b.send(i, &Note::off(60));   // in process(): at sample i of this call
 
 - Where the notes go is up to the DAW. In many of them you choose the product as the MIDI input of the track with the instrument.
 - Not there yet: the pitch, pressure and slide of a single note cannot be sent, and a product that runs as a program (chapter 25) cannot send notes, so `"app"` cannot be used with `note-effect`.
+
+### 5.8 More outputs and side-chains
+
+An instrument can have up to 15 more outputs, so that each drum goes to a track of its own in the DAW (`volund new --template drums`). An effect can have up to 3 more side-chains.
+
+```toml
+[[output]]          # only for an instrument
+id   = "snare"
+name = "Snare"      # the DAW shows it
+```
+
+```rust
+for i in 0..b.frames() {
+    b.add(i, self.room.next());                 // the main output
+    b.add_to(&p.snare, i, self.snare.next());   // [left, right]
+}
+```
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="images/figures/outputs-en-dark.svg">
+  <img src="images/figures/outputs-en-light.svg" width="760" alt="A product plays a kick, a snare and a hat, each with add_to(). The DAW has opened the outputs of the kick and the snare, so these two go to tracks of their own. The output of the hat is switched off, so its sound goes to the main output instead. No sound is lost.">
+</picture>
+
+| You write | What it does |
+| --- | --- |
+| `b.add(i, [l, r])` | Adds sound to the main output at sample `i`. In mono, only the left is used |
+| `b.add_to(&p.snare, i, [l, r])` | Adds sound to another output. If the host has that one switched off, it goes to the main output |
+| `b.out(&p.snare, c)` | The sound of another output, as `&mut [f32]`. `None` if the host has it switched off, and for the second channel in mono |
+| `b.key(&p.bass, c)` | A side-chain after the first one, as `&[f32]`. `None` if nothing is connected |
+| `b.key_both(&p.bass, i)` | Left and right of it at sample `i`. In mono, the same sound for both. `None` if nothing is connected |
+
+- In a product with `[[output]]`, every output starts silent, the main one too. So `add()` is enough. `b.put()` replaces what is on the main one.
+- Most hosts open only the main output until the user asks for more. Use `add_to()`, and nothing is lost. With `b.out()`, the product has to put the sound somewhere else itself when it gets `None` (check S24).
+- A meter in the window with `kind = "output"` (5.4) shows the sum of all outputs.
+- Output and Bypass of the frame act on all outputs alike. If a value breaks or the product panics, all of them are silent.
+- All of them have as many channels as the main output. A host that wants something else is refused.
+- The first side-chain still comes with `audio.sidechain = true` and is read with `b.side(c)`. `[[sidechain]]` adds the second and later ones, with the same two items, `id` and `name`:
+
+```toml
+[audio]
+sidechain = true
+
+[[sidechain]]
+id   = "bass"
+name = "Bass"
+```
+
+- **Hosts save the place in the list, not the name.** After a release, add new ones at the end, and keep the ones you no longer use. `volund.lock` records the order, and `check` stops another one with C03.
+- Products with `[[sidechain]]` do not use the replay memory (8.3).
+- `listen`, `repeat`, the songs of earlier versions (S14) and the program without a DAW (chapter 25) hear the product as a host with one output does: everything is on the main one.
+
+| | CLAP | VST3 | AU |
+| --- | --- | --- | --- |
+| At first | All are on | Only the main output is on | A host takes the sound of each output by itself |
+| When one counts as switched off | The host switches it off, or gives no place for its sound | The same | The host did not take it in the block before |
+
+In an AU, the host does not say which outputs it is going to take. So when it begins to take one, the sound of that one is still on the main output for the first block. When it stops taking one, what was meant for it in the next block is not heard.
 
 ## 6. The Rust API
 
@@ -613,7 +675,7 @@ What `Block` contains:
 | `io(c)` | Input and output of channel `c`. Both are `frames()` long and never the same memory. For only one of them, `input(c)` or `output(c)` |
 | `both(i)`, `put(i, [l, r])` | Read and write left and right of sample `i` together, for the DSP parts that take both at once. In mono, reading gives the same sound twice and writing uses only the left |
 | `stereo()` | Input and output of left and right together. `None` in mono |
-| `side(c)` | The side-chain. `None` if the product has none or the host has switched it off. It always comes with `channels()` channels: with a stereo main signal and a mono key, both get the same sound; with a mono main signal and a stereo key, you get the average of left and right |
+| `side(c)` | The side-chain. `None` if the product has none or the host has switched it off. It always comes with `channels()` channels: with a stereo main signal and a mono key, both get the same sound; with a mono main signal and a stereo key, you get the average of left and right. For more than one, 5.8 |
 | `side_both(i)` | Left and right of sample `i` of the side-chain. `None` if nothing is connected |
 | `offset()` | Where in the grid cell this call starts (0 to 31). One cell arrives in pieces, split where the host's blocks end. To move in a straight line within the cell to a value set in `control()`, use the position `(offset() + i) / 32` |
 
@@ -839,6 +901,8 @@ const volund_core *volund_core_entry(void) {
 | `p->tone.now`, `p->tone.target`, `p->tone.changed` | As in 6.2 |
 | `p->shape.step == SHAPE_HARD` | The current step. A step whose name has no letters or digits of ASCII is numbered: `SHAPE_2` |
 | `b->input[c][i]`, `b->output[c][i]`, `b->side[c]` | Input, output and side-chain. A channel that does not exist, and a side-chain with nothing connected, is NULL |
+| `volund_add(b, i, l, r)`, `volund_add_to(b, OUTPUT_SNARE, i, l, r)` | Adds sound to the main output, or to another one (5.8) |
+| `volund_output(b, OUTPUT_SNARE, c)`, `volund_key(b, SIDECHAIN_BASS, c)` | The sound of another output, and of a side-chain after the first one (5.8). NULL where Rust has `None` |
 | `b->frames`, `b->channels`, `b->offset`, `b->cx` | As in 6.3 |
 | `volund_transport_of(cx)`, `volund_grid_of(cx)`, `volund_bend_of(cx, i)`, `volund_wheel_of(cx, i)` | As in 6.2 |
 | `volund_show(cx, SHOW_GR, x)` | A value for a meter in the window (5.4) |
@@ -1487,6 +1551,7 @@ volund.action("learn", "start");   // calls an [[action]]
 | Parameters and automation | direct | direct | direct | converted |
 | Bypass | direct | direct | direct | added |
 | Side-chain | direct | direct | direct | added |
+| More outputs and side-chains (5.8) | direct | direct | direct | not yet |
 | Latency | direct | direct | direct | converted |
 | Tail | direct | direct | direct | no such mechanism |
 | Asking for a restart (7.3) | direct | direct | direct | added |
@@ -1740,7 +1805,7 @@ The shape of `--json` is the same for all commands. Standard output contains thi
   "volund": "0.1.0",
   "command": "temper",
   "ok": false,
-  "summary": "51 checks: 48 passed, 1 failed, 2 skipped",
+  "summary": "52 checks: 49 passed, 1 failed, 2 skipped",
   "relaxed": [],
   "problems": [
     {
@@ -1809,6 +1874,7 @@ The shape of `--json` is the same for all commands. Standard output contains thi
 | S20 | What a finger does to a single note | No crash, finite values. In a product with `audio.mpe`, bending one note changes the sound |
 | S21 | The notes that are sent | The same ones at the same samples at other block sizes and the second time. Every key is pressed and released in turns, and nothing rings after the host has stopped |
 | S23 | Starting `history()` samples before a place | Every sample from that place on is the same as when played from the start, with knobs that stand still and with knobs that move. Skipped if the product promises nothing |
+| S24 | Switching the outputs and side-chains of `[[output]]` and `[[sidechain]]` on and off (5.8) | No crash, finite values, in stereo and in mono. With one output off, every other one but the main one stays the same to the last bit. No key is heard only on an output that is off. With a side-chain switched off and with silence on it, the difference stays below −120 dBFS. Skipped if the product has neither |
 
 ### P Parameters and saving (6)
 
@@ -1852,7 +1918,7 @@ The shape of `--json` is the same for all commands. Standard output contains thi
 | F04 | The AAX description (when the SDK is there) | Numbers, categories and layouts are the same as in `volund.lock` |
 | F05 | The Pro Tools checklist | A person fills it in, and every item has a result |
 
-`--quick` runs all of C, and S01, S03, S06, S14, S15, S16, S19, S20, S21, S23, P02, P03, P04, R01, U01, U02 and F01.
+`--quick` runs all of C, and S01, S03, S06, S14, S15, S16, S19, S20, S21, S23, S24, P02, P03, P04, R01, U01, U02 and F01.
 
 ### How things are measured
 
@@ -1873,6 +1939,7 @@ Only what matters for reading the results is written here.
 - S20: one key is held, and its pitch, its pressure and its slide are moved, one at a time. The pitch has to be heard; the result says which of the other two are. Products without `audio.mpe` are skipped. In products with it, the fingers also move in the song that all other checks play, except S14.
 - S21: 1.5 seconds with keys held and 0.5 seconds without, at tempo 120 and with 4 settings, in blocks of 480, 1, 64 and 4096 samples and of changing lengths, 0 among them. Then the host stops. A product that never sends a note fails. In a `note-effect` the checks that compare sound are skipped, because on silence they would pass without having looked at anything.
 - S23: the default and 4 random settings. Loud, quiet and silent parts come in turns, so that something loud lies just before most places. It starts at 3 cells of the grid, in blocks of 480, 1, and 4096, 33 and 7 samples. Products with a `history()` longer than 30 seconds, and products that move a knob by themselves, are skipped.
+- S24: the default and 2 random settings. The keys from 24 to 96 are pressed one after another, because a drum has a key of its own. To find sounds that are lost, each key is then played alone from silence, with all outputs on and with all of them off. Every other check listens to all outputs together, and has noise on all side-chains.
 - P03: if the saved values come back unchanged even though the data is broken, it passes.
 - R05: it fails if memory keeps growing every time after the 50th.
 - U04: reads back every text the window drew, with its place. Values are the defaults, both ends, two points in between and every step; all pages and the opened lists are included. Overlap is judged only between different parts.
@@ -2285,6 +2352,8 @@ Included only when you write `[license]`.
 | What | Limit |
 | --- | --- |
 | Parameters | 1,024 |
+| Outputs besides the main one | 15 |
+| Side-chains besides the first one | 3 |
 | Saved data | 64 MB |
 | Presets | 256 KB |
 | Replay memory | 256 MB in memory, 4 GB on the SSD (totals for all plugins; 8.3 says what works today) |

@@ -139,3 +139,14 @@ fn the_number() {
         assert_ne!(number(&header(&good(&other))), first, "{other}");
     }
 }
+
+/// Several outputs and side-chains
+#[test]
+fn numbers_of_ports() {
+    let drums = super::synth::synth("drum");
+    let more = own(&format!("{drums}\n[[output]]\nid = \"snare\"\nname = \"Snare\"\n\n[[output]]\nid = \"hat.open\"\nname = \"Open */ Hat\"\n"));
+    assert!(more.ends_with("/* For volund_add_to() and volund_output() */\nenum {\n    OUTPUT_SNARE = 0, /* Snare */\n    OUTPUT_HAT_OPEN = 1, /* Open * / Hat */\n};\n"), "{more}");
+    let keys = example().replace("sidechain = false", "sidechain = true");
+    let more = own(&format!("{keys}\n[[sidechain]]\nid = \"bass\"\nname = \"Bass\"\n"));
+    assert!(more.ends_with("/* For volund_key() */\nenum {\n    SIDECHAIN_BASS = 0, /* Bass */\n};\n"), "{more}");
+}

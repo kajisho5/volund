@@ -1172,6 +1172,38 @@ fn history(english: bool) -> (Paper, Say) {
     (to, Say("曲の途中から始める", "Starting in the middle of a song"))
 }
 
+/// Where the sound of each drum goes (docs/spec.md 5.8)
+fn outputs(english: bool) -> (Paper, Say) {
+    let mut to = Paper::new(english, 262.0);
+    let (left, right, end) = (210.0, 470.0, 560.0);
+    let (top, step) = (64.0, 48.0);
+    let main = top + 3.2 * step;
+    to.note(Say("製品", "The product"), at(EDGE, 30.0), Left);
+    to.note(Say("DAW が開いている出力", "What the DAW has opened"), at(right, 30.0), Left);
+    for (i, (name, is_on)) in [("Kick", true), ("Snare", true), ("Hat", false)].into_iter().enumerate() {
+        let y = top + step * i as f32;
+        to.head(Say(name, name), at(EDGE, y + 5.0), Left);
+        to.note(Say("add_to()", "add_to()"), at(left - 16.0, y + 5.0), Right);
+        to.dot(at(left, y), 7.5);
+        if is_on {
+            let way = format!("M{left} {y}H{end}");
+            to.line(&way, BOLD, 1.0);
+            to.flow(&way, 7.5, 3.0, i as f32 * 0.6);
+            to.dot(at(right, y), 7.5);
+            to.note(Say("別のトラック", "A track of its own"), at(end + 14.0, y + 5.0), Left);
+        } else {
+            to.line(&format!("M{right} {y}H{end}"), THIN, 0.5);
+            to.note(Say("切ってある", "Switched off"), at(end + 14.0, y + 5.0), Left);
+            let way = format!("M{left} {y}H{}V{main}H{end}", (left + right) * 0.5);
+            to.line(&way, BOLD, 1.0);
+            to.flow(&way, 7.5, 3.0, i as f32 * 0.6);
+        }
+    }
+    to.dot(at(right, main), 7.5);
+    to.head(Say("本線", "The main output"), at(end + 14.0, main + 5.0), Left);
+    (to, Say("切ってある出力の音は本線へ行く", "The sound of an output that is off goes to the main one"))
+}
+
 /// A kept sound, played again (docs/design.md 12)
 fn repeat(english: bool) -> (Paper, Say) {
     let mut to = Paper::new(english, 340.0);
@@ -2316,7 +2348,7 @@ fn replay(english: bool) -> (Paper, Say) {
 }
 
 type Figure = fn(bool) -> (Paper, Say);
-const FIGURES: [(&str, Figure); 48] = [("named", named), ("gather", gather), ("history", history), ("repeat", repeat), ("engine", engine), ("pedals", pedals), ("place", place), ("laid", laid), ("assets", assets), ("program", program), ("pieces", pieces), ("over", over), ("blueprint", blueprint), ("freeze", freeze), ("make", make), ("alone", alone), ("foot", foot), ("focus", focus), ("guard", guard), ("suite", suite), ("core", other), ("library", library), ("windowless", windowless), ("install", install), ("listen", listen), ("probe", probe), ("inside", inside), ("paths", paths), ("notes", notes), ("keys", keys), ("fingers", fingers), ("sending", sending), ("weight", weight), ("rests", rests), ("replay", replay), ("job", job), ("saved", saved), ("touch", touch), ("press", press), ("sounds", sounds), ("letters", letters_from), ("meters", meters), ("change", change), ("button", button), ("piece", piece), ("list", list), ("sheath", sheath), ("knob", knob)];
+const FIGURES: [(&str, Figure); 49] = [("named", named), ("outputs", outputs), ("gather", gather), ("history", history), ("repeat", repeat), ("engine", engine), ("pedals", pedals), ("place", place), ("laid", laid), ("assets", assets), ("program", program), ("pieces", pieces), ("over", over), ("blueprint", blueprint), ("freeze", freeze), ("make", make), ("alone", alone), ("foot", foot), ("focus", focus), ("guard", guard), ("suite", suite), ("core", other), ("library", library), ("windowless", windowless), ("install", install), ("listen", listen), ("probe", probe), ("inside", inside), ("paths", paths), ("notes", notes), ("keys", keys), ("fingers", fingers), ("sending", sending), ("weight", weight), ("rests", rests), ("replay", replay), ("job", job), ("saved", saved), ("touch", touch), ("press", press), ("sounds", sounds), ("letters", letters_from), ("meters", meters), ("change", change), ("button", button), ("piece", piece), ("list", list), ("sheath", sheath), ("knob", knob)];
 
 // ---- A window put together by hand (docs/spec.md 11.2) ----
 

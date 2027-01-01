@@ -112,6 +112,17 @@ pub fn header(project: &Project) -> String {
         }
         product += "};\n";
     }
+    for (kind, list, what) in [("OUTPUT", &project.outputs, "/* For volund_add_to() and volund_output() */"), ("SIDECHAIN", &project.sidechains, "/* For volund_key() */")] {
+        if list.is_empty() {
+            continue;
+        }
+        product += &format!("{what}\nenum {{\n");
+        for (i, port) in list.iter().enumerate() {
+            let name = names.add(format!("{kind}_{}", member(&port.id).to_ascii_uppercase()), "_");
+            product += &format!("    {name} = {i}, /* {} */\n", comment(&port.name));
+        }
+        product += "};\n";
+    }
     if !project.actions.is_empty() {
         product += "/* For volund_pressed() and volund_progress() */\nenum {\n";
         for (i, a) in project.actions.iter().enumerate() {

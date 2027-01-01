@@ -451,7 +451,7 @@ fn foreign_header_has_the_same_layout() {
         WiredPedal volund_pedal: depth kind channel;
         WiredCut volund_cut: channel key;
         WiredContext volund_context: door inside rate;
-        WiredBlock volund_block: cx input side output frames channels offset;
+        WiredBlock volund_block: cx input side output frames channels offset outputs sidechains;
         Door volund_door: transport grid bend wheel show pressed progress write keep send;
         Table volund_core: header create destroy prepare reset control note touch pedal cut process latency tail memory;
     }

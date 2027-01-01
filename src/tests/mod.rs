@@ -28,6 +28,7 @@ mod plate;
 mod blueprint;
 mod button;
 mod notes;
+mod ports;
 mod press;
 mod realtime;
 mod replay;
@@ -146,7 +147,7 @@ const fn info(sidechain: bool) -> PluginInfo {
         features: &[c"audio-effect", c"stereo", c"mono"], vst3_features: "Fx", au_type: c"aufx", au_subtype: c"Unit", au_maker: c"Exmp",
         vst3_id: [0x10, 0x32, 0x54, 0x76, 0x98, 0xba, 0xdc, 0xfe, 1, 2, 3, 4, 5, 6, 7, 8],
         params: &const { params() },
-        readouts: &[], actions: &[], saved: &[], pages: &[], auto_pages: false, mono: true, stereo: true, sidechain, notes: false, mpe: false, pedals: false, sends: false, instrument: false, silent: false, live_bypass: false, replay: false,
+        readouts: &[], actions: &[], saved: &[], pages: &[], auto_pages: false, mono: true, stereo: true, sidechain, sidechains: &[], outputs: &[], notes: false, mpe: false, pedals: false, sends: false, instrument: false, silent: false, live_bypass: false, replay: false,
         ui: UiInfo { dark: Some(false), ..UiInfo::STANDARD }, // the same picture on every PC
         sounds: &[],
     }
@@ -664,7 +665,7 @@ impl Rig {
             let port = |input| abi::PortRequest { input, index: 0, channels: 1, kind: abi::MONO.as_ptr(), details: null() };
             let ports: &abi::ConfigurablePorts = rig.find(abi::CONFIGURABLE_PORTS);
             // SAFETY: the same
-            unsafe { assert!((ports.apply)(plugin, [port(true), port(false)].as_ptr(), 2)) };
+            unsafe { assert!((ports.apply)(plugin, [port(false), port(true)].as_ptr(), if rig.it().info().instrument { 1 } else { 2 })) };
         }
         rig.flush(settings);
         assert!(rig.start(rate));

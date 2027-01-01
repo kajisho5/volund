@@ -235,6 +235,12 @@ impl<'a> ClapPlugin<'a> {
         };
         let [mut main, back, side] = [(0, false), (0, true), (1, true)].map(|(index, input)| channels(index, input).unwrap_or(0));
         let [notes, sends] = [true, false].map(|input| find::<abi::NotePorts>(self.plugin, abi::NOTE_PORTS).is_some_and(|ports| call!(self.plugin, ports => count(input)) > 0));
+        let count = |input: bool| self.ports.map_or(0, |ports| call!(self.plugin, ports => count(input)) as usize);
+        let [more_outs, more_sides] = [(false, 1), (true, 2)].map(|(input, first)| (first..count(input)).map(|i| channels(i as u32, input)).collect::<Vec<_>>());
+        if more_outs.iter().chain(&more_sides).any(|n| *n != Some(main)) {
+            return refused("audio-ports");
+        }
+        (self.face.more_outs, self.face.more_sides) = (more_outs.len(), more_sides.len());
         self.face.outputs = main;
         if main == 0 && notes && sends {
             main = CHANNELS; // there is no sound at all. The checks look at a silent one
@@ -349,6 +355,8 @@ impl Plugin for ClapPlugin<'_> {
             let mut wanted = vec![port(false, 0, channels)];
             wanted.extend((self.face.inputs > 0).then(|| port(true, 0, channels)));
             wanted.extend((now.1 > 0).then(|| port(true, 1, side_channels)));
+            wanted.extend((0..self.face.more_sides).map(|i| port(true, i as u32 + 2, channels)));
+            wanted.extend((0..self.face.more_outs).map(|i| port(false, i as u32 + 1, channels)));
             if !self.layouts.is_some_and(|layouts| call!(self.plugin, layouts => apply(wanted.as_ptr(), wanted.len() as u32))) {
                 return Ok(false);
             }
@@ -357,6 +365,9 @@ impl Plugin for ClapPlugin<'_> {
         Ok((self.face.channels, self.face.side_channels) == (channels, side_channels))
     }
 
+    fn plug(&mut self, outs: u32, sides: u32) {
+        self.face.plugged = [outs, sides];
+    }
     fn set(&mut self, values: &[f64]) {
         let all = values.iter().enumerate().map(|(param, value)| Point { time: 0, param, value: *value });
         let points: Vec<_> = all.filter(|point| !self.face.params[point.param].read_only).collect();
@@ -385,7 +396,7 @@ impl Plugin for ClapPlugin<'_> {
     }
 
     fn process(&mut self, block: Block) -> Done<()> {
-        let Block { frames, input, side, output, points, keys, transport: t } = block;
+        let Block { frames, input, side, output, more_sides, more_outs, points, keys, transport: t } = block;
         let playing = if t.playing { abi::IS_PLAYING } else { 0 };
         let transport = abi::Transport {
             header: header::<abi::Transport>(0, abi::TRANSPORT),
@@ -411,17 +422,23 @@ impl Plugin for ClapPlugin<'_> {
             abi::AudioBuffer { data32: to.as_mut_ptr(), data64: null_mut(), channels: channels as u32, latency: 0, constant_mask: 0 }
         };
         let (mut main, mut key, mut out) = (places(input, channels), places(side.unwrap_or_default(), side_channels), output.map(<[f32]>::as_mut_ptr));
-        let inputs = [bus(&mut main, channels), if side.is_some() { bus(&mut key, side_channels) } else { abi::AudioBuffer { data32: null_mut(), ..bus(&mut key, 0) } }];
-        let mut outputs = bus(&mut out, channels);
+        // one that is not connected has no channels
+        let bus_or_none = |to: &mut [*mut f32; CHANNELS], is_on: bool, channels: usize| if is_on { bus(to, channels) } else { abi::AudioBuffer { data32: null_mut(), ..bus(to, 0) } };
+        let mut more_keys: Vec<_> = more_sides.iter().map(|side| places(side.unwrap_or_default(), channels)).collect();
+        let mut inputs = vec![bus(&mut main, channels), bus_or_none(&mut key, side.is_some(), side_channels)];
+        inputs.extend(more_keys.iter_mut().zip(&more_sides).map(|(to, side)| bus_or_none(to, side.is_some(), channels)));
+        let mut more_outs: Vec<_> = more_outs.into_iter().map(|out| (out.is_some(), out.unwrap_or_default().map(<[f32]>::as_mut_ptr))).collect();
+        let mut outputs = vec![bus(&mut out, channels)];
+        outputs.extend(more_outs.iter_mut().map(|(is_on, out)| bus_or_none(out, *is_on, channels)));
         let (in_events, out_events) = (sender(&self.events), receiver(&self.ears));
         let process = abi::Process {
             steady_time: -1,
             frames: frames as u32,
             transport: &transport,
             inputs: inputs.as_ptr(),
-            outputs: if outs > 0 { &mut outputs } else { null_mut() },
-            input_count: u32::from(own > 0) + u32::from(side_channels > 0),
-            output_count: u32::from(outs > 0),
+            outputs: if outs > 0 { outputs.as_mut_ptr() } else { null_mut() },
+            input_count: u32::from(own > 0) + u32::from(side_channels > 0) + self.face.more_sides as u32,
+            output_count: if outs > 0 { outputs.len() as u32 } else { 0 },
             in_events: &in_events,
             out_events: &out_events,
         };

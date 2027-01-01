@@ -42,6 +42,7 @@ volund temper             # test the result; --quick runs only the short checks
 | `build.core`, `build.linker` | `"rust"`, `"volund"` | `core = "c"`: the DSP is in C, C++ or Zig instead of `src/lib.rs`. Start with `volund new key-duck --core c` (or `cpp`, `zig`) and read `volund docs spec 6.9`. `linker = "system"` is only for products that bring in libraries of C or C++. They are linked with the tools of this computer (gcc on Linux) |
 | `audio.layouts` | `["mono", "stereo"]` | The channel counts you support. Input and output always have the same count. With `["stereo"]` there are always 2 channels |
 | `audio.sidechain`, `audio.midi_in`, `audio.midi_out`, `audio.mpe`, `audio.pedals` | `false` | Adds a second input (`b.side`). Lets an effect receive notes as well (an instrument does not need it). Lets the product send notes with `send()`. Gives each note a pitch, a pressure and a slide of its own. Hands the depth of the pedals and the real moment of each release to the product |
+| `[[output]]`, `[[sidechain]]` | none | `output.id` and `output.name`: one more output of an instrument, for a track of its own (up to 15). `b.add_to(&p.snare, i, [l, r])` adds sound to it, and `b.add(i, [l, r])` to the main one. `sidechain.id` and `sidechain.name`: one more after `audio.sidechain = true` (up to 3), read with `b.key_both(&p.bass, i)`. After a release, add only at the end |
 | `audio.replay` | `true` | In heavy products, sound is replayed from memory from the second pass over the same passage on ("Replay memory" in chapter 4). `false` always computes |
 | `frame.mix`, `frame.output` | `false` | Add Mix (`volund.mix`, 0 to 100 %; it starts at 100 %, or at the value given, as in `mix = 35`) and Output (`volund.output`, −24 to 24 dB, starts at 0) |
 | `frame.autogain`, `frame.delta` | `false` | Add a switch that matches the loudness before and after your processing (`volund.autogain`) and a switch that lets you hear only what your processing changed (`volund.delta`) |
@@ -274,10 +275,9 @@ volund::plugin!(KeyDuck);
 | Forgetting `volund::plugin!`, writing it twice, using `.gain(i)` on a parameter that is not in dB, or building with `cargo` instead of `forge` after changing `volund.toml` | Compilation stops |
 | Something that moves once per call to `process()`, or a value shared by left and right that moves in a loop with channels on the outside | S01, S08 |
 | Coefficients, times or buffer sizes that assume 48 kHz | S02 |
-| `latency()` differs from the real delay, the output is not written, `tail()` is too short, or `history()` promises too few samples | S03, S04, S23 |
+| `latency()` differs from the real delay, the output is not written, `tail()` is too short, or `history()` promises too few samples. `b.out()` is `None` and the sound goes nowhere (use `b.add_to()`) | S03, S04, S23, S24 |
 | Something `reset()` forgets to clear, an old value still in use after a second `prepare()`, or a value that is not a parameter (earlier settings, something learned by listening) deciding the sound | S05, S09, S10, S16, S18 |
-| Random numbers or the time of day change the sound from one export to the next | S10, S18 |
-| Dividing by `tempo` when it is 0 | S11 |
+| Random numbers or the time of day change the sound from one export to the next. Dividing by `tempo` when it is 0 | S10, S11, S18 |
 | Not asking about a button with `cx.pressed()`, or advancing what follows a press by the number of `process()` calls. `audio.mpe = true` without reading `touch.bend`. Notes decided by the number of `process()` calls | S19, S20, S21 |
 | Reading `b.io(1)` in mono, or changing behaviour on whether `b.side(c)` is `Some` | S12 |
 | `memory()` is too short, or an LFO runs on the time since the start (compute it from `cx.grid()`) | S16, S17, S18 |

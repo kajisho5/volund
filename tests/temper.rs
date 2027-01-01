@@ -15,7 +15,7 @@ use std::path::{Path, PathBuf};
 use std::sync::LazyLock;
 
 /// Every item the host looks at, apart from S02 (which looks at the same things at other rates)
-const HOST: &str = "S01,S03,S04,S05,S06,S07,S08,S09,S10,S11,S12,S13,S16,S17,S18,S19,S20,S21,S23,P01,P02,P03,P06,R01,R05,U02,U04";
+const HOST: &str = "S01,S03,S04,S05,S06,S07,S08,S09,S10,S11,S12,S13,S16,S17,S18,S19,S20,S21,S23,S24,P01,P02,P03,P06,R01,R05,U02,U04";
 /// These cannot be seen in plugins not made with VOLUND, or in products that move their knobs themselves
 const REPLAY: [&str; 3] = ["S16", "S17", "S18"];
 /// In plugins not made with VOLUND, the inside of the window cannot be seen either
@@ -87,7 +87,7 @@ static SAMPLES: LazyLock<Samples> = LazyLock::new(|| {
     let mut names: Vec<String> = fs::read_dir(&sources).unwrap().map(|one| one.unwrap().path().file_stem().unwrap().to_str().unwrap().to_string()).collect();
     names.retain(|name| name != "delay" && name != "raw");
     names.sort();
-    names.extend(broken_raw().into_iter().chain(["sends", "raw_none", "same_number", "paged", "metered", "placed", "placed_outside", "crowded", "window_lost", "window_long", "window_strange", "first", "next_same", "next_late", "next_other"]).map(str::to_string));
+    names.extend(broken_raw().into_iter().chain(["sends", "raw_none", "same_number", "paged", "metered", "placed", "placed_outside", "crowded", "window_lost", "window_long", "window_strange", "output_lost", "output_mixed", "key_unrouted", "first", "next_same", "next_late", "next_other"]).map(str::to_string));
     for name in &names {
         make(&root.join(name), name, &sources, here);
     }
@@ -154,6 +154,8 @@ fn make(root: &Path, name: &str, sources: &Path, here: &Path) {
     let source = match name {
         _ if is_raw(name) => "raw",
         "sends" => "receives",
+        "output_lost" | "output_mixed" => "outputs",
+        "key_unrouted" => "keyed",
         "same_number" | "paged" | "metered" | "placed" | "placed_outside" | "crowded" | "window_lost" | "window_long" | "window_strange" | "first" | "next_same" | "next_late" | "next_other" => "good", // same_number has the same contents, but 2 knobs have the same number
         _ => name,
     };
@@ -163,6 +165,9 @@ fn make(root: &Path, name: &str, sources: &Path, here: &Path) {
             _ if source == "delay" => text,
             "placed" => replaced(&text, "volund::params!();", "volund::params!();\nmod parts;"),
             "metered" => replaced(&text, "            self.at = (self.at + 1)", "            b.show(&p.gr, 8.0 * self.level);\n            self.at = (self.at + 1)"),
+            "output_lost" => replaced(&text, "            b.add_to(&p.high, i, high);", "            if let Some(out) = b.out(&p.high, 0) {\n                out[i] += high[0];\n            }"), // nowhere if it is off
+            "output_mixed" => replaced(&text, "b.add_to(&p.high, i, high)", "if b.out(&p.high, 0).is_some() { b.add_to(&p.high, i, high) } else { b.add_to(&p.low, i, high) }"), // on another one if it is off
+            "key_unrouted" => replaced(&text, "bass.map_or(0.0, |bass| bass[i])", "bass.map_or(x[i], |bass| bass[i])"), // its own sound if nothing is connected
             "next_same" => replaced(&text, "loud / (1.0 + loud.abs())", "loud * (1.0 / (1.0 + loud.abs()))"), // only the rounding differs
             "next_late" => replaced(&text, "* s.rate).round() as usize);\n            self.echo", "* s.rate).round() as usize + 100);\n            self.echo"), // the lookahead is 100 samples longer
             "next_other" => replaced(&text, "0.5 * self.echo", "0.4999 * self.echo"), // the level of the echo differs by 1/5000
@@ -182,6 +187,11 @@ fn make(root: &Path, name: &str, sources: &Path, here: &Path) {
         "window_lost" => SETTINGS.to_string() + "\n[[page]]\nname = \"Main\"\nparams = [\"drive\", \"size\", \"volund.mix\", \"volund.output\"]\n", // no Shape
         "window_long" => replaced(SETTINGS, "[\"Soft\", \"Hard\"]", "[\"Soft\", \"Hard\", \"A Name Longer Than the Window\"]"),
         "window_strange" => replaced(SETTINGS, "name = \"Drive\"", "name = \"เสียง\""),
+        "outputs" | "output_lost" | "output_mixed" => {
+            let drums = replaced(&replaced(SETTINGS, "[\"utility\"]", "[\"drum\"]"), "mix = true\n", "");
+            drums + "\n[[output]]\nid = \"low\"\nname = \"Low\"\n\n[[output]]\nid = \"high\"\nname = \"High\"\n"
+        }
+        "keyed" | "key_unrouted" => format!("{SETTINGS}\n[audio]\nsidechain = true\n\n[[sidechain]]\nid = \"bass\"\nname = \"Bass\"\n"),
         "button" | "button_unread" | "button_uneven" | "button_allocates" => buttoned(),
         "receives" => format!("{SETTINGS}\n[audio]\nmidi_in = true\n"),
         "touch_unread" => format!("{SETTINGS}\n[audio]\nmidi_in = true\nmpe = true\n"),
@@ -259,7 +269,7 @@ fn fails(name: &str, wanted: &str) {
         assert!(found.contains("CLAP") && (is_clap || found.contains("VST3")), "{found}");
     }
     let unseen: &[&str] = match name {
-        "job" | "button_keeps" | "button_forgets" | "touch_unread" | "letters_none" | "letters_uneven" => &["S16", "S18"],
+        "job" | "button_keeps" | "button_forgets" | "touch_unread" | "letters_none" | "letters_uneven" | "outputs" | "output_lost" | "output_mixed" | "keyed" | "key_unrouted" => &["S16", "S18"],
         _ if is_raw(name) || name == "writes" => &REPLAY,
         _ => &[],
     };
@@ -267,8 +277,9 @@ fn fails(name: &str, wanted: &str) {
     let buttons: &[&str] = if name.starts_with("button") { &[] } else { &["S19"] };
     let fingers: &[&str] = if name == "touch_unread" { &[] } else { &["S20"] };
     let letters: &[&str] = if name.starts_with("letters") { &[] } else { &["S21"] };
+    let ports: &[&str] = if name.starts_with("output") || name.starts_with("key") { &[] } else { &["S24"] };
     let history: &[&str] = if name.starts_with("history") { &[] } else { &["S23"] };
-    assert_eq!(codes(data.at("skipped")), unseen.iter().chain(window).chain(buttons).chain(fingers).chain(letters).chain(history).chain(UNCOUNTED).copied().collect(), "{}", data.pretty());
+    assert_eq!(codes(data.at("skipped")), unseen.iter().chain(window).chain(buttons).chain(fingers).chain(letters).chain(history).chain(ports).chain(UNCOUNTED).copied().collect(), "{}", data.pretty());
 }
 
 macro_rules! samples {
@@ -287,6 +298,8 @@ samples! { GOOD good:
     button "",
     button_keeps "",
     job "",
+    outputs "",
+    keyed "",
     placed "",
     crowded "",
     bare "",
@@ -308,7 +321,10 @@ samples! { BROKEN broken:
     letters_uneven "S21",
     memory "S16 S17 S18",
     mono "S12",
+    key_unrouted "S24",
     no_sound "S03",
+    output_lost "S24",
+    output_mixed "S24",
     rate_change "S09",
     reset "S05 S16 S18",
     sidechain "S12",

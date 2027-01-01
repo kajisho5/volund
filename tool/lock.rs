@@ -91,6 +91,15 @@ struct Record {
     ids: Ids,
     params: Vec<Entry>,
     saved: Vec<Row>,
+    ports: Ports,
+}
+
+/// The ids of the `[[output]]` and the `[[sidechain]]` tables, in their order. Songs of VST3 and AU know them only by their place in the list
+type Ports = [Vec<String>; 2];
+const PORTS: [&str; 2] = ["output", "sidechain"];
+/// The ids of the product now
+fn ports(project: &Project) -> Ports {
+    [&project.outputs, &project.sidechains].map(|list| list.iter().map(|port| port.id.clone()).collect())
 }
 
 impl Record {
@@ -103,6 +112,10 @@ impl Record {
     /// Does other have every row of this one?
     fn has_rows_of(&self, other: &Record) -> bool {
         self.saved.iter().all(|row| other.row(&row.id).is_some_and(|there| there.count == row.count))
+    }
+    /// Does this one begin with the outputs and the side-chains of other?
+    fn has_ports_of(&self, other: &Record) -> bool {
+        self.ports.iter().zip(&other.ports).all(|(here, there)| here.starts_with(there))
     }
     /// Of the knobs here, those that are not in other or have another number there
     fn moved(&self, other: &Record) -> Vec<&str> {
@@ -240,7 +253,7 @@ fn parse(raw: &[u8], report: &mut Report) -> Done<Record> {
         source.bad(&top, "format", problem);
         return Err(Stop(FAILED));
     }
-    source.unknown(&top, &["format", "ids", "param", "saved"]);
+    source.unknown(&top, &["format", "ids", "param", "saved", "output", "sidechain"]);
     let table = source.table(&top, "ids");
     let native = source.table(&table, "aax_native");
     let (mut plain, codes) = (ids(), ids().split_off(6));
@@ -285,6 +298,17 @@ fn parse(raw: &[u8], report: &mut Report) -> Done<Record> {
         }
         record.saved.push(Row { id: id.to_string(), count: count as usize, retired: v.at("retired").flag() == Some(true) });
     }
+    for (name, list) in PORTS.iter().zip(&mut record.ports) {
+        for table in source.tables(&top, name) {
+            let v = source.read(&table, &[text("id", 64, "snare").need()]);
+            let Some(id) = v.at("id").text() else { continue };
+            if list.iter().any(|other| other == id) {
+                let title = say!("{FILE} に、同じ番号か id が 2 つある", "repeated number or id in {FILE}");
+                source.bad(&table, "id", Problem::new("", title).found(format!("id = {id}")));
+            }
+            list.push(id.to_string());
+        }
+    }
     if source.errors > 0 { Err(Stop(FAILED)) } else { Ok(record) }
 }
 
@@ -314,22 +338,31 @@ fn committed(root: &Path, here: &Record) -> Option<Record> {
     }
     // if numbers clash during a merge, protects the side that a person chose to keep at hand
     let fits: Vec<usize> = (0..sides.len()).filter(|i| sides[*i].moved(here).is_empty()).collect();
-    // The knobs fit both sides? Then the rows tell, if nobody has changed them since
-    let chosen = fits.iter().find(|i| sides[**i].has_rows_of(here)).or(fits.first()).copied().unwrap_or(0);
+    // The knobs fit both sides? Then the rows, the outputs and the side-chains tell, if nobody has changed them since
+    let others = |i: &usize| u8::from(sides[*i].has_rows_of(here)) + u8::from(here.has_ports_of(&sides[*i]));
+    let chosen = fits.iter().copied().rev().max_by_key(others).unwrap_or(0); // of two that fit as well, the first
     if sides.is_empty() {
         return Some(Record::default());
     }
     let mut kept = sides.swap_remove(chosen);
-    // the rows that only the other side has. They have no number that could clash
-    for row in sides.into_iter().flat_map(|side| side.saved) {
-        if kept.row(&row.id).is_none() {
-            kept.saved.push(row);
+    for side in sides {
+        // the rows that only the other side has. They have no number that could clash
+        for row in side.saved {
+            if kept.row(&row.id).is_none() {
+                kept.saved.push(row);
+            }
+        }
+        // what the other side added after the same ones
+        for (kept, other) in kept.ports.iter_mut().zip(side.ports) {
+            if other.starts_with(kept) {
+                *kept = other;
+            }
         }
     }
     Some(kept)
 }
 
-fn content(ids: &Ids, params: &[Entry], saved: &[Row]) -> String {
+fn content(ids: &Ids, params: &[Entry], saved: &[Row], ports: &Ports) -> String {
     let mut out = format!("# Written by volund. Do not edit it; commit it together with volund.toml\nformat = {FORMAT}\n\n[ids]\n");
     for (i, (key, value)) in ids.iter().enumerate() {
         if i == 6 {
@@ -352,6 +385,9 @@ fn content(ids: &Ids, params: &[Entry], saved: &[Row]) -> String {
         if *retired {
             out += "retired = true\n";
         }
+    }
+    for (name, list) in PORTS.iter().zip(ports) {
+        list.iter().for_each(|id| out += &format!("\n[[{name}]]\nid = {}\n", Value::from(id.as_str())));
     }
     out
 }
@@ -517,8 +553,21 @@ pub fn update(project: &Project, report: &mut Report, force: bool) -> Done<Lock>
     for row in &mut rows {
         row.retired |= !project.saved.iter().any(|s| s.id == row.id);
     }
+    // Songs save the place in the list, so what is recorded stays at the front, and new ones go to the end
+    let now = ports(project);
+    for (i, (kept, new)) in kept.ports.iter().zip(&now).enumerate().filter(|(_, (kept, new))| !new.starts_with(kept)) {
+        let (name, list) = (PORTS[i], [&project.outputs, &project.sidechains][i]);
+        let at = (0..kept.len()).find(|&i| new.get(i) != kept.get(i)).unwrap_or_default();
+        let problem = Problem::new("C03", say!("[[{name}]] の並びが、{FILE} の記録と違う", "the order of [[{name}]] differs from the record in {FILE}"))
+            .at(project::FILE, list.get(at).and_then(|port| port.line))
+            .found(if new.is_empty() { pick("なし", "none").to_string() } else { new.join(", ") })
+            .expected(kept.join(", "))
+            .why(pick("DAW は番号で保存するので、保存した曲のつなぎ先が、別の音に入れ替わる", "hosts save the number of each, so the routing in saved songs would get another sound"));
+        let undo = pick("記録の順に戻し、新しいものは最後に足す。使わなくなったものも消さずに残し、音を送らない", "restore the recorded order and add new ones at the end. Keep those that are no longer used, and send no sound to them");
+        breaks.tell(report, problem, undo, here.ports[i] == *new);
+    }
     if report.errors() == before {
-        write(&project.root, &content(&ids, &known, &rows), report)?;
+        write(&project.root, &content(&ids, &known, &rows, &now), report)?;
     }
     let numbers = known.into_iter().filter(|entry| !entry.retired).map(|entry| (entry.id, entry.n)).collect();
     Ok(Lock { numbers, ids })

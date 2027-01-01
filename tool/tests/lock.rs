@@ -559,3 +559,63 @@ fn a_merge() {
         git(&["reset", "-q", "--hard"]); // merge --abort sometimes refuses if a file was written again after the merge, even with the same contents
     }
 }
+
+/// Songs save the place of an output, so what is recorded stays at the front
+#[test]
+fn the_order_of_outputs() {
+    let synth = |ids: &[&str]| {
+        super::synth::synth("drum") + &ids.iter().map(|id| format!("\n[[output]]\nid = \"{id}\"\nname = \"{id}\"\n")).collect::<String>()
+    };
+    both(|case| {
+        case.numbers(&synth(&["snare", "hat"]));
+        let text = case.scene.text(FILE);
+        assert!(text.ends_with("\n[[output]]\nid = \"snare\"\n\n[[output]]\nid = \"hat\"\n"), "{text}");
+        for (ids, now) in [(&["hat", "snare"][..], "hat, snare"), (&["tom", "snare", "hat"], "tom, snare, hat"), (&["snare"], "snare"), (&[], pick("なし", "none"))] {
+            let (_, report) = case.update(&synth(ids), false);
+            let [problem] = told(&report)[..] else { panic!("{}", report.lines().join("\n")) };
+            assert_eq!((found(problem), expected(problem), report.errors()), (now, "snare, hat", 1));
+            assert_eq!(case.scene.text(FILE), text, "a refused change was written");
+        }
+        case.numbers(&synth(&["snare", "hat", "tom"]));
+        // a person accepts it
+        let (lock, report) = case.update(&synth(&["tom", "snare"]), true);
+        assert!(lock.is_some() && told(&report).len() == 1 && report.errors() == 0);
+        case.commit();
+        case.numbers(&synth(&["tom", "snare"]));
+    });
+}
+
+/// Both branches keep what they have, as long as one of them only adds to the other
+#[test]
+fn outputs_in_a_merge() {
+    let synth = |ids: &[&str]| {
+        super::synth::synth("drum") + &ids.iter().map(|id| format!("\n[[output]]\nid = \"{id}\"\nname = \"{id}\"\n")).collect::<String>()
+    };
+    let case = Case::new(true);
+    case.numbers(&synth(&["snare"]));
+    case.scene.git(&["checkout", "-q", "-b", "other"]);
+    case.numbers(&synth(&["snare", "hat"]));
+    case.scene.git(&["checkout", "-q", "-"]);
+    case.scene.put("more.txt", "x");
+    case.scene.commit();
+    case.scene.git(&["merge", "-q", "--no-ff", "--no-commit", "other"]);
+    let (_, report) = case.update(&synth(&["snare", "tom", "hat"]), false);
+    assert!(report.errors() == 1 && expected(told(&report)[0]) == "snare, hat", "{}", report.lines().join("\n"));
+    assert!(told(&case.update(&synth(&["snare", "hat", "tom"]), false).1).is_empty());
+
+    // Each branch added another one. The record that a person kept says which order was released
+    let case = Case::new(true);
+    case.numbers(&synth(&["snare"]));
+    case.scene.git(&["checkout", "-q", "-b", "released"]);
+    case.numbers(&synth(&["snare", "hat"]));
+    case.scene.git(&["checkout", "-q", "-"]);
+    case.numbers(&synth(&["snare", "tom"]));
+    for (side, order, other) in [("--theirs", ["snare", "hat", "tom"], ["snare", "tom", "hat"]), ("--ours", ["snare", "tom", "hat"], ["snare", "hat", "tom"])] {
+        let _ = case.scene.try_git(&["merge", "-q", "--no-ff", "--no-commit", "released"]);
+        case.scene.git(&["checkout", side, "--", "volund.lock"]);
+        assert!(told(&case.update(&synth(&order), false).1).is_empty(), "{side}");
+        case.scene.git(&["checkout", side, "--", "volund.lock"]);
+        assert_eq!(case.update(&synth(&other), false).1.errors(), 1, "{side}");
+        case.scene.git(&["merge", "--abort"]);
+    }
+}

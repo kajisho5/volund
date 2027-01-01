@@ -42,6 +42,7 @@ volund temper             # できたものを検査する。--quick なら短�
 | `build.core`、`build.linker` | `"rust"`、`"volund"` | `core = "c"`：音の計算を、`src/lib.rs` でなく C・C++・Zig で書く。`volund new key-duck --core c`（または `cpp`・`zig`）で始め、`volund docs spec 6.9` を読む。`linker = "system"` は、C や C++ のライブラリを取り込む製品だけ。この PC の道具（Linux なら gcc）でつなぐ |
 | `audio.layouts` | `["mono", "stereo"]` | 使えるチャンネル数。入力と出力は同じ数になる。`["stereo"]` なら、いつも 2 チャンネル |
 | `audio.sidechain`・`audio.midi_in`・`audio.midi_out`・`audio.mpe`・`audio.pedals` | `false` | 2 つ目の入力（`b.side`）を付ける。エフェクトでも音符を受け取る（楽器には要らない）。`send()` で音符を出せる。1 音ごとに、高さ・押す強さ・すべらせを持つ。ペダルの深さと、指を離した本当の時刻を、製品に渡す |
+| `[[output]]`・`[[sidechain]]` | なし | `output.id`・`output.name`：楽器の出力を 1 つ増やし、別のトラックへ出せるようにする（15 個まで）。`b.add_to(&p.snare, i, [l, r])` でそこへ、`b.add(i, [l, r])` で本線へ足す。`sidechain.id`・`sidechain.name`：`audio.sidechain = true` のほかに 1 つ増やす（3 個まで）。`b.key_both(&p.bass, i)` で読む。公開したら、最後に足すだけ |
 | `audio.replay` | `true` | 重い製品では、同じ所の 2 回目から、覚えた音を返す（4 章の「記憶」）。`false` で、いつも計算する |
 | `frame.mix`・`frame.output` | `false` | Mix（`volund.mix`、0〜100 %。初めは 100 %。`mix = 35` のように書けば、その値から）と、Output（`volund.output`、−24〜24 dB、初めは 0）を付ける |
 | `frame.autogain`・`frame.delta` | `false` | 処理の前と後で聞こえる大きさをそろえるスイッチ（`volund.autogain`）と、処理で変わった分だけを聴くスイッチ（`volund.delta`）を付ける |
@@ -274,10 +275,9 @@ volund::plugin!(KeyDuck);
 | `volund::plugin!` を忘れた、2 回書いた、dB でないつまみに `.gain(i)` を使った、`volund.toml` を変えたのに `forge` でなく `cargo` で作った | コンパイルで止まる |
 | `process()` が呼ばれるたびに 1 回だけ進むものがある、左右で共有する値をチャンネルが外側のループで進めた | S01・S08 |
 | 係数、時間、置き場の大きさを 48 kHz のつもりで決めた | S02 |
-| `latency()` が本当の遅れと違う、出力に音を書いていない、`tail()` が短い、`history()` の約束が短すぎる | S03・S04・S23 |
+| `latency()` が本当の遅れと違う、出力に音を書いていない、`tail()` が短い、`history()` の約束が短すぎる。`b.out()` が `None` のとき、音をどこにも出していない（`b.add_to()` を使う） | S03・S04・S23・S24 |
 | `reset()` で消し忘れた、`prepare()` の 2 回目に前の値を使い続けた、つまみでない値（前の設定、聴いて覚えた値）が音を決めている | S05・S09・S10・S16・S18 |
-| 乱数や時刻で、書き出しのたびに音が変わる | S10・S18 |
-| `tempo` が 0 のときに割り算をした | S11 |
+| 乱数や時刻で、書き出しのたびに音が変わる。`tempo` が 0 のときに割り算をした | S10・S11・S18 |
 | ボタンを `cx.pressed()` で聞いていない、押したあとが `process()` の回数で進む。`audio.mpe = true` なのに `touch.bend` を読まない。出す音符が `process()` の回数で決まる | S19・S20・S21 |
 | モノのときに `b.io(1)` を読んだ、`b.side(c)` が `Some` かどうかで動きを変えた | S12 |
 | `memory()` が短い、始めてからの時間で進む揺れがある（`cx.grid()` から計算する） | S16・S17・S18 |

@@ -170,6 +170,14 @@ pub struct SavedInfo {
     pub preset: bool, // part of a sound with a name (docs/spec.md 10.1)
 }
 
+/// An output or a side-chain besides the first one. Hosts know it by its place in the list
+#[derive(Clone, Copy, Debug)]
+#[allow(missing_docs)]
+pub struct PortInfo {
+    pub id: &'static str,
+    pub name: &'static str,
+}
+
 /// The description of a product. What goes to the host as a pointer is text that ends in 0
 #[derive(Debug)]
 #[allow(missing_docs)]
@@ -195,6 +203,8 @@ pub struct PluginInfo {
     pub mono: bool,
     pub stereo: bool,
     pub sidechain: bool,
+    pub sidechains: &'static [PortInfo], // after the first one. Up to 3, and only with `sidechain`
+    pub outputs: &'static [PortInfo],    // after the main one. Up to 15, and only for an instrument
     pub notes: bool,       // takes notes (an instrument, or audio.midi_in)
     pub mpe: bool,         // each note has a pitch, a pressure and a slide of its own (audio.mpe)
     pub pedals: bool,      // the product takes care of the pedals itself (audio.pedals)

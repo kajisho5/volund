@@ -16,6 +16,7 @@ use crate::view::line::Area;
 use crate::view::screen::Screen;
 use std::ffi::{c_char, c_int, c_void};
 use std::ptr::null_mut;
+use std::sync::atomic::{AtomicU32, Ordering};
 
 /// The name under which a program that runs the plugin finds `ReplaySwitch` (docs/spec.md 8.3): the name of an extension in CLAP, and a 16-byte number
 /// in VST3. When its form changes, it gets another name, also of 16 characters
@@ -247,6 +248,24 @@ fn apart<'a>(list: &'a [*mut f32], frames: usize, left: &'a mut [*mut f32; 2]) -
             left
         }
         _ => list,
+    }
+}
+
+/// Which buses the host has switched on
+struct Switches(AtomicU32);
+impl Switches {
+    const fn new(on: bool) -> Self {
+        Switches(AtomicU32::new(if on { u32::MAX } else { 0 }))
+    }
+    fn bit(input: bool, index: usize) -> u32 {
+        1_u32.checked_shl(index as u32 + if input { 0 } else { 16 }).unwrap_or(0)
+    }
+    fn set(&self, input: bool, index: usize, on: bool) {
+        let bit = Self::bit(input, index);
+        if on { self.0.fetch_or(bit, Ordering::Relaxed) } else { self.0.fetch_and(!bit, Ordering::Relaxed) };
+    }
+    fn is_on(&self, input: bool, index: usize) -> bool {
+        self.0.load(Ordering::Relaxed) & Self::bit(input, index) != 0
     }
 }
 

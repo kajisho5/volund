@@ -427,7 +427,6 @@ pub struct Time {
     pub flags: u32,
     pub reserved: u32,
 }
-#[cfg(test)]
 pub const HAS_SAMPLE: u32 = 1;
 
 #[cfg(test)]

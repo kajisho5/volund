@@ -2,8 +2,9 @@
 
 use crate::glue::SavedInfo;
 use crate::memory::{Buffer, NoMemory, Number};
-use crate::params::{Button, Saved, Shown, Writable};
+use crate::params::{Button, Output, Saved, Shown, Sidechain, Writable};
 use crate::runtime::keys::Wheels;
+use crate::runtime::ports::Ports;
 use crate::runtime::sending::Sender;
 use std::cell::Cell;
 
@@ -375,6 +376,7 @@ pub struct Block<'a> {
     pub(crate) input: [&'a [f32]; MAX_CHANNELS],
     pub(crate) side: Option<[&'a [f32]; MAX_CHANNELS]>,
     pub(crate) output: [&'a mut [f32]; MAX_CHANNELS],
+    pub(crate) ports: Option<&'a Ports<'a>>, // only with `[[output]]` or `[[sidechain]]`
 }
 
 impl<'a> Block<'a> {
@@ -462,6 +464,48 @@ impl<'a> Block<'a> {
             Some(x) => Some(x),
             None => no_channel(channel, self.channels),
         }
+    }
+
+    /// Adds sound to the main output at `i`. In mono, only the left is used. In a product with `[[output]]`, every output starts silent
+    #[inline]
+    #[track_caller]
+    pub fn add(&mut self, i: usize, [l, r]: [f32; 2]) {
+        self.output(0)[i] += l;
+        if self.channels == 2 {
+            self.output(1)[i] += r;
+        }
+    }
+    /// Adds sound to another output at `i`. If the host has that one switched off, the sound goes to the main output, so that it is not lost
+    #[inline]
+    #[track_caller]
+    pub fn add_to(&mut self, to: &Output, i: usize, [l, r]: [f32; 2]) {
+        let Some(out) = self.out(to, 0) else { return self.add(i, [l, r]) };
+        out[i] += l;
+        if let Some(out) = self.out(to, 1) {
+            out[i] += r;
+        }
+    }
+    /// The sound of another output, silent at first. `None` if the host has it switched off, and for the second channel in mono
+    #[inline]
+    pub fn out(&mut self, to: &Output, channel: usize) -> Option<&mut [f32]> {
+        // SAFETY: what it returns borrows all of self, so there is only one at a time
+        unsafe { self.ports?.out(to.port, channel) }
+    }
+    /// The sound of a side-chain besides the first one. `None` if nothing is connected
+    #[inline]
+    #[track_caller]
+    pub fn key(&self, from: &Sidechain, channel: usize) -> Option<&'a [f32]> {
+        if channel >= self.channels {
+            no_channel(channel, self.channels);
+        }
+        self.ports?.side(from.port, channel)
+    }
+    /// Left and right of a side-chain besides the first one at `i`. In mono, the same sound goes to both. `None` if nothing is connected
+    #[inline]
+    #[track_caller]
+    pub fn key_both(&self, from: &Sidechain, i: usize) -> Option<[f32; 2]> {
+        let l = self.key(from, 0)?[i];
+        Some([l, if self.channels == 2 { self.key(from, 1)?[i] } else { l }])
     }
 
     /// Sample rate (Hz)

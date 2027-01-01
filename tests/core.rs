@@ -186,6 +186,72 @@ name = \"Held\"
     assert_eq!(summary(&data), format!("4 checks: {} passed, 0 failed, {skipped} skipped", 4 - skipped), "{}", data.pretty());
 }
 
+/// A core in C with an output for each drum, and one with a second side-chain. S24 switches them on and off
+#[cfg(unix)]
+#[test]
+fn several_outputs_and_side_chains() {
+    const DRUMS: &str = "#include \"../build/core.h\"
+#include <stdlib.h>
+struct core {
+    float size[2];
+};
+static core *create(void) { return calloc(1, sizeof(core)); }
+static void destroy(core *it) { free(it); }
+static void reset(core *it) { it->size[0] = it->size[1] = 0.0f; }
+static void note(core *it, const core_params *p, const volund_context *cx, const volund_note *n) {
+    (void)p, (void)cx;
+    if (n->on) it->size[n->key % 2] = n->force * 0.1f;
+}
+static void process(core *it, const core_params *p, const volund_block *b) {
+    (void)p;
+    for (uint32_t i = 0; i < b->frames; i++) {
+        const float a = it->size[0] *= 0.999f, c = it->size[1] *= 0.998f;
+        if (OUTPUT_LOW != 0 || (b->outputs[OUTPUT_LOW][0] != NULL && volund_output(b, OUTPUT_LOW, 0) == NULL)) abort();
+        volund_add_to(b, OUTPUT_LOW, i, a, a);
+        volund_add_to(b, OUTPUT_HIGH, i, c, -c);
+    }
+}
+static double tail(const core *it, const core_params *p) { (void)it, (void)p; return 0.4; }
+const volund_core *volund_core_entry(void) {
+    static const volund_core table = {.header = VOLUND_HEADER, .create = create, .destroy = destroy, .reset = reset, .note = note, .process = process, .tail = tail};
+    return &table;
+}
+";
+    const KEYED: &str = "#include \"../build/core.h\"
+#include <stdlib.h>
+struct core {
+    char nothing;
+};
+static core *create(void) { return calloc(1, sizeof(core)); }
+static void destroy(core *it) { free(it); }
+static void process(core *it, const core_params *p, const volund_block *b) {
+    (void)it, (void)p;
+    for (uint32_t c = 0; c < b->channels; c++) {
+        const float *bass = volund_key(b, SIDECHAIN_BASS, c);
+        for (uint32_t i = 0; i < b->frames; i++) b->output[c][i] = b->input[c][i] + (bass ? bass[i] : 0.0f);
+    }
+}
+const volund_core *volund_core_entry(void) {
+    static const volund_core table = {.header = VOLUND_HEADER, .create = create, .destroy = destroy, .process = process};
+    return &table;
+}
+";
+    let row = |kind: &str, id: &str| format!("\n[[{kind}]]\nid = \"{id}\"\nname = \"{id}\"\n");
+    let drums = |head: &str| replaced(&replaced(head, "[\"distortion\"]", "[\"drum\"]"), "mix    = true\n", "") + &row("output", "low") + &row("output", "high");
+    let keyed = |head: &str| head.to_string() + "\n[audio]\nsidechain = true\n" + &row("sidechain", "bass");
+    let scene = Scene::new();
+    for (name, core, settings) in [("drums", DRUMS, &drums as &dyn Fn(&str) -> String), ("keyed", KEYED, &keyed)] {
+        scene.json(&["new", name, "--core", "c"], 0);
+        let text = scene.text(&format!("{name}/volund.toml"));
+        let (head, build) = (text.split("[[param]]").next().unwrap(), &text[text.find("\n[build]").unwrap()..]);
+        scene.put(&format!("{name}/volund.toml"), settings(head) + build);
+        scene.put(&format!("{name}/src/core.c"), core);
+        scene.json(&["forge", "-C", name], 0);
+        let data = scene.json(&["temper", "--only", "S01,S05,S12,S24,P01", "-C", name], 0);
+        assert_eq!(summary(&data), "5 checks: 5 passed, 0 failed, 0 skipped", "{}", data.pretty());
+    }
+}
+
 /// What the compiler of the other language says reaches the person, and so does a missing compiler
 #[cfg(unix)]
 #[test]

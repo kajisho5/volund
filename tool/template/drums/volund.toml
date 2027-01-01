@@ -1,0 +1,78 @@
+summary  = "{{4 つの太鼓の音源。太鼓ごとに、DAW の別のトラックへ出せる|Four drums, and each can go to a track of its own in the DAW}}"
+features = ["drum"]
+
+[frame]
+output = true
+
+[[param]]
+id      = "kick"
+name    = "Kick"
+help    = "{{キックの長さ。短ければ締まり、長ければ尾を引く|How long the kick rings. Short is tight, long is a boom}}"
+unit    = "ms"
+min     = 50.0
+max     = 1500.0
+default = 350.0
+curve   = "log"
+
+[[param]]
+id      = "snare"
+name    = "Snare"
+help    = "{{スネアの長さ|How long the snare rings}}"
+unit    = "ms"
+min     = 30.0
+max     = 800.0
+default = 180.0
+curve   = "log"
+
+[[param]]
+id      = "hat"
+name    = "Hat"
+help    = "{{閉じたハットの長さ。開いたハットは、この 5 倍鳴る|How long the closed hat rings. The open one rings 5 times as long}}"
+unit    = "ms"
+min     = 10.0
+max     = 300.0
+default = 60.0
+curve   = "log"
+
+[[param]]
+id      = "tom"
+name    = "Tom"
+help    = "{{タムの長さ|How long the toms ring}}"
+unit    = "ms"
+min     = 50.0
+max     = 1500.0
+default = 300.0
+curve   = "log"
+
+[[param]]
+id      = "snap"
+name    = "Snap"
+help    = "{{打った瞬間に、どれだけ高い音から落ちるか|How far the pitch falls at the start of a hit}}"
+unit    = "%"
+min     = 0.0
+max     = 100.0
+default = 60.0
+
+# {{太鼓ごとの出力。DAW で開くまでは、全部が本線から出る|An output for each drum. Until the DAW opens them, all of them play on the main one}}
+# {{公開したら、並びを変えない。足すときは最後に足す|After a release, keep this order. Add new ones at the end}}
+[[output]]
+id   = "kick.out"
+name = "Kick"
+
+[[output]]
+id   = "snare.out"
+name = "Snare"
+
+[[output]]
+id   = "hat.out"
+name = "Hat"
+
+[[output]]
+id   = "tom.out"
+name = "Tom"
+
+[[readout]]
+id   = "out"
+name = "Out"
+kind = "output"
+look = "roll"

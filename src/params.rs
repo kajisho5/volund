@@ -255,6 +255,30 @@ impl<const N: usize> Saved<N> {
     }
 }
 
+/// An output besides the main one (`[[output]]` in `volund.toml`). Give it sound with [`Block::add_to`](crate::Block::add_to) or [`Block::out`](crate::Block::out)
+#[derive(Clone, Copy, Debug)]
+pub struct Output {
+    pub(crate) port: usize,
+}
+impl Output {
+    #[doc(hidden)]
+    pub const fn new(port: usize) -> Self {
+        Output { port }
+    }
+}
+
+/// A side-chain besides the first one (`[[sidechain]]` in `volund.toml`). Read it with [`Block::key`](crate::Block::key) or [`Block::key_both`](crate::Block::key_both)
+#[derive(Clone, Copy, Debug)]
+pub struct Sidechain {
+    pub(crate) port: usize,
+}
+impl Sidechain {
+    #[doc(hidden)]
+    pub const fn new(port: usize) -> Self {
+        Sidechain { port }
+    }
+}
+
 /// What can show a value in the window through `show()`
 #[diagnostic::on_unimplemented(message = "`{Self}` is not something the window shows a value on", label = "pass the name of a `[[readout]]` or an `[[action]]`, as `&p.id`")]
 pub trait Shown {
