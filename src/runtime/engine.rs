@@ -209,13 +209,14 @@ impl Engine {
         self.core.memory()
     }
     /// How many samples to play after reset() until the sound is, to the last bit, the same as if it had played from the start of the song.
-    /// None if nobody can promise that. With `moving`, also if knobs moved before. Notes that are held are not in the input, so there is no such number for a product with notes
+    /// None if nobody can promise that. With `moving`, also if knobs moved before. Notes that are held are not in the input, so there is no such number for a product with notes.
+    /// Start at the start of a cell: the product is told the position in the song once in a cell, and in a cell that starts late it is another one
     pub(crate) fn history(&self, moving: bool) -> Option<usize> {
-        if self.keys.is_some() {
+        if self.keys.is_some() || self.core.is_hurried() {
             return None;
         }
         let (own, frame) = (self.core.history()?, self.frame.history(moving)?);
-        Some(if moving { own + frame.max((self.core.knobs.reach() + 2) * GRID) } else { own.max(frame) })
+        if moving { own.checked_add(frame.max((self.core.knobs.reach() + 2) * GRID)) } else { Some(own.max(frame)) }
     }
     /// How many times a broken value came out. Goes back to 0 once asked
     pub(crate) fn take_faults(&mut self) -> u32 {

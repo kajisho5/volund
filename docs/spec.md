@@ -588,7 +588,7 @@ Only `type Params = Params;` and `process()` are required. `p` is always `&Param
 | `latency(&self, p) -> usize` | After `prepare()`. Returns the number of samples. Default 0 | main |
 | `tail(&self, p) -> f64` | Returns the seconds until the sound falls by 80 dB after the input stops. Default 0.1. If it never ends, `f64::INFINITY` | audio; main after `prepare()` |
 | `memory(&self, p) -> f64` | How many seconds back the sound still affects the sound now (down to −120 dB). Default 1.5 times `tail()`. It may change with the parameters | audio |
-| `history(&self, p) -> Option<usize>` | How many samples back the input can still change the sound now, even by one bit, with `latency()` in it (8.4). Default `None`: not promised | main |
+| `history(&self, p) -> Option<usize>` | How many samples back the input can still change the sound now, even by one bit, with `latency()` in it (8.4). It has to hold wherever the knobs are turned while it plays and at every tempo, so it is the longest one; `p` is for the knobs that ask for a restart. Default `None`: not promised | main |
 
 What `Setup` contains:
 
@@ -1020,15 +1020,16 @@ typedef struct volund_history {
 | --- | --- |
 | −1 | Unknown. Play from the start of the song |
 | 0 | Only the sample itself counts |
-| 1 and more | Start this many samples before the place. From the place on, the sound is the same to the last bit as if it had played from the start of the song |
+| 1 and more | Start this many samples before the place, or a little earlier: at the start of a cell. From the place on, the sound is the same to the last bit as if it had played from the start of the song |
 
 - What is in the number: what the product promises (`history()`, 6.3), the latency, and the common frame. With `moving` not 0, also the time in which a knob that moved is still joined smoothly (7.2), the fade of Bypass and Delta, and the grid: two cells, because a change takes effect at the start of the next one. Pass 0 only if no knob moves in the song before the place.
+- Start at the start of a cell of the grid: round the start down to a multiple of 32 samples from the start of the song. A product is told the position in the song once in a cell, and in a cell that starts late it is another one. This holds for the answer 0 too.
 - It counts for the audio input and the side-chain alike. Give both from the start on.
 - Before the start: a new instance or `reset()`, and every knob at the value that it has in the song at that place, before the sound is started. The position in the song has to be given, as always.
 - Ask while the sound is started and no `process()` runs. Before that, and while it runs, the answer is −1. Ask again after another sample rate, another setting, another state or another version: a number is good only for the one that gave it. To be sure about the build, compare its record (chapter 13).
 - Turn the replay memory off (8.3) or export. Where that memory computes again, the sound can differ below −120 dBFS.
 - "The same" counts 0 and −0 as equal. Which of the two comes out at the end of a rest depends on how the blocks are cut.
-- −1 always: products that take notes (a held note is not in the input), and products with Auto Gain while it is on, or with `moving`. Without `history()` in the product it is −1 too; for a filter, a follower or a random number there is no honest number. A product whose sound is in C, C++ or Zig (6.9) cannot promise one yet.
+- −1 always: products that take notes (a held note is not in the input), products with a `Job` (6.6) unless it is an export (nobody knows when the answer comes), and products with Auto Gain while it is on, or with `moving`. Without `history()` in the product it is −1 too; for a filter, a follower or a random number there is no honest number, and none for a product that moves its own knobs (`write()`, 7.5). A product whose sound is in C, C++ or Zig (6.9) cannot promise one yet.
 - `temper` tries out a promise with S22.
 
 ## 9. The saved format
@@ -1845,7 +1846,7 @@ Only what matters for reading the results is written here.
 - S19: presses each one alone, all at once, the same one 3 times in a row, and all of them during rest. Block lengths are 7, 480 and 4096. Products without buttons, and products not made with VOLUND, are skipped. R01 presses each one too, with sound playing.
 - S20: one key is held, and its pitch, its pressure and its slide are moved, one at a time. The pitch has to be heard; the result says which of the other two are. Products without `audio.mpe` are skipped. In products with it, the fingers also move in the song that all other checks play, except S14.
 - S21: 1.5 seconds with keys held and 0.5 seconds without, at tempo 120 and with 4 settings, in blocks of 480, 1, 64 and 4096 samples and of changing lengths, 0 among them. Then the host stops. A product that never sends a note fails. In a `note-effect` the checks that compare sound are skipped, because on silence they would pass without having looked at anything.
-- S22: the default and 4 random settings. Loud, quiet and silent parts come in turns, so that something loud lies just before most places. It starts at 3 places that lie differently in a cell of the grid, in blocks of 480, 1, and 4096, 33 and 7 samples. Products with a `history()` longer than 30 seconds are skipped.
+- S22: the default and 4 random settings. Loud, quiet and silent parts come in turns, so that something loud lies just before most places. It starts at 3 cells of the grid, in blocks of 480, 1, and 4096, 33 and 7 samples. Products with a `history()` longer than 30 seconds, and products that move a knob by themselves, are skipped.
 - P03: if the saved values come back unchanged even though the data is broken, it passes.
 - R05: it fails if memory keeps growing every time after the 50th.
 - U04: reads back every text the window drew, with its place. Values are the defaults, both ends, two points in between and every step; all pages and the opened lists are included. Overlap is judged only between different parts.

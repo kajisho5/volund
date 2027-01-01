@@ -12,6 +12,7 @@ use volund::glue::abi::History;
 pub const ITEMS: Items = &[("S22", history)];
 
 const LONGEST: f64 = 30.0; // seconds
+const CELL: usize = 32; // a host starts at the start of a cell
 const AFTER: f64 = 0.3; // how long the sound has to stay the same
 
 fn told(it: &History, moving: bool) -> Option<usize> {
@@ -23,6 +24,10 @@ fn history(b: &Bench) -> Done<Verdict> {
     if b.create()?.face().history.is_none() {
         return Ok(skipped(say!("VOLUND で作った製品ではない", "Not made with VOLUND")));
     }
+    if let Some(i) = b.written()?.iter().position(|mine| *mine) {
+        let name = &b.params[i].name;
+        return Ok(skipped(say!("{name} を製品が自分で動かすので、途中の値が分からない", "The product moves {name} by itself, so its value in the middle is not known")));
+    }
     let (mut top, mut unheard) = (None, None);
     for (seed, s) in (1..).zip(b.settings(4)) {
         for is_moving in [false, true] {
@@ -32,11 +37,11 @@ fn history(b: &Bench) -> Done<Verdict> {
                 unheard = Some(back);
                 continue;
             }
-            let start = b.samples(0.1) + 13;
+            let start = b.samples(0.1) / CELL * CELL;
             let whole = song(b, start + back + b.samples(AFTER), seed);
             let moves = if is_moving { moves(b, whole.input.frames(), seed) } else { Vec::new() };
             let from_the_start = enter(b, &whole, &s.values, &moves, 0, &[480])?;
-            for (start, blocks) in [(start, &[480][..]), (start - 13, &[1]), (start - 6, &[4096, 33, 7])] {
+            for (start, blocks) in [(start, &[480][..]), (start - CELL, &[1]), (start - 2 * CELL, &[4096, 33, 7])] {
                 let late = enter(b, &whole, &s.values, &moves, start, blocks)?;
                 let place = |(x, y): (&Vec<f32>, &Vec<f32>)| (back..y.len()).find(|&i| x[start + i] != y[i] || y[i].is_nan());
                 if let Some(at) = from_the_start.channels.iter().zip(&late.channels).filter_map(place).min() {
@@ -81,11 +86,11 @@ fn song(b: &Bench, frames: usize, seed: u64) -> Take {
     }
     take
 }
-/// Every knob jumps a few times. None that asks for a restart: nobody can turn it while it plays
+/// Every knob jumps a few times. None that asks for a restart or cannot be automated: nobody turns it while it plays
 fn moves(b: &Bench, frames: usize, seed: u64) -> Vec<Move> {
     let mut dice = super::bench::Random::new(seed + 200);
     let mut all = Vec::new();
-    for (i, param) in b.params.iter().enumerate().filter(|(i, param)| !b.restarts[*i] && !param.read_only) {
+    for (i, param) in b.params.iter().enumerate().filter(|(i, param)| !b.restarts[*i] && param.automate && !param.read_only) {
         for _ in 0..4 {
             let time = 1 + (dice.unit() * (frames - 2) as f64) as usize;
             let values = b.random(&mut dice);

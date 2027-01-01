@@ -640,7 +640,7 @@ Out of 3 proposals shown as images, the one drawn with lines only was chosen. It
 | Group | Number | Examples |
 | --- | --- | --- |
 | C Settings and numbers | 7 | compatibility of the numbers, clashes between products of the same maker, missing AAX items, help texts |
-| S Sound | 21 | block size, measured latency, notes that hang, abnormal input, the recording switch, replayed sound, differences from the sound of previous versions |
+| S Sound | 22 | block size, measured latency, notes that hang, abnormal input, the recording switch, replayed sound, differences from the sound of previous versions |
 | P Parameters and saving | 6 | random settings, saved data cut short, loading old saved data |
 | R Real-time safety | 5 | 0 memory allocations on the audio thread, 0 data races |
 | U Window | 6 | opens without errors, 0 connections to the outside, keyboard use, the look of the two ways of drawing |

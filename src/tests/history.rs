@@ -2,6 +2,7 @@
 
 use super::*;
 use crate::formats::{HISTORY, History};
+use crate::{GRID, Job};
 use crate::runtime::core::make;
 use crate::runtime::engine::{Engine, Io, Place};
 use std::cell::RefCell;
@@ -45,6 +46,45 @@ impl Effect for Plain {
     }
     fn history(&self, _: &Params) -> Option<usize> {
         Some(0)
+    }
+}
+
+/// Takes its loudness from the position in the song, which it is told once in a cell
+#[derive(Default)]
+struct Sway(f32);
+impl Effect for Sway {
+    type Params = Params;
+    fn control(&mut self, _: &Params, cx: &Context) {
+        self.0 = (cx.grid() % 7) as f32 * 0.125;
+    }
+    fn process(&mut self, p: &Params, b: &mut Block) {
+        for c in 0..b.channels() {
+            let (x, y) = b.io(c);
+            (0..x.len()).for_each(|i| y[i] = x[i] * self.0 * p.gain.gain(i));
+        }
+    }
+    fn history(&self, _: &Params) -> Option<usize> {
+        Some(0)
+    }
+}
+/// Says "for ever" with a number, and computes in the background if `JOB`
+#[derive(Default)]
+struct Odd<const JOB: bool>(Job<f32, f32>);
+impl<const JOB: bool> Effect for Odd<JOB> {
+    type Params = Params;
+    fn prepare(&mut self, _: &Params, s: &Setup) {
+        if JOB {
+            self.0.start(s, 0.0, |x| x);
+        }
+    }
+    fn process(&mut self, _: &Params, b: &mut Block) {
+        for c in 0..b.channels() {
+            let (x, y) = b.io(c);
+            y.copy_from_slice(x);
+        }
+    }
+    fn history(&self, _: &Params) -> Option<usize> {
+        Some(if JOB { 0 } else { usize::MAX })
     }
 }
 
@@ -93,7 +133,7 @@ fn play<E: Effect>(song: &Audio, first: &[f64], moves: &[Move], start: usize, bl
 }
 
 /// 60 songs for each, with knobs that stand still and with knobs that move. Each is entered at 4 places
-fn holds<E: Effect>(still: impl Fn(&[f64]) -> usize) {
+fn holds<E: Effect>(cell: usize, still: impl Fn(&[f64]) -> usize) {
     const LENGTH: usize = 24_000;
     for seed in 0..60 {
         let mut dice = Dice(seed);
@@ -115,7 +155,7 @@ fn holds<E: Effect>(still: impl Fn(&[f64]) -> usize) {
             let back = history[usize::from(is_moving)].unwrap();
             for _ in 0..4 {
                 let place = back + dice.roll(LENGTH - back);
-                let (part, _) = play::<E>(&song, &first, &moves, place - back, [&[480][..], &[1], &[333, 64, 7]][dice.roll(3)]);
+                let (part, _) = play::<E>(&song, &first, &moves, (place - back) / cell * cell, [&[480][..], &[1], &[333, 64, 7]][dice.roll(3)]);
                 for c in 0..2 {
                     // While it rests, 0 comes out, and not -0. Where a rest ends within a cell depends on the blocks
                     let wrong = (place..LENGTH).find(|&i| whole.0[c][i] != part.0[c][i] || part.0[c][i].is_nan());
@@ -128,11 +168,16 @@ fn holds<E: Effect>(still: impl Fn(&[f64]) -> usize) {
 
 #[test]
 fn history_of_a_gain() {
-    holds::<Plain>(|_| 0);
+    holds::<Plain>(1, |_| 0);
+}
+/// What the product is told once in a cell is the same only from the start of a cell on
+#[test]
+fn history_of_what_follows_the_song() {
+    holds::<Sway>(GRID, |_| 0);
 }
 #[test]
 fn history_of_a_delay() {
-    holds::<Told>(|values| if values[place_of(SIZE)] == 0.0 { 100 } else { 1000 });
+    holds::<Told>(1, |values| if values[place_of(SIZE)] == 0.0 { 100 } else { 1000 });
 }
 
 /// One sample less is not enough: the number is the real one and not a guess on the safe side
@@ -158,6 +203,14 @@ fn history_that_nobody_knows() {
     static AUTO_GAIN: PluginInfo = super::info(false);
     assert_eq!(ask(&INFO, || Engine::new(&INFO, make::<Echo>()), 0.0), [None; 2]);
     assert_eq!(ask(&NOTES, || Engine::new(&NOTES, make::<Plain>()), 0.0), [None; 2]);
+    // A number that is meant as "for ever" does not become a small one
+    assert_eq!(ask(&INFO, || Engine::new(&INFO, make::<Odd<false>>()), 0.0)[1], None);
+    // When the answer from the background comes is known only if the sound waits for it
+    for (offline, known) in [(false, false), (true, true)] {
+        let mut engine = Engine::new(&INFO, make::<Odd<true>>());
+        engine.prepare(RATE, 2, offline, &[0.0; 8]).unwrap();
+        assert_eq!(engine.history(false).is_some(), known);
+    }
     // Auto Gain: known while it is off and stays off
     assert_eq!(ask(&AUTO_GAIN, || Engine::new(&AUTO_GAIN, make::<Plain>()), 0.0), [Some(0), None]);
     assert_eq!(ask(&AUTO_GAIN, || Engine::new(&AUTO_GAIN, make::<Plain>()), 1.0), [None; 2]);

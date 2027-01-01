@@ -101,6 +101,7 @@ pub(crate) struct Core {
     channels: usize,
     latency: usize,
     background: bool,   // the product has a Job
+    hurried: bool,      // and does not wait for its answer
     writes: Vec<usize>, // the numbers of the knobs that had a write(). All the room is taken at the beginning
     read: usize,        // how many of them have been handed over already
     wrote: bool,
@@ -118,7 +119,7 @@ impl Core {
         cx.sender = info.sends.then(|| Box::new(Sender::new()));
         Core {
             inbox: Inbox::default(), knobs: Knobs::default(), body, cx, sockets, slots: Vec::new(),
-            channels: 2, latency: 0, background: false, writes: Vec::new(), read: 0, wrote: false, rolls: info.notes, drops, shelves, anew: false,
+            channels: 2, latency: 0, background: false, hurried: false, writes: Vec::new(), read: 0, wrote: false, rolls: info.notes, drops, shelves, anew: false,
         }
     }
 
@@ -146,12 +147,17 @@ impl Core {
         let setup = Setup { patient: offline || patient, ..Setup::new(rate, channels, offline) };
         self.body.prepare(&setup);
         self.background = setup.background.get();
+        self.hurried = self.background && !setup.patient;
         self.latency = self.body.latency();
     }
 
     #[inline]
     pub(crate) fn latency(&self) -> usize {
         self.latency
+    }
+    /// It does not wait for that either, so the same song can sound different from one time to the next
+    pub(crate) fn is_hurried(&self) -> bool {
+        self.hurried
     }
     /// The product computes something in the background, so when an answer arrives is not decided by the sound alone
     pub(crate) fn has_background(&self) -> bool {

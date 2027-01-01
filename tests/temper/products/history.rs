@@ -1,4 +1,4 @@
-//! A correct sample that knows how far back it looks: an echo that comes once
+//! A correct sample that knows how far back it looks: an echo that comes once, and a loudness that follows the song
 
 mod delay;
 
@@ -11,6 +11,7 @@ volund::params!();
 struct Sample {
     delay: Delay,
     size: usize,
+    sway: f32,
 }
 
 impl Effect for Sample {
@@ -23,8 +24,14 @@ impl Effect for Sample {
     fn reset(&mut self) {
         self.delay.clear();
     }
+    fn control(&mut self, _: &Params, cx: &Context) {
+        self.sway = 0.5 + 0.1 * (cx.grid() % 5) as f32;
+    }
     fn process(&mut self, _: &Params, b: &mut Block) {
         self.delay.once(b);
+        for c in 0..b.channels() {
+            b.output(c).iter_mut().for_each(|y| *y *= self.sway);
+        }
     }
     fn tail(&self, _: &Params) -> f64 {
         0.05
