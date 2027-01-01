@@ -580,7 +580,7 @@ The keys of the keyboard are in one table too (`next()` in `src/window/focus.rs`
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="images/figures/focus-en-dark.svg">
-  <img src="images/figures/focus-en-light.svg" width="760" alt="Where the keys of the keyboard go. Across, two situations in a DAW and four as a program of its own. Down the side, six things that happen. In a DAW, the window takes the keys only while something is typed or a screen reader has brought them, and returns them. As a program, it takes all that the frame gets. If the frame had them first, it takes them once it is shown. When the window is closed, it stops the typing and returns the keys">
+  <img src="images/figures/focus-en-light.svg" width="760" alt="Where the keys of the keyboard go. Across, two situations in a DAW and four as a program of its own. Down the side, seven things that happen. In a DAW, the window takes the keys only while something is typed or a screen reader has brought them, and returns them. As a program, it takes all that the frame gets. If the frame had them first, it takes them once it is shown. If the system brought the keys for a screen reader that does not need them, it returns them too. When the window is closed, it stops the typing and returns the keys">
 </picture>
 
 There are only so many situations a window and a system can be in together, so a test visits all of them, however long the way, and shows the shortest way to one that is wrong. The keys must never end up in a frame that has no use for them, nor in a window that nobody sees.

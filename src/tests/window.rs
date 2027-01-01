@@ -512,7 +512,8 @@ fn window_a_screen_reader_finds_moves_and_hears() {
     near(&reader.all(), &want(&clap, false));
     let level = INFO.params.iter().find(|p| p.n == LEVEL).unwrap().name;
     let before = peer.focus();
-    assert_eq!(reader.focused(), None);
+    // None of this was about the keys, so they are where they were
+    assert_eq!((peer.focus(), reader.focused()), (before, None));
 
     // By number, in words, and by pressing
     reader.put(level, 25.0);

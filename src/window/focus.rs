@@ -33,6 +33,8 @@ pub(crate) enum Turn {
     Write,
     /// They are not wanted any more
     Rest,
+    /// A screen reader asked for something, and for that the system has brought the keys to this window by itself
+    Brought,
     /// This window has lost the keys, and does not have them now either
     Gone,
     /// This window is hidden, closed, or moved to another place
@@ -65,6 +67,8 @@ pub(crate) const fn next(home: Home, keys: Keys, turn: Turn) -> (Keys, Do) {
         // Only a DAW has a use of its own for the keys
         (Turn::Write, Daw, Away) => (Here, Do::Take),
         (Turn::Rest, Daw, Here) => (Away, Do::Back),
+        // They are here now. If nobody needs them, Rest gives them back
+        (Turn::Brought, Daw | Frame, Away) => (Here, Do::Nothing),
         (Turn::Gone, Daw | Frame, Away | Here) => (Away, Do::Stop),
         (Turn::Leave, Daw | Frame, Here) => (Out, Do::Quit),
         (Turn::Leave, Daw | Frame, Away) => (Out, Do::Stop),
@@ -73,6 +77,7 @@ pub(crate) const fn next(home: Home, keys: Keys, turn: Turn) -> (Keys, Do) {
         | (Turn::Write | Turn::Rest, Frame, Out | Early | Away | Here)
         | (Turn::Write, Daw, Out | Early | Here)
         | (Turn::Rest, Daw, Out | Early | Away)
+        | (Turn::Brought, Daw | Frame, Out | Early | Here)
         // If the frame has them, that must not be forgotten, neither by late news of this window nor because the window goes away
         | (Turn::Gone | Turn::Leave, Daw | Frame, Out | Early) => (keys, Do::Nothing),
     }

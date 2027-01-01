@@ -693,7 +693,7 @@ fn freeze(english: bool) -> (Paper, Say) {
 /// Where the keys go: every cell of its table (src/window/focus.rs)
 fn focus(english: bool) -> (Paper, Say) {
     let (side, row, top) = (196.0, 36.0, 122.0);
-    let mut to = Paper::new(english, top + row * 6.0 + 4.0);
+    let mut to = Paper::new(english, top + row * 7.0 + 4.0);
     // The states that are possible in each home
     let columns = [(Home::Daw, Keys::Away), (Home::Daw, Keys::Here), (Home::Frame, Keys::Out), (Home::Frame, Keys::Early), (Home::Frame, Keys::Away), (Home::Frame, Keys::Here)];
     let left = |i: usize| EDGE + side + 86.0 * i as f32 + if i >= 2 { 14.0 } else { 0.0 };
@@ -730,6 +730,7 @@ fn focus(english: bool) -> (Paper, Say) {
             focus::Turn::Show => Say("窓が出る", "The window is shown"),
             focus::Turn::Write => Say("窓がキーを使う", "The window needs them"),
             focus::Turn::Rest => Say("もう使わない", "It needs them no more"),
+            focus::Turn::Brought => Say("読み上げのため OS が渡す", "A reader brings them"),
             focus::Turn::Gone => Say("キーがほかへ移った", "The keys have gone elsewhere"),
             focus::Turn::Leave => Say("窓が隠れる、移る、閉じる", "It is hidden, moved or closed"),
         };
@@ -749,8 +750,8 @@ fn focus(english: bool) -> (Paper, Say) {
         }
     }
     (to, Say(
-        "キーボードのキーがどこへ行くか。横は、DAW の中の 2 つの様子と、1 つのプログラムとしての 4 つの様子。縦は、起こること 6 つ。DAW の中では、文字を打つあいだと、読み上げソフトがキーを持ってきたあいだだけ受け取って、返す。プログラムとしては、枠に来たキーをいつも受け取る。枠に先に来ていたら、窓が出たときに受け取る。窓が閉じるときは、打ちかけのものをやめて返す",
-        "Where the keys of the keyboard go. Across, two situations in a DAW and four as a program of its own. Down the side, six things that happen. In a DAW, the window takes the keys only while something is typed or a screen reader has brought them, and returns them. As a program, it takes all that the frame gets. If the frame had them first, it takes them once it is shown. When the window is closed, it stops the typing and returns the keys",
+        "キーボードのキーがどこへ行くか。横は、DAW の中の 2 つの様子と、1 つのプログラムとしての 4 つの様子。縦は、起こること 7 つ。DAW の中では、文字を打つあいだと、読み上げソフトがキーを持ってきたあいだだけ受け取って、返す。プログラムとしては、枠に来たキーをいつも受け取る。枠に先に来ていたら、窓が出たときに受け取る。読み上げのために OS が渡してきて、要らないときも返す。窓が閉じるときは、打ちかけのものをやめて返す",
+        "Where the keys of the keyboard go. Across, two situations in a DAW and four as a program of its own. Down the side, seven things that happen. In a DAW, the window takes the keys only while something is typed or a screen reader has brought them, and returns them. As a program, it takes all that the frame gets. If the frame had them first, it takes them once it is shown. If the system brought the keys for a screen reader that does not need them, it returns them too. When the window is closed, it stops the typing and returns the keys",
     ))
 }
 /// The row of the devices: every cell of its table (src/view/foot.rs)

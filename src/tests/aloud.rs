@@ -342,6 +342,62 @@ fn aloud_pages() {
     assert_eq!(names(&desk), two);
 }
 
+/// Turning the page does not take the keys from a reader, neither with Tab nor by pressing the name of a page
+#[test]
+fn aloud_keys_stay_when_the_page_turns() {
+    let pages = &[PageInfo { name: "One", params: &[6] }, PageInfo { name: "Two", params: &[7] }];
+    let on = |page: usize, place: PlaceInfo| PlaceInfo { page: Some(page), ..place };
+    let info = leak(PluginInfo { pages, auto_pages: false, ..*explained() });
+    let mut desk = Desk::new(placed(info, vec![put(What::Pages, 10.0, 0.0), on(0, put(What::Param(6), 10.0, 50.0)), on(1, put(What::Param(7), 10.0, 50.0))]));
+    let parts = [6, 7].map(|param| Who::Part(desk.screen.face.parts.iter().position(|part| info.params[part.param].n == param).unwrap()));
+    desk.grant(parts[0], Wish::Focus);
+    desk.key(Key::Tab);
+    assert_eq!((desk.screen.takes_keys(), desk.told().focus), (true, Some(parts[1])));
+    desk.grant(Who::Page(0), Wish::Press);
+    assert_eq!((desk.screen.takes_keys(), desk.told().focus), (true, Some(parts[0])));
+    desk.key(Key::Escape);
+    // Without a reader nobody takes them
+    desk.key(Key::Tab);
+    desk.grant(Who::Page(1), Wish::Press);
+    assert_eq!((desk.screen.takes_keys(), desk.told().focus), (false, None));
+}
+
+/// A part of the product that moves a switch: pressing it changes that switch, and nothing else
+#[test]
+fn aloud_switch_of_a_part_of_the_product() {
+    let all = explained();
+    let switch = all.params.iter().position(|p| p.steps.len() == 2 && crate::view::look::is_switch(p.steps) && !p.is_bypass());
+    let params: Vec<_> = all.params.iter().enumerate().map(|(i, p)| if i == 8 { ParamInfo { steps: &["Off", "On"], curve: Curve::Step, min: 0.0, max: 1.0, default: 0.0, ..*p } } else { ParamInfo { ..*p } }).collect();
+    let (info, param) = switch.map_or_else(|| (leak(PluginInfo { params: params.leak(), ..*all }), 8), |i| (all, i));
+    let mut desk = Desk::new(placed(info, vec![put(own(pad, Box::leak(Box::new([info.params[6].n, info.params[param].n]))), 10.0, 60.0)]));
+    assert_eq!(desk.item(Who::Own(0, 1)).is, Is::Switch);
+    let before = desk.item(Who::Own(0, 1)).on;
+    for on in [!before, before] {
+        let acts = desk.grant(Who::Own(0, 1), Wish::Press);
+        assert!(matches!(acts[..], [Act::Grab(a), Act::Turn(b, _), Act::Free(c)] if [a, b, c] == [param; 3]), "{acts:?}");
+        assert_eq!(desk.item(Who::Own(0, 1)).on, on);
+    }
+}
+
+/// What a reader is told first is from when the window opened. All that has changed since is told right after, and from then on only what it is at
+#[test]
+fn aloud_what_changed_before_the_reader_came() {
+    let mut desk = Desk::new(explained());
+    let (aloud, (knob, param)) = (Aloud::default(), desk.part(Kind::Knob));
+    aloud.tell(desk.told());
+    aloud.news();
+    desk.values[param] = 0.9;
+    desk.settle();
+    let old = aloud.find(knob).unwrap().value;
+    aloud.tell(desk.told());
+    assert_eq!(aloud.news().values, [knob]);
+    assert_ne!(aloud.find(knob).unwrap().value, old);
+    desk.values[param] = 0.1;
+    desk.settle();
+    aloud.tell(desk.told());
+    assert!(aloud.news().is_empty(), "automation does not make it speak");
+}
+
 /// A meter can be read: its name, and what it shows now
 #[test]
 fn aloud_meters() {
@@ -380,6 +436,8 @@ fn aloud_news() {
     aloud.news();
     assert_eq!(aloud.find(knob), Some(desk.item(knob)));
     assert!(aloud.is_heard());
+    aloud.tell(desk.told()); // from here on it is kept up to date
+    assert!(aloud.news().is_empty());
     // Automation moves a knob that the reader is not at: nothing to say, but the value is there when it asks
     desk.values[param] = 0.5;
     desk.settle();

@@ -219,7 +219,9 @@ fn letters_that_not_everyone_can_see() {
     assert_eq!(found, [("U04", "warning", "drive"), ("U04", "warning", "shape")], "{}", said.pretty());
     assert!(text(&problems[1], "title").contains("🎛 Soft") && line_of(&problems[0]) > 0);
 
-    // The help is shown in the window as well
+    // The help is shown in the window as well. Its line breaks are not letters
+    let said = Scene::with(&changed(DRIVE_HELP, "\"\"\"\nAdds harmonics.\nUse it on drums.\n\"\"\"")).json(&["check"], 0);
+    assert_eq!(said.at("problems").list().len(), 0, "{}", said.pretty());
     let said = Scene::with(&changed(DRIVE_HELP, "\"🎛 Louder\"")).json(&["check"], 0);
     let found = said.at("problems").list();
     assert!(found.len() == 1 && text(&found[0], "code") == "U04" && text(&found[0], "title").contains("🎛"), "{}", said.pretty());

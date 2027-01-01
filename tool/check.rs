@@ -94,7 +94,8 @@ fn look_for_rare_letters(product: &Project, report: &mut Report) {
     names.extend(product.actions.iter().flat_map(|one| [&one.name, &one.help].map(|text| (one.id.clone(), None, text))));
     names.extend(product.presets.iter().map(|one| (presets::FOLDER.into(), None, &one.name)));
     for (found, line, name) in names {
-        if unexpected_letter(name).is_some() {
+        // A help text may have line breaks. They are not drawn
+        if name.lines().any(|line| unexpected_letter(line).is_some()) {
             let (title, fix) = rare(name);
             report.problem(Problem::new("U04", title).at(project::FILE, line).found(found).fix(fix).warning());
         }

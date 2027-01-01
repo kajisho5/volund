@@ -168,6 +168,7 @@ pub(crate) struct Aloud {
     news: Mutex<News>,
     last: Mutex<Option<Who>>, // what the reader asked about last. It waits to hear what became of it, once
     heard: AtomicBool,
+    fresh: AtomicBool, // what is written down has been kept up to date since the reader first asked
     closed: AtomicBool,
 }
 fn lock<T>(what: &Mutex<T>) -> MutexGuard<'_, T> {
@@ -209,6 +210,8 @@ impl Aloud {
     /// Writes down what is there now, and keeps what has to be told
     pub(crate) fn tell(&self, now: Told) {
         let before = std::mem::replace(&mut *lock(&self.told), now.clone());
+        // What the reader was told first is from when the window opened. It has to hear of all that changed since
+        let is_first = self.is_heard() && !self.fresh.swap(true, Ordering::Relaxed);
         let mut last = lock(&self.last);
         let mut news = lock(&self.news);
         news.changed |= !before.items.iter().map(|item| item.who).eq(now.items.iter().map(|item| item.who));
@@ -216,7 +219,7 @@ impl Aloud {
             news.focus = now.focus;
         }
         // Of the others, a reader does not want to hear every movement: with automation there are 60 a second
-        for item in now.items.iter().filter(|item| Some(item.who) == now.focus || Some(item.who) == *last) {
+        for item in now.items.iter().filter(|item| is_first || Some(item.who) == now.focus || Some(item.who) == *last) {
             let is_new = before.find(item.who).is_some_and(|old| old.value != item.value || old.way != item.way || old.on != item.on);
             if is_new && !news.values.contains(&item.who) {
                 news.values.push(item.who);
@@ -357,7 +360,16 @@ impl Screen {
         match (who, wish) {
             (Who::Row(i), Wish::Press) => self.choose(i, acts),
             (Who::Row(i), Wish::Focus) => _ = self.open.as_mut().map(|open| open.over = i),
-            (Who::Page(i), Wish::Press) => self.leaf(i),
+            (Who::Page(i), Wish::Press) => {
+                let called = self.called;
+                self.leaf(i);
+                // The keys of the reader stay in the window, and go to the first thing on the new page
+                if called && self.focus.is_none() {
+                    let first = self.stops().into_iter().find(|&stop| self.page_of(stop).is_none_or(|page| page == i));
+                    self.look_at(first);
+                    self.called = first.is_some();
+                }
+            }
             (Who::Text(_), Wish::Press) => _ = self.key(Key::Enter, false, acts),
             (Who::Text(_), Wish::Write(text)) => self.rewrite(&text, acts),
             (Who::Row(_) | Who::Page(_) | Who::Text(_) | Who::Meter(_), _) => {}
@@ -366,6 +378,12 @@ impl Screen {
             (Who::Foot(_), _) if self.stop_at(who).and_then(|stop| self.foot_at(stop)).is_none() => {}
 
             (_, Wish::Focus) => self.go_to(who),
+            // Enter belongs to the whole part, and does not say which of its parameters is meant
+            (Who::Own(i, j), Wish::Press) if is_switch(self.face.info().params[self.face.meters[i].moves()[j]].steps) => {
+                let param = self.face.meters[i].moves()[j];
+                self.go_to(who);
+                self.set(param, 1.0 - self.shown[param], acts);
+            }
             (_, Wish::Press) => {
                 self.go_to(who);
                 self.key(Key::Enter, false, acts);

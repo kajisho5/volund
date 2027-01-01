@@ -970,10 +970,12 @@ impl Screen {
             }
             let now = self.focus.and_then(|focus| stops.iter().position(|stop| *stop == focus));
             let next = stops[now.map_or(if fine { count - 1 } else { 0 }, |i| (i + if fine { count - 1 } else { 1 }) % count)];
+            let called = self.called; // turning the page lets go of the part, but the keys go on to the next one
             if let Some(page) = self.page_of(next) {
                 self.leaf(page);
             }
             self.look_at(Some(next));
+            self.called = called;
             return true;
         }
         let Some(part) = self.focus else { return false };
@@ -1029,6 +1031,9 @@ impl Screen {
 
     fn look_at(&mut self, part: Option<usize>) {
         self.called &= part.is_some();
+        if part.is_none() && self.focus.is_some() {
+            self.note.point(None); // the help that the keys brought up goes with them
+        }
         for i in [std::mem::replace(&mut self.focus, part), part].into_iter().flatten() {
             if let (Some(_), Some(foot)) = (self.foot_at(i), &mut self.foot) {
                 foot.stale = true;

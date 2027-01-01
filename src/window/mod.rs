@@ -333,7 +333,14 @@ impl Window {
             }
         }
         #[cfg(any(windows, target_os = "macos", test))]
-        self.aloud.wishes().into_iter().for_each(|(who, wish)| self.screen.grant(who, wish, &mut acts));
+        {
+            let wishes = self.aloud.wishes();
+            // Windows brings the keys here before a reader changes anything, even if the reader does not want them
+            if !wishes.is_empty() && surface.has_keys() {
+                self.turn_keys(Turn::Brought);
+            }
+            wishes.into_iter().for_each(|(who, wish)| self.screen.grant(who, wish, &mut acts));
+        }
         // Even in a frame that skips drawing, so that keys arrive from the next one typed
         let act = self.turn_keys(if self.screen.takes_keys() { Turn::Write } else { Turn::Rest });
         if bring(&mut surface, act) && surface.flush().is_err() {
@@ -450,6 +457,10 @@ impl Window {
     /// The window goes away. Lets go of the knob that was held, and of the keys
     pub(crate) fn lost(&mut self) -> Vec<Act> {
         self.watch = None;
+        // The system may have brought them for a screen reader just now
+        if self.surface.as_mut().is_some_and(Surface::has_keys) {
+            self.turn_keys(Turn::Brought);
+        }
         let act = self.turn_keys(Turn::Leave);
         if let Some(surface) = &mut self.surface && bring(surface, act) {
             let _ = surface.flush();

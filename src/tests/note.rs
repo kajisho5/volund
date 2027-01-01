@@ -193,6 +193,18 @@ fn help_follows_the_size_of_the_window() {
     assert!(shown(true) == shown(false));
 }
 
+/// The keys went to another window: the help that they had brought up is not left over
+#[test]
+fn help_goes_with_the_keys() {
+    let mut desk = Desk::new(explained());
+    desk.screen.key(Key::Tab, false, &mut desk.acts);
+    desk.wait(WAIT + 0.5);
+    assert!(desk.help().contains(HELP));
+    desk.screen.leave();
+    desk.wait(1.0);
+    assert_eq!(desk.help(), "");
+}
+
 /// While a number is typed, what is typed matters more
 #[test]
 fn help_stays_away_while_a_number_is_typed() {
