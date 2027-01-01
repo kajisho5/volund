@@ -1672,6 +1672,10 @@ typedef struct volund_replay {
 
 `set()` can be called on any thread and holds from the next time the sound is started. Without the memory, everything is computed every time, as in the first playback.
 
+### In a host of your own
+
+What a product offers to a host is CLAP, VST3 and AU, and a host needs nothing else. [examples/host](../examples/host) is a small host in Rust for CLAP, without a window, a sound device or any other library. It lists the calls in their order, with the thread of each, and plays a folder of `volund repeat` (16.3) to see whether the sound is the same to the last bit. The host inside the tool is for the checks, and there is no promise that it stays as it is.
+
 ### Which sound is in a build (the record)
 
 Two builds can have the same `plugin.id` and the same version and still sound different. So `forge` puts a record next to every result: `build/First Blade.clap.json` for `build/First Blade.clap`. A host can compare the record of its own plugin with the one that a song was made with, before it plays anything.
