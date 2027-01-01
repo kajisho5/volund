@@ -2,7 +2,7 @@
 
 use crate::files;
 use crate::git::{self, git};
-use crate::hash::{sha256, uuid};
+use crate::hash::{hex, sha256, uuid};
 use crate::project::{self, Param, Project};
 use crate::report::{Done, FAILED, Problem, Report, Stop};
 use crate::rules::{Rule, Source, choice, flag, is_text, outside, shown, text};
@@ -60,6 +60,11 @@ fn au_type(project: &Project) -> &'static str {
     }
 }
 
+/// The number that VST3 knows a product by
+pub fn vst3_id(id: &str) -> String {
+    hex(&uuid(&format!("volund:{id}")))
+}
+
 fn product_ids(project: &Project) -> Ids {
     let id = &project.id;
     let [product, mono, mut stereo] = ["", ":mono", ":stereo"].map(|part| code(&format!("{id}{part}")));
@@ -69,7 +74,7 @@ fn product_ids(project: &Project) -> Ids {
     vec![
         ("plugin", id.to_string()),
         ("maker", project.maker_code.clone()),
-        ("vst3", uuid(&format!("volund:{id}")).iter().map(|byte| format!("{byte:02x}")).collect()),
+        ("vst3", vst3_id(id)),
         ("au_type", au_type(project).to_string()),
         ("au_subtype", product.clone()),
         ("aax_product", product),

@@ -58,7 +58,8 @@ fn vst3_features(project: &Project) -> String {
     unique([if project.instrument || project.silent { "Instrument" } else { "Fx" }].into_iter().chain(project.features.iter().filter_map(|name| vst3_feature(name))).chain(only)).join("|")
 }
 
-fn step_names(p: &Param) -> Vec<String> {
+/// What the steps are called in the code
+pub fn step_names(p: &Param) -> Vec<String> {
     p.steps.iter().enumerate().map(|(i, step)| step_name(step, i)).collect()
 }
 

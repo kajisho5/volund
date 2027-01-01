@@ -1651,7 +1651,7 @@ Two builds can have the same `plugin.id` and the same version and still sound di
 | `products` | The products in it, one unless it is a suite. `state_format` is the version of the saved format (chapter 9) |
 | `engine` | The number of everything that decides the sound. It is the same for every format, system and CPU |
 
-What goes into `engine`: the source files that the compiler read, also those of a `build.rs` and the files brought in with `include_bytes!`; `Cargo.toml`; the name, version and checksum of every library that cargo fetched; the settings in `volund.toml` that reach the sound (`[audio]`, `[frame]`, the numbers, ranges, curves and defaults of the parameters, the ids of buttons and of `[[saved]]`); and the parts of VOLUND that take part in the sound. Names, help texts, units, the version, presets and everything about the window in `volund.toml` do not.
+What goes into `engine`: the source files that the compiler read, also those of a `build.rs` and the files brought in with `include_bytes!`; `Cargo.toml`; the name, version and checksum of every library that cargo fetched; the settings in `volund.toml` that reach the sound (`[audio]`, `[frame]`, the numbers, ranges, curves and defaults of the parameters, the names of steps in their order, the ids of buttons and of `[[saved]]`); and the parts of VOLUND that take part in the sound. Names, help texts, units, the version, presets and everything about the window in `volund.toml` do not.
 
 What can be said from two records:
 
@@ -2016,13 +2016,14 @@ Not in it: pedals, pitch bend and the movements of each finger, the window, a te
 | `recorded` | 0 | The folder was made |
 | `same` | 0 | Every sample after `lead` is the same to the last bit |
 | `different` | 1 | `difference` says where and by how much, as for two files (16.1); its `first_bit` is the first sample that differs |
-| `not_compared` | 0 | It plays, but the folder has no `output` |
+| `not_compared` | 0 | It plays, but the folder has no `output`, or both sounds are nothing but silence |
 | `cannot_play` | 1 | Another product, a state that does not load, a knob that is not there, a rate that does not fit |
 
+- A suite is one file with several products. `--record --plugin` needs `--id` to know which one. Afterwards, the folder says it.
 - Before it plays, it makes sure that the plugin and the state are of the product named in `id`. Only products made with VOLUND can be told apart, so others are refused.
 - `sources` says whether the source of the sound is the `same` as when it was recorded, `different`, or `unknown` (chapter 13). It helps to find the reason and decides nothing.
 - `reloaded`: the same product then plays noise with other settings, loads the state again without being stopped, is reset, and plays the same once more. If that is not the same as the first time (`different`), something that decides the sound is neither saved nor cleared, and the exit code is 1. Knobs with `restart` keep their values for this.
-- `silent` is `true` if nothing but silence came out. That would be the same whatever the product does.
+- `silent` is `true` if nothing but silence came out after `lead`. That would be the same whatever the product does.
 - The replay memory (8.3) is off, and a `Job` of the product waits for its answer, as in a bounce.
 - A folder can come from anyone. The names in it must be files inside it; no plugin is opened because the folder says so; nothing is sent anywhere.
 

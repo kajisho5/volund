@@ -6,7 +6,7 @@ use crate::files::{self, Trouble, from};
 use crate::hash::{hex, sha256};
 use crate::json;
 use crate::listen::{self, Places};
-use crate::lock::Lock;
+use crate::lock::{Lock, vst3_id};
 use crate::look::settings;
 use crate::report::{Done, FAILED, Problem, Report, USAGE};
 use crate::songs::{Move, decode, encode};
@@ -36,6 +36,7 @@ pub fn options() -> Vec<Opt> {
         Opt::value("--events", "a.toml", pick("--record：つまみの動き、音符、テンポ、ブロックの長さ", "with --record: moves of the knobs, notes, tempo, lengths of the blocks")),
         Opt::value("--set", "drive=12", pick("--record：つまみの値。並べて書ける", "with --record: parameter values; more than one is fine")).many().not_with("--plugin"),
         Opt::value("--plugin", "PLUGIN", pick("build/ にあるものでなく、この .clap か .vst3 で鳴らす。製品のフォルダは要らない", "play this .clap or .vst3 and not the one in build/; no project is needed")),
+        Opt::value("--id", "com.example.blade", pick("--record --plugin：ファイルに製品が 2 つ以上あるとき、どれか", "with --record --plugin: which one, if the file holds several products")),
         Opt::value("--out", "DIR", pick("いま出た音を、このフォルダに残す", "keep the sound that came out now in this folder")).not_with("--record"),
     ]
 }
@@ -260,7 +261,8 @@ fn player(args: &Args, report: &mut Report, id: &str) -> Done<Player> {
             let title = say!("プラグインがない：{0}", "no such plug-in: {0}", from(&args.root, &file));
             return report.stop(USAGE, Problem::new("usage", title).expected(".clap / .vst3"));
         }
-        let which = if id.is_empty() { Vec::new() } else { vec!["--plugin".into(), format!("{id},{:032}", 0).into()] };
+        // the number that VST3 knows it by comes from the id (tool/lock.rs)
+        let which = if id.is_empty() { Vec::new() } else { vec!["--plugin".into(), format!("{id},{}", vst3_id(id)).into()] };
         return Ok(Player { file, which, lock: None, shared: Vec::new() });
     }
     let mut package = load(args, report)?;
@@ -300,7 +302,10 @@ fn record(args: &Args, folder: &Path, report: &mut Report) -> Done<()> {
         let title = say!("{shown} には、もう何かある", "there is something in {shown} already");
         return report.stop(USAGE, Problem::new("usage", title).expected(pick("空か、まだないフォルダ", "an empty folder, or one that does not exist yet")));
     }
-    let player = player(args, report, "")?;
+    if args.has("--id") && !args.has("--plugin") {
+        return report.stop(USAGE, Problem::new("usage", pick("--id は、--plugin と一緒に使う", "--id goes with --plugin")));
+    }
+    let player = player(args, report, args.value("--id").and_then(|id| id.to_str()).unwrap_or_default())?;
     let mut render = Render::default();
     if let Some(word) = args.value("--events") {
         let path = args.root.join(PathBuf::from(word));
@@ -399,7 +404,7 @@ fn steady(report: &mut Report) -> Done<()> {
 // ---- Playing it again ----
 
 fn repeat(args: &Args, folder: &Path, report: &mut Report) -> Done<()> {
-    for option in ["--input", "--side", "--events", "--set"] {
+    for option in ["--input", "--side", "--events", "--set", "--id"] {
         if args.has(option) {
             let title = say!("{option} は、--record と一緒に使う", "{option} goes with --record");
             return report.stop(USAGE, Problem::new("usage", title));
@@ -470,9 +475,12 @@ fn repeat(args: &Args, folder: &Path, report: &mut Report) -> Done<()> {
             x[..lead].fill(0.0);
         });
         let (difference, place) = (compare(&before, &after), Places { rate: f64::from(after.rate) });
-        result = if difference.same { "same" } else { "different" };
+        let is_silent = said.at("silent").flag() == Some(true);
+        result = if !difference.same { "different" } else if is_silent { "not_compared" } else { "same" };
         report.extra.push(("difference", listen::difference_data(&difference, "now", &place)));
-        report.summary = if difference.same {
+        report.summary = if difference.same && is_silent {
+            pick("残した音も今の音も無音", "both the kept sound and the one now are silence").into()
+        } else if difference.same {
             pick("1 ビットも違わない", "the same to the last bit").into()
         } else {
             listen::told(&difference, pick("今の音", "the sound now"), &place, false)

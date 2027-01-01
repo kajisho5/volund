@@ -143,7 +143,7 @@ fn render(b: &Bench, is_new: bool) -> Done<Verdict> {
     let bits = |sound: &Sound| sound.channels.iter().map(|x| x[it.lead..].iter().map(|x| x.to_bits()).collect::<Vec<_>>()).collect::<Vec<_>>();
     let reloaded = if bits(&out) == bits(&again) { "same" } else { "different" };
 
-    let is_silent = out.channels.iter().flatten().all(|x| *x == 0.0);
+    let is_silent = out.channels.iter().all(|x| x[it.lead..].iter().all(|x| *x == 0.0)); // what is before is not compared;
     if let Err(trouble) = files::put(&b.options.out, &wav::write(&Wave::new(it.rate, out.channels)), false) {
         return no(say!("音を書けない", "The sound cannot be written"), format!("{}: {}", trouble.file.display(), trouble.why), "WAV");
     }

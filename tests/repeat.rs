@@ -106,7 +106,7 @@ fn what_cannot_be_played() {
     assert!(text(only(&scene.json(&["repeat", "kept", "--plugin", &plugin, "--input", "声 1.wav"], 2)), "title").contains("goes with --record"));
 }
 
-/// Silence would be the same whatever the product does
+/// Silence would be the same whatever the product does, and what comes before `lead` is not compared
 #[test]
 fn silence_is_told() {
     let plugin = sample("bare").path("build/Temper Test.clap").to_str().unwrap().to_string();
@@ -115,4 +115,13 @@ fn silence_is_told() {
     let said = scene.json(&["repeat", "kept", "--record", "--input", "a.wav", "--plugin", &plugin], 0);
     assert_eq!(said.at("silent").flag(), Some(true));
     assert!(summary(&said).contains("only silence"), "{}", summary(&said));
+    let said = scene.json(&["repeat", "kept", "--plugin", &plugin], 0);
+    assert_eq!((text(&said, "result"), said.at("difference").at("same").flag()), ("not_compared", Some(true)));
+    let plugin = sample("full_scale").path("build/Temper Test.clap").to_str().unwrap().to_string();
+    let mut sound = vec![0.25; 2400];
+    sound.resize(9600, 0.0);
+    scene.put("b.wav", wav::bytes(48000, &[sound], 16));
+    scene.put("lead.toml", "lead = 2400\ntail = 0\n");
+    let said = scene.json(&["repeat", "late", "--record", "--input", "b.wav", "--events", "lead.toml", "--plugin", &plugin], 0);
+    assert_eq!(said.at("silent").flag(), Some(true));
 }

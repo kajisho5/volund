@@ -103,6 +103,29 @@ fn another_sound_in_the_same_version() {
     assert_eq!(verdict(Some(&clap), known(&record).as_ref()), Verdict::Unknown);
 }
 
+/// The order of steps is what a song keeps, and a build.rs can name places with nothing in them, or with everything
+#[test]
+fn steps_and_what_a_build_script_watches() {
+    let bench = Bench::borrow();
+    let product = bench.new_product(&["blade"]);
+    let settings = product.text("volund.toml");
+    let with = |steps: &str| {
+        product.put("volund.toml", format!("{settings}\n[[param]]\nid = \"bend\"\nname = \"Bend\"\nhelp = \"how it bends\"\nsteps = {steps}\ndefault = \"Soft\"\n"));
+        let _ = fs::remove_file(product.path("volund.lock"));
+        engine(&built(&product, &[])).to_string()
+    };
+    assert_ne!(with("[\"Soft\", \"Hard\", \"Fold\"]"), with("[\"Soft\", \"Fold\", \"Hard\"]"));
+
+    product.put("volund.toml", &settings);
+    product.put("build.rs", "fn main() {\n    println!(\"cargo::rerun-if-changed=nothing/here.bin\");\n    println!(\"cargo::rerun-if-changed=.\");\n}\n");
+    product.put(".git/HEAD", "one");
+    let before = built(&product, &[]);
+    product.put(".git/HEAD", "two");
+    product.put("build/cargo/left.bin", [1_u8]);
+    product.put("build/log/left.txt", "1");
+    assert_eq!(engine(&built(&product, &[])), engine(&before));
+}
+
 /// The same number on every system, although each has a file of its own
 #[cfg(target_os = "linux")] // the other systems are built from here (tests/forge/systems.rs)
 #[test]
@@ -125,8 +148,9 @@ fn the_same_sound_for_every_system() {
 #[cfg(unix)] // on Windows, build.rs uses zig, which the computers of the automatic tests do not have
 #[test]
 fn a_sound_in_another_language() {
-    let bench = Bench::borrow();
-    let product = bench.new_product(&["blade", "--core", "c"]);
+    let scene = Scene::new(); // not in a Bench: it is linked in another way, and VOLUND is compiled for that
+    scene.json(&["new", "blade", "--core", "c"], 0);
+    let product = Scene { root: scene.path("blade") };
     let before = built(&product, &[]);
     let source = product.text("src/core.c");
     product.put("src/core.c", format!("{source}\n/* another one */\n"));

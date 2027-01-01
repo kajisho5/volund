@@ -1,5 +1,6 @@
 //! What decides the sound of a build, as one number, and the record that lies next to each result (docs/spec.md, chapter 13)
 
+use crate::code::step_names;
 use crate::files::{At, Trouble, from};
 use crate::hash::{hex, sha256};
 use crate::lock::Lock;
@@ -60,8 +61,8 @@ fn settings(project: &Project, lock: &Lock) -> String {
             id, min, max, default, steps, curve, k, smooth_ms, restart, frame,
             name: _, help: _, unit: _, min_label: _, max_label: _, look: _, short: _, automate: _, line: _,
         } = param;
-        let steps = steps.len(); // what a step is called is only shown. In the code it is a name, and that is in the sources
-        out += &format!("param {id:?} {:?} {min:?} {max:?} {default:?} {steps} {curve:?} {k:?} {smooth_ms:?} {restart} {frame}\n", lock.numbers.get(id));
+        let steps = if steps.is_empty() { Vec::new() } else { step_names(param) }; // a song keeps which one it is, so their order decides what it plays
+        out += &format!("param {id:?} {:?} {min:?} {max:?} {default:?} {steps:?} {curve:?} {k:?} {smooth_ms:?} {restart} {frame}\n", lock.numbers.get(id));
     }
     actions.iter().for_each(|action| out += &format!("button {:?} {}\n", action.id, action.hold));
     saved.iter().for_each(|Saved { id, count, default }| out += &format!("saved {id:?} {count} {default:?}\n"));
@@ -85,14 +86,20 @@ fn plain(data: Vec<u8>) -> Vec<u8> {
     }
 }
 
-/// All the files at these places, also those inside folders
-fn all(places: impl IntoIterator<Item = PathBuf>) -> Result<BTreeSet<PathBuf>, Trouble> {
-    let (mut rest, mut out) = (Vec::from_iter(places), BTreeSet::new());
+/// All the files at these places, also those inside folders, but not in the folders `made`. A build.rs can name a place where there is nothing
+fn all(places: impl IntoIterator<Item = PathBuf>, made: &[PathBuf]) -> Result<BTreeSet<PathBuf>, Trouble> {
+    let (mut rest, mut seen, mut out) = (Vec::from_iter(places), BTreeSet::new(), BTreeSet::new());
     while let Some(path) = rest.pop() {
-        if path.is_dir() {
-            rest.extend(crate::files::list(&path).at(&path)?);
-        } else {
-            out.insert(fs::canonicalize(&path).at(&path)?);
+        let real = match fs::canonicalize(&path) {
+            Ok(real) => real,
+            Err(why) if why.kind() == std::io::ErrorKind::NotFound => continue,
+            Err(why) => return Err(why).at(&path),
+        };
+        if !real.is_dir() {
+            out.insert(real);
+        } else if seen.insert(real.clone()) {
+            let inside = crate::files::list(&real).at(&real)?;
+            rest.extend(inside.into_iter().filter(|one| !made.contains(one) && one.file_name().is_none_or(|name| name != ".git")));
         }
     }
     Ok(out)
@@ -114,7 +121,9 @@ pub fn of(package: &Package, part: &Part, used: &[PathBuf], build: &Path, place:
     }
     parts.add("fetched", fetched(&place.join("Cargo.lock"))?.as_bytes());
     let (mut own, mut more) = (BTreeSet::new(), BTreeSet::new());
-    for path in all(used.iter().cloned().chain([root.join("Cargo.toml")]))? {
+    // What is built changes each time. A build.rs that watches a whole folder does not mean it
+    let made: Vec<_> = others.iter().map(|other| other.join("build")).chain([build.clone(), build.join("cargo")]).collect();
+    for path in all(used.iter().cloned().chain([root.join("Cargo.toml")]), &made)? {
         // of what forge makes, only the files of a build.rs count. The rest comes from the settings and from VOLUND
         let is_made = path.starts_with(&build) && !path.starts_with(build.join("cargo"));
         let is_of_another = others.iter().any(|other| *other != root && path.starts_with(other) && !root.starts_with(other));
