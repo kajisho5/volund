@@ -546,8 +546,8 @@ fn everything() {
 
 #[test]
 fn the_quick_ones() {
-    let count = 10 + UNCOUNTED.contains(&"R01") as usize;
-    assert_eq!(summary(&without_validators(&product("good"), &["--quick"])), format!("23 checks: {} passed, 0 failed, {count} skipped", 23 - count));
+    let count = 11 + UNCOUNTED.contains(&"R01") as usize;
+    assert_eq!(summary(&without_validators(&product("good"), &["--quick"])), format!("24 checks: {} passed, 0 failed, {count} skipped", 24 - count));
 }
 
 #[test]
