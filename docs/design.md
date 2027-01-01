@@ -703,7 +703,7 @@ Out of 3 proposals shown as images, the one drawn with lines only was chosen. It
 
 | Question | Answer | Reason |
 | --- | --- | --- |
-| Who reads the file | A thread of its own, for each choice. The last choice counts, whichever is read first | A file on a slow disk must not hold up the sound or the window |
+| Who reads the file | A thread of its own, for each choice. The last choice counts, whichever is read first. Until then the one before goes on, but never one from another project | A file on a slow disk must not hold up the sound or the window |
 | When does the sound start after a project is opened | After everything has been read | A bounce has the recording from its first sample |
 | Who frees a recording that is no longer used | The main thread. It keeps a list of all that were handed over | The last note to let go would otherwise free memory on the audio thread |
 | How is it chosen | With the window of the system, or by dropping it. On Linux through the desktop portal, which needs no library. Where there is none, by dropping | Each system already has one that people know |

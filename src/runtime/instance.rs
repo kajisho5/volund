@@ -390,7 +390,9 @@ impl Instance {
         }
         if let Some(files) = &self.files {
             files.settle();
-            files.take(true, |slot, wave| stage.engine.bring(slot, wave));
+            if files.take(true, |slot, wave| stage.engine.bring(slot, wave)) == Some(true) {
+                self.ask(ASK_DIRTY);
+            }
             stage.engine.bring_now();
         }
         if let (Some(fingers), Some(followed)) = (&self.fingers, &mut stage.followed) {
@@ -482,6 +484,15 @@ impl Instance {
         }
     }
 
+    /// For the window, once in a while: frees what nobody plays any more, and has the host told if a file has been read that was saved without its print
+    pub(crate) fn tend_files(&self) {
+        if let Some(files) = &self.files {
+            files.tidy();
+            if files.unsaved() {
+                self.ask(ASK_DIRTY);
+            }
+        }
+    }
     /// The user wants the file that is there, although it is not the one the project was saved with
     pub(crate) fn accept(&self, i: usize) {
         if let Some(files) = &self.files {
@@ -499,6 +510,7 @@ impl Instance {
     }
 
     pub(crate) fn save(&self) -> Vec<u8> {
+        self.files.iter().for_each(|files| files.tidy()); // the window may be closed
         let now = self.sounds();
         let changed = now.is_changed(self.info(), |i| self.value(i), &self.kept(&now));
         // The default does not need a name. Which knobs have moved can be seen from the values
@@ -645,10 +657,12 @@ impl Stage {
             let now = now.load(Ordering::Acquire);
             (0..now.wrapping_sub(std::mem::replace(seen, now))).for_each(|_| self.engine.press(i));
         }
-        if let Some(files) = &it.files
-            && !files.take(false, |slot, wave| self.engine.bring(slot, wave))
-        {
-            let _ = it.handed.swap(true, Ordering::Relaxed);
+        if let Some(files) = &it.files {
+            match files.take(false, |slot, wave| self.engine.bring(slot, wave)) {
+                Some(true) => it.ask(ASK_DIRTY),
+                Some(false) => {}
+                None => drop(it.handed.swap(true, Ordering::Relaxed)),
+            }
         }
         if let (Some(fingers), Some(followed)) = (&it.fingers, &mut self.followed)
             && (!plays || fingers.follow(followed, |message| self.engine.note(message)))

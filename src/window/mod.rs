@@ -476,6 +476,7 @@ impl Window {
                 it.choose(which, Some(&path));
             }
         }
+        it.tend_files();
         let news = files.news();
         if self.files.replace(news) == Some(news) {
             return;

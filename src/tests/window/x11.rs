@@ -156,10 +156,14 @@ impl Peer {
         (u32_at(&reply, 16) != 0).then(|| u32_at(&reply, 32))
     }
     /// One message of the protocol
-    pub fn say(&mut self, (to, window): (u32, u32), name: &str, words: [u32; 4]) {
+    pub fn say(&mut self, to: (u32, u32), name: &str, words: [u32; 4]) {
+        self.say_as(self.parent as u32, to, name, words);
+    }
+    /// From this window, which may not be there any more
+    pub fn say_as(&mut self, from: u32, (to, window): (u32, u32), name: &str, words: [u32; 4]) {
         let name = self.pipe.atom(name).unwrap();
         let [a, b, c, d] = words;
-        self.pipe.ask(25, 0, &[to, 0, u32::from_ne_bytes([33, 32, 0, 0]), window, name, self.parent as u32, a, b, c, d], &[]);
+        self.pipe.ask(25, 0, &[to, 0, u32::from_ne_bytes([33, 32, 0, 0]), window, name, from, a, b, c, d], &[]);
         self.sync();
     }
     pub fn atom(&mut self, name: &str) -> u32 {

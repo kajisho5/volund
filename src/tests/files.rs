@@ -8,7 +8,7 @@ use crate::runtime::files::{Place, State};
 use crate::runtime::hash::sha256;
 use crate::runtime::core::make;
 use crate::runtime::engine::{Engine, Io};
-use crate::runtime::instance::{Instance, Product, Stage};
+use crate::runtime::instance::{ASK_DIRTY, Instance, Product, Stage};
 use crate::runtime::replay::{Plan, Use};
 use crate::runtime::wire::News;
 use crate::view::bar::Want;
@@ -234,7 +234,7 @@ fn files_come_back_with_the_project() {
     assert_eq!(same.it().save(), saved);
     // Only the place and the print are in it
     let places = same.it().files().unwrap().places();
-    assert_eq!(places, [Some(Place { path: path.to_str().unwrap().into(), size: fs::metadata(&path).unwrap().len(), print: Some(sha256(&fs::read(&path).unwrap())) }), None]);
+    assert_eq!(places, [Some(Place { path: path.clone(), size: fs::metadata(&path).unwrap().len(), print: Some(sha256(&fs::read(&path).unwrap())) }), None]);
     assert_eq!(places[0].as_ref().unwrap().name(), "a.wav");
 
     // It was moved: silent until the user shows where it is
@@ -280,10 +280,10 @@ fn files_are_freed_behind_the_sound() {
     let held = rig.it().files().unwrap().wave(0).unwrap();
     choose(&rig, 0, &folder.put("b.wav", 0.5));
     rig.level();
-    rig.it().files().unwrap().tidy();
+    rig.it().tend_files();
     assert!(!held.is_last(), "the list keeps what is still in use");
     drop(held);
-    rig.it().files().unwrap().tidy();
+    rig.it().tend_files();
     assert_eq!(rig.it().files().unwrap().lent(), 1);
 }
 
@@ -303,6 +303,89 @@ fn files_lent_by_the_checks() {
     lend(&other, false);
     assert_eq!((state(&other, 1), other.level()[0]), (State::Ready, 0.5));
     assert_eq!(other.it().save(), saved);
+}
+
+/// A file that is not read before the test says so
+#[cfg(unix)]
+struct Slow(PathBuf);
+#[cfg(unix)]
+impl Slow {
+    fn new(folder: &Folder) -> Self {
+        let path = folder.0.join("slow.wav");
+        assert!(std::process::Command::new("mkfifo").arg(&path).status().unwrap().success());
+        Slow(path)
+    }
+    fn go(&self, level: f32) {
+        fs::write(&self.0, wav(3, 32, 1, 44100, &[level; 8].map(f32::to_le_bytes).concat())).unwrap();
+    }
+}
+
+/// While another file is read, the one before goes on. That of the project before does not
+#[cfg(unix)]
+#[test]
+fn files_while_one_is_read() {
+    let (folder, mut rig) = (Folder::new(), stand());
+    let slow = Slow::new(&folder);
+    choose(&rig, 0, &folder.put("a.wav", 0.25));
+    rig.it().choose(0, Some(&slow.0));
+    assert_eq!((rig.it().files().unwrap().state(0), rig.level()[0]), (State::Reading, 0.25));
+    slow.go(0.5);
+    assert_eq!((state(&rig, 0), rig.level()[0]), (State::Ready, 0.5));
+    let saved = rig.it().save();
+
+    let mut other = stand();
+    choose(&other, 0, &folder.put("b.wav", 0.75));
+    assert_eq!(other.level()[0], 0.75);
+    assert!(other.it().load(&saved));
+    assert_eq!((other.it().files().unwrap().state(0), other.level()[0]), (State::Reading, 0.0));
+    slow.go(0.5);
+    assert_eq!((state(&other, 0), other.level()[0]), (State::Ready, 0.5));
+    // the same project again, as some hosts do for undo: nothing is interrupted
+    assert!(other.it().load(&saved));
+    assert_eq!(other.level()[0], 0.5);
+    slow.go(0.5);
+    state(&other, 0);
+}
+
+/// Saved while it is read, a project has no print of the file. So it has to be saved again, whether something plays or only the window is open
+#[cfg(unix)]
+#[test]
+fn files_saved_too_early() {
+    for plays in [true, false] {
+        let (folder, mut rig) = (Folder::new(), stand());
+        let slow = Slow::new(&folder);
+        rig.it().choose(0, Some(&slow.0));
+        let early = rig.it().save();
+        assert!(rig.it().takes(ASK_DIRTY));
+        let look = |rig: &mut Stand| {
+            if plays {
+                rig.level();
+            } else {
+                rig.it().tend_files();
+            }
+            rig.it().takes(ASK_DIRTY)
+        };
+        assert!(!look(&mut rig), "nothing new yet");
+        slow.go(0.5);
+        state(&rig, 0);
+        assert!(look(&mut rig) && !look(&mut rig), "told once");
+        assert_ne!(rig.it().save(), early);
+    }
+}
+
+/// On Linux a name can be any bytes
+#[cfg(target_os = "linux")]
+#[test]
+fn files_with_a_name_that_is_not_text() {
+    use std::os::unix::ffi::OsStrExt;
+    let (folder, mut rig) = (Folder::new(), stand());
+    let path = folder.0.join(std::ffi::OsStr::from_bytes(b"caf\xe9.wav"));
+    fs::rename(folder.put("a.wav", 0.25), &path).unwrap();
+    assert_eq!((choose(&rig, 0, &path), rig.level()[0]), (State::Ready, 0.25));
+    let mut other = stand();
+    assert!(other.it().load(&rig.it().save()));
+    assert_eq!((state(&other, 0), other.level()[0]), (State::Ready, 0.25));
+    assert_eq!(other.it().files().unwrap().places()[0].as_ref().unwrap().name(), "caf\u{fffd}.wav");
 }
 
 /// Remembered sound knows nothing of a file: after another one is chosen, the old one would still be heard

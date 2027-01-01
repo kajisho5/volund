@@ -167,9 +167,9 @@ fn bytes(pipe: &mut Pipe, window: u32, name: u32) -> Result<Vec<u8>> {
     let size = u32_at(&reply, 16) as usize * usize::from(reply[1] / 8);
     Ok(reply.get(32..32 + size).unwrap_or_default().into())
 }
-/// The kinds of things that are dragged, if they are more than fit into the event
+/// The kinds of things that are dragged, if they are more than fit into the event. Empty if the program they come from is gone
 fn list(pipe: &mut Pipe, window: u32, name: u32) -> Result<Vec<u32>> {
     pipe.ask(20, 0, &[window, name, 0, 0, MOST], &[]);
-    let reply = pipe.reply()?;
+    let Ok(reply) = pipe.reply_or_refusal()? else { return Ok(Vec::new()) };
     Ok(reply[32..].as_chunks::<4>().0.iter().map(|x| u32_at(x, 0)).collect())
 }

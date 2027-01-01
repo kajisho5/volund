@@ -104,6 +104,15 @@ fn brought_a_drop_reaches_the_sound() {
         (files.state(0), files.places()[0].as_ref().map(|place| place.name().to_owned()))
     };
 
+    // the program it comes from is gone. The window goes on
+    let gone = peer.parent as u32 + 0x999;
+    peer.say_as(gone, to, "XdndEnter", [5 << 24 | 1, 0, 0, 0]);
+    peer.say_as(gone, to, "XdndPosition", [0, place, 0, copy]);
+    clap.beat();
+    peer.say_as(gone, to, "XdndDrop", [0; 4]);
+    clap.beat();
+    assert_eq!(peer.heard(), None);
+
     // something else: refused, also if it is dropped all the same
     peer.say(to, "XdndEnter", [5 << 24, text, 0, 0]);
     peer.say(to, "XdndPosition", [0, place, 0, copy]);

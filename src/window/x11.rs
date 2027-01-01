@@ -247,13 +247,17 @@ impl Pipe {
 
     /// Waits for the reply to the last request. Events that arrive in the meantime are kept
     pub(crate) fn reply(&mut self) -> Result<Vec<u8>> {
+        self.reply_or_refusal()?
+    }
+    /// The same, for a question about a window of somebody else, which may be gone. That the server refused is then no reason to stop
+    fn reply_or_refusal(&mut self) -> Result<Result<Vec<u8>>> {
         self.send()?;
         loop {
             while let Some(one) = self.next() {
                 let mine = u16_at(&one, 2) == self.sequence;
                 match one[0] {
-                    1 if mine => return Ok(one),
-                    0 if mine => return Err(bad(&format!("the X11 server refused (code {}, request {})", one[1], one[10]))),
+                    1 if mine => return Ok(Ok(one)),
+                    0 if mine => return Ok(Err(bad(&format!("the X11 server refused (code {}, request {})", one[1], one[10])))),
                     0 => self.refused = true,
                     1 => {}
                     _ => self.events.push_back(one[..32].try_into().unwrap_or([0; 32])),

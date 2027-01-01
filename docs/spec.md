@@ -823,15 +823,16 @@ fn note(&mut self, p: &Params, cx: &Context, note: &Note) {
 | Item | Rules |
 | --- | --- |
 | What can be read | WAV with 1 or 2 channels: 16, 24 or 32 bits, or floating point with 32 or 64. Up to `max_mb`. Anything else is refused, and the window says why |
-| Reading | `p.sample.now()` is `Option<&Wave>`. `None` if nothing was chosen, while it is being read, and if it is missing, has changed or cannot be read. It does not change in the middle of a grid cell. In `prepare()` it is there too |
+| Reading | `p.sample.now()` is `Option<&Wave>`. `None` if nothing was chosen, and if it is missing, has changed or cannot be read. While another one is being read, it stays the one before. After opening another project it is `None` until the file has been read. It does not change in the middle of a grid cell. In `prepare()` it is there too |
 | `p.sample.changed()` | Whether it is another one than at the last `control()`. Also `true` the first time after `reset()` |
 | `Wave` | `rate()` is the sample rate of the recording, which may differ from that of the host: VOLUND does not convert it. `len()`, `channels()`, `channel(c)` give the samples, and `at(place)` left and right between two samples. It does not take the highs away when a recording is played much higher than it is |
 | Keeping it | `cloned()` costs nothing and can be done on the audio thread. A voice that keeps one ends with the recording it began with. Let go of it when the note has ended |
 | In the project | Where the file is, its length and its SHA-256. **The sound itself is not in it**: whoever takes the project to another computer takes the file along |
 | The file is not there any more | Silent, and the window says so. Choosing it in its new place puts everything right |
 | Its contents are not those it was saved with | Silent, until the user presses "Use it anyway" or chooses another |
-| When a project is opened | The sound starts after all files have been read, so a bounce has them from its first sample |
-| Telling the host | The project counts as changed when a file was chosen (`mark_dirty` in CLAP, `setDirty` in VST3. AU has nothing for it) |
+| When a project is opened | The sound starts after all files have been read, so a bounce has them from its first sample. If the sound is running already, it is silent until then |
+| Telling the host | The project counts as changed when a file was chosen, and again when it has been read if it was saved in between (`mark_dirty` in CLAP, `setDirty` in VST3. AU has nothing for it) |
+| Another `id` in a new version | A file is found by its `id`, and `volund.lock` does not record it. With another one, opened projects have no file there |
 | Presets, A and B, undo | A file is not part of them. Choosing a sound leaves the file as it is |
 | The audio thread | Never waits for a file, and never frees the memory of one |
 | Replay memory | Products with a `[[file]]` do not use it (8.3) |
@@ -1173,7 +1174,7 @@ All numbers are little-endian.
 | `VIEW` | The size of the window that the user chose, in 4 bytes (`f32`, 1 is 100 %). Only there once it was resized |
 | `NAME` | The name of the sound (chapter 10): where it is from in 1 byte (0 Default, 1 the product, 2 the user), 1 in the next byte if a knob has moved since, then the name (UTF-8). Only there for a sound other than an unchanged Default |
 | `SAVE` | The numbers of `[[saved]]` (6.6), one row after the other: the `id` (UTF-8, ending in a 0), the count in 4 bytes, and the numbers (`f32`). Only there if the product has any |
-| `FILE` | The files of `[[file]]` (6.6) that were chosen, one after the other: the `id` and the path (UTF-8, each ending in a 0), the length in 8 bytes, and the SHA-256 in 32 (all 0 if it was never read). Only there if the product has any |
+| `FILE` | The files of `[[file]]` (6.6) that were chosen, one after the other: the `id` (UTF-8) and the path (UTF-8, on Linux the bytes as they are), each ending in a 0, the length in 8 bytes, and the SHA-256 in 32 (all 0 if it was never read). Only there if the product has any |
 
 Rules for loading:
 

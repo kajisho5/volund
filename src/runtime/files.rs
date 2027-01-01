@@ -11,7 +11,7 @@ use crate::wave::{self, Wave};
 use std::fs::File;
 use std::io::Read as _;
 use std::ops::Deref;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU32, Ordering}; // the audio thread has no part in news
 use std::sync::{Arc, Mutex};
 use std::thread::JoinHandle;
@@ -19,17 +19,17 @@ use std::thread::JoinHandle;
 /// What goes into the project: where the file was, and how to tell that it is the same one
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct Place {
-    pub path: String,
+    pub path: PathBuf, // and not text: a name on Linux can be any bytes
     pub size: u64,
     pub print: Option<Print>, // None if the project was saved before it had been read
 }
 impl Place {
     fn new(path: &Path) -> Self {
-        Place { path: path.to_string_lossy().into_owned(), size: 0, print: None }
+        Place { path: path.into(), size: 0, print: None }
     }
     /// The last part. The project may come from another OS
-    pub(crate) fn name(&self) -> &str {
-        self.path.rsplit(['/', '\\']).next().unwrap_or_default()
+    pub(crate) fn name(&self) -> String {
+        self.path.to_string_lossy().rsplit(['/', '\\']).next().unwrap_or_default().into()
     }
 }
 
@@ -81,6 +81,7 @@ impl Deref for Owner {
 struct Tray {
     now: Vec<Option<Wave>>,
     fresh: u32, // which of them it has not taken yet, one bit each
+    unsaved: bool, // the print of one has become known, so the project is no longer the one that was saved
 }
 
 pub(crate) struct Files {
@@ -97,7 +98,7 @@ impl Files {
     pub(crate) fn of(info: &'static [FileInfo], handed: &Arc<AtomicBool>) -> Option<Owner> {
         let seat = |_| Seat { place: None, state: State::Empty, turn: 0, reading: Vec::new() };
         (!info.is_empty()).then(|| {
-            Owner(Arc::new(Files { info, seats: Mutex::new(info.iter().map(seat).collect()), lent: Mutex::default(), tray: Room::new(Tray { now: vec![None; info.len()], fresh: 0 }), handed: Arc::clone(handed), news: AtomicU32::new(0) }))
+            Owner(Arc::new(Files { info, seats: Mutex::new(info.iter().map(seat).collect()), lent: Mutex::default(), tray: Room::new(Tray { now: vec![None; info.len()], fresh: 0, unsaved: false }), handed: Arc::clone(handed), news: AtomicU32::new(0) }))
         })
     }
 
@@ -105,7 +106,7 @@ impl Files {
 
     /// The user chose this one. If one is missing and this has the contents it had, it is that one, only moved
     pub(crate) fn choose(self: &Arc<Self>, i: usize, path: &Path) {
-        self.want(i, Some(Place::new(path)));
+        self.want(i, Some(Place::new(path)), true);
     }
     /// The user wants the one that is there, although it is not the one the project was saved with
     pub(crate) fn accept(self: &Arc<Self>, i: usize) {
@@ -114,17 +115,19 @@ impl Files {
             seat.place.clone().filter(|_| seat.state == State::Changed)
         };
         if let Some(place) = place {
-            self.want(i, Some(Place { print: None, ..place }));
+            self.want(i, Some(Place { print: None, ..place }), true);
         }
     }
     pub(crate) fn clear(self: &Arc<Self>, i: usize) {
-        self.want(i, None);
+        self.want(i, None, false);
     }
-    /// What a project holds. Those it does not mention become empty
+    /// What a project holds. Those it does not mention become empty. The recording of the project before is not played any more, unless it is the same one
     pub(crate) fn open(self: &Arc<Self>, all: Vec<Option<Place>>) {
         let mut all = all.into_iter();
         for i in 0..self.info.len() {
-            self.want(i, all.next().flatten());
+            let place = all.next().flatten();
+            let same = place.is_some() && lock(&self.seats)[i].place == place;
+            self.want(i, place, same);
         }
     }
     pub(crate) fn places(&self) -> Vec<Option<Place>> {
@@ -154,7 +157,7 @@ impl Files {
     pub(crate) fn show(&self, no_window: bool, mut to: impl FnMut(usize, &Shown)) {
         for (i, place) in self.places().iter().enumerate() {
             let (state, wave) = (self.state(i), self.wave(i));
-            let name = place.as_ref().map_or(String::new(), |place| place.name().into());
+            let name = place.as_ref().map_or(String::new(), Place::name);
             to(i, &Shown { state, name, wave: wave.as_ref(), no_window });
         }
     }
@@ -173,6 +176,10 @@ impl Files {
             self.arrive(i, turn, understood(data));
         }
     }
+    /// Whether the project has to be saved again, because the print of a file has become known. Says so once
+    pub(crate) fn unsaved(&self) -> bool {
+        self.tray.enter().is_some_and(|mut tray| std::mem::take(&mut tray.unsaved))
+    }
     /// Frees what nobody plays any more
     pub(crate) fn tidy(&self) {
         lock(&self.lent).retain(|wave| !wave.is_last());
@@ -183,7 +190,8 @@ impl Files {
         lock(&self.lent).len()
     }
 
-    fn want(self: &Arc<Self>, i: usize, place: Option<Place>) {
+    /// With `goes_on`, what plays now goes on until the new one has been read
+    fn want(self: &Arc<Self>, i: usize, place: Option<Place>, goes_on: bool) {
         let turn = {
             let seat = &mut lock(&self.seats)[i];
             seat.turn = seat.turn.wrapping_add(1);
@@ -192,10 +200,10 @@ impl Files {
             seat.turn
         };
         self.news.fetch_add(1, Ordering::Release);
-        let Some(place) = place else {
-            self.hand(i, turn, None);
-            return;
-        };
+        if !goes_on {
+            self.hand(i, turn, None, false);
+        }
+        let Some(place) = place else { return };
         let most = u64::from(self.info[i].max_mb) << 20;
         let work = {
             let (all, place) = (Arc::clone(self), place.clone());
@@ -214,6 +222,7 @@ impl Files {
     // ---- behind the sound ----
 
     fn arrive(&self, i: usize, turn: u32, found: Found) {
+        let mut is_new = false;
         let wave = {
             let seat = &mut lock(&self.seats)[i];
             if seat.turn != turn {
@@ -222,6 +231,7 @@ impl Files {
             let (state, wave) = match found {
                 Found::Sound(wave, size, print) => {
                     if let Some(place) = &mut seat.place {
+                        is_new = place.print != Some(print);
                         (place.size, place.print) = (size, Some(print));
                     }
                     (State::Ready, Some(wave))
@@ -233,9 +243,9 @@ impl Files {
             seat.state = state;
             wave
         };
-        self.hand(i, turn, wave);
+        self.hand(i, turn, wave, is_new);
     }
-    fn hand(&self, i: usize, turn: u32, wave: Option<Wave>) {
+    fn hand(&self, i: usize, turn: u32, wave: Option<Wave>, is_new: bool) {
         self.tidy();
         lock(&self.lent).extend(wave.clone());
         if let Some(mut tray) = self.tray.enter() {
@@ -243,6 +253,7 @@ impl Files {
             if lock(&self.seats)[i].turn == turn {
                 tray.now[i] = wave;
                 tray.fresh |= 1 << i;
+                tray.unsaved |= is_new;
             }
         }
         self.handed.store(true, Ordering::Release);
@@ -251,16 +262,16 @@ impl Files {
 
     // ---- audio thread ----
 
-    /// Hands over what is new, or with `all` everything. false if it has to come again, because somebody is at the tray
-    pub(crate) fn take(&self, all: bool, mut give: impl FnMut(usize, Option<Wave>)) -> bool {
-        let Some(mut tray) = self.tray.try_enter() else { return false };
+    /// Hands over what is new, or with `all` everything. Whether the project has to be saved again. None if it has to come again, because somebody is at the tray
+    pub(crate) fn take(&self, all: bool, mut give: impl FnMut(usize, Option<Wave>)) -> Option<bool> {
+        let mut tray = self.tray.try_enter()?;
         let fresh = std::mem::take(&mut tray.fresh);
         for (i, wave) in tray.now.iter().enumerate() {
             if all || fresh >> i & 1 != 0 {
                 give(i, wave.clone());
             }
         }
-        true
+        Some(std::mem::take(&mut tray.unsaved))
     }
 }
 

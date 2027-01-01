@@ -4,6 +4,7 @@ use crate::glue::{ParamInfo, PluginInfo};
 use crate::runtime::files::Place;
 use crate::runtime::sounds::Sound;
 use crate::runtime::vault::defaults;
+use std::path::{Path, PathBuf};
 
 const HEAD: usize = 12;
 const CHUNK_HEAD: usize = 12;
@@ -95,8 +96,8 @@ pub(crate) struct Extra {
 fn places_to_bytes(info: &PluginInfo, all: &[Option<Place>]) -> Vec<u8> {
     let mut out = Vec::new();
     for (one, place) in info.files.iter().zip(all).filter_map(|(one, place)| Some((one, place.as_ref()?))) {
-        for text in [one.id, &place.path] {
-            out.extend(text.bytes().filter(|byte| *byte != 0));
+        for text in [one.id.as_bytes(), &path_to_bytes(&place.path)] {
+            out.extend(text.iter().filter(|byte| **byte != 0));
             out.push(0);
         }
         out.extend_from_slice(&place.size.to_le_bytes());
@@ -104,20 +105,33 @@ fn places_to_bytes(info: &PluginInfo, all: &[Option<Place>]) -> Vec<u8> {
     }
     out
 }
+/// On Linux a name can be any bytes, and they come back as they were
+fn path_to_bytes(path: &Path) -> Vec<u8> {
+    #[cfg(unix)]
+    return std::os::unix::ffi::OsStrExt::as_bytes(path.as_os_str()).to_vec();
+    #[cfg(not(unix))]
+    path.to_string_lossy().into_owned().into_bytes()
+}
+fn path_from_bytes(bytes: &[u8]) -> PathBuf {
+    #[cfg(unix)]
+    return PathBuf::from(<std::ffi::OsStr as std::os::unix::ffi::OsStrExt>::from_bytes(bytes));
+    #[cfg(not(unix))]
+    PathBuf::from(String::from_utf8_lossy(bytes).into_owned())
+}
 /// Those the product does not have are skipped. None if it is cut short
 fn places_from_bytes(info: &PluginInfo, mut body: &[u8]) -> Option<Vec<Option<Place>>> {
     let mut all = vec![None; info.files.len()];
-    let text = |body: &mut &[u8]| {
+    fn text<'a>(body: &mut &'a [u8]) -> Option<&'a [u8]> {
         let (text, rest) = body.split_at_checked(body.iter().position(|byte| *byte == 0)?)?;
         *body = &rest[1..];
-        Some(String::from_utf8_lossy(text).into_owned())
-    };
+        Some(text)
+    }
     while !body.is_empty() {
         let (id, path) = (text(&mut body)?, text(&mut body)?);
         let (size, rest) = body.split_first_chunk()?;
         let (print, rest) = rest.split_first_chunk::<32>()?;
-        if let Some(i) = info.files.iter().position(|one| one.id == id) {
-            all[i] = Some(Place { path, size: u64::from_le_bytes(*size), print: Some(*print).filter(|print| *print != [0; 32]) });
+        if let Some(i) = info.files.iter().position(|one| one.id.as_bytes() == id) {
+            all[i] = Some(Place { path: path_from_bytes(path), size: u64::from_le_bytes(*size), print: Some(*print).filter(|print| *print != [0; 32]) });
         }
         body = rest;
     }
