@@ -41,7 +41,7 @@ volund temper             # できたものを検査する。--quick なら短�
 | `formats.build` | `["clap", "vst3", "au"]` | 今の OS で作れないものは、理由を出して飛ばす。`"app"` を足すと、DAW なしで動くプログラムも作る（`build/app/`。仕様書 25 章） |
 | `build.core`、`build.linker` | `"rust"`、`"volund"` | `core = "c"`：音の計算を、`src/lib.rs` でなく C・C++・Zig で書く。`volund new key-duck --core c`（または `cpp`・`zig`）で始め、`volund docs spec 6.9` を読む。`linker = "system"` は、C や C++ のライブラリを取り込む製品だけ。この PC の道具（Linux なら gcc）でつなぐ |
 | `audio.layouts` | `["mono", "stereo"]` | 使えるチャンネル数。入力と出力は同じ数になる。`["stereo"]` なら、いつも 2 チャンネル |
-| `audio.sidechain`・`audio.midi_in`・`audio.midi_out`・`audio.mpe` | `false` | 2 つ目の入力（`b.side`）を付ける。エフェクトでも音符を受け取る（楽器には要らない）。`send()` で音符を出せる。1 音ごとに、高さ・押す強さ・すべらせを持つ |
+| `audio.sidechain`・`audio.midi_in`・`audio.midi_out`・`audio.mpe`・`audio.pedals` | `false` | 2 つ目の入力（`b.side`）を付ける。エフェクトでも音符を受け取る（楽器には要らない）。`send()` で音符を出せる。1 音ごとに、高さ・押す強さ・すべらせを持つ。ペダルの深さと、指を離した本当の時刻を、製品に渡す |
 | `audio.replay` | `true` | 重い製品では、同じ所の 2 回目から、覚えた音を返す（4 章の「記憶」）。`false` で、いつも計算する |
 | `frame.mix`・`frame.output` | `false` | Mix（`volund.mix`、0〜100 %。初めは 100 %。`mix = 35` のように書けば、その値から）と、Output（`volund.output`、−24〜24 dB、初めは 0）を付ける |
 | `frame.autogain`・`frame.delta` | `false` | 処理の前と後で聞こえる大きさをそろえるスイッチ（`volund.autogain`）と、処理で変わった分だけを聴くスイッチ（`volund.delta`）を付ける |
@@ -90,7 +90,7 @@ Rust では、`id` の「.」が `_` になる（`filter.type` は `p.filter_typ
 | --- | --- | --- |
 | `fn process(&mut self, p, b: &mut Block)`（必須） | 1〜32 サンプルごと。1 つの格子が何回かに分かれることもある | 出力を全部書く |
 | `fn control(&mut self, p, cx: &Context)` | 格子の頭で 1 回。`process()` の前。`reset()` のすぐ前にも 1 回 | つまみから係数を計算する |
-| `fn note(&mut self, p, cx: &Context, note: &Note)` | 音符の時刻。`process()` はそこで区切られる | `note.on` なら押された、違えば離された。`note.key`・`note.hz()`・`note.force`（0〜1）。和音は `volund::dsp::Voices` に渡す。ペダルは VOLUND が受け持つ。ベンドは `cx.bend()`（半音）。`audio.mpe` なら、`fn touch(&mut self, p, cx, touch: &Touch)` も書いて `Voices::touch()` に渡す。1 音ごとの `touch.bend`（半音。`cx.bend()` に足す）・`touch.press`（0〜1）・`touch.slide`（−1〜1） |
+| `fn note(&mut self, p, cx: &Context, note: &Note)` | 音符の時刻。`process()` はそこで区切られる | `note.on` なら押された、違えば離された。`note.key`・`note.hz()`・`note.force`（0〜1）。和音は `volund::dsp::Voices` に渡す。ペダルは VOLUND が受け持つ。ベンドは `cx.bend()`（半音）。`audio.mpe` なら、`fn touch(&mut self, p, cx, touch: &Touch)` も書いて `Voices::touch()` に渡す。1 音ごとの `touch.bend`（半音。`cx.bend()` に足す）・`touch.press`（0〜1）・`touch.slide`（−1〜1）。`audio.pedals` なら、指を離した時刻に離した知らせが届く。`fn pedal(&mut self, p, cx, pedal: &Pedal)`（`pedal.kind`、`pedal.depth` は 0〜1）と `fn cut(&mut self, p, cx, cut: &Cut)` も書き、音を伸ばすのは製品がする（`volund docs spec 5.6`） |
 | `fn reset(&mut self)` | `prepare()` のあと、止めた・飛んだとき、休み・Bypass・記憶から戻るとき | 音の記憶を全部、最初に戻す |
 | `fn prepare(&mut self, p, s: &Setup)` | 始まる前。サンプルレートや `restart` のつまみが変わったときも | 置き場を受け取り、レートで決まるものを計算する |
 | `fn latency(&self, p) -> usize` | `prepare()` のすぐあとに 1 回 | 遅延のサンプル数を返す。既定 0 |

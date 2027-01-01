@@ -71,6 +71,20 @@ typedef struct volund_touch {
     uint8_t channel;
 } volund_touch;
 
+/* A pedal moved, with audio.pedals. A release then comes when the finger leaves the key, whatever the pedals do */
+typedef struct volund_pedal {
+    float depth;     /* 0 is up, 1 is all the way down. A switch counts as down from 0.5 */
+    uint8_t kind;    /* VOLUND_SUSTAIN and so on */
+    uint8_t channel; /* 0 to 15 */
+} volund_pedal;
+enum { VOLUND_SUSTAIN, VOLUND_SOSTENUTO, VOLUND_SOFT };
+
+/* Be silent at once, also what rings after its release, with audio.pedals */
+typedef struct volund_cut {
+    int16_t channel; /* 0 to 15, or -1 for all of them */
+    int16_t key;     /* 0 to 127, or -1 for all of them */
+} volund_cut;
+
 typedef struct volund_context {
     const struct volund_door *door; /* use the functions below */
     const void *inside;
@@ -90,7 +104,7 @@ typedef struct volund_block {
 
 /* If this line does not compile, the compiler lays the types out differently from VOLUND: it is for a system that VOLUND does not know */
 typedef char volund_layout[sizeof(void *) == 8 && sizeof(bool) == 1 && sizeof(volund_knob) == 40 && sizeof(volund_saved) == 24 && sizeof(volund_setup) == 16 &&
-                                   sizeof(volund_transport) == 40 && sizeof(volund_note) == 24 && sizeof(volund_touch) == 16 && sizeof(volund_context) == 24 && sizeof(volund_block) == 72
+                                   sizeof(volund_transport) == 40 && sizeof(volund_note) == 24 && sizeof(volund_touch) == 16 && sizeof(volund_pedal) == 8 && sizeof(volund_cut) == 4 && sizeof(volund_context) == 24 && sizeof(volund_block) == 72
                                ? 1
                                : -1];
 
@@ -190,6 +204,8 @@ typedef struct volund_core {
     void (*control)(core *it, const core_params *p, const volund_context *cx); /* the start of a cell, every 32 samples */
     void (*note)(core *it, const core_params *p, const volund_context *cx, const volund_note *note);
     void (*touch)(core *it, const core_params *p, const volund_context *cx, const volund_touch *touch);
+    void (*pedal)(core *it, const core_params *p, const volund_context *cx, const volund_pedal *pedal);
+    void (*cut)(core *it, const core_params *p, const volund_context *cx, const volund_cut *cut);
     void (*process)(core *it, const core_params *p, const volund_block *b);
     uint32_t (*latency)(const core *it, const core_params *p); /* in samples */
     double (*tail)(const core *it, const core_params *p); /* seconds until the sound has fallen by 80 dB after the input stops */

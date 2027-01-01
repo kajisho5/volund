@@ -2,8 +2,8 @@
 //! tests/core.rs does the same with a real C compiler
 
 use super::*;
-use crate::effect::{GRID, Note, Touch};
-use crate::foreign::{Foreign, Table, Wire, Wired, WiredBlock, WiredContext, WiredKnob, WiredNote, WiredSaved, WiredSetup, WiredTouch, WiredTransport};
+use crate::effect::{Cut, GRID, Note, Pedal, PedalKind, Touch};
+use crate::foreign::{Foreign, Table, Wire, Wired, WiredBlock, WiredContext, WiredCut, WiredKnob, WiredNote, WiredPedal, WiredSaved, WiredSetup, WiredTouch, WiredTransport};
 use crate::glue::{ActionInfo, Held, Reading, ReadoutInfo, SavedInfo};
 use crate::params::Saved;
 use crate::runtime::core::make;
@@ -19,13 +19,13 @@ struct State {
 }
 const fn empty() -> Table {
     Table {
-        header: 7, create: Some(create), destroy: Some(destroy), prepare: None, reset: None, control: None, note: None, touch: None, process: Some(process), latency: None,
+        header: 7, create: Some(create), destroy: Some(destroy), prepare: None, reset: None, control: None, note: None, touch: None, pedal: None, cut: None, process: Some(process), latency: None,
         tail: None, memory: None,
     }
 }
 static BARE: Table = empty();
 static FULL: Table = Table {
-    prepare: Some(prepare), reset: Some(reset), control: Some(control), note: Some(note), touch: Some(touch), latency: Some(latency), tail: Some(tail), memory: Some(memory), ..empty()
+    prepare: Some(prepare), reset: Some(reset), control: Some(control), note: Some(note), touch: Some(touch), pedal: Some(pedal), cut: Some(cut), latency: Some(latency), tail: Some(tail), memory: Some(memory), ..empty()
 };
 static OLD: Table = Table { header: 6, ..empty() };
 static LAME: Table = Table { process: None, ..empty() };
@@ -154,6 +154,16 @@ unsafe extern "C" fn process_sent(it: *mut c_void, _: *const WiredKnob, b: *cons
         }
         it.at += b.frames as usize;
     }
+}
+unsafe extern "C" fn pedal(it: *mut c_void, _: *const WiredKnob, _: *const WiredContext, pedal: *const WiredPedal) {
+    // SAFETY: as the header says
+    let WiredPedal { depth, kind, channel } = unsafe { *pedal };
+    state(it).seen.push(format!("pedal {depth} {kind} {channel}"));
+}
+unsafe extern "C" fn cut(it: *mut c_void, _: *const WiredKnob, _: *const WiredContext, cut: *const WiredCut) {
+    // SAFETY: the same
+    let WiredCut { channel, key } = unsafe { *cut };
+    state(it).seen.push(format!("cut {channel} {key}"));
 }
 unsafe extern "C" fn touch(it: *mut c_void, _: *const WiredKnob, _: *const WiredContext, touch: *const WiredTouch) {
     // SAFETY: good until this returns
@@ -306,6 +316,8 @@ fn foreign_everything_arrives() {
     it.control(&p, &cx);
     it.note(&p, &cx, &Note { program: Default::default(), key: 69, on: true, force: 0.5, channel: 3, bend: 2.5, press: 0.25, slide: -0.5 });
     it.touch(&p, &cx, &Touch { key: 69, channel: 3, bend: -1.5, press: 0.75, slide: 0.125 });
+    it.pedal(&p, &cx, &Pedal { kind: PedalKind::Soft, depth: 0.25, channel: 15 });
+    it.cut(&p, &cx, &Cut { channel: Some(4), key: None });
     assert_eq!((it.latency(&p), it.tail(&p), it.memory(&p)), (100, 0.25, 0.5));
     assert_eq!(cx.shown.iter().map(Cell::get).collect::<Vec<_>>(), [3.0, 2.0, 0.75]);
     assert_eq!(cx.requests.iter().map(Cell::get).collect::<Vec<_>>(), [None, Some(0.5), None, None]);
@@ -318,6 +330,8 @@ fn foreign_everything_arrives() {
         format!("control 48000 -5 0 0 {t:?} | 0 0 0 0 | true 3"),
         "note 440 0.5 2.5 0.25 -0.5 69 3 true".into(),
         "touch -1.5 0.75 0.125 69 3".into(),
+        "pedal 0.25 2 15".into(),
+        "cut 4 -1".into(),
     ]);
     assert_eq!(ALIVE.get(), 0);
 }
@@ -434,10 +448,12 @@ fn foreign_header_has_the_same_layout() {
         WiredTransport volund_transport: tempo beat bar numerator denominator playing;
         WiredNote volund_note: hz force bend press slide key channel on;
         WiredTouch volund_touch: bend press slide key channel;
+        WiredPedal volund_pedal: depth kind channel;
+        WiredCut volund_cut: channel key;
         WiredContext volund_context: door inside rate;
         WiredBlock volund_block: cx input side output frames channels offset;
         Door volund_door: transport grid bend wheel show pressed progress write keep send;
-        Table volund_core: header create destroy prepare reset control note touch process latency tail memory;
+        Table volund_core: header create destroy prepare reset control note touch pedal cut process latency tail memory;
     }
     code += "    return 0;\n}\n";
     let folder = std::env::temp_dir().join(format!("volund-header-{}", std::process::id()));

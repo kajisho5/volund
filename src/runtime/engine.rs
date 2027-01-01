@@ -1,10 +1,11 @@
 //! The part that runs on the audio thread: the grid, the rests, the common frame (docs/spec.md, chapter 7)
 
-use crate::effect::{GRID, MAX_CHANNELS, Note, Transport};
+use crate::effect::{GRID, MAX_CHANNELS, Transport};
 use crate::glue::{PluginInfo, Reading};
 use crate::memory::NoMemory;
 use crate::runtime::core::{Core, Fresh, Lanes};
 use crate::runtime::frame::Frame;
+use crate::runtime::feet::{Feet, Said};
 use crate::runtime::keys::{Event, Keys, Message, Wheels};
 use super::touch::Touches;
 use crate::runtime::reels::NOWHERE;
@@ -21,7 +22,7 @@ const FARTHEST: u64 = 1 << 60; // larger than any possible position in the song
 const FAR_BEAT: f64 = 1.0e9; // the same, in beats
 const LONGEST_LATENCY: f64 = 10.0; // seconds
 const NOTES: usize = 512; // how many notes can pile up within one sample
-const MOST: usize = 2048; // the most notes that can come out of one message (when every key is released)
+const MOST: usize = 2048 + 3; // the most that can come out of one message (when every key is released, and then the sound is cut or three pedals go up)
 const NEAR_BAR: f64 = 1.0e-6; // errors in the computing can put it slightly before the start of a bar (beats)
 
 /// The places of the sound of one block, handed over by the host. One pointer per channel, null where there is none
@@ -131,7 +132,8 @@ pub(crate) struct Engine {
     handed: bool,                // handed over in this cell
     keys: Option<Keys>,          // only for products that take notes
     touches: Option<Box<Touches>>, // only for products with audio.mpe
-    notes: Vec<Note>,            // notes that have not reached the product yet. They are handed over just before the next sample. The room is taken at the beginning
+    feet: Option<Box<Feet>>,       // only for products with audio.pedals
+    notes: Vec<Said>,            // notes that have not reached the product yet. They are handed over just before the next sample. The room is taken at the beginning
     noted: bool,                 // whether there are any
     sounding: u32,               // the number of keys whose release the product has not been told yet, and of notes it sent and has not released. While it is not 0, there is no rest
     #[cfg(test)]
@@ -172,7 +174,7 @@ impl Engine {
             bar: 0.0, song: 0, count: -1, transport: Transport::default(), stale: false, tail: 0.0, tail_tempo: 0.0, faults: 0,
             rows: Rows([[0.0; GRID]; MAX_CHANNELS * 2]), spare: Spare([[0.0; GRID]; MAX_CHANNELS]), replay: None,
             wire: None, watched: false, sends: info.sends, sent: false, silent: info.silent, careful: false, drop, presses: vec![0; info.actions.len()].into(), pressing: false, handed: false,
-            keys: info.notes.then(Keys::new), touches: (info.notes && info.mpe).then(|| Box::new(Touches::new())), notes: Vec::with_capacity(if info.notes { NOTES + 1 + MOST } else { 0 }), noted: false, sounding: 0,
+            keys: info.notes.then(Keys::new), touches: (info.notes && info.mpe).then(|| Box::new(Touches::new())), feet: (info.notes && info.pedals).then(Default::default), notes: Vec::with_capacity(if info.notes { NOTES + 1 + MOST } else { 0 }), noted: false, sounding: 0,
             #[cfg(test)]
             short: [0; 2],
         }
@@ -343,33 +345,50 @@ impl Engine {
         }
         let bypass = self.state == State::Bypassed && !self.sends; // a product that sends notes lets them through during Bypass
         let Some(keys) = &mut self.keys else { return };
+        // The keys are not told of the pedals then, so every release goes on right away
+        let is_pedal = self.feet.is_some() && matches!(message, Message::Pedal { .. });
         let id = if let Message::On { id, .. } = message { id } else { -1 };
-        keys.take(message, bypass, |note| {
-            if let Some(touches) = &mut self.touches {
-                touches.tell(&note, id);
-            }
-            self.notes.push(note);
-        });
+        if !is_pedal {
+            keys.take(message, bypass, |note| {
+                if let Some(touches) = &mut self.touches {
+                    touches.tell(&note, id);
+                }
+                self.notes.push(Said::Note(note));
+            });
+        }
+        if let Some(feet) = &mut self.feet {
+            feet.take(message, |said| self.notes.push(said));
+        }
         self.count_sounding();
         self.noted = !self.notes.is_empty();
     }
     fn count_sounding(&mut self) {
-        self.sounding = self.keys.as_ref().map_or(0, Keys::sounding) + self.core.sender().map_or(0, |sender| sender.ringing());
+        let feet = self.feet.as_ref().filter(|_| self.state == State::Running).map_or(0, |feet| feet.holding());
+        self.sounding = self.keys.as_ref().map_or(0, Keys::sounding) + self.core.sender().map_or(0, |sender| sender.ringing()) + feet;
     }
     #[cold]
     fn tell_notes(&mut self) {
         self.turn(Turn::Sound);
         if self.state != State::Running {
             let Some(sender) = self.core.sender() else { return self.forget_notes(Event::Bypass) };
-            self.notes.drain(..).for_each(|note| sender.send(0, &note));
+            self.notes.drain(..).for_each(|said| if let Said::Note(note) = said { sender.send(0, &note) });
             self.noted = false;
             return;
         }
-        for mut note in self.notes.drain(..) {
-            if let Some(touches) = &mut self.touches {
-                touches.fill(&mut note);
+        for said in self.notes.drain(..) {
+            match said {
+                Said::Note(mut note) => {
+                    if let Some(touches) = &mut self.touches {
+                        touches.fill(&mut note);
+                    }
+                    self.core.note(&note);
+                }
+                Said::Pedal(pedal) => {
+                    self.feet.iter_mut().for_each(|feet| feet.heard(&pedal));
+                    self.core.pedal(&pedal);
+                }
+                Said::Cut(cut) => self.core.cut(&cut),
             }
-            self.core.note(&note);
         }
         self.noted = false;
     }
@@ -383,9 +402,24 @@ impl Engine {
         if let Some(sender) = self.core.sender() {
             sender.forget();
         }
+        if let Some(feet) = &mut self.feet {
+            if event == Event::Stop {
+                **feet = Feet::default();
+            } else {
+                feet.drop_waiting();
+            }
+        }
         self.count_sounding();
         if let Some(touches) = &mut self.touches {
             touches.forget();
+        }
+    }
+
+    /// The product has begun anew, but the pedals that are down are still down
+    fn tell_pedals(&mut self) {
+        if let Some(feet) = &self.feet {
+            feet.tell_again(|pedal| self.core.pedal(pedal));
+            self.count_sounding();
         }
     }
 
@@ -643,6 +677,7 @@ impl Engine {
         }
         self.core.knobs.tell_all(true);
         self.core.start_over();
+        self.tell_pedals();
         if let Some(replay) = &mut self.replay {
             replay.restart(&self.core);
         }
@@ -653,6 +688,7 @@ impl Engine {
     fn catch_up(&mut self) {
         self.core.knobs.tell_all(false);
         self.core.start_over();
+        self.tell_pedals();
         let grid = self.grid();
         if let Some(replay) = &mut self.replay {
             replay.restart(&self.core);
@@ -959,6 +995,7 @@ impl Engine {
             replay.quit(&mut self.core);
         }
         self.core.knobs.tell_all(true);
+        self.tell_pedals();
         self.broken = true;
         self.faults = self.faults.saturating_add(1);
     }

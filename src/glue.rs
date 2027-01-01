@@ -194,6 +194,7 @@ pub struct PluginInfo {
     pub sidechain: bool,
     pub notes: bool,       // takes notes (an instrument, or audio.midi_in)
     pub mpe: bool,         // each note has a pitch, a pressure and a slide of its own (audio.mpe)
+    pub pedals: bool,      // the product takes care of the pedals itself (audio.pedals)
     pub sends: bool,       // sends notes (audio.midi_out)
     pub instrument: bool,  // has no audio input
     pub silent: bool,      // has no sound at all, only notes (note-effect)

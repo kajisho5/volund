@@ -33,6 +33,11 @@ pub trait Effect: Default + Send + 'static {
     /// A finger moves on its key, and the pitch, the pressure or the slide of that one note changes. Only in a product with `audio.mpe = true`.
     /// It comes at most once in every grid cell for each note, before `control()`, also while a released note still rings
     fn touch(&mut self, _p: &Self::Params, _cx: &Context, _touch: &Touch) {}
+    /// A pedal moves. Only in a product with `audio.pedals = true`, where [`Effect::note`] tells of a release when the finger leaves the key, whatever the pedals do.
+    /// It comes at the time of the movement, in order with the notes. After `reset()` all pedals are up, and those that are not are told again
+    fn pedal(&mut self, _p: &Self::Params, _cx: &Context, _pedal: &Pedal) {}
+    /// Everything has to be silent at once, also what rings after its release. Only in a product with `audio.pedals = true`
+    fn cut(&mut self, _p: &Self::Params, _cx: &Context, _cut: &Cut) {}
     /// Computes the audio. One call covers 1 to 32 samples and never crosses into the next cell
     fn process(&mut self, p: &Self::Params, b: &mut Block);
     /// The latency in samples. Read right after `prepare`
@@ -150,6 +155,54 @@ pub struct Touch {
     pub press: f32,
     /// How far it has slid along the key (−1 to 1)
     pub slide: f32,
+}
+
+/// Which pedal
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PedalKind {
+    /// Lets every note ring (controller 64)
+    Sustain,
+    /// Lets only those notes ring whose keys are down when it goes down (controller 66)
+    Sostenuto,
+    /// Changes the notes that begin while it is down (controller 67)
+    Soft,
+}
+impl PedalKind {
+    pub(crate) const fn controller(self) -> u8 {
+        match self {
+            PedalKind::Sustain => 64,
+            PedalKind::Sostenuto => 66,
+            PedalKind::Soft => 67,
+        }
+    }
+}
+
+/// How deep a pedal is now, in a product with `audio.pedals = true`
+#[derive(Clone, Copy, Debug, PartialEq)]
+#[non_exhaustive]
+pub struct Pedal {
+    /// Which pedal
+    pub kind: PedalKind,
+    /// 0 is up and 1 is all the way down. A pedal that is only a switch counts as down from 0.5
+    pub depth: f32,
+    /// The MIDI channel (0 to 15)
+    pub channel: u8,
+}
+
+/// What has to be silent at once, in a product with `audio.pedals = true`
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct Cut {
+    /// The MIDI channel (0 to 15). `None` is all of them
+    pub channel: Option<u8>,
+    /// The key. `None` is all of them
+    pub key: Option<u8>,
+}
+impl Cut {
+    /// Is it about this note?
+    pub fn hits(&self, channel: u8, key: u8) -> bool {
+        self.channel.is_none_or(|one| one == channel) && self.key.is_none_or(|one| one == key)
+    }
 }
 
 impl Note {

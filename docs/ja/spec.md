@@ -150,6 +150,7 @@ size = [560, 320]
 | `audio.midi_in` | | `false` | `true` で、エフェクトも音符を受け取る。楽器は、書かなくても受け取る（5.6） |
 | `audio.midi_out` | | `false` | `true` で、製品が音符を出せる（5.7）。`note-effect` は、書かなくても出せる |
 | `audio.mpe` | | `false` | `true` で、1 音ごとに、高さ・押す強さ・すべらせを持つ（5.6）。音符を受け取る製品だけ |
+| `audio.pedals` | | `false` | `true` で、ペダルの動きと、指を離した本当の時刻を、製品に渡す（5.6）。音符を受け取り、音符を送らない製品だけ |
 | `audio.live` | | `process` | 録音スイッチを入れたときの動き。`process` は遅延 0 で処理する。`bypass` は素通し（8.2） |
 | `audio.replay` | | `true` | `false` で、記憶を使わない（8.3） |
 | `frame.mix` など | | `false` | 8 章。Bypass は必ず付く。`mix` には、`true` の代わりに初めの値（0〜100）も書ける |
@@ -411,6 +412,37 @@ fn touch(&mut self, _: &Params, _: &Context, touch: &Touch) {
 - VST3 では、横の動きは高さ、鍵にそった動きはすべらせ、押し込みは押す強さだと、ホストに伝える。
 - まだないもの：指ごとに別のチャンネルを使うと初めに伝えてこない楽器や DAW は、ふつうの鍵盤として扱う。CLAP のホストに、MPE の MIDI が分かるとは伝えない（代わりに音符の表情が使える）。AU のホストにも伝えない。1 音ごとの音量・左右・ビブラート・expression と、VST3 のホストが音の始まりに付けられる tuning は読まない。
 
+**ペダルそのもの。** サスティンペダルは VOLUND が受け持ち、上か下かだけを見る。もっと細かく知りたい楽器、たとえばダンパーがゆっくり下りるピアノは、`audio.pedals = true` と書く。すると、ペダルに関係なく、指が鍵を離れた時刻に `note()` が離した知らせを届け、足の動きは `pedal()` に届く：
+
+```rust
+fn pedal(&mut self, _: &Params, _: &Context, pedal: &Pedal) {
+    if pedal.kind == PedalKind::Sustain {
+        self.damper = pedal.depth; // 0 は上、1 はいちばん下
+    }
+}
+fn cut(&mut self, _: &Params, _: &Context, cut: &Cut) {
+    self.strings.iter_mut().filter(|s| cut.hits(s.channel, s.key)).for_each(String::silence);
+}
+```
+
+| `Pedal` | 中身 |
+| --- | --- |
+| `kind` | `Sustain`（コントローラー 64）・`Sostenuto`（66）・`Soft`（67） |
+| `depth` | 踏んだ深さ（0〜1）。MIDI の 128 段階のまま。切と入だけのペダルとして使うなら、0.5 から踏んだことにする |
+| `channel` | MIDI チャンネル（0〜15） |
+
+| `Cut` | 中身 |
+| --- | --- |
+| `channel`・`key` | どの音を消すか。`None` は全部。`hits(channel, key)` で、その音が当てはまるかが分かる |
+
+- 音符と同じく、どれもサンプルちょうどの所に、届いた順で届く。離した知らせは、押した鍵の分だけが 1 度ずつ。ペダルを上げたときに、もう 1 度届くことはない。
+- `pedal()` は、深さが変わったときだけ届く。コントローラーのリセット（121）では、そのチャンネルの 3 つのペダルが上がる。
+- `cut()` は、オールサウンドオフ（120）と、CLAP のホストが音符を止めたとき（choke）に届く。押した鍵がなくても届くので、鳴り残りも止める。まだ押されている鍵は、そのすぐ前に離れたことになる。オールノートオフ（123）は鍵を離すだけで、`cut()` にはならない。
+- 再生を止めた、位置が飛んだときは、ペダルは全部上がる。Bypass の間に動いたペダルは、また鳴り始めるときに知らせる。`reset()` のたびに、踏まれているペダルを製品に知らせ直す。
+- サスティンかソステヌートを少しでも踏んでいる間は、休み（7.4）に入らない。
+- CLAP（MIDI として）・VST3・AU・単独アプリのどれでも同じ。VST3 では、チャンネルごとに、隠しパラメータが 2 つ増える。
+- `audio.midi_out` や `note-effect` とは、まだ一緒に使えない。
+
 ### 5.7 音符を出す
 
 `audio.midi_out = true` で、次の楽器へ音符を出せる。`plugin.features` に `note-effect` と書くと、それだけをする製品になる。音符を受け取り、音符を出し、音はない。アルペジエーターがこれに当たる（`volund new --template arpeggiator`）。
@@ -550,6 +582,8 @@ pub enum Shape {
 | `control(&mut self, p, cx: &Context)` | 格子の頭で 1 回。ほかに、`reset()` のすぐ前にも 1 回呼ぶ（壊れた値のあとと、記憶から戻るときは、呼ばないことがある）。`tail()` と `memory()` が、初めから今の設定で答えられるようにするため | 音声。`prepare()` のあとはメイン |
 | `note(&mut self, p, cx: &Context, note: &Note)` | 音符が届いた時刻（5.6）。既定では何もしない | 音声 |
 | `touch(&mut self, p, cx: &Context, touch: &Touch)` | 指が鍵の上で動いたとき（`audio.mpe`、5.6）。音ごとに、格子 1 つにつき多くて 1 回、`control()` の前。書かなければ何もしない | 音声 |
+| `pedal(&mut self, p, cx: &Context, pedal: &Pedal)` | ペダルが動いたとき（`audio.pedals`、5.6）。その時刻に、音符と届いた順で呼ぶ。`reset()` のすぐあとにも、踏まれているペダルの分だけ呼ぶ。書かなければ何もしない | 音声 |
+| `cut(&mut self, p, cx: &Context, cut: &Cut)` | すぐに音を消すよう言われたとき（`audio.pedals`、5.6）。書かなければ何もしない | 音声 |
 | `process(&mut self, p, b: &mut Block)` | 格子の中を 1 回以上。`frames()` は 1〜32 | 音声 |
 | `latency(&self, p) -> usize` | `prepare()` のあと。サンプル数を返す。既定は 0 | メイン |
 | `tail(&self, p) -> f64` | 入力が止まってから（楽器では、全部の鍵を離してから）80 dB 下がるまでの秒数を返す。既定は 0.1。ずっと続くなら `f64::INFINITY` | 音声。`prepare()` のあとはメイン |
@@ -788,7 +822,7 @@ const volund_core *volund_core_entry(void) {
 | --- | --- |
 | `create()`、`destroy(it)` | 状態を作る、片付ける。`create()` が NULL を返すと、メモリが足りないという意味 |
 | `prepare(it, p, s)` | メモリの確保はここでする。`false` は、メモリが足りないという意味 |
-| `reset`、`control`、`note`、`touch`、`process`、`latency`、`tail`、`memory` | 同じ |
+| `reset`、`control`、`note`、`touch`、`pedal`、`cut`、`process`、`latency`、`tail`、`memory` | 同じ |
 
 | 書き方 | 中身 |
 | --- | --- |

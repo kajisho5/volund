@@ -7,6 +7,7 @@ use crate::runtime::engine::{Engine, Io, Place};
 use crate::runtime::keys::{Event, Key, Keys, Message, Now, Tell, next};
 use crate::runtime::touch::Axis;
 
+pub(super) mod feet;
 pub(super) mod fingers;
 pub(super) mod sending;
 
@@ -73,8 +74,8 @@ const fn off(key: u8) -> Message {
 
 /// Only values that every format can express exactly
 pub(super) const SONG: &[(usize, Message)] = &[
-    (5, on(60)), (5, on(64)), (700, Message::Bend { channel: 0, to: -0.5 }), (803, off(60)), (1500, Message::Wheel { channel: 0, to: 1.0 }), (1601, Message::Pedal { channel: 0, down: true }),
-    (1700, off(64)), (1800, on(67)), (2400, off(67)), (3001, Message::Pedal { channel: 0, down: false }), (3100, Message::Bend { channel: 0, to: 0.0 }),
+    (5, on(60)), (5, on(64)), (700, Message::Bend { channel: 0, to: -0.5 }), (803, off(60)), (1500, Message::Wheel { channel: 0, to: 1.0 }), (1601, Message::sustain(0, true)),
+    (1700, off(64)), (1800, on(67)), (2400, off(67)), (3001, Message::sustain(0, false)), (3100, Message::Bend { channel: 0, to: 0.0 }),
     (30011, on(72)), (30640, off(72)), (60000, on(48)), (60000, off(48)), (60000, on(50)),
 ];
 /// The sound played without going through a format
@@ -240,7 +241,7 @@ fn every_order(info: &'static PluginInfo, x: f32) {
             match event {
                 Event::Press => deck.engine.note(on(60)),
                 Event::Lift => deck.engine.note(off(60)),
-                Event::PedalDown | Event::PedalUp => deck.engine.note(Message::Pedal { channel: 0, down: event == Event::PedalDown }),
+                Event::PedalDown | Event::PedalUp => deck.engine.note(Message::sustain(0, event == Event::PedalDown)),
                 Event::Cut => deck.engine.note(Message::Cut { channel: Some(0), key: None }),
                 Event::Stop => deck.engine.reset(),
                 Event::Bypass | Event::Return => deck.engine.set(bypass, f64::from(u8::from(event == Event::Bypass))),
@@ -275,11 +276,11 @@ fn note_a_release_comes_only_for_a_press() {
 
 #[test]
 fn note_pedal() {
-    let pedal = |down| Message::Pedal { channel: 0, down };
+    let pedal = |down| Message::sustain(0, down);
     assert_eq!(told(&[pedal(true), on(60), on(62), off(60), pedal(false), off(62)]), [(60, true), (62, true), (60, false), (62, false)]);
     // Pressed again with the pedal down. The pedal of another channel has nothing to do with it
     assert_eq!(told(&[pedal(true), on(60), off(60), on(60), pedal(false)]), [(60, true), (60, false), (60, true)]);
-    assert_eq!(told(&[Message::Pedal { channel: 1, down: true }, on(60), off(60)]), [(60, true), (60, false)]);
+    assert_eq!(told(&[Message::sustain(1, true), on(60), off(60)]), [(60, true), (60, false)]);
     let cut = Message::Cut { channel: Some(0), key: None };
     assert_eq!(told(&[pedal(true), on(60), off(60), cut, pedal(false)]), [(60, true), (60, false)]);
     assert_eq!(told(&[pedal(true), on(60), off(60), Message::Calm { channel: 0 }, on(61), off(61)]), [(60, true), (60, false), (61, true), (61, false)]);
@@ -290,7 +291,7 @@ fn note_read_from_midi() {
     assert_eq!(Message::from_midi([0x93, 60, 127]), Some(Message::On { channel: 3, key: 60, force: 1.0, id: -1 }));
     assert_eq!(Message::from_midi([0x90, 60, 0]), Some(Message::Off { channel: Some(0), key: Some(60), force: 0.0 }));
     assert_eq!([[0xe0, 0, 64], [0xe0, 0, 0], [0xe0, 127, 127]].map(Message::from_midi), [0.0, -1.0, 1.0].map(|to| Some(Message::Bend { channel: 0, to })));
-    assert_eq!(Message::from_midi([0xb0, 64, 63]), Some(Message::Pedal { channel: 0, down: false }));
+    assert_eq!(Message::from_midi([0xb0, 64, 63]), Some(Message::Pedal { channel: 0, kind: crate::PedalKind::Sustain, to: 63 }));
     assert_eq!([[0xf8, 0, 0], [0xf2, 1, 0], [0xb0, 7, 100], [0, 0, 0]].map(Message::from_midi), [None; 4]);
     // What moves a single note, or a channel (docs/spec.md 5.6)
     let lean = |channel, axis, to| Some(Message::Lean { channel, axis, to });
@@ -397,7 +398,7 @@ impl Slot {
         match message {
             Message::On { channel, key, force, .. } => Slot::note(time, abi::NOTE_ON, key.into(), channel.into(), force.into()),
             Message::Off { key, force, .. } => Slot::note(time, abi::NOTE_OFF, key.map_or(-1, Into::into), 0, force.into()),
-            Message::Pedal { channel, down } => Slot::midi(time, [0xb0 | channel, 64, if down { 127 } else { 0 }]),
+            Message::Pedal { channel, kind, to } => Slot::midi(time, [0xb0 | channel, kind.controller(), to]),
             Message::Bend { to: x, .. } => Slot::midi(time, [0xe0, 0, (64.0 + 64.0 * x) as u8]),
             Message::Wheel { channel, to } => Slot::midi(time, [0xb0 | channel, 1, (to * 127.0) as u8]),
             _ => unreachable!(),

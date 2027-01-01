@@ -150,6 +150,7 @@ An unknown item is an error, so that a typo is never missed.
 | `audio.midi_in` | | `false` | `true` lets an effect receive notes too. An instrument receives them without it (5.6) |
 | `audio.midi_out` | | `false` | `true` lets the product send notes (5.7). A `note-effect` sends them without it |
 | `audio.mpe` | | `false` | `true` gives each note a pitch, a pressure and a slide of its own (5.6). Only for products that receive notes |
+| `audio.pedals` | | `false` | `true` hands the pedals and the real moment of every release to the product (5.6). Only for products that receive notes and do not send any |
 | `audio.live` | | `process` | What happens when the recording switch is on. `process` processes with a latency of 0. `bypass` passes the sound through (8.2) |
 | `audio.replay` | | `true` | `false` does not use the replay memory (8.3) |
 | `frame.mix` and the like | | `false` | Chapter 8. Bypass is always there. For `mix`, the initial value (0 to 100) can be given instead of `true` |
@@ -411,6 +412,37 @@ How it arrives in each format. The sound is the same to the last bit:
 - In VST3 the host is told that moving sideways is the pitch, moving along the key is the slide, and pressing is the pressure.
 - Not there yet: an instrument or a DAW that sends every finger on its own channel without saying so first is taken for an ordinary keyboard. A CLAP host is not told that the MIDI of MPE is understood (it can send note expressions instead), and an AU host is not told either. Volume, pan, vibrato and expression of a single note are not read, nor is the tuning that a VST3 host can give when a note begins.
 
+**The pedals themselves.** VOLUND takes care of the sustain pedal, and it is either up or down. An instrument that needs to know more, such as a piano whose dampers come down slowly, writes `audio.pedals = true`. Then `note()` tells of a release when the finger leaves the key, whatever the pedals do, and what the feet do arrives in `pedal()`:
+
+```rust
+fn pedal(&mut self, _: &Params, _: &Context, pedal: &Pedal) {
+    if pedal.kind == PedalKind::Sustain {
+        self.damper = pedal.depth; // 0 is up, 1 is all the way down
+    }
+}
+fn cut(&mut self, _: &Params, _: &Context, cut: &Cut) {
+    self.strings.iter_mut().filter(|s| cut.hits(s.channel, s.key)).for_each(String::silence);
+}
+```
+
+| `Pedal` | What it is |
+| --- | --- |
+| `kind` | `Sustain` (controller 64), `Sostenuto` (66) or `Soft` (67) |
+| `depth` | How deep it is, 0 to 1, in the 128 steps of MIDI. A pedal that is only a switch counts as down from 0.5 |
+| `channel` | MIDI channel (0 to 15) |
+
+| `Cut` | What it is |
+| --- | --- |
+| `channel`, `key` | What has to be silent. `None` is all of them. `hits(channel, key)` says whether a note is meant |
+
+- Everything comes at its exact sample and in the order of arrival, like a note. One release arrives for each pressed key, once. It is not told again when the pedal goes up.
+- `pedal()` comes only when the depth changes. Resetting the controllers (121) brings the three pedals of that channel up.
+- `cut()` comes for All Sound Off (120), and for a note that a CLAP host chokes, also when no key is down. What only rings has to stop too. The keys that are still down are released just before it. All Notes Off (123) releases the keys and is not a cut.
+- When playback stops or the position jumps, all pedals are up. A pedal that moves during Bypass is not told until the product sounds again: after every `reset()`, the product is told which pedals are down.
+- While the sustain or the sostenuto pedal is down, even a little, there is no rest (7.4).
+- It is the same in CLAP (as MIDI), VST3 and AU, and in the standalone app. In VST3 the product gets two more hidden parameters per channel.
+- It does not work yet together with `audio.midi_out` or in a `note-effect`.
+
 ### 5.7 Sending notes
 
 With `audio.midi_out = true`, a product sends notes to the next instrument. With `note-effect` in `plugin.features` it does nothing else: notes come in, notes go out, and there is no sound. That is what an arpeggiator is (`volund new --template arpeggiator`).
@@ -550,6 +582,8 @@ Only `type Params = Params;` and `process()` are required. `p` is always `&Param
 | `control(&mut self, p, cx: &Context)` | Once at the start of a grid cell, and once more right before `reset()` (not always when returning from a fault or from replay), so that `tail()` and `memory()` answer for the current settings from the beginning | audio; main after `prepare()` |
 | `note(&mut self, p, cx: &Context, note: &Note)` | At the time of a note (5.6). Does nothing by default | audio |
 | `touch(&mut self, p, cx: &Context, touch: &Touch)` | When a finger moves on its key, with `audio.mpe` (5.6). At most once in a grid cell for each note, before `control()`. Does nothing by default | audio |
+| `pedal(&mut self, p, cx: &Context, pedal: &Pedal)` | When a pedal moves, with `audio.pedals` (5.6). At its time, in order with the notes, and right after `reset()` for every pedal that is down. Does nothing by default | audio |
+| `cut(&mut self, p, cx: &Context, cut: &Cut)` | When everything has to be silent at once, with `audio.pedals` (5.6). Does nothing by default | audio |
 | `process(&mut self, p, b: &mut Block)` | One or more times within a grid cell. `frames()` is 1 to 32 | audio |
 | `latency(&self, p) -> usize` | After `prepare()`. Returns the number of samples. Default 0 | main |
 | `tail(&self, p) -> f64` | Returns the seconds until the sound falls by 80 dB after the input stops. Default 0.1. If it never ends, `f64::INFINITY` | audio; main after `prepare()` |
@@ -788,7 +822,7 @@ const volund_core *volund_core_entry(void) {
 | --- | --- |
 | `create()`, `destroy(it)` | Make and free the state. NULL from `create()` means that there is not enough memory |
 | `prepare(it, p, s)` | Allocate here. `false` means that there is not enough memory |
-| `reset`, `control`, `note`, `touch`, `process`, `latency`, `tail`, `memory` | The same |
+| `reset`, `control`, `note`, `touch`, `pedal`, `cut`, `process`, `latency`, `tail`, `memory` | The same |
 
 | You write | What it is |
 | --- | --- |

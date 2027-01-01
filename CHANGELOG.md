@@ -17,6 +17,7 @@ The first release.
 - Get a window made from your parameters, with more than 200 parts to choose from. It has presets, undo of a knob by a double press, a light and a dark look, and names in most languages.
 - Put the window together yourself when you want to: `[[place]]` says where each part goes, and a part of your own can be drawn in Rust, in the product. `volund look --places` writes the window as it is now, to start from.
 - Let a single note be bent, pressed and slid while it sounds, from an MPE keyboard or from a line drawn for that note in the DAW (`audio.mpe`). The synth template does it.
+- Let an instrument take care of the pedals itself: how deep the sustain, sostenuto and soft pedals are, the moment the finger really leaves the key, and All Sound Off (`audio.pedals`).
 - Send notes to other instruments, at exact samples and without ever leaving one hanging (`audio.midi_out`). A product can also do only that, like the arpeggiator template (`note-effect`).
 - Write the sound in C, C++ or Zig instead of Rust, with `volund new --core c`. The DSP parts can be used there too.
 - Use the DSP parts in programs that are not made with VOLUND, in C, C++, Python, Swift and more, with `volund library`.

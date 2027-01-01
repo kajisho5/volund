@@ -111,7 +111,7 @@ enum Source {
 #[derive(Clone, Copy)]
 pub(crate) struct Move {
     param: usize,
-    order: usize, // order of arrival
+    order: u64, // order of arrival, counted together with those that have no set time
     start: f64,
     end: f64, // if the same as start, it is not a line but a jump at that time
     from: f64,
@@ -148,12 +148,16 @@ pub(crate) struct Turned {
     marks: Box<[AtomicU64]>,  // which of those values are new. One bit per knob
     any: AtomicBool,          // whether any of marks is set
     timed: Room<Vec<Move>>,   // the ones with a set time. The place is taken at the start and does not grow
+    count: AtomicU64,         // the changes that arrived so far
+    last: Box<[AtomicU64]>,   // per knob, which of them set its value
+    over: Box<[AtomicU64]>,   // per knob, the last one that had a set time but did not get into the list. All before it in the list is out of date
+    late: AtomicU64,          // the changes before this one were meant for a block that is over. Only the audio thread uses it
 }
 
 impl Turned {
     pub(crate) fn new(params: usize) -> Self {
         let zeros = |n| (0..n).map(|_| AtomicU64::new(0)).collect();
-        Turned { values: zeros(params), marks: zeros(params.div_ceil(64)), any: AtomicBool::new(false), timed: Room::new(Self::list(params)) }
+        Turned { values: zeros(params), marks: zeros(params.div_ceil(64)), any: AtomicBool::new(false), timed: Room::new(Self::list(params)), count: AtomicU64::new(1), last: zeros(params), over: zeros(params), late: AtomicU64::new(0) }
     }
     fn list(params: usize) -> Vec<Move> {
         Vec::with_capacity(2 * params + 64)
@@ -164,23 +168,54 @@ impl Turned {
     pub(crate) fn spots(&self) -> Vec<usize> {
         vec![self.marks[0].place(), self.any.place(), self.values[0].place()]
     }
+    /// The same, for a change that did not get into the list
+    #[cfg(test)]
+    pub(crate) fn list_spots(&self) -> Vec<usize> {
+        vec![self.timed.spots()[0], self.marks[0].place(), self.over[0].place()]
+    }
+
+    /// For tests: a jump with a set time, as it comes from the host
+    #[cfg(test)]
+    pub(crate) fn jump(&self, param: usize, time: f64, to: f64) {
+        self.plan(Move { param, order: 0, start: time, end: time, from: to, to, now: time, done: false });
+    }
+    /// For tests: as long as what it returns is there, another thread is in the room
+    #[cfg(test)]
+    pub(crate) fn hold(&self) -> impl Drop + '_ {
+        self.timed.try_enter().unwrap()
+    }
+    /// For tests: a block that is long enough for everything
+    #[cfg(test)]
+    pub(crate) fn play(&self, stage: &mut Stage, it: &Instance) {
+        let mut moves = Vec::new();
+        self.take(stage, it, &mut moves);
+        moves.iter_mut().for_each(|m| m.advance(f64::INFINITY, stage, it));
+    }
 
     pub(crate) fn set(&self, i: usize, x: f64) {
+        self.put(i, x, self.count.fetch_add(1, Ordering::Relaxed));
+    }
+    fn put(&self, i: usize, x: f64, order: u64) {
         self.values[i].store(x.to_bits(), Ordering::Relaxed);
+        self.last[i].store(order, Ordering::Relaxed);
         self.marks[i / 64].fetch_or(1 << (i % 64), Ordering::Release);
         self.any.swap(true, Ordering::Release); // with store, when two threads turn one after the other, the mark of the first may not be seen
     }
 
     /// A change with a set time. If there is no place to keep it, at least the last value comes out right
     fn plan(&self, mut m: Move) {
-        let Some(mut timed) = self.timed.try_enter() else { return self.set(m.param, m.to) };
-        m.order = timed.len();
+        m.order = self.count.fetch_add(1, Ordering::Relaxed);
+        let Some(mut timed) = self.timed.try_enter() else {
+            // An older one may still be in the list. It must not come after this one (src/tests/order.rs)
+            self.over[m.param].store(m.order, Ordering::Relaxed);
+            return self.put(m.param, m.to, m.order);
+        };
         if timed.len() < timed.capacity() {
             timed.push(m);
         } else if let Some(last) = timed.iter_mut().rev().find(|x| x.param == m.param) {
-            (last.to, last.end) = (m.to, last.end.max(m.end));
+            (last.to, last.end, last.order) = (m.to, last.end.max(m.end), m.order);
         } else {
-            self.set(m.param, m.to);
+            self.put(m.param, m.to, m.order);
         }
     }
 
@@ -201,12 +236,29 @@ impl Turned {
         if self.any.load(Ordering::Relaxed) {
             self.take_marks(stage, it);
         }
-        if let Some(mut timed) = self.timed.try_enter()
-            && !timed.is_empty()
-        {
-            std::mem::swap(&mut *timed, moves);
-            moves.sort_unstable_by(|a, b| a.start.total_cmp(&b.start).then(a.order.cmp(&b.order)));
+        match self.timed.try_enter() {
+            Some(mut timed) if !timed.is_empty() => {
+                std::mem::swap(&mut *timed, moves);
+                drop(timed);
+                self.sort(moves);
+            }
+            Some(_) => {}
+            // They stay in the list until the next block
+            None => self.late.store(self.count.load(Ordering::Relaxed), Ordering::Relaxed),
         }
+    }
+
+    /// Leaves out what a newer value has replaced, and puts the rest in the order in which it is heard
+    fn sort(&self, moves: &mut Vec<Move>) {
+        let late = self.late.load(Ordering::Relaxed);
+        moves.retain_mut(|m| {
+            let is_late = m.order < late;
+            if is_late {
+                (m.start, m.end, m.now) = (0.0, 0.0, 0.0); // its time is over, so it comes before all that belongs to this block
+            }
+            m.order >= self.over[m.param].load(Ordering::Relaxed) && !(is_late && m.order < self.last[m.param].load(Ordering::Relaxed))
+        });
+        moves.sort_unstable_by(|a, b| a.start.total_cmp(&b.start).then(a.order.cmp(&b.order)));
     }
 
     /// Clears the notice, then takes the marks. The other way round, a turn made in between leaves only its mark and never reaches the sound (src/tests/order.rs)

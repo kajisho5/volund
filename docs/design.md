@@ -277,7 +277,8 @@ The lines in the figure are drawn from an order found by really running the step
 | Handover | From, to | What must hold |
 | --- | --- | --- |
 | Turned knob (AU) | DAW → audio | A mark is never left behind. With the mark comes the new value |
-| Value moved in the window | window → audio | The same |
+| Change with a set time (AU) | DAW → audio | If the list is taken by another thread, the value goes the way of a turned knob. An older change that is still in the list does not come after it |
+| Value moved in the window | window → audio | The same as for a turned knob |
 | Loaded settings | DAW → audio | Never mixed with the old settings |
 | Pressed button | window → audio | Not one press is lost. With it come the knobs moved before it |
 | Requests | audio → main thread of the DAW | With the request comes its reason |
@@ -331,6 +332,17 @@ This table is not a copy made for explaining (`next()` in `src/runtime/keys.rs`)
 2. An empty cell does not compile. Add a situation or an event, and you cannot go on until every cell is decided.
 3. Mistakes in the table itself are caught by rules, such as "with finger and pedal both up, it is always quiet" and "nothing is told during Bypass".
 4. Every order of five events (32,768 of them) runs through the real code, and each step is checked against the table.
+
+**When the product wants the pedals itself.** A real damper does not only go up and down: it can touch the strings a little. So a product can ask for the pedals (`audio.pedals = true`), and then VOLUND no longer holds back a release:
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="images/figures/pedals-en-dark.svg">
+  <img src="images/figures/pedals-en-light.svg" width="760" alt="The same key and the same pedal, seen by two products. The key is pressed, the pedal goes half down and then all the way, the finger leaves the key, and at last the pedal comes up. An ordinary product hears two things: pressed, and released when the pedal comes up. A product with audio.pedals hears five, each at its own time: pressed, the pedal at 64, at 127, released when the finger leaves, and the pedal at 0">
+</picture>
+
+- The table above stays as it is. The keys are simply never told that the sustain pedal is down, so every release goes straight on (`src/runtime/feet.rs`).
+- After every `reset()` the product believes that all pedals are up. So VOLUND keeps what the product has been told, and tells it again. Every order of four events (20,736 of them) runs through the real code: whenever it computes, the product knows how deep the pedals are.
+- As long as a pedal holds notes, the product may sound without a key. So it does not rest.
 
 **What a finger does to a single note.** On some keyboards a finger that is already down can bend its note, press harder or slide along the key, and a DAW can draw the same as a line for one note. Every format says this in its own way, and one of them says it through the channel: each finger plays on a channel of its own (MPE). So before anything moves, it has to be clear whom a message is for. That is one table, and what happens to a note is another:
 
@@ -646,6 +658,13 @@ The table for the keys (11.1) came about like this:
 | In a DAW, a window that was moved while a number was typed never took the keys again | The window is hidden, moved or closed while it has them |
 | Found by the test, before anyone met it: a frame that had the keys was forgotten when the window in it closed | The window goes away while the frame has them |
 | Found by the test, before anyone met it: a click on the title of the program made the window believe that it had lost the keys | News of a loss that arrives after the keys have come back. It is not a cell: the system is now asked where they are |
+
+The same happened to the changes of knobs in AU. Every order of what can happen to one knob is run through the real code (`order_last_value_of_a_turned_knob_stays`):
+
+| What went wrong | The cell that was missing |
+| --- | --- |
+| An older value of a knob won over a newer one | The newer one arrives while another thread is in the room of the list, and the older one waits in it |
+| Found by the test: the same, one block later | The audio thread cannot get in, so the list is left over for the next block, whose own changes are newer |
 
 What cannot be put in a table, such as a device that behaves differently from what its maker wrote, gets a test that imitates it.
 
