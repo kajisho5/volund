@@ -22,6 +22,12 @@ path = "tests/main.rs"
 # No dependencies. To add one, change D1 in chapter 5 of docs/design.md first
 [dependencies]
 
+# A program that only shows parts in its own window (volund::surface) leaves this out with default-features = false. Then there is no sound, no format
+# and no window, and the program keeps the sin() and pow() of its system
+[features]
+default = ["plugin"]
+plugin = []
+
 [lints.rust]
 unsafe_op_in_unsafe_fn = "deny"
 missing_docs = "warn"

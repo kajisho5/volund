@@ -295,6 +295,11 @@ impl Instance {
     pub(crate) fn main_channels(&self) -> usize {
         self.main.load(Ordering::Relaxed).into()
     }
+    /// Are there outputs after the main one, or side-chains after the first one?
+    #[inline]
+    pub(crate) fn has_further(&self) -> bool {
+        !self.info().outputs.is_empty() || !self.info().sidechains.is_empty()
+    }
     /// The side-chain. 0 if there is none
     pub(crate) fn side_channels(&self) -> usize {
         self.side.load(Ordering::Relaxed).into()

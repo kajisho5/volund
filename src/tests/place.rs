@@ -13,7 +13,8 @@ use crate::view::line::{Area, Point, at};
 use crate::view::look;
 use crate::view::motion::Spring;
 use crate::view::parts::{Face, Shows};
-use crate::view::piece::{Key, Knob, Phase, Piece, Sound, Touch};
+use crate::view::own::Knob;
+use crate::view::piece::{Key, Phase, Piece, Sound, Touch};
 use crate::view::screen::{Act, Screen};
 use crate::view::sheet::{DARK, INK, LIGHT, Sheet, Theme};
 use std::cell::RefCell;
@@ -28,7 +29,7 @@ const PHASE: usize = 8;
 pub(super) fn leak(info: PluginInfo) -> &'static PluginInfo {
     Box::leak(Box::new(info))
 }
-fn placed(info: &'static PluginInfo, places: Vec<PlaceInfo>) -> &'static PluginInfo {
+pub(super) fn placed(info: &'static PluginInfo, places: Vec<PlaceInfo>) -> &'static PluginInfo {
     leak(PluginInfo { ui: UiInfo { places: places.leak(), ..info.ui }, ..*info })
 }
 pub(super) fn put(what: What, x: f32, y: f32) -> PlaceInfo {

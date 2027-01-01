@@ -20,7 +20,7 @@ f1:'2 つのファイルから、検査ずみのプラグインまで',f1p:'形�
 f2:'曲が鳴っている間',f2p:'DAW とのやりとり、つまみのなめらかな動き、設定の保存、バイパスは、VOLUND が受け持ちます。2 回目に鳴らす所は、覚えておいた音を返せます。',
 f3:'何も変わらなければ、仕事を減らす',f3p:'32 サンプルごとに、安全でいちばん短い道を通ります。3 つの道のどれを通っても、音は 1 ビットも違いません。',
 c1:'間違いは、使う人より<br>先に見つける',
-c2:'できあがったプラグインに、51 項目の検査をかけます。下は、First Blade に 1 行足して、ブロックの頭でフィルターを消すようにしたもの。DAW のバッファの長さで音が変わってしまいます。VOLUND は、こう答えました。',
+c2:'できあがったプラグインに、52 項目の検査をかけます。下は、First Blade に 1 行足して、ブロックの頭でフィルターを消すようにしたもの。DAW のバッファの長さで音が変わってしまいます。VOLUND は、こう答えました。',
 d1:'いまの状態',d2:'VOLUND は開発中です。リリースはまだありません。',d3:'できること',d4:'まだのこと',
 s1:'最初の 1 つを作る',s2:'Rust 1.91 以上が要ります。ほかのライブラリは使いません。',
 l1:'人と AI のための説明書',l2:'音の部品 36 個',l3:'仕様書',z1:'Apache License 2.0 のオープンソースです。'};
@@ -40,7 +40,7 @@ const DOES=[
 ['Builds for Windows, macOS and Linux on one Linux PC','Linux の PC 1 台で、Windows・macOS・Linux 用を作る'],
 ['The same sound on every OS and CPU, down to the last bit','どの OS・CPU でも、1 ビットも違わない音'],
 ['A stop when an update would change the sound of existing songs','更新で前の曲の音が変わるときは、止めて知らせる'],
-['18 project templates and 36 DSP parts, from filters to a synth','ひな形 18 種類と、フィルターからシンセまで音の部品 36 個'],
+['19 project templates and 36 DSP parts, from filters to a synth','ひな形 19 種類と、フィルターからシンセまで音の部品 36 個'],
 ['Presets you can save in one DAW and open in another','DAW が変わっても開ける、音色の保存（プリセット）'],
 ['The sound in C, C++ or Zig, if you prefer','音の処理は、C・C++・Zig でも書ける'],
 ['Programs that run without a DAW','DAW なしで動くプログラムも作れる'],

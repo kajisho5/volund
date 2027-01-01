@@ -8,6 +8,7 @@ use crate::runtime::frame::Frame;
 use crate::runtime::feet::{Feet, Said};
 use crate::runtime::keys::{Event, Keys, Message, Wheels};
 use super::touch::Touches;
+use crate::runtime::ports::{Further, Heard, Ports};
 use crate::runtime::reels::NOWHERE;
 use crate::runtime::replay::{Plan, Replay, Rest, Rows, Use, WORTH};
 use crate::runtime::rest::{self, Do, State, Turn};
@@ -21,6 +22,7 @@ const FOREVER: f64 = 3600.0; // a tail longer than this "goes on forever"
 const FARTHEST: u64 = 1 << 60; // larger than any possible position in the song
 const FAR_BEAT: f64 = 1.0e9; // the same, in beats
 const LONGEST_LATENCY: f64 = 10.0; // seconds
+const SILENCE: [f32; GRID] = [0.0; GRID];
 const NOTES: usize = 512; // how many notes can pile up within one sample
 const MOST: usize = 2048 + 3; // the most that can come out of one message (when every key is released, and then the sound is cut or three pedals go up)
 const NEAR_BAR: f64 = 1.0e-6; // errors in the computing can put it slightly before the start of a bar (beats)
@@ -30,6 +32,7 @@ pub(crate) struct Io<'a> {
     input: &'a [*const f32],
     side: &'a [*const f32],
     output: &'a [*mut f32],
+    further: Option<&'a Further>, // the outputs and the side-chains after the first ones
 }
 
 impl<'a> Io<'a> {
@@ -37,7 +40,14 @@ impl<'a> Io<'a> {
     /// The pointers that are not null can be read (those in `output` can be written) over the whole range given to `Engine::run()` with this `Io`.
     /// The places in `output` do not overlap each other. `input` and `output` may be the same place
     pub(crate) unsafe fn new(input: &'a [*const f32], side: &'a [*const f32], output: &'a [*mut f32]) -> Self {
-        Io { input, side, output }
+        Io { input, side, output, further: None }
+    }
+    /// The same, with the outputs and the side-chains after the first one
+    ///
+    /// # Safety
+    /// As for `new()`. The places of all outputs, those in `output` included, do not overlap each other
+    pub(crate) unsafe fn with(self, further: Option<&'a Further>) -> Self {
+        Io { further, ..self }
     }
 
     /// `frames` samples of the output, from `at`
@@ -83,6 +93,14 @@ enum Home {
     Frame(usize),
 }
 
+/// For a product with more outputs or side-chains
+struct More {
+    heard: Box<[Heard]>, // the side-chains after the first one, as they arrived in this cell
+    connected: u32,      // one bit each
+    waste: Box<[Heard]>, // one for each output after the first one. For sound that nobody hears
+    open: u32,           // those that the host has switched on. One bit each
+}
+
 #[repr(C, align(64))]
 struct Spare([[f32; GRID]; MAX_CHANNELS]);
 
@@ -125,7 +143,8 @@ pub(crate) struct Engine {
     sends: bool,                 // whether the product sends notes
     sent: bool,                  // whether there are any that the host has not been told yet
     silent: bool,                // no sound comes out of the product, only notes. Then `sends` holds too, and with it `careful`
-    careful: bool,               // whether the window watches or notes are sent. Then there is something to look after in every cell
+    more: Option<Box<More>>,     // only for products with more outputs or more side-chains
+    careful: bool,               // whether the window watches, notes are sent, or there are more outputs or side-chains. Then there is something to look after in every cell
     drop: Option<usize>,         // the first of the readouts of gain reduction
     presses: Box<[u8]>,          // for each button, how many presses have not reached the product yet
     pressing: bool,              // whether there are any, or a finger moves on a key
@@ -167,13 +186,15 @@ impl Engine {
                 None => Home::Frame(frame.add(p)),
             });
         }
+        let has_more = !info.outputs.is_empty() || !info.sidechains.is_empty();
+        let more = has_more.then(|| Box::new(More { heard: vec![[[0.0; GRID]; MAX_CHANNELS]; info.sidechains.len()].into(), connected: 0, waste: vec![[[0.0; GRID]; MAX_CHANNELS]; info.outputs.len()].into(), open: 0 }));
         Engine {
-            core, frame, homes, params, sidechain: info.sidechain, can_replay: info.replay && !info.notes && !info.sends && info.saved.is_empty(), plan: Plan::default(),
+            core, frame, homes, params, sidechain: info.sidechain, can_replay: info.replay && !info.notes && !info.sends && info.saved.is_empty() && info.sidechains.is_empty(), plan: Plan::default(),
             rate: 48000.0, beats_per_sample: 0.0, channels: 2, phase: 0, quiet: 0, state: State::Running,
             grid_quiet: true, side_on: false, sounded: false, broken: false, cut: false, placed: false, trusted: true,
             bar: 0.0, song: 0, count: -1, transport: Transport::default(), stale: false, tail: 0.0, tail_tempo: 0.0, faults: 0,
             rows: Rows([[0.0; GRID]; MAX_CHANNELS * 2]), spare: Spare([[0.0; GRID]; MAX_CHANNELS]), replay: None,
-            wire: None, watched: false, sends: info.sends, sent: false, silent: info.silent, careful: false, drop, presses: vec![0; info.actions.len()].into(), pressing: false, handed: false,
+            wire: None, watched: false, sends: info.sends, sent: false, silent: info.silent, more, careful: false, drop, presses: vec![0; info.actions.len()].into(), pressing: false, handed: false,
             keys: info.notes.then(Keys::new), touches: (info.notes && info.mpe).then(|| Box::new(Touches::new())), feet: (info.notes && info.pedals).then(Default::default), notes: Vec::with_capacity(if info.notes { NOTES + 1 + MOST } else { 0 }), noted: false, sounding: 0,
             #[cfg(test)]
             short: [0; 2],
@@ -724,11 +745,24 @@ impl Engine {
         let zeros = [0.0; GRID];
         let silent = std::array::from_fn(|c| if c < self.channels { &zeros[..self.phase] } else { &[][..] });
         let [l, r] = &mut self.spare.0;
-        let out = [&mut l[..self.phase], if self.channels > 1 { &mut r[..self.phase] } else { &mut [] }];
+        let mut out = [&mut l[..self.phase], if self.channels > 1 { &mut r[..self.phase] } else { &mut [] }];
         if let Some(sender) = self.core.sender() {
             sender.catch_up(true);
         }
-        self.core.process(silent, self.side_on.then_some(silent), out, 0);
+        let side = self.side_on.then_some(silent);
+        if let Some(more) = &mut self.more {
+            out.iter_mut().for_each(|x| x.fill(0.0));
+            more.heard.iter_mut().chain(&mut more.waste).flatten().for_each(|x| x[..self.phase].fill(0.0));
+            let mut places = Further::NOTHING.outs;
+            for (_, (to, place)) in more.waste.iter_mut().zip(&mut places).enumerate().filter(|(i, _)| more.open >> i & 1 != 0) {
+                *place = to.each_mut().map(|x| x.as_mut_ptr());
+            }
+            // SAFETY: each channel of `waste` is a place of its own, longer than `phase`, and nothing else uses them
+            let ports = unsafe { Ports::new(&places, &more.heard, more.connected, self.channels, [0, 0, self.phase]) };
+            self.core.process_all(silent, side, out, Some(&ports), 0);
+        } else {
+            self.core.process(silent, side, out, 0);
+        }
         if let Some(sender) = self.core.sender() {
             sender.catch_up(false);
         }
@@ -748,7 +782,10 @@ impl Engine {
             replay.turn(&mut self.core);
         }
         // While a key is held, there is no rest even without input
-        let sound = self.receive(io, at, phase, frames) | self.sounding | u32::from(self.noted);
+        let mut sound = self.receive(io, at, phase, frames) | self.sounding | u32::from(self.noted);
+        if !CALM && self.more.is_some() {
+            sound |= self.receive_more(io, at, phase, frames);
+        }
         if CALM {
             self.calm_head();
         } else if starts {
@@ -763,7 +800,11 @@ impl Engine {
         if !CALM && self.noted {
             self.tell_notes();
         }
-        self.piece::<CALM>(io, at, phase, frames);
+        if !CALM && self.more.is_some() {
+            self.piece::<false, true>(io, at, phase, frames);
+        } else {
+            self.piece::<CALM, false>(io, at, phase, frames);
+        }
         if !CALM && self.watched {
             self.tell(io, at, phase, frames);
         }
@@ -809,6 +850,26 @@ impl Engine {
             {
                 // SAFETY: the same
                 sound |= unsafe { average(right.add(at), &mut side[0][range]) };
+            }
+        }
+        sound
+    }
+
+    /// The same for the side-chains after the first one. Notes down which outputs are open as well
+    #[inline(never)]
+    fn receive_more(&mut self, io: &Io, at: usize, phase: usize, frames: usize) -> u32 {
+        let Some(more) = &mut self.more else { return 0 };
+        (more.connected, more.open) = (0, 0);
+        let Some(further) = io.further else { return 0 };
+        let (mut sound, range) = (0, phase..phase + frames);
+        more.open = (0..more.waste.len()).filter(|i| !further.outs[*i][0].is_null()).fold(0, |open, i| open | 1 << i);
+        for (i, (rows, from)) in more.heard.iter_mut().zip(&further.sides).enumerate().filter(|(_, (_, from))| from.channels > 0) {
+            more.connected |= 1 << i;
+            // SAFETY: as promised in Io::with(), `frames` samples from `at` can be read
+            sound |= unsafe { take(&from.at[..from.channels], at, &mut rows[..self.channels], range.clone()) };
+            if self.channels == 1 && from.channels == 2 && !from.at[1].is_null() {
+                // SAFETY: the same
+                sound |= unsafe { average(from.at[1].add(at), &mut rows[0][range.clone()]) };
             }
         }
         sound
@@ -909,15 +970,26 @@ impl Engine {
     }
 
     #[inline(always)]
-    fn piece<const CALM: bool>(&mut self, io: &Io, at: usize, phase: usize, frames: usize) {
+    fn piece<const CALM: bool, const MORE: bool>(&mut self, io: &Io, at: usize, phase: usize, frames: usize) {
         for c in self.channels..io.output.len() {
             // SAFETY: within what Io::new() promised. Each channel is a separate place. The same goes for the two just below
             if let Some(extra) = unsafe { io.out(c, at, frames) } {
                 extra.fill(0.0);
             }
         }
-        let Engine { core, frame, replay, rows, spare, channels, side_on, .. } = self;
+        let Engine { core, frame, replay, rows, spare, more, channels, side_on, .. } = self;
         let (channels, side_on) = (*channels, *side_on);
+        // SAFETY: within what Io::with() promised
+        let ports = if !MORE { None } else { more.as_ref().map(|more| unsafe { Ports::new(io.further.map_or(&[], |further| &further.outs), &more.heard, more.connected, channels, [at, phase, frames]) }) };
+        let hush = || {
+            if let Some(ports) = &ports {
+                // SAFETY: what the product borrowed has ended
+                unsafe { ports.silence() };
+            }
+        };
+        if MORE {
+            hush(); // the product adds to them
+        }
         let [l, r] = &mut spare.0;
         // SAFETY: the same as just above
         let mut out = unsafe {
@@ -956,10 +1028,24 @@ impl Engine {
             Some(replay) if !CALM => replay.process(core, out.each_mut().map(|x| &mut **x), phase, side_on),
             _ => {
                 let side = side_on.then(|| lanes(rows, channels, channels, phase, frames));
-                core.process(dry(rows, channels, phase, frames), side, out.each_mut().map(|x| &mut **x), phase);
+                if MORE {
+                    silence(&mut out);
+                }
+                core.process_all(dry(rows, channels, phase, frames), side, out.each_mut().map(|x| &mut **x), ports.as_ref(), phase);
             }
         }
         let mut fine = is_fine(&out[..channels], frames);
+        if MORE && let Some(ports) = &ports {
+            // SAFETY: what the product borrowed has ended
+            unsafe {
+                fine = fine && ports.is_fine();
+                if fine && !frame.is_idle() {
+                    // an instrument has no dry sound, and the frame has only Bypass and Output
+                    ports.each(|out| frame.apply(out, Some(&[&SILENCE[..frames]; MAX_CHANNELS][..channels]), phase));
+                    fine = ports.is_fine();
+                }
+            }
+        }
         if !CALM && fine && !frame.is_idle() {
             let input = dry(replay.as_ref().map_or(&*rows, |r| r.rows()), channels, phase, frames);
             frame.apply(&mut out[..channels], (!late).then_some(&input[..channels]), phase);
@@ -967,6 +1053,9 @@ impl Engine {
         }
         if !fine {
             silence(&mut out);
+            if MORE {
+                hush();
+            }
             self.broke();
         }
     }
@@ -981,7 +1070,21 @@ impl Engine {
         // SAFETY: within what Io::new() promised. What piece() borrowed has already ended. Left and right are separate places, and in mono only one is read
         let out = |c: usize| unsafe { io.out(c, at, frames) }.map_or(&self.spare.0[c][..frames], |x| &*x);
         let left = out(0);
-        wire.hear(1, left, if right == 0 { left } else { out(right) });
+        let right = if right == 0 { left } else { out(right) };
+        if self.more.is_none() {
+            wire.hear(1, left, right);
+        } else {
+            // everything that goes out together
+            let mut all = [left, right].map(|main| std::array::from_fn::<_, GRID, _>(|i| main.get(i).copied().unwrap_or(0.0)));
+            for place in io.further.map_or(&[][..], |further| &further.outs).iter().filter(|place| !place[0].is_null()) {
+                for (c, all) in all.iter_mut().enumerate() {
+                    // SAFETY: within what Io::with() promised. What piece() borrowed has already ended
+                    let from = unsafe { std::slice::from_raw_parts(place[c.min(self.channels - 1)].add(at), frames) };
+                    all.iter_mut().zip(from).for_each(|(all, x)| *all += x);
+                }
+            }
+            wire.hear(1, &all[0][..frames], &all[1][..frames]);
+        }
         if phase + frames == GRID {
             wire.show(|i| self.shown(i));
         }
@@ -1056,7 +1159,7 @@ impl Engine {
     pub(crate) fn begin_block(&mut self, frames: usize) {
         self.sounded = false;
         self.watched = self.wire.as_ref().is_some_and(|wire| wire.is_watched());
-        self.careful = self.watched | self.sends;
+        self.careful = self.watched | self.sends | self.more.is_some();
         if self.sends {
             self.begin_sending();
         }

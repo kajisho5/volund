@@ -2,10 +2,11 @@
 
 pub mod abi;
 
-use super::{Member, Members, HISTORY, History, REPLAY_SWITCH, ReplaySwitch, Unit, apart, complain, hush, list};
+use super::{HISTORY, History, Member, Members, REPLAY_SWITCH, ReplaySwitch, Switches, Unit, apart, complain, hush, list};
 use crate::effect::{Effect, Transport};
 use crate::glue::{Curve, Knobs, Reading, WINDOW};
 use crate::runtime::denormals::NoDenormals;
+use crate::runtime::ports::Further;
 use crate::runtime::engine::{Io, Place};
 use crate::runtime::inspect::{INSPECTOR, Inspector};
 use crate::runtime::keys::Message;
@@ -25,6 +26,8 @@ use std::sync::atomic::{AtomicBool, Ordering};
 const INPUT: u32 = 0; // ids of the audio ports
 const SIDE: u32 = 1;
 const OUTPUT: u32 = 10;
+const MORE_SIDES: u32 = 100; // and the numbers after it, in the order of volund.toml
+const MORE_OUTPUTS: u32 = 200;
 
 struct Plugin {
     clap: abi::Plugin,
@@ -34,7 +37,7 @@ struct Plugin {
     unit: Unit<u32>, // what the audio thread uses is the tail the host was told
     host: *const abi::Host,
     known: OnceLock<Known>,
-    side_on: AtomicBool, // whether the side-chain is connected. In CLAP, all ports are connected at first
+    on: Switches, // In CLAP, all ports are switched on at first
     dirty: AtomicBool,   // on_main_thread() has to tell the host that the project has changed
     window: Room<Option<gui::Opened>>, // only the main thread uses it
 }
@@ -354,11 +357,14 @@ impl Plugin {
 
             let channels = |port: &abi::AudioBuffer| list(port.data32.cast::<*const f32>().cast_const(), port.channels as usize);
             let inputs = list(b.inputs, b.input_count as usize);
-            let side = inputs.get(1).filter(|_| it.side_channels() > 0 && self.side_on.load(Ordering::Relaxed));
+            let side = inputs.get(1).filter(|_| it.side_channels() > 0 && self.on.is_on(true, 1));
             let output = b.outputs.cast_const().as_ref().filter(|_| b.output_count > 0).copied();
             let outs = output.map_or(&[][..], |port| list(port.data32.cast_const(), port.channels as usize));
             let mut left = [null_mut(); 2];
-            let io = Io::new(inputs.first().map_or(&[], channels), side.map_or(&[], channels), apart(outs, frames, &mut left));
+            let outs = apart(outs, frames, &mut left);
+            let io = Io::new(inputs.first().map_or(&[], channels), side.map_or(&[], channels), outs);
+            let mut further = None; // it is large, so it is only filled for those that use it
+            let io = io.with(if it.has_further() { Some(self.further(b, outs, further.insert(Further::NOTHING))) } else { None });
 
             let run = |stage: &mut Stage, mut from, to| {
                 while from < to {
@@ -391,6 +397,9 @@ impl Plugin {
                 let all = 1_u64.checked_shl(port.channels).unwrap_or(0).wrapping_sub(1);
                 (&raw mut (*b.outputs).constant_mask).write(if stage.has_sounded() { 0 } else { all });
             }
+            for i in 1..further.as_ref().map_or(0, |_| b.output_count as usize) {
+                (&raw mut (*b.outputs.add(i)).constant_mask).write(0);
+            }
         }
         let tail = it.tail();
         if tail != *told {
@@ -400,10 +409,53 @@ impl Plugin {
         if stage.is_resting() { abi::PROCESS_SLEEP } else { abi::PROCESS_CONTINUE }
     }
 
+    /// The ports after the main output and the first side-chain
+    ///
+    /// # Safety
+    /// The same as [`Plugin::process`]
+    #[inline(never)]
+    unsafe fn further<'a>(&self, b: &abi::Process, main: &[*mut f32], to: &'a mut Further) -> &'a Further {
+        let (it, frames) = (&self.unit.it, b.frames as usize);
+        // SAFETY: as the caller promised. Further::out() leaves out what would overlap
+        unsafe {
+            for (i, port) in list(b.outputs.cast_const(), b.output_count as usize).iter().skip(1).take(it.info().outputs.len()).enumerate() {
+                let places = list(port.data32.cast_const(), port.channels as usize);
+                hush(places, frames); // one that is switched off is silent, too
+                if self.on.is_on(false, i + 1) {
+                    to.out(i, places, it.main_channels(), main, frames);
+                }
+            }
+            for (i, port) in list(b.inputs, b.input_count as usize).iter().skip(2).take(it.info().sidechains.len()).enumerate() {
+                if self.on.is_on(true, i + 2) {
+                    to.side(i, list(port.data32.cast::<*const f32>().cast_const(), port.channels as usize));
+                }
+            }
+        }
+        to
+    }
+
     // ---- Extensions ----
 
+    /// A port after the main output or the first side-chain
+    fn further_port(&self, index: u32, input: bool) -> Option<abi::PortInfo> {
+        let (it, before) = (&self.unit.it, if input { 2 } else { 1 });
+        let i = index.checked_sub(before)?;
+        let list = if input { it.info().sidechains } else { it.info().outputs };
+        Some(abi::PortInfo {
+            id: i + if input { MORE_SIDES } else { MORE_OUTPUTS },
+            name: text(list.get(i as usize)?.name),
+            flags: 0,
+            channels: it.main_channels() as u32,
+            kind: kind_of(it.main_channels()).as_ptr(),
+            in_place_pair: abi::NOTHING,
+        })
+    }
     fn port(&self, index: u32, input: bool) -> Option<abi::PortInfo> {
         let it = &self.unit.it;
+        let further = self.further_port(index, input);
+        if further.is_some() {
+            return further;
+        }
         let side = input && index == 1 && it.side_channels() > 0;
         if (index > 0 && !side) || (input && it.info().instrument) || it.info().silent {
             return None;
@@ -438,7 +490,8 @@ impl Plugin {
         let it = &self.unit.it;
         let (mut input, mut output, mut side) = (it.main_channels(), it.main_channels(), it.side_channels());
         // SAFETY: as the caller promised
-        for r in unsafe { list(requests, count as usize) } {
+        let requests = unsafe { list(requests, count as usize) };
+        for r in requests {
             let channels = r.channels as usize;
             // SAFETY: the same
             if !r.kind.is_null() && unsafe { CStr::from_ptr(r.kind) } != kind_of(channels) {
@@ -448,6 +501,7 @@ impl Plugin {
                 (0, true) if !it.info().instrument => input = channels,
                 (0, false) => output = channels,
                 (1, true) if side > 0 => side = channels,
+                _ if self.further_port(r.index, r.input).is_some() => {} // below
                 _ => return None,
             }
         }
@@ -457,7 +511,9 @@ impl Plugin {
         if it.info().instrument {
             input = output;
         }
-        (input == output && it.can_layout(input, side)).then_some((input, side))
+        // The further ones always have as many channels as the main output
+        let alike = requests.iter().all(|r| self.further_port(r.index, r.input).is_none() || r.channels as usize == output);
+        (input == output && alike && it.can_layout(input, side)).then_some((input, side))
     }
 
     fn param(&self, index: u32) -> Option<abi::ParamInfo> {
@@ -591,8 +647,9 @@ static PORTS: abi::AudioPorts = abi::AudioPorts {
     count: answer!(|me, input: bool| -> u32 { match input {
         _ if me.unit.it.info().silent => 0,
         true if me.unit.it.info().instrument => 0,
-        true if me.unit.it.side_channels() > 0 => 2,
-        _ => 1,
+        true if me.unit.it.side_channels() > 0 => 2 + me.unit.it.info().sidechains.len() as u32,
+        true => 1,
+        false => 1 + me.unit.it.info().outputs.len() as u32,
     } }),
     get: answer!(|me, index: u32, input: bool, to: *mut abi::PortInfo| -> bool {
         // SAFETY: as written above
@@ -624,8 +681,8 @@ static PORTS_ACTIVATION: abi::PortsActivation = abi::PortsActivation {
     while_processing: answer!(|_me| -> bool { true }),
     set_active: answer!(|me, input: bool, index: u32, on: bool, sample_size: u32| -> bool {
         let port = me.port(index, input).filter(|_| sample_size != 64);
-        if port.as_ref().is_some_and(|port| port.id == SIDE) {
-            me.side_on.store(on, Ordering::Relaxed);
+        if port.is_some() && index > 0 {
+            me.on.set(input, index as usize, on);
         }
         port.is_some()
     }),
@@ -829,7 +886,7 @@ impl Listed {
         // SAFETY: it is made again below in its real place. Nobody uses it until then
         let (inspector, replay, history) = unsafe { (Unit::inspector(&raw const unit), Unit::replay_switch(&raw const unit), Unit::history(&raw const unit)) };
         let plugin = Box::into_raw(Box::new(Plugin {
-            clap, inspector, replay, history, unit, host, known: OnceLock::new(), side_on: AtomicBool::new(true), dirty: AtomicBool::new(false),
+            clap, inspector, replay, history, unit, host, known: OnceLock::new(), on: Switches::new(true), dirty: AtomicBool::new(false),
             window: Room::new(None),
         }));
         // SAFETY: it has only just been made and cannot be seen from elsewhere. Its place does not change until destroy()

@@ -8,7 +8,7 @@ mod view;
 use super::{History, Member, ReplaySwitch, Unit, apart, complain, hush, list};
 #[cfg(target_os = "macos")]
 use crate::glue::WINDOW;
-use crate::glue::{Curve, ParamInfo, PluginInfo};
+use crate::glue::{Curve, ParamInfo, PluginInfo, PortInfo};
 use crate::memory::Buffer;
 use crate::runtime::atom::{AtomicBool, AtomicI32, AtomicPtr, AtomicU32, AtomicU64};
 use crate::runtime::denormals::NoDenormals;
@@ -16,6 +16,7 @@ use crate::runtime::engine::{Io, Place};
 use crate::runtime::inspect::Inspector;
 use crate::runtime::keys::Message;
 use crate::runtime::instance::{ASK_REPORT, ASK_RESTART, Instance, Product, Stage, catch_panics, lock, shielded};
+use crate::runtime::ports::{Further, MAX_OUTPUTS, MAX_SIDES};
 use crate::runtime::room::Room;
 use crate::runtime::struck::{Played, Struck};
 use crate::runtime::text::copy_text;
@@ -34,7 +35,9 @@ const SAMPLE: usize = size_of::<f32>();
 /// The order of the buses. Indexes into formats and sources
 const MAIN: usize = 0;
 const SIDE: usize = 1;
-const OUTPUT: usize = 2;
+const MORE_SIDES: usize = 2;
+const OUTPUT: usize = MORE_SIDES + MAX_SIDES; // and the further outputs after it
+const PORTS: usize = OUTPUT + 1 + MAX_OUTPUTS;
 
 // ---- What the audio thread sees ----------------------------------------------
 
@@ -332,6 +335,18 @@ struct Desk {
     length: usize,
     moves: Vec<Move>, // the knobs that move in this block
     played: Played,   // the notes to play in this block
+    pass: Pass,
+}
+
+/// The host renders the outputs of a product one after another, each with a call of its own. The first call computes all of them, and the others get what is ready.
+/// An AU is never told which outputs are in use, so it goes by what the host took the last time
+#[derive(Default)]
+struct Pass {
+    when: Option<(u64, usize)>, // the time and the length. None before the first one
+    taken: u32,                 // one bit for each output
+    on: u32,                    // those that were computed
+    silent: bool,
+    answer: Option<Answer>, // None if it went well
 }
 
 struct Listener {
@@ -351,9 +366,9 @@ pub(crate) struct Au {
     replay: OnceLock<ReplaySwitch>,
     history: OnceLock<History>,
     started: AtomicBool,
-    formats: Mutex<[abi::Format; 3]>, // main input, side-chain, output
+    formats: Mutex<[abi::Format; PORTS]>, // main input, side-chains, outputs
     most_frames: AtomicU32,
-    sources: [Shown<Source>; 2],
+    sources: [Shown<Source>; OUTPUT],
     watchers: Shown<Vec<(abi::Pull, *mut c_void)>>, // whom to tell before and after a render
     song: Shown<abi::HostCallbacks>,
     listener: Shown<abi::MidiListener>, // hears the notes that are sent
@@ -386,7 +401,7 @@ impl Au {
     /// Returned holding one count (`Arc`). close() gives it back
     fn make(product: Product, mac: &'static Mac) -> *const Au {
         let (params, notes) = (product.info.params.len(), product.info.notes);
-        let unit = Unit::new(product, |_| Desk { memory: Buffer::default(), length: 0, moves: Turned::list(params), played: Struck::list(notes) });
+        let unit = Unit::new(product, |_| Desk { memory: Buffer::default(), length: 0, moves: Turned::list(params), played: Struck::list(notes), pass: Pass::default() });
         let format = |channels: usize| abi::Format::usual(FIRST_RATE, channels.max(1) as u32);
         let (main, side) = (unit.it.main_channels(), unit.it.side_channels());
         let au = Arc::new_cyclic(|_own| Au {
@@ -398,9 +413,9 @@ impl Au {
             replay: OnceLock::new(),
             history: OnceLock::new(),
             started: AtomicBool::new(false),
-            formats: Mutex::new([format(main), format(side), format(main)]),
+            formats: Mutex::new(std::array::from_fn(|port| format(if port == SIDE { side } else { main }))),
             most_frames: AtomicU32::new(FIRST_FRAMES),
-            sources: [Shown::new(), Shown::new()],
+            sources: std::array::from_fn(|_| Shown::new()),
             watchers: Shown::new(),
             song: Shown::new(),
             listener: Shown::new(),
@@ -448,18 +463,21 @@ impl Au {
         if self.is_started() {
             return Ok(());
         }
-        let [input, side, output] = *lock(&self.formats);
-        let sides = if self.it().info().sidechain { side.channels as usize } else { 0 };
-        let apart = input.channels != output.channels && !self.it().info().instrument;
+        let formats = *lock(&self.formats);
+        let (info, [input, side, output]) = (self.it().info(), [MAIN, SIDE, OUTPUT].map(|port| formats[port]));
+        let sides = if info.sidechain { side.channels as usize } else { 0 };
+        let more = formats[MORE_SIDES..].iter().take(info.sidechains.len()).chain(formats[OUTPUT + 1..].iter().take(info.outputs.len()));
+        let apart = input.channels != output.channels && !info.instrument || more.clone().any(|one| one.channels != output.channels);
         if apart || !self.it().layout(output.channels as usize, sides) {
             return Err(Answer::FORMAT_NOT_SUPPORTED);
         }
         let mut sound = self.unit.room.enter().ok_or(Answer::NOT_STARTABLE)?;
         let (stage, desk) = sound.both();
         let length = self.most_frames.load(Ordering::Relaxed) as usize;
-        let size = length.checked_mul(output.channels as usize + sides).ok_or(Answer::NOT_STARTABLE)?;
+        let size = length.checked_mul(output.channels as usize * (1 + more.count()) + sides).ok_or(Answer::NOT_STARTABLE)?;
         desk.memory = Buffer::new(size).map_err(|_| Answer::NOT_STARTABLE)?;
         desk.length = length;
+        desk.pass.when = None;
         self.turned.clear(); // Instance already remembers the values
         self.struck.clear();
         self.reset.store(false, Ordering::Relaxed);
@@ -712,7 +730,7 @@ impl Au {
         if frames > self.most_frames.load(Ordering::Relaxed) {
             return Err(Answer::TOO_MANY_FRAMES);
         }
-        if bus != 0 {
+        if bus as usize > self.it().info().outputs.len() {
             return Err(Answer::INVALID_ELEMENT);
         }
         // SAFETY: as the caller promised
@@ -753,7 +771,25 @@ impl Au {
         tell(abi::PRE_RENDER); // the host may move knobs in here
         let (stage, desk) = sound.both();
         // SAFETY: the same
-        let answer = unsafe { self.compute(stage, desk, flags, time, frames as usize, to) };
+        let answer = unsafe {
+            let (shares, frames) = (!self.it().info().outputs.is_empty(), frames as usize);
+            let (mut said, mut own) = (0, abi::Buffers { count: 0, list: [abi::Buffer { channels: 1, bytes: 0, data: null_mut() }; 2] }); // for several outputs: computed in our own memory
+            let mut answer = Answer::OK;
+            if !shares || self.begins(&mut desk.pass, time, bus, frames) {
+                let (said, to) = if shares {
+                    own.count = self.it().main_channels() as u32;
+                    (&raw mut said, (&raw mut own).cast())
+                } else {
+                    (flags, to)
+                };
+                answer = self.compute(stage, desk, said, time, frames, to);
+                if shares {
+                    desk.pass.silent = *said & abi::IS_SILENCE != 0;
+                    desk.pass.answer = (answer != Answer::OK).then_some(answer);
+                }
+            }
+            if shares { self.hand_over(desk, flags, bus, frames, to) } else { answer }
+        };
         if answer != Answer::OK {
             self.error.store(answer.0, Ordering::Relaxed);
         }
@@ -761,6 +797,76 @@ impl Au {
         drop(sound);
         self.ring_if_asked();
         answer
+    }
+
+    /// For a product with several outputs: is this the first one the host asks for in this block? Then all of them have to be computed
+    ///
+    /// # Safety
+    /// The same as [`Au::render`]
+    #[inline(never)]
+    unsafe fn begins(&self, pass: &mut Pass, time: *const abi::Time, bus: u32, frames: usize) -> bool {
+        // SAFETY: as the caller promised
+        let time = unsafe { &*time };
+        let (bit, when) = (1_u32 << bus, Some((if time.flags & abi::HAS_SAMPLE != 0 { time.sample.to_bits() } else { time.host }, frames)));
+        let begins = pass.when != when || pass.taken & bit != 0;
+        if begins {
+            let on = pass.taken | bit;
+            *pass = Pass { when, taken: 0, on, silent: false, answer: None };
+        }
+        begins
+    }
+
+    /// Hands over one of several outputs, after all of them were computed
+    ///
+    /// # Safety
+    /// The same as [`Au::render`]. check() must have passed
+    #[inline(never)]
+    unsafe fn hand_over(&self, desk: &mut Desk, flags: *mut u32, bus: u32, frames: usize, to: *mut abi::Buffers) -> Answer {
+        let (bit, main) = (1_u32 << bus, self.it().main_channels());
+        let pass = &mut desk.pass;
+        pass.taken |= bit;
+        // The main one is where compute() puts a sound without a place, at the start. The others follow it
+        let ready = pass.answer.is_none() && (bus == 0 || pass.on & bit != 0);
+        // SAFETY: as the caller promised. allocate() made room for every output
+        unsafe {
+            let from = desk.memory.as_mut_ptr().add(bus as usize * main * desk.length);
+            for (c, to) in buffers(to).iter_mut().enumerate() {
+                let from = from.add(c * desk.length);
+                if !ready {
+                    from.write_bytes(0, frames);
+                }
+                if to.data.is_null() {
+                    to.data = from.cast();
+                } else {
+                    from.copy_to(to.data.cast(), frames); // a host may pass the place it got from us the last time
+                }
+            }
+            *flags = if pass.silent || !ready { *flags | abi::IS_SILENCE } else { *flags & !abi::IS_SILENCE };
+        }
+        pass.answer.unwrap_or(Answer::OK)
+    }
+
+    /// The outputs and the side-chains after the first ones
+    ///
+    /// # Safety
+    /// The same as [`Au::compute`]
+    #[inline(never)]
+    unsafe fn further(&self, desk: &Desk, memory: *mut f32, time: *const abi::Time, frames: usize) -> Further {
+        let (it, mut further) = (self.it(), Further::NOTHING);
+        let (main, sides, length) = (it.main_channels(), it.side_channels(), desk.length);
+        // SAFETY: as the caller promised. An instrument has no input, and only an instrument has more outputs, so nothing lies between its outputs
+        unsafe {
+            for i in (0..it.info().outputs.len()).filter(|i| desk.pass.on >> (i + 1) & 1 != 0) {
+                further.outs[i].iter_mut().take(main).enumerate().for_each(|(c, to)| *to = memory.add(((i + 1) * main + c) * length));
+            }
+            for i in 0..it.info().sidechains.len() {
+                let place = memory.add((main + sides + i * main) * length);
+                if let Ok(Some(from)) = self.pull(MORE_SIDES + i, place, length, main, time, frames) {
+                    further.side(i, &from[..main]);
+                }
+            }
+        }
+        further
     }
 
     /// # Safety
@@ -779,6 +885,7 @@ impl Au {
             };
             // Even if the side-chain cannot be pulled, the main sound does not stop
             let side = if sides > 0 { self.pull(SIDE, memory.add(main * length), length, sides, time, frames).ok().flatten() } else { None };
+            let further = it.has_further().then(|| self.further(desk, memory, time, frames));
             let mut outs = [null_mut(); 2];
             for (c, (to, out)) in buffers(to).iter_mut().zip(&mut outs).enumerate() {
                 if to.data.is_null() {
@@ -794,7 +901,7 @@ impl Au {
                 let input = input.as_ref().map_or(&[][..], |input| &input[..main]);
                 let side = side.as_ref().map_or(&[][..], |side| &side[..sides]);
                 let events = (&mut desk.moves, &mut desk.played);
-                shielded(|| self.run(stage, events, input, side, outs, (time, frames))).map_err(|_| {
+                shielded(|| self.run(stage, events, (input, side), outs, further.as_ref(), (time, frames))).map_err(|_| {
                     it.fail(stage);
                     self.send_notes(stage, time, frames);
                     Answer::BROKEN
@@ -815,7 +922,7 @@ impl Au {
     /// # Safety
     /// Call it while inside the room. `frames` samples can be read and written through every pointer that is not null
     #[inline]
-    unsafe fn run(&self, stage: &mut Stage, (moves, played): (&mut Vec<Move>, &mut Played), input: &[*const f32], side: &[*const f32], outs: &[*mut f32], (time, frames): (*const abi::Time, usize)) -> bool {
+    unsafe fn run(&self, stage: &mut Stage, (moves, played): (&mut Vec<Move>, &mut Played), (input, side): (&[*const f32], &[*const f32]), outs: &[*mut f32], further: Option<&Further>, (time, frames): (*const abi::Time, usize)) -> bool {
         let it = self.it();
         if self.reset.load(Ordering::Relaxed) && self.reset.swap(false, Ordering::Relaxed) {
             stage.reset(it);
@@ -830,7 +937,7 @@ impl Au {
         let mut played = played.drain(..).peekable();
         let mut left = [null_mut(); 2];
         // SAFETY: the same
-        let io = unsafe { Io::new(input, side, apart(outs, frames, &mut left)) };
+        let io = unsafe { Io::new(input, side, apart(outs, frames, &mut left)).with(further) }; // further() gave each of them a place of its own
 
         let run = |stage: &mut Stage, mut from, to| {
             while from < to {
@@ -999,8 +1106,9 @@ unsafe fn given<T: Copy>(from: *const c_void, size: u32, least: usize) -> Result
 impl Au {
     fn elements(&self, scope: u32) -> Result<u32, Answer> {
         match scope {
-            abi::INPUT => Ok(u32::from(!self.it().info().instrument) + u32::from(self.it().info().sidechain)),
-            abi::GLOBAL | abi::OUTPUT => Ok(1),
+            abi::INPUT => Ok(u32::from(!self.it().info().instrument) + u32::from(self.it().info().sidechain) + self.it().info().sidechains.len() as u32),
+            abi::GLOBAL => Ok(1),
+            abi::OUTPUT => Ok(1 + self.it().info().outputs.len() as u32),
             abi::GROUP | abi::PART => Ok(0),
             _ => Err(Answer::INVALID_SCOPE),
         }
@@ -1011,7 +1119,7 @@ impl Au {
             abi::GROUP | abi::PART => Err(Answer::INVALID_SCOPE),
             _ if element >= self.elements(scope)? => Err(Answer::INVALID_ELEMENT),
             abi::INPUT => Ok(element as usize),
-            _ => Ok(OUTPUT),
+            _ => Ok(OUTPUT + element as usize),
         }
     }
     fn rate(&self) -> f64 {
@@ -1063,7 +1171,14 @@ impl Au {
                     return one(reply, false, || Ok(count));
                 }
                 abi::ELEMENT_NAME if scope != abi::GLOBAL => {
-                    let name = ["Input", "Sidechain", "Output"][self.port(scope, element)?];
+                    let more = |list: &[PortInfo], i: usize| list.get(i).map(|port| port.name).ok_or(Answer::INVALID_ELEMENT);
+                    let name = match self.port(scope, element)? {
+                        MAIN => "Input",
+                        SIDE => "Sidechain",
+                        OUTPUT => "Output",
+                        port if port < OUTPUT => more(it.info().sidechains, port - MORE_SIDES)?,
+                        port => more(it.info().outputs, port - OUTPUT - 1)?,
+                    };
                     return one(reply, false, || Ok(mac.text(name)));
                 }
                 abi::MAKE_CONNECTION | abi::SET_RENDER_CALLBACK if matches!(scope, abi::GLOBAL | abi::INPUT) => {
@@ -1260,7 +1375,7 @@ impl Au {
         if !format.is_usual() {
             return Err(Answer::FORMAT_NOT_SUPPORTED);
         }
-        let before = {
+        let (before, others) = {
             let mut formats = lock(&self.formats);
             let same = (formats[port].rate, formats[port].channels) == (format.rate, format.channels);
             if same {
@@ -1269,11 +1384,24 @@ impl Au {
             if self.is_started() {
                 return Err(Answer::NOT_WRITABLE);
             }
-            std::mem::replace(&mut formats[port], format)
+            let before = std::mem::replace(&mut formats[port], format);
+            // The further ones are always like the main output. A host that does not use them never sets them, so they come along
+            let others = if port == OUTPUT { self.it().info().outputs.len() } else { 0 };
+            formats[OUTPUT + 1..][..others].fill(format);
+            if port == OUTPUT {
+                formats[MORE_SIDES..OUTPUT].fill(format);
+            }
+            (before, others)
         };
         self.changed(abi::STREAM_FORMAT, scope, element);
         if before.rate != format.rate {
             self.changed(abi::SAMPLE_RATE, scope, element);
+        }
+        for other in 1..=others as u32 {
+            self.changed(abi::STREAM_FORMAT, abi::OUTPUT, other);
+        }
+        for other in 0..if port == OUTPUT { self.it().info().sidechains.len() as u32 } else { 0 } {
+            self.changed(abi::STREAM_FORMAT, abi::INPUT, MORE_SIDES as u32 + other);
         }
         Ok(())
     }

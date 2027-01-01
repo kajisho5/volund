@@ -332,6 +332,44 @@ fn letters_from_a_broken_file() {
 }
 
 /// The real files of this computer
+/// A typeface with one letter, a block
+fn block(c: char, high: i32) -> Vec<u8> {
+    let mut glyf = [1, 100, 0, 800, high, 3, 0].map(two).concat(); // one line, its edges, the last point, no program
+    glyf.extend([1; 4]);
+    glyf.extend([100, 700, 0, -700, 0, 0, high, 0].map(two).concat());
+    let mut tables = common(2);
+    tables.push((b"cmap", cmap(c as u32, 1, false)));
+    tables.push((b"loca", [0, 0, glyf.len() as i32 / 2].map(two).concat()));
+    tables.push((b"glyf", glyf));
+    file(&tables, false)
+}
+
+/// A program brings typefaces of its own. The newest is asked first, and one that is not whole is refused
+#[test]
+fn letters_from_a_typeface_that_is_given() {
+    const ONE: char = '\u{3400}';
+    let high = || outside::find(ONE).map(|glyph| lines(glyph).concat().into_iter().max().unwrap());
+    let whole = block(ONE, 300);
+    for length in 0..whole.len() {
+        assert!(!outside::give(whole[..length].to_vec()), "cut short after {length} of {} bytes", whole.len());
+    }
+    for gone in [b"cmap", b"head", b"hhea", b"hmtx", b"loca", b"glyf"] {
+        let mut file = whole.clone();
+        let at = file.windows(4).position(|four| four == gone).unwrap();
+        file[at] = b'?';
+        assert!(!outside::give(file), "{}", String::from_utf8_lossy(gone));
+    }
+    let mut odd = whole.clone(); // the letters are listed in a form that is not read
+    let at = odd.windows(4).position(|four| four == [0, 4, 0, 32]).unwrap();
+    odd[at + 1] = 6;
+    assert!(!outside::give(odd));
+
+    assert!(outside::give(whole));
+    assert_eq!(high(), Some(800)); // the right edge
+    assert!(outside::give(block(ONE, 900)));
+    assert_eq!(high(), Some(900));
+}
+
 #[test]
 fn letters_from_this_computer() {
     let start = std::time::Instant::now();

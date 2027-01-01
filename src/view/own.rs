@@ -1,13 +1,52 @@
 //! Parts that come from the code of a product (`own` in a `[[place]]`, docs/spec.md 11.2). A mistake in one of them does not stop the rest of the window
 
-use crate::glue::{OwnInfo, PluginInfo};
+use crate::glue::{OwnInfo, ParamInfo, PluginInfo};
 use crate::runtime::instance::shielded;
 use crate::view::line::{Area, Point, at};
-use crate::view::piece::{Change, Key, Knob, Piece, Sound, Touch};
+use crate::view::piece::{Change, Key, Piece, Sound, Touch};
 use crate::view::sheet::{ALARM, FAINT, NAME, Sheet, Side, THIN};
 
 /// The most knobs one part can move
 pub const MOST: usize = 16;
+
+/// A parameter that a part of your own moves (`params` of a `[[place]]`). Its values run from 0 to 1, like the way of a knob
+#[derive(Clone, Copy, Debug)]
+pub struct Knob(pub(crate) &'static ParamInfo);
+
+impl Knob {
+    /// The name people read
+    pub fn name(&self) -> &'static str {
+        self.0.name
+    }
+    /// The names of the steps. Empty for a continuous value
+    pub fn steps(&self) -> &'static [&'static str] {
+        self.0.steps
+    }
+    /// Where it stands at first
+    pub fn default(&self) -> f32 {
+        self.to_part(self.0.default_host())
+    }
+    /// The value in words, such as "6.0 dB"
+    pub fn text(&self, value: f32) -> String {
+        self.0.format(self.to_host(value))
+    }
+    /// The value in the unit people read. For steps, which step it is, from 0
+    pub fn value(&self, value: f32) -> f32 {
+        self.0.to_plain(self.0.clean_host(self.to_host(value))) as f32
+    }
+    /// From the value in the unit people read to its place from 0 to 1. The place of a mark on a scale, for example
+    pub fn place(&self, value: f32) -> f32 {
+        self.to_part(self.0.clean_host(self.0.to_host(f64::from(value))))
+    }
+
+    pub(crate) fn to_part(self, host: f64) -> f32 {
+        (host / self.0.host_max()) as f32
+    }
+    pub(crate) fn to_host(self, value: f32) -> f64 {
+        let host = f64::from(value).clamp(0.0, 1.0) * self.0.host_max();
+        if self.0.steps.is_empty() { host } else { host.round() }
+    }
+}
 
 /// Makes the part
 pub(crate) fn make(info: &'static PluginInfo, own: &'static OwnInfo) -> Box<dyn Piece> {

@@ -88,6 +88,9 @@ fn make(product: &Scene, words: &[&str], unread: &[&str]) {
     if !product.text("src/lib.rs").contains("fn history(") {
         expected.insert("S23".to_string()); // it does not promise how far back it looks
     }
+    if !["[[output]]", "[[sidechain]]"].iter().any(|table| product.text("volund.toml").contains(table)) {
+        expected.insert("S24".to_string()); // nothing to switch on and off
+    }
     if !product.text("volund.toml").contains("mpe = true") {
         expected.insert("S20".to_string()); // the fingers cannot move
     }
@@ -119,7 +122,7 @@ fn every_kind_of_product() {
             let bench = Bench::borrow();
             let product = bench.new_product(&["worn-blade", "--template", kind]);
             let mut unread = vec!["S03", "S14", "P04"]; // the latency cannot be read from a sound that spreads out. There is no previous version either
-            if ["synth", "arpeggiator", "convolution", "linear-eq"].contains(kind) {
+            if ["synth", "drums", "arpeggiator", "convolution", "linear-eq"].contains(kind) {
                 unread.push("S16"); // products that receive notes, or have a Job, do not use replay
             }
             make(&product, &["--quick"], &unread);
@@ -152,6 +155,9 @@ fn listen(product: &Scene, kind: &str) {
     }
     let level = said.at("level").at("out_lufs").number().unwrap_or_else(|| panic!("{}", said.pretty()));
     assert!((-40.0..0.0).contains(&level), "{level}");
+    if kind == "drums" {
+        return; // most of the keys it plays have no pitch to read
+    }
     if kind == "synth" {
         let notes = said.at("notes").list();
         assert_eq!(notes.len(), 4);

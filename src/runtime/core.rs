@@ -5,6 +5,7 @@ use crate::glue::{Knobs as _, ParamInfo, PluginInfo, Reading};
 use crate::runtime::board::{Board, Shelf, Socket};
 use crate::runtime::keys::Wheels;
 use crate::runtime::knobs::{Inbox, Knobs};
+use crate::runtime::ports::Ports;
 use crate::runtime::sending::Sender;
 use crate::runtime::vault::Chest;
 use std::cell::Cell;
@@ -314,9 +315,14 @@ impl Core {
     /// `from` is where in the cell it begins. `side` is `None` if it is not connected
     #[inline]
     pub(crate) fn process(&mut self, input: Lanes, side: Option<Lanes>, output: [&mut [f32]; MAX_CHANNELS], from: usize) {
+        self.process_all(input, side, output, None, from);
+    }
+    /// The same, with the further outputs and side-chains
+    #[inline]
+    pub(crate) fn process_all(&mut self, input: Lanes, side: Option<Lanes>, output: [&mut [f32]; MAX_CHANNELS], ports: Option<&Ports>, from: usize) {
         self.knobs.offset(from);
         let frames = input[0].len();
-        self.body.process(&mut Block { cx: &self.cx, frames, channels: self.channels, offset: from, input, side, output });
+        self.body.process(&mut Block { cx: &self.cx, frames, channels: self.channels, offset: from, input, side, output, ports });
         if self.rolls {
             self.cx.wheels.pass(frames);
         }

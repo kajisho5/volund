@@ -93,6 +93,7 @@ const FILES: &[(&str, &[u8])] = files![
     "runtime/keys.rs"
     "runtime/knobs.rs"
     "runtime/mod.rs"
+    "runtime/ports.rs"
     "runtime/print.rs"
     "runtime/reels.rs"
     "runtime/replay.rs"
@@ -110,6 +111,7 @@ const FILES: &[(&str, &[u8])] = files![
     "runtime/values.rs"
     "runtime/vault.rs"
     "runtime/wire.rs"
+    "surface.rs"
     "view/bar.rs"
     "view/beat.rs"
     "view/button.rs"
@@ -117,6 +119,7 @@ const FILES: &[(&str, &[u8])] = files![
     "view/dial.rs"
     "view/font.rs"
     "view/foot.rs"
+    "view/note.rs"
     "view/outside.rs"
     "view/own.rs"
     "view/gait.rs"
@@ -159,9 +162,12 @@ const FILES: &[(&str, &[u8])] = files![
     "view/sheet.rs"
     "view/parts.rs"
     "view/screen.rs"
+    "view/screen/aloud.rs"
     "window/cocoa.rs"
+    "window/cocoa/ax.rs"
     "window/focus.rs"
     "window/mod.rs"
+    "window/uia.rs"
     "window/win32.rs"
     "window/x11.rs"
 ];
@@ -169,7 +175,7 @@ const FILES: &[(&str, &[u8])] = files![
 /// The Cargo.toml of VOLUND as the product sees it
 pub fn manifest() -> String {
     format!(
-        "# Made by volund forge. The contents are inside the volund command\n[package]\nname = \"volund\"\nversion = \"{}\"\nedition = \"2024\"\nrust-version = \"{}\"\n\n[lints.rust]\nunexpected_cfgs = {{ level = \"warn\", check-cfg = [\"cfg(volund_app)\", \"cfg(volund_kit)\", \"cfg(volund_library)\", \"cfg(volund_parts)\", \"cfg(volund_suite)\", \"cfg(volund_windowless)\"] }}\n",
+        "# Made by volund forge. The contents are inside the volund command\n[package]\nname = \"volund\"\nversion = \"{}\"\nedition = \"2024\"\nrust-version = \"{}\"\n\n[features]\ndefault = [\"plugin\"]\nplugin = []\n\n[lints.rust]\nunexpected_cfgs = {{ level = \"warn\", check-cfg = [\"cfg(volund_app)\", \"cfg(volund_kit)\", \"cfg(volund_library)\", \"cfg(volund_parts)\", \"cfg(volund_suite)\", \"cfg(volund_windowless)\"] }}\n",
         env!("CARGO_PKG_VERSION"),
         env!("CARGO_PKG_RUST_VERSION")
     )

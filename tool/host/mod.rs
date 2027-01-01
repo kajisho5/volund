@@ -17,6 +17,7 @@ mod library;
 mod listen;
 mod look;
 pub mod plugin;
+mod ports;
 mod repeat;
 mod replay;
 mod safety;
@@ -67,7 +68,7 @@ fn open(b: &Bench) -> Done<Verdict> {
 }
 
 /// The checks that compare sound. On silence they would pass without having looked at anything
-const SOUND: [&str; 17] = ["S01", "S02", "S03", "S04", "S05", "S06", "S08", "S09", "S10", "S12", "S13", "S14", "S15", "S17", "S18", "S20", "S23"];
+const SOUND: [&str; 18] = ["S01", "S02", "S03", "S04", "S05", "S06", "S08", "S09", "S10", "S12", "S13", "S14", "S15", "S17", "S18", "S20", "S23", "S24"];
 
 /// Checks one item, prints the result, and then closes the plug-in. Even if closing crashes, the result stays
 fn examine(path: &Path, code: &str, check: Check, options: Options) -> Done<()> {
@@ -75,6 +76,7 @@ fn examine(path: &Path, code: &str, check: Check, options: Options) -> Done<()> 
     let module = if is_vst3 { vst3::open(path, &options.which)? } else { clap::open(path, &options.which)? };
     let mut bench = Bench::new(&*module, options)?;
     bench.patient = !matches!(code, "S07" | "S11" | "R01");
+    bench.folded = matches!(code, "listen" | "through" | "keep" | "repeat"); // these write one sound, as a host with one output plays it
     let verdict = if bench.silent && SOUND.contains(&code) {
         check::skipped(say!("この製品は音を出さない。音符は S21 が見る", "This product makes no sound. S21 looks at its notes"))
     } else {
@@ -124,7 +126,7 @@ fn read(args: &[OsString]) -> Option<(OsString, &'static str, Check, Options)> {
     }
     let [path, code] = <[OsString; 2]>::try_from(plain).ok()?;
     let open: check::Items = &[("open", open)];
-    let mut items = [open, sound::ITEMS, replay::ITEMS, history::ITEMS, buttons::ITEMS, fingers::ITEMS, letters::ITEMS, state::ITEMS, songs::ITEMS, safety::ITEMS, window::ITEMS, look::ITEMS, listen::ITEMS, repeat::ITEMS].into_iter().flatten();
+    let mut items = [open, sound::ITEMS, replay::ITEMS, history::ITEMS, ports::ITEMS, buttons::ITEMS, fingers::ITEMS, letters::ITEMS, state::ITEMS, songs::ITEMS, safety::ITEMS, window::ITEMS, look::ITEMS, listen::ITEMS, repeat::ITEMS].into_iter().flatten();
     let (code, check) = items.find(|item| code == item.0)?;
     Some((path, code, *check, options))
 }

@@ -5,6 +5,7 @@ use crate::effect::{Block, Context, Cut, Effect, GRID, MAX_CHANNELS, Note, Pedal
 use crate::glue::Knobs;
 use crate::memory::NoMemory;
 use crate::params::{Choice, Knob, Level, Range, Readout, Saved, Steps};
+use crate::runtime::ports::{self, MAX_OUTPUTS, MAX_SIDES};
 use std::ffi::c_void;
 use std::marker::PhantomData;
 use std::ptr::{null, null_mut};
@@ -131,6 +132,8 @@ pub(crate) struct WiredBlock {
     pub frames: u32,
     pub channels: u32,
     pub offset: u32,
+    pub outputs: *const ports::Place, // those after the main one, MAX_OUTPUTS of them
+    pub sidechains: *const [*const f32; MAX_CHANNELS], // those after the first one, MAX_SIDES of them
 }
 
 /// `core_params`: as many `volund_knob` as there are knobs, one after the other, and then as many `volund_saved` as there are `[[saved]]`
@@ -379,14 +382,26 @@ impl<P: Wired> Effect for Foreign<P> {
         let Some(process) = self.table.and_then(|t| t.process) else { return };
         let (frames, channels) = (b.frames(), b.channels());
         let cx = Self::context(b.cx);
+        // also while the sound is made ready and no host plays yet, so that nobody has to ask whether the lists are there
+        let (nowhere, silent) = (const { &[[null_mut(); MAX_CHANNELS]; MAX_OUTPUTS] }, const { &[[null(); MAX_CHANNELS]; MAX_SIDES] });
         let mut block = WiredBlock {
             cx: &cx, input: [null(); MAX_CHANNELS], side: [null(); MAX_CHANNELS], output: [null_mut(); MAX_CHANNELS],
-            frames: frames as u32, channels: channels as u32, offset: b.offset() as u32,
+            frames: frames as u32, channels: channels as u32, offset: b.offset() as u32, outputs: nowhere.as_ptr(), sidechains: silent.as_ptr(),
         };
         for c in 0..channels {
             block.input[c] = b.input(c).as_ptr();
             block.side[c] = b.side(c).map_or(null(), <[f32]>::as_ptr);
             block.output[c] = b.output(c).as_mut_ptr();
+        }
+        let (mut outs, mut keys);
+        if let Some(ports) = b.ports {
+            (outs, keys) = ([[null_mut(); MAX_CHANNELS]; MAX_OUTPUTS], [[null(); MAX_CHANNELS]; MAX_SIDES]);
+            for c in 0..channels {
+                // SAFETY: only the place is taken here. Nothing else borrows these outputs while the other language has them
+                outs.iter_mut().enumerate().for_each(|(i, to)| to[c] = unsafe { ports.out(i, c) }.map_or(null_mut(), <[f32]>::as_mut_ptr));
+                keys.iter_mut().enumerate().for_each(|(i, to)| to[c] = ports.side(i, c).map_or(null(), <[f32]>::as_ptr));
+            }
+            (block.outputs, block.sidechains) = (outs.as_ptr(), keys.as_ptr());
         }
         // SAFETY: the same. Every pointer in block is good for `frames` samples until this returns, and input and output are never the same place
         Self::lend(p, |p| unsafe { process(self.it, p, &block) });
@@ -482,4 +497,4 @@ unsafe extern "C" fn keep(cx: *const WiredContext, saved: *const WiredSaved, x: 
 const _: () = assert!(size_of::<WiredSaved>() == 24 && align_of::<WiredSaved>() == align_of::<WiredKnob>());
 const _: () = assert!(GRID == 32 && MAX_CHANNELS == 2);
 const _: () = assert!(size_of::<WiredKnob>() == 40 && size_of::<WiredSetup>() == 16 && size_of::<WiredTransport>() == 40);
-const _: () = assert!(size_of::<WiredNote>() == 24 && size_of::<WiredTouch>() == 16 && size_of::<WiredContext>() == 24 && size_of::<WiredBlock>() == 72);
+const _: () = assert!(size_of::<WiredNote>() == 24 && size_of::<WiredTouch>() == 16 && size_of::<WiredContext>() == 24 && size_of::<WiredBlock>() == 88);

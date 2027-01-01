@@ -17,7 +17,9 @@ const HALF: f64 = 1.0; // the length of half a song (in seconds). The first half
 
 /// Opens a song and plays it. None if the saved data cannot be read
 fn sing(b: &Bench, song: &Song) -> Done<Option<Sound>> {
-    let b = b.at(f64::from(song.rate));
+    // Songs of earlier versions know nothing of an output or a side-chain that was added later
+    let mut b = b.at(f64::from(song.rate));
+    b.folded = true;
     let mut p = b.create()?;
     if !p.load(&song.state, 4096) {
         return Ok(None);
@@ -30,6 +32,7 @@ fn sing(b: &Bench, song: &Song) -> Done<Option<Sound>> {
     if !song.sidechain {
         take.side = Sound::default(); // nothing was connected in earlier songs to an input that was added later
     }
+    take.side.channels.truncate(b.side_channels);
     take.keys.retain(|key| key.finger.is_none()); // a record stays good when a product starts to receive the movements of the fingers
     take.curves = curves(&b, &*p, &song.moves);
     let mut sound = play(&mut *p, &take)?;

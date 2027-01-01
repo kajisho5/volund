@@ -42,7 +42,7 @@ The name comes from the legendary smith who made famous swords. The names of the
 | Every format has its own manners | You write the DSP once. VOLUND takes care of the differences between formats |
 | You need a computer and development tools for each OS | All you need is Rust. One computer builds for every OS (D15) |
 | AAX is a world of its own | It is included from the start: fixed numbers, checks in advance, and the features that are missing (chapter 9) |
-| Bugs in the sound are first found in the user's DAW | 51 checks come with it from the start (chapter 12) |
+| Bugs in the sound are first found in the user's DAW | 52 checks come with it from the start (chapter 12) |
 | Bugs in which the block size changes the sound appear again and again | The design does not let them happen (chapter 7) |
 | The same product sounds slightly different on Windows and Mac | VOLUND has its own math functions, so the sound is bit-identical everywhere (7.5) |
 | An update breaks the automation and saved settings of the users | The tool manages the numbers, and a breaking change stops the build (chapter 8) |
@@ -110,6 +110,7 @@ Everything else that other frameworks can do and VOLUND cannot is either planned
 | D18 | The DSP parts can also be had as a library with C functions, loaded or built in, whose names all begin with `volund_` | Rust only; leaving the names as the compiler makes them | Programs that are not plugins get the same sound. Left as they are, the names of a static library take the place of the `sin` and `pow` of the whole program, and two libraries written in Rust cannot be in one program. `volund library` changes them inside the object files, so nothing but Rust is needed. The functions are few and simple, and each part is one pointer, so any language can call them |
 | D19 | Several products can go into one file per format. Each stays a project of its own, and `forge` makes the package that joins them | One project that describes several products; a workspace that the person sets up | A product can be sold alone and in a bundle without being written twice, and with the same ids, numbers and sound. VOLUND, which is most of a file, is in there once: three products of the templates take a third of the space |
 | D20 | A product can also be a program that runs without a DAW. It opens the sound and MIDI devices with what every system has, and no library is added | A window toolkit and a sound library from outside; a small host that loads the plugin | The product, its window and the way of its sound are the same code as in the plugin, so there is nothing that could sound different, and still nothing to install but Rust. The input stays off until someone chooses one, because a microphone next to a loudspeaker howls. Two devices with two clocks are joined by a small supply, and not by converting the rate, so that the sound goes through without a change |
+| D21 | A program can show the parts in a window of its own, and a page in a browser, through one module: `volund::surface` | Promising all of `src/view/`; a crate of its own for drawing; copying the files | The window of a product can go on changing. The parts stay one code, so a picture in a browser is the one in the plugin, to the pixel. The sound is left out, so the math of the program stays its own, and none of the tests of the sound has to be relaxed for a browser |
 
 ## 6. The whole picture
 
@@ -133,7 +134,7 @@ src/runtime/      what is the same in every format: grid, numbers, saving, prese
 src/formats/      interfaces for each format: CLAP, VST3, AU
 src/dsp/          optional DSP parts: filters, distortion, level, reverb, modulation, measurement
 src/window/       the plugin's window on Windows, macOS and Linux
-src/view/         draws the window and its parts. Products reach it as volund::draw
+src/view/         draws the window and its parts. Products reach it as volund::draw, other programs as volund::surface (src/surface.rs)
 src/replay/       replay memory (the second pass is not computed)
 src/sheath/       the sheath (swapping and isolation)
 license/          optional parts: license activation and update notices
@@ -431,6 +432,20 @@ A host that exports one passage, or prepares the sound of a track ahead of time,
 | Who adds what the common frame needs | VOLUND | The product does not know how long a knob is joined, or that a change waits for the next cell |
 | How is the promise kept honest | S23 starts at the promised place and compares every sample | One sample too few is found |
 
+### 7.11 More than one output
+
+A drummer wants the snare on a track of its own. So an instrument can have further outputs, and an effect further side-chains ([#46](https://github.com/kajisho5/volund/issues/46); 5.8 in the specification, where the figure is).
+
+| Question | Decision | Reason |
+| --- | --- | --- |
+| What if the host has an output switched off | `add_to()` puts its sound on the main one | Most hosts open only the main output at first. A drum that nobody hears looks like a bug of the product |
+| Where are the outputs written down | In `volund.toml`, in order, and the order is kept by `volund.lock` | VST3 and AU know an output only by its place in the list. If two change places, a saved song sends the snare to the track of the hat |
+| Why only instruments | An effect has one output | Mix, Bypass and Delta need an output that matches the input. With several, nobody can say what Bypass is |
+| What does the common frame do with them | Output and Bypass act on all alike, and so does the check for broken values | Turning the product down must not change the balance of the drums |
+| What does a product without them pay | About 20 instructions for each block in CLAP and VST3, and about 50 in an AU. Nothing for each sample | Each block asks a few times whether there are any. Measured with a block of 64 samples; the budget in 7.8 went up by that much |
+| How does an AU know which outputs are used | One that the host took in the block before is used | The host does not say it. The price is one block: a newly opened output still sounds on the main one, and one that was closed is silent. That a host set the format of an output does not count, because one that sets them all and takes only the main one would lose the first hit |
+| How is it checked | S24 switches each of them on and off, and plays every key alone | A sound that is lost on a closed output is found with its key |
+
 ## 8. Formats and numbers
 
 | Format | How it is made | OS |
@@ -544,7 +559,7 @@ When a long list stops moving, only whole columns appear. Pressing the margin ca
 - To put it together by hand, `[[place]]` in `volund.toml` says where each part goes and how large it is. It can start from the automatic one.
 - What is not there can be drawn in Rust, in the product: a function that returns a part. It can move several parameters at once and hear the sound. If it breaks, only that part stops.
 - It does not connect to the outside. Window parts and fonts are inside the plugin.
-- Everything can be used with the keyboard alone. Unless text is being typed, keys are handed back to the DAW (so the space bar for playback is not taken away). How far this works has to be tested in each DAW (not confirmed).
+- Everything can be used with the keyboard alone. Unless text is being typed or a screen reader is at work in the window, keys are handed back to the DAW (so the space bar for playback is not taken away). How far this works has to be tested in each DAW (not confirmed).
 
 ### 11.1 The light window
 
@@ -610,14 +625,21 @@ Pressing a button is the same (`next()` in `src/view/button.rs`). It decides onl
   <img src="images/figures/press-en-light.svg" width="760" alt="Down the side, seven things: pressed with a finger, Enter pressed, kept pressed, released, leaving or the window hiding, 0.9 seconds passing, and the product finishing its work. Across, the two situations of a button that decides on release and the four of a button that decides when held. All 42 cells hold the next situation and whether it decides. A press is not lost if the product finishes at that very moment">
 </picture>
 
-The keys of the keyboard are in one table too (`next()` in `src/window/focus.rs`). In a DAW, the space bar and the rest belong to the DAW, so the window takes them only while something is typed. In a program of its own, whatever the frame gets belongs to the window in it:
+The keys of the keyboard are in one table too (`next()` in `src/window/focus.rs`). In a DAW, the space bar and the rest belong to the DAW, so the window takes them only while something is typed, or while a screen reader that brought them there is at work. In a program of its own, whatever the frame gets belongs to the window in it:
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="images/figures/focus-en-dark.svg">
-  <img src="images/figures/focus-en-light.svg" width="760" alt="Where the keys of the keyboard go. Across, two situations in a DAW and four as a program of its own. Down the side, six things that happen. In a DAW, the window takes the keys only while something is typed, and returns them. As a program, it takes all that the frame gets. If the frame had them first, it takes them once it is shown. When the window is closed, it stops the typing and returns the keys">
+  <img src="images/figures/focus-en-light.svg" width="760" alt="Where the keys of the keyboard go. Across, two situations in a DAW and four as a program of its own. Down the side, seven things that happen. In a DAW, the window takes the keys only while something is typed or a screen reader has brought them, and returns them. As a program, it takes all that the frame gets. If the frame had them first, it takes them once it is shown. If the system brought the keys for a screen reader that does not need them, it returns them too. When the window is closed, it stops the typing and returns the keys">
 </picture>
 
 There are only so many situations a window and a system can be in together, so a test visits all of them, however long the way, and shows the shortest way to one that is wrong. The keys must never end up in a frame that has no use for them, nor in a window that nobody sees.
+
+When the mouse has rested on a part for 0.7 seconds, the `help` of the part comes up along the edge of the window. It never covers the part itself, and it is gone as soon as the part is used (`next()` in `src/view/note.rs`):
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="images/figures/help-en-dark.svg">
+  <img src="images/figures/help-en-light.svg" width="760" alt="Down the side, four things: the mouse moves on the part, rests for 0.7 seconds, the part is pressed, turned with the wheel or moved with a key, and the mouse leaves or goes to another part. Across, four situations: nothing, waiting, shown, and after use. All 16 cells hold the next situation. After use it stays away until the mouse has left the part">
+</picture>
 
 ### 11.2 The look
 
@@ -641,6 +663,23 @@ Out of 3 proposals shown as images, the one drawn with lines only was chosen. It
 
 **The window is kept as formulas and numbers, not as a picture.** No picture of the whole window is held in memory. When a value changes, only the 16×16 pixel tiles that change are computed from the formulas and handed to the OS. A test makes sure that a picture painted piece by piece is the same, to the pixel, as one painted from scratch.
 
+### 11.3 In a window of another program
+
+A program with a window of its own can show the same parts (`volund::surface`, spec chapter 26), and a page in a browser can, too:
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="images/figures/surface-en-dark.svg">
+  <img src="images/figures/surface-en-light.svg" width="760" alt="Your program has the window, the clock and the events. When something happens, it tells the surface. It asks whether the part still moves: if so, once more for the next picture, and if not, there is nothing to do until something happens. Only what changed is painted. A window of yours and a canvas in a browser show the same picture">
+</picture>
+
+| Question | Answer | Reason |
+| --- | --- | --- |
+| Whose are the window, the clock and the events | The program's. `Surface` has one part and its picture, and never calls back | Every toolkit and every browser has its own. Nothing has to be agreed on but numbers |
+| What is promised | `volund::surface` and `volund::draw`. The rest of `src/view/` stays inside | The window of a product is free to change. What a program needs is what a part of your own in a product already uses |
+| What is built | Only the parts and how they are drawn, with `default-features = false`. The sound, the formats and the windows are left out | In a program, the math functions of VOLUND (D16) would otherwise take the place of those of the system: a test found other numbers in code that has nothing to do with VOLUND. In a browser, chapter 7 cannot be promised: a browser has other rules for very small numbers, and a panic ends the page. So the sound is left out instead of its tests being relaxed. The sound in a browser is [#58](https://github.com/kajisho5/volund/issues/58) |
+| Where the letters come from in a browser | VOLUND has those of Europe. The program gives the file of a typeface for the others (`add_typeface()`) | A page cannot read the typefaces of the computer, and VOLUND does not bring a typeface of several megabytes that nobody asked for |
+| How is it kept the same | A test builds the example outside of the repository, as a program and for a browser, and compares 8 pictures | Not one value of a pixel differs |
+
 ## 12. Checks
 
 | Group | Number | Examples |
@@ -658,7 +697,7 @@ Out of 3 proposals shown as images, the one drawn with lines only was chosen. It
 - **The sound of songs from previous versions is protected.** At every release, songs and fingerprints of their sound are kept. If a change alters the sound of earlier songs it stops, and if you meant it, a person approves. Because the sound is bit-identical on every OS (chapter 7), one record works everywhere.
 - **The checks themselves are checked.** Each has an example that is broken on purpose. If it is not found, that is a failure of VOLUND.
 
-With the 3 checks of chapter 14 (S22, F06, F07) there will be 54. They are added when they are made.
+With the 3 checks of chapter 14 (S22, F06, F07) there will be 55. They are added when they are made.
 
 Many of these found real bugs in the products VOLUND grew out of (confirmed). Examples: endless loops on abnormal values, reverb that remains after a stop, results that change with every export, races that appear only on macOS on ARM.
 
@@ -718,7 +757,7 @@ What cannot be put in a table, such as a device that behaves differently from wh
 | What you gain | Why |
 | --- | --- |
 | People have less to fix | The AI checks the sound as numbers and the window as images, and fixes things before handing over |
-| Quality holds even if an AI does the work | Whoever makes it, the same 51 checks stop it. Relaxed limits leave a record |
+| Quality holds even if an AI does the work | Whoever makes it, the same 52 checks stop it. Relaxed limits leave a record |
 | More people can make plugins (estimate) | They can describe the sound they want in words and decide by looking at what was measured |
 | No dependence on a particular AI | The way in is ordinary commands and JSON. The connection also follows a widely used common standard (MCP) |
 
@@ -958,7 +997,7 @@ As of 2026-12-25:
 | Stage | Done | Still to do |
 | --- | --- | --- |
 | 1 Skeleton | Everything, also with the DSP in C, C++ or Zig (specification 6.9). On 6 machines from GitHub (Windows, macOS and Linux, each on x86-64 and ARM64), the 2 examples and the example in the guide are built, pass both official validators, and sound bit-identical (G17). A Linux PC builds for Windows, macOS and Linux in one go | Running in DAWs on Windows and macOS. Building for the other systems on Windows and macOS PCs. Checking what Linux made on real Windows and macOS (G16) |
-| 2 Checks | `temper` (40 of 51 checks) and 43 examples broken on purpose. It stops when the sound of songs from previous versions changes. `look`. `listen` | `mcp`, the task collection, the remaining checks, all of chapter 14 |
+| 2 Checks | `temper` (41 of 52 checks) and 46 examples broken on purpose. It stops when the sound of songs from previous versions changes. `look`. `listen` | `mcp`, the task collection, the remaining checks, all of chapter 14 |
 | 3 AU and AAX | The AU interface. A Linux PC can build AU for the Mac. auval passes with every template on 2 Macs from GitHub, one with Apple silicon and one with Intel | Testing in DAWs on a real Mac. All of AAX |
 | 4 Speed, weight, latency | Replay memory (the part in RAM). It was made early to make sure that the promises of the API are enough. Instruments, and effects that receive notes. 36 DSP parts; those with latency also have a way of working with a latency of 0. The light window with the standard layout (CLAP, VST3 and AU; it opened and worked in Ardour on Linux), with 27 looks for the controls and 15 for the meters | The part on the SSD, managing the total of all plugins, opening the window in DAWs on Windows and macOS, the remaining parts, the recording switch, a convolution part |
 
@@ -991,7 +1030,7 @@ Two promises hold for rows 3 and 4, because breaking them later would break the 
 | --- | --- |
 | The additions for AAX are not accepted by the original project | They are kept as patches. Each has a check and is tested at every update |
 | Problems appear that only show in the real Pro Tools | Stage 3 comes early |
-| It is a lot for one person to maintain | The promised API is limited to 4 files in `src/` (`lib.rs`, `effect.rs`, `params.rs`, `memory.rs`). There is no promise of compatibility before 1.0 |
+| It is a lot for one person to maintain | The promised API is limited to what `lib.rs`, `effect.rs`, `params.rs`, `memory.rs` and `surface.rs` in `src/` show. There is no promise of compatibility before 1.0 |
 | The list of OS functions has to be maintained | Even if a new Rust uses a name that is not in the list, it can be inferred and built, with a warning. The list is made again from the names the standard library uses |
 | The math functions have to be maintained | Changes in those of the OS have no effect. After a change, the test that goes through every f32 input is run |
 | The original code base has not been tested in real DAWs | From stage 3 on, every stage is tested in DAWs and recorded |

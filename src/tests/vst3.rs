@@ -1629,3 +1629,78 @@ fn vst3_tells_how_far_back_to_start() {
     super::history::history_is_told(history, || host.start(48000.0), || host.stop());
     call!(past => unknown.release());
 }
+
+// ---- Several outputs and side-chains ---------------------------------------------
+
+/// One block with every bus
+fn every_bus(host: &mut Host, inputs: &[&Audio], outs: &mut [Audio], at: usize, frames: usize) {
+    let mut from: Vec<_> = inputs.iter().map(|x| x.0.each_ref().map(|c| c[at..].as_ptr().cast_mut())).collect();
+    let mut to: Vec<_> = outs.iter_mut().map(|x| x.0.each_mut().map(|c| c[at..].as_mut_ptr())).collect();
+    let mut inputs: Vec<_> = from.iter_mut().map(|x| bus(2, x.as_mut_ptr())).collect();
+    let mut outputs: Vec<_> = to.iter_mut().map(|x| bus(2, x.as_mut_ptr())).collect();
+    host.process(&mut abi::ProcessData {
+        input_count: inputs.len() as i32, output_count: outputs.len() as i32, inputs: inputs.as_mut_ptr(), outputs: outputs.as_mut_ptr(), ..blank(frames as i32)
+    });
+}
+
+#[test]
+fn vst3_every_output_gets_its_own_sound() {
+    for cut in ports::CUTS {
+        for on in [[true, true], [false, true], [true, false], [false, false]] {
+            let mut host = Host::new(product_of::<ports::Kit>(&ports::KIT), &[]);
+            host.stop();
+            for (i, on) in on.into_iter().enumerate() {
+                assert_eq!(call!(host.component => activate_bus(abi::AUDIO, abi::OUTPUT, i as i32 + 1, on.into())), Answer::OK);
+            }
+            host.start(48000.0);
+            let mut outs = [0; 3].map(|_| Audio::noise(6000));
+            for at in (0..6000).step_by(cut) {
+                every_bus(&mut host, &[], &mut outs, at, cut.min(6000 - at));
+            }
+            let want = ports::expected(on, 6000);
+            assert_eq!([0, 1, 2].map(|k| outs[k].differs_at(&want[k])), [None; 3], "{on:?}, {cut} at a time");
+        }
+    }
+}
+
+#[test]
+fn vst3_every_sidechain_arrives() {
+    let all = [1, 2, 3, 4].map(|seed| Audio::noise_of(3000, 0.1, seed));
+    for on in [[true, true], [false, true], [true, false], [false, false]] {
+        let mut host = Host::new(product_of::<ports::Keys>(&ports::KEYS), &[]);
+        host.stop();
+        for (i, on) in on.into_iter().enumerate() {
+            assert_eq!(call!(host.component => activate_bus(abi::AUDIO, abi::INPUT, i as i32 + 2, on.into())), Answer::OK);
+        }
+        host.start(48000.0);
+        let mut out = [Audio::new(3000)];
+        for at in (0..3000).step_by(511) {
+            every_bus(&mut host, &all.each_ref(), &mut out, at, 511.min(3000 - at));
+        }
+        assert_eq!((ports::PLUGGED.get(), out[0].differs_at(&ports::keyed(&all, on))), (on, None));
+    }
+}
+
+#[test]
+fn vst3_further_buses_are_listed_and_follow_the_main_one() {
+    let host = Host::new(product_of::<ports::Kit>(&ports::KIT), &[]);
+    let list = |host: &Host, direction| {
+        let info = |i| ask::<abi::BusInfo>(|to| call!(host.component => bus_info(abi::AUDIO, direction, i, to))).unwrap();
+        let count = call!(host.component => bus_count(abi::AUDIO, direction));
+        assert!(ask::<abi::BusInfo>(|to| call!(host.component => bus_info(abi::AUDIO, direction, count, to))).is_none());
+        (0..count).map(info).map(|x| (String::from_utf16_lossy(&x.name).trim_end_matches('\0').to_string(), x.channels, x.kind, x.flags)).collect::<Vec<_>>()
+    };
+    let row = |name: &str, kind| (name.to_string(), 2, kind, if kind == 0 { abi::IS_DEFAULT_ACTIVE } else { 0 });
+    assert_eq!(list(&host, abi::OUTPUT), [row("Output", 0), row("Snare", 1), row("Hat", 1)]);
+    let keys = Host::new(product_of::<ports::Keys>(&ports::KEYS), &[]);
+    assert_eq!(list(&keys, abi::INPUT), [row("Input", 0), row("Sidechain", 1), row("Bass", 1), row("Voice", 1)]);
+
+    host.stop();
+    let arrange = |outs: &mut [u64]| call!(host.processor => set_bus_arrangements(null_mut(), 0, outs.as_mut_ptr(), outs.len() as i32));
+    assert_eq!(arrange(&mut [abi::MONO, abi::STEREO, abi::MONO]), Answer::NO);
+    assert_eq!(arrange(&mut [abi::MONO]), Answer::NO);
+    assert_eq!(arrange(&mut [abi::MONO, abi::MONO, abi::NO_SPEAKERS]), Answer::OK);
+    assert_eq!(ask(|to| call!(host.processor => bus_arrangement(abi::OUTPUT, 2, to))), Some(abi::MONO));
+    assert_eq!(arrange(&mut [abi::STEREO; 3]), Answer::OK);
+    host.start(48000.0);
+}

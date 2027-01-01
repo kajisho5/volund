@@ -3,7 +3,7 @@
 use crate::window::focus::{Do, Home, Keys, Turn, next};
 
 pub(super) const KEYS: [Keys; 4] = [Keys::Out, Keys::Early, Keys::Away, Keys::Here];
-pub(super) const TURNS: [Turn; 6] = [Turn::Frame, Turn::Show, Turn::Write, Turn::Rest, Turn::Gone, Turn::Leave];
+pub(super) const TURNS: [Turn; 7] = [Turn::Frame, Turn::Show, Turn::Write, Turn::Rest, Turn::Brought, Turn::Gone, Turn::Leave];
 
 #[test]
 fn focus_promises_of_the_table() {
@@ -12,7 +12,7 @@ fn focus_promises_of_the_table() {
             for turn in TURNS {
                 let (to, act) = next(home, keys, turn);
                 let what = format!("{home:?}, {keys:?}, {turn:?} → {to:?}, {act:?}");
-                assert_eq!(act == Do::Take, to == Keys::Here && (keys != Keys::Here || (home, turn) == (Home::Frame, Turn::Frame)), "it has the keys only after taking them: {what}");
+                assert_eq!(act == Do::Take, turn != Turn::Brought && to == Keys::Here && (keys != Keys::Here || (home, turn) == (Home::Frame, Turn::Frame)), "it has the keys only after taking them: {what}");
                 assert!(!matches!(act, Do::Back | Do::Quit) || keys == Keys::Here, "nobody gives back what it does not have: {what}");
                 assert!(turn != Turn::Show || !matches!(to, Keys::Out | Keys::Early), "once it is shown, no keys wait in the frame: {what}");
                 assert!(home != Home::Daw || act != Do::Take || turn == Turn::Write, "in a DAW, only typing takes the keys: {what}");
@@ -38,6 +38,7 @@ struct System {
     news: bool,    // the window has not been told yet that they are gone
     shown: bool,
     typing: bool,
+    asked: bool, // a screen reader asked for something, and the window has not looked yet
     keys: Keys,
 }
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -48,9 +49,10 @@ enum Event {
     Leave,
     Ask, // a number or a name is about to be typed
     Done,
+    Reader, // a screen reader changes something, and the system brings the keys for it
     Beat,
 }
-const EVENTS: [Event; 7] = [Event::Come, Event::Go, Event::Show, Event::Leave, Event::Ask, Event::Done, Event::Beat];
+const EVENTS: [Event; 8] = [Event::Come, Event::Go, Event::Show, Event::Leave, Event::Ask, Event::Done, Event::Reader, Event::Beat];
 
 impl System {
     fn moves(&mut self, to: Place) {
@@ -80,15 +82,29 @@ impl System {
                 self.turn(Turn::Show);
             }
             Event::Leave => {
+                if self.place == Place::Window {
+                    self.turn(Turn::Brought);
+                }
                 self.turn(Turn::Leave);
                 self.shown = false;
             }
             Event::Ask => self.typing |= self.shown,
             Event::Done => self.typing = false,
+            Event::Reader if self.shown => {
+                // The window is told where the keys were, whoever brings them
+                if self.place != Place::Window {
+                    (self.before, self.place) = (self.place, Place::Window);
+                }
+                self.asked = true;
+            }
+            Event::Reader => {}
             Event::Beat => {
                 // The news is looked up, because the keys may have come back since
                 if std::mem::take(&mut self.news) && self.place != Place::Window {
                     self.turn(Turn::Gone);
+                }
+                if std::mem::take(&mut self.asked) && self.place == Place::Window {
+                    self.turn(Turn::Brought);
                 }
                 if self.shown {
                     self.turn(if self.typing { Turn::Write } else { Turn::Rest });
@@ -104,7 +120,7 @@ impl System {
 #[test]
 fn focus_every_situation_in_a_system() {
     for home in [Home::Daw, Home::Frame] {
-        let start = System { home, place: Place::Elsewhere, before: Place::Elsewhere, news: false, shown: false, typing: false, keys: Keys::Out };
+        let start = System { home, place: Place::Elsewhere, before: Place::Elsewhere, news: false, shown: false, typing: false, asked: false, keys: Keys::Out };
         let mut all = vec![(start, Vec::new())];
         let mut typed = 0;
         for n in 0.. {

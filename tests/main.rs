@@ -27,6 +27,7 @@ mod repeat;
 mod scene;
 mod strict;
 mod suite;
+mod surface;
 mod temper;
 #[cfg(target_os = "linux")]
 mod terminal;

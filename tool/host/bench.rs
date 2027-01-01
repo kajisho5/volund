@@ -1,7 +1,7 @@
 //! The workbench of the checks: puts the same sound and the same knob movements through the plug-in under many conditions
 
 use super::look;
-use super::plugin::{Block, CHANNELS, Done, Finger, Key, Module, Param, Plugin, Point, Stop, Transport};
+use super::plugin::{Block, CHANNELS, Done, Face, Finger, Key, Module, Param, Plugin, Point, Stop, Transport};
 use crate::text::say;
 use super::watch::thread_time;
 use std::cell::RefCell;
@@ -59,7 +59,11 @@ impl Sound {
         self.peak(0..self.frames())
     }
     fn part(&self, at: usize, frames: usize) -> [&[f32]; CHANNELS] {
-        std::array::from_fn(|c| self.channels.get(c).map_or(&[][..], |x| &x[at..at + frames]))
+        self.part_from(0, at, frames)
+    }
+    /// The channels from number `first` on
+    fn part_from(&self, first: usize, at: usize, frames: usize) -> [&[f32]; CHANNELS] {
+        std::array::from_fn(|c| self.channels.get(first + c).map_or(&[][..], |x| &x[at..at + frames]))
     }
 }
 
@@ -152,7 +156,7 @@ pub type Values = Vec<f64>;
 #[derive(Clone)]
 pub struct Take {
     pub input: Sound,
-    pub side: Sound, // if empty, no sidechain is connected
+    pub side: Sound, // if empty, no sidechain is connected. The channels of the first one, then those of the others. One without channels here is not connected
     pub keys: Vec<Key>, // the notes to play, in the order of time
     pub curves: Vec<Curve>,
     pub exact: bool, // knobs that jump do so at their own sample, also in CLAP. For curves that only jump
@@ -313,7 +317,9 @@ pub fn play_in(p: &mut dyn Plugin, take: &Take, blocks: &[usize]) -> Done<Sound>
 /// The sound that came out, and the time spent in process() alone
 pub fn timed(p: &mut dyn Plugin, take: &Take, blocks: &[usize]) -> Done<(Sound, u64)> {
     let total = take.input.frames();
-    let mut out = Sound::silence(p.face().channels, total);
+    let &Face { channels, side_channels, more_outs, more_sides, plugged: [outs_on, sides_on], .. } = p.face();
+    // the outputs after the main one come after its channels. When all of them are off, only the main one is there
+    let mut out = Sound::silence(channels * if outs_on == 0 { 1 } else { 1 + more_outs }, total);
     let mut automation = Automation::new(&take.curves, p.draws_lines() || take.exact, take.from);
     let (mut points, mut keys, mut spent, mut at) = (Vec::new(), Vec::new(), 0, 0);
     let mut left = &take.keys[..];
@@ -328,12 +334,24 @@ pub fn timed(p: &mut dyn Plugin, take: &Take, blocks: &[usize]) -> Done<(Sound, 
         keys.extend(now.iter().map(|key| Key { time: key.time - at, ..*key }));
         left = later;
         let mut output = <[&mut [f32]; CHANNELS]>::default();
-        output.iter_mut().zip(&mut out.channels).for_each(|(to, x)| *to = &mut x[at..at + frames]);
+        let mut lanes = out.channels.iter_mut().map(|x| &mut x[at..at + frames]);
+        output.iter_mut().zip(lanes.by_ref().take(channels)).for_each(|(to, x)| *to = x);
+        let outs = (0..more_outs).map(|i| {
+            let mut out = <[&mut [f32]; CHANNELS]>::default();
+            out.iter_mut().zip(lanes.by_ref().take(channels)).for_each(|(to, x)| *to = x);
+            (outs_on >> i & 1 != 0).then_some(out)
+        });
+        let sides = (0..more_sides).map(|i| {
+            let first = side_channels + i * channels;
+            (sides_on >> i & 1 != 0 && take.side.channels.len() >= first + channels).then(|| take.side.part_from(first, at, frames))
+        });
         let block = Block {
             frames,
             input: take.input.part(at, frames),
             side: (!take.side.channels.is_empty()).then(|| take.side.part(at, frames)),
             output,
+            more_sides: sides.collect(),
+            more_outs: outs.collect(),
             points: &points,
             keys: &keys,
             transport: (take.transport)(take.from + at as i64),
@@ -355,6 +373,10 @@ pub struct Bench<'a> {
     pub params: Vec<Param>,
     pub channels: usize,
     pub side_channels: usize,
+    pub more_outs: usize,  // outputs after the main one
+    pub more_sides: usize, // side-chains after the first one
+    /// Whether everything after the main output and the first side-chain is off, as in most hosts at first. Then the product puts all its sound on the main output
+    pub folded: bool,
     pub inputs: usize, // audio inputs. 0 for an instrument
     pub notes: bool,
     pub sends: bool,  // it sends notes
@@ -377,6 +399,9 @@ impl<'a> Bench<'a> {
             module,
             channels,
             side_channels,
+            more_outs: p.face().more_outs,
+            more_sides: p.face().more_sides,
+            folded: false,
             inputs,
             notes,
             sends,
@@ -413,6 +438,14 @@ impl<'a> Bench<'a> {
         Ok(bench)
     }
 
+    /// Every output after the main one, for [`Plugin::plug`]
+    pub fn all_outs(&self) -> u32 {
+        (1 << self.more_outs) - 1
+    }
+    /// The same for the side-chains after the first one
+    pub fn all_sides(&self) -> u32 {
+        (1 << self.more_sides) - 1
+    }
     pub fn rate(&self) -> f64 {
         self.options.rate
     }
@@ -441,7 +474,10 @@ impl<'a> Bench<'a> {
     }
 
     pub fn create(&self) -> Done<Box<dyn Plugin + 'a>> {
-        let p = self.module.create()?;
+        let mut p = self.module.create()?;
+        if self.more_outs + self.more_sides > 0 {
+            if self.folded { p.plug(0, 0) } else { p.plug(self.all_outs(), self.all_sides()) }
+        }
         if let Some(it) = p.face().inspector {
             // SAFETY: the interface exists until the plug-in is gone
             unsafe { (it.as_ref().patient)(it.as_ref().this, self.patient.into()) };
@@ -500,7 +536,7 @@ impl<'a> Bench<'a> {
     /// Plays from sample `from` of the song, at tempo 120. If there is a sidechain input, other noise is connected to it (silent wherever the input is silent).
     /// For a product that receives notes, plays where the input sounds, and releases all of them where it becomes silent
     pub fn take_from(&self, input: Sound, from: i64) -> Take {
-        let mut side = Sound::noise(self.side_channels, input.frames(), 1000);
+        let mut side = Sound::noise(self.side_channels + self.more_sides * self.channels, input.frames(), 1000);
         for i in (0..side.frames()).filter(|i| input.channels.iter().all(|x| x[*i] == 0.0)) {
             side.channels.iter_mut().for_each(|x| x[i] = 0.0);
         }

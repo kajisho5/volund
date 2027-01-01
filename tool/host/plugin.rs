@@ -88,6 +88,8 @@ pub struct Block<'a> {
     pub input: [&'a [f32]; CHANNELS],
     pub side: Option<[&'a [f32]; CHANNELS]>, // None if it is not connected
     pub output: [&'a mut [f32]; CHANNELS],
+    pub more_sides: Vec<Option<[&'a [f32]; CHANNELS]>>, // those after the first one
+    pub more_outs: Vec<Option<[&'a mut [f32]; CHANNELS]>>, // those after the main one. None if it is switched off
     pub points: &'a [Point], // in the order of time
     pub keys: &'a [Key],     // in the order of time
     pub transport: Transport,
@@ -103,6 +105,9 @@ pub struct Face {
     pub notes: bool,   // is there an input for notes?
     pub sends: bool,   // is there an output for notes?
     pub side_channels: usize, // 0 if there is no sidechain input
+    pub more_outs: usize,  // outputs after the main one. They have as many channels as the main one
+    pub more_sides: usize, // side-chains after the first one. The same
+    pub plugged: [u32; 2], // which of more_outs and of more_sides are switched on, one bit for each
     pub history: Option<NonNull<History>>, // the same
     pub inspector: Option<NonNull<Inspector>>, // None if it was not made with VOLUND
 }
@@ -125,6 +130,8 @@ pub trait Plugin {
 
     /// Changes the number of channels going in. `connected` is whether the sidechain is connected. false if it is not accepted
     fn layout(&mut self, channels: usize, side_channels: usize, connected: bool) -> Done<bool>;
+    /// Switches the outputs after the main one and the side-chains after the first one on and off, one bit for each, while it is stopped. `Bench::create()` does this
+    fn plug(&mut self, outs: u32, sides: u32);
     /// Puts in the values of all the knobs while it is stopped
     fn set(&mut self, values: &[f64]);
     fn start(&mut self, rate: f64, max_frames: usize, offline: bool) -> bool;

@@ -417,6 +417,22 @@ fn history(&self, _: &Params) -> Option<usize> {
     Some(self.line.len())  // the output is made of the last line.len() samples, and of nothing else
 }"""
 
+[S24]
+title = ["追加の出力かサイドチェーンの入り切りで、音が壊れるか消える", "Switching a further output or side-chain breaks or loses a sound"]
+why = [
+  "[[output]] と [[sidechain]] は、DAW が 1 つずつ入れたり切ったりする。はじめは本線しか開かない DAW が多く、b.out() が None のときに何もしないと、その太鼓だけ聞こえない。切った出力の音を、ほかの追加の出力へ回すと、そのトラックの音が変わる。何もつながないサイドチェーンは、None で来るホストと、無音で来るホストがある。",
+  "Hosts switch each [[output]] and [[sidechain]] on and off. Many open only the main output at first, so a drum that does nothing when b.out() is None cannot be heard. If its sound goes to another further output instead, the sound of that track changes. A side-chain with nothing connected arrives as None in some hosts and as silence in others.",
+]
+fix = [
+  "音は b.add_to(&p.snare, i, [l, r]) で足す。切られていれば、本線へ足される。b.key() が None なら、無音として扱う。",
+  "Add the sound with b.add_to(&p.snare, i, [l, r]). If the output is off, it goes to the main one. If b.key() is None, treat it as silence.",
+]
+example = """
+for i in 0..b.frames() {
+    b.add_to(&p.snare, i, self.snare.next());
+    // in an effect: let bass = b.key_both(&p.bass, i).unwrap_or_default();
+}"""
+
 [S19]
 title = ["窓のボタンを押したあとの動きがおかしい", "Pressing a button in the window does not work as it should"]
 why = [

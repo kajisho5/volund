@@ -3,10 +3,11 @@
 pub mod abi;
 mod view;
 
-use super::{Member, Members, HISTORY, History, REPLAY_SWITCH, ReplaySwitch, Unit, apart, complain, hush, list};
+use super::{HISTORY, History, Member, Members, REPLAY_SWITCH, ReplaySwitch, Switches, Unit, apart, complain, hush, list};
 use crate::effect::PedalKind;
 use crate::glue::{Curve, ParamInfo, PluginInfo, WINDOW};
 use crate::runtime::denormals::NoDenormals;
+use crate::runtime::ports::Further;
 use crate::runtime::engine::{Io, Place};
 use crate::runtime::inspect::{INSPECTOR, Inspector};
 use crate::runtime::instance::{ASK_DIRTY, ASK_REPORT, ASK_RESTART, Instance, Product, Stage, catch_panics, lock, shielded};
@@ -475,7 +476,7 @@ struct Component {
     main: AtomicUsize,        // the id of the main thread
     edited: Box<[AtomicBool]>, // of the values the product decided, the ones not yet told with performEdit()
     edits: AtomicBool,        // whether there are any of them
-    side_on: AtomicBool,      // whether the side-chain is connected. In VST3, all buses are inactive at first
+    on: Switches,             // In VST3, all buses are switched off at first. The main ones are not looked at
     used: AtomicBool,         // whether anything has been processed since the sound was started
     rate: AtomicU64,          // the bits of an f64
 }
@@ -518,7 +519,7 @@ impl Component {
             main: AtomicUsize::new(thread::id()),
             edited: (0..params).map(|_| AtomicBool::new(false)).collect(),
             edits: AtomicBool::new(false),
-            side_on: AtomicBool::new(false),
+            on: Switches::new(false),
             used: AtomicBool::new(false),
             rate: AtomicU64::new(48000.0_f64.to_bits()),
         }));
@@ -575,13 +576,14 @@ impl Component {
         }
     }
 
-    fn channels(&self, index: i32) -> usize {
-        if index == 0 { self.unit.it.main_channels() } else { self.unit.it.side_channels() }
+    fn channels(&self, input: bool, index: i32) -> usize {
+        if input && index == 1 { self.unit.it.side_channels() } else { self.unit.it.main_channels() }
     }
     fn buses(&self, media: i32, direction: i32) -> i32 {
         match media {
             abi::AUDIO if direction == abi::INPUT && self.unit.it.info().instrument => 0,
-            abi::AUDIO if direction == abi::INPUT && self.unit.it.info().sidechain => 2,
+            abi::AUDIO if direction == abi::INPUT && self.unit.it.info().sidechain => 2 + self.unit.it.info().sidechains.len() as i32,
+            abi::AUDIO if direction == abi::OUTPUT => 1 + self.unit.it.info().outputs.len() as i32,
             abi::AUDIO => 1,
             abi::EVENT if direction == abi::INPUT => self.unit.it.info().notes.into(),
             abi::EVENT => self.unit.it.info().sends.into(),
@@ -681,11 +683,14 @@ impl Component {
         unsafe {
             let sound = |b: &abi::BusBuffers| list(b.buffers.cast::<*const f32>().cast_const(), b.channels.max(0) as usize);
             let inputs = list(d.inputs.cast_const(), d.input_count.max(0) as usize);
-            let side = inputs.get(1).filter(|_| self.side_on.load(Ordering::Relaxed));
+            let side = inputs.get(1).filter(|_| self.on.is_on(true, 1));
             let output = d.outputs.cast_const().as_ref().filter(|_| d.output_count > 0).copied();
             let outs = output.map_or(&[][..], |b| list(b.buffers.cast_const(), b.channels.max(0) as usize));
             let mut left = [null_mut(); 2];
-            let io = Io::new(inputs.first().map_or(&[], sound), side.map_or(&[], sound), apart(outs, frames, &mut left));
+            let outs = apart(outs, frames, &mut left);
+            let io = Io::new(inputs.first().map_or(&[], sound), side.map_or(&[], sound), outs);
+            let mut further = None; // it is large, so it is only filled for those that use it
+            let io = io.with(if it.has_further() { Some(self.further(d, outs, further.insert(Further::NOTHING))) } else { None });
 
             let run = |stage: &mut Stage, mut from, to| {
                 while from < to {
@@ -726,7 +731,35 @@ impl Component {
             if let Some(b) = output {
                 (&raw mut (*d.outputs).silence).write(if stage.has_sounded() { 0 } else { all_silent(b.channels) });
             }
+            for i in 1..further.as_ref().map_or(0, |_| d.output_count.max(0) as usize) {
+                (&raw mut (*d.outputs.add(i)).silence).write(0);
+            }
         }
+    }
+
+    /// The buses after the main output and the first side-chain
+    ///
+    /// # Safety
+    /// The same as [`Component::process`]
+    #[inline(never)]
+    unsafe fn further<'a>(&self, d: &abi::ProcessData, main: &[*mut f32], to: &'a mut Further) -> &'a Further {
+        let (it, frames) = (&self.unit.it, d.frames.max(0) as usize);
+        // SAFETY: as the caller promised. Further::out() leaves out what would overlap
+        unsafe {
+            for (i, bus) in list(d.outputs.cast_const(), d.output_count.max(0) as usize).iter().skip(1).take(it.info().outputs.len()).enumerate() {
+                let places = list(bus.buffers.cast_const(), bus.channels.max(0) as usize);
+                hush(places, frames); // one that is switched off is silent, too
+                if self.on.is_on(false, i + 1) {
+                    to.out(i, places, it.main_channels(), main, frames);
+                }
+            }
+            for (i, bus) in list(d.inputs.cast_const(), d.input_count.max(0) as usize).iter().skip(2).take(it.info().sidechains.len()).enumerate() {
+                if self.on.is_on(true, i + 2) {
+                    to.side(i, list(bus.buffers.cast::<*const f32>().cast_const(), bus.channels.max(0) as usize));
+                }
+            }
+        }
+        to
     }
 
     /// Tells the host the notes the product sent. `last` is the last sample of the block
@@ -931,12 +964,19 @@ methods! {
 
     fn bus_count(me, media: i32, direction: i32) -> i32 { me.buses(media, direction) }
     fn bus_info(me, media: i32, direction: i32, index: i32, to: *mut abi::BusInfo) -> Answer {
-        let side = index != 0;
+        let (info, side, input) = (me.unit.it.info(), index != 0, direction == abi::INPUT);
+        let name = match index {
+            _ if media == abi::EVENT => "Notes",
+            0 => if input { "Input" } else { "Output" },
+            1 if input => "Sidechain",
+            2.. if input => info.sidechains.get(index as usize - 2).map_or("", |port| port.name),
+            _ => info.outputs.get((index as usize).wrapping_sub(1)).map_or("", |port| port.name),
+        };
         let info = (0..me.buses(media, direction)).contains(&index).then(|| abi::BusInfo {
             media,
             direction,
-            channels: if media == abi::EVENT { 16 } else { me.channels(index) as i32 },
-            name: wide(if media == abi::EVENT { "Notes" } else if side { "Sidechain" } else if direction == abi::INPUT { "Input" } else { "Output" }),
+            channels: if media == abi::EVENT { 16 } else { me.channels(input, index) as i32 },
+            name: wide(name),
             kind: side.into(),
             flags: if side { 0 } else { abi::IS_DEFAULT_ACTIVE },
         });
@@ -947,8 +987,8 @@ methods! {
         if !(0..me.buses(media, direction)).contains(&index) {
             return Answer::INVALID;
         }
-        if index == 1 {
-            me.side_on.store(on != 0, Ordering::Relaxed);
+        if media == abi::AUDIO && index > 0 {
+            me.on.set(direction == abi::INPUT, index as usize, on != 0);
         }
         Answer::OK
     }
@@ -958,11 +998,17 @@ methods! {
         }
         // SAFETY: as written above
         let (inputs, outputs) = unsafe { (list(inputs.cast_const(), input_count as usize), list(outputs.cast_const(), output_count as usize)) };
-        if let (true, &[], &[output]) = (me.unit.it.info().instrument, inputs, outputs) {
+        // The buses after the main output and the first side-chain have as many channels as the main output
+        let fits = |list: &[u64], main: u64| list.iter().all(|one| [main, abi::NO_SPEAKERS].contains(one));
+        let &[output, ref outs @ ..] = outputs else { return Answer::NO };
+        if [input_count, output_count] != [abi::INPUT, abi::OUTPUT].map(|direction| me.buses(abi::AUDIO, direction)) || !fits(outs, output) {
+            return Answer::NO;
+        }
+        if inputs.is_empty() {
             return me.unit.it.layout(channels_of(output), 0).into();
         }
-        let (&[main, ref rest @ ..], &[output]) = (inputs, outputs) else { return Answer::NO };
-        if input_count != me.buses(abi::AUDIO, abi::INPUT) || main != output {
+        let &[main, ref rest @ ..] = inputs else { return Answer::NO };
+        if main != output || !fits(rest.get(1..).unwrap_or_default(), main) {
             return Answer::NO;
         }
         let side = match rest {
@@ -975,7 +1021,7 @@ methods! {
     fn bus_arrangement(me, direction: i32, index: i32, to: *mut u64) -> Answer {
         let known = (0..me.buses(abi::AUDIO, direction)).contains(&index);
         // SAFETY: as written above
-        unsafe { give(to, known.then(|| speakers(me.channels(index)))) }
+        unsafe { give(to, known.then(|| speakers(me.channels(direction == abi::INPUT, index)))) }
     }
 
     // ---- Start and end ----

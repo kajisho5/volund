@@ -1,6 +1,5 @@
 //! The contract of one part. It holds its own value and movement, and lists what to draw. Independent of the OS window: only touches and time decide
 
-use crate::glue::ParamInfo;
 use crate::view::canvas::{Canvas, TILE};
 use crate::view::line::{Point, at};
 use crate::view::sheet::{Sheet, Theme};
@@ -70,45 +69,6 @@ pub struct Change<'a> {
     pub late: usize,
 }
 
-/// A parameter that a part of your own moves (`params` of a `[[place]]`). Its values run from 0 to 1, like the way of a knob
-#[derive(Clone, Copy, Debug)]
-pub struct Knob(pub(crate) &'static ParamInfo);
-
-impl Knob {
-    /// The name people read
-    pub fn name(&self) -> &'static str {
-        self.0.name
-    }
-    /// The names of the steps. Empty for a continuous value
-    pub fn steps(&self) -> &'static [&'static str] {
-        self.0.steps
-    }
-    /// Where it stands at first
-    pub fn default(&self) -> f32 {
-        self.to_part(self.0.default_host())
-    }
-    /// The value in words, such as "6.0 dB"
-    pub fn text(&self, value: f32) -> String {
-        self.0.format(self.to_host(value))
-    }
-    /// The value in the unit people read. For steps, which step it is, from 0
-    pub fn value(&self, value: f32) -> f32 {
-        self.0.to_plain(self.0.clean_host(self.to_host(value))) as f32
-    }
-    /// From the value in the unit people read to its place from 0 to 1. The place of a mark on a scale, for example
-    pub fn place(&self, value: f32) -> f32 {
-        self.to_part(self.0.clean_host(self.0.to_host(f64::from(value))))
-    }
-
-    pub(crate) fn to_part(self, host: f64) -> f32 {
-        (host / self.0.host_max()) as f32
-    }
-    pub(crate) fn to_host(self, value: f32) -> f64 {
-        let host = f64::from(value).clamp(0.0, 1.0) * self.0.host_max();
-        if self.0.steps.is_empty() { host } else { host.round() }
-    }
-}
-
 pub trait Piece: Send {
     /// Width and height at 100 %
     fn size(&self) -> (f32, f32);
@@ -165,8 +125,8 @@ pub trait Piece: Send {
 }
 
 /// Where one part is turned into pixels
-pub struct Stage {
-    piece: Box<dyn Piece>,
+pub struct Stage<P: Piece + ?Sized = dyn Piece> {
+    piece: Box<P>,
     canvas: Canvas,
     theme: Theme,
     zoom: f32,
@@ -178,14 +138,26 @@ pub struct Stage {
     off: bool,
 }
 
-impl Stage {
-    pub fn new(piece: Box<dyn Piece>, theme: Theme, zoom: f32) -> Self {
+impl<P: Piece + ?Sized> Stage<P> {
+    pub fn new(piece: Box<P>, theme: Theme, zoom: f32) -> Self {
         let (w, h) = piece.size();
         let (width, height) = ((w * zoom).round() as usize, (h * zoom).round() as usize);
         Stage { piece, canvas: Canvas::new(width, height, theme.ground), theme, zoom, width, height, pressed: None, stale: true, off: false }
     }
-    pub fn piece(&self) -> &dyn Piece {
-        &*self.piece
+    pub fn piece(&self) -> &P {
+        &self.piece
+    }
+    /// Something else than a touch or a key changes the part
+    pub fn change<R>(&mut self, work: impl FnOnce(&mut P) -> R) -> R {
+        self.stale = true;
+        work(&mut self.piece)
+    }
+    /// If the part has another size than its picture, the picture gets it too
+    pub fn fit(&mut self) {
+        let (w, h) = self.piece.size();
+        if ((w * self.zoom).round() as usize, (h * self.zoom).round() as usize) != (self.width, self.height) {
+            self.look(self.theme, self.zoom);
+        }
     }
     /// Changes the colors or the size and paints everything again
     pub fn look(&mut self, theme: Theme, zoom: f32) {

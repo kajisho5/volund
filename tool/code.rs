@@ -3,7 +3,7 @@
 use crate::header;
 use crate::lock::{self, Lock};
 use crate::names::{member, step_name, type_name};
-use crate::project::{self, Action, Param, Place, Project, Put, Readout};
+use crate::project::{self, Action, Param, Place, Port, Project, Put, Readout};
 use volund::glue::fingerprint;
 use volund::glue::gauge::{self, Reads};
 use volund::glue::look::{self, Look};
@@ -170,6 +170,12 @@ fn button(a: &Action, slot: usize) -> String {
     format!("                volund::glue::ActionInfo {{ id: {id:?}, name: {name:?}, help: {help:?}, slot: {slot}, look: volund::glue::button(&volund::glue::beat::{look}), feel: volund::glue::Feel::{feel} }},\n")
 }
 
+/// The descriptions of the outputs or the side-chains after the first one
+fn ports(list: &[Port]) -> String {
+    let all: Vec<_> = list.iter().map(|port| format!("volund::glue::PortInfo {{ id: {:?}, name: {:?} }}", port.id, port.name)).collect();
+    all.join(", ")
+}
+
 /// Where one part of the window goes
 fn put(place: &Place, number: &dyn Fn(&str) -> i64) -> String {
     let Place { what, at: (x, y), scale, width, page } = place;
@@ -278,6 +284,15 @@ pub fn code(project: &Project, lock: &Lock) -> String {
     let held: String = project.saved.iter().map(|s| format!("            visit(self.{}.held());\n", member(&s.id))).collect();
     let held = if held.is_empty() { held } else { format!("        fn saved(&mut self, visit: &mut dyn FnMut(&mut volund::glue::Held)) {{\n{held}        }}\n") };
 
+    let outs = project.outputs.iter().map(|port| {
+        format!("    /// The output {}. Give it sound with `b.add_to(&p.{1}, i, [l, r])`\n    pub {1}: volund::Output,\n", port.name, member(&port.id))
+    });
+    let keys = project.sidechains.iter().map(|port| {
+        format!("    /// The side-chain {}. Read it with `b.key_both(&p.{1}, i)`\n    pub {1}: volund::Sidechain,\n", port.name, member(&port.id))
+    });
+    let doors = [("Output", &project.outputs), ("Sidechain", &project.sidechains)].into_iter();
+    let doors = doors.flat_map(|(kind, list)| list.iter().enumerate().map(move |(i, port)| format!("                {}: volund::{kind}::new({i}),\n", member(&port.id))));
+
     let sounds = project.presets.iter().map(|sound| {
         let values: Vec<_> = sound.values.iter().map(|(id, value)| (number(id), value)).collect();
         let saved: String = sound.saved.iter().map(|(i, numbers)| format!("({i}, &{numbers:?}), ")).collect();
@@ -335,6 +350,8 @@ const _: () = {{
             mono: {mono},
             stereo: {stereo},
             sidechain: {sidechain},
+            sidechains: &[{sidechains}],
+            outputs: &[{outputs}],
             notes: {notes},
             mpe: {mpe},
             pedals: {pedals},
@@ -360,7 +377,7 @@ const _: () = {{
         toml = project::FILE,
         record = lock::FILE,
         enums = choices(&steps),
-        fields = all(&field) + &more.chain(buttons).chain(numbers).collect::<String>(),
+        fields = all(&field) + &more.chain(buttons).chain(numbers).chain(outs).chain(keys).collect::<String>(),
         guard = guard(project),
         indexes = choices(&index),
         au_type = lock.id("au_type"),
@@ -370,8 +387,10 @@ const _: () = {{
         vst3 = vst3.join(", "),
         pages = pages.collect::<String>(),
         auto_pages = project.auto_pages,
-        news = all(&|p| format!("                {}: volund::{}::new({}),\n", member(&p.id), kind(p), slot(p).unwrap_or_default())) + &makes.chain(made).chain(shelves).collect::<String>(),
+        news = all(&|p| format!("                {}: volund::{}::new({}),\n", member(&p.id), kind(p), slot(p).unwrap_or_default())) + &makes.chain(made).chain(shelves).chain(doors).collect::<String>(),
         foreign = foreign(project, &own),
+        sidechains = ports(&project.sidechains),
+        outputs = ports(&project.outputs),
         seats = all(&|p| format!("            visit(self.{}.seat());\n", member(&p.id))),
     )
 }

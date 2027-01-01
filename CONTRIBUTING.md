@@ -21,7 +21,7 @@ On Linux, the window tests also need `xvfb`.
 The tests build plugins for every OS. Add the targets once, then run both commands.
 
 ```bash
-rustup target add x86_64-pc-windows-msvc aarch64-pc-windows-msvc x86_64-apple-darwin aarch64-apple-darwin x86_64-unknown-linux-gnu aarch64-unknown-linux-gnu
+rustup target add x86_64-pc-windows-msvc aarch64-pc-windows-msvc x86_64-apple-darwin aarch64-apple-darwin x86_64-unknown-linux-gnu aarch64-unknown-linux-gnu wasm32-unknown-unknown
 cargo clippy --all-targets -- -D warnings
 cargo test
 ```

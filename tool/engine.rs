@@ -5,7 +5,7 @@ use crate::files::{At, Trouble, from};
 use crate::hash::{hex, sha256};
 use crate::json;
 use crate::lock::Lock;
-use crate::project::{Param, Project, Saved};
+use crate::project::{Param, Port, Project, Saved};
 use crate::source;
 use crate::suite::{Package, Part};
 use crate::toml;
@@ -48,7 +48,7 @@ impl Parts {
 /// All fields are listed on purpose: whoever adds one has to decide here
 fn settings(project: &Project, lock: &Lock) -> String {
     let Project {
-        system_linker, foreign, mono, stereo, sidechain, notes, mpe, pedals, sends, instrument, silent, live_bypass, replay, params, actions, saved,
+        system_linker, foreign, mono, stereo, sidechain, notes, mpe, pedals, sends, instrument, silent, live_bypass, replay, params, actions, saved, sidechains, outputs,
         // who made it and what it is called
         root: _, id: _, name: _, version: _, summary: _, features: _, maker_name: _, maker_code: _, maker_url: _, formats: _,
         // the window
@@ -67,6 +67,9 @@ fn settings(project: &Project, lock: &Lock) -> String {
     }
     actions.iter().for_each(|action| out += &format!("button {:?} {}\n", action.id, action.hold));
     saved.iter().for_each(|Saved { id, count, default, preset: _, line: _ }| out += &format!("saved {id:?} {count} {default:?}\n"));
+    for (kind, ports) in [("sidechain", sidechains), ("output", outputs)] {
+        ports.iter().for_each(|Port { id, name: _, line: _ }| out += &format!("{kind} {id:?}\n"));
+    }
     out
 }
 

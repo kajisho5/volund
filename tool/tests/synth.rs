@@ -9,7 +9,7 @@ use crate::lock::{self, Lock};
 use crate::report::Report;
 
 /// The sample, turned into an instrument
-fn synth(kind: &str) -> String {
+pub(super) fn synth(kind: &str) -> String {
     let text = changed("[\"distortion\"]", &format!("[\"{kind}\"]"));
     replaced(&replaced(&text, "mix    = true", "mix    = false"), "\"volund.mix\", ", "")
 }
@@ -160,5 +160,31 @@ fn key_released_in_the_song_of_the_checks() {
         }
         assert!(held.is_empty(), "keys not released: {held:?}");
         assert!(keys.iter().filter(|key| key.force == 0.0).count() * 2 == keys.len());
+    }
+}
+
+/// More outputs for an instrument, and more side-chains for an effect that has the first one
+#[test]
+fn further_outputs_and_sidechains() {
+    let rows = |kind: &str, count: usize| (0..count).map(|i| format!("\n[[{kind}]]\nid = \"{kind}.{i}\"\nname = \"No. {i}\"\n")).collect::<String>();
+    let drums = synth("drum");
+    let keys = changed("sidechain = false", "sidechain = true");
+    let (code, _) = made(&(drums.clone() + &rows("output", 15)));
+    assert!(code.contains("pub output_14: volund::Output,") && code.contains("output_14: volund::Output::new(14),") && code.contains("outputs: &[volund::glue::PortInfo { id: \"output.0\", name: \"No. 0\" }, "));
+    let (code, _) = made(&(keys.clone() + &rows("sidechain", 3)));
+    assert!(code.contains("pub sidechain_2: volund::Sidechain,") && code.contains("sidechain_2: volund::Sidechain::new(2),") && code.contains("outputs: &[],"));
+
+    let wrong = [
+        (example().to_string() + &rows("output", 1), "[[output]]"),
+        (example().to_string() + &rows("sidechain", 1), "[[sidechain]]"), // without the first one
+        (drums.clone() + &rows("sidechain", 1), "[[sidechain]]"),
+        (drums.clone() + &rows("output", 16), "[[output]]"),
+        (keys + &rows("sidechain", 4), "[[sidechain]]"),
+        (drums.clone() + "\n[[output]]\nid = \"drive\"\nname = \"Drive\"\n", "output.id"), // the name of a knob
+        (drums + &rows("output", 1).repeat(2), "output.0"),
+    ];
+    for (text, key) in wrong {
+        let (project, report) = read(&Scene::with(&text));
+        assert!(project.is_none() && report.errors() == 1 && report.problems[0].title.contains(key), "{key}: {:?}", report.problems.iter().map(|p| &p.title).collect::<Vec<_>>());
     }
 }

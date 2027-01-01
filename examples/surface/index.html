@@ -1,0 +1,59 @@
+<!doctype html>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width">
+<title>A VOLUND control in a page</title>
+<style>
+  :root { color-scheme: light dark }
+  body { margin: 24px; font: 14px system-ui, sans-serif; background: #fff }
+  canvas { display: block; touch-action: none; margin-bottom: 16px }
+  @media (prefers-color-scheme: dark) { body { background: #16181b; color: #eceef1 } }
+</style>
+<canvas aria-label="Threshold"></canvas>
+<label>Typeface for other letters: <input type="file" accept=".ttf,.otf,.ttc"></label>
+<script type="module">
+  const { instance } = await WebAssembly.instantiateStreaming(fetch("page.wasm"));
+  const rust = instance.exports, canvas = document.querySelector("canvas"), to = canvas.getContext("2d");
+  const dark = matchMedia("(prefers-color-scheme: dark)");
+  let last = 0, asked = false, finger = null; // one press at a time, so a second finger does nothing
+
+  // Asks for a picture only when something has happened or still moves
+  const wake = () => { if (!asked) { asked = true; last = performance.now(); requestAnimationFrame(frame); } };
+  function frame(now) {
+    asked = false;
+    const told = rust.frame(Math.min(Math.max(now - last, 1) / 1000, 0.05));
+    if (told & 1) {
+      const [width, height] = [rust.width(), rust.height()];
+      if (canvas.width !== width || canvas.height !== height) Object.assign(canvas, { width, height });
+      canvas.style.width = `${width / devicePixelRatio}px`;
+      // the memory can move when Rust asks for more, so it is looked up each time
+      to.putImageData(new ImageData(new Uint8ClampedArray(rust.memory.buffer, rust.pixels(), width * height * 4), width, height), 0, 0);
+    }
+    if (told & 2) { asked = true; last = now; requestAnimationFrame(frame); }
+  }
+  const look = () => { rust.look(+dark.matches, devicePixelRatio); wake(); };
+  dark.addEventListener("change", look);
+  addEventListener("resize", look);
+
+  const touch = phase => event => {
+    if (phase === 0 && finger === null) canvas.setPointerCapture(finger = event.pointerId);
+    if (event.pointerId !== finger) return;
+    if (phase === 2) finger = null;
+    rust.touch(phase, event.offsetX, event.offsetY);
+    wake();
+  };
+  canvas.addEventListener("pointerdown", touch(0));
+  canvas.addEventListener("pointermove", touch(1));
+  canvas.addEventListener("pointerup", touch(2));
+  const leave = () => { finger = null; rust.leave(); wake(); };
+  canvas.addEventListener("pointercancel", event => { if (event.pointerId === finger) leave(); });
+  addEventListener("blur", leave);
+
+  document.querySelector("input").addEventListener("change", async event => {
+    const data = new Uint8Array(await event.target.files[0].arrayBuffer());
+    const at = rust.room(data.length);
+    new Uint8Array(rust.memory.buffer, at, data.length).set(data);
+    if (!rust.typeface()) alert("This typeface cannot be used");
+    look();
+  });
+  look();
+</script>

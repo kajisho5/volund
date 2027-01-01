@@ -100,11 +100,13 @@ typedef struct volund_block {
     uint32_t frames;       /* 1 to 32 */
     uint32_t channels;     /* 1 or 2 */
     uint32_t offset;       /* where in the cell it starts (0 to 31) */
+    float *const (*outputs)[2];          /* use volund_output() */
+    const float *const (*sidechains)[2]; /* use volund_key() */
 } volund_block;
 
 /* If this line does not compile, the compiler lays the types out differently from VOLUND: it is for a system that VOLUND does not know */
 typedef char volund_layout[sizeof(void *) == 8 && sizeof(bool) == 1 && sizeof(volund_knob) == 40 && sizeof(volund_saved) == 24 && sizeof(volund_setup) == 16 &&
-                                   sizeof(volund_transport) == 40 && sizeof(volund_note) == 24 && sizeof(volund_touch) == 16 && sizeof(volund_pedal) == 8 && sizeof(volund_cut) == 4 && sizeof(volund_context) == 24 && sizeof(volund_block) == 72
+                                   sizeof(volund_transport) == 40 && sizeof(volund_note) == 24 && sizeof(volund_touch) == 16 && sizeof(volund_pedal) == 8 && sizeof(volund_cut) == 4 && sizeof(volund_context) == 24 && sizeof(volund_block) == 88
                                ? 1
                                : -1];
 
@@ -173,6 +175,34 @@ static inline void volund_send(const volund_context *cx, const volund_note *note
 /* The same at sample `i` of this stretch */
 static inline void volund_send_at(const volund_block *b, uint32_t i, const volund_note *note) {
     b->cx->door->send(b->cx, i, note);
+}
+
+/* The sound of another output, OUTPUT_... below. Silent at first. NULL if the host has it switched off, and for the second channel in mono */
+static inline float *volund_output(const volund_block *b, uint32_t output, uint32_t channel) {
+    return b->outputs[output][channel];
+}
+/* Adds sound to the main output at sample i. In mono only the left is used. In a product with [[output]], every output starts silent */
+static inline void volund_add(const volund_block *b, uint32_t i, float left, float right) {
+    b->output[0][i] += left;
+    if (b->channels == 2) {
+        b->output[1][i] += right;
+    }
+}
+/* Adds sound to another output at sample i. If the host has that one switched off, the sound goes to the main output, so that it is not lost */
+static inline void volund_add_to(const volund_block *b, uint32_t output, uint32_t i, float left, float right) {
+    float *l = b->outputs[output][0], *r = b->outputs[output][1];
+    if (l == NULL) {
+        volund_add(b, i, left, right);
+        return;
+    }
+    l[i] += left;
+    if (r != NULL) {
+        r[i] += right;
+    }
+}
+/* The sound of a side-chain besides the first one, SIDECHAIN_... below. NULL if nothing is connected, and for the second channel in mono */
+static inline const float *volund_key(const volund_block *b, uint32_t sidechain, uint32_t channel) {
+    return b->sidechains[sidechain][channel];
 }
 
 /* ---- The DSP parts: filters, compressors, reverb and so on ----

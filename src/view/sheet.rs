@@ -106,6 +106,7 @@ impl<'a> Sheet<'a> {
         (if thick > 2.0 { thick * self.theme.thick } else { thick } * self.zoom).max(1.0)
     }
 
+    #[cfg(feature = "plugin")]
     /// Draws, and if that breaks half-way, takes back what was drawn. false if it broke
     pub(crate) fn unless_broken(&mut self, draw: impl FnOnce(&mut Self)) -> bool {
         let (count, origin, clip, fade) = (self.out.len(), self.origin, self.clip, self.fade);

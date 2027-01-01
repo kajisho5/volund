@@ -377,8 +377,8 @@ impl Vst3Plugin {
             handler,
             _host: host,
         };
-        it.connect(true);
         it.read_buses()?;
+        it.connect(true);
         it.read_params()?;
         Ok(it)
     }
@@ -396,13 +396,25 @@ impl Vst3Plugin {
         if call!(self.component => bus_count(abi::AUDIO, abi::INPUT)) > 1 {
             call!(self.component => activate_bus(abi::AUDIO, abi::INPUT, 1, side.into()));
         }
+        for i in 0..self.face.more_sides {
+            call!(self.component => activate_bus(abi::AUDIO, abi::INPUT, i as i32 + 2, (side && self.face.plugged[1] >> i & 1 != 0).into()));
+        }
+        for i in 0..self.face.more_outs {
+            call!(self.component => activate_bus(abi::AUDIO, abi::OUTPUT, i as i32 + 1, (self.face.plugged[0] >> i & 1) as u8));
+        }
     }
     fn read_buses(&mut self) -> Done<()> {
-        let [main, back, side] = [(abi::OUTPUT, 0), (abi::INPUT, 0), (abi::INPUT, 1)].map(|(direction, i)| {
-            let there = i < call!(self.component => bus_count(abi::AUDIO, direction));
-            let bus = there.then(|| ask::<abi::BusInfo>(|to| call!(self.component => bus_info(abi::AUDIO, direction, i, to)))).flatten();
+        let count = |direction| call!(self.component => bus_count(abi::AUDIO, direction));
+        let channels = |(direction, i)| {
+            let bus = (i < count(direction)).then(|| ask::<abi::BusInfo>(|to| call!(self.component => bus_info(abi::AUDIO, direction, i, to)))).flatten();
             bus.map_or(0, |bus| bus.channels.max(0) as usize)
-        });
+        };
+        let [main, back, side] = [(abi::OUTPUT, 0), (abi::INPUT, 0), (abi::INPUT, 1)].map(channels);
+        let more = [(abi::OUTPUT, 1), (abi::INPUT, 2)].map(|(direction, first)| (first..count(direction)).map(|i| channels((direction, i))).collect::<Vec<_>>());
+        if more.iter().flatten().any(|n| *n != main) {
+            return refused("getBusInfo");
+        }
+        (self.face.more_outs, self.face.more_sides) = (more[0].len(), more[1].len());
         let [notes, sends] = [abi::INPUT, abi::OUTPUT].map(|direction| call!(self.component => bus_count(abi::EVENT, direction)) > 0);
         if !(1..=CHANNELS).contains(&main) || !(back == main || back == 0 && notes) || side > CHANNELS {
             return refused("getBusInfo");
@@ -444,9 +456,11 @@ impl Plugin for Vst3Plugin {
 
     fn layout(&mut self, channels: usize, side_channels: usize, connected: bool) -> Done<bool> {
         let speakers = |n| if n == 2 { abi::STEREO } else { abi::MONO };
-        let (mut inputs, mut output) = ([speakers(channels), speakers(side_channels)], speakers(channels));
-        let count = i32::from(self.face.inputs > 0) + i32::from(self.face.side_channels > 0);
-        if call!(self.processor => set_bus_arrangements(inputs.as_mut_ptr(), count, &mut output, 1)) != Answer::OK {
+        let mut inputs = vec![speakers(channels), speakers(side_channels)];
+        inputs.resize(2 + self.face.more_sides, speakers(channels));
+        let mut outputs = vec![speakers(channels); 1 + self.face.more_outs];
+        let count = i32::from(self.face.inputs > 0) + i32::from(self.face.side_channels > 0) + self.face.more_sides as i32;
+        if call!(self.processor => set_bus_arrangements(inputs.as_mut_ptr(), count, outputs.as_mut_ptr(), outputs.len() as i32)) != Answer::OK {
             return Ok(false);
         }
         self.connect(connected);
@@ -454,6 +468,10 @@ impl Plugin for Vst3Plugin {
         Ok((self.face.channels, self.face.side_channels) == (channels, side_channels))
     }
 
+    fn plug(&mut self, outs: u32, sides: u32) {
+        self.face.plugged = [outs, sides];
+        self.connect(true);
+    }
     fn set(&mut self, values: &[f64]) {
         self.waiting.clear();
         for (param, &value) in values.iter().enumerate().filter(|(i, _)| !self.face.params[*i].read_only) {
@@ -486,7 +504,7 @@ impl Plugin for Vst3Plugin {
     }
 
     fn process(&mut self, block: Block) -> Done<()> {
-        let Block { frames, input, side, output, points, keys, transport: t } = block;
+        let Block { frames, input, side, output, more_sides, more_outs, points, keys, transport: t } = block;
         let playing = if t.playing { abi::IS_PLAYING } else { 0 };
         let mut context = abi::Position {
             state: abi::HAS_TEMPO | abi::HAS_BEATS | abi::HAS_BAR | abi::HAS_METER | playing,
@@ -519,15 +537,19 @@ impl Plugin for Vst3Plugin {
         // by the rules, an input that is not connected gets a list without places
         let mut key = side.map_or([null_mut(); CHANNELS], |side| places(side, side_channels));
         let (mut main, mut out) = (places(input, channels), output.map(<[f32]>::as_mut_ptr));
-        let (mut inputs, mut outputs) = ([bus(&mut main, channels), bus(&mut key, side_channels)], bus(&mut out, channels));
+        let mut more_keys: Vec<_> = more_sides.iter().map(|side| side.map_or([null_mut(); CHANNELS], |side| places(side, channels))).collect();
+        let mut more_outs: Vec<_> = more_outs.into_iter().map(|out| out.map_or([null_mut(); CHANNELS], |out| out.map(<[f32]>::as_mut_ptr))).collect();
+        let (mut inputs, mut outputs) = (vec![bus(&mut main, channels), bus(&mut key, side_channels)], vec![bus(&mut out, channels)]);
+        inputs.extend(more_keys.iter_mut().map(|to| bus(to, channels)));
+        outputs.extend(more_outs.iter_mut().map(|to| bus(to, channels)));
         let mut data = abi::ProcessData {
             mode: self.mode,
             sample_size: abi::SAMPLE_32,
             frames: frames as i32,
-            input_count: i32::from(own > 0) + i32::from(side_channels > 0),
-            output_count: 1,
+            input_count: i32::from(own > 0) + i32::from(side_channels > 0) + self.face.more_sides as i32,
+            output_count: outputs.len() as i32,
             inputs: inputs.as_mut_ptr(),
-            outputs: &mut outputs,
+            outputs: outputs.as_mut_ptr(),
             in_changes: self.changes.object(),
             out_changes: self.changes.object(),
             in_events: if notes { self.events.object() } else { null_mut() },

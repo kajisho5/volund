@@ -10,15 +10,17 @@ The first release.
 
 **What you can do**
 
-- Make an effect or an instrument, starting from one of 18 templates, and get CLAP, VST3 and AU from one project.
+- Make an effect or an instrument, starting from one of 19 templates, and get CLAP, VST3 and AU from one project.
 - Instruments can read the bank and program selected on each channel from `Note.program`. See `examples/gm` for a SoundFont player.
 - Build for Windows, macOS and Linux on one computer. Rust 1.91 or later is all you need.
 - Use 36 DSP parts: filters, distortion, compressor, reverb, convolution, linear-phase EQ, echo, pitch, measurement, voices for a synth and more. The sound is the same to the last bit on every system.
 - Get a window made from your parameters, with more than 200 parts to choose from. It has presets, undo of a knob by a double press, a light and a dark look, and names in most languages.
 - Put the window together yourself when you want to: `[[place]]` says where each part goes, and a part of your own can be drawn in Rust, in the product. `volund look --places` writes the window as it is now, to start from.
+- See what a knob does: its `help` comes up when the mouse rests on it. Screen readers on Windows and macOS find, read and change everything in the window.
 - Let a single note be bent, pressed and slid while it sounds, from an MPE keyboard or from a line drawn for that note in the DAW (`audio.mpe`). The synth template does it.
 - Let an instrument take care of the pedals itself: how deep the sustain, sostenuto and soft pedals are, the moment the finger really leaves the key, and All Sound Off (`audio.pedals`).
 - Send notes to other instruments, at exact samples and without ever leaving one hanging (`audio.midi_out`). A product can also do only that, like the arpeggiator template (`note-effect`).
+- Give an instrument up to 15 more outputs, so that each drum goes to a track of its own (`[[output]]`). The drums template does it. An effect can have up to 3 more side-chains (`[[sidechain]]`).
 - Write the sound in C, C++ or Zig instead of Rust, with `volund new --core c`. The DSP parts can be used there too.
 - Use the DSP parts in programs that are not made with VOLUND, in C, C++, Python, Swift and more, with `volund library`.
 - Test the finished plugin with `volund temper`, and find out what to do about each problem with `volund explain`.
@@ -26,6 +28,7 @@ The first release.
 - Tell two builds apart that have the same version: a record next to each plugin says which source its sound was made from.
 - Keep a sound with the state, the moves and the notes that made it, and play it again on another computer to see whether it is the same to the last bit: `volund repeat`.
 - Play a product from a host of your own: `examples/host` is a small one for CLAP, with the order of the calls and the thread of each.
+- Show a part in the window of your own program, or on a page in a browser, with `volund::surface`: `examples/surface` does both. The pictures are the same in every pixel.
 - Let a host start in the middle of a song and get the same sound to the last bit: a product can promise how many samples back it looks (`history()`), the host can ask for it, and S23 tries it out.
 - Put the test results of several systems side by side: `volund gather` makes a table for each product, and says "bit-identical" only if nothing failed, was skipped or is missing.
 - Let a preset carry numbers that are not knobs: a `[[saved]]` row with `preset = true` goes into it. `volund.lock` records how many numbers each row has, and `volund check` stops a change that saved songs could not be read with.

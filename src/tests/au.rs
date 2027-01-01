@@ -318,7 +318,7 @@ enum Way {
 }
 /// The side that hands over the sound of the input
 struct Feed {
-    audio: [Cell<*const Audio>; 2],
+    audio: [Cell<*const Audio>; 4],
     at: Cell<usize>,
     way: Cell<Way>,
     pulls: Cell<usize>,
@@ -495,7 +495,7 @@ impl Host {
         let handle = Box::into_raw(Box::new(handle));
         // SAFETY: plugin was made just now
         unsafe { assert_eq!(((*plugin.cast::<abi::Interface>()).open)(plugin, handle.cast()), Answer::OK) };
-        let feed = Feed { audio: [Cell::new(null()), Cell::new(null())], at: Cell::new(0), way: Cell::new(Way::Copy), pulls: Cell::new(0) };
+        let feed = Feed { audio: [const { Cell::new(null()) }; 4], at: Cell::new(0), way: Cell::new(Way::Copy), pulls: Cell::new(0) };
         let mut host = Host { face: Face(handle), handle, bell: fake::LAST_BELL.get(), feed: Box::new(feed), failures: 0, silent: false, alive };
         host.format(48000.0, 2);
         assert_eq!(host.set(abi::MAX_FRAMES, abi::GLOBAL, 0, &4096_u32), Answer::OK);
@@ -532,10 +532,13 @@ impl Host {
         answer
     }
     fn raw_block(&mut self, at: usize, frames: usize, to: *mut abi::Buffers) -> Answer {
+        self.bus_block(0, at, frames, to)
+    }
+    fn bus_block(&mut self, bus: u32, at: usize, frames: usize, to: *mut abi::Buffers) -> Answer {
         let time = abi::Time { sample: at as f64, host: 0, scale: 1.0, word_clock: 0, smpte: [0; 6], flags: abi::HAS_SAMPLE, reserved: 0 };
         let mut flags = if self.silent { 0 } else { abi::IS_SILENCE }; // the opposite of the last answer is put in, to make sure that it gets written
         let _guard = NoMemory::new();
-        let answer = call!(self, Render RENDER(&mut flags, &time, 0, frames as u32, to));
+        let answer = call!(self, Render RENDER(&mut flags, &time, bus, frames as u32, to));
         self.silent = flags & abi::IS_SILENCE != 0;
         self.failures += usize::from(answer != Answer::OK);
         answer
@@ -1766,4 +1769,104 @@ fn au_tells_how_far_back_to_start() {
     // SAFETY: it lives as long as the plugin
     let history = unsafe { &*host.global::<*const History>(abi::HISTORY) };
     super::history::history_is_told(history, || assert_eq!(host.start(), Answer::OK), || host.stop());
+}
+
+// ---- Several outputs and side-chains ---------------------------------------------
+
+/// Takes the outputs in this order, each with a call of its own. With `lend`, the place is left to the AU
+fn take(host: &mut Host, order: &[u32], outs: &mut [Audio; 3], at: usize, frames: usize, lend: bool) {
+    for &bus in order {
+        let to = outs[bus as usize].0.each_mut().map(|c| c[at..].as_mut_ptr());
+        let list = to.map(|x| abi::Buffer { channels: 1, bytes: 4 * frames as u32, data: if lend { null_mut() } else { x.cast() } });
+        let mut buffers = abi::Buffers { count: 2, list };
+        assert_eq!(host.bus_block(bus, at, frames, (&raw mut buffers).cast()), Answer::OK);
+        if lend {
+            // SAFETY: the AU handed over places of this length, which last until the next render of this output
+            to.iter().zip(&buffers.list).for_each(|(to, from)| unsafe { to.copy_from_nonoverlapping(from.data.cast(), frames) });
+        }
+    }
+}
+fn kit() -> Host {
+    let host = Host::new(product_of::<ports::Kit>(&ports::KIT), &[]);
+    for bus in 1..3 {
+        assert_eq!(host.set(abi::STREAM_FORMAT, abi::OUTPUT, bus, &abi::Format::usual(48000.0, 2)), Answer::OK);
+    }
+    assert_eq!(host.start(), Answer::OK);
+    host
+}
+
+#[test]
+fn au_every_output_gets_its_own_sound_in_any_order() {
+    let want = ports::expected([true; 2], 6000);
+    for cut in ports::CUTS {
+        for (order, lend) in [([0, 1, 2], false), ([2, 0, 1], false), ([1, 2, 0], true)] {
+            let (mut host, mut outs) = (kit(), [0; 3].map(|_| Audio::noise(6000)));
+            for at in (0..6000).step_by(cut) {
+                take(&mut host, &order, &mut outs, at, cut.min(6000 - at), lend);
+            }
+            // In the first block it is not known yet which of them the host takes
+            assert_eq!([0, 1, 2].map(|k| outs[k].part(cut..).differs_at(&want[k].part(cut..))), [None; 3], "{order:?}, {cut} at a time");
+        }
+    }
+}
+
+/// An AU is not told which outputs are in use. What the host leaves out goes to the main one from the next block on
+#[test]
+fn au_what_the_host_does_not_take_goes_to_the_main_output() {
+    let (both, none) = (ports::expected([true; 2], 640), ports::expected([false; 2], 640));
+    // A host that only knows one output never loses anything
+    let host = Host::new(product_of::<ports::Kit>(&ports::KIT), &[]);
+    assert_eq!(host.start(), Answer::OK);
+    let mut host = host;
+    assert_eq!(host.run(&Audio::new(640)).differs_at(&none[0]), None);
+    // To prepare them all and then take only the main one loses nothing either
+    let (mut host, mut outs) = (kit(), [0; 3].map(|_| Audio::new(640)));
+    for at in (0..640).step_by(64) {
+        take(&mut host, &[0], &mut outs, at, 64, false);
+    }
+    assert_eq!(outs[0].differs_at(&none[0]), None);
+    // When it begins to take them, they are silent in the first block, where their sound had already gone to the main one
+    for at in (0..640).step_by(64) {
+        take(&mut host, &[0, 1, 2], &mut outs, at, 64, false);
+    }
+    assert!(outs[1].is_quiet(0..64) && outs[2].is_quiet(0..64) && !outs[1].is_quiet(64..128) && !outs[2].is_quiet(64..128));
+    // The same after stopping, so that a song starts right
+    host.stop();
+    assert_eq!(host.start(), Answer::OK);
+    take(&mut host, &[0, 1, 2], &mut outs, 0, 64, false);
+    assert_eq!([0, 1, 2].map(|k| outs[k].part(..64).differs_at(&both[k].part(..64))), [None; 3]);
+}
+
+#[test]
+fn au_further_outputs_are_listed_and_follow_the_main_one() {
+    let host = Host::new(product_of::<ports::Kit>(&ports::KIT), &[]);
+    let names = |host: &Host, scope| {
+        let count: u32 = host.get(abi::ELEMENT_COUNT, scope, 0).unwrap();
+        assert_eq!(host.info(abi::ELEMENT_NAME, scope, count), Err(Answer::INVALID_ELEMENT));
+        (0..count).map(|i| read(host.get(abi::ELEMENT_NAME, scope, i).unwrap())).collect::<Vec<_>>()
+    };
+    assert_eq!(names(&host, abi::OUTPUT), ["Output", "Snare", "Hat"]);
+    assert_eq!(names(&Host::new(product_of::<ports::Keys>(&ports::KEYS), &[]), abi::INPUT), ["Input", "Sidechain", "Bass", "Voice"]);
+    // In mono they all become mono. One that differs cannot start
+    let format = |bus: u32, channels| host.set(abi::STREAM_FORMAT, abi::OUTPUT, bus, &abi::Format::usual(44100.0, channels));
+    assert_eq!(format(0, 1), Answer::OK);
+    let now = |bus| host.get::<abi::Format>(abi::STREAM_FORMAT, abi::OUTPUT, bus).map(|x| (x.rate, x.channels));
+    assert_eq!([now(1), now(2)], [Ok((44100.0, 1)); 2]);
+    assert_eq!((format(2, 2), host.start()), (Answer::OK, Answer::FORMAT_NOT_SUPPORTED));
+    assert_eq!((format(2, 1), host.start()), (Answer::OK, Answer::OK));
+}
+
+#[test]
+fn au_every_sidechain_arrives() {
+    let all = [1, 2, 3, 4].map(|seed| Audio::noise_of(3000, 0.1, seed));
+    for on in [[true, true], [false, true], [true, false], [false, false]] {
+        let mut host = Host::new(product_of::<ports::Keys>(&ports::KEYS), &[]);
+        for bus in (0..4).filter(|&bus| bus < 2 || on[bus as usize - 2]) {
+            host.feed.audio[bus as usize].set(&all[bus as usize]);
+            host.connect(bus);
+        }
+        assert_eq!(host.start(), Answer::OK);
+        let out = host.play(&all[0], &[], 511);
+        assert_eq!((ports::PLUGGED.get(), out.differs_at(&ports::keyed(&all, on))), (on, None));
+    }
 }
