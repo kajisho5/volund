@@ -5,6 +5,8 @@ use crate::scene::Scene;
 use crate::scene::replaced;
 use crate::value::Value;
 use crate::{errors, only, places, summary, text, texts};
+#[cfg(unix)]
+use crate::finish;
 use std::fs;
 
 const SUITE: &str = "[suite]
@@ -130,6 +132,26 @@ fn products_in_other_languages() {
         let own = format!("__attribute__((noinline)) inline float shape(float x) {{\n    return {how};\n}}\n\nstruct core {{");
         top.put(&format!("{name}/src/core.cpp"), replaced(&replaced(&source, "struct core {", &own), "std::tanh(x)", "shape(x)"));
     }
+    // the third uses all that a build.rs can say, and files in folders with names that are skipped only at the top
+    top.put("third/vendor/dist/less.h", "float less(float x);\n");
+    let library = |factor: &str| {
+        top.put("less.c", format!("float less(float x) {{ return x * {factor}; }}\n"));
+        for words in [&["cc", "-O2", "-fPIC", "-c", "less.c", "-o", "less.o"][..], &["ar", "rcs", "third/lib/libless.a", "less.o"]] {
+            assert_eq!(finish(top.command(words[0]).args(&words[1..])).code, Some(0));
+        }
+    };
+    std::fs::create_dir_all(top.path("third/lib")).unwrap();
+    library("0.5f");
+    let source = top.text("third/src/core.c");
+    let source = replaced(&replaced(&source, "tanhf(x)", "less(tanhf(x))"), "#include \"../build/core.h\"", "#include \"../build/core.h\"\n#include \"../vendor/dist/less.h\"");
+    top.put("third/src/core.c", &source);
+    let said = "println!(\"cargo::rustc-link-arg={out}/core.o\");";
+    let more = ["rustc-link-lib=static=less", "rerun-if-changed=lib/libless.a", "rustc-env=WORD=sharp", "rustc-cfg=blunt", "rustc-check-cfg=cfg(blunt)"];
+    let said_by_it = format!("{said}\n    println!(\"cargo::rustc-link-search=native={{}}/lib\", std::env::var(\"CARGO_MANIFEST_DIR\").unwrap());");
+    let script = replaced(&top.text("third/build.rs"), said, &more.iter().fold(said_by_it, |all, one| format!("{all}\n    println!(\"cargo::{one}\");")));
+    top.put("third/build.rs", &script);
+    top.put("third/src/lib.rs", format!("{}\n#[cfg(not(blunt))]\ncompile_error!(\"no cfg\");\nconst _: &str = env!(\"WORD\");\n", top.text("third/src/lib.rs")));
+    top.put("third/Cargo.toml", format!("{}\n[lints.rust]\nmissing_docs = \"deny\"\n", replaced(&top.text("third/Cargo.toml"), "[package]\n", "[package]\nlinks = \"third\"\n")));
     top.put("all/volund.toml", replaced(SUITE, "\"drive\", \"more/synth\", \"../echo\"", "\"../first\", \"../second\", \"../third\""));
     for (name, _) in all {
         top.json(&["forge", "-C", name], 0);
@@ -145,10 +167,16 @@ fn products_in_other_languages() {
     assert_eq!(data.at("problems").list(), [], "{}", data.pretty());
     assert_eq!(top.text("all/build/temper/report.json").matches("4 songs, bit-identical").count(), 6); // CLAP and VST3
 
-    // a change in a file of C is noticed, and so is a new file
-    top.put("third/src/more.h", "#define LESS 0.5f\n");
-    let source = top.text("third/src/core.c");
-    top.put("third/src/core.c", replaced(&replaced(&source, "tanhf(x)", "LESS * tanhf(x)"), "#include \"../build/core.h\"", "#include \"../build/core.h\"\n#include \"more.h\""));
+    // what their build.rs looked at is written down with its date, so that another file with an older date is noticed
+    let seen = |file: std::io::Result<std::fs::DirEntry>| {
+        let path = file.unwrap().path();
+        path.file_name().unwrap().to_string_lossy().starts_with("used-").then(|| std::fs::read_to_string(&path).unwrap())
+    };
+    let used: String = std::fs::read_dir(top.path("all/build/cargo")).unwrap().filter_map(seen).collect();
+    assert!(used.lines().any(|line| line.ends_with("third/lib/libless.a")), "{used}");
+
+    // another library is noticed
+    library("0.25f");
     run(&top, &["forge"], 0);
     let data = run(&top, &["temper", "--only", "S14"], 1);
     assert!(errors(&data).iter().all(|one| text(one.at("where"), "file").contains("third") || text(one, "title").contains("third")), "{}", data.pretty());
@@ -160,9 +188,8 @@ fn products_in_other_languages() {
     top.put("third/src/core.c", source);
 
     // names in a library cannot be changed
-    let script = top.text("third/build.rs");
     let library = "let _ = Command::new(\"ar\").args([\"rcs\", &format!(\"{out}/libown.a\"), &format!(\"{out}/core.o\")]).status();\n    println!(\"cargo::rustc-link-search={out}\");\n    println!(\"cargo::rustc-link-lib=static=own\");";
-    top.put("third/build.rs", replaced(&script, "println!(\"cargo::rustc-link-arg={out}/core.o\");", library));
+    top.put("third/build.rs", replaced(&script, said, library));
     let data = run(&top, &["forge"], 4);
     assert!(text(only(&data), "title").starts_with("volund_core_entry of ../third is in no object file"), "{}", data.pretty());
 }

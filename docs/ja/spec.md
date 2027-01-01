@@ -1650,8 +1650,11 @@ build = ["clap", "vst3", "au"]
   <img src="../images/figures/named-ja-light.svg" width="760" alt="C で書いた 2 つの製品が、どちらも mix という名前の関数を持つ。build.rs が 1 つずつ別に組み立てる。forge が、1 つめの名前の前に volund_p0_、2 つめの前に volund_p1_ を付けるので、互いにじゃまをせず、1 つのファイルに入る">
 </picture>
 
-- `build.rs` は、製品のフォルダのコピーの中で動く。`build/`、`target/`、隠しフォルダは、コピーに入らない。製品のフォルダの外にあるファイルは、絶対パスで書く。
+- `build.rs` は、製品のフォルダのコピーの中で動く。いちばん上にある `build/`、`dist/`、`target/`、隠しフォルダは、コピーに入らない。製品のフォルダの外にあるファイルは、絶対パスで書く。
 - `build.rs` は、音の計算をオブジェクトファイルのまま `cargo::rustc-link-arg=` で渡す。`volund new` が作るものは、そうなっている。ライブラリ（`.a`、`.lib`）の中の名前は変わらない。だから、2 つの製品に、同じライブラリの違うバージョンを入れない。
+- オブジェクトファイルの中の名前は変わる。ライブラリや、`src/lib.rs` に自分で足したコードから、その中の関数を名前で呼ぶことはできない。呼ぶと、その名前が見つからないとリンカーが知らせる。
+- ライブラリのフォルダは、`cargo::rustc-link-search=native={CARGO_MANIFEST_DIR}/lib` のように `CARGO_MANIFEST_DIR` から書く。短く書くと、cargo はまとまりのフォルダから探す。
+- `build.rs` が Rust のコードに渡すもの（`rustc-env`、`rustc-cfg`）は、単独のときと同じように製品に届く。
 
 ### ゲームやほかのプログラムのために（`forge --no-window`）
 

@@ -1650,8 +1650,11 @@ Products whose DSP is in C, C++ or Zig (6.9) go in as well. All of them have a f
   <img src="images/figures/named-en-light.svg" width="760" alt="Two products in C each have a function with the name mix. build.rs compiles each of them by itself. forge puts volund_p0_ before the names of the first and volund_p1_ before those of the second, and both go into one file without getting in each other's way">
 </picture>
 
-- Their `build.rs` runs in a copy of the product folder, without `build/`, `target/` and hidden folders. A file outside of the product folder has to be named by its full place.
+- Their `build.rs` runs in a copy of the product folder, without the `build/`, `dist/`, `target/` and hidden folders at its top. A file outside of the product folder has to be named by its full place.
 - `build.rs` has to pass on the DSP as object files, with `cargo::rustc-link-arg=`, as the one from `volund new` does. Names inside a library (`.a`, `.lib`) stay as they are. So two products must not bring in different versions of the same library.
+- Names in the object files do change. A library, or code in `src/lib.rs` other than the core itself, cannot call a function in them by its name; the linker then says that the name is missing.
+- Write the folder of a library from `CARGO_MANIFEST_DIR`, as in `cargo::rustc-link-search=native={CARGO_MANIFEST_DIR}/lib`. cargo looks for a shorter one from the folder of the suite.
+- What `build.rs` says for the code in Rust (`rustc-env`, `rustc-cfg`) reaches the product as on its own.
 
 ### For a game or another program (`forge --no-window`)
 

@@ -54,7 +54,7 @@ pub fn run(args: &Args, report: &mut Report) -> Done<()> {
     let formats = choose(&package, &args.texts("--format"), &goals, report)?;
     let linking = if package.system_linker() { Linking::System } else { Linking::Kit };
     let root = if package.is_suite { suite::workshop(&build) } else { args.root.clone() };
-    let mut forge = Forge { root, build: build.clone(), own_name: package.id.clone(), places: package.places(), linking, debug: args.has("--debug"), window: !args.has("--no-window"), program: false, used: Vec::new(), report };
+    let mut forge = Forge { root, build: build.clone(), own_name: package.id.clone(), places: package.places(), linking, debug: args.has("--debug"), window: !args.has("--no-window"), program: false, used: Vec::new(), others: Vec::new(), report };
     let made = forge.make(&package, &goals, &formats, args.has("--clean"))?;
     if args.has("--install") {
         let kinds = formats.iter().copied().filter(|format| has_format(goals[0].0, format));
@@ -248,6 +248,7 @@ pub struct Forge<'a> {
     pub window: bool, // false leaves out everything that draws
     pub program: bool, // what is linked now is a program, not a library
     pub used: Vec<PathBuf>, // the files that the compiler read for the result collected last
+    pub others: Vec<PathBuf>, // in a suite, those that the build.rs of the products in other languages looked at
     pub report: &'a mut Report,
 }
 
@@ -393,7 +394,9 @@ impl Forge<'_> {
     fn libraries(&mut self, goals: &[Goal], package: &Package) -> Done<Vec<Built>> {
         let triples: Vec<&str> = goals.iter().flat_map(|goal| goal.0.triples).copied().collect();
         let more = self.settings(package);
-        let others = if package.is_suite && package.foreign() { self.cores(package, &triples, &|_| more.clone())? } else { Vec::new() };
+        if package.is_suite && package.foreign() {
+            self.others = self.cores(package, &triples, &|_| more.clone())?;
+        }
         let made = self.cargo(&["build"], &triples, &|_| more.clone())?;
         if package.is_suite {
             self.io(suite::keep(package, &self.build))?;
@@ -409,7 +412,6 @@ impl Forge<'_> {
             if !has(&binary, b"clap_entry") {
                 return self.no_plugin();
             }
-            self.used.extend(others.iter().cloned());
             binaries.push((binary, self.engines(package)?));
         }
         Ok(binaries)
@@ -469,7 +471,7 @@ impl Forge<'_> {
             let is_kind = |path: &Path| if suffix.is_empty() { path.extension().is_none() } else { path.to_string_lossy().ends_with(suffix) };
             let is_this = |path: &&PathBuf| path.starts_with(&folder) && is_kind(path);
             let Some(library) = made.iter().find(is_this) else { return Ok(None) };
-            let used = used_by(library);
+            let used = [used_by(library), self.others.clone()].concat();
             self.io(remember(&work, triple, library, &used))?;
             self.used.extend(used);
             let data = self.io(fs::read(library).at(library))?;

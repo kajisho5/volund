@@ -14,6 +14,7 @@ use clap::{Event, Header};
 use kept::{Kept, Wave};
 use library::Library;
 use std::alloc::{GlobalAlloc, Layout, System};
+use std::cell::Cell;
 use std::ffi::{CStr, CString, c_char, c_void};
 use std::path::Path;
 use std::process::ExitCode;
@@ -99,6 +100,7 @@ impl Drop for File {
 struct Plugin<'a> {
     it: NonNull<clap::Plugin>,
     wishes: Box<Wishes>,
+    runs: Cell<bool>,
     _host: Box<clap::Host>, // the plugin keeps a pointer to it
     _file: &'a File,
 }
@@ -134,7 +136,7 @@ impl<'a> Plugin<'a> {
         // SAFETY: the factory exists until the file is closed, and the host until the plugin is gone
         let made = unsafe { (file.factory.as_ref().create)(file.factory.as_ptr(), &*host, id.as_ptr()) };
         let it = NonNull::new(made.cast_mut()).ok_or_else(|| format!("{} is not in this file", id.to_string_lossy()))?;
-        let plugin = Plugin { it, wishes, _host: host, _file: file };
+        let plugin = Plugin { it, wishes, runs: Cell::new(false), _host: host, _file: file };
         if call!(plugin => init()) { Ok(plugin) } else { Err("init() said no".into()) }
     }
     fn find<T>(&self, name: &CStr) -> Option<&T> {
@@ -201,16 +203,20 @@ impl<'a> Plugin<'a> {
             call!(self => deactivate());
             return Err("start_processing() said no".into());
         }
+        self.runs.set(true);
         Ok(())
     }
     fn stop(&self) {
-        call!(self => stop_processing());
-        call!(self => deactivate());
+        if self.runs.replace(false) {
+            call!(self => stop_processing());
+            call!(self => deactivate());
+        }
     }
 }
 impl Drop for Plugin<'_> {
     fn drop(&mut self) {
-        call!(self => destroy()); // it is stopped by now
+        self.stop(); // after an error, it still runs
+        call!(self => destroy());
     }
 }
 
