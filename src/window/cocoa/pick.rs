@@ -79,7 +79,7 @@ struct Block {
     spare: i32,
     call: unsafe extern "C" fn(*const Block, isize),
     about: *const About,
-    answer: *const Answer, // one count of an Arc
+    answer: *const c_void, // one count of an Arc<Answer>
 }
 #[repr(C)]
 struct About {
@@ -97,20 +97,24 @@ struct Answer {
     basket: Basket,
     over: AtomicBool,
 }
+// SAFETY: messages to the panel are only sent on the main thread. Elsewhere, at most the last count is given back
+unsafe impl Send for Answer {}
+// SAFETY: the same
+unsafe impl Sync for Answer {}
 
 unsafe extern "C" fn copy(_to: *mut Block, from: *const Block) {
     // SAFETY: the original holds one count, and the values were already copied as they are
-    unsafe { Arc::increment_strong_count((*from).answer) };
+    unsafe { Arc::increment_strong_count((*from).answer.cast::<Answer>()) };
 }
 unsafe extern "C" fn free(block: *const Block) {
     // SAFETY: the count that copy() added
-    unsafe { Arc::decrement_strong_count((*block).answer) };
+    unsafe { Arc::decrement_strong_count((*block).answer.cast::<Answer>()) };
 }
 /// The user has chosen, or closed it
 unsafe extern "C" fn answered(block: *const Block, how: isize) {
     const CHOSEN: isize = 1; // NSModalResponseOK
     // SAFETY: the block is alive while it is called
-    let answer = unsafe { &*(*block).answer };
+    let answer = unsafe { &*(*block).answer.cast::<Answer>() };
     let _ = shielded(|| {
         answer.over.store(true, Ordering::Release);
         let Some(mac) = Cocoa::here().ok().filter(|_| how == CHOSEN) else { return };
@@ -131,7 +135,7 @@ impl Asking {
         const COPIES_AND_FREES: i32 = 1 << 25;
         let title = CString::new(title).ok()?;
         let asking = Asking { mac, answer: Arc::new(Answer { panel: Self::panel(mac, &title)?, who, basket, over: AtomicBool::new(false) }) };
-        let block = Block { class: mac._NSConcreteStackBlock, flags: COPIES_AND_FREES, spare: 0, call: answered, about: &raw const ABOUT, answer: Arc::as_ptr(&asking.answer) };
+        let block = Block { class: mac._NSConcreteStackBlock, flags: COPIES_AND_FREES, spare: 0, call: answered, about: &raw const ABOUT, answer: Arc::as_ptr(&asking.answer).cast() };
         // SAFETY: AppKit copies the block before this call is over. Until then, asking holds the count
         unsafe { send!(mac, asking.answer.panel, c"beginWithCompletionHandler:", &raw const block => *const Block; ()) };
         Some(asking)
@@ -182,7 +186,7 @@ mod tests {
         }
         let mac = Cocoa::here().unwrap();
         let answer = Arc::new(Answer { panel: null_mut(), who: 3, basket: Basket::default(), over: AtomicBool::new(false) });
-        let block = Block { class: mac._NSConcreteStackBlock, flags: 1 << 25, spare: 0, call: answered, about: &raw const ABOUT, answer: Arc::as_ptr(&answer) };
+        let block = Block { class: mac._NSConcreteStackBlock, flags: 1 << 25, spare: 0, call: answered, about: &raw const ABOUT, answer: Arc::as_ptr(&answer).cast() };
         // SAFETY: the form is the one the system knows
         unsafe {
             let copied = _Block_copy(&raw const block);

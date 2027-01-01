@@ -20,6 +20,13 @@ use std::thread::JoinHandle;
 
 type Handle = *mut c_void;
 
+/// A GUID as it lies in memory: the name of an interface or a class of COM
+pub(crate) type Guid = [u32; 4];
+pub(crate) const fn guid(a: u32, b: u16, c: u16, d: [u8; 8]) -> Guid {
+    let [d0, d1, d2, d3, d4, d5, d6, d7] = d;
+    [a, (c as u32) << 16 | b as u32, u32::from_le_bytes([d0, d1, d2, d3]), u32::from_le_bytes([d4, d5, d6, d7])]
+}
+
 #[link(name = "user32")]
 unsafe extern "system" {
     pub(crate) fn RegisterClassExW(class: *const Class) -> u16;

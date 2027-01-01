@@ -4,6 +4,7 @@ use super::line::{End, Line};
 use super::player::{Both, Player, heard, spoken};
 use super::{Device, Facts, Wanted};
 use crate::runtime::keys::Message;
+use crate::window::win32::{Guid, guid};
 use std::ffi::{OsString, c_void};
 use std::io::Error;
 use std::mem::transmute;
@@ -70,12 +71,6 @@ pub(super) fn begin() {
 
 // ---- Objects of the system ----
 
-/// A GUID as it lies in memory
-type Guid = [u32; 4];
-const fn guid(a: u32, b: u16, c: u16, d: [u8; 8]) -> Guid {
-    let [d0, d1, d2, d3, d4, d5, d6, d7] = d;
-    [a, (c as u32) << 16 | b as u32, u32::from_le_bytes([d0, d1, d2, d3]), u32::from_le_bytes([d4, d5, d6, d7])]
-}
 const DEVICES: Guid = guid(0xbcde_0395, 0xe52f, 0x467c, [0x8e, 0x3d, 0xc4, 0x57, 0x92, 0x91, 0x69, 0x2e]); // MMDeviceEnumerator
 const DEVICES_KIND: Guid = guid(0xa956_64d2, 0x9614, 0x4f35, [0xa7, 0x46, 0xde, 0x8d, 0xb6, 0x36, 0x17, 0xe6]); // IMMDeviceEnumerator
 const CLIENT: Guid = guid(0x1cb9_ad4c, 0xdbfa, 0x4c32, [0xb1, 0x78, 0xc2, 0xf5, 0x68, 0xa7, 0x03, 0xb2]); // IAudioClient

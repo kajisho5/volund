@@ -1,6 +1,6 @@
 //! Files on Windows: dropped on the window (WM_DROPFILES), and chosen in the window of the OS (IFileOpenDialog)
 
-use super::{GetModuleHandleExW, Handle};
+use super::{GetModuleHandleExW, Guid, Handle, guid};
 use crate::runtime::instance::shielded;
 use crate::window::brought::{Basket, Brought};
 use std::ffi::{OsString, c_void};
@@ -28,12 +28,10 @@ unsafe extern "system" {
     fn CoTaskMemFree(at: *const c_void);
 }
 
-#[repr(C)]
-struct Guid(u32, u16, u16, [u8; 8]);
 /// CLSID_FileOpenDialog
-const DIALOG: Guid = Guid(0xDC1C_5A9C, 0xE88A, 0x4DDE, [0xA5, 0xA1, 0x60, 0xF8, 0x2A, 0x20, 0xAE, 0xF7]);
+const DIALOG: Guid = guid(0xDC1C_5A9C, 0xE88A, 0x4DDE, [0xA5, 0xA1, 0x60, 0xF8, 0x2A, 0x20, 0xAE, 0xF7]);
 /// IID_IFileOpenDialog
-const DIALOG_KIND: Guid = Guid(0xD57C_7288, 0xD4AD, 0x4768, [0xBE, 0x02, 0x9D, 0x96, 0x95, 0x32, 0xD9, 0x60]);
+const DIALOG_KIND: Guid = guid(0xD57C_7288, 0xD4AD, 0x4768, [0xBE, 0x02, 0x9D, 0x96, 0x95, 0x32, 0xD9, 0x60]);
 
 pub(super) fn welcome(window: Handle) {
     // SAFETY: the window is alive
