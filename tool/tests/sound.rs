@@ -1,6 +1,7 @@
 //! Measuring a finished sound (docs/spec.md 16.1): every fault made on purpose is found where it was put, and good sounds bring up nothing
 
-use crate::sound::{Heard, Side, compare, hear};
+use crate::listen::{Places, told};
+use crate::sound::{Ends, Heard, Side, compare, hear};
 use crate::wav::{Wave, read};
 use std::f64::consts::TAU;
 
@@ -365,7 +366,71 @@ fn two_files() {
     assert_eq!((found.shift, found.largest), (Some(333), 0.0));
     // Something else altogether
     let found = compare(&good("chord", RATE), &good("noise", RATE));
-    assert!(found.shift.is_none() && found.alike < 0.5, "{}", found.alike);
+    assert!(found.shift.is_none() && found.alike.unwrap() < 0.5, "{:?}", found.alike);
+}
+
+/// Both files are compared as they are measured: with 0 for what is not a number
+#[test]
+fn two_files_with_values_that_are_not_numbers() {
+    let wave = good("band", RATE);
+    let at = (100_000..).find(|&i| wave.sound[1][i].abs() > 0.2).unwrap();
+    let with = |value: f32| {
+        let mut other = wave.clone();
+        other.sound[1][at] = value;
+        other
+    };
+    let known = compare(&wave, &with(0.0));
+    for value in [f32::NAN, f32::INFINITY, f32::NEG_INFINITY] {
+        for (found, wrong) in [(compare(&wave, &with(value)), [vec![], vec![(at, Side::Right)]]), (compare(&with(value), &wave), [vec![(at, Side::Right)], vec![]])] {
+            assert_eq!((found.same, found.shift, found.first, found.at, found.side), (false, Some(0), Some(at), at, Side::Right));
+            assert_eq!((found.largest, found.rms, found.wrong), (known.largest, known.rms, wrong));
+            close(found.alike.unwrap(), known.alike.unwrap(), 1e-9);
+            close(found.louder.unwrap().abs(), known.louder.unwrap().abs(), 1e-9);
+        }
+        // The same value at the same place is no difference
+        assert!(compare(&with(value), &with(value)).same);
+    }
+}
+
+/// What each has that the other has not, for every way in which two can lie over each other
+#[test]
+fn two_files_of_different_lengths() {
+    let wave = good("chord", RATE);
+    let ends = |before, after| Ends { before, after };
+    let cut = |from: usize, to: usize| Wave::new(RATE, wave.sound.iter().map(|x| x[from..to].to_vec()).collect());
+    for ([a, b], [c, d], missing, extra) in [
+        ([0, 90_000], [0, 90_000], ends(0, 0), ends(0, 0)),
+        ([0, 90_000], [0, 60_000], ends(0, 30_000), ends(0, 0)),
+        ([0, 60_000], [0, 90_000], ends(0, 0), ends(0, 30_000)),
+        ([0, 90_000], [5_000, 90_000], ends(5_000, 0), ends(0, 0)),
+        ([5_000, 90_000], [0, 90_000], ends(0, 0), ends(5_000, 0)),
+        ([0, 90_000], [5_000, 60_000], ends(5_000, 30_000), ends(0, 0)),
+        ([5_000, 60_000], [0, 90_000], ends(0, 0), ends(5_000, 30_000)),
+        ([0, 60_000], [5_000, 90_000], ends(5_000, 0), ends(0, 30_000)),
+        ([5_000, 90_000], [0, 60_000], ends(0, 30_000), ends(5_000, 0)),
+    ] {
+        let found = compare(&cut(a, b), &cut(c, d));
+        assert_eq!((found.shift, found.largest, found.long), (Some(a as i64 - c as i64), 0.0, [b - a, d - c]), "{a} {b} {c} {d}");
+        assert_eq!((found.missing, found.extra, found.both), (missing, extra, b.min(d) - a.max(c)), "{a} {b} {c} {d}");
+        assert_eq!(found.same, [a, b] == [c, d]);
+    }
+}
+
+/// How the end differs is told in words, unless the first was given silence up to the same length: that says nothing about the sound
+#[test]
+fn the_end_in_words() {
+    let wave = good("chord", RATE);
+    let part = |from: usize, to: usize| Wave::new(RATE, wave.sound.iter().map(|x| x[from..to].to_vec()).collect());
+    let words = |a: &Wave, b: &Wave, is_filled| told(&compare(a, b), "b.wav", &Places { rate: f64::from(RATE) }, is_filled);
+    // both as long as each other, and one of them later
+    let (early, late) = (part(5_000, 85_000), part(0, 80_000));
+    for (a, b, start, end) in [
+        (&early, &late, "b.wav is 5000 samples (104.167 ms) later", "the last 5,000 samples (104.167 ms) of the first file are not in it"),
+        (&late, &early, "b.wav is 5000 samples (104.167 ms) earlier", "after the end of the first file it goes on for 5,000 samples (104.167 ms)"),
+    ] {
+        assert_eq!(words(a, b, false), format!("{start}, and the 75,000 samples that both have are the same; {end}"));
+        assert_eq!(words(a, b, true), format!("{start}, and otherwise the same"));
+    }
 }
 
 /// Every form of file gives the same sound, up to its own steps
@@ -380,9 +445,17 @@ fn forms_of_wav() {
         }
     }
     let data = write(&wave, 24);
-    // Cut off while it was being written: what is there is read
+    // Cut off while it was being written: what is there is read, and what is not is known
     let part = read(&data[..data.len() / 2]).unwrap();
     assert!(part.len() > wave.len() / 2 - 100 && part.len() < wave.len());
+    assert_eq!((part.said, part.rest), (Some(wave.len()), (data.len() / 2 - 44) % 6));
+    // A header that does not say how long it is, and one that says there is nothing, which is so
+    for (long, there, said) in [(0, wave.len(), None), (u32::MAX, wave.len(), None), (0, 0, Some(0)), (12, 2, Some(2))] {
+        let mut data = data[..if there == 0 { 44 } else { data.len() }].to_vec();
+        data[40..44].copy_from_slice(&u32::to_le_bytes(long));
+        let back = read(&data).unwrap();
+        assert_eq!((back.len(), back.said, back.rest), (there, said, 0));
+    }
     // Something else in between, and an odd length
     let mut more = data[..12].to_vec();
     more.extend(b"LIST\x05\x00\x00\x00abcde\x00");
