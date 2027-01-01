@@ -1,7 +1,7 @@
 //! Turns the MIDI that comes in into notes for the product: pressing again, the sustain pedal, pitch bend (docs/spec.md 5.6)
 
 use super::touch::Axis;
-use crate::effect::Note;
+use crate::effect::{Note, Program};
 
 const KEYS: usize = 128;
 const CHANNELS: usize = 16;
@@ -10,9 +10,26 @@ const SPAN: f32 = 2.0;
 /// The time the pitch bend and the wheel take to move to the next value (seconds). Keeps the coarse steps of MIDI from being heard as steps
 const GLIDE: f64 = 0.005;
 
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) enum Select {
+    High(u8),
+    Low(u8),
+    Sound(u8),
+}
+
+/// A bank alone never changes a sounding instrument.
+pub(crate) const fn select(now: Program, change: Select) -> Program {
+    match change {
+        Select::High(n) => Program { pending: ((n as u16) << 7) | (now.pending & 127), ..now },
+        Select::Low(n) => Program { pending: (now.pending & !127) | n as u16, ..now },
+        Select::Sound(number) => Program { bank: now.pending, number, selected: true, ..now },
+    }
+}
+
 /// One message that came in. There are no differences between the formats any more
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) enum Message {
+    Select { channel: u8, change: Select },
     /// `id` is the number of the note at the host. Less than 0 if it has none
     On { channel: u8, key: u8, force: f32, id: i32 },
     /// All of them, if there is no `key` or no `channel`
@@ -44,6 +61,9 @@ impl Message {
             (8 | 9, _) => Message::Off { channel: Some(channel), key: Some(a), force },
             (10, _) => Message::Move { channel: Some(channel), key: Some(a), id: None, axis: Axis::Press, to: force },
             (13, _) => Message::Lean { channel, axis: Axis::Press, to: f32::from(a) / 127.0 },
+            (11, 0) => Message::Select { channel, change: Select::High(b) },
+            (11, 32) => Message::Select { channel, change: Select::Low(b) },
+            (12, _) => Message::Select { channel, change: Select::Sound(a) },
             (11, 1) => Message::Wheel { channel, to: force },
             (11, 6 | 100 | 101) => Message::Set { channel, control: a, to: b },
             (11, 74) => Message::Lean { channel, axis: Axis::Slide, to: around(b.into(), 64) },
@@ -61,6 +81,11 @@ impl Message {
         let seven = |x: f32| (within(x) * 127.0).round() as u8;
         let away = |x: f32, middle: i32| middle + (x.clamp(-1.0, 1.0) * if x < 0.0 { middle } else { middle - 1 } as f32).round() as i32;
         Some(match self {
+            Message::Select { channel, change } => match change {
+                Select::High(n) => [0xb0 | channel, 0, n],
+                Select::Low(n) => [0xb0 | channel, 32, n],
+                Select::Sound(n) => [0xc0 | channel, n, 0],
+            },
             Message::On { channel, key, force, .. } => [0x90 | channel, key, seven(force).max(1)], // 0 would release it
             Message::Off { channel: Some(channel), key: Some(key), force } => [0x80 | channel, key, seven(force)],
             Message::Pedal { channel, down } => [0xb0 | channel, 64, if down { 127 } else { 0 }],
@@ -173,6 +198,7 @@ pub(crate) const fn next(now: Now, event: Event) -> (Now, Tell) {
 
 /// Which key is in which state
 pub(crate) struct Keys {
+    programs: [Program; CHANNELS],
     state: Box<[[Key; KEYS]; CHANNELS]>,
     pedals: [bool; CHANNELS],
     sounding: u32,
@@ -180,7 +206,7 @@ pub(crate) struct Keys {
 
 impl Keys {
     pub(crate) fn new() -> Self {
-        Keys { state: Box::new([[Key::Free; KEYS]; CHANNELS]), pedals: [false; CHANNELS], sounding: 0 }
+        Keys { programs: [Program::default(); CHANNELS], state: Box::new([[Key::Free; KEYS]; CHANNELS]), pedals: [false; CHANNELS], sounding: 0 }
     }
     /// The number of keys whose release the product has not been told yet
     pub(crate) fn sounding(&self) -> u32 {
@@ -190,6 +216,11 @@ impl Keys {
     /// Hands them on as notes. A release comes only for what was pressed, once each
     pub(crate) fn take(&mut self, message: Message, bypass: bool, tell: impl FnMut(Note)) {
         let (event, channel, key, force) = match message {
+            Message::Select { channel, change } => {
+                let program = &mut self.programs[usize::from(channel & 15)];
+                *program = select(*program, change);
+                return;
+            }
             Message::On { channel, key, force, .. } => (Event::Press, Some(channel), Some(key), force),
             Message::Off { channel, key, force } => (Event::Lift, channel, key, force),
             Message::Cut { channel, key } => (Event::Cut, channel, key, 0.0),
@@ -201,7 +232,17 @@ impl Keys {
     }
     /// What happens to all the keys
     pub(crate) fn all(&mut self, event: Event, bypass: bool) {
-        self.happen(event, bypass, None, None, 0.0, |_| {});
+        // Stop and Bypass clear every key without sending a release (see next).
+        if matches!(event, Event::Stop | Event::Bypass) {
+            if event == Event::Stop {
+                self.programs.fill(Program::default());
+                self.pedals.fill(false);
+            }
+            self.state.fill([Key::Free; KEYS]);
+            self.sounding = 0;
+        } else {
+            self.happen(event, bypass, None, None, 0.0, |_| {});
+        }
     }
 
     /// If there is no `channel` or no `key`, it happens to all of them
@@ -214,7 +255,7 @@ impl Keys {
                 let (now, told) = next(Now { key: *state, pedal: was, bypass }, event);
                 self.sounding = self.sounding + u32::from(now.key != Key::Free) - u32::from(*state != Key::Free);
                 (*state, *pedal) = (now.key, now.pedal);
-                let note = |on, force| Note { key, on, force, channel, bend: 0.0, press: 0.0, slide: 0.0 };
+                let note = |on, force| Note { program: self.programs[usize::from(channel)], key, on, force, channel, bend: 0.0, press: 0.0, slide: 0.0 };
                 match told {
                     Tell::Nothing => {}
                     Tell::On => tell(note(true, within(force))),

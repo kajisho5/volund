@@ -497,7 +497,7 @@ impl Screen {
     /// The list. The line under the name grows to the width of the window, and the names line up below it.
     /// The list of a column of the foot comes up from there, and the line stays under the column
     fn list(&self, open: &Open) -> Vec<Mark> {
-        let Grid { high, rows, wide, edge, .. } = Grid::of(&self.face, open);
+        let grid @ Grid { high, rows, wide, edge, .. } = Grid::of(&self.face, open);
         let t = open.way.at.clamp(0.0, 1.0);
         let from_below = matches!(open.whose, Whose::Foot(_));
         let (width, height) = (self.face.width, self.face.height);
@@ -520,7 +520,7 @@ impl Screen {
                     let on = (1.0 - (open.mark.at - i as f32).abs()).clamp(0.0, 1.0);
                     let x = MARGIN + (column as f32 - open.slide.at) * wide;
                     let y = HEAD + high * (row as f32 + 0.5) + 4.0;
-                    if x < -wide || x > width {
+                    if !grid.visible(column as f32, open.slide.at) {
                         continue;
                     }
                     let (aside, away) = (if edge { 0.0 } else { 13.0 * on }, if from_below { 8.0 } else { -8.0 });
@@ -634,8 +634,9 @@ impl Screen {
         })
     }
     /// Marks the row under the finger in the opened list
+    /// In the margin beside the columns it is a row of the next hidden column, so the list slides on. It can be chosen only once it is shown
     fn follow(&mut self, p: Point) {
-        if let (Some(i), Some(open)) = (self.row(p), &mut self.open) {
+        if let (Some((i, _)), Some(open)) = (self.spot(p), &mut self.open) {
             open.over = i;
         }
     }
@@ -1073,15 +1074,19 @@ impl Screen {
     fn on_list(&self, p: Point) -> bool {
         p.y > HEAD - 8.0 && (self.foot.is_none() || p.y < self.face.height)
     }
-    /// The row at that place in the opened list
+    /// The row at that place in the opened list, if its whole column is shown
     fn row(&self, p: Point) -> Option<usize> {
+        self.spot(p).filter(|(_, shown)| *shown).map(|(i, _)| i)
+    }
+    /// The row at that place, and whether its whole column is shown
+    fn spot(&self, p: Point) -> Option<(usize, bool)> {
         let open = self.open.as_ref().filter(|open| !open.closing)?;
-        let Grid { high, rows, wide, .. } = Grid::of(&self.face, open);
+        let grid @ Grid { high, rows, wide, .. } = Grid::of(&self.face, open);
         let (column, row) = (((p.x - MARGIN + 6.0) / wide + open.slide.at).floor(), ((p.y - HEAD) / high).floor());
         if column < 0.0 || !(0.0..rows as f32).contains(&row) || !(0.0..self.face.width).contains(&p.x) {
             return None;
         }
-        Some(column as usize * rows + row as usize).filter(|i| *i < open.rows.len())
+        Some(column as usize * rows + row as usize).filter(|i| *i < open.rows.len()).map(|i| (i, grid.whole(column, open.slide.at)))
     }
 
     // ---- Values ----
@@ -1131,6 +1136,15 @@ struct Grid {
     edge: bool,     // the mark is at the edge of the window, not beside the name
 }
 impl Grid {
+    // Only a column moving across an edge can be partly visible.
+    fn visible(&self, column: f32, slide: f32) -> bool {
+        column > slide - 1.0 && column < slide + self.fit as f32
+    }
+    // A column that is still coming in was hidden when the finger went down, so it cannot be chosen yet.
+    fn whole(&self, column: f32, slide: f32) -> bool {
+        column >= slide && column + 1.0 <= slide + self.fit as f32
+    }
+
     /// As many rows as fit in the height of the window, then the next column. If the names are long, the columns get wider.
     /// If there is only one column, it may use up to the width of the window. The few names of a list of the foot have more room around them
     fn of(face: &Face, open: &Open) -> Grid {

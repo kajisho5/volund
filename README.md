@@ -59,6 +59,7 @@ default = 0.0
 
 VOLUND handles the conversation with the DAW, smooth knob movement, saving and loading settings, and bypass. Your code needs no `unsafe`. If the DSP code panics, that one plugin goes silent and the DAW keeps running.
 The whole plugin is in [examples/plain-gain](examples/plain-gain).
+See [examples/gm](examples/gm) to play all 128 GM programs and percussion with your own SoundFont.
 
 ## Getting started
 

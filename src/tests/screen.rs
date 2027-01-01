@@ -191,6 +191,24 @@ static LONG: PluginInfo = PluginInfo {
     ..info(false)
 };
 
+#[test]
+fn a_long_list_shows_only_whole_columns() {
+    static PROGRAMS: PluginInfo = PluginInfo {
+        params: &[stepped(1, "volund.bypass", "Bypass", OFF_ON), ParamInfo { slot: Some(0), ..stepped(6, "many", "Many", &["P001 Piano"; 128]) }],
+        ..info(false)
+    };
+    let mut desk = Desk::new(&PROGRAMS);
+    desk.click(spot(&PROGRAMS, "many"));
+    desk.settle();
+    let words = desk.screen.words();
+    assert!(words.iter().any(|(_, w)| w.text == "P001 Piano"));
+    for (_, word) in words {
+        assert!(!word.cut, "{}", word.text);
+    }
+    desk.click(at(desk.screen.face.width - 4.0, 70.0));
+    assert_eq!(desk.values[1], 0.0);
+}
+
 /// Even with more choices than fit in the window, you can reach the last one
 #[test]
 fn touch_long_list() {
@@ -208,6 +226,51 @@ fn touch_long_list() {
     // Press the one that is shown at the top left
     desk.click(at(40.0, 70.0));
     assert!((1.0..49.0).contains(&desk.values[1]), "{}", desk.values[1]);
+}
+
+/// Without a wheel or keys, as with a finger or a pen, every column can still be reached
+#[test]
+fn the_margin_slides_a_long_list_and_chooses_nothing() {
+    for press in [false, true] {
+        let mut desk = Desk::new(&LONG);
+        desk.click(spot(&LONG, "many"));
+        desk.settle();
+        let first = desk.values[1];
+        let shows = |desk: &Desk, i: usize| desk.screen.words().iter().any(|(_, w)| w.text == MANY[i]);
+        let slide = |desk: &mut Desk, x: f32, to: usize| {
+            assert!(!shows(desk, to));
+            for _ in 0..60 {
+                if press { desk.click(at(x, 70.0)) } else { desk.touch(Phase::Over, at(x, 70.0), at(0.0, 0.0), 0, false) }
+                desk.settle();
+            }
+            assert!(shows(desk, to), "press {press}, {}", MANY[to]);
+            assert_eq!(desk.values[1], first, "press {press}");
+        };
+        let right = desk.screen.face.width - 4.0;
+        slide(&mut desk, right, 49);
+        slide(&mut desk, 4.0, 1); // the chosen one, 0, is also written above the list
+    }
+}
+
+/// A finger stays down for a while, and the list slides under it. What was hidden when it went down is not chosen when it goes up
+#[test]
+fn the_margin_chooses_nothing_while_the_list_slides() {
+    for frames in 0..40 {
+        let mut desk = Desk::new(&LONG);
+        desk.click(spot(&LONG, "many"));
+        desk.settle();
+        let (first, right) = (desk.values[1], desk.screen.face.width - 4.0);
+        for x in [right, right, 4.0, 4.0] {
+            desk.touch(Phase::Down, at(x, 70.0), at(0.0, 0.0), 1, false);
+            (0..frames).for_each(|_| _ = desk.screen.step(&desk.values, 1.0 / 60.0));
+            desk.touch(Phase::Up, at(x, 70.0), at(0.0, 0.0), 1, false);
+            assert_eq!(desk.values[1], first, "{frames} frames, x {x}");
+            desk.settle();
+        }
+        // What is shown can still be chosen
+        desk.click(at(40.0, 70.0 + 26.0));
+        assert_ne!(desk.values[1], first, "{frames} frames");
+    }
 }
 
 #[test]

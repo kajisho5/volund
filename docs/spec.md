@@ -355,7 +355,10 @@ fn note(&mut self, p: &Params, _: &Context, note: &Note) {
 | `on` | `true` when pressed, `false` when released |
 | `force` | How hard it was pressed, or how fast it was released (0 to 1) |
 | `channel` | MIDI channel (0 to 15) |
+| `program` | Rust `Program` at the arrival of this note. Active `bank` and `pending` bank (0–16383), `number` (0–127), and `selected` indicating whether a Program Change has arrived |
 | `hz()` | The pitch. The A above middle C (69) is 440 Hz |
+
+For CLAP MIDI, AU MIDI and the standalone app, CC0 and CC32 set the high and low seven bits of the pending bank. Program Change commits that bank and the program. Events at the same sample follow input order. Capture the sound on press and match releases by channel and key. Selections still arrive during Bypass. An engine reset clears them to zero and unselected. These are performance events. The host saves them and replays the channel selections before the notes on reload or seek. VST3 note events alone carry no selection. With `audio.mpe = true` too, a selection counts only for its own channel. One sent for a whole hand, on channel 1 or 16, does not reach the notes of its fingers.
 
 - `process()` is split exactly at the time of each note, and `note()` is called in between. The product need not care at which sample a note falls. At the start of a grid cell, it comes after `control()`.
 - A release arrives once for each pressed key, and only for those. A key released while the sustain pedal is down counts as released when the pedal goes up. If a key is pressed again while it is held, it is released first.
@@ -588,6 +591,10 @@ In Rust, mistakes such as reading past the end of an array become panics.
 - Saving and loading happen on the main thread without stopping the sound. Data held by the DSP is therefore passed with the parts below.
 
 ### 6.6 Parts for passing data
+
+The [Library Player](../examples/gm/sampler) example registers SF2 and WAV files with the separate `shelf` tool. It reads up to 128 files during preparation. Pressing `Use slot` stores the selected sound identity in `[[saved]]`. Playback never opens a file.
+
+An SF2 voice can start inside its loop. The return point stays within the sample and the loop end is checked. After adding the preset adjustment to the instrument scale, limit the pitch step to 0–1200 cents per key.
 
 `Job<In, Out>` does heavy computing in the background, such as designing a long filter when a knob moves. `In` is the question (the values the answer depends on, `Copy` and `PartialEq`), `Out` the answer, of any size.
 
@@ -1035,6 +1042,8 @@ Put `.vpreset` files in `presets/` of the project folder. `volund check` reads t
 The easiest way to make one is to save it in the window, then copy the file from the folder in 10.2.
 
 ## 11. The window
+
+When a long list stops moving, only whole columns appear. Pressing the margin cannot select a hidden item. Pointing at the margin or pressing it slides the list on by one column.
 
 ### 11.1 Parts
 

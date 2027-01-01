@@ -1,0 +1,97 @@
+[plugin]
+id = "com.example.volund.sampler.v1@ID@"
+name = "Library Player"
+version = "0.1.0"
+summary = "Play registered SoundFonts and WAV samples"
+features = ["sampler"]
+
+[maker]
+name = "Example Audio"
+code = "Exmp"
+
+[frame]
+output = true
+
+[[param]]
+id = "slot"
+name = "Slot"
+help = "Choose a library slot and press Use slot. Reopen after editing the library."
+steps = [@SLOTS@]
+default = "1"
+look = "notch"
+
+[[action]]
+id = "use_slot"
+name = "Use slot"
+help = "Remember the sound in the selected slot with this project."
+
+[[param]]
+id = "mode"
+name = "Map"
+help = "How MIDI bank numbers select SF2 banks. Raw uses the full 14-bit address."
+steps = ["GM map", "GM2 map", "GS map", "XG map", "Raw map"]
+default = "GM map"
+
+[[param]]
+id = "msb"
+name = "Bank MSB"
+help = "High seven bits of the manual bank selection."
+steps = [@NUMBERS@]
+default = "0"
+look = "notch"
+
+[[param]]
+id = "lsb"
+name = "Bank LSB"
+help = "Low seven bits of the manual bank selection."
+steps = [@NUMBERS@]
+default = "0"
+look = "notch"
+
+[[param]]
+id = "sound"
+name = "Program"
+help = "Program 0 to 127 until a MIDI Program Change arrives."
+steps = [@NUMBERS@]
+default = "0"
+look = "notch"
+
+[[param]]
+id = "root"
+name = "WAV root"
+help = "Original pitch of the WAV file in MIDI notes."
+steps = [@NUMBERS@]
+default = "60"
+look = "notch"
+
+[[param]]
+id = "pitch"
+name = "WAV pitch"
+help = "Take the root key from the WAV file or from the WAV root knob."
+steps = ["Root from file", "Root from knob"]
+default = "Root from file"
+
+[[saved]]
+id = "identity"
+count = 32
+default = 0.0
+
+[[readout]]
+id = "missing"
+name = "Missing note"
+kind = "value"
+look = "level"
+
+[[readout]]
+id = "unlinked"
+name = "Check file"
+kind = "value"
+look = "level"
+
+[[readout]]
+id = "active"
+name = "Active slot"
+kind = "value"
+min = 0
+max = 128
+look = "level"
