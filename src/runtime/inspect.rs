@@ -57,6 +57,7 @@ pub struct Place {
     pub y: f32,
     pub width: f32,
     pub height: f32,
+    pub scale: f32,        // how large it is drawn at 100 %: that of its [[place]], or what makes everything fit in ui.size
     pub count: c_int,      // for v-own, how many knobs it moves
     pub params: [u32; 16], // and which (the numbers in volund.lock)
 }

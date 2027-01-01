@@ -1,6 +1,6 @@
 //! volund look (docs/spec.md 16.2)
 
-use crate::scene::Scene;
+use crate::scene::{Scene, replaced};
 use crate::temper::{product, sample};
 use crate::value::Value;
 use crate::{only, summary, text, texts};
@@ -141,6 +141,17 @@ fn places() {
     assert_eq!(scene.json(&["check"], 0).at("problems").list(), []);
     assert_eq!(made.matches("[[place]]").count(), said.at("parts").list().len() + 2, "{made}");
     assert!(made.contains("id = \"volund.title\"\nat = [28, 18]\nwidth = "), "{made}");
+
+    // Of one that was divided into pages by itself and made smaller to fit ui.size, looked at in twice the size: everything is inside, and it is accepted too
+    let scene = product("crowded");
+    let said = scene.json(&["look", "--theme", "light", "--places", "--zoom", "2"], 0);
+    assert!(said.at("problems").list().iter().all(|problem| text(problem, "code") != "U02"), "{}", said.pretty());
+    let scale = said.at("parts").list()[0].at("scale").number().unwrap();
+    assert!(scale < 1.0, "{scale}");
+    let made = scene.text("build/look/places.toml");
+    assert!(made.contains("size = [420, 300]") && made.contains("[[page]]\nname = \"Main 2\"") && made.contains("page = \"Main 2\"") && made.contains("scale = 0."), "{made}");
+    scene.put("volund.toml", replaced(&scene.text("volund.toml"), "[ui]\nsize = [420, 300]\n", &made));
+    assert_eq!(scene.json(&["check"], 0).at("problems").list(), []);
 }
 fn texts_of(list: &Value) -> Vec<&str> {
     list.list().iter().filter_map(Value::text).collect()

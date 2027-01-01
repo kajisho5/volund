@@ -157,6 +157,7 @@ static MISTAKES: LazyLock<Vec<Mistake>> = LazyLock::new(|| {
         ("a part 5 times as large", "[ui]", "[[place]]\nid = \"drive\"\nat = [0, 0]\nscale = 5\n[ui]".into(), "C01", "scale = 5", "0.5 to 4"),
         ("a width for a knob", "[ui]", "[[place]]\nid = \"drive\"\nat = [0, 0]\nwidth = 99\n[ui]".into(), "C01", "width = 99", "use scale"),
         ("sounds in too narrow a row", "[ui]", "[[place]]\nid = \"volund.sounds\"\nat = [0, 0]\nwidth = 99\n[ui]".into(), "C01", "width = 99", "124 or more"),
+        ("a meter too narrow for what it draws", "[ui]", "[[readout]]\nid = \"out\"\nname = \"O\"\nkind = \"output\"\nlook = \"spectrum\"\n[[place]]\nid = \"out\"\nat = [0, 0]\nwidth = 99\n[ui]".into(), "C01", "width = 99", "or more"),
         ("params without own", "[ui]", "[[place]]\nid = \"drive\"\nat = [0, 0]\nparams = [\"tone\"]\n[ui]".into(), "C01", "params = [\"tone\"]", "goes with own"),
         ("a part that moves what does not exist", "[ui]", "[[place]]\nown = \"a::b\"\nat = [0, 0]\nparams = [\"tne\"]\n[ui]".into(), "C01", "[\"tne\"]", "did you mean tone"),
         ("a part that hears what does not exist", "[ui]", "[[place]]\nown = \"a::b\"\nat = [0, 0]\nreadout = \"out\"\n[ui]".into(), "C01", "\"out\"", "does not exist"),
@@ -166,6 +167,7 @@ static MISTAKES: LazyLock<Vec<Mistake>> = LazyLock::new(|| {
         ("a page that does not exist", "[ui]", "[[place]]\nid = \"drive\"\nat = [0, 0]\npage = \"Tne\"\n[ui]".into(), "C01", "\"Tne\"", "does not exist"),
         ("no way to turn the pages", "[ui]", "[[place]]\nid = \"drive\"\nat = [0, 0]\npage = \"Main\"\n[ui]".into(), "C01", "page = \"Main\"", "volund.pages"),
         ("a knob and a meter with the same id", "[ui]", "[[readout]]\nid = \"drive\"\nname = \"D\"\nkind = \"output\"\n[[place]]\nid = \"drive\" # 2\nat = [0, 0]\n[ui]".into(), "C02", "# 2", "share the id"),
+        ("a button and a meter with the same id", "[ui]", "[[readout]]\nid = \"out\"\nname = \"O\"\nkind = \"output\"\n[[action]]\nid = \"out\"\nname = \"Out\"\nhelp = \"h\"\n[[place]]\nid = \"out\" # 2\nat = [0, 0]\n[ui]".into(), "C02", "# 2", "share the id"),
         ("hiding what does not exist", "[ui]", "[ui]\nhidden = [\"tne\"]".into(), "C01", "[\"tne\"]", "did you mean tone"),
     ];
     rows.into_iter().map(|(name, old, new, code, line, said)| (name, old.to_string(), new, code, line, said)).collect()

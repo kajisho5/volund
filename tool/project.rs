@@ -14,7 +14,7 @@ use std::path::{Path, PathBuf};
 use volund::glue::beat;
 use volund::glue::gauge::{self, Gauge, Reads};
 use volund::glue::look::{self, Look};
-use volund::glue::{SOUNDS_WIDTH, takes_width};
+use volund::glue::{SOUNDS_WIDTH, least, takes_width};
 
 pub const FILE: &str = "volund.toml";
 const MAX_PARAMS: usize = 1024;
@@ -898,8 +898,8 @@ fn read_places(source: &mut Source, tables: &[Section], it: &Things) -> Vec<Plac
             let param = it.params.iter().find(|p| p.id == id);
             let readout = readouts.iter().position(|one| *one == id);
             let action = it.actions.iter().position(|one| one.id == id);
-            if param.is_some() && readout.is_some() {
-                let title = say!("つまみと readout が、同じ id を使っている：{id}", "a parameter and a readout share the id {id}");
+            if [param.is_some(), readout.is_some(), action.is_some()].iter().filter(|has| **has).count() > 1 {
+                let title = say!("つまみ・readout・ボタンのうち 2 つが、同じ id を使っている：{id}", "two of a parameter, a readout and a button share the id {id}");
                 source.bad(at, "id", Problem::new("C02", title).fix(pick("片方の id を変える", "change one of them")));
             }
             if let Some(param) = param {
@@ -931,6 +931,13 @@ fn read_places(source: &mut Source, tables: &[Section], it: &Things) -> Vec<Plac
         if matches!(what, Put::Sounds) && width.is_some_and(|width| width < f64::from(SOUNDS_WIDTH)) {
             let problem = Problem::new("", say!("音色の行が狭すぎる", "the row of the sounds is too narrow")).found(shown(v.at("width")));
             source.bad(at, "width", problem.expected(say!("{SOUNDS_WIDTH} 以上", "{SOUNDS_WIDTH} or more")).fix(say!("width = {SOUNDS_WIDTH} にする", "use width = {SOUNDS_WIDTH}")));
+        }
+        if let (Put::Readout(i), true, Some(width)) = (&what, wide, width)
+            && width < f64::from(least(it.readouts[*i].look))
+        {
+            let need = least(it.readouts[*i].look);
+            let problem = Problem::new("", say!("メーターが狭すぎる", "the meter is too narrow")).found(shown(v.at("width"))).expected(say!("{need} 以上", "{need} or more"));
+            source.bad(at, "width", problem.fix(say!("width = {need} にして、小さく見せるなら scale を使う", "use width = {need}, and scale to make it smaller")));
         }
         let names: Vec<&str> = it.pages.iter().filter(|_| it.listed).map(|page| page.name.as_str()).collect();
         let page = v.at("page").text().and_then(|name| {

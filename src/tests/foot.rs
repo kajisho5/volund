@@ -6,8 +6,9 @@ use super::*;
 use crate::app::choice::{Choice, Midi};
 use crate::app::columns::{Gone, entries, rows};
 use crate::app::{Device, Facts, Wanted};
+use crate::view::canvas::Said;
 use crate::view::foot::{Column, Do, Entry, Foot, Stand, Turn, Want, next};
-use crate::view::line::{Point, at};
+use crate::view::line::{Area, Point, at};
 use crate::view::piece::{Key, Phase, Touch};
 use crate::view::screen::{Act, Screen};
 use crate::view::sheet::{DARK, LIGHT, Theme};
@@ -244,7 +245,10 @@ fn foot_fits_below_every_window() {
             assert!(i >= count - 2 || a.x1 - a.x0 >= 110.0, "too narrow for a name: {a:?}");
         }
         assert!(desk.says("176.4") && desk.says("kHz") && desk.says("123"), "{:?}", desk.words());
-        for (_, said) in desk.screen.words().iter().filter(|(_, said)| said.area.y0 > face.1) {
+        // a text is told where it is seen, the areas are those before the window is made to fit ui.size
+        let back = |area: Area| (desk.screen.place(area.x0, area.y0), desk.screen.place(area.x1, area.y1));
+        let words = desk.screen.words().into_iter().map(|(_, said)| (back(said.area), said)).map(|((a, b), said)| Said { area: Area { x0: a.x, y0: a.y, x1: b.x, y1: b.y }, ..said });
+        for said in words.filter(|said| said.area.y0 > face.1) {
             assert!(areas.iter().any(|a| said.area.x0 >= a.x0 - 0.5 && said.area.x1 <= a.x1 + 0.5 && said.area.y1 <= a.y1), "{said:?} in {areas:?}");
         }
     }

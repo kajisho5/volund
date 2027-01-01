@@ -20,6 +20,7 @@ use crate::view::sheet::{ALARM, BOLD, FAINT, INK, MARKS, NAME, PLAIN, SOFT, Shad
 pub(crate) const MARGIN: f32 = 28.0;
 const WIDE: f32 = 98.0; // the width of one part
 const STEP: f32 = 126.0; // the width up to the next part
+pub(crate) const LINE: f32 = 26.0; // the height of one row in an opened list
 pub(crate) const HEAD: f32 = 58.0; // the row of the product's name
 const TABS: f32 = 54.0; // the row of the page names. Not there if there is only one page
 const TALL: f32 = 660.0; // the height up to which everything is shown on one sheet when lined up automatically
@@ -234,6 +235,7 @@ pub(crate) struct Face {
     /// The names of the pages, with their left ends and widths. Empty if there is only one
     pub tabs: Vec<Word>,
     row: (Area, Lens), // where the names of the pages are
+    pub list: f32, // where the rows of an opened list begin
 }
 
 /// A name put side by side with others, with its left end and width
@@ -325,6 +327,10 @@ fn rows(info: &PluginInfo, shown: &[usize], columns: usize, page: Option<usize>,
     if picks.is_empty() { (parts, y, None) } else { (parts, y + ROW, Some((column, y))) }
 }
 
+/// The least width of a meter. Narrower than this, some of them have no room for what they draw
+pub fn least(gauge: &Gauge) -> f32 {
+    STEP * span_of(gauge) as f32 - (STEP - WIDE)
+}
 /// How many columns a meter uses
 fn span_of(gauge: &Gauge) -> usize {
     ((gauge.area.1 - gauge.area.0 + STEP - WIDE) / STEP).ceil() as usize
@@ -406,8 +412,8 @@ impl Face {
     /// The screen in which only what is written stands, just where it is written
     fn placed(info: &'static PluginInfo) -> Self {
         let empty = (Area::of(0.0, 0.0, 0.0, 0.0), Lens::PLAIN);
-        let mut face = Face { info, width: 0.0, height: 0.0, parts: Vec::new(), meters: Vec::new(), buttons: Vec::new(), bar: None, bar_lens: Lens::PLAIN, title: None, tabs: Vec::new(), row: empty };
-        let mut end = at(0.0, 0.0);
+        let mut face = Face { info, width: 0.0, height: 0.0, parts: Vec::new(), meters: Vec::new(), buttons: Vec::new(), bar: None, bar_lens: Lens::PLAIN, title: None, tabs: Vec::new(), row: empty, list: HEAD };
+        let (mut end, mut is_split) = (at(0.0, 0.0), false);
         for place in info.ui.places {
             let PlaceInfo { at: (x, y), scale, width, page, .. } = *place;
             let lens = Lens { corner: at(x, y), scale };
@@ -422,8 +428,7 @@ impl Face {
                 }
                 What::Readout(readout) => {
                     let look = info.readouts[*readout].look;
-                    let natural = STEP * span_of(look) as f32 - (STEP - WIDE);
-                    let wide = width.filter(|_| look.is_broad()).unwrap_or(natural);
+                    let wide = width.filter(|_| look.is_broad()).unwrap_or(least(look));
                     let high = look.gauge(&info.readouts[*readout], wide).size().1;
                     face.meters.push(Meter { shows: Shows::Readout(*readout), area: Area::of(x, y + CAPTION, wide, high), page, lens });
                     Area::of(x, y, wide, CAPTION + high)
@@ -461,9 +466,12 @@ impl Face {
             };
             let whole = lens.real(whole);
             end = at(end.x.max(whole.x1), end.y.max(whole.y1));
+            is_split |= whole.y0 < HEAD - 14.0 && whole.y1 > HEAD;
         }
         let (width, height) = info.ui.size.map_or((end.x + MARGIN, end.y + MARGIN), |(width, height)| (width.into(), height.into()));
-        Face { width, height, ..face }
+        // An opened list leaves a row at the top as it is, like in the standard window. If there is none, or no room below it, it covers everything
+        let list = if is_split || height - HEAD - 6.0 < LINE * 3.0 { 14.0 } else { HEAD };
+        Face { width, height, list, ..face }
     }
 
     /// The standard screen. Knobs go at the top and choices below, and Bypass goes on the right of the row of the name
@@ -511,14 +519,28 @@ impl Face {
         // The name of the sound is on the right of the title, or else Bypass
         let most = bar.map_or(width - MARGIN * 3.0 - WIDE, |bar| bar.x0 - 16.0 - MARGIN);
         let row = (Area::of(MARGIN, top - 4.0, width - MARGIN * 2.0, 34.0), Lens::PLAIN);
-        Face { info, width, height: end + FOOT, parts, meters, buttons, bar, bar_lens: Lens::PLAIN, title: Some((at(MARGIN, 36.0), most, Lens::PLAIN)), tabs, row }
+        Face { info, width, height: end + FOOT, parts, meters, buttons, bar, bar_lens: Lens::PLAIN, title: Some((at(MARGIN, 36.0), most, Lens::PLAIN)), tabs, row, list: HEAD }
+    }
+
+    /// The size of the window at 100 %: `ui.size`, or what the parts need
+    pub(crate) fn size(&self) -> (f32, f32) {
+        self.info.ui.size.map_or((self.width, self.height), |(width, height)| (width.into(), height.into()))
+    }
+    /// How large the parts are drawn at 100 % so that they fit in that size, and how far they are then from the top left, before scaling
+    pub(crate) fn fitted(&self) -> (f32, Point) {
+        let (width, height) = self.size();
+        let scale = (width / self.width).min(height / self.height);
+        let spare = |size: f32, own: f32| ((size / scale - own) * 0.5).max(0.0);
+        (scale, at(spare(width, self.width), spare(height, self.height)))
     }
 
     /// The parts of the screen, one after another: knobs, meters and parts of the product, buttons, and then the names (of the product, the sound, the pages)
     pub(crate) fn place(&self, index: usize) -> Option<Place> {
-        let put = |kind: i32, param: usize, page: Option<usize>, a: Area| {
+        let (scale, shift) = self.fitted();
+        let put = |kind: i32, param: usize, page: Option<usize>, lens: Lens, a: Area| {
             let page = page.map_or(-1, |page| page as i32);
-            Place { kind, param: param as u32, page, x: a.x0, y: a.y0, width: a.x1 - a.x0, height: a.y1 - a.y0, ..Place::default() }
+            let (x, y) = ((a.x0 + shift.x) * scale, (a.y0 + shift.y) * scale);
+            Place { kind, param: param as u32, page, x, y, width: (a.x1 - a.x0) * scale, height: (a.y1 - a.y0) * scale, scale: scale * lens.scale, ..Place::default() }
         };
         if let Some(part) = self.parts.get(index) {
             let kind = match part.kind {
@@ -526,16 +548,16 @@ impl Face {
                 Kind::Switch => 1,
                 Kind::Turn | Kind::Pick | Kind::List => 2,
             };
-            return Some(put(kind, self.info.params[part.param].n as usize, part.page, part.lens.real(part.area)));
+            return Some(put(kind, self.info.params[part.param].n as usize, part.page, part.lens, part.lens.real(part.area)));
         }
         let index = index - self.parts.len();
         if let Some(meter) = self.meters.get(index) {
             let area = meter.lens.real(meter.area);
             return Some(match &meter.shows {
-                Shows::Readout(readout) => put(3, *readout, meter.page, Area { y0: area.y0 - CAPTION * meter.lens.scale, ..area }),
+                Shows::Readout(readout) => put(3, *readout, meter.page, meter.lens, Area { y0: area.y0 - CAPTION * meter.lens.scale, ..area }),
                 Shows::Own(own, _) => {
                     let which = self.info.ui.places.iter().position(|place| matches!(&place.what, What::Own(other) if std::ptr::eq(other, *own)));
-                    let mut place = put(5, which.unwrap_or_default(), meter.page, area);
+                    let mut place = put(5, which.unwrap_or_default(), meter.page, meter.lens, area);
                     place.count = own.params.len().min(own::MOST) as i32;
                     place.params.iter_mut().zip(own.params).for_each(|(to, n)| *to = *n);
                     place
@@ -544,12 +566,12 @@ impl Face {
         }
         let index = index - self.meters.len();
         if let Some(press) = self.buttons.get(index) {
-            return Some(put(4, press.action, press.page, press.lens.real(press.area)));
+            return Some(put(4, press.action, press.page, press.lens, press.lens.real(press.area)));
         }
-        let title = self.title.map(|(p, most, lens)| (6, lens.real(Area::of(p.x, p.y - 18.0, most, 24.0))));
-        let bar = self.bar.map(|area| (7, self.bar_lens.real(area)));
-        let row = (!self.tabs.is_empty()).then(|| (8, self.row.1.real(self.row.0)));
-        [title, bar, row].into_iter().flatten().nth(index - self.buttons.len()).map(|(kind, area)| put(kind, 0, None, area))
+        let title = self.title.map(|(p, most, lens)| (6, lens, lens.real(Area::of(p.x, p.y - 18.0, most, 24.0))));
+        let bar = self.bar.map(|area| (7, self.bar_lens, self.bar_lens.real(area)));
+        let row = (!self.tabs.is_empty()).then(|| (8, self.row.1, self.row.1.real(self.row.0)));
+        [title, bar, row].into_iter().flatten().nth(index - self.buttons.len()).map(|(kind, lens, area)| put(kind, 0, None, lens, area))
     }
 
     /// Where the thick line is going (start and end)
@@ -635,12 +657,12 @@ impl Face {
         }
     }
     /// The button at that place on that page. It may be off by a little. Of several on top of each other, the last one is at the front
-    pub(crate) fn button(&self, page: usize, p: Point) -> Option<usize> {
-        self.buttons.iter().rposition(|press| press.page.is_none_or(|own| own == page) && press.lens.real(press.area).grown(6.0).has(p))
+    pub(crate) fn button(&self, page: usize, p: Point, spare: f32) -> Option<usize> {
+        self.buttons.iter().rposition(|press| press.page.is_none_or(|own| own == page) && press.lens.real(press.area).grown(spare).has(p))
     }
     /// The meter, or part of the product, at that place on that page. Knobs and buttons stand in front of them
     pub(crate) fn over(&self, page: usize, p: Point) -> Option<usize> {
-        if self.hit(page, p, 0.0).is_some() || self.buttons.iter().any(|press| press.page.is_none_or(|own| own == page) && press.lens.real(press.area).has(p)) {
+        if self.hit(page, p, 0.0).is_some() || self.button(page, p, 0.0).is_some() {
             return None;
         }
         self.meters.iter().rposition(|meter| meter.page.is_none_or(|own| own == page) && meter.lens.real(meter.area).has(p))

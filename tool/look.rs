@@ -82,18 +82,26 @@ fn inside(part: &Value, wide: f64, high: f64, report: &mut Report) {
 }
 
 /// Where everything is now, written the way `volund.toml` has it. With this in `volund.toml`, the window stays the same
-fn places(project: &Project, look: &Value, parts: &[Value]) -> String {
+fn places(project: &Project, (wide, high): (f64, f64), names: &[Value], parts: &[Value]) -> String {
     // as short as it can be written without changing the place
     let number = |part: &Value, key: &str| part.at(key).number().unwrap_or_default() as f32;
     let mut out = say!(
         "# 窓のいまの並び。volund.toml に写して、ここから動かす。[ui] がもうあれば、size だけをそこへ足す\n\n[ui]\nsize = [{}, {}]\n",
         "# Where everything in the window is now. Copy this into volund.toml and move things from here. If there is an [ui] already, only add size to it\n\n[ui]\nsize = [{}, {}]\n",
-        look.at("width").whole().unwrap_or_default(),
-        look.at("height").whole().unwrap_or_default()
+        wide.ceil(),
+        high.ceil()
     );
+    if project.auto_pages && parts.iter().any(|part| part.at("page").whole().is_some()) {
+        // a [[place]] can only name a page that is written
+        for page in &project.pages {
+            let params: Vec<_> = page.params.iter().map(|id| format!("{id:?}")).collect();
+            out += &format!("\n[[page]]\nname = {}\nparams = [{}]\n", Value::from(page.name.as_str()), params.join(", "));
+        }
+    }
     let texts = |ids: &Value| ids.list().iter().map(ToString::to_string).collect::<Vec<_>>().join(", ");
-    for part in look.at("names").list().iter().chain(parts) {
+    for part in names.iter().chain(parts) {
         let of = |key: &str| part.at(key).text();
+        let scale = number(part, "scale");
         let (id, wide) = match of("kind") {
             Some("v-title") => (Some("volund.title"), true),
             Some("v-sounds") => (Some("volund.sounds"), true),
@@ -108,7 +116,10 @@ fn places(project: &Project, look: &Value, parts: &[Value]) -> String {
         }
         out += &format!("at = [{}, {}]\n", number(part, "x"), number(part, "y"));
         if wide {
-            out += &format!("width = {}\n", number(part, "width"));
+            out += &format!("width = {}\n", number(part, "width") / scale);
+        }
+        if (scale - 1.0).abs() > 1e-4 {
+            out += &format!("scale = {scale}\n");
         }
         let page = part.at("page").whole().and_then(|page| project.pages.get(usize::try_from(page).ok()?.checked_sub(1)?));
         if let Some(page) = page {
@@ -120,7 +131,8 @@ fn places(project: &Project, look: &Value, parts: &[Value]) -> String {
 
 pub fn run(args: &Args, report: &mut Report) -> Done<()> {
     let zoom = args.text("--zoom").unwrap_or("1".into());
-    if !zoom.parse::<f32>().is_ok_and(|zoom| (0.5..=4.0).contains(&zoom)) {
+    let times = zoom.parse::<f64>().unwrap_or_default();
+    if !(0.5..=4.0).contains(&times) {
         let title = say!("--zoom に {zoom} は使えない", "--zoom cannot be {zoom}");
         return report.stop(USAGE, Problem::new("usage", title).expected(pick("0.5〜4 の数", "a number from 0.5 to 4")));
     }
@@ -218,13 +230,14 @@ pub fn run(args: &Args, report: &mut Report) -> Done<()> {
         for word in words.list() {
             tell(word, report);
         }
-        let side = |key: &str| look.at(key).number().unwrap_or_default();
+        // the picture is as large as --zoom says, the places are those at 100 %
+        let side = |key: &str| look.at(key).number().unwrap_or_default() / times;
         for part in parts.list() {
             inside(part, side("width"), side("height"), report);
         }
         if args.has("--places") {
             let file = folder.join("places.toml");
-            let written = places(project, look, parts.list());
+            let written = places(project, (side("width"), side("height")), look.at("names").list(), parts.list());
             if let Err(files::Trouble { file, why }) = files::put(&file, written.as_bytes(), false) {
                 let problem = Problem::new("file", pick("ファイルを読み書きできない", "cannot read or write a file"));
                 return report.stop(FAILED, problem.at(file.display().to_string(), None).why(why.to_string()));

@@ -14,14 +14,13 @@ use crate::view::line::{Area, Point, at};
 use crate::view::motion::{Leap, Spring, ease, mix, span};
 use crate::runtime::taste::{CYCLE, Wave};
 use crate::runtime::wire::News;
-use crate::view::parts::{Face, HEAD, Heard, Kind, MARGIN, Mood, Paper, Pose, Press, Shows, Typing};
+use crate::view::parts::{Face, Heard, Kind, LINE as ROW, MARGIN, Mood, Paper, Pose, Press, Shows, Typing};
 use crate::view::piece::{Change, Key, Knob, Phase, Piece, Sound, Touch, far};
 use crate::view::sheet::{DARK, GROUND, HINT, INK, LIGHT, NAME, Side, THIN, Theme};
 
 const LONG: f64 = 200.0; // dragging this far moves it from end to end
 const FINE: f64 = 0.125; // how fine it is while Shift is pressed
 const CLICK: f32 = 4.0; // if it moves no more than this, it counts as just a press
-const ROW: f32 = 26.0; // the height of one row in an opened list
 const AIRY: f32 = 36.0; // the same, for the few names of a list of the foot
 const COLUMN: f32 = 112.0; // the least width of one column in an opened list
 const MOST: usize = 24; // how many characters can be typed
@@ -131,7 +130,7 @@ pub(crate) struct Screen {
 
 /// The size of the window at 100 %: `ui.size`, or what the parts need. The foot is as large as the parts are, and comes below
 fn natural(face: &Face, foot: f32) -> (f32, f32) {
-    let (width, height) = face.info().ui.size.map_or((face.width, face.height), |(width, height)| (width.into(), height.into()));
+    let (width, height) = face.size();
     (width, height + foot * zoom_for(face, 0.0, width, height))
 }
 
@@ -171,7 +170,7 @@ impl Screen {
     }
 
     // The order in which the canvas draws, the later ones in front: the title, the names of the pages, meters and parts of the product, knobs, buttons,
-    // the opened list, the name of the sound
+    // the opened list, the name of the sound. A name of the sound that was put lower is behind the list, which covers it there
     fn knobs_from(&self) -> usize {
         2 + self.meters.len()
     }
@@ -179,7 +178,11 @@ impl Screen {
         self.knobs_from() + self.face.parts.len()
     }
     fn list_at(&self) -> usize {
-        self.buttons_from() + self.buttons.len()
+        self.buttons_from() + self.buttons.len() + 1
+    }
+    fn bar_at(&self) -> usize {
+        let is_low = self.face.bar.is_some_and(|area| self.face.bar_lens.real(area).y1 > self.face.list);
+        if is_low { self.list_at() - 1 } else { self.list_at() + 1 }
     }
 
     /// Hands over the way to listen to the product's sound, for the waveform line. Without a waveform line, it is not taken
@@ -287,12 +290,10 @@ impl Screen {
             at(p.x - from.x, p.y - from.y)
         };
         if touch.phase == Phase::Down && touch.taps == 2 {
-            self.meters[i].reset();
             if !self.face.meters[i].moves().is_empty() {
-                self.given[i].clear();
                 self.hold = None; // its knobs are at the default now, and stay there while the finger is still down
-                self.default_of(i, acts);
             }
+            self.default_of(i, acts);
             return;
         }
         let before = self.meters[i].values().to_vec();
@@ -339,7 +340,10 @@ impl Screen {
             self.given[i] = now;
         }
     }
+    /// Puts a part back to how it began, with the knobs it moves
     fn default_of(&mut self, i: usize, acts: &mut Vec<Act>) {
+        self.meters[i].reset();
+        self.given[i].clear();
         for param in self.face.meters[i].moves().to_vec() {
             self.set(param, self.face.info().params[param].default_host(), acts);
         }
@@ -383,8 +387,9 @@ impl Screen {
         let Paper { shift, .. } = self.paper;
         (off.abs() < 0.999).then_some(Paper { shift: at(shift.x + off * self.face.width, shift.y), ..self.paper })
     }
+    /// The part at that place, or else one right beside it
     fn hit(&self, p: Point) -> Option<usize> {
-        self.face.hit(self.page, p, 8.0)
+        self.face.hit(self.page, p, 0.0).or_else(|| self.face.hit(self.page, p, 8.0))
     }
 
     // What the keys can move, one after another: knobs, buttons, the name of the sound, parts of the product that move knobs, the columns of the foot
@@ -575,7 +580,7 @@ impl Screen {
         }
         if let (true, Some(bar)) = (self.stale.last_mut().is_some_and(std::mem::take), &self.bar) {
             let marks = self.face.bar_lens.paper(&self.paper).draw(|to| bar.draw(to, self.focus == Some(from + self.buttons.len())));
-            self.canvas.show(self.list_at() + 1, marks);
+            self.canvas.show(self.bar_at(), marks);
         }
         let focus = self.focus.and_then(|i| self.foot_at(i));
         if let Some(foot) = &mut self.foot
@@ -583,7 +588,7 @@ impl Screen {
         {
             let open = self.open.as_ref().and_then(|open| if let Whose::Foot(column) = open.whose { Some((column, open.way.at)) } else { None });
             let marks = self.paper.draw(|to| foot.draw(to, open, focus));
-            self.canvas.show(4 + from + self.meters.len() + self.buttons.len(), marks);
+            self.canvas.show(self.list_at() + 2, marks);
         }
     }
 
@@ -618,7 +623,7 @@ impl Screen {
         let from_below = matches!(open.whose, Whose::Foot(_));
         let (width, height) = (self.face.width, self.face.height);
         self.paper.draw(|to| {
-            let top = HEAD - 8.0;
+            let top = self.face.list - 8.0;
             to.faded(span(t, 0.0, 0.45), |to| to.block(Area { x0: 0.0, y0: top - 6.0, x1: width, y1: height }, GROUND));
             if !from_below {
                 let y = mix(open.from.y0 + 32.0, top, ease(t));
@@ -626,7 +631,7 @@ impl Screen {
                 to.line(at(x0, y), at(x1, y), mix(THIN, 4.0, t), INK.times(mix(0.5, 1.0, t)));
             }
             if edge {
-                let (x, y) = (-self.paper.shift.x, HEAD + high * (open.mark.at + 0.5));
+                let (x, y) = (-self.paper.shift.x, self.face.list + high * (open.mark.at + 0.5));
                 to.line(at(x + 3.5, y - 10.0 * t), at(x + 3.5, y + 10.0 * t), 7.0, INK.times(t));
             }
             to.within(Area { x0: MARGIN - 14.0, y0: top, x1: width - MARGIN + 14.0, y1: height }, |to| {
@@ -635,7 +640,7 @@ impl Screen {
                     let come = span(t, 0.2 + 0.05 * row as f32, 0.6 + 0.05 * row as f32);
                     let on = (1.0 - (open.mark.at - i as f32).abs()).clamp(0.0, 1.0);
                     let x = MARGIN + (column as f32 - open.slide.at) * wide;
-                    let y = HEAD + high * (row as f32 + 0.5) + 4.0;
+                    let y = self.face.list + high * (row as f32 + 0.5) + 4.0;
                     if !grid.visible(column as f32, open.slide.at) {
                         continue;
                     }
@@ -743,8 +748,12 @@ impl Screen {
         if let Some(on) = self.bar_spot(p) {
             return Some(Hold::Bar(on));
         }
+        // From the front to the back
+        if let Some(button) = self.face.button(self.page, p, 0.0) {
+            return Some(Hold::Button(button));
+        }
         let over = || self.face.over(self.page, p).map(Hold::Meter);
-        let other = || self.face.tab(p).map(Hold::Page).or_else(over).or_else(|| self.face.button(self.page, p).map(Hold::Button));
+        let other = || over().or_else(|| self.face.tab(p).map(Hold::Page)).or_else(|| self.face.button(self.page, p, 6.0).map(Hold::Button));
         let exact = self.face.hit(self.page, p, 0.0);
         exact.is_none().then(other).flatten().or_else(|| {
             let part = exact.or_else(|| self.hit(p))?;
@@ -1204,7 +1213,7 @@ impl Screen {
         self.fold();
     }
     fn on_list(&self, p: Point) -> bool {
-        p.y > HEAD - 8.0 && (self.foot.is_none() || p.y < self.face.height)
+        p.y > self.face.list - 8.0 && (self.foot.is_none() || p.y < self.face.height)
     }
     /// The row at that place in the opened list, if its whole column is shown
     fn row(&self, p: Point) -> Option<usize> {
@@ -1214,7 +1223,7 @@ impl Screen {
     fn spot(&self, p: Point) -> Option<(usize, bool)> {
         let open = self.open.as_ref().filter(|open| !open.closing)?;
         let grid @ Grid { high, rows, wide, .. } = Grid::of(&self.face, open);
-        let (column, row) = (((p.x - MARGIN + 6.0) / wide + open.slide.at).floor(), ((p.y - HEAD) / high).floor());
+        let (column, row) = (((p.x - MARGIN + 6.0) / wide + open.slide.at).floor(), ((p.y - self.face.list) / high).floor());
         if column < 0.0 || !(0.0..rows as f32).contains(&row) || !(0.0..self.face.width).contains(&p.x) {
             return None;
         }
@@ -1281,7 +1290,7 @@ impl Grid {
     /// If there is only one column, it may use up to the width of the window. The few names of a list of the foot have more room around them
     fn of(face: &Face, open: &Open) -> Grid {
         let (names, is_foot) = (&open.rows, matches!(open.whose, Whose::Foot(_)));
-        let room = face.height - HEAD - 6.0;
+        let room = face.height - face.list - 6.0;
         let high = if is_foot && names.len() as f32 * AIRY <= room { AIRY } else { ROW };
         let rows = ((room / high) as usize).max(1);
         let (columns, fit) = (names.len().div_ceil(rows), (((face.width - MARGIN * 2.0) / COLUMN) as usize).max(1));
@@ -1324,13 +1333,13 @@ impl Screen {
             0 | 1 => None,
             _ if group < knobs => Some(self.face.parts.len() + group - 2),
             _ if group < buttons => Some(group - knobs),
-            _ if group < list => Some(group - 2),
+            _ if group < list - 1 => Some(group - 2),
             _ => self.open.as_ref().filter(|_| group == list).and_then(|open| if let Whose::Part(part) = open.whose { Some(part) } else { None }),
         };
         self.canvas.words().map(|(group, said)| (of(group), Said { area: self.near(said.area), ..said })).collect()
     }
     fn near(&self, area: Area) -> Area {
-        let (a, b) = (self.place(area.x0, area.y0), self.place(area.x1, area.y1));
-        Area { x0: a.x, y0: a.y, x1: b.x, y1: b.y }
+        let scale = self.face.fitted().0 / self.paper.zoom;
+        Area { x0: area.x0 * scale, y0: area.y0 * scale, x1: area.x1 * scale, y1: area.y1 * scale }
     }
 }

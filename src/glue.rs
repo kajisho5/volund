@@ -18,7 +18,7 @@ pub use crate::params::{Held, Seat};
 pub use crate::runtime::sounds::{self, SoundInfo};
 pub use crate::view::font::unexpected as unexpected_letter;
 pub use crate::view::button::Feel;
-pub use crate::view::parts::{SOUNDS_WIDTH, takes_width};
+pub use crate::view::parts::{SOUNDS_WIDTH, least, takes_width};
 pub use crate::view::{Area, Point, at, beat, gauge, look, sheet};
 use crate::Effect;
 use crate::view::gauge::Gauge;

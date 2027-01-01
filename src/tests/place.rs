@@ -38,7 +38,7 @@ pub(super) fn put(what: What, x: f32, y: f32) -> PlaceInfo {
 pub(super) fn written(face: &Face) -> Vec<PlaceInfo> {
     let info = face.info();
     let place = |place: Place| {
-        let width = Some(place.width);
+        let width = Some(place.width / place.scale);
         let (what, width) = match KINDS[place.kind as usize] {
             "v-knob" | "v-switch" => (What::Param(place.param), None),
             "v-select" => (What::Param(place.param), width),
@@ -49,7 +49,7 @@ pub(super) fn written(face: &Face) -> Vec<PlaceInfo> {
             "v-pages" => (What::Pages, width),
             other => panic!("{other} is not a part of the standard window"),
         };
-        PlaceInfo { what, at: (place.x, place.y), scale: 1.0, width, page: usize::try_from(place.page).ok() }
+        PlaceInfo { what, at: (place.x, place.y), scale: place.scale, width, page: usize::try_from(place.page).ok() }
     };
     (0..).map_while(|i| face.place(i)).map(place).collect()
 }
@@ -153,6 +153,126 @@ fn place_the_standard_window_written_out_is_the_same_window() {
     }
 }
 
+/// With `ui.size`, the standard window is drawn larger or smaller and in the middle. The places are those that are seen, so nothing is outside, and written out it looks the same
+#[test]
+fn place_is_told_as_it_is_seen_in_a_window_of_another_size() {
+    for size in [(400, 300), (1000, 600), (900, 300), (300, 900)] {
+        let info = leak(PluginInfo { ui: UiInfo { size: Some(size), ..SAMPLE.ui }, actions: ACTIONS, ..SAMPLE });
+        let face = Face::new(info);
+        let (wide, high) = (f32::from(size.0), f32::from(size.1));
+        let all: Vec<Place> = (0..).map_while(|i| face.place(i)).collect();
+        assert!(all.iter().all(|p| p.x >= 0.0 && p.y >= 0.0 && p.x + p.width <= wide && p.y + p.height <= high), "{size:?}: {all:?}");
+        let mut one = Desk::new(info);
+        for (part, said) in one.screen.words() {
+            let Some(p) = part.map(|part| all[part]) else { continue };
+            let inside = said.area.x0 > p.x - 9.0 && said.area.x1 < p.x + p.width + 9.0 && said.area.y0 > p.y - 9.0 && said.area.y1 < p.y + p.height + 9.0;
+            assert!(inside, "{size:?}: {} at {:?}, in {p:?}", said.text, said.area);
+        }
+        let mut other = Desk::new(placed(info, written(&face)));
+        let (a, b) = (one.picture(), other.picture());
+        assert_eq!(a.len(), b.len());
+        let part = |pixel: u32, by: u32| (pixel >> by & 255) as i32;
+        let far = a.iter().zip(&b).map(|(a, b)| [0, 8, 16].map(|by| (part(*a, by) - part(*b, by)).abs()).into_iter().max().unwrap()).max().unwrap();
+        assert!(far <= 2, "{size:?}: a pixel differs by {far}");
+    }
+}
+
+/// Parts that lie close together: what is pressed is what is released, and what the wheel turns
+#[test]
+fn place_the_nearest_of_two_close_parts_is_the_one_that_is_meant() {
+    let info = placed(&SAMPLE, vec![put(What::Param(10), 20.0, 20.0), put(What::Param(BYPASS), 20.0, 68.0)]);
+    let mut desk = Desk::new(info);
+    let [upper, lower] = [0, 1].map(|i| desk.screen.face.place(i).unwrap());
+    let y = upper.y + upper.height - 1.0;
+    assert!(lower.y > y && lower.y - y < 8.0, "they are not close: {upper:?} {lower:?}");
+    let before = desk.values.clone();
+    desk.touch(Phase::Down, 40.0, y);
+    desk.touch(Phase::Up, 40.0, y);
+    let moved = |desk: &Desk| (0..before.len()).filter(|&i| desk.values[i] != before[i]).collect::<Vec<_>>();
+    assert_eq!(moved(&desk), [7]);
+    let mut acts = Vec::new();
+    desk.screen.touch(&Touch { phase: Phase::Wheel, at: at(40.0, y), from: at(40.0, y), turn: at(0.0, if desk.values[7] > 0.5 { 1.0 } else { -1.0 }), taps: 1, fine: false }, &mut acts);
+    desk.follow(acts);
+    assert_eq!(moved(&desk), [0; 0]);
+}
+
+/// A button in the area of a knob is in front of it, for the eye and for the finger
+#[test]
+fn place_a_button_over_a_knob_is_pressed() {
+    let info = leak(PluginInfo { actions: ACTIONS, ..SAMPLE });
+    let mut desk = Desk::new(placed(info, vec![PlaceInfo { scale: 3.0, ..put(What::Param(6), 20.0, 20.0) }, put(What::Action(0), 40.0, 60.0)]));
+    assert!(desk.touch(Phase::Down, 60.0, 70.0).is_empty());
+    desk.touch(Phase::Up, 60.0, 70.0);
+    desk.rest();
+    assert_eq!((desk.screen.presses().collect::<Vec<_>>(), desk.acts.len()), (vec![0], 0));
+}
+
+/// The names of an opened list can be read and chosen in any window: a very low one, and one whose name of the sound is not at the top
+#[test]
+fn place_an_opened_list_can_be_read_anywhere() {
+    let size = |places, size| leak(PluginInfo { ui: UiInfo { size, ..placed(&SAMPLE, places).ui }, ..SAMPLE });
+    let low = size(vec![PlaceInfo { width: Some(200.0), ..put(What::Param(9), 0.0, 0.0) }], None);
+    let below = size(vec![put(What::Param(9), 28.0, 58.0), put(What::Sounds, 28.0, 300.0)], Some((400, 380)));
+    let across = size(vec![put(What::Param(9), 28.0, 100.0), put(What::Sounds, 28.0, 30.0)], Some((400, 380)));
+    for info in [low, below, across] {
+        let mut desk = Desk::new(info);
+        let list = desk.screen.face.place(0).unwrap();
+        desk.touch(Phase::Down, list.x + 20.0, list.y + 30.0);
+        desk.touch(Phase::Up, list.x + 20.0, list.y + 30.0);
+        desk.rest();
+        desk.picture();
+        let words = desk.screen.words();
+        let rows: Vec<_> = words.iter().filter(|(_, said)| ["Small Room", "Large Hall", "Cathedral", "Plate"].contains(&said.text.as_str())).collect();
+        let row = rows.iter().rev().find(|(_, said)| said.text == "Large Hall").unwrap_or_else(|| panic!("{words:?}"));
+        assert!(row.1.area.y0 >= 0.0 && row.1.area.y1 <= desk.screen.height as f32, "{row:?}");
+        // nothing of the name of the sound is left over the list
+        let mut with = Desk::new(leak(PluginInfo { ui: UiInfo { places: info.ui.places[..1].to_vec().leak(), size: Some((desk.screen.width as u16, desk.screen.height as u16)), ..info.ui }, ..*info }));
+        with.screen.face.list = desk.screen.face.list;
+        with.touch(Phase::Down, list.x + 20.0, list.y + 30.0);
+        with.touch(Phase::Up, list.x + 20.0, list.y + 30.0);
+        with.rest();
+        assert!(desk.picture() == with.picture(), "something shines through the list");
+        let p = at((row.1.area.x0 + row.1.area.x1) * 0.5, (row.1.area.y0 + row.1.area.y1) * 0.5);
+        desk.touch(Phase::Down, p.x, p.y);
+        desk.touch(Phase::Up, p.x, p.y);
+        assert_eq!(desk.values[6], 1.0);
+    }
+}
+
+/// No part breaks at the least width that `[[place]]` allows, wherever it is touched
+#[test]
+fn place_every_part_works_at_its_least_width() {
+    let sweep = |info: &'static PluginInfo, name: &str| {
+        let mut desk = Desk::new(info);
+        let (width, height) = (desk.screen.width as f32, desk.screen.height as f32);
+        for step in 0..15 {
+            let p = at((step % 5) as f32 / 4.0 * width, (step / 5) as f32 / 2.0 * height);
+            for phase in [Phase::Over, Phase::Down, Phase::Move, Phase::Up, Phase::Wheel] {
+                let q = if phase == Phase::Move { at(width - p.x, height - p.y) } else { p };
+                desk.touch(phase, q.x, q.y);
+            }
+        }
+        desk.picture();
+        assert!(!desk.screen.words().iter().any(|(_, said)| said.area.x0.is_nan()), "{name}");
+    };
+    for gauge in ALL.iter().filter(|gauge| gauge.is_broad()) {
+        let info = leak(PluginInfo { readouts: vec![readout(gauge, 0)].leak(), ..SAMPLE });
+        let width = Some(crate::view::parts::least(gauge));
+        sweep(placed(info, vec![PlaceInfo { width, ..put(What::Readout(0), 0.0, 0.0) }]), gauge.name);
+    }
+    let narrow = |what| PlaceInfo { width: Some(20.0), ..put(what, 0.0, 0.0) };
+    let info = leak(PluginInfo { actions: ACTIONS, pages: &[PageInfo { name: "One", params: &[6] }, PageInfo { name: "Two", params: &[7] }], ..SAMPLE });
+    for what in [What::Param(8), What::Param(9), What::Param(11), What::Action(0), What::Title, What::Pages] {
+        sweep(placed(info, vec![narrow(what)]), "a row");
+    }
+    for name in look::NAMES {
+        let info = with_look(name);
+        for param in info.params.iter().filter(|p| crate::view::parts::takes_width(p.steps, look::find(name).as_ref())) {
+            sweep(placed(info, vec![narrow(What::Param(param.n))]), name);
+        }
+    }
+}
+
 /// A part at twice the size is reached over its whole area, and pulling it takes the same way as at the normal size
 #[test]
 fn place_a_larger_part_is_touched_and_turned_like_any_other() {
@@ -241,6 +361,29 @@ pub(super) fn pad(_: &[Knob]) -> Box<dyn Piece> {
 }
 pub(super) const fn own(make: fn(&[Knob]) -> Box<dyn Piece>, params: &'static [u32]) -> What {
     What::Own(OwnInfo { name: "parts::pad", make, params, readout: None })
+}
+static BEGUN: AtomicU32 = AtomicU32::new(0);
+/// Counts how often it was put back to how it began
+struct Again;
+impl Piece for Again {
+    fn size(&self) -> (f32, f32) {
+        (60.0, 60.0)
+    }
+    fn draw(&self, _: &mut Sheet) {}
+    fn reset(&mut self) {
+        BEGUN.fetch_add(1, Ordering::Relaxed);
+    }
+}
+/// A double press and Delete do the same
+#[test]
+fn place_delete_puts_back_what_the_part_keeps_for_itself_too() {
+    let mut desk = Desk::new(placed(&SAMPLE, vec![put(own(|_| Box::new(Again), &[6]), 0.0, 0.0)]));
+    desk.taps = 2;
+    desk.touch(Phase::Down, 30.0, 30.0);
+    assert_eq!(BEGUN.load(Ordering::Relaxed), 1);
+    desk.touch(Phase::Up, 30.0, 30.0);
+    assert!(desk.key(Key::Tab, false).0 && desk.key(Key::Delete, false).0);
+    assert_eq!(BEGUN.load(Ordering::Relaxed), 2);
 }
 fn last() -> Option<(&'static str, Vec<f32>)> {
     TOLD.with_borrow(|told| told.last().cloned())

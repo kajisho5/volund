@@ -87,7 +87,7 @@ static SAMPLES: LazyLock<Samples> = LazyLock::new(|| {
     let mut names: Vec<String> = fs::read_dir(&sources).unwrap().map(|one| one.unwrap().path().file_stem().unwrap().to_str().unwrap().to_string()).collect();
     names.retain(|name| name != "delay" && name != "raw");
     names.sort();
-    names.extend(broken_raw().into_iter().chain(["sends", "raw_none", "same_number", "paged", "metered", "placed", "placed_outside", "window_lost", "window_long", "window_strange", "first", "next_same", "next_late", "next_other"]).map(str::to_string));
+    names.extend(broken_raw().into_iter().chain(["sends", "raw_none", "same_number", "paged", "metered", "placed", "placed_outside", "crowded", "window_lost", "window_long", "window_strange", "first", "next_same", "next_late", "next_other"]).map(str::to_string));
     for name in &names {
         make(&root.join(name), name, &sources, here);
     }
@@ -154,7 +154,7 @@ fn make(root: &Path, name: &str, sources: &Path, here: &Path) {
     let source = match name {
         _ if is_raw(name) => "raw",
         "sends" => "receives",
-        "same_number" | "paged" | "metered" | "placed" | "placed_outside" | "window_lost" | "window_long" | "window_strange" | "first" | "next_same" | "next_late" | "next_other" => "good", // same_number has the same contents, but 2 knobs have the same number
+        "same_number" | "paged" | "metered" | "placed" | "placed_outside" | "crowded" | "window_lost" | "window_long" | "window_strange" | "first" | "next_same" | "next_late" | "next_other" => "good", // same_number has the same contents, but 2 knobs have the same number
         _ => name,
     };
     for (file, source) in [("src/lib.rs", source), ("src/delay.rs", "delay")] {
@@ -178,6 +178,7 @@ fn make(root: &Path, name: &str, sources: &Path, here: &Path) {
         "metered" => metered(),
         "placed" => placed(),
         "placed_outside" => placed_outside(),
+        "crowded" => crowded(),
         "window_lost" => SETTINGS.to_string() + "\n[[page]]\nname = \"Main\"\nparams = [\"drive\", \"size\", \"volund.mix\", \"volund.output\"]\n", // no Shape
         "window_long" => replaced(SETTINGS, "[\"Soft\", \"Hard\"]", "[\"Soft\", \"Hard\", \"A Name Longer Than the Window\"]"),
         "window_strange" => replaced(SETTINGS, "name = \"Drive\"", "name = \"เสียง\""),
@@ -285,6 +286,7 @@ samples! { GOOD good:
     button_keeps "",
     job "",
     placed "",
+    crowded "",
     bare "",
     raw_none "",
 }
@@ -468,6 +470,7 @@ pub fn product(name: &str) -> Scene {
         "metered" => metered(),
         "placed" => placed(),
         "placed_outside" => placed_outside(),
+        "crowded" => crowded(),
         "button" => buttoned(),
         _ => SETTINGS.to_string(),
     };
@@ -488,6 +491,11 @@ fn placed_outside() -> String {
     let own = "own = \"parts::pad\"\nparams = [\"drive\", \"volund.mix\"]\nreadout = \"out\"";
     let window = replaced(&placed(), "at = [40, 300]", "at = [440, 300]");
     replaced(&replaced(&window, own, "id = \"drive\""), "hidden = [", "hidden = [\"volund.mix\", ")
+}
+/// So many parameters that the window is divided into pages by itself, in a window smaller than they need
+fn crowded() -> String {
+    let more = (1..=24).map(|i| format!("\n[[param]]\nid = \"more{i}\"\nname = \"More {i}\"\nhelp = \"試す\"\nmin = 0.0\nmax = 1.0\ndefault = 0.5\n"));
+    SETTINGS.to_string() + &more.collect::<String>() + "\n[ui]\nsize = [420, 300]\n"
 }
 /// One whose window is divided into 2 pages
 fn paged() -> String {

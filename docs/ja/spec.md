@@ -194,7 +194,7 @@ size = [560, 320]
 | `place.readout` | | | `own` のとき、その部品が聞く `[[readout]]` の id |
 | `place.at` | ○ | | `[左, 上]`。100 % のときのピクセルで、0〜4000。メーターでは、名前の左上 |
 | `place.scale` | | `1.0` | 何倍の大きさか。0.5〜4 |
-| `place.width` | | 要るだけ | `scale` を掛ける前のピクセル。20〜4000。横に並ぶ名前、ボタン、幅の広いメーター、枠の行で使う |
+| `place.width` | | 要るだけ | `scale` を掛ける前のピクセル。20〜4000。横に並ぶ名前、ボタン、幅の広いメーター、枠の行で使う。幅の広いメーターと `volund.sounds` は、描くものが入る幅より狭くできない。要る幅は `volund check` が知らせる |
 | `place.page` | | どのページにも | `[[page]]` の `name` |
 | `temper.allow` | | なし | 検査の基準をゆるめる。`check`・`value`・`reason` が必須 |
 | `ai.connect` | | `true` | `false` で、利用者の AI とのつなぎ口を外す（17.3） |
@@ -1314,9 +1314,9 @@ at     = [260, 70]
   <img src="../images/figures/place-ja-light.svg" width="760" alt="volund.toml の [[place]] が、つまみと自分の部品の置き場所を決める。自分の部品は、values() でつまみを動かし、set() で今の位置を受け取る">
 </picture>
 
-- **いまの窓から始められる。** `volund look --places` が、いまの並びを `build/look/places.toml` に書き出す。それを `volund.toml` に入れても、窓は 1 ピクセルも変わらない。そこから動かしていく。
+- **いまの窓から始められる。** `volund look --places` が、いまの並びを `build/look/places.toml` に書き出す。それを `volund.toml` に入れても、窓は 1 ピクセルも変わらない（`ui.size` があるときは、線の端の濃さが 255 段階のうち 2 まで違うことがある）。そこから動かしていく。自動で分かれたページは、`[[page]]` として書き出す。
 - 枠の行は 3 つ：`volund.title`（製品の名前）、`volund.sounds`（音色の名前。10 章）、`volund.pages`（ページの名前）。`page` を書いた部品はそのページでしか見えないので、`volund.pages` も要る。
-- `volund.toml` に書いた順番に関係なく、メーターと自分の部品が後ろ、つまみとボタンが前。押したときは、前にあるものが受け取る。
+- `volund.toml` に書いた順番に関係なく、メーターと自分の部品が後ろ、つまみとボタンが前。押したときは、前にあるものが受け取る。開いた一覧は、いちばん上の行より下を覆う。その行の境目をまたぐ部品があるときと、下に 3 つぶんの高さがないときは、窓の全部を覆う。
 - `scale` は、部品をまるごと大きくする。端から端まで引く長さは、200 ピクセルのまま。
 - 置いてもなく、`ui.hidden` にもないつまみは、`volund check` が知らせる（U02）。窓からはみ出していれば、`volund temper` が止める。
 - 同じつまみを、2 か所以上に置いてもよい。どれも一緒に動く。
@@ -1892,7 +1892,7 @@ typedef struct volund_replay {
 | `--places` | いまの並びを、`[[place]]` の形で `places.toml` にも書き出す。そこから動かして始められる（11.2）。`volund.toml` に `[[place]]` がもうあれば使えない |
 | `--out <フォルダ>` | 置く場所。書かなければ `build/look` |
 
-`--json` の `parts` は、部品ごとの `kind`（11.1 の名前）・`param`（ID。メーターなら `readout`、ボタンなら `action`、自分の部品なら `own` と `params`）・`page`（何ページ目か。どのページでも見えるものは `null`）・`name`・`text`（今の文字。メーターとボタンにはない）・`x`・`y`・`width`・`height`（等倍での画素）。枠の行は `names`。絵の大きさは `width`・`height`。
+`--json` の `parts` は、部品ごとの `kind`（11.1 の名前）・`param`（ID。メーターなら `readout`、ボタンなら `action`、自分の部品なら `own` と `params`）・`page`（何ページ目か。どのページでも見えるものは `null`）・`name`・`text`（今の文字。メーターとボタンにはない）・`x`・`y`・`width`・`height`（窓の中で見える場所。等倍での画素）・`scale`（描く大きさ。`[[place]]` の `scale` か、全部を `ui.size` に収めるための倍率）。枠の行は `names`。絵の大きさは `width`・`height`。
 
 `words` は、描いた文字の全部。絵を見なくても、何がどこに読めるかが分かる。1 つごとに `text`（描いたとおりの文字）・`of`（部品の ID。製品の名前とページの名前では `null`）・`x`・`y`・`width`・`height`（大文字の上から、文字の下の線まで。等倍での画素）・`cut`（入りきらずに切れていれば `true`）・`missing`（VOLUND にもこのパソコンにもなく、この絵で □ になった文字の数）。切れた文字と □ は U04 の警告、窓からはみ出した部品は U02 の警告としても知らせる。
 

@@ -194,7 +194,7 @@ An unknown item is an error, so that a typo is never missed.
 | `place.readout` | | | With `own`: the id of the `[[readout]]` it hears |
 | `place.at` | ○ | | `[left, top]` in pixels at 100 %, 0 to 4000. For a meter, the top left of its name |
 | `place.scale` | | `1.0` | How many times as large. 0.5 to 4 |
-| `place.width` | | what it needs | In pixels before `scale`, 20 to 4000. For names side by side, buttons, wide meters, and the rows of the frame |
+| `place.width` | | what it needs | In pixels before `scale`, 20 to 4000. For names side by side, buttons, wide meters, and the rows of the frame. A wide meter and `volund.sounds` cannot be narrower than what they draw needs. `volund check` says how much that is |
 | `place.page` | | every page | The `name` of a `[[page]]` |
 | `temper.allow` | | none | Relaxes the limit of a check. `check`, `value` and `reason` are required |
 | `ai.connect` | | `true` | `false` removes the connection to the user's AI (17.3) |
@@ -1314,9 +1314,9 @@ at     = [260, 70]
   <img src="images/figures/place-en-light.svg" width="760" alt="Each [[place]] in volund.toml puts a knob or a part of your own in the window. The part moves its parameters with values() and hears where they are with set()">
 </picture>
 
-- **Start from what you have.** `volund look --places` writes where everything is now to `build/look/places.toml`. With that in `volund.toml`, the window stays the same to the pixel. Move things from there.
+- **Start from what you have.** `volund look --places` writes where everything is now to `build/look/places.toml`. With that in `volund.toml`, the window stays the same to the pixel (with `ui.size`, a shade at an edge may differ by 2 of 255). Move things from there. Pages that were made by themselves are written out as `[[page]]`.
 - Three rows belong to the frame: `volund.title` (the name of the product), `volund.sounds` (the name of the sound, chapter 10) and `volund.pages` (the names of the pages). A part with `page` is seen on that page only, and then `volund.pages` is needed too.
-- Meters and parts of your own are behind, knobs and buttons in front, whatever the order in `volund.toml`. A press goes to what is in front.
+- Meters and parts of your own are behind, knobs and buttons in front, whatever the order in `volund.toml`. A press goes to what is in front. An opened list covers everything below the top row, or the whole window if a part reaches across the edge of that row or there is no room for 3 names below it.
 - `scale` makes a part larger as a whole. Dragging still takes 200 pixels from end to end.
 - A parameter that is neither placed nor in `ui.hidden` is reported by `volund check` (U02). `volund temper` also stops when one is partly outside the window.
 - The same parameter can be in the window more than once. All of them follow.
@@ -1892,7 +1892,7 @@ Has the finished plugin draw its own window into a PNG, and returns a list of it
 | `--places` | Also writes where everything is now to `places.toml`, as `[[place]]` tables to start from (11.2). Not when `volund.toml` already has one |
 | `--out <folder>` | Where to put the images. `build/look` if left out |
 
-In `--json`, each of the `parts` has `kind` (the names in 11.1), `param` (id; a meter has `readout`, a button `action`, and a part of your own `own` and `params` instead), `page` (which page it is on; `null` if it shows on every page), `name`, `text` (what it shows now; not for meters and buttons), `x`, `y`, `width` and `height` (pixels at 100 %). The rows of the frame are in `names`. The size of the image is in `width` and `height`.
+In `--json`, each of the `parts` has `kind` (the names in 11.1), `param` (id; a meter has `readout`, a button `action`, and a part of your own `own` and `params` instead), `page` (which page it is on; `null` if it shows on every page), `name`, `text` (what it shows now; not for meters and buttons), `x`, `y`, `width` and `height` (where it is seen in the window, in pixels at 100 %), and `scale` (how large it is drawn: that of its `[[place]]`, or what makes everything fit in `ui.size`). The rows of the frame are in `names`. The size of the image is in `width` and `height`.
 
 `words` is all the text that was drawn, so you know what can be read and where without looking at the image. Each has `text` (exactly as drawn), `of` (the id of the part; `null` for the names of the product and the pages), `x`, `y`, `width` and `height` (from the top of the capitals to the baseline, pixels at 100 %), `cut` (`true` if it did not fit and was cut off) and `missing` (how many letters are □ in this image, because neither VOLUND nor this computer has them). Text that is cut off or shown as □ is also reported as a U04 warning, and a part that runs over the edge of the window as a U02 warning.
 

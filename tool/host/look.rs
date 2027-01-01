@@ -53,19 +53,19 @@ fn look(b: &Bench) -> Done<Verdict> {
     let (mut parts, mut names): (Vec<Value>, Vec<Value>) = (Vec::new(), Vec::new());
     for place in places(&*p) {
         let kind = KINDS.get(place.kind as usize).copied().unwrap_or_default();
-        let [x, y, width, height] = [("x", place.x), ("y", place.y), ("width", place.width), ("height", place.height)].map(|(key, x)| (key, number(x)));
+        let [x, y, width, height, scale] = [("x", place.x), ("y", place.y), ("width", place.width), ("height", place.height), ("scale", place.scale)].map(|(key, x)| (key, number(x)));
         if let Some(key) = [("v-meter", "readout"), ("v-button", "action")].iter().find(|of| of.0 == kind).map(|of| of.1) {
             // the caller adds the names from volund.toml
-            parts.push(table([("kind", kind.into()), (key, (place.param as usize).into()), ("page", Value::Null), ("name", Value::Null), x, y, width, height]));
+            parts.push(table([("kind", kind.into()), (key, (place.param as usize).into()), ("page", Value::Null), ("name", Value::Null), x, y, width, height, scale]));
             continue;
         }
         let page = usize::try_from(place.page).map_or(Value::Null, |page| (page + 1).into());
         if matches!(kind, "v-title" | "v-sounds" | "v-pages") {
-            names.push(table([("kind", kind.into()), x, y, width, height]));
+            names.push(table([("kind", kind.into()), x, y, width, height, scale]));
             continue;
         }
         if kind == "v-own" {
-            parts.push(table([("kind", kind.into()), ("own", (place.param as usize).into()), ("params", Value::Null), ("page", page), x, y, width, height]));
+            parts.push(table([("kind", kind.into()), ("own", (place.param as usize).into()), ("params", Value::Null), ("page", page), x, y, width, height, scale]));
             continue;
         }
         let Some(i) = b.params.iter().position(|param| param.id == place.param) else { break };
@@ -79,6 +79,7 @@ fn look(b: &Bench) -> Done<Verdict> {
             y,
             width,
             height,
+            scale,
         ]));
     }
     // which part a text belongs to is turned by the caller from a number in parts into an id

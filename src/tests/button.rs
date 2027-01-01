@@ -494,7 +494,7 @@ fn button_touched_at_random() {
         let (mid, away) = (desk.middle(dice.below(8)), if dice.unit() < 0.2 { 90.0 } else { 12.0 });
         let p = at(mid.x + (dice.unit() as f32 - 0.5) * away, mid.y + (dice.unit() as f32 - 0.5) * away);
         let phase = [Phase::Down, Phase::Move, Phase::Move, Phase::Up, Phase::Up, Phase::Leave, Phase::Over][dice.below(7)];
-        if desk.screen.hand() != Hand::Idle || phase == Phase::Over || (phase == Phase::Down && desk.screen.face.button(0, p).is_some()) {
+        if desk.screen.hand() != Hand::Idle || phase == Phase::Over || (phase == Phase::Down && desk.screen.face.button(0, p, 6.0).is_some()) {
             desk.touch(phase, p);
         }
         if dice.unit() < 0.3 {
