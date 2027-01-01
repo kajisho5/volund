@@ -14,6 +14,7 @@ use crate::runtime::replay::{Plan, Replay, Rest, Rows, Use, WORTH};
 use crate::runtime::rest::{self, Do, State, Turn};
 use crate::runtime::samples::{LOUD, average, bits_of, copy_bits, has_broken, read_bits, remove_broken};
 use crate::runtime::vault::Chest;
+use crate::wave::Wave;
 use crate::runtime::wire::Wire;
 use std::cell::Cell;
 use std::sync::Arc;
@@ -277,6 +278,13 @@ impl Engine {
     /// The same for a sound that was chosen. Its knobs come on their own, and glide
     pub(crate) fn choose(&mut self, all: &[f32]) {
         self.core.choose(all);
+    }
+    /// Shows the product another recording, or none, from the next cell
+    pub(crate) fn bring(&mut self, slot: usize, wave: Option<Wave>) {
+        self.core.bring(slot, wave);
+    }
+    pub(crate) fn bring_now(&mut self) {
+        self.core.bring_now();
     }
     /// The same, right now. For before prepare()
     pub(crate) fn fill(&mut self, all: &[f32]) {

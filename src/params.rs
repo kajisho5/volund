@@ -1,6 +1,7 @@
 //! Knob values as the product sees them
 
 use crate::effect::GRID;
+use crate::wave::Wave;
 use std::marker::PhantomData;
 
 /// Turns dB into a gain: 10^(db / 20). From -120 to +60 dB the error is below one part in a million. A loop can compute many at once
@@ -252,6 +253,30 @@ impl<const N: usize> Saved<N> {
     #[inline]
     pub fn changed(&self) -> bool {
         self.0.changed
+    }
+}
+
+/// A file the user chooses in the window (`[[file]]` in `volund.toml`)
+#[derive(Clone, Debug)]
+pub struct File {
+    pub(crate) now: Option<Wave>,
+    pub(crate) changed: bool,
+}
+
+impl File {
+    #[doc(hidden)]
+    pub fn empty() -> Self {
+        File { now: None, changed: true }
+    }
+    /// The recording in it. None if no file was chosen, if it is still being read, or if it is missing. It does not change in the middle of a cell
+    #[inline]
+    pub fn now(&self) -> Option<&Wave> {
+        self.now.as_ref()
+    }
+    /// Whether it is another one since the last `control()`. Also true the first time after `reset()`
+    #[inline]
+    pub fn changed(&self) -> bool {
+        self.changed
     }
 }
 

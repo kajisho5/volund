@@ -15,7 +15,7 @@ pub mod foreign {
 
 pub use crate::formats::clap::abi::Entry as ClapEntry;
 pub use crate::formats::{Member, Members};
-pub use crate::params::{Held, Seat};
+pub use crate::params::{File, Held, Seat};
 pub use crate::runtime::sounds::{self, SoundInfo};
 pub use crate::runtime::state::FORMAT as STATE_FORMAT;
 pub use crate::view::font::unexpected as unexpected_letter;
@@ -171,6 +171,15 @@ pub struct SavedInfo {
     pub preset: bool, // part of a sound with a name (docs/spec.md 10.1)
 }
 
+/// A file the user chooses in the window
+#[derive(Clone, Copy, Debug)]
+#[allow(missing_docs)]
+pub struct FileInfo {
+    pub id: &'static str,
+    pub name: &'static str,
+    pub max_mb: u32,
+}
+
 /// An output or a side-chain besides the first one. Hosts know it by its place in the list
 #[derive(Clone, Copy, Debug)]
 #[allow(missing_docs)]
@@ -199,6 +208,7 @@ pub struct PluginInfo {
     pub readouts: &'static [ReadoutInfo],
     pub actions: &'static [ActionInfo], // up to 32
     pub saved: &'static [SavedInfo], // up to 8
+    pub files: &'static [FileInfo],  // up to 8
     pub pages: &'static [PageInfo],
     pub auto_pages: bool, // split into groups of 8 by itself, because no [[page]] was written
     pub mono: bool,
@@ -329,6 +339,8 @@ pub trait Knobs: Send + Sized + 'static {
     fn new() -> Self;
     /// Shows the knobs one by one, in the order of `slot`
     fn each(&mut self, visit: &mut dyn FnMut(Seat<'_>));
+    /// Shows the files of `[[file]]` one by one, in the order of `slot`
+    fn files(&mut self, _visit: &mut dyn FnMut(&mut File)) {}
     /// Shows the numbers of `[[saved]]` one by one, in the order of `slot`
     fn saved(&mut self, _visit: &mut dyn FnMut(&mut Held)) {}
 }

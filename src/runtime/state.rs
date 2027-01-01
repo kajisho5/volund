@@ -1,6 +1,7 @@
 //! The saved format (docs/spec.md, chapter 9)
 
 use crate::glue::{ParamInfo, PluginInfo};
+use crate::runtime::files::Place;
 use crate::runtime::sounds::Sound;
 use crate::runtime::vault::defaults;
 
@@ -86,6 +87,41 @@ pub(crate) struct Extra {
     pub sound: Option<(Sound, bool)>,
     /// All numbers of [[saved]] in a row, if the product has any
     pub saved: Option<Vec<f32>>,
+    /// What is in each [[file]]. Empty if the product has none
+    pub files: Vec<Option<Place>>,
+}
+
+/// One after the other, without those where no file was chosen: the id and the place, each ending in 0, the size, and the fingerprint (only zeros if it is not known)
+fn places_to_bytes(info: &PluginInfo, all: &[Option<Place>]) -> Vec<u8> {
+    let mut out = Vec::new();
+    for (one, place) in info.files.iter().zip(all).filter_map(|(one, place)| Some((one, place.as_ref()?))) {
+        for text in [one.id, &place.path] {
+            out.extend(text.bytes().filter(|byte| *byte != 0));
+            out.push(0);
+        }
+        out.extend_from_slice(&place.size.to_le_bytes());
+        out.extend_from_slice(&place.print.unwrap_or_default());
+    }
+    out
+}
+/// Those the product does not have are skipped. None if it is cut short
+fn places_from_bytes(info: &PluginInfo, mut body: &[u8]) -> Option<Vec<Option<Place>>> {
+    let mut all = vec![None; info.files.len()];
+    let text = |body: &mut &[u8]| {
+        let (text, rest) = body.split_at_checked(body.iter().position(|byte| *byte == 0)?)?;
+        *body = &rest[1..];
+        Some(String::from_utf8_lossy(text).into_owned())
+    };
+    while !body.is_empty() {
+        let (id, path) = (text(&mut body)?, text(&mut body)?);
+        let (size, rest) = body.split_first_chunk()?;
+        let (print, rest) = rest.split_first_chunk::<32>()?;
+        if let Some(i) = info.files.iter().position(|one| one.id == id) {
+            all[i] = Some(Place { path, size: u64::from_le_bytes(*size), print: Some(*print).filter(|print| *print != [0; 32]) });
+        }
+        body = rest;
+    }
+    Some(all)
 }
 
 /// One after the other: the id, ending in 0, the count, and the numbers
@@ -140,6 +176,9 @@ pub(crate) fn save_state(info: &PluginInfo, host_values: impl Fn(usize) -> f64, 
     if let Some(all) = &extra.saved {
         chunk(&mut chunks, b"SAVE", &shelves_to_bytes(info, all));
     }
+    if !info.files.is_empty() {
+        chunk(&mut chunks, b"FILE", &places_to_bytes(info, &extra.files));
+    }
     [&MARK[..], &FORMAT.to_le_bytes(), &(chunks.len() as u32).to_le_bytes(), &chunks].concat()
 }
 
@@ -180,6 +219,7 @@ pub(crate) fn load_state(info: &PluginInfo, data: &[u8]) -> Option<(Vec<f64>, Ex
             b"VIEW" => extra.zoom = Some(f32::from_le_bytes(body.try_into().ok()?)).filter(|zoom| zoom.is_finite() && *zoom > 0.0),
             b"NAME" => extra.sound = Sound::from_bytes(body),
             b"SAVE" => extra.saved = Some(shelves_from_bytes(info, body)?),
+            b"FILE" => extra.files = places_from_bytes(info, body)?,
             _ => {}
         }
         rest = next;

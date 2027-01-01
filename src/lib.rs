@@ -70,6 +70,8 @@ mod tests;
 #[doc(hidden)]
 pub mod view;
 #[cfg(feature = "plugin")]
+mod wave;
+#[cfg(feature = "plugin")]
 mod window;
 
 #[cfg(feature = "plugin")]
@@ -83,7 +85,9 @@ pub use job::{Job, Mix};
 #[cfg(feature = "plugin")]
 pub use memory::{Buffer, Number};
 #[cfg(feature = "plugin")]
-pub use params::{Button, Choice, Level, Output, Range, Readout, Saved, Shown, Sidechain, Steps, Writable, gain};
+pub use params::{Button, Choice, File, Level, Output, Range, Readout, Saved, Shown, Sidechain, Steps, Writable, gain};
+#[cfg(feature = "plugin")]
+pub use wave::Wave;
 
 /// Brings in what is made from `volund.toml`: the set of parameters (`Params`) and the types of the steps.
 /// `volund forge` writes the source of it to `build/volund.rs`
