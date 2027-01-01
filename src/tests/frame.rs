@@ -111,6 +111,60 @@ fn frame_dry_signal_plays_after_bypass_until_a_late_product_fills() {
     assert_eq!(out.part(back.clone()).differs_at(&rig::<Late>(&settings).run(&input).part(back)), None);
 }
 
+/// Without Auto Gain the frame may skip whole cells when the knobs stand still.
+/// Silence from the product makes the dry share directly audible on a constant input.
+#[test]
+fn frame_bypass_fades_back_without_another_knob_move() {
+    #[derive(Default)]
+    struct Mute<const DELAY: usize>;
+    impl<const DELAY: usize> Effect for Mute<DELAY> {
+        type Params = Params;
+        fn latency(&self, _: &Params) -> usize {
+            DELAY
+        }
+        fn process(&mut self, _: &Params, b: &mut Block) {
+            for c in 0..b.channels() {
+                b.io(c).1.fill(0.0);
+            }
+        }
+    }
+
+    static MINIMAL: PluginInfo = PluginInfo { params: &const {
+        let [bypass, _, _, _, _, gain, level, mode, size] = params();
+        [bypass, gain, level, mode, size]
+    }, ..info(false) };
+
+    fn check<const DELAY: usize>(cells: usize) {
+        let input = Audio::make(3072, |_, _| 1.0);
+        let start = 2048 + cells * GRID;
+        for block in [17, 64, 3072] {
+            let mut rig = Rig::new(product_of::<Mute<DELAY>>(&MINIMAL), &[], 48000.0, 2);
+            let out = rig.play(&input, &[(1024, BYPASS, 1.0), (2048, BYPASS, 0.0)], block);
+            for i in 1792_usize..3072 {
+                let dry = (1.0 - i.saturating_sub(start) as f32 / 480.0).max(0.0);
+                assert!((out.0[0][i] - dry).abs() < 1e-6, "latency {DELAY}, block {block}, sample {i}: expected {dry}, got {}", out.0[0][i]);
+            }
+        }
+    }
+    check::<0>(0);
+    check::<1>(1);
+    check::<32>(1);
+    check::<33>(2);
+
+    // Switch again at every point in the refill. A frame with Auto Gain visits every cell.
+    let mut events = Vec::new();
+    let mut at = 0;
+    for bypass in super::rest::every_order(&[false, true], 4) {
+        events.push((at, BYPASS, f64::from(bypass)));
+        at += if bypass { 1024 } else { GRID };
+    }
+    events.push((at, BYPASS, 0.0));
+    let input = Audio::make(at + 1024, |_, _| 1.0);
+    let mut minimal = Rig::new(product_of::<Mute<33>>(&MINIMAL), &[], 48000.0, 2);
+    let reference = rig::<Mute<33>>(&[]).play(&input, &events, 64);
+    assert_eq!(minimal.play(&input, &events, 17).differs_at(&reference), None);
+}
+
 #[test]
 fn frame_sound_from_before_bypass_does_not_come_out_on_return() {
     let key = Audio::noise(8000);

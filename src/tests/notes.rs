@@ -444,6 +444,47 @@ pub(super) fn first_difference(a: &[f32], b: &[f32]) -> Option<usize> {
     a.iter().zip(b).position(|(a, b)| a.to_bits() != b.to_bits())
 }
 
+/// A new note after Bypass must sound just as it does in a fresh instrument.
+#[test]
+fn note_after_bypass_on_an_instrument_with_latency() {
+    const DELAY: usize = 33; // one sample beyond a whole cell
+    #[derive(Default)]
+    struct Voice(Option<usize>);
+    impl Effect for Voice {
+        type Params = Params;
+        fn latency(&self, _: &Params) -> usize {
+            DELAY
+        }
+        fn reset(&mut self) {
+            self.0 = None;
+        }
+        fn note(&mut self, _: &Params, _: &Context, note: &Note) {
+            self.0 = note.on.then_some(DELAY);
+        }
+        fn process(&mut self, _: &Params, b: &mut Block) {
+            for i in 0..b.frames() {
+                let sound = if self.0 == Some(0) { 0.5 } else { 0.0 };
+                b.put(i, [sound; 2]);
+                self.0 = self.0.map(|n| n.saturating_sub(1));
+            }
+        }
+    }
+
+    let fresh = || Rig::new(product_of::<Voice>(&SYNTH), &[], 48000.0, 2);
+    let press = |time| Slot::message(time, on(60));
+    let bypass = |time| Slot::of(super::turn((time, BYPASS, 1.0), 0));
+    let resume = |time| Slot::of(super::turn((time, BYPASS, 0.0), 0));
+    for block in [64, 97] {
+        let events: &[(usize, &dyn Fn(usize) -> Slot)] = &[(0, &press), (4800, &bypass), (9600, &resume), (14400, &press)];
+        let out = play_clap(&mut fresh(), 19200, events, block);
+        let expected = play_clap(&mut fresh(), 4800, &[(0, &press)], block);
+        assert_eq!(expected[DELAY], 0.5);
+        assert_eq!(out[4700], 0.5);
+        assert_eq!(out[9500], 0.0);
+        assert_eq!(first_difference(&out[14400..], &expected), None, "block {block}");
+    }
+}
+
 /// Notes are not late even when movements of knobs come in between
 #[test]
 fn note_arrives_through_clap() {
