@@ -3,9 +3,42 @@ use super::{
     bank::Result,
     library::{Asset, Id, LIMIT, SLOTS, entry, hex, index, read},
 };
-use std::{fs, io::Write, path::Path};
+use std::{
+    fs,
+    io::{self, ErrorKind, Write},
+    path::Path,
+};
+
+/// Publish a finished entry without ever replacing one. Some file systems have no hard links.
+pub fn publish(
+    temp: &Path,
+    target: &Path,
+    link: impl FnOnce(&Path, &Path) -> io::Result<()>,
+) -> io::Result<()> {
+    match link(temp, target) {
+        Err(e) if e.kind() != ErrorKind::AlreadyExists => {}
+        done => return done,
+    }
+    let data = fs::read(temp)?;
+    let mut f = fs::File::create_new(target)?;
+    f.write_all(&data).and_then(|_| f.sync_all()).inspect_err(|_| {
+        // It was created just above, so nothing of the user is removed.
+        let _ = fs::remove_file(target);
+    })
+}
 
 pub fn add(dir: &Path, slot: usize, path: &Path, rules: &str, expected: Option<Id>) -> Result<Id> {
+    add_within(dir, slot, path, rules, expected, LIMIT)
+}
+
+pub fn add_within(
+    dir: &Path,
+    slot: usize,
+    path: &Path,
+    rules: &str,
+    expected: Option<Id>,
+    limit: usize,
+) -> Result<Id> {
     if !(1..=SLOTS).contains(&slot) {
         return Err("Slot must be 1 to 128".into());
     }
@@ -14,13 +47,25 @@ pub fn add(dir: &Path, slot: usize, path: &Path, rules: &str, expected: Option<I
         .to_str()
         .filter(|s| !s.contains(['\r', '\n']))
         .ok_or("Expected a single UTF-8 path")?;
-    let asset = Asset::open(&path, rules, 48000.0, LIMIT)?;
+    let asset = Asset::open(&path, rules, 48000.0, limit)?;
     if expected.is_some_and(|id| id != asset.id) {
         return Err("Content does not match".into());
     }
     let target = index(dir, slot);
     if target.exists() && expected.is_none() {
         return Err("Slot is occupied. Use an empty slot.".into());
+    }
+    // Files load in slot order. One more than fits would silence a project that uses a later slot.
+    let used: usize = (1..=SLOTS)
+        .filter(|&other| other != slot)
+        .filter_map(|other| Asset::load(dir, other, 48000.0, limit).ok())
+        .map(|other| other.size)
+        .sum();
+    if used + asset.size > limit {
+        return Err(format!(
+            "Does not fit beside the registered files: {used} of {limit} bytes are in use and this one needs {}",
+            asset.size
+        ));
     }
     let data = format!(
         "v1\t{}\t{}\t{}\n{file}\n{rules}",
@@ -42,7 +87,7 @@ pub fn add(dir: &Path, slot: usize, path: &Path, rules: &str, expected: Option<I
             if expected.is_some() {
                 fs::rename(&temp, &target)
             } else {
-                fs::hard_link(&temp, &target)
+                publish(&temp, &target, |from, to| fs::hard_link(from, to))
             }
         });
     let _ = fs::remove_file(&temp);

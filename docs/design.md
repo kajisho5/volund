@@ -505,7 +505,7 @@ If a DAW forbids starting child processes, it runs in the same process, and the 
 
 ## 11. The window
 
-When a long list stops moving, only whole columns appear. Pressing the margin cannot select a hidden item.
+When a long list stops moving, only whole columns appear. Pressing the margin cannot select a hidden item. Pointing at the margin or pressing it slides the list on by one column, so every column can be reached with a finger or a pen alone.
 
 - Placing parts such as `<v-knob param="drive">` in `ui/index.html` is all it takes. No JavaScript is needed.
 - Without the file, a standard window is made automatically from the parameters.

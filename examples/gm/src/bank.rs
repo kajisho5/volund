@@ -15,6 +15,8 @@ pub struct Bank {
     pub names: BTreeMap<(u16, u8), String>,
     pub presets: BTreeMap<(u16, u8), Vec<Region>>,
     pub ignored: BTreeSet<u16>,
+    /// Zones without an instrument or sample, and presets without a playable region
+    pub skipped: usize,
 }
 
 #[derive(Clone, Copy, Default)]
@@ -84,7 +86,14 @@ struct Tables<'a> {
 
 impl Tables<'_> {
     // The first zone with no link supplies defaults to all the local zones.
-    fn zones(&self, id: usize, budget: &mut usize, ignored: &mut BTreeSet<u16>) -> Result<Vec<Settings>> {
+    // The format tells readers to ignore a later zone with no link.
+    fn zones(
+        &self,
+        id: usize,
+        budget: &mut usize,
+        ignored: &mut BTreeSet<u16>,
+        skipped: &mut usize,
+    ) -> Result<Vec<Settings>> {
         let pair = self
             .headers
             .get(id * self.width..(id + 2) * self.width)
@@ -92,7 +101,7 @@ impl Tables<'_> {
         let at = if self.width == 38 { 24 } else { 20 };
         let start = word(pair, at) as usize;
         let end = word(pair, self.width + at) as usize;
-        if start >= end || end >= self.bags.len() / 4 || end - start > 4096 {
+        if start > end || end >= self.bags.len() / 4 || end - start > 4096 {
             return Err(format!("Invalid SF2 bag range {start}..{end} in {id} of {}", self.width));
         }
         let mut defaults = [None; 61];
@@ -121,7 +130,7 @@ impl Tables<'_> {
             } else if i == start {
                 defaults = zone;
             } else {
-                return Err("SF2 zone has no instrument or sample".into());
+                *skipped += 1;
             }
         }
         Ok(out)
@@ -170,7 +179,12 @@ fn region(p: Settings, z: Settings, samples: &[u8], count: usize) -> Result<Opti
         }
         _ => None,
     };
-    let root = value(58, i32::from(h[40]));
+    // -1 in the zone means the key of the sample. The format reads the invalid keys 128 to 254 as 60.
+    let root = match (z[58], h[40]) {
+        (Some(key), _) if key != -1 => i32::from(key),
+        (_, 128..=254) => 60,
+        (_, key) => i32::from(key),
+    };
     let base = i32::from(z[56].unwrap_or(100));
     let adjust = i32::from(p[56].unwrap_or(0));
     let scale = (base + adjust).clamp(0, 1200);
@@ -247,6 +261,7 @@ impl Bank {
             presets: BTreeMap::new(),
             names: BTreeMap::new(),
             ignored: BTreeSet::new(),
+            skipped: 0,
         };
         let mut budget = MAX_ZONES;
         for i in 0..presets.headers.len() / 38 - 1 {
@@ -261,11 +276,10 @@ impl Bank {
                 .take_while(|&&b| b != 0)
                 .map(|&b| if b.is_ascii_alphanumeric() { char::from(b) } else { ' ' })
                 .collect();
-            bank.names
-                .insert((bank_id, number as u8), name.split_whitespace().collect::<Vec<_>>().join(" "));
             let mut zones = Vec::new();
-            for p in presets.zones(i, &mut budget, &mut bank.ignored)? {
-                for z in instruments.zones(p[41].unwrap() as u16 as usize, &mut budget, &mut bank.ignored)? {
+            for p in presets.zones(i, &mut budget, &mut bank.ignored, &mut bank.skipped)? {
+                let id = p[41].unwrap() as u16 as usize;
+                for z in instruments.zones(id, &mut budget, &mut bank.ignored, &mut bank.skipped)? {
                     if let Some(r) = region(p, z, samples, bank.pcm.len())? {
                         zones.push(r);
                     }
@@ -274,8 +288,14 @@ impl Bank {
                     }
                 }
             }
-            if zones.is_empty() || bank.presets.insert((bank_id, number as u8), zones).is_some() {
-                return Err(format!("Empty or duplicate preset {bank_id}/{number}"));
+            if zones.is_empty() {
+                bank.skipped += 1;
+                continue;
+            }
+            bank.names
+                .insert((bank_id, number as u8), name.split_whitespace().collect::<Vec<_>>().join(" "));
+            if bank.presets.insert((bank_id, number as u8), zones).is_some() {
+                return Err(format!("Duplicate preset {bank_id}/{number}"));
             }
         }
         if bank.presets.is_empty() {

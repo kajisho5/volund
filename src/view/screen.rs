@@ -634,8 +634,9 @@ impl Screen {
         })
     }
     /// Marks the row under the finger in the opened list
+    /// In the margin beside the columns it is a row of the next hidden column, so the list slides on. It can be chosen only once it is shown
     fn follow(&mut self, p: Point) {
-        if let (Some(i), Some(open)) = (self.row(p), &mut self.open) {
+        if let (Some((i, _)), Some(open)) = (self.spot(p), &mut self.open) {
             open.over = i;
         }
     }
@@ -1073,15 +1074,19 @@ impl Screen {
     fn on_list(&self, p: Point) -> bool {
         p.y > HEAD - 8.0 && (self.foot.is_none() || p.y < self.face.height)
     }
-    /// The row at that place in the opened list
+    /// The row at that place in the opened list, if it is shown
     fn row(&self, p: Point) -> Option<usize> {
+        self.spot(p).filter(|(_, shown)| *shown).map(|(i, _)| i)
+    }
+    /// The row at that place, and whether its column is shown
+    fn spot(&self, p: Point) -> Option<(usize, bool)> {
         let open = self.open.as_ref().filter(|open| !open.closing)?;
         let grid @ Grid { high, rows, wide, .. } = Grid::of(&self.face, open);
         let (column, row) = (((p.x - MARGIN + 6.0) / wide + open.slide.at).floor(), ((p.y - HEAD) / high).floor());
-        if column < 0.0 || !grid.visible(column, open.slide.at) || !(0.0..rows as f32).contains(&row) || !(0.0..self.face.width).contains(&p.x) {
+        if column < 0.0 || !(0.0..rows as f32).contains(&row) || !(0.0..self.face.width).contains(&p.x) {
             return None;
         }
-        Some(column as usize * rows + row as usize).filter(|i| *i < open.rows.len())
+        Some(column as usize * rows + row as usize).filter(|i| *i < open.rows.len()).map(|i| (i, grid.visible(column, open.slide.at)))
     }
 
     // ---- Values ----

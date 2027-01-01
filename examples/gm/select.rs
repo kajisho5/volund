@@ -43,10 +43,11 @@ fn main() -> Result<(), String> {
     let bank = bank::Bank::open(Path::new(&args[1]), None)?;
     let digest = bank.digest.clone();
     println!(
-        "SHA-256 {digest}\n{} presets, {} PCM bytes. Ignored generator IDs {:?}. Modulators are ignored.",
+        "SHA-256 {digest}\n{} presets, {} PCM bytes. Ignored generator IDs {:?}. Skipped zones and presets {}. Modulators are ignored.",
         bank.presets.len(),
         bank.pcm.len() * 2,
-        bank.ignored
+        bank.ignored,
+        bank.skipped
     );
     for &(bank_id, number) in bank.presets.keys() {
         if bank_id != 0 {

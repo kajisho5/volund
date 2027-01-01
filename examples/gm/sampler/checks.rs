@@ -112,8 +112,7 @@ fn wav_stereo_pitch_release_and_bad_input() {
     assert_eq!(w.next(0.0), [0.0; 2]);
 }
 
-#[test]
-fn a_library_survives_a_move_and_rejects_a_swap() {
+fn folder() -> std::path::PathBuf {
     let dir = std::env::temp_dir().join(format!(
         "volund-library-{}-{:?}",
         std::process::id(),
@@ -123,6 +122,12 @@ fn a_library_survives_a_move_and_rejects_a_swap() {
             .as_nanos()
     ));
     fs::create_dir(&dir).unwrap();
+    dir
+}
+
+#[test]
+fn a_library_survives_a_move_and_rejects_a_swap() {
+    let dir = folder();
     let file = dir.join("user sample.wav");
     let moved = dir.join("moved.wav");
     let sf = dir.join("fixture.sf2");
@@ -162,5 +167,68 @@ fn a_library_survives_a_move_and_rejects_a_swap() {
     assert_eq!(entry(&dir, 2).unwrap().id, super::library::hex(id));
     fs::rename(dir.join("002.slot"), dir.join("009.slot")).unwrap();
     assert_eq!(Library::prepare(&dir, 48000.0).find(id), Some(8));
+    fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn a_new_file_never_pushes_out_a_registered_one() {
+    let dir = folder();
+    let file = |n: u8| {
+        let path = dir.join(format!("{n}.wav"));
+        fs::write(&path, riff(1, 16, 1, &[n, 64])).unwrap();
+        path
+    };
+    let limit = riff(1, 16, 1, &[0, 64]).len() * 2;
+    let add = |slot, n| catalog::add_within(&dir, slot, &file(n), "", None, limit);
+    let used = add(50, 1).unwrap();
+    add(2, 2).unwrap();
+    assert!(add(1, 3).unwrap_err().contains("Does not fit"));
+    assert!(entry(&dir, 1).is_err());
+    assert_eq!(Library::prepare(&dir, 48000.0).find(used), Some(49));
+    fs::remove_file(super::library::index(&dir, 2)).unwrap();
+    add(1, 3).unwrap();
+    fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn an_entry_is_published_without_hard_links_and_never_replaced() {
+    let dir = folder();
+    let (temp, target) = (dir.join("a.tmp"), dir.join("a.slot"));
+    fs::write(&temp, "new").unwrap();
+    let none = |_: &std::path::Path, _: &std::path::Path| Err(std::io::ErrorKind::Unsupported.into());
+    catalog::publish(&temp, &target, none).unwrap();
+    assert_eq!(fs::read(&target).unwrap(), b"new");
+    fs::write(&target, "old").unwrap();
+    assert!(catalog::publish(&temp, &target, none).is_err());
+    assert!(catalog::publish(&temp, &target, |a, b| fs::hard_link(a, b)).is_err());
+    assert_eq!(fs::read(&target).unwrap(), b"old");
+    fs::remove_dir_all(dir).unwrap();
+}
+
+/// The real program. A repair succeeds even while another slot is still broken, and only `list` says no
+#[test]
+fn a_repair_is_not_blamed_for_another_broken_slot() {
+    use std::process::Command;
+    let dir = folder();
+    let shelf = dir.join(format!("shelf{}", std::env::consts::EXE_SUFFIX));
+    let source = concat!(env!("CARGO_MANIFEST_DIR"), "/examples/gm/shelf.rs");
+    let built = Command::new("rustc").args(["--edition=2024", source, "-o"]).arg(&shelf).status();
+    assert!(built.unwrap().success());
+    let run = |args: &[&str]| {
+        let out = Command::new(&shelf).args(args).env("VOLUND_LIBRARY", &dir).output().unwrap();
+        out.status.success()
+    };
+    let path = |name: &str| dir.join(name).to_str().unwrap().to_owned();
+    for (slot, n) in [("1", 1), ("2", 2)] {
+        fs::write(path(slot), riff(1, 16, 1, &[n, 64])).unwrap();
+        assert!(run(&["add", slot, &path(slot)]));
+        fs::rename(path(slot), path(&format!("moved {slot}"))).unwrap();
+    }
+    assert!(!run(&["list"]));
+    assert!(run(&["relink", "1", &path("moved 1")]));
+    assert!(!run(&["list"]));
+    assert!(!run(&["relink", "2", &path("moved 1")]));
+    assert!(run(&["relink", "2", &path("moved 2")]));
+    assert!(run(&["list"]));
     fs::remove_dir_all(dir).unwrap();
 }

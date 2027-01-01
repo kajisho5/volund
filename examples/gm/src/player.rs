@@ -128,15 +128,17 @@ impl Player {
                 *fall = fall.max(v.level / (0.005 * self.rate));
             }
         }
+        let sounds = |r: &&Region| {
+            (r.keys.0..=r.keys.1).contains(&key) && (r.velocity.0..=r.velocity.1).contains(&velocity)
+        };
+        // Stop each group before adding anything, so the layers of this press stay together
+        // and an earlier press stops even if it came at the same sample.
+        for r in zones.iter().filter(sounds).filter(|r| r.group != 0) {
+            self.voices
+                .retain(|v| v.channel != channel || v.region.group != r.group);
+        }
         let mut played = false;
-        for &r in zones {
-            if !(r.keys.0..=r.keys.1).contains(&key) || !(r.velocity.0..=r.velocity.1).contains(&velocity) {
-                continue;
-            }
-            if r.group != 0 {
-                self.voices
-                    .retain(|v| v.channel != channel || v.region.group != r.group || v.age == 0);
-            }
+        for &r in zones.iter().filter(sounds) {
             if self.voices.len() == 128 {
                 self.voices.remove(0);
             }

@@ -228,6 +228,30 @@ fn touch_long_list() {
     assert!((1.0..49.0).contains(&desk.values[1]), "{}", desk.values[1]);
 }
 
+/// Without a wheel or keys, as with a finger or a pen, every column can still be reached
+#[test]
+fn the_margin_slides_a_long_list_and_chooses_nothing() {
+    for press in [false, true] {
+        let mut desk = Desk::new(&LONG);
+        desk.click(spot(&LONG, "many"));
+        desk.settle();
+        let first = desk.values[1];
+        let shows = |desk: &Desk, i: usize| desk.screen.words().iter().any(|(_, w)| w.text == MANY[i]);
+        let slide = |desk: &mut Desk, x: f32, to: usize| {
+            assert!(!shows(desk, to));
+            for _ in 0..60 {
+                if press { desk.click(at(x, 70.0)) } else { desk.touch(Phase::Over, at(x, 70.0), at(0.0, 0.0), 0, false) }
+                desk.settle();
+            }
+            assert!(shows(desk, to), "press {press}, {}", MANY[to]);
+            assert_eq!(desk.values[1], first, "press {press}");
+        };
+        let right = desk.screen.face.width - 4.0;
+        slide(&mut desk, right, 49);
+        slide(&mut desk, 4.0, 1); // the chosen one, 0, is also written above the list
+    }
+}
+
 #[test]
 fn touch_typing_a_number() {
     let mut desk = Desk::new(&SAMPLE);

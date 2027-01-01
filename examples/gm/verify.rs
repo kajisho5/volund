@@ -175,3 +175,56 @@ fn a_preset_can_reduce_the_pitch_step_to_zero() {
     put(&mut bytes, instrument + 2, 3000);
     assert!(Bank::read(&bytes, None).is_err());
 }
+
+#[test]
+fn a_zone_can_leave_the_root_key_to_the_sample() {
+    let mut bytes = fixture();
+    let at = |id: &[u8]| bytes.windows(4).position(|x| x == id).unwrap() + 8;
+    let (zone, sample) = (at(b"igen") + 4, at(b"shdr") + 40);
+    put(&mut bytes, zone, 58);
+    for (own, header, root) in [(-1, 60, 60), (-1, 72, 72), (-1, 200, 60), (48, 72, 48), (-1, 255, 255)] {
+        put(&mut bytes, zone + 2, own as u16);
+        bytes[sample] = header;
+        let bank = Bank::read(&bytes, None).unwrap();
+        assert_eq!(bank.presets[&(0, 0)][0].root, root, "{own} {header}");
+    }
+}
+
+#[test]
+fn leftovers_in_a_bank_are_skipped_and_counted() {
+    let mut bytes = fixture();
+    let at = |id: &[u8]| bytes.windows(4).position(|x| x == id).unwrap() + 8;
+    let (presets, zones) = (at(b"phdr"), at(b"pgen"));
+    // Preset 0 gets a second zone with no instrument, and preset 1 is left with no zones.
+    put(&mut bytes, presets + 38 + 24, 2);
+    put(&mut bytes, zones + 4, 51);
+    let bank = Bank::read(&bytes, None).unwrap();
+    assert_eq!((bank.presets.len(), bank.names.len(), bank.skipped), (128, 128, 2));
+    let mut p = Player::new(bank, 48000.0);
+    assert!(p.press(0, 60, 100, 0, 0));
+    assert!(!p.press(0, 60, 100, 0, 1));
+    assert!(p.press(0, 60, 100, 0, 2));
+}
+
+#[test]
+fn an_exclusive_group_stops_a_note_of_the_same_sample() {
+    let mut bytes = fixture();
+    let zone = bytes.windows(4).position(|x| x == b"igen").unwrap() + 12;
+    put(&mut bytes, zone, 57);
+    put(&mut bytes, zone + 2, 1);
+    let play = |keys: &[u8], layers: usize| {
+        let mut bank = Bank::read(&bytes, None).unwrap();
+        let drums = bank.presets.get_mut(&(128, 0)).unwrap();
+        *drums = vec![drums[0]; layers];
+        let mut p = Player::new(bank, 48000.0);
+        for &key in keys {
+            assert!(p.press(9, key, 100, 0, 0));
+        }
+        (0..256).map(|_| p.next(0.0)[0]).collect::<Vec<_>>()
+    };
+    let closed = play(&[42], 1);
+    assert!(closed.iter().any(|&x| x != 0.0));
+    assert_eq!(play(&[46, 42], 1), closed);
+    // The layers of one press belong together.
+    assert_eq!(play(&[46, 42], 2), closed.iter().map(|x| x * 2.0).collect::<Vec<_>>());
+}

@@ -190,8 +190,8 @@ fn presets(asset: Asset) {
                 println!("{bank}\t{}\t{}\t{n}\t{name}", bank >> 7, bank & 127);
             }
             eprintln!(
-                "Ignored generators {:?}. Modulators are ignored.",
-                p.bank.ignored
+                "Ignored generators {:?}. Skipped zones and presets {}. Modulators are ignored.",
+                p.bank.ignored, p.bank.skipped
             );
         }
     }
@@ -260,5 +260,9 @@ fn main() -> Result<()> {
         }
         _ => return Err(USAGE.into()),
     }
-    list(&dir)
+    // The change is done. Another broken slot is shown, but it is not a failure of this command.
+    if let Err(note) = list(&dir) {
+        eprintln!("{note}");
+    }
+    Ok(())
 }

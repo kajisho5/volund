@@ -1043,7 +1043,7 @@ The easiest way to make one is to save it in the window, then copy the file from
 
 ## 11. The window
 
-When a long list stops moving, only whole columns appear. Pressing the margin cannot select a hidden item.
+When a long list stops moving, only whole columns appear. Pressing the margin cannot select a hidden item. Pointing at the margin or pressing it slides the list on by one column.
 
 ### 11.1 Parts
 
