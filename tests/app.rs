@@ -36,6 +36,7 @@ impl Program {
         command
     }
     /// What was chosen, as it is written down for the next time
+    #[cfg(target_os = "linux")]
     fn settings(&self) -> String {
         let all = self.product.files("家").into_iter().filter(|file| file.ends_with("settings"));
         all.map(|file| std::fs::read_to_string(self.product.path("家").join(file)).unwrap()).collect()
