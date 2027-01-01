@@ -1,6 +1,8 @@
 //! Several products in one file (docs/spec.md, chapter 13)
 
 use crate::scene::Scene;
+#[cfg(unix)]
+use crate::scene::replaced;
 use crate::value::Value;
 use crate::{errors, only, places, summary, text, texts};
 use std::fs;
@@ -113,6 +115,58 @@ fn three_products_in_one_file() {
     assert_eq!(place.at("line").whole(), Some(top.text("echo/src/lib.rs").lines().count() as i64));
 }
 
+/// Two products in C++ and one in C. All three have a function `volund_core_entry`, and the two in C++ also have `struct core` and
+/// `shape()`, which does something else in each. A linker takes one of two such functions without a word. And each still sounds as it does alone
+#[cfg(unix)] // on Windows, build.rs uses zig, which the computers of the automatic tests do not have
+#[test]
+fn products_in_other_languages() {
+    let top = Scene::new();
+    let all = [("first", "cpp"), ("second", "cpp"), ("third", "c")];
+    for (name, language) in all {
+        top.json(&["new", name, "--core", language], 0);
+    }
+    for (name, how) in [("first", "x * 0.5f"), ("second", "x / (1.0f + std::abs(x))")] {
+        let source = top.text(&format!("{name}/src/core.cpp"));
+        let own = format!("__attribute__((noinline)) inline float shape(float x) {{\n    return {how};\n}}\n\nstruct core {{");
+        top.put(&format!("{name}/src/core.cpp"), replaced(&replaced(&source, "struct core {", &own), "std::tanh(x)", "shape(x)"));
+    }
+    top.put("all/volund.toml", replaced(SUITE, "\"drive\", \"more/synth\", \"../echo\"", "\"../first\", \"../second\", \"../third\""));
+    for (name, _) in all {
+        top.json(&["forge", "-C", name], 0);
+        top.json(&["temper", "--record", "-C", name], 0);
+    }
+    run(&top, &["forge"], 0);
+    let engine = |path: &str, i: usize| text(&crate::json::read(&top.text(path)).unwrap().at("products").list()[i], "engine").to_string();
+    for (i, (name, _)) in all.iter().enumerate() {
+        let capital = format!("{}{}", name[..1].to_uppercase(), &name[1..]);
+        assert_eq!(engine("all/build/Every Thing.clap.json", i), engine(&format!("{name}/build/{capital}.clap.json"), 0), "{name}");
+    }
+    let data = run(&top, &["temper", "--only", "S14,P04"], 0);
+    assert_eq!(data.at("problems").list(), [], "{}", data.pretty());
+    assert_eq!(top.text("all/build/temper/report.json").matches("4 songs, bit-identical").count(), 6); // CLAP and VST3
+
+    // a change in a file of C is noticed, and so is a new file
+    top.put("third/src/more.h", "#define LESS 0.5f\n");
+    let source = top.text("third/src/core.c");
+    top.put("third/src/core.c", replaced(&replaced(&source, "tanhf(x)", "LESS * tanhf(x)"), "#include \"../build/core.h\"", "#include \"../build/core.h\"\n#include \"more.h\""));
+    run(&top, &["forge"], 0);
+    let data = run(&top, &["temper", "--only", "S14"], 1);
+    assert!(errors(&data).iter().all(|one| text(one.at("where"), "file").contains("third") || text(one, "title").contains("third")), "{}", data.pretty());
+
+    // the message says which product has the mistake
+    top.put("third/src/core.c", "wrong\n");
+    let data = run(&top, &["forge"], 4);
+    assert!(text(only(&data), "title").contains("third") && data.pretty().contains("src/core.c:1"), "{}", data.pretty());
+    top.put("third/src/core.c", source);
+
+    // names in a library cannot be changed
+    let script = top.text("third/build.rs");
+    let library = "let _ = Command::new(\"ar\").args([\"rcs\", &format!(\"{out}/libown.a\"), &format!(\"{out}/core.o\")]).status();\n    println!(\"cargo::rustc-link-search={out}\");\n    println!(\"cargo::rustc-link-lib=static=own\");";
+    top.put("third/build.rs", replaced(&script, "println!(\"cargo::rustc-link-arg={out}/core.o\");", library));
+    let data = run(&top, &["forge"], 4);
+    assert!(text(only(&data), "title").starts_with("volund_core_entry of ../third is in no object file"), "{}", data.pretty());
+}
+
 #[test]
 fn what_a_suite_can_hold() {
     let top = suite();
@@ -134,8 +188,6 @@ fn what_a_suite_can_hold() {
     assert!(with("version", "size = 1\nversion").contains("suite.size"));
     top.put("all/other/volund.toml", SUITE);
     assert!(with("more/synth", "other").starts_with("other is another suite"));
-    top.json(&["new", "coarse", "--core", "c", "-C", "all"], 0);
-    assert!(with("more/synth", "coarse").contains("another language"));
     // each product is checked too, and whether they can be told apart
     top.put("all/volund.toml", SUITE);
     let toml = top.text("echo/volund.toml");

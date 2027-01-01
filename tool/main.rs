@@ -24,6 +24,7 @@ mod lock;
 mod look;
 mod names;
 mod new;
+mod object;
 mod png;
 mod presets;
 mod probe;

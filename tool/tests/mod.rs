@@ -7,6 +7,7 @@ mod header;
 mod install;
 mod kit;
 mod lock;
+mod object;
 mod parts;
 mod png;
 mod probe;

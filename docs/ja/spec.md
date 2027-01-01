@@ -1642,7 +1642,16 @@ build = ["clap", "vst3", "au"]
 - `check` は、ホストが見分けられない製品がないかも調べる（C04）。
 - `temper` は、ファイルの中の製品ごとに全部の検査をかけ、結果に製品の名前を付ける。製品で録音した曲（15 章）は、まとめたファイルでも再生して比べる。`vst3-validator` はいつもファイル全体を見るので、1 度だけ動かす。
 - 製品のコードの `env!("CARGO_MANIFEST_DIR")` は、まとまりの中では別のフォルダになる。ソースからの場所で書く `include_bytes!("../sounds/a.wav")` は、どちらでも動く。製品の `Cargo.toml` の `[profile]` は使わない。`build.linker = "system"` の製品が 1 つでもあれば、ファイル全体をその方法でつなぐ。
-- まだできないこと：音を C・C++・Zig で書いた製品（6.9）を入れる。
+
+音の計算を C・C++・Zig で書いた製品（6.9）も入れられる。どれも `volund_core_entry` という関数を持ち、ほかにも同じ名前の関数があるかもしれない。そこで `forge` は、まず 1 つずつ別に組み立て、中の名前の前に、製品ごとの名前を付ける。ソースは何も変わらない。
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="../images/figures/named-ja-dark.svg">
+  <img src="../images/figures/named-ja-light.svg" width="760" alt="C で書いた 2 つの製品が、どちらも mix という名前の関数を持つ。build.rs が 1 つずつ別に組み立てる。forge が、1 つめの名前の前に volund_p0_、2 つめの前に volund_p1_ を付けるので、互いにじゃまをせず、1 つのファイルに入る">
+</picture>
+
+- `build.rs` は、製品のフォルダのコピーの中で動く。`build/`、`target/`、隠しフォルダは、コピーに入らない。製品のフォルダの外にあるファイルは、絶対パスで書く。
+- `build.rs` は、音の計算をオブジェクトファイルのまま `cargo::rustc-link-arg=` で渡す。`volund new` が作るものは、そうなっている。ライブラリ（`.a`、`.lib`）の中の名前は変わらない。だから、2 つの製品に、同じライブラリの違うバージョンを入れない。
 
 ### ゲームやほかのプログラムのために（`forge --no-window`）
 

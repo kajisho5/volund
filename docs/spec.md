@@ -1642,7 +1642,16 @@ build = ["clap", "vst3", "au"]
 - `check` also looks for products that a host could not tell apart (C04).
 - `temper` runs all checks on each product in the file, and the results name the product. The songs recorded with a product (chapter 15) are played back with the suite too. `vst3-validator` always looks at the whole file, so it runs once.
 - In a suite, `env!("CARGO_MANIFEST_DIR")` in the code of a product is another folder. `include_bytes!("../sounds/a.wav")`, which starts from the source file, works in both. `[profile]` in the `Cargo.toml` of a product is not used. If one product has `build.linker = "system"`, the whole file is linked that way.
-- Not yet: products whose DSP is in C, C++ or Zig (6.9).
+
+Products whose DSP is in C, C++ or Zig (6.9) go in as well. All of them have a function `volund_core_entry`, and perhaps more with the same name, so `forge` first compiles each one by itself and puts a name of its own before each of their names. Nothing in their sources changes.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="images/figures/named-en-dark.svg">
+  <img src="images/figures/named-en-light.svg" width="760" alt="Two products in C each have a function with the name mix. build.rs compiles each of them by itself. forge puts volund_p0_ before the names of the first and volund_p1_ before those of the second, and both go into one file without getting in each other's way">
+</picture>
+
+- Their `build.rs` runs in a copy of the product folder, without `build/`, `target/` and hidden folders. A file outside of the product folder has to be named by its full place.
+- `build.rs` has to pass on the DSP as object files, with `cargo::rustc-link-arg=`, as the one from `volund new` does. Names inside a library (`.a`, `.lib`) stay as they are. So two products must not bring in different versions of the same library.
 
 ### For a game or another program (`forge --no-window`)
 

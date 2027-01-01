@@ -393,6 +393,7 @@ impl Forge<'_> {
     fn libraries(&mut self, goals: &[Goal], package: &Package) -> Done<Vec<Built>> {
         let triples: Vec<&str> = goals.iter().flat_map(|goal| goal.0.triples).copied().collect();
         let more = self.settings(package);
+        let others = if package.is_suite && package.foreign() { self.cores(package, &triples, &|_| more.clone())? } else { Vec::new() };
         let made = self.cargo(&["build"], &triples, &|_| more.clone())?;
         if package.is_suite {
             self.io(suite::keep(package, &self.build))?;
@@ -408,9 +409,42 @@ impl Forge<'_> {
             if !has(&binary, b"clap_entry") {
                 return self.no_plugin();
             }
+            self.used.extend(others.iter().cloned());
             binaries.push((binary, self.engines(package)?));
         }
         Ok(binaries)
+    }
+
+    /// In a suite, runs the build.rs of the products whose sound is in another language, and hands what they made to the linker. Returns the files they looked at
+    fn cores(&mut self, package: &Package, triples: &[&str], more: &dyn Fn(&str) -> Vec<&'static str>) -> Done<Vec<PathBuf>> {
+        let parts: Vec<_> = package.parts.iter().enumerate().filter(|(_, part)| part.project.foreign).collect();
+        let names: Vec<String> = parts.iter().map(|(i, part)| suite::core_name(*i, &part.project)).collect();
+        let words: Vec<&str> = ["build"].into_iter().chain(names.iter().flat_map(|name| ["--package", name])).collect();
+        let lines = self.run(&words, triples, more)?;
+        let mut used = Vec::new();
+        for triple in triples {
+            let (folder, mut said) = (self.work().join(triple), Vec::new());
+            for (i, part) in &parts {
+                let manifest = suite::core(&self.build, *i).join("Cargo.toml");
+                let made = |line: &&Value| line.at("manifest_path").text().is_some_and(|path| Path::new(path) == manifest);
+                let files = lines.iter().filter(made).flat_map(|line| line.at("filenames").list()).filter_map(Value::text).map(PathBuf::from);
+                let library = files.into_iter().find(|path| path.starts_with(&folder) && path.extension().is_some_and(|end| end == "rlib"));
+                used.extend(suite::originals(library.map_or(Vec::new(), |path| used_by(&path)), &self.build, *i, &part.project.root));
+                let id = lines.iter().find(made).map(|line| line.at("package_id"));
+                let ran = |line: &&Value| line.at("reason").text() == Some("build-script-executed") && Some(line.at("package_id")) == id;
+                let out = lines.iter().filter(ran).filter_map(|line| line.at("out_dir").text()).map(Path::new).find(|out| out.starts_with(&folder));
+                let text = match out.and_then(Path::parent) {
+                    // what it printed. The second place is where an older cargo puts it
+                    Some(top) => self.io(fs::read_to_string(top.join("run").join("stdout")).or_else(|_| fs::read_to_string(top.join("output"))).at(top))?,
+                    None => String::new(), // it has no build.rs
+                };
+                said.push((*i, part.folder.as_str(), text));
+            }
+            if let Some(problem) = self.io(suite::join(&self.build, triple, &said))? {
+                return self.report.stop(BUILD, problem);
+            }
+        }
+        Ok(used)
     }
 
     /// The number of the sound of each product, from the files used for the result collected last
@@ -455,6 +489,15 @@ impl Forge<'_> {
 
     /// Runs cargo with these words, for these kinds of CPU and system. `more` is what rustc is told for each. Returns the files that it made of the package in root
     pub fn cargo(&mut self, words: &[&str], triples: &[&str], more: &dyn Fn(&str) -> Vec<&'static str>) -> Done<Vec<PathBuf>> {
+        let said = self.run(words, triples, more)?;
+        let is_mine = |line: &&Value| {
+            let manifest = Path::new(line.at("manifest_path").text().unwrap_or_default());
+            line.at("reason").text() == Some("compiler-artifact") && manifest.parent() == Some(self.root.as_path())
+        };
+        Ok(said.iter().filter(is_mine).flat_map(|line| line.at("filenames").list()).filter_map(Value::text).map(PathBuf::from).collect())
+    }
+    /// The same. Returns all that cargo said
+    fn run(&mut self, words: &[&str], triples: &[&str], more: &dyn Fn(&str) -> Vec<&'static str>) -> Done<Vec<Value>> {
         let (root, work) = (self.root.clone(), self.work());
         self.io(forget_if_missed(&work, triples))?;
         let mut command = tool("CARGO", "cargo");
@@ -478,22 +521,17 @@ impl Forge<'_> {
         }
         command.env_remove("RUSTFLAGS").env_remove("CARGO_ENCODED_RUSTFLAGS").current_dir(&root); // their contents are already in flags
 
-        let said = loop {
+        loop {
             let (is_done, lines, text) = self.compile(&mut command)?;
             if is_done {
-                break lines;
+                return Ok(lines);
             }
             let told: Vec<&Value> = messages(&lines).collect();
             if !self.io(learn(&work, triples, &told))? {
                 self.check_targets(triples, &told)?;
                 return self.explain(&told, &text);
             }
-        };
-        let is_mine = |line: &&Value| {
-            let manifest = Path::new(line.at("manifest_path").text().unwrap_or_default());
-            line.at("reason").text() == Some("compiler-artifact") && manifest.parent() == Some(root.as_path())
-        };
-        Ok(said.iter().filter(is_mine).flat_map(|line| line.at("filenames").list()).filter_map(Value::text).map(PathBuf::from).collect())
+        }
     }
 
     /// The folder of cargo. What it makes for a program is kept apart: in one folder, VOLUND would be compiled anew each time the two take turns
