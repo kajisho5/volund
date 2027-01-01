@@ -779,7 +779,7 @@ fn record(args: &Args, report: &mut Report) -> Done<()> {
 
     let made = songs::read(&out).unwrap_or_default();
     let (new, old): (Vec<&Record>, Vec<&Record>) = made.iter().partition(|one| is_new && one.version == *version);
-    if let Some(built) = new.iter().flat_map(|one| &one.songs).find_map(|song| songs::made_by(&song.state)).filter(|built| built != version) {
+    if let Some(built) = new.iter().flat_map(|one| &one.songs).find_map(|song| songs::made_by(&song.state)).map(|(_, built)| built).filter(|built| built != version) {
         let title = pick("build/ にあるのは、ほかのバージョンのプラグイン", "the plug-in in build/ has another version");
         return session.report.stop(USAGE, Problem::new("usage", title).found(built).expected(version).fix("volund forge"));
     }

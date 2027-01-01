@@ -13,7 +13,7 @@ The first release.
 - Make an effect or an instrument, starting from one of 18 templates, and get CLAP, VST3 and AU from one project.
 - Instruments can read the bank and program selected on each channel from `Note.program`. See `examples/gm` for a SoundFont player.
 - Build for Windows, macOS and Linux on one computer. Rust 1.91 or later is all you need.
-- Use 35 DSP parts: filters, distortion, compressor, reverb, convolution, linear-phase EQ, echo, pitch, measurement, voices for a synth and more. The sound is the same to the last bit on every system.
+- Use 36 DSP parts: filters, distortion, compressor, reverb, convolution, linear-phase EQ, echo, pitch, measurement, voices for a synth and more. The sound is the same to the last bit on every system.
 - Get a window made from your parameters, with more than 200 parts to choose from. It has presets, undo of a knob by a double press, a light and a dark look, and names in most languages.
 - Put the window together yourself when you want to: `[[place]]` says where each part goes, and a part of your own can be drawn in Rust, in the product. `volund look --places` writes the window as it is now, to start from.
 - Let a single note be bent, pressed and slid while it sounds, from an MPE keyboard or from a line drawn for that note in the DAW (`audio.mpe`). The synth template does it.
@@ -23,6 +23,8 @@ The first release.
 - Use the DSP parts in programs that are not made with VOLUND, in C, C++, Python, Swift and more, with `volund library`.
 - Test the finished plugin with `volund temper`, and find out what to do about each problem with `volund explain`.
 - Measure how your plugin sounds, or any finished sound, with `volund listen`: level, distortion, frequency response, aliasing, clicks and more.
+- Tell two builds apart that have the same version: a record next to each plugin says which source its sound was made from.
+- Keep a sound with the state, the moves and the notes that made it, and play it again on another computer to see whether it is the same to the last bit: `volund repeat`.
 - Put several products into one file per format. Every host lists each of them, and the file is hardly larger than that of one product.
 - Leave the window out for games and other programs with `volund forge --no-window`. The file gets about 40 % smaller, and the sound is the same.
 - Make a program that runs without a DAW, for Windows, macOS and Linux, with `volund forge --format app`. It has the same window and the same sound as the plugin, and a row below the window for choosing the devices.

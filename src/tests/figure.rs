@@ -866,7 +866,7 @@ fn saved(english: bool) -> (Paper, Say) {
 /// How two finished sounds lie over each other when `volund listen` compares them
 fn laid(english: bool) -> (Paper, Say) {
     let (bars, words, top, row) = (150.0, 540.0, 100.0, 112.0);
-    let mut to = Paper::new(english, top + row * 4.0 - 30.0);
+    let mut to = Paper::new(english, top + row * 5.0 - 30.0);
     to.head(Say("2 つを重ねる", "The two laid over each other"), at(bars, 32.0), Left);
     to.note(Say("上が 1 つ目、下が 2 つ目のファイル", "The first file above, the second below"), at(bars, 54.0), Left);
     to.head(Say("何と答えるか", "What is said"), at(words, 32.0), Left);
@@ -876,6 +876,7 @@ fn laid(english: bool) -> (Paper, Say) {
         (Say("早く終わる", "Ends earlier"), [(0.0, 340.0), (0.0, 200.0)], Say("重なる所は同じ", "The same in what both have"), Say("後ろの分が足りない", "The rest is missing")),
         (Say("数でない値", "Not a number"), [(0.0, 340.0), (0.0, 340.0)], Say("両方とも 0 として比べる", "Taken as 0 in both"), Say("いくつあるかも知らせる", "How many there are is told")),
         (Say("空", "Empty"), [(0.0, 340.0), (0.0, 0.0)], Say("比べられる所がない", "Nothing to compare"), Say("似かたは null", "alike is null")),
+        (Say("1 ビットの差", "One bit"), [(0.0, 340.0), (0.0, 340.0)], Say("最初の違いは first_bit", "The first one is first_bit"), Say("ずらす前に、そのまま比べる", "Before anything is moved")),
     ];
     for (k, (name, [first, second], one, two)) in rows.into_iter().enumerate() {
         let y = top + row * k as f32;
@@ -895,15 +896,15 @@ fn laid(english: bool) -> (Paper, Say) {
         if k == 0 {
             to.note(Say("両方にある所", "In both"), at((from + end) / 2.0, y + 60.0), Middle);
         }
-        if k == 2 {
+        if k == 2 || k == 4 {
             to.red(&format!("M{} {}v28", bars + 220.0, y + 6.0), 3.0, 1.0);
         }
         to.text(one, at(words, y + 5.0), BODY, 1.0, Left);
         to.note(two, at(words, y + 28.0), Left);
     }
     (to, Say(
-        "2 つのファイルの重なり方 4 つ。2 つ目が遅れて来るとき、1 つ目が始まる前の分が、ずれ。早く終わるときは、1 つ目の残りが足りない分。数でない値は、どちらのファイルでも 0 として比べ、あることを知らせる。空のファイルには、比べられる所がない。",
-        "Two files laid over each other in four ways. When the second comes later, what it has before the first begins is the shift. When it ends earlier, the rest of the first is missing. A value that is not a number counts as 0, in both files, and is told. An empty file has nothing to compare.",
+        "2 つのファイルの重なり方 5 つ。2 つ目が遅れて来るとき、1 つ目が始まる前の分が、ずれ。早く終わるときは、1 つ目の残りが足りない分。数でない値は、どちらのファイルでも 0 として比べ、あることを知らせる。空のファイルには、比べられる所がない。同じでない最初のビットは、このどれよりも前に、ファイルのままで探す。",
+        "Two files laid over each other in five ways. When the second comes later, what it has before the first begins is the shift. When it ends earlier, the rest of the first is missing. A value that is not a number counts as 0, in both files, and is told. An empty file has nothing to compare. The first different bit is looked for before all this, in the files as they are.",
     ))
 }
 
@@ -1085,6 +1086,77 @@ fn probe(english: bool) -> (Paper, Say) {
 }
 
 // ---- What --install does with what is already there (docs/spec.md, chapter 13) ----
+
+/// A kept sound, played again (docs/design.md 12)
+fn repeat(english: bool) -> (Paper, Say) {
+    let mut to = Paper::new(english, 340.0);
+    let (left, join, product, out) = (196.0, 236.0, 300.0, 470.0);
+    let (top, step) = (64.0, 44.0);
+    let middle = top + step;
+    to.note(Say("フォルダ", "In the folder"), at(EDGE, 30.0), Left);
+    for (i, name) in [Say("保存した状態", "The saved state"), Say("通す音", "The sound that goes in"), Say("つまみの動き・音符", "Moves and notes")].into_iter().enumerate() {
+        let y = top + step * i as f32;
+        to.text(name, at(EDGE, y + 5.0), BODY, 1.0, Left);
+        let way = format!("M{left} {y}H{join}V{middle}H{product}");
+        to.line(&way, BOLD, 1.0);
+        to.flow(&way, 7.5, 3.0, i as f32 * 0.6);
+    }
+    to.note(Say("新しいプロセス", "A new process"), at(product, 30.0), Left);
+    to.dot(at(product, middle), 7.5);
+    to.head(Say("製品", "The product"), at(product + 18.0, middle - 14.0), Left);
+    to.line(&format!("M{product} {middle}H{out}"), BOLD, 1.0);
+    to.dot(at(out, middle), 7.5);
+    to.head(Say("出た音", "What comes out"), at(out, middle - 14.0), Left);
+    to.line(&format!("M{out} {middle}h98"), THIN, 0.5);
+    to.head(Say("フォルダの音と比べる", "Compare"), at(out + 110.0, middle + 5.0), Left);
+    to.note(Say("", "with the sound in the folder"), at(out + 110.0, middle + 25.0), Left);
+    // the second time
+    let low = middle + 2.5 * step;
+    to.line(&format!("M{product} {middle}V{low}H{out}"), BOLD, 1.0);
+    to.dot(at(out, low), 7.5);
+    to.line(&format!("M{out} {low}V{}", middle + 12.0), THIN, 0.5);
+    to.note(Say("別の設定で鳴らし、", "Plays with other settings,"), at(product + 18.0, low + 26.0), Left);
+    to.note(Say("状態を読み直して、もう 1 度", "loads the state again, and repeats it"), at(product + 18.0, low + 46.0), Left);
+    to.head(Say("1 回目と比べる", "Compare with the first time"), at(out + 18.0, low + 5.0), Left);
+    (to, Say("残した音を鳴らし直す流れ", "How a kept sound is played again"))
+}
+
+/// What decides the number of the sound, and what does not (docs/design.md 14.2)
+fn engine(english: bool) -> (Paper, Say) {
+    let mut to = Paper::new(english, 440.0);
+    let (left, join, number, files) = (256.0, 306.0, 356.0, 510.0);
+    let (top, step) = (64.0, 44.0);
+    let middle = top + step * 1.5;
+    to.note(Say("音を決めるもの", "What decides the sound"), at(EDGE, 30.0), Left);
+    let counts = [
+        Say("製品のソースと、それが読むファイル", "The source, and the files it reads"), Say("音に届く設定", "The settings that reach the sound"),
+        Say("ほかのライブラリ", "Other libraries"), Say("VOLUND の音の部分", "The sound part of VOLUND"),
+    ];
+    for (i, name) in counts.into_iter().enumerate() {
+        let y = top + step * i as f32;
+        to.text(name, at(EDGE, y + 5.0), BODY, 1.0, Left);
+        let way = format!("M{left} {y}H{join}V{middle}H{number}");
+        to.line(&way, BOLD, 1.0);
+        to.flow(&way, 7.5, 3.0, i as f32 * 0.6);
+    }
+    to.dot(at(number, middle), 7.5);
+    to.head(Say("engine", "engine"), at(number + 18.0, middle + 5.0), Left);
+    to.line(&format!("M{} {middle}H{}M{files} {}V{}", number + 92.0, files, middle - 44.0, middle + 44.0), THIN, 0.5);
+    for (y, name) in [(middle - 44.0, "Windows, x86"), (middle + 44.0, "macOS, ARM")] {
+        to.line(&format!("M{files} {y}h20"), THIN, 0.5);
+        to.head(Say(name, name), at(files + 32.0, y - 2.0), Left);
+        to.note(Say("別のファイル、同じ engine", "Another file, the same engine"), at(files + 32.0, y + 18.0), Left);
+    }
+    let under = top + step * 4.0 + 36.0;
+    to.note(Say("数に入らないもの", "What does not count"), at(EDGE, under - 34.0), Left);
+    for (i, name) in [Say("名前・説明文・バージョン", "Names, help texts, the version"), Say("窓の見た目", "The look of the window"), Say("OS と CPU", "The system and the CPU")].into_iter().enumerate() {
+        let y = under + step * i as f32;
+        to.text(name, at(EDGE, y + 5.0), BODY, 1.0, Left);
+        to.line(&format!("M{left} {y}H{}", join - 20.0), THIN, 0.5);
+        to.line(&format!("M{} {}v24", join - 20.0, y - 12.0), THIN, 1.0);
+    }
+    (to, Say("音の番号に入るものと、入らないもの", "What goes into the number of the sound, and what does not"))
+}
 
 fn install(english: bool) -> (Paper, Say) {
     let mut to = Paper::new(english, 356.0);
@@ -2159,7 +2231,7 @@ fn replay(english: bool) -> (Paper, Say) {
 }
 
 type Figure = fn(bool) -> (Paper, Say);
-const FIGURES: [(&str, Figure); 43] = [("pedals", pedals), ("place", place), ("laid", laid), ("assets", assets), ("program", program), ("pieces", pieces), ("over", over), ("blueprint", blueprint), ("freeze", freeze), ("make", make), ("alone", alone), ("foot", foot), ("focus", focus), ("guard", guard), ("suite", suite), ("core", other), ("library", library), ("windowless", windowless), ("install", install), ("listen", listen), ("probe", probe), ("inside", inside), ("paths", paths), ("notes", notes), ("keys", keys), ("fingers", fingers), ("sending", sending), ("weight", weight), ("rests", rests), ("replay", replay), ("job", job), ("saved", saved), ("touch", touch), ("press", press), ("sounds", sounds), ("letters", letters_from), ("meters", meters), ("change", change), ("button", button), ("piece", piece), ("list", list), ("sheath", sheath), ("knob", knob)];
+const FIGURES: [(&str, Figure); 45] = [("repeat", repeat), ("engine", engine), ("pedals", pedals), ("place", place), ("laid", laid), ("assets", assets), ("program", program), ("pieces", pieces), ("over", over), ("blueprint", blueprint), ("freeze", freeze), ("make", make), ("alone", alone), ("foot", foot), ("focus", focus), ("guard", guard), ("suite", suite), ("core", other), ("library", library), ("windowless", windowless), ("install", install), ("listen", listen), ("probe", probe), ("inside", inside), ("paths", paths), ("notes", notes), ("keys", keys), ("fingers", fingers), ("sending", sending), ("weight", weight), ("rests", rests), ("replay", replay), ("job", job), ("saved", saved), ("touch", touch), ("press", press), ("sounds", sounds), ("letters", letters_from), ("meters", meters), ("change", change), ("button", button), ("piece", piece), ("list", list), ("sheath", sheath), ("knob", knob)];
 
 // ---- A window put together by hand (docs/spec.md 11.2) ----
 

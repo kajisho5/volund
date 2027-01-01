@@ -171,6 +171,27 @@ fn against_a_file_with_values_that_are_not_numbers() {
     near(number(&difference, &["largest_dbfs"]), 20.0 * (2.0 * f64::from(f32::MAX)).log10(), 0.01);
 }
 
+/// The first sample with another bit, as it is told in `--json`: before anything is moved, also where nobody hears it
+#[test]
+fn first_different_bit_of_two_files() {
+    let scene = Scene::new();
+    let sound = vec![notes(0.25)[0].clone()];
+    let mut other = sound.clone();
+    other[0][4_800] += 1e-6;
+    scene.put("a.wav", wav::bytes(RATE, &sound, 32));
+    scene.put("b.wav", wav::bytes(RATE, &other, 32));
+    scene.put("short.wav", wav::bytes(RATE, &[sound[0][..9_600].to_vec()], 32));
+    let told = |one: &str, two: &str| compared(&scene, one, two).0;
+    assert_eq!(told("a.wav", "a.wav").at("first_bit"), &Value::Null);
+    let tiny = told("a.wav", "b.wav");
+    assert_eq!((tiny.at("same").flag(), tiny.at("first_sample")), (Some(false), &Value::Null));
+    for (said, at, ended) in [(tiny, 4_800, None), (told("a.wav", "short.wav"), 9_600, Some("second")), (told("short.wav", "a.wav"), 9_600, Some("first"))] {
+        let bit = said.at("first_bit");
+        assert_eq!((bit.at("at_sample").whole(), bit.at("channel").text(), bit.at("ended").text()), (Some(at), Some("left"), ended));
+        near(number(bit, &["at_s"]), at as f64 / f64::from(RATE), 1e-6);
+    }
+}
+
 /// How long each of the two is, and what one has and the other does not
 #[test]
 fn against_a_file_of_another_length() {

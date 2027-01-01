@@ -1,0 +1,31 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 340" width="760" height="340" fill="none" color="#111317" style="--alarm:#ed3b17" font-family="Geist,'Hiragino Sans','Noto Sans JP','Noto Sans CJK JP','Yu Gothic UI',sans-serif" role="img">
+<title>残した音を鳴らし直す流れ</title>
+<style>@keyframes go{to{offset-distance:100%}}.go{offset-rotate:0deg;animation:go linear infinite}@media(prefers-reduced-motion:reduce){.go{display:none}}</style>
+<defs>
+</defs>
+<text x="20" y="30" font-size="13" font-weight="400" text-anchor="start" fill="currentColor" fill-opacity="0.6">フォルダ</text>
+<text x="20" y="69" font-size="13" font-weight="400" text-anchor="start" fill="currentColor">保存した状態</text>
+<path d="M196 64H236V108H300" stroke="currentColor" stroke-width="6.5"/>
+<circle class="go" r="7.5" fill="currentColor" style="offset-path:path('M196 64H236V108H300');animation-duration:3s;animation-delay:-0s"/>
+<text x="20" y="113" font-size="13" font-weight="400" text-anchor="start" fill="currentColor">通す音</text>
+<path d="M196 108H236V108H300" stroke="currentColor" stroke-width="6.5"/>
+<circle class="go" r="7.5" fill="currentColor" style="offset-path:path('M196 108H236V108H300');animation-duration:3s;animation-delay:-0.6s"/>
+<text x="20" y="157" font-size="13" font-weight="400" text-anchor="start" fill="currentColor">つまみの動き・音符</text>
+<path d="M196 152H236V108H300" stroke="currentColor" stroke-width="6.5"/>
+<circle class="go" r="7.5" fill="currentColor" style="offset-path:path('M196 152H236V108H300');animation-duration:3s;animation-delay:-1.2s"/>
+<text x="300" y="30" font-size="13" font-weight="400" text-anchor="start" fill="currentColor" fill-opacity="0.6">新しいプロセス</text>
+<circle cx="300" cy="108" r="7.5" fill="currentColor"/>
+<text x="318" y="94" font-size="15" font-weight="600" text-anchor="start" fill="currentColor">製品</text>
+<path d="M300 108H470" stroke="currentColor" stroke-width="6.5"/>
+<circle cx="470" cy="108" r="7.5" fill="currentColor"/>
+<text x="470" y="94" font-size="15" font-weight="600" text-anchor="start" fill="currentColor">出た音</text>
+<path d="M470 108h98" stroke="currentColor" stroke-width="1.2" stroke-opacity="0.5"/>
+<text x="580" y="113" font-size="15" font-weight="600" text-anchor="start" fill="currentColor">フォルダの音と比べる</text>
+<g transform="translate(580 133)scale(0.013)" fill="currentColor" fill-opacity="0.6"></g>
+<path d="M300 108V218H470" stroke="currentColor" stroke-width="6.5"/>
+<circle cx="470" cy="218" r="7.5" fill="currentColor"/>
+<path d="M470 218V120" stroke="currentColor" stroke-width="1.2" stroke-opacity="0.5"/>
+<text x="318" y="244" font-size="13" font-weight="400" text-anchor="start" fill="currentColor" fill-opacity="0.6">別の設定で鳴らし、</text>
+<text x="318" y="264" font-size="13" font-weight="400" text-anchor="start" fill="currentColor" fill-opacity="0.6">状態を読み直して、もう 1 度</text>
+<text x="488" y="223" font-size="15" font-weight="600" text-anchor="start" fill="currentColor">1 回目と比べる</text>
+</svg>

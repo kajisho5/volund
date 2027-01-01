@@ -640,6 +640,17 @@ With the 3 checks of chapter 14 (S22, F06, F07) there will be 53. They are added
 
 Many of these found real bugs in the products VOLUND grew out of (confirmed). Examples: endless loops on abnormal values, reverb that remains after a stop, results that change with every export, races that appear only on macOS on ARM.
 
+To find out whether a product sounds the same on another computer, a render is kept with everything that decides it: the state, the sound that goes in, and the moves and notes with their samples (`volund repeat`, 16.3 of the specification).
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="images/figures/repeat-en-dark.svg">
+  <img src="images/figures/repeat-en-light.svg" width="760" alt="How a kept sound is played again. The folder holds the saved state, the sound that goes in, and the moves and notes. All three go into a product that was just made in a new process. What comes out is compared with the sound in the folder. Then the same product plays something else with other settings, loads the state again and plays the same once more, and that is compared with the first time.">
+</picture>
+
+- Each time, the product runs in a new process, so nothing can be left over from before. The second pass is there because a DAW loads states into a product that has already played.
+- "The same", "different", "not compared" and "cannot play" are four answers. Without a sound to compare with, and with silence, it says so and never "the same".
+- It is only about one product. How plugins are connected, and the history of a song, belong to the DAW.
+
 ### 12.1 When a bug is found
 
 A bug in something that moves between states is a cell that the design did not have, or decided wrongly. So the design is corrected first, and the code after it.
@@ -748,6 +759,17 @@ Some things still cannot be known. Tests may not find a trap that only springs o
 - If you build automatically in a public repository, GitHub can issue an [attestation](https://docs.github.com/actions/security-for-github-actions/using-artifact-attestations/using-artifact-attestations-to-establish-provenance-for-builds) of "which code this was made from". It is available on the free plan (confirmed).
 
 On one Linux PC, the 5 builds for Windows, macOS and Linux were each made twice in different folders, and not a single byte differed (confirmed, 2026-12-24). Builds made on a Windows or macOS PC are not confirmed.
+
+The other way round does not hold: builds for two systems are two files, although they sound the same. So there is a second number, for what decides the sound (`tool/engine.rs`), and it lies in a record next to each file:
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="images/figures/engine-en-dark.svg">
+  <img src="images/figures/engine-en-light.svg" width="760" alt="What goes into the number of the sound, and what does not. The source of the product and the files it reads, the settings that reach the sound, the other libraries, and the sound part of VOLUND run together into one number, engine. Names, help texts, the version, the look of the window, and the system and CPU stay outside. A build for Windows and one for macOS are two different files with the same engine.">
+</picture>
+
+- It is made of contents and not of results, so it costs nothing and needs no agreement about what to play. In return it can only say "made from the same source", never "sounds the same".
+- When in doubt, something counts. Then the number differs once too often, and the host asks again. The other mistake, the same number for two sounds, would be silent.
+- All settings are listed by name in the code, those that count and those that do not. A new setting does not compile until someone has decided.
 
 ### 14.3 Looking inside: volund assay
 
@@ -906,7 +928,7 @@ As of 2026-12-25:
 | 1 Skeleton | Everything, also with the DSP in C, C++ or Zig (specification 6.9). On 6 machines from GitHub (Windows, macOS and Linux, each on x86-64 and ARM64), the 2 examples and the example in the guide are built, pass both official validators, and sound bit-identical (G17). A Linux PC builds for Windows, macOS and Linux in one go | Running in DAWs on Windows and macOS. Building for the other systems on Windows and macOS PCs. Checking what Linux made on real Windows and macOS (G16) |
 | 2 Checks | `temper` (39 of 50 checks) and 42 examples broken on purpose. It stops when the sound of songs from previous versions changes. `look`. `listen` | `mcp`, the task collection, the remaining checks, all of chapter 14 |
 | 3 AU and AAX | The AU interface. A Linux PC can build AU for the Mac. auval passes with every template on 2 Macs from GitHub, one with Apple silicon and one with Intel | Testing in DAWs on a real Mac. All of AAX |
-| 4 Speed, weight, latency | Replay memory (the part in RAM). It was made early to make sure that the promises of the API are enough. Instruments, and effects that receive notes. 35 DSP parts; those with latency also have a way of working with a latency of 0. The light window with the standard layout (CLAP, VST3 and AU; it opened and worked in Ardour on Linux), with 27 looks for the controls and 15 for the meters | The part on the SSD, managing the total of all plugins, opening the window in DAWs on Windows and macOS, the remaining parts, the recording switch, a convolution part |
+| 4 Speed, weight, latency | Replay memory (the part in RAM). It was made early to make sure that the promises of the API are enough. Instruments, and effects that receive notes. 36 DSP parts; those with latency also have a way of working with a latency of 0. The light window with the standard layout (CLAP, VST3 and AU; it opened and worked in Ardour on Linux), with 27 looks for the controls and 15 for the meters | The part on the SSD, managing the total of all plugins, opening the window in DAWs on Windows and macOS, the remaining parts, the recording switch, a convolution part |
 
 G14 is checked at every stage, at every change that affects speed.
 AAX is in stage 3 because the rules for channel layouts and numbers affect the shape of the API. Changing it later would be expensive.

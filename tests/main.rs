@@ -8,6 +8,7 @@ mod code;
 mod core;
 mod docs;
 mod doctor;
+mod engine;
 mod english;
 #[cfg(target_os = "linux")]
 mod forge;
@@ -19,6 +20,7 @@ mod listen;
 mod look;
 mod new;
 mod project;
+mod repeat;
 mod scene;
 mod strict;
 mod suite;

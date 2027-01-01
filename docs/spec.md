@@ -1473,6 +1473,7 @@ Every command has `--help`, `--json`, `--quiet`, `--lang en|ja` and `-C <folder>
 | `live` | `--isolate process\|off`, `--ui`, `--remove` | Swaps the code while you develop |
 | `temper` | `--quick`, `--only S01,R03`, `--record` | Runs the checks. `--quick` takes at most 60 seconds. `--record` keeps songs of the current version and their sound (chapter 15) |
 | `listen` | `--file a.wav`, `--set drive=12`, `--input a.wav`, `--compare <WAV or earlier build>`, `--out <folder>` | Measures a finished sound, or the sound of the product (chapter 16) |
+| `repeat <folder>` | `--record`, `--input a.wav`, `--side b.wav`, `--events a.toml`, `--set drive=12`, `--plugin <.clap or .vst3>`, `--out <folder>` | Plays a kept sound again from its saved state and compares it, also on another computer (chapter 16) |
 | `look` | `--set drive=12`, `--theme light\|dark`, `--zoom 2`, `--page 2`, `--out <folder>` | Turns the window into an image (chapter 16) |
 | `explain <code>` | | Shows the cause, the fix and a corrected example |
 | `docs [<word>...]` | | Looks things up in the documents inside the tool (17.1) |
@@ -1621,6 +1622,49 @@ typedef struct volund_replay {
 | AU | Property 64117, global scope |
 
 `set()` can be called on any thread and holds from the next time the sound is started. Without the memory, everything is computed every time, as in the first playback.
+
+### Which sound is in a build (the record)
+
+Two builds can have the same `plugin.id` and the same version and still sound different. So `forge` puts a record next to every result: `build/First Blade.clap.json` for `build/First Blade.clap`. A host can compare the record of its own plugin with the one that a song was made with, before it plays anything.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="images/figures/engine-en-dark.svg">
+  <img src="images/figures/engine-en-light.svg" width="760" alt="What goes into the number of the sound, and what does not. The source of the product and the files it reads, the settings that reach the sound, the other libraries, and the sound part of VOLUND run together into one number, engine. Names, help texts, the version, the look of the window, and the system and CPU stay outside. A build for Windows and one for macOS are two different files with the same engine.">
+</picture>
+
+```json
+{
+  "format": 1,
+  "volund": "0.1.0",
+  "rust": "rustc 1.91.0 (f8297e351 2025-10-28)",
+  "options": { "debug": false, "window": true },
+  "file": { "path": "First Blade.clap", "format": "clap", "os": "linux", "cpu": ["x86_64"], "sha256": "5b1c…" },
+  "products": [{ "id": "com.example.first-blade", "name": "First Blade", "version": "0.1.0", "engine": "c07e…", "state_format": 1 }]
+}
+```
+
+| Item | Meaning |
+| --- | --- |
+| `format` | The version of the record |
+| `volund`, `rust`, `options` | What built it, and how: `debug` with `--debug`, `window` unless `--no-window` |
+| `file` | This one file: its format, system and CPUs, and the SHA-256 of the program in it. `path` is the place of that program, seen from the record |
+| `products` | The products in it, one unless it is a suite. `state_format` is the version of the saved format (chapter 9) |
+| `engine` | The number of everything that decides the sound. It is the same for every format, system and CPU |
+
+What goes into `engine`: the source files that the compiler read, also those of a `build.rs` and the files brought in with `include_bytes!`; `Cargo.toml`; the name, version and checksum of every library that cargo fetched; the settings in `volund.toml` that reach the sound (`[audio]`, `[frame]`, the numbers, ranges, curves and defaults of the parameters, the names of steps in their order, the ids of buttons and of `[[saved]]`); and the parts of VOLUND that take part in the sound. Names, help texts, units, the version, presets and everything about the window in `volund.toml` do not.
+
+What can be said from two records:
+
+| The records | What it means |
+| --- | --- |
+| The same `id` and the same `engine` | Made from the same source of the sound. It does not prove that the sound is the same: nothing was played |
+| The same `id`, another `engine` | Something that could change the sound is different. It may still sound the same: a comment in the source, or the code of a part that you draw yourself, counts too |
+| No record, or `sha256` does not fit the file | Nobody can say. So it is with builds from before there were records, and with a file that was changed afterwards |
+
+- To find out whether the sound is the same, play it (`volund temper`, S14) or compare two files (`volund listen --compare`, `first_bit`).
+- Not in the number: the C compiler that a `build.rs` calls, `RUSTFLAGS`, and files that a `build.rs` reads without telling cargo (`rerun-if-changed`).
+- `--install` does not copy the record. When you hand out a plugin, put the record next to it. Signing changes the file, so its `sha256` has to be taken again after that.
+- With `--json`, `files` has the records as `record/clap` and so on.
 
 ## 14. Output for machines
 
@@ -1822,6 +1866,7 @@ With `--compare`, `difference` says how the second file differs. Both need the s
 | --- | --- |
 | `same` | Every sample is the same, and so is the length |
 | `samples`, `header_samples`, `rest_bytes` | The length of the second file, as in `file` |
+| `first_bit` | The first sample that is not the same to the last bit (`at_sample`, `at_s`, `channel`), before anything is moved and however small the difference is. `null` if `same`. If one file ends there and all before is the same, `ended` is `first` or `second`, and otherwise `null` |
 | `shift_samples` | How much later the same sound comes in the second file, up to 16,384 samples. What follows is measured after moving it back |
 | `both_samples` | How many samples are there in both after that. What follows is measured of these |
 | `missing_samples`, `extra_samples` | What only the first file has, and what only the second has: `before` those samples, and `after` them |
@@ -1833,7 +1878,7 @@ With `--compare`, `difference` says how the second file differs. Both need the s
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="images/figures/laid-en-dark.svg">
-  <img src="images/figures/laid-en-light.svg" width="760" alt="Two files laid over each other in four ways. When the second comes later, what it has before the first begins is the shift. When it ends earlier, the rest of the first is missing. A value that is not a number counts as 0, in both files, and is told. An empty file has nothing to compare.">
+  <img src="images/figures/laid-en-light.svg" width="760" alt="Two files laid over each other in five ways. When the second comes later, what it has before the first begins is the shift. When it ends earlier, the rest of the first is missing. A value that is not a number counts as 0, in both files, and is told. An empty file has nothing to compare. The first different bit is looked for before all this, in the files as they are.">
 </picture>
 
 What is said for every way in which two files can differ:
@@ -1849,7 +1894,7 @@ What is said for every way in which two files can differ:
 | Either file has no samples | `false` | Not there | `null` | Nothing to compare |
 | Neither file has samples | `true` | Not there | `null` | Nothing to compare |
 
-`same` looks at the samples as they were read, everything else at the sound. So 0 in place of a value that is not a number is not the same, even though the two then sound alike. `missing_samples` and `extra_samples` are only there together with `shift_samples`: without it, nobody knows how the two lie over each other.
+`same` and `first_bit` look at the samples as they were read, as 32-bit floating point, and everything else at the sound. So 0 in place of a value that is not a number is not the same, even though the two then sound alike. `missing_samples` and `extra_samples` are only there together with `shift_samples`: without it, nobody knows how the two lie over each other.
 
 The image goes to `build/listen/<name of the file>.png`, or into the folder of `--out`. From left to right it is the whole file. At the top is the wave of each channel, below it the strength of each pitch from 20 Hz (bottom) to 20 kHz (top). A red line marks every step, gap, clip and value that is not a number. Where they follow closely on each other, the lines are at both ends and a red band runs below each wave between them.
 
@@ -1931,6 +1976,56 @@ In `--json`, each of the `parts` has `kind` (the names in 11.1), `param` (id; a 
 `words` is all the text that was drawn, so you know what can be read and where without looking at the image. Each has `text` (exactly as drawn), `of` (the id of the part; `null` for the names of the product and the pages), `x`, `y`, `width` and `height` (from the top of the capitals to the baseline, pixels at 100 %), `cut` (`true` if it did not fit and was cut off) and `missing` (how many letters are □ in this image, because neither VOLUND nor this computer has them). Text that is cut off or shown as □ is also reported as a U04 warning, and a part that runs over the edge of the window as a U02 warning.
 
 If there are meters, a sample sound (3 seconds of a drum and three notes) is run through the product, and the image shows how it looks at the end. It is the same image every time.
+
+### 16.3 repeat
+
+Keeps one render of a product in a folder, with everything that decides it, and plays it again in a new process. So someone else can find out on another computer whether the product sounds the same there.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="images/figures/repeat-en-dark.svg">
+  <img src="images/figures/repeat-en-light.svg" width="760" alt="How a kept sound is played again. The folder holds the saved state, the sound that goes in, and the moves and notes. All three go into a product that was just made in a new process. What comes out is compared with the sound in the folder. Then the same product plays something else with other settings, loads the state again and plays the same once more, and that is compared with the first time.">
+</picture>
+
+```bash
+volund repeat take --record --input a.wav --events events.toml --set drive=12   # makes the folder "take"
+volund repeat take                                                              # plays it again and compares
+volund repeat take --plugin "First Blade.clap"                                  # with this plugin; no project is needed
+```
+
+`--record` makes a folder with copies of what went in (`input.wav`, `side.wav`), what came out (`output.wav`, 32 bits floating point, as the host gets it: with the latency and the tail) and `repeat.toml`. It only writes into an empty or new folder. Without `--record`, nothing is written unless `--out` asks for the sound that came out now, and never over a file that is there.
+
+| In `repeat.toml` | In `--events` | Meaning |
+| --- | --- | --- |
+| `format` | | The version of this form, 1 |
+| `id`, `version`, `engine`, `plugin` | | The product, its version, which sound is in it (chapter 13; empty if that was not known), and `clap` or `vst3` |
+| `state` | | What the product saved (chapter 9), in Base64 |
+| `input`, `side`, `output` | | Files in this folder. `side` is the side-chain. Without `output` there is nothing to compare with |
+| `rate` | | The sample rate. That of the sound that goes in, otherwise 48000 |
+| `blocks` | yes | The lengths of the blocks, one after another and from the start again. `[512]` if left out, up to 4096 |
+| `from`, `tempo`, `meter` | yes | Where in the song it starts (in samples), the tempo, and the meter as in `[3, 4]`. 0, 120 and `[4, 4]` if left out. The song is playing |
+| `moves` | yes | `[sample, knob, value]`, in the order of time, from sample 1. The knob is its number in `volund.lock`; in a project, its `id` works in `--events` too. The value is the position from 0 to 1, or which step it is, from 0. It jumps there at exactly that sample |
+| `notes` | yes | `[sample, key, force]`, on the first channel. Force 0 lets the key go |
+| `length` | yes | How long it is, in samples, for a product without an audio input |
+| `tail` | yes | How long it goes on after that. If left out, as long as the product says, up to 20 seconds |
+| `lead` | yes | How many samples at the start are played but not compared. 0 if left out |
+
+Not in it: pedals, pitch bend and the movements of each finger, the window, a tempo that changes, and other plugins. How plugins are connected is for the DAW to keep. A product that makes no sound (5.7) cannot be kept.
+
+| `result` | Exit code | Meaning |
+| --- | --- | --- |
+| `recorded` | 0 | The folder was made |
+| `same` | 0 | Every sample after `lead` is the same to the last bit |
+| `different` | 1 | `difference` says where and by how much, as for two files (16.1); its `first_bit` is the first sample that differs |
+| `not_compared` | 0 | It plays, but the folder has no `output`, or both sounds are nothing but silence |
+| `cannot_play` | 1 | Another product, a state that does not load, a knob that is not there, a rate that does not fit |
+
+- A suite is one file with several products. `--record --plugin` needs `--id` to know which one. Afterwards, the folder says it.
+- Before it plays, it makes sure that the plugin and the state are of the product named in `id`. Only products made with VOLUND can be told apart, so others are refused.
+- `sources` says whether the source of the sound is the `same` as when it was recorded, `different`, or `unknown` (chapter 13). It helps to find the reason and decides nothing.
+- `reloaded`: the same product then plays noise with other settings, loads the state again without being stopped, is reset, and plays the same once more. If that is not the same as the first time (`different`), something that decides the sound is neither saved nor cleared, and the exit code is 1. Knobs with `restart` keep their values for this.
+- `silent` is `true` if nothing but silence came out after `lead`. That would be the same whatever the product does.
+- The replay memory (8.3) is off, and a `Job` of the product waits for its answer, as in a bounce.
+- A folder can come from anyone. The names in it must be files inside it; no plugin is opened because the folder says so; nothing is sent anywhere.
 
 ## 17. Connecting AI
 

@@ -37,7 +37,7 @@ fn sing(b: &Bench, song: &Song) -> Done<Option<Sound>> {
     Ok(Some(sound))
 }
 
-fn curves(b: &Bench, p: &dyn Plugin, moves: &[Move]) -> Vec<Curve> {
+pub fn curves(b: &Bench, p: &dyn Plugin, moves: &[Move]) -> Vec<Curve> {
     let mut curves: Vec<Curve> = Vec::new();
     for one in moves {
         let Some(param) = b.params.iter().position(|param| param.id == one.n) else { continue }; // a knob that no longer exists

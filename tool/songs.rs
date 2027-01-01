@@ -168,12 +168,12 @@ fn song(from: &Value) -> Option<Song> {
     })
 }
 
-/// The version of the product that wrote the saved data. None if it is not in the form of VOLUND (docs/spec.md, chapter 9)
-pub fn made_by(state: &[u8]) -> Option<String> {
+/// The id and the version of the product that wrote the saved data. None if it is not in the form of VOLUND (docs/spec.md, chapter 9)
+pub fn made_by(state: &[u8]) -> Option<(String, String)> {
     let info = state.strip_prefix(b"VOLUND")?.get(6..)?.strip_prefix(b"INFO")?;
     let size = u32::from_le_bytes(*info.first_chunk()?) as usize;
-    let version = info.get(8..8 + size)?.split(|byte| *byte == 0).nth(1)?;
-    String::from_utf8(version.to_vec()).ok()
+    let mut texts = info.get(8..8 + size)?.split(|byte| *byte == 0).map(|text| String::from_utf8(text.to_vec()).ok());
+    Some((texts.next()??, texts.next()??))
 }
 
 // ---- Base64 (RFC 4648) ----

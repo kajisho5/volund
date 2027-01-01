@@ -1,8 +1,8 @@
 //! Parts that work by level
 
-use super::held::{Held, both, each, look, one, run, set, tell};
+use super::held::{Held, both, each, from, look, one, run, set, tell};
 use super::{shown, volund_setup};
-use crate::dsp::{Compressor, Follower, Gate, Limiter, Smooth, Transient};
+use crate::dsp::{Compressor, Follower, Gate, Limiter, Rms, Smooth, Transient};
 
 shown! {
     #![doc = " Level"]
@@ -14,6 +14,8 @@ shown! {
     parts {
         /// Follows the level of a sound
         type volund_follower = Held<Follower>;
+        /// The level of a sound over a window of fixed length
+        type volund_rms = Held<Rms>;
         /// Turns down loud sound
         type volund_compressor = Held<Compressor>;
         /// Removes quiet sound
@@ -41,6 +43,22 @@ shown! {
     /// out receives the level (from 0)
     fn volund_follower_run(it: *mut volund_follower, in_: *const *const f32, out: *const *mut f32, frames: u32) {
         each(it, in_, out, frames, |p, c, x| p.next(c, x))
+    }
+
+    /// window is its length (up to 10 000)
+    fn volund_rms_new(setup: *const volund_setup, window: f32) -> *mut volund_rms {
+        Held::make(setup, (), None, |s| {
+            let mut part = Rms::default();
+            part.prepare(s, window);
+            part
+        })
+    }
+    /// level receives one number for each sample, for left and right together (from 0). It can be the key of a compressor or a gate
+    fn volund_rms_run(it: *mut volund_rms, in_: *const *const f32, level: *mut f32, frames: u32) {
+        run(it, from(it, in_), [level], frames, |it, x: &[_; 2], [y], count| {
+            let right = it.channels - 1;
+            x[0].iter().zip(&x[right]).zip(y).take(count).for_each(|((l, r), y)| *y = it.part.next([*l, *r]))
+        })
     }
 
     /// Starts with -18 dB, a ratio of 4, a knee of 6 dB, 10 and 100 ms

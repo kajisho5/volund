@@ -2,7 +2,7 @@
 #[path = "src/bank.rs"]
 mod bank;
 #[path = "../../tool/hash.rs"]
-mod hash;
+pub mod hash;
 #[path = "src/player.rs"]
 mod player;
 

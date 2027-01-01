@@ -48,6 +48,7 @@ impl Bench {
     }
     /// What `volund new` makes
     pub fn new_product(&self, words: &[&str]) -> ManuallyDrop<Scene> {
+        assert_eq!(words[0], "worn-blade", "all products in a Bench have one name (see above). On macOS, and only there, another one would compile VOLUND again");
         let (product, parent) = (self.empty(), Scene::new());
         parent.json(&[&["new"], words].concat(), 0);
         let made = format!("{}/", words[0]);

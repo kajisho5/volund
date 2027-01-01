@@ -7,7 +7,8 @@ use crate::runtime::vault::defaults;
 const HEAD: usize = 12;
 const CHUNK_HEAD: usize = 12;
 const LIMIT: usize = 64 << 20;
-const FORMAT: u16 = 1;
+/// The version of the saved format
+pub const FORMAT: u16 = 1;
 const MARK: &[u8; 6] = b"VOLUND";
 
 const TABLE: [u32; 256] = {

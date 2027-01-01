@@ -161,6 +161,13 @@ fn all() -> Vec<(&'static str, Box<dyn Run>)> {
             rig::<Follower>(Follower::prepare, |p, _, k| p.set(mix(k, 0.1, 50.0), mix(k, 5.0, 300.0)), |p, x| [0, 1].map(|c| p.next(c, x[c]) * x[c])),
         ),
         (
+            "Rms",
+            rig::<Rms>(|p, s| p.prepare(s, 30.0), |_, _, _| (), |p, x| {
+                let level = p.next(x);
+                x.map(|x| x * level)
+            }),
+        ),
+        (
             "Compressor",
             rig::<Compressor>(
                 Compressor::prepare,

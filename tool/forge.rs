@@ -3,6 +3,7 @@
 use crate::check;
 use crate::cli::{Args, Opt};
 use crate::code;
+use crate::engine;
 use crate::files::{self, At, Trouble, from};
 use crate::header;
 use crate::install;
@@ -53,7 +54,7 @@ pub fn run(args: &Args, report: &mut Report) -> Done<()> {
     let formats = choose(&package, &args.texts("--format"), &goals, report)?;
     let linking = if package.system_linker() { Linking::System } else { Linking::Kit };
     let root = if package.is_suite { suite::workshop(&build) } else { args.root.clone() };
-    let mut forge = Forge { root, build: build.clone(), own_name: package.id.clone(), places: package.places(), linking, debug: args.has("--debug"), window: !args.has("--no-window"), program: false, report };
+    let mut forge = Forge { root, build: build.clone(), own_name: package.id.clone(), places: package.places(), linking, debug: args.has("--debug"), window: !args.has("--no-window"), program: false, used: Vec::new(), report };
     let made = forge.make(&package, &goals, &formats, args.has("--clean"))?;
     if args.has("--install") {
         let kinds = formats.iter().copied().filter(|format| has_format(goals[0].0, format));
@@ -72,7 +73,9 @@ pub fn run(args: &Args, report: &mut Report) -> Done<()> {
     };
     let names = names.join(", ");
     report.summary = say!("作ったもの: {names}", "built {names}");
+    let records: Vec<_> = made.iter().map(|(name, path, _)| (format!("record/{name}"), from(&args.root, &engine::place(path)))).collect();
     report.files.extend(made.into_iter().map(|(name, path, _)| (name, from(&args.root, &path))));
+    report.files.extend(records);
     Ok(())
 }
 
@@ -244,11 +247,14 @@ pub struct Forge<'a> {
     pub debug: bool,
     pub window: bool, // false leaves out everything that draws
     pub program: bool, // what is linked now is a program, not a library
+    pub used: Vec<PathBuf>, // the files that the compiler read for the result collected last
     pub report: &'a mut Report,
 }
 
 /// The name (in the form "windows/clap" when systems were chosen), the place, the size
 type Made = (String, PathBuf, usize);
+/// The contents, and the number of the sound of each product in it
+type Built = (Vec<u8>, Vec<String>);
 
 impl Forge<'_> {
     /// Keeps others from building in the same place until what it returns is dropped
@@ -275,18 +281,25 @@ impl Forge<'_> {
         }
         self.io(self.sweep())?;
         self.io(self.prepare(package))?;
+        let rust = self.rust();
         let libraries = if formats.iter().any(|format| *format != "app") { self.libraries(goals, package)? } else { Vec::new() };
         let programs = if formats.contains(&"app") { self.programs(goals, package)? } else { Vec::new() };
         let mut made = Vec::new();
         for (i, (target, folder)) in goals.iter().enumerate() {
             let out = self.build.join(folder);
             for format in formats.iter().filter(|format| has_format(target, format)) {
-                let binary = if *format == "app" { &programs[i] } else { &libraries[i] };
+                let (binary, engines) = if *format == "app" { &programs[i] } else { &libraries[i] };
                 for (path, data) in bundle(target, package, format, binary) {
                     self.io(files::put(&out.join(path), &data, true))?;
                 }
+                let place = result(target, &package.name, format);
+                let inside = program(target, &package.name, format);
+                let inside = from(place.parent().unwrap_or(Path::new("")), &inside);
+                let cpus: Vec<&str> = target.triples.iter().map(|triple| kit::cpu(triple)).collect();
+                let record = engine::record(package, engines, format, (target.os, &cpus), (&rust, self.debug, self.window), &inside, binary);
+                self.io(files::put(&engine::place(&out.join(&place)), record.as_bytes(), false))?;
                 let name = if folder.ends_with(target.name) { format!("{}/{format}", target.name) } else { format.to_string() };
-                made.push((name, out.join(result(target, &package.name, format)), binary.len()));
+                made.push((name, out.join(place), binary.len()));
             }
         }
         Ok(made)
@@ -297,7 +310,7 @@ impl Forge<'_> {
         for path in files::list(&self.build).at(&self.build)? {
             let name = path.file_name().unwrap_or_default().to_string_lossy();
             let is_mine = matches!(&*name, "app" | "cargo" | "volund" | "volund.rs" | "core.h" | "volund.h" | "debug" | "suite") || TARGETS.iter().any(|target| target.name == name);
-            if is_mine || FORMATS.into_iter().filter_map(suffix).any(|end| name.ends_with(end)) {
+            if is_mine || FORMATS.into_iter().filter_map(suffix).any(|end| name.ends_with(end) || name.ends_with(&format!("{end}{}", engine::SUFFIX))) {
                 files::remove(&path)?;
             }
         }
@@ -354,7 +367,7 @@ impl Forge<'_> {
     }
 
     /// Builds the product as a program for each system. The library of the product becomes the program, so its Cargo.toml and build.rs are used as they are
-    fn programs(&mut self, goals: &[Goal], package: &Package) -> Done<Vec<Vec<u8>>> {
+    fn programs(&mut self, goals: &[Goal], package: &Package) -> Done<Vec<Built>> {
         self.program = true;
         let more = self.settings(package);
         let mut programs = Vec::new();
@@ -364,7 +377,7 @@ impl Forge<'_> {
                 made.extend(self.cargo(&["rustc", "--lib", "--crate-type", "bin"], &[triple], &|_| more.clone())?); // cargo takes a --crate-type for one system at a time
             }
             let Some(parts) = self.collect(&made, target, target.program_suffix())? else { return self.no_plugin() };
-            programs.push(kit::universal(target, parts));
+            programs.push((kit::universal(target, parts), self.engines(package)?));
         }
         self.program = false;
         Ok(programs)
@@ -377,7 +390,7 @@ impl Forge<'_> {
     }
 
     /// Builds the product for each system. Returns the contents of the library
-    fn libraries(&mut self, goals: &[Goal], package: &Package) -> Done<Vec<Vec<u8>>> {
+    fn libraries(&mut self, goals: &[Goal], package: &Package) -> Done<Vec<Built>> {
         let triples: Vec<&str> = goals.iter().flat_map(|goal| goal.0.triples).copied().collect();
         let more = self.settings(package);
         let made = self.cargo(&["build"], &triples, &|_| more.clone())?;
@@ -395,22 +408,36 @@ impl Forge<'_> {
             if !has(&binary, b"clap_entry") {
                 return self.no_plugin();
             }
-            binaries.push(binary);
+            binaries.push((binary, self.engines(package)?));
         }
         Ok(binaries)
+    }
+
+    /// The number of the sound of each product, from the files used for the result collected last
+    fn engines(&mut self, package: &Package) -> Done<Vec<String>> {
+        let numbers = package.parts.iter().map(|part| engine::of(package, part, &self.used, &self.build, &self.root)).collect();
+        self.io(numbers)
+    }
+    /// The version of Rust that builds it. Empty if it does not say
+    fn rust(&self) -> String {
+        let said = process::run(tool("RUSTC", "rustc").arg("-V").current_dir(&self.root), Duration::from_secs(60));
+        said.map_or(String::new(), |said| String::from_utf8_lossy(&said.out).trim().to_string())
     }
 
     /// Of the files that cargo made, the contents of the one for each CPU of this system whose name ends in `suffix`. None if there is none
     pub fn collect(&mut self, made: &[PathBuf], target: &Target, suffix: &str) -> Done<Option<Vec<Vec<u8>>>> {
         let work = self.work();
         let (mut parts, mut guessed) = (Vec::new(), BTreeSet::new());
+        self.used.clear();
         for triple in target.triples {
             let folder = work.join(triple);
             // a program has no suffix but on Windows, and what is made next to it has one
             let is_kind = |path: &Path| if suffix.is_empty() { path.extension().is_none() } else { path.to_string_lossy().ends_with(suffix) };
             let is_this = |path: &&PathBuf| path.starts_with(&folder) && is_kind(path);
             let Some(library) = made.iter().find(is_this) else { return Ok(None) };
-            self.io(remember(&work, triple, library))?;
+            let used = used_by(library);
+            self.io(remember(&work, triple, library, &used))?;
+            self.used.extend(used);
             let data = self.io(fs::read(library).at(library))?;
             if self.linking == Linking::Kit {
                 let names = self.io(kit::prepare(&work.join("kit").join(triple), triple))?.guessed;
@@ -657,13 +684,17 @@ fn date_of(path: impl AsRef<Path>) -> Option<u128> {
     Some(date.duration_since(UNIX_EPOCH).unwrap_or_default().as_nanos())
 }
 
-fn remember(work: &Path, triple: &str, library: &Path) -> Result<(), Trouble> {
-    let mut text = format!("{}\n", date_of(library).unwrap_or(u128::MAX));
-    // next to it is a list of the files that were used. A space inside a name has a \ in front of it
+/// Next to what cargo made is a list of the files that were used. A space inside a name has a \ in front of it
+fn used_by(library: &Path) -> Vec<PathBuf> {
     let listed = fs::read_to_string(library.with_extension("d")).unwrap_or_default();
     let names = listed.trim().split_once(": ").map_or("", |two| two.1).replace("\\ ", "\0");
-    for name in names.split(' ').map(|name| name.replace('\0', " ")) {
-        text += &date_of(&name).map(|date| format!("{date} {name}\n")).unwrap_or_default();
+    names.split(' ').filter(|name| !name.is_empty()).map(|name| name.replace('\0', " ").into()).collect()
+}
+
+fn remember(work: &Path, triple: &str, library: &Path, used_by: &[PathBuf]) -> Result<(), Trouble> {
+    let mut text = format!("{}\n", date_of(library).unwrap_or(u128::MAX));
+    for path in used_by {
+        text += &date_of(path).map(|date| format!("{date} {}\n", path.display())).unwrap_or_default();
     }
     files::put(&used(work, triple), text.as_bytes(), false).map(|_| ())
 }

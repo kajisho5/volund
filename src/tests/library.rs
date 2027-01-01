@@ -1043,6 +1043,16 @@ fn library_other_parts_are_the_same_too() {
             assert_eq!(bits(got), want(&mut |i| delay.next(c, sound[c][i], samples[i].into())));
         }
 
+        for (setup, right) in [(&SETUP, 1), (&MONO, 0)] {
+            let (mut rms, level, mut out) = (dsp::Rms::default(), volund_rms_new(setup, 12.0), vec![0.0; 2000]);
+            rms.prepare(&s, 12.0);
+            for at in (0..2000).step_by(125) {
+                volund_rms_run(level, sound.each_ref().map(|row| row[at..].as_ptr()).as_ptr(), out[at..].as_mut_ptr(), 125);
+            }
+            assert_eq!(bits(&out), want(&mut |i| rms.next([sound[0][i], sound[right][i]])));
+            volund_free(level.cast());
+        }
+
         let (fft, mut plain) = (volund_fft_new(1000), dsp::Fft::default());
         plain.prepare(&s, 1000);
         assert_eq!(volund_fft_size(fft), 1024);

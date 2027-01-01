@@ -42,7 +42,7 @@ fn three_products_in_one_file() {
 
     let data = run(&top, &["forge"], 0);
     assert_eq!(data.at("problems").list(), [], "{}", data.pretty());
-    let mut made: Vec<_> = fs::read_dir(top.path("all/build")).unwrap().map(|one| one.unwrap().file_name().into_string().unwrap()).filter(|name| name.starts_with("Every")).collect();
+    let mut made: Vec<_> = fs::read_dir(top.path("all/build")).unwrap().map(|one| one.unwrap().file_name().into_string().unwrap()).filter(|name| name.starts_with("Every") && !name.ends_with(".json")).collect();
     made.sort();
     assert_eq!(made, if cfg!(target_os = "macos") { &["Every Thing.clap", "Every Thing.component", "Every Thing.vst3"][..] } else { &["Every Thing.clap", "Every Thing.vst3"] });
     if cfg!(not(target_os = "macos")) {
@@ -50,6 +50,25 @@ fn three_products_in_one_file() {
         let size = |path| fs::metadata(path).unwrap().len();
         assert!(size(top.path("all/build/Every Thing.clap")) * 10 < alone.map(size).iter().sum::<u64>() * 6);
     }
+    // what each of them sounds like has the same number as on its own
+    let record = |path: &str| crate::json::read(&top.text(path)).unwrap();
+    let engines: Vec<_> = record("all/build/Every Thing.clap.json").at("products").list().iter().map(|one| text(one, "engine").to_string()).collect();
+    let own = ["all/drive/build/Drive", "all/more/synth/build/Synth", "echo/build/Echo"].map(|path| text(&record(&format!("{path}.clap.json")).at("products").list()[0], "engine").to_string());
+    assert_eq!(engines, own);
+    assert!(own[0] != own[1] && own[1] != own[2]);
+    // one of them can be kept and played again, also by someone who only has the file
+    top.put("a.wav", crate::wav::bytes(48000, &[vec![0.25; 4800]], 16));
+    assert!(text(only(&run(&top, &["repeat", "../kept", "--record", "--input", "../a.wav"], 2)), "title").contains("suite"));
+    let whole = "all/build/Every Thing.clap";
+    let recording = ["repeat", "kept", "--record", "--input", "a.wav", "--plugin", whole];
+    assert_eq!(text(&top.json(&recording, 1), "result"), "cannot_play");
+    top.json(&[&recording[..], &["--id", "com.example.echo"]].concat(), 0);
+    for plugin in ["all/build/Every Thing.clap", "all/build/Every Thing.vst3"] {
+        let data = top.json(&["repeat", "kept", "--plugin", plugin], 0);
+        assert_eq!((text(&data, "result"), text(&data, "sources"), text(&data, "id")), ("same", "same", "com.example.echo"));
+    }
+    let data = top.json(&["repeat", "kept", "--plugin", "all/drive/build/Drive.clap"], 1);
+    assert_eq!(text(&data, "result"), "cannot_play");
     // nothing of the products has changed, and which versions were used is kept
     assert!(["all/drive", "echo"].iter().zip(before).all(|(product, before)| (top.text(&format!("{product}/Cargo.toml")), top.text(&format!("{product}/build/volund.rs"))) == before));
     assert!(top.text("all/Cargo.lock").contains("name = \"echo\""));

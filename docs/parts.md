@@ -159,6 +159,7 @@ volund::plugin!(WornEcho);
 | `Transient` | `set(attack, sustain)` (dB) | `(key)` → gain | Raises or lowers the start of a sound and what follows it separately |
 | `Limiter` | `prepare(s, look_ahead)`, `set(ceiling, release)` | `([l, r])` | Never lets a single sample past the ceiling. `look_ahead` (milliseconds) becomes latency |
 | `Follower` | `set(attack, release)` | `(c, x)` → level | Follows the level of a sound |
+| `Rms` | `prepare(s, window)` (milliseconds) | `([l, r])` → level | The level over a window of fixed length (RMS). Use it as the `key` of `Compressor` or `Gate` to react to sound that lasts and not to single peaks. It is the mean of both squares, so opposite sides do not cancel; a sound on one side only is 3 dB lower. After `reset()` the window is full of silence |
 | `Smooth` | `set(milliseconds)`, `to(goal)` | `()` | Moves smoothly towards a value you computed. Parameters are smooth already and do not need it |
 
 ## 4. Distortion
