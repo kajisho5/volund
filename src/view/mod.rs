@@ -15,6 +15,7 @@ pub mod latch;
 pub(crate) mod line;
 pub mod look;
 pub mod motion;
+pub(crate) mod note;
 pub(crate) mod own;
 pub(crate) mod outside;
 pub(crate) mod parts;

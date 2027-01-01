@@ -1212,7 +1212,7 @@ Without a word about the window in `volund.toml`, everything lines up by itself.
 | `v-button` | `[[action]]` (5.5) |
 | `v-own` | A part from the code of the product (11.2) |
 
-Every part with a value can be dragged, turned with the wheel, set to its default with a double click, typed into, and moved with the arrow keys. The `help` text is shown as an explanation and also serves as the name for screen readers.
+Every part with a value can be dragged, turned with the wheel, set to its default with a double click, typed into, and moved with the arrow keys. Its `help` comes up along the edge of the window when the mouse has rested on it for 0.7 seconds, or when the Tab key came to it, and goes when the part is used. The `help` of a button is shown the same way. It does not come up on a part of the product's own (11.2).
 
 | Action | Knobs | Steps |
 | --- | --- | --- |
@@ -1509,7 +1509,7 @@ volund.action("learn", "start");   // calls an [[action]]
 - Only this API will be promised. The text that the page and VOLUND exchange is not.
 - Traffic to the outside is stopped by the settings of the page (`default-src 'none'` in the Content-Security-Policy).
 - Whatever comes from the page is checked for length, number and range before it is used. Up to 1 MB at a time.
-- Japanese text input, screen readers and showing `help` are still to come in the light window too.
+- Japanese text input is still to come in the light window too.
 
 ### 11.5 How hosts open the window
 
@@ -1541,6 +1541,34 @@ volund.action("learn", "start");   // calls an [[action]]
 - Letters with marks may also be written in parts, as macOS does in the names of files. `e` and `´` become é, and so it goes for the voiced letters of Japanese and the syllables of Korean.
 - What can be typed into the window is what one key gives, such as é or ж. Input methods, which turn several keys into a letter of Japanese or Chinese, are not supported yet. A sound can be given such a name by renaming its file.
 - Languages that join their letters, that run from right to left, or that stack marks (Arabic, Hebrew, Thai, Hindi and others) and emoji are shown as □. `volund check` warns about them (U04), and U04 of `volund temper` fails. The answer does not depend on the typefaces of the computer that checks.
+
+### 11.7 Screen readers
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="images/figures/aloud-en-dark.svg">
+  <img src="images/figures/aloud-en-light.svg" width="760" alt="Every frame the window writes down what is there, and the screen reader reads that. What it asks for is done at the next frame, the same as with the keys. It is told only where the keys went and what changed there">
+</picture>
+
+On Windows the window answers UI Automation, on macOS the accessibility interface of AppKit. The product has nothing to do for it, except to write `help`. On Linux there is nothing yet.
+
+| What | Windows | macOS | What it says | What can be asked of it |
+| --- | --- | --- | --- | --- |
+| A knob, and a choice from steps | Slider | Slider | Its name, its `help`, the value in words such as `6.0 dB`, and where it stands: 0 to 100, or the number of the step | A number, or the value in words. On macOS also one step up or down, and a press |
+| Off and On | Check box | Checkbox | Its name, its `help`, and whether it is on | A press |
+| An `[[action]]`, and the name of the sound | Button | Button | Its name and its `help`. For the sound, also which one it is and whether it was changed | A press |
+| The name of a page | Tab | Radio button | Its name, and whether it is shown | A press |
+| `[[readout]]` | Text | Text | Its name, and what it shows now if that can be said in words | |
+| A column of the row below the window (25) | Button, or Text for Delay | Button, or Text for Delay | Its title and what stands there, such as `Output: Default` | A press, which opens its list. Nothing of Delay |
+| A row of a list that is open | List item | Radio button | Its name, whether it is marked, and on Windows which one of how many it is | To be marked, or a press |
+| What is being typed | Edit | Text field | What it is for, what was typed, and in its help what Enter and Escape do | Another text, or on macOS a press for Enter |
+
+- A part of the product itself (11.2) is there once for each parameter it moves.
+- While a list is open there are only its rows, and while something is typed there is only the field. Of the pages, only the one that is shown is there.
+- What is asked is done at the next frame, about 16 ms later, in the same way as with the keys: the host gets it as grabbed, moved and released. During a press of the mouse nothing is done.
+- When the reader brings the keys to a part, they stay in the window. Then Tab, the arrows, Enter and Escape work as written in 11.1, and Space presses. Escape, or a press of the mouse, gives the keys back to the host. Turning the page does not. If the system brings the keys here only to change a value, they go back at the next frame. Without a reader, Space always belongs to the host.
+- The reader is told where the keys went, and what changed there. Of something it moved without going there, it is told the result, once. What automation moves elsewhere is not told.
+- When a number cannot be read, or a sound of that name is already there, the field changes its name to say so.
+- Until a reader asks for the first time, nothing is written down and nothing is loaded for it. From then on the plugin file stays loaded until the host ends, because a reader may hold on to what it was given.
 
 ## 12. Support by format
 
@@ -2455,7 +2483,7 @@ The devices are chosen in the row below the window, which only the program has:
 
 - What is chosen plays at once and stays chosen the next time. If a device cannot be opened, or not at that rate, it stays as it was. The column says for 4 seconds what could not be, and why.
 - A chosen device that is not plugged in is shown in the alarm color, with "Not plugged in" above its name. Nothing else in the row ever takes that color.
-- It works with the keys alone: Tab goes on from the knobs to the columns, Enter opens the list, the arrows and Enter choose, Escape closes it.
+- It works with the keys alone: Tab goes on from the knobs to the columns, Enter opens the list, the arrows and Enter choose, Escape closes it. Screen readers find the columns too (11.7).
 - In a window too narrow for all columns side by side, Rate and Delay go into a second line. The row belongs to the size of the window: it grows and shrinks with it.
 
 The same can be said on the command line, and the length of the blocks only there:

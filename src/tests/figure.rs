@@ -8,6 +8,7 @@ use super::focus::TURNS as MOVES;
 use super::hand::{HANDS, TURNS as TOUCHES};
 use super::notes::fingers::{AXES, LIVES, ROLES, TURNS as FINGERS};
 use super::notes::sending::{CALLS, TONES};
+use super::note::{STATES as NOTES, TURNS as POINTING};
 use super::notes::{EVENTS, situations};
 use super::order::{self, Chip, Step, Way};
 use super::rest::{STATES, TURNS};
@@ -25,6 +26,7 @@ use crate::view::foot;
 use crate::window::focus::{self, Home, Keys};
 use crate::view::hand::{self, Hand, Spot};
 use crate::view::line::{Point, at};
+use crate::view::note;
 use crate::view::parts;
 use crate::view::sheet::Side::{Left, Middle, Right};
 use crate::view::sheet::{self, BOLD, Side, THIN, VALUE};
@@ -716,7 +718,7 @@ fn freeze(english: bool) -> (Paper, Say) {
 /// Where the keys go: every cell of its table (src/window/focus.rs)
 fn focus(english: bool) -> (Paper, Say) {
     let (side, row, top) = (196.0, 36.0, 122.0);
-    let mut to = Paper::new(english, top + row * 6.0 + 4.0);
+    let mut to = Paper::new(english, top + row * 7.0 + 4.0);
     // The states that are possible in each home
     let columns = [(Home::Daw, Keys::Away), (Home::Daw, Keys::Here), (Home::Frame, Keys::Out), (Home::Frame, Keys::Early), (Home::Frame, Keys::Away), (Home::Frame, Keys::Here)];
     let left = |i: usize| EDGE + side + 86.0 * i as f32 + if i >= 2 { 14.0 } else { 0.0 };
@@ -751,8 +753,9 @@ fn focus(english: bool) -> (Paper, Say) {
         let name = match turn {
             focus::Turn::Frame => Say("枠にキーが来る", "The frame gets the keys"),
             focus::Turn::Show => Say("窓が出る", "The window is shown"),
-            focus::Turn::Write => Say("文字を打ち始める", "Typing begins"),
-            focus::Turn::Rest => Say("打ち終わる", "Typing is over"),
+            focus::Turn::Write => Say("窓がキーを使う", "The window needs them"),
+            focus::Turn::Rest => Say("もう使わない", "It needs them no more"),
+            focus::Turn::Brought => Say("読み上げのため OS が渡す", "A reader brings them"),
             focus::Turn::Gone => Say("キーがほかへ移った", "The keys have gone elsewhere"),
             focus::Turn::Leave => Say("窓が隠れる、移る、閉じる", "It is hidden, moved or closed"),
         };
@@ -772,8 +775,8 @@ fn focus(english: bool) -> (Paper, Say) {
         }
     }
     (to, Say(
-        "キーボードのキーがどこへ行くか。横は、DAW の中の 2 つの様子と、1 つのプログラムとしての 4 つの様子。縦は、起こること 6 つ。DAW の中では、文字を打つあいだだけ受け取って、返す。プログラムとしては、枠に来たキーをいつも受け取る。枠に先に来ていたら、窓が出たときに受け取る。窓が閉じるときは、打ちかけのものをやめて返す",
-        "Where the keys of the keyboard go. Across, two situations in a DAW and four as a program of its own. Down the side, six things that happen. In a DAW, the window takes the keys only while something is typed, and returns them. As a program, it takes all that the frame gets. If the frame had them first, it takes them once it is shown. When the window is closed, it stops the typing and returns the keys",
+        "キーボードのキーがどこへ行くか。横は、DAW の中の 2 つの様子と、1 つのプログラムとしての 4 つの様子。縦は、起こること 7 つ。DAW の中では、文字を打つあいだと、読み上げソフトがキーを持ってきたあいだだけ受け取って、返す。プログラムとしては、枠に来たキーをいつも受け取る。枠に先に来ていたら、窓が出たときに受け取る。読み上げのために OS が渡してきて、要らないときも返す。窓が閉じるときは、打ちかけのものをやめて返す",
+        "Where the keys of the keyboard go. Across, two situations in a DAW and four as a program of its own. Down the side, seven things that happen. In a DAW, the window takes the keys only while something is typed or a screen reader has brought them, and returns them. As a program, it takes all that the frame gets. If the frame had them first, it takes them once it is shown. If the system brought the keys for a screen reader that does not need them, it returns them too. When the window is closed, it stops the typing and returns the keys",
     ))
 }
 /// The row of the devices: every cell of its table (src/view/foot.rs)
@@ -2033,6 +2036,52 @@ fn press(english: bool) -> (Paper, Say) {
     (to, Say("ボタンの押され方の全部。空いたマスはない", "Every way of pressing a button. No cell is empty"))
 }
 
+// ---- The help that comes up while the mouse rests (docs/design.md 11.1) ----
+
+/// All of it comes from the table that the real code looks up (next() in src/view/note.rs)
+fn help(english: bool) -> (Paper, Say) {
+    let (side, step, row, top) = (214.0, 130.0, 36.0, 98.0);
+    let mut to = Paper::new(english, top + row * 4.0 - 4.0);
+    // Nothing, a clock that is running, two lines of text, a line through them
+    let mark = |to: &mut Paper, state: note::State, x: f32, y: f32, shade: f32| match state {
+        note::State::Away => to.line(&format!("M{x} {y}h20"), THIN, shade * 0.6),
+        note::State::Waits => {
+            to.line(&format!("M{} {y}a7 7 0 1 0 14 0a7 7 0 1 0 -14 0", x + 3.0), THIN, shade);
+            to.line(&format!("M{} {}v7h4.5", x + 10.0, y - 4.0), THIN, shade);
+        }
+        note::State::Shown => to.line(&format!("M{x} {}h20M{x} {}h13", y - 3.5, y + 3.5), 3.0, shade),
+        note::State::Done => to.line(&format!("M{x} {}h20M{x} {}h13M{} {}l-14 14", y - 3.5, y + 3.5, x + 17.0, y - 7.0), THIN, shade),
+    };
+    let left = |i: usize| EDGE + side + step * i as f32;
+    for (i, state) in NOTES.iter().enumerate() {
+        mark(&mut to, *state, left(i), 26.0, 1.0);
+        let name = match state {
+            note::State::Away => Say("何もない", "Nothing"),
+            note::State::Waits => Say("待っている", "Waiting"),
+            note::State::Shown => Say("出ている", "Shown"),
+            note::State::Done => Say("使ったあと", "After use"),
+        };
+        to.text(name, at(left(i), 58.0), BODY, 1.0, Left);
+    }
+    to.line(&format!("M{EDGE} {}H{}", top - 24.0, WIDE - EDGE), THIN, 0.5);
+    for (j, turn) in POINTING.iter().enumerate() {
+        let y = top + row * j as f32;
+        let name = match turn {
+            note::Turn::On => Say("部品の上で動く", "Moves on the part"),
+            note::Turn::Rested => Say("0.7 秒休む", "Rests for 0.7 seconds"),
+            note::Turn::Used => Say("押す、回す、キーで動かす", "Press, wheel or key"),
+            note::Turn::Off => Say("離れる、別の部品へ移る", "Leaves, or another part"),
+        };
+        to.text(name, at(EDGE, y + 5.0), BODY, 1.0, Left);
+        for (i, state) in NOTES.iter().enumerate() {
+            let next = note::next(*state, *turn);
+            mark(&mut to, next, left(i), y, if next == *state { 0.3 } else { 1.0 });
+        }
+    }
+    assert_eq!(note::WAIT, 0.7);
+    (to, Say("説明が出て、消えるまでの全部。空いたマスはない", "Every way in which the help comes and goes. No cell is empty"))
+}
+
 // ---- The budget for weight (docs/design.md 7.8) ----
 
 fn weight(english: bool) -> (Paper, Say) {
@@ -2348,7 +2397,47 @@ fn replay(english: bool) -> (Paper, Say) {
 }
 
 type Figure = fn(bool) -> (Paper, Say);
-const FIGURES: [(&str, Figure); 49] = [("named", named), ("outputs", outputs), ("gather", gather), ("history", history), ("repeat", repeat), ("engine", engine), ("pedals", pedals), ("place", place), ("laid", laid), ("assets", assets), ("program", program), ("pieces", pieces), ("over", over), ("blueprint", blueprint), ("freeze", freeze), ("make", make), ("alone", alone), ("foot", foot), ("focus", focus), ("guard", guard), ("suite", suite), ("core", other), ("library", library), ("windowless", windowless), ("install", install), ("listen", listen), ("probe", probe), ("inside", inside), ("paths", paths), ("notes", notes), ("keys", keys), ("fingers", fingers), ("sending", sending), ("weight", weight), ("rests", rests), ("replay", replay), ("job", job), ("saved", saved), ("touch", touch), ("press", press), ("sounds", sounds), ("letters", letters_from), ("meters", meters), ("change", change), ("button", button), ("piece", piece), ("list", list), ("sheath", sheath), ("knob", knob)];
+const FIGURES: [(&str, Figure); 51] = [("aloud", aloud), ("help", help), ("named", named), ("outputs", outputs), ("gather", gather), ("history", history), ("repeat", repeat), ("engine", engine), ("pedals", pedals), ("place", place), ("laid", laid), ("assets", assets), ("program", program), ("pieces", pieces), ("over", over), ("blueprint", blueprint), ("freeze", freeze), ("make", make), ("alone", alone), ("foot", foot), ("focus", focus), ("guard", guard), ("suite", suite), ("core", other), ("library", library), ("windowless", windowless), ("install", install), ("listen", listen), ("probe", probe), ("inside", inside), ("paths", paths), ("notes", notes), ("keys", keys), ("fingers", fingers), ("sending", sending), ("weight", weight), ("rests", rests), ("replay", replay), ("job", job), ("saved", saved), ("touch", touch), ("press", press), ("sounds", sounds), ("letters", letters_from), ("meters", meters), ("change", change), ("button", button), ("piece", piece), ("list", list), ("sheath", sheath), ("knob", knob)];
+
+// ---- What lies between the window and a screen reader (docs/spec.md 11.7) ----
+
+fn aloud(english: bool) -> (Paper, Say) {
+    let mut to = Paper::new(english, 330.0);
+    let (list, reader) = (300.0, 566.0); // where the two begin that are to the right of the window
+    let (now, wish, news) = (108.0, 210.0, 284.0); // the heights of what goes between them
+    to.head(Say("窓", "The window"), at(EDGE, 24.0), Left);
+    to.head(Say("書いたもの", "What is written down"), at(list, 24.0), Left);
+    to.head(Say("読み上げソフト", "The screen reader"), at(reader, 24.0), Left);
+    // The knob as it is drawn, at a quarter of its way
+    let (mid, r) = (at(EDGE + 48.0, now), 34.0);
+    let on = |turn: f32| at(mid.x + r * (turn * std::f32::consts::TAU).sin(), mid.y - r * (turn * std::f32::consts::TAU).cos());
+    let arc = |from: f32, to: f32| format!("M{:.1} {:.1}A{r} {r} 0 {} 1 {:.1} {:.1}", on(from).x, on(from).y, u8::from(to - from > 0.5), on(to).x, on(to).y);
+    to.line(&arc(-0.375, 0.375), THIN, 0.4);
+    to.line(&arc(-0.375, -0.1875), BOLD, 1.0);
+    to.text(Say("6.0 dB", "6.0 dB"), at(mid.x, mid.y + 5.0), BODY, 1.0, Middle);
+    to.note(Say("Drive", "Drive"), at(mid.x, mid.y + 56.0), Middle);
+    for (i, says) in [Say("Drive：6.0 dB", "Drive: 6.0 dB"), Say("Room：Large Hall", "Room: Large Hall"), Say("Bypass：切", "Bypass: off"), Say("Learn：ボタン", "Learn: a button")].into_iter().enumerate() {
+        let y = 66.0 + 26.0 * i as f32;
+        to.text(says, at(list, y), BODY, 1.0, Left);
+        to.line(&format!("M{list} {}H{}", y + 8.0, list + 150.0), THIN, 0.3);
+    }
+    to.text(Say("「Drive、スライダー、\n6.0 dB」", "“Drive, slider,\n6.0 dB”"), at(reader, now - 6.0), BODY, 1.0, Left);
+    let mut way = |from: f32, till: f32, y: f32, seconds: f32| {
+        let path = format!("M{from} {y}H{till}");
+        to.line(&path, THIN, 1.0);
+        to.dot(at(from, y), 4.0);
+        to.flow(&path, 6.0, seconds, 0.0);
+    };
+    way(EDGE + 112.0, list - 24.0, now, 1.6);
+    way(list + 174.0, reader - 24.0, now, 1.6);
+    way(reader + 150.0, EDGE + 4.0, wish, 4.0);
+    way(EDGE + 4.0, reader + 150.0, news, 4.0);
+    to.note(Say("コマごと", "Every frame"), at(EDGE + 114.0, now - 16.0), Left);
+    to.note(Say("いつでも", "Any time"), at(list + 174.0, now - 16.0), Left);
+    to.note(Say("頼みごと：動かす、押す、キーを移す。次のコマで、キーで操作したときと同じに行う", "What it asks for: move, press, bring the keys here. Done at the next frame, the same as with the keys"), at(EDGE, wish - 14.0), Left);
+    to.note(Say("知らせ：キーの行き先と、そこで変わった値。オートメーションの動きは知らせない", "What it is told: where the keys went, and what changed there. Automation does not make it speak"), at(EDGE, news - 14.0), Left);
+    (to, Say("窓は、いま何があるかをコマごとに書き、読み上げソフトはそれを読む。頼みごとは次のコマで、キーと同じに行う。キーの行き先と、そこで変わった値だけを知らせる", "Every frame the window writes down what is there, and the screen reader reads that. What it asks for is done at the next frame, the same as with the keys. It is told only where the keys went and what changed there"))
+}
 
 // ---- A window put together by hand (docs/spec.md 11.2) ----
 

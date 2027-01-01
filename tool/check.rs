@@ -87,14 +87,15 @@ fn look_for_uncommitted(root: &Path, report: &mut Report) {
 fn look_for_rare_letters(product: &Project, report: &mut Report) {
     let mut names = vec![("plugin.name".to_string(), None, &product.name)];
     for p in &product.params {
-        names.extend([&p.name, &p.unit].into_iter().chain(&p.steps).chain(&p.min_label).chain(&p.max_label).map(|name| (p.id.clone(), p.line, name)));
+        names.extend([&p.name, &p.unit, &p.help].into_iter().chain(&p.steps).chain(&p.min_label).chain(&p.max_label).map(|name| (p.id.clone(), p.line, name)));
     }
     names.extend(product.pages.iter().map(|page| ("page.name".into(), None, &page.name)));
     names.extend(product.readouts.iter().flat_map(|one| [&one.name, &one.unit].map(|name| (one.id.clone(), None, name))));
-    names.extend(product.actions.iter().map(|one| (one.id.clone(), None, &one.name)));
+    names.extend(product.actions.iter().flat_map(|one| [&one.name, &one.help].map(|text| (one.id.clone(), None, text))));
     names.extend(product.presets.iter().map(|one| (presets::FOLDER.into(), None, &one.name)));
     for (found, line, name) in names {
-        if unexpected_letter(name).is_some() {
+        // A help text may have line breaks. They are not drawn
+        if name.lines().any(|line| unexpected_letter(line).is_some()) {
             let (title, fix) = rare(name);
             report.problem(Problem::new("U04", title).at(project::FILE, line).found(found).fix(fix).warning());
         }

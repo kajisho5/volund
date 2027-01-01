@@ -12,11 +12,15 @@ use crate::view::foot::{self, Column, Foot};
 use crate::view::hand::{self, Do, Hand, Spot, Turn};
 use crate::view::line::{Area, Point, at};
 use crate::view::motion::{Leap, Spring, ease, mix, span};
+use crate::view::note::{Note, Topic};
 use crate::runtime::taste::{CYCLE, Wave};
 use crate::runtime::wire::News;
 use crate::view::parts::{Face, Heard, Kind, LINE as ROW, MARGIN, Mood, Paper, Pose, Press, Shows, Typing};
 use crate::view::piece::{Change, Key, Knob, Phase, Piece, Sound, Touch, far};
 use crate::view::sheet::{DARK, GROUND, HINT, INK, LIGHT, NAME, Side, THIN, Theme};
+
+#[cfg(any(windows, target_os = "macos", test))]
+pub(crate) mod aloud;
 
 const LONG: f64 = 200.0; // dragging this far moves it from end to end
 const FINE: f64 = 0.125; // how fine it is while Shift is pressed
@@ -122,11 +126,13 @@ pub(crate) struct Screen {
     stale: Vec<bool>, // parts to draw again for reasons other than their value. The buttons come after them
     hold: Option<Hold>,
     open: Option<Open>,
+    called: bool, // a screen reader brought the keys here
     focus: Option<usize>, // what the keys move. If it is larger than the number of parts, the buttons that follow them
     typing: Option<Typing>,
     bar: Option<Bar>, // the name of the sound
     wants: Vec<Want>, // what was asked about the sounds and has not been handed over yet
     foot: Option<Foot>, // only in a program without a DAW
+    note: Note,
     pub canvas: Canvas,
 }
 
@@ -158,7 +164,7 @@ impl Screen {
         let buttons = face.buttons.iter().map(button).collect();
         let mut screen = Screen {
             face, width: 0, height: 0, paper: Paper { theme, zoom, shift: at(0.0, 0.0) }, poses, meters, given, grabbed: Vec::new(), buttons, pressed: Vec::new(), over: None, page: 0, slide: Spring::new(0.0), tab, taste: None, shown: values.into(), turned: false, stale, hold: None, open: None,
-            focus: None, typing: None, bar, wants: Vec::new(), foot: None, canvas: Canvas::new(0, 0, theme.ground),
+            called: false, focus: None, typing: None, bar, wants: Vec::new(), foot: None, note: Note::new(), canvas: Canvas::new(0, 0, theme.ground),
         };
         for i in 0..screen.meters.len() {
             screen.give(i);
@@ -245,6 +251,7 @@ impl Screen {
         if let Some(foot) = &mut self.foot {
             foot.stale = true;
         }
+        self.explain();
         self.redraw();
     }
     fn tabs(&self) -> Vec<Mark> {
@@ -445,9 +452,13 @@ impl Screen {
         self.paper.zoom
     }
 
-    /// Is text being typed? Only during this are the keys taken from the host
+    /// Is text being typed?
     pub(crate) fn writes(&self) -> bool {
         self.typing.is_some() || self.bar.as_ref().is_some_and(Bar::writes)
+    }
+    /// Are the keys taken from the host? Only while text is typed, or when a screen reader brought them here
+    pub(crate) fn takes_keys(&self) -> bool {
+        self.writes() || self.called
     }
     /// The knob that is being moved
     fn held(&self) -> Option<usize> {
@@ -528,6 +539,14 @@ impl Screen {
                 moving = true;
             }
         }
+        let (went, opens) = self.note.step(seconds);
+        if let Some((help, from)) = opens.and_then(|topic| self.help(topic)) {
+            self.note.tell(help, from, (self.face.width, self.face.height));
+        }
+        if went {
+            self.explain();
+            moving = true;
+        }
         if let Some(bar) = &mut self.bar {
             let (waits, gone) = bar.step(seconds);
             *self.stale.last_mut().unwrap_or(&mut false) |= gone;
@@ -592,6 +611,20 @@ impl Screen {
             let marks = self.paper.draw(|to| foot.draw(to, open, focus));
             self.canvas.show(self.list_at() + 2, marks);
         }
+    }
+
+    /// The help of a part, and where the part is
+    fn help(&self, topic: Topic) -> Option<(&'static str, Area)> {
+        let (help, area) = match topic {
+            Topic::Part(i) => (self.face.param(i).help, self.face.parts[i].lens.real(self.face.parts[i].area)),
+            Topic::Button(i) => (self.face.info().actions[self.face.buttons[i].action].help, self.face.buttons[i].lens.real(self.face.buttons[i].area)),
+        };
+        (!help.is_empty()).then_some((help, area))
+    }
+    /// Draws the help again
+    fn explain(&mut self) {
+        let marks = if self.note.is_seen() { self.paper.draw(|to| self.note.draw(to, (self.face.width, self.face.height))) } else { Vec::new() };
+        self.canvas.show(self.list_at() + 3, marks);
     }
 
     /// Draws the opened list again
@@ -705,6 +738,11 @@ impl Screen {
             (Do::Nudge, _) => self.wheel(touch, acts),
             (Do::Grab | Do::Default | Do::Pull | Do::Free | Do::Decide | Do::Pass, _) => unreachable!("what is pressed and the table disagree"),
         }
+        match touch.phase {
+            Phase::Down | Phase::Wheel => self.note.used(),
+            Phase::Leave => self.note.point(None),
+            Phase::Over | Phase::Move | Phase::Up => {}
+        }
         if touch.phase == Phase::Leave
             && let Some(i) = self.over.take()
         {
@@ -775,6 +813,12 @@ impl Screen {
     /// Passed over it without pressing
     fn hover(&mut self, touch: &Touch, acts: &mut Vec<Act>) {
         self.follow(touch.at);
+        let topic = self.aim(touch.at).filter(|_| self.typing.is_none()).and_then(|hold| match hold {
+            Hold::Drag { part, .. } | Hold::Press(part) => Some(Topic::Part(part)),
+            Hold::Button(i) => Some(Topic::Button(i)),
+            Hold::Page(_) | Hold::Meter(_) | Hold::Bar(_) | Hold::Foot(_) | Hold::Choose => None,
+        });
+        self.note.point(topic.filter(|&topic| self.help(topic).is_some()));
         let touch = &Touch { phase: Phase::Over, ..*touch };
         let over = self.face.over(self.page, touch.at).filter(|_| self.open.is_none());
         if let Some(before) = self.over.filter(|_| self.over != over) {
@@ -872,6 +916,13 @@ impl Screen {
     /// true if it was used. What was not used goes back to the host
     pub(crate) fn key(&mut self, key: Key, fine: bool, acts: &mut Vec<Act>) -> bool {
         let used = self.pass(key, fine, acts);
+        if used && key == Key::Tab {
+            let parts = self.face.parts.len();
+            let topic = self.focus.and_then(|i| if i < parts { Some(Topic::Part(i)) } else { (i < parts + self.buttons.len()).then_some(Topic::Button(i - parts)) });
+            self.note.point(topic.filter(|&topic| self.help(topic).is_some()));
+        } else if used {
+            self.note.used();
+        }
         self.redraw();
         used
     }
@@ -879,6 +930,8 @@ impl Screen {
         if hand::next(self.hand(), Turn::Key).1 != Do::Keys {
             return false;
         }
+        // For those who work with a screen reader, Space presses. For the others it belongs to the host: play and stop
+        let key = if self.called && !self.writes() && key == Key::Char(' ') { Key::Enter } else { key };
         if self.typing.is_some() {
             return self.write(key, fine, acts);
         }
@@ -919,10 +972,12 @@ impl Screen {
             }
             let now = self.focus.and_then(|focus| stops.iter().position(|stop| *stop == focus));
             let next = stops[now.map_or(if fine { count - 1 } else { 0 }, |i| (i + if fine { count - 1 } else { 1 }) % count)];
+            let called = self.called; // turning the page lets go of the part, but the keys go on to the next one
             if let Some(page) = self.page_of(next) {
                 self.leaf(page);
             }
             self.look_at(Some(next));
+            self.called = called;
             return true;
         }
         let Some(part) = self.focus else { return false };
@@ -977,6 +1032,10 @@ impl Screen {
     }
 
     fn look_at(&mut self, part: Option<usize>) {
+        self.called &= part.is_some();
+        if part.is_none() && self.focus.is_some() {
+            self.note.point(None); // the help that the keys brought up goes with them
+        }
         for i in [std::mem::replace(&mut self.focus, part), part].into_iter().flatten() {
             if let (Some(_), Some(foot)) = (self.foot_at(i), &mut self.foot) {
                 foot.stale = true;
@@ -1216,6 +1275,12 @@ impl Screen {
     }
     fn on_list(&self, p: Point) -> bool {
         p.y > self.face.list - 8.0 && (self.foot.is_none() || p.y < self.face.height)
+    }
+    #[cfg(any(windows, target_os = "macos", test))]
+    fn row_area(&self, open: &Open, i: usize) -> Area {
+        let Grid { high, rows, wide, .. } = Grid::of(&self.face, open);
+        let (x, y) = (MARGIN - 6.0 + ((i / rows) as f32 - open.slide.at) * wide, self.face.list + (i % rows) as f32 * high);
+        Area { x0: x, y0: y, x1: x + wide, y1: y + high }
     }
     /// The row at that place in the opened list, if its whole column is shown
     fn row(&self, p: Point) -> Option<usize> {
