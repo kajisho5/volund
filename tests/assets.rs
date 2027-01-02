@@ -46,7 +46,7 @@ fn one_file_that_goes_away() {
     let ask = |words: &[&str], code| scene.json(&[&["assets", "kick.vstpreset"], words].concat(), code);
 
     let data = ask(&[], 0);
-    assert_eq!(summary(&data), "1 product, 1 file: 0 missing or changed");
+    assert_eq!(summary(&data), "1 product, 1 file: 0 missing or not the same");
     let product = &data.at("products").list()[0];
     assert_eq!((text(product, "id"), text(product, "version")), ("com.example.pad", "1.2.0"));
     let file = &files(&data)[0];
@@ -108,6 +108,60 @@ fn everything_in_a_project() {
         assert_eq!(errors(&scene.json(&["assets", name], code)).len(), 1);
     }
     scene.json(&["assets", "plain", "--in", "nowhere"], 2);
+}
+
+/// Something else can be in the same Base64 before it, and other words right after it
+#[test]
+fn anywhere_in_base64() {
+    let scene = Scene::new();
+    for extra in 0..3 {
+        // states of every length that matters to Base64
+        let one = state(&format!("com.example.pad{}", &"xyz"[..extra]), &[]);
+        for lead in 0..9 {
+            for after in ["", "\nid=7", "\nx=1", " more words", "\"/>"] {
+                let text = format!("<Chunk data\n{}{after}", base64(&[&b"12345678"[..lead], &one].concat()).trim_end_matches(if extra == 1 { '=' } else { '#' }));
+                scene.put("song", &text);
+                assert_eq!(scene.json(&["assets", "song"], 0).at("products").list().len(), 1, "{text}");
+            }
+        }
+    }
+}
+
+/// The names in it come from whoever made it. In a terminal they are only names
+#[test]
+fn names_that_are_orders_for_a_terminal() {
+    let scene = Scene::new();
+    scene.put("one", state("com.example\x1b[2K", &[("a\rb", Path::new("/nowhere/kick\x1b[1A\n.wav"), 11, print())]));
+    let said = scene.run(&["assets", "one"]);
+    assert!((said.out.clone() + &said.err).chars().all(|c| c == '\n' || !c.is_control()), "{said:?}", said = said.out + &said.err);
+    assert_eq!(text(&files(&scene.json(&["assets", "one"], 1))[0], "file"), "kick\x1b[1A\n.wav");
+}
+
+/// Not being allowed to read a file is not the same as finding other contents in it, and a name can be any bytes
+#[cfg(unix)]
+#[test]
+fn files_that_cannot_be_read() {
+    use std::os::unix::fs::PermissionsExt;
+    let scene = Scene::new();
+    let path = scene.put("a.wav", "a recording");
+    scene.put("one", state("com.example.pad", &[("sample", &path, 11, print())]));
+    fs::set_permissions(&path, fs::Permissions::from_mode(0o000)).unwrap();
+    if fs::read(&path).is_err() { // an administrator can read everything
+        assert_eq!(states(&scene.json(&["assets", "one"], 1)), ["unreadable"]);
+    }
+}
+#[cfg(target_os = "linux")]
+#[test]
+fn names_that_are_not_text() {
+    use std::os::unix::ffi::OsStrExt;
+    let scene = Scene::new();
+    let odd = scene.root.join(std::ffi::OsStr::from_bytes(b"caf\xe9"));
+    fs::create_dir(&odd).unwrap();
+    fs::write(odd.join("b.wav"), "a recording").unwrap();
+    fs::write(odd.join(std::ffi::OsStr::from_bytes(b"\xe9")), state("com.example.pad", &[("sample", Path::new("/nowhere/a.wav"), 11, print())])).unwrap();
+    let mut command = scene.volund(&["assets", "--json", "--in"]);
+    let said = crate::finish(command.arg(&odd).arg(odd.join(std::ffi::OsStr::from_bytes(b"\xe9"))));
+    assert!(said.code == Some(0) && said.out.contains("moved"), "{}", said.out);
 }
 
 /// The place in it comes from whoever made it: a folder, a device or a place on another computer is not read
