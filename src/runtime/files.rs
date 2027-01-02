@@ -48,6 +48,22 @@ pub(crate) enum State {
     Broken(&'static str),
 }
 
+/// The list of a product without `[[file]]`
+pub(crate) const NONE: &str = "{\"files\":[]}";
+
+/// Text in JSON. Names of files can hold anything
+fn quoted(text: &str) -> String {
+    let mut out = String::from('"');
+    for c in text.chars() {
+        match c {
+            '"' | '\\' => out.extend(['\\', c]),
+            '\0'..=' ' if c != ' ' => out += &format!("\\u{:04x}", u32::from(c)),
+            _ => out.push(c),
+        }
+    }
+    out + "\""
+}
+
 /// What reading came to
 enum Found {
     Sound(Wave, u64, Print),
@@ -179,6 +195,29 @@ impl Files {
     /// Whether the project has to be saved again, because the print of a file has become known. Says so once
     pub(crate) fn unsaved(&self) -> bool {
         self.tray.enter().is_some_and(|mut tray| std::mem::take(&mut tray.unsaved))
+    }
+    /// Which files the sound needs and how it is with each, as JSON (docs/spec.md 16.5). Never where they are: that can hold the name of a person
+    pub(crate) fn list(&self) -> String {
+        let one = |(info, seat): (&FileInfo, &Seat)| {
+            let (state, why) = match seat.state {
+                State::Empty => ("empty", None),
+                State::Reading => ("reading", None),
+                State::Ready => ("same", None),
+                State::Missing => ("missing", None),
+                State::Changed => ("changed", None),
+                State::Broken(why) => ("unreadable", Some(why)),
+            };
+            let mut all = vec![("id", quoted(info.id)), ("name", quoted(info.name)), ("source", quoted("external")), ("state", quoted(state)), ("without", quoted("silent"))];
+            all.extend(why.map(|why| ("why", quoted(why))));
+            if let Some(place) = &seat.place {
+                all.push(("file", quoted(&place.name())));
+                if let Some(print) = place.print {
+                    all.extend([("size", place.size.to_string()), ("sha256", quoted(&print.iter().map(|byte| format!("{byte:02x}")).collect::<String>()))]);
+                }
+            }
+            format!("{{{}}}", all.iter().map(|(key, value)| format!("\"{key}\":{value}")).collect::<Vec<_>>().join(","))
+        };
+        format!("{{\"files\":[{}]}}", self.info.iter().zip(&*lock(&self.seats)).map(one).collect::<Vec<_>>().join(","))
     }
     /// Frees what nobody plays any more
     pub(crate) fn tidy(&self) {

@@ -1,6 +1,7 @@
 //! The volund command
 
 mod archive;
+mod assets;
 mod check;
 mod cli;
 mod code;

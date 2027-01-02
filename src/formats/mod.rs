@@ -7,6 +7,7 @@ pub(crate) mod vst3;
 
 use crate::effect::Effect;
 use crate::glue::{Knobs, WINDOW};
+use crate::runtime::files;
 use crate::runtime::inspect::{Inspector, Look, Place, Word};
 use crate::runtime::instance::{Instance, Product, Stage, last_panic, shielded};
 use crate::runtime::room::Room;
@@ -41,6 +42,18 @@ pub struct History {
     pub this: *mut c_void,
     /// Samples, or −1 if nobody knows. `moving` is not 0 if a knob moves in the song. While the sound is started, and no process() runs
     pub frames: unsafe extern "C" fn(this: *mut c_void, moving: c_int) -> i64,
+}
+
+/// The name under which a program finds `Assets` (docs/spec.md 16.5)
+pub const ASSETS: &[u8; 15] = b"volund.assets.1";
+
+/// Tells the program that runs the plugin which files the sound needs, and how it is with each
+#[repr(C)]
+#[allow(missing_docs)]
+pub struct Assets {
+    pub this: *mut c_void,
+    /// Writes the list as JSON in UTF-8 with a 0 at the end, if it fits into `room` bytes. Returns its length without the 0. Main thread
+    pub list: unsafe extern "C" fn(this: *mut c_void, to: *mut c_char, room: u32) -> u32,
 }
 
 /// One product, as the list of what is in a file holds it
@@ -130,6 +143,27 @@ impl<T> Unit<T> {
             shielded(count).ok().flatten().and_then(|n| i64::try_from(n).ok()).unwrap_or(-1)
         }
         History { this: this.cast_mut().cast(), frames: frames::<T> }
+    }
+
+    /// What is handed to a host that asks which files the sound needs
+    ///
+    /// # Safety
+    /// While what is returned is in use, `this` must not move or go away
+    pub(crate) unsafe fn assets(this: *const Self) -> Assets {
+        unsafe extern "C" fn list<T>(this: *mut c_void, to: *mut c_char, room: u32) -> u32 {
+            // SAFETY: as promised to assets()
+            let it = unsafe { &(*this.cast::<Unit<T>>()).it };
+            let Ok(text) = shielded(|| it.files().map_or(files::NONE.into(), |files| files.list())) else { return 0 };
+            if !to.is_null() && text.len() < room as usize {
+                // SAFETY: room bytes can be written to to, and the text and its 0 fit
+                unsafe {
+                    to.cast::<u8>().copy_from_nonoverlapping(text.as_ptr(), text.len());
+                    to.add(text.len()).write(0);
+                }
+            }
+            text.len() as u32
+        }
+        Assets { this: this.cast_mut().cast(), list: list::<T> }
     }
 
     /// What is handed to the tool for the checks

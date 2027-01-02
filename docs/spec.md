@@ -1751,6 +1751,7 @@ Every command has `--help`, `--json`, `--quiet`, `--lang en|ja` and `-C <folder>
 | `gather <report>...` | `--expect linux-x86_64` | Puts the reports that `temper` wrote on several systems side by side, one table for each product (chapter 16) |
 | `listen` | `--file a.wav`, `--set drive=12`, `--input a.wav`, `--compare <WAV or earlier build>`, `--out <folder>` | Measures a finished sound, or the sound of the product (chapter 16) |
 | `repeat <folder>` | `--record`, `--input a.wav`, `--side b.wav`, `--events a.toml`, `--set drive=12`, `--plugin <.clap or .vst3>`, `--out <folder>` | Plays a kept sound again from its saved state and compares it, also on another computer (chapter 16) |
+| `assets <file>` | `--in <folder>` | Says which files a saved sound needs, and whether they are here (chapter 16) |
 | `look` | `--set drive=12`, `--theme light\|dark`, `--zoom 2`, `--page 2`, `--out <folder>` | Turns the window into an image (chapter 16) |
 | `explain <code>` | | Shows the cause, the fix and a corrected example |
 | `docs [<word>...]` | | Looks things up in the documents inside the tool (17.1) |
@@ -2361,6 +2362,54 @@ Each word is a report or a folder; in a folder, all the reports in it and in the
 - `runs` has one row for each system, format and sample rate: how many checks passed, which failed, which were skipped and why, and how the songs were. For people, only the rows with songs or with a failure are shown.
 - A report that cannot be read makes every product `undecided`, because nobody knows which one it was about.
 - For this, `report.json` says where it is from and about what: `system` and `cpu`, `formats` (all that this system has to have, also those that were not built), and in `products` the `id`, the `version`, the `engine` and `songs` (one number for all the records in `tests/states/`). `engine` is there only if every format has the same. In the result of S14, `same` is `bits` or `limit`.
+
+### 16.5 assets
+
+A sound with a `[[file]]` (6.6) is the same on another computer only if the recording is there too. `assets` says which files a saved sound needs, and how it is with each. Neither the product nor its project is needed.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="images/figures/needed-en-dark.svg">
+  <img src="images/figures/needed-en-light.svg" width="760" alt="Each file that a saved sound names is looked for, without its product. It is where it was, with the same contents: the same. The same contents are in the folder of --in: moved, and it has to be chosen again. Something else has its place: changed. It is nowhere: missing. The list tells the name, the length and the SHA-256, and never the folders">
+</picture>
+
+```bash
+volund assets kick.vstpreset                 # is everything here?
+volund assets kick.vstpreset --in samples/   # and look for what was moved in this folder and those inside it
+```
+
+`<file>` can be anything that has what a product saved (chapter 9) inside, as it is or in Base64: a preset or a project of a DAW, or a `repeat.toml`. Everything in it is found, each once. Projects that are compressed cannot be read; save the sound as a preset then.
+
+| `state` | Exit code | Meaning |
+| --- | --- | --- |
+| `same` | 0 | It is where it was, with the contents that were saved |
+| `moved` | 0, with a warning | The same contents are in the folder of `--in`, and `now` says where. The product is silent until it is chosen again |
+| `changed` | 1 | Something else has its name and its place |
+| `missing` | 1 | It is not there |
+| `unknown` | 0, with a warning | It is there, but the sound was saved before it had been read, so there is nothing to compare with |
+
+`--json` has `products`, each with `id`, `version` and `files`. The same list comes from CLAP: `get_extension()` with the name `volund.assets.1` returns this.
+
+```c
+typedef struct volund_assets {
+    void *self;
+    uint32_t (*list)(void *self, char *to, uint32_t room); /* the length, without the 0 */
+} volund_assets;
+```
+
+`list` writes JSON (`{"files":[…]}`) in UTF-8 with a 0 at the end. If it does not fit into `room`, nothing is written; call it again with more room than the length it returned. Main thread. It works with and without a window, and whether or not the sound is running.
+
+| Of each file | Meaning |
+| --- | --- |
+| `id`, `name` | Which `[[file]]` it is: what it is for. `name` only from CLAP |
+| `source` | `external`: not inside the plugin. What is inside goes with the plugin and is not listed; the record (chapter 13) tells whether two plugins have the same |
+| `file`, `size`, `sha256` | Its name without the folders, its length, and its contents. The last two only if it has been read before |
+| `state` | As above, without `moved` and `unknown`. From CLAP there are also `empty` (nothing was chosen), `reading` (ask again) and `unreadable` (`why` says why; the product is silent) |
+| `without` | What the product does without it: `silent`. Nothing else is played instead |
+
+- Where a file was is never told, neither in the list nor in a message, because folders often have the name of a person.
+- It only reads. Nothing is copied, fetched or sent, and nothing takes the place of a file that is missing. Who may hand a recording on is for its owner to say.
+- What was saved can come from anyone. So a place that is not a file is not read, and on Windows none on another computer, which would sign in there.
+- VST3 and AU have no such list for the host. `volund assets` reads what they saved.
 
 ## 17. Connecting AI
 

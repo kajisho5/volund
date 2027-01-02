@@ -4,7 +4,7 @@
 pub mod abi {
     pub use crate::formats::clap::abi as clap;
     pub use crate::formats::vst3::abi as vst3;
-    pub use crate::formats::{HISTORY, History};
+    pub use crate::formats::{ASSETS, Assets, HISTORY, History};
     pub use crate::runtime::inspect::{INSPECTOR, Inspector, KINDS, Look, Place, Word};
 }
 
@@ -17,7 +17,7 @@ pub use crate::formats::clap::abi::Entry as ClapEntry;
 pub use crate::formats::{Member, Members};
 pub use crate::params::{File, Held, Seat};
 pub use crate::runtime::sounds::{self, SoundInfo};
-pub use crate::runtime::state::FORMAT as STATE_FORMAT;
+pub use crate::runtime::state::{FORMAT as STATE_FORMAT, Needed, Needs, needs};
 pub use crate::view::font::unexpected as unexpected_letter;
 pub use crate::view::button::Feel;
 pub use crate::view::parts::{SOUNDS_WIDTH, least, takes_width};

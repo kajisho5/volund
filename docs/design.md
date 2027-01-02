@@ -709,6 +709,19 @@ Out of 3 proposals shown as images, the one drawn with lines only was chosen. It
 | How is it chosen | With the window of the system, or by dropping it. On Linux through the desktop portal, which needs no library. Where there is none, by dropping | Each system already has one that people know |
 | Is the replay memory used | Not in a product with a `[[file]]` | It knows nothing of a file. The old recording would still be heard after choosing another |
 
+Before a sound goes to someone else, both want to know which files it needs (spec 16.5):
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="images/figures/needed-en-dark.svg">
+  <img src="images/figures/needed-en-light.svg" width="760" alt="Each file that a saved sound names is looked for, without its product. It is where it was, with the same contents: the same. The same contents are in the folder of --in: moved, and it has to be chosen again. Something else has its place: changed. It is nowhere: missing. The list tells the name, the length and the SHA-256, and never the folders">
+</picture>
+
+| Question | Answer | Reason |
+| --- | --- | --- |
+| Who can ask | Anyone who has what was saved (`volund assets`), and a host through CLAP. Not through VST3 and AU | There is no common way in those two, and the command reads what they saved as well |
+| What is not in the list | The folders. A message does not show them either | They often hold the name of a person |
+| Does it copy or fetch the files | No. It only says what is missing | VOLUND cannot know who may pass a recording on |
+
 ### 11.3 In a window of another program
 
 A program with a window of its own can show the same parts (`volund::surface`, spec chapter 26), and a page in a browser can, too:

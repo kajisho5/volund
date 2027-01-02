@@ -6,6 +6,7 @@ use crate::glue::{File, FileInfo, Knobs, OwnInfo, ParamInfo, PluginInfo, Reading
 use crate::params::File as Chosen;
 use crate::runtime::files::{Place, State};
 use crate::runtime::hash::sha256;
+use crate::runtime::state::{Needed, needs};
 use crate::runtime::core::make;
 use crate::runtime::engine::{Engine, Io};
 use crate::runtime::instance::{Instance, Product, Stage};
@@ -303,6 +304,65 @@ fn files_lent_by_the_checks() {
     lend(&other, false);
     assert_eq!((state(&other, 1), other.level()[0]), (State::Ready, 0.5));
     assert_eq!(other.it().save(), saved);
+}
+
+/// What a host hears about the files through CLAP (docs/spec.md 16.5)
+fn told(rig: &super::Rig) -> String {
+    use crate::formats::{ASSETS, Assets};
+    let assets: &Assets = rig.find(&std::ffi::CString::new(ASSETS).unwrap());
+    // SAFETY: the plugin lives until rig is gone, and the room is as long as it says
+    unsafe {
+        let size = (assets.list)(assets.this, std::ptr::null_mut(), 0);
+        let mut room = vec![b'#'; size as usize + 2];
+        assert_eq!((assets.list)(assets.this, room.as_mut_ptr().cast(), size), size);
+        assert!(room.iter().all(|byte| *byte == b'#'), "without room for the 0, nothing is written");
+        assert_eq!((assets.list)(assets.this, room.as_mut_ptr().cast(), size + 1), size);
+        assert_eq!(room[size as usize..], [0, b'#']);
+        room.truncate(size as usize);
+        String::from_utf8(room).unwrap()
+    }
+}
+
+/// A host can ask which files a sound needs. It learns what they are and how it is with them, and not where they were
+#[test]
+fn files_are_listed_for_the_host() {
+    let (folder, rig) = (Folder::new(), stand());
+    // a name that JSON has to be careful with. Windows does not allow one
+    let (name, written) = if cfg!(windows) { ("a b.wav", "a b.wav") } else { ("a \"b\".wav", "a \\\"b\\\".wav") };
+    let path = folder.put(name, 0.25);
+    choose(&rig, 0, &path);
+    let (saved, data) = (rig.it().save(), fs::read(&path).unwrap());
+    let print: String = sha256(&data).iter().map(|byte| format!("{byte:02x}")).collect();
+    let asked = || {
+        let rig = super::Rig::new(Product { info: &INFO, create: make::<Reader> }, &[], 48000.0, 2);
+        assert!(rig.load(&saved));
+        while told(&rig).contains("\"reading\"") {
+            std::thread::yield_now();
+        }
+        told(&rig)
+    };
+    let list = |state: &str| {
+        let file = format!(r#""file":"{written}","size":{},"sha256":"{print}""#, data.len());
+        format!(r#"{{"files":[{{"id":"sample","name":"Sample","source":"external","state":"{state}","without":"silent",{file}}},{{"id":"other","name":"Other","source":"external","state":"empty","without":"silent"}}]}}"#)
+    };
+    assert_eq!(asked(), list("same"));
+    folder.put(name, 0.5);
+    assert_eq!(asked(), list("changed"));
+    fs::remove_file(&path).unwrap();
+    assert_eq!(asked(), list("missing"));
+    // a product without files says that it needs none
+    assert_eq!(told(&super::rig::<super::Gain>(&[])), "{\"files\":[]}");
+
+    // The same can be read from what was saved, without the product, and with something else after it
+    let found = needs(&[&saved[..], b"more"].concat()).unwrap();
+    assert_eq!((found.id.as_str(), found.size), (INFO.id.to_str().unwrap(), saved.len()));
+    assert_eq!(found.files, [Needed { id: "sample".into(), name: name.into(), path, size: data.len() as u64, print: Some(sha256(&data)) }]);
+    for at in 0..saved.len() {
+        let mut broken = saved.clone();
+        broken[at] ^= 1;
+        assert_eq!(needs(&broken), None, "byte {at}");
+        assert_eq!(needs(&saved[..at]), None);
+    }
 }
 
 /// A file that is not read before the test says so

@@ -19,6 +19,7 @@ The first release.
 - Put a curve in the window that is dragged with the mouse: an equalizer, a compressor or the shape of a note (`look` in a `[[place]]`). It moves your parameters, and the DAW records them as if knobs were turned. The templates `eq` and `compressor` have one.
 - Put a keyboard in the window of an instrument to play it with the mouse. It also shows the notes from the DAW (`look = "keyboard"`; the template `synth` has one). And in any product, compare two states of all its parameters with A and B (`look = "compare"`).
 - Let the user choose a recording: a WAV is dropped on the window or chosen there, and is found again when the project is opened (`[[file]]`). If it is gone or has changed, the product is silent and says so. The template `sampler` plays one from a keyboard.
+- See which files a saved sound needs before it goes to another computer, and which are missing or have changed: `volund assets`. A host can ask through CLAP.
 - See what a knob does: its `help` comes up when the mouse rests on it. Screen readers on Windows and macOS find, read and change everything in the window.
 - Let a single note be bent, pressed and slid while it sounds, from an MPE keyboard or from a line drawn for that note in the DAW (`audio.mpe`). The synth template does it.
 - Let an instrument take care of the pedals itself: how deep the sustain, sostenuto and soft pedals are, the moment the finger really leaves the key, and All Sound Off (`audio.pedals`).
