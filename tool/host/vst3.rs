@@ -3,7 +3,7 @@
 use super::bench::Which;
 use super::clap::places;
 use super::library::Library;
-use super::plugin::{Block, Done, Face, Finger, Fixed, Heard, Key, Letter, Module, Param, Plugin, Point, Post, CHANNELS, read_text, refused};
+use super::plugin::{Block, Done, Face, Finger, Fixed, Heard, Key, Letter, Module, Param, Plugin, Point, Post, CHANNELS, lend, read_text, refused};
 use super::watch::Call;
 use abi::{Answer, Object};
 use std::cell::{Cell, RefCell};
@@ -588,6 +588,7 @@ impl Plugin for Vst3Plugin {
         }
         from.data.at.set(0);
         call!(self.controller => set_component_state(from.object()));
+        lend(&self.face, false);
         true
     }
 

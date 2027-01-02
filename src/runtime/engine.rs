@@ -14,6 +14,7 @@ use crate::runtime::replay::{Plan, Replay, Rest, Rows, Use, WORTH};
 use crate::runtime::rest::{self, Do, State, Turn};
 use crate::runtime::samples::{LOUD, average, bits_of, copy_bits, has_broken, read_bits, remove_broken};
 use crate::runtime::vault::Chest;
+use crate::wave::Wave;
 use crate::runtime::wire::Wire;
 use std::cell::Cell;
 use std::sync::Arc;
@@ -190,7 +191,7 @@ impl Engine {
         let has_more = !info.outputs.is_empty() || !info.sidechains.is_empty();
         let more = has_more.then(|| Box::new(More { heard: vec![[[0.0; GRID]; MAX_CHANNELS]; info.sidechains.len()].into(), connected: 0, waste: vec![[[0.0; GRID]; MAX_CHANNELS]; info.outputs.len()].into(), open: 0 }));
         Engine {
-            core, frame, homes, params, sidechain: info.sidechain, can_replay: info.replay && !info.notes && !info.sends && info.saved.is_empty() && info.sidechains.is_empty(), plan: Plan::default(),
+            core, frame, homes, params, sidechain: info.sidechain, can_replay: info.replay && !info.notes && !info.sends && info.saved.is_empty() && info.files.is_empty() && info.sidechains.is_empty(), plan: Plan::default(),
             rate: 48000.0, beats_per_sample: 0.0, channels: 2, phase: 0, quiet: 0, state: State::Running,
             grid_quiet: true, side_on: false, sounded: false, broken: false, cut: false, placed: false, trusted: true,
             bar: 0.0, song: 0, count: -1, transport: Transport::default(), stale: false, tail: 0.0, tail_tempo: 0.0, faults: 0,
@@ -277,6 +278,13 @@ impl Engine {
     /// The same for a sound that was chosen. Its knobs come on their own, and glide
     pub(crate) fn choose(&mut self, all: &[f32]) {
         self.core.choose(all);
+    }
+    /// Shows the product another recording, or none, from the next cell
+    pub(crate) fn bring(&mut self, slot: usize, wave: Option<Wave>) {
+        self.core.bring(slot, wave);
+    }
+    pub(crate) fn bring_now(&mut self) {
+        self.core.bring_now();
     }
     /// The same, right now. For before prepare()
     pub(crate) fn fill(&mut self, all: &[f32]) {

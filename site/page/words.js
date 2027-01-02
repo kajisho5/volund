@@ -40,7 +40,7 @@ const DOES=[
 ['Builds for Windows, macOS and Linux on one Linux PC','Linux の PC 1 台で、Windows・macOS・Linux 用を作る'],
 ['The same sound on every OS and CPU, down to the last bit','どの OS・CPU でも、1 ビットも違わない音'],
 ['A stop when an update would change the sound of existing songs','更新で前の曲の音が変わるときは、止めて知らせる'],
-['19 project templates and 36 DSP parts, from filters to a synth','ひな形 19 種類と、フィルターからシンセまで音の部品 36 個'],
+['20 project templates and 36 DSP parts, from filters to a synth','ひな形 20 種類と、フィルターからシンセまで音の部品 36 個'],
 ['Presets you can save in one DAW and open in another','DAW が変わっても開ける、音色の保存（プリセット）'],
 ['The sound in C, C++ or Zig, if you prefer','音の処理は、C・C++・Zig でも書ける'],
 ['Programs that run without a DAW','DAW なしで動くプログラムも作れる'],

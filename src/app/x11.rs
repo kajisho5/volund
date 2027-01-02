@@ -15,6 +15,9 @@ pub(super) fn run(program: &mut Program) -> Result<()> {
     window.attach(frame.window as usize, beat).map_err(Error::other)?;
     window.show();
     let inner = window.number().unwrap_or(0);
+    if !info.files.is_empty() {
+        frame.pass_files_to(inner)?;
+    }
     frame.show()?;
     let every = Duration::from_millis(BEAT.into());
     loop {
@@ -82,6 +85,16 @@ impl Frame {
         let sizes = [flags, 0, 0, 0, 0, least.0, least.1, most.0, most.1, 0, 0, shape.0, shape.1, shape.0, shape.1, 0, 0, 0];
         put(HINTS, SIZES, 32, sizes.len(), &sizes.map(u32::to_ne_bytes).concat());
         Ok(Frame { pipe, window, close })
+    }
+    /// Whoever drags files only looks at the frame. It tells them to talk to the window inside (XdndProxy)
+    fn pass_files_to(&mut self, inner: u32) -> Result<()> {
+        const ATOM: u32 = 4;
+        const WINDOW: u32 = 33;
+        let (aware, proxy) = (self.pipe.atom("XdndAware")?, self.pipe.atom("XdndProxy")?);
+        for (window, name, kind, value) in [(self.window, aware, ATOM, 5), (self.window, proxy, WINDOW, inner), (inner, proxy, WINDOW, inner)] {
+            self.pipe.ask(18, 0, &[window, name, kind, u32::from_ne_bytes([32, 0, 0, 0]), 1, value], &[]);
+        }
+        Ok(())
     }
     fn show(&mut self) -> Result<()> {
         self.pipe.ask(8, 0, &[self.window], &[]);

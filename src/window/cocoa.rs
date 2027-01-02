@@ -1,7 +1,9 @@
 //! The window on macOS. Puts an NSView inside the parent. The functions of AppKit are looked up on the spot when the window opens
 
 mod ax;
+mod pick;
 
+use super::brought::{Basket, Brought};
 use super::{BEAT, Beat, Event, pixels};
 use crate::runtime::borrowed::borrowed;
 use crate::runtime::instance::shielded;
@@ -56,6 +58,7 @@ borrowed! {
     static objc_msgSend;
     static objc_msgSendSuper;
     static NSRunLoopCommonModes;
+    static _NSConcreteStackBlock;
 }
 // SAFETY: it holds only the places of functions and values that never go away
 unsafe impl Send for Cocoa {}
@@ -161,6 +164,7 @@ pub(crate) struct Surface {
     size: (u32, u32),
     dots: f32,
     changed: Option<[usize; 4]>, // the area that was drawn (left, top, right, bottom). Pixels
+    asking: Option<pick::Asking>, // the window for choosing a file is open
     inside: Box<Inside>,
 }
 // SAFETY: only the thread that opened the window (the main thread) uses it. Every format prescribes that the window interface is called on the main thread
@@ -176,6 +180,7 @@ struct Inside {
     keys: Cell<bool>,  // wants the keyboard focus
     beat: Beat,
     reader: OnceCell<ax::Reader>,
+    basket: Basket,
 }
 #[derive(Default)]
 struct Picture {
@@ -193,6 +198,7 @@ impl Surface {
         }
         let inside = Box::new(Inside {
             mac, events: RefCell::default(), picture: RefCell::default(), dots: Cell::new(1.0), height: Cell::new(height), keys: Cell::new(false), beat, reader: OnceCell::new(),
+            basket: Basket::default(),
         });
         let area = Area { at: Spot::default(), width: width.into(), height: height.into() };
         // SAFETY: the selectors and forms follow the rules of AppKit. inside lives longer than the window
@@ -203,7 +209,7 @@ impl Surface {
                 return Err(Error::other("the NSView cannot be made"));
             }
             mac.put_inside(view, (&raw const *inside).cast_mut().cast());
-            let mut surface = Surface { mac, view, timer: null_mut(), before: null_mut(), size: (width, height), dots: 1.0, changed: None, inside };
+            let mut surface = Surface { mac, view, timer: null_mut(), before: null_mut(), size: (width, height), dots: 1.0, changed: None, asking: None, inside };
             surface.show(false);
 
             // Receives movement without a pressed button too: entering and leaving, moving, in the active app, over all of the visible part
@@ -329,6 +335,25 @@ impl Surface {
         Ok(())
     }
 
+    /// From now on, files can be dropped on it
+    #[expect(clippy::unnecessary_wraps, reason = "keeps the same form as on other systems")]
+    pub(crate) fn welcome_files(&mut self) -> Result<()> {
+        pick::welcome(self.mac, self.view);
+        Ok(())
+    }
+    /// Opens the window of macOS for choosing a file. Does nothing while one is open
+    pub(crate) fn choose_file(&mut self, who: usize, title: &str) {
+        if self.asking.as_ref().is_none_or(pick::Asking::is_over) {
+            self.asking = pick::Asking::new(self.mac, who, title, self.inside.basket.clone());
+            if self.asking.is_none() {
+                self.inside.basket.put(Brought::Failed);
+            }
+        }
+    }
+    pub(crate) fn brought(&mut self) -> Vec<Brought> {
+        self.inside.basket.empty()
+    }
+
     #[expect(clippy::unnecessary_wraps, reason = "keeps the same form as on other systems")]
     pub(crate) fn poll(&mut self, give: impl FnMut(Event)) -> Result<()> {
         self.inside.events.take().into_iter().for_each(give);
@@ -340,6 +365,7 @@ impl Drop for Surface {
     fn drop(&mut self) {
         let mac = self.mac;
         self.take_keys(false);
+        self.asking = None;
         self.inside.reader.get().inspect(|reader| reader.close());
         // SAFETY: the functions of the window are first kept from looking at inside, then it is released. Others may still retain view
         unsafe {
@@ -379,7 +405,7 @@ fn view_class(mac: &'static Cocoa) -> Result<Id> {
         ];
         // SAFETY: the names and forms follow the rules of AppKit
         unsafe {
-            let class = mac.make_class(c"NSView", "VolundView", draw as *const c_void, &[&methods[..], &ax::OF_WINDOW].concat());
+            let class = mac.make_class(c"NSView", "VolundView", draw as *const c_void, &[&methods[..], &ax::OF_WINDOW, &pick::OF_WINDOW].concat());
             if !class.is_null() {
                 (mac.objc_registerClassPair)(class);
             }

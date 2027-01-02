@@ -4,6 +4,7 @@ use crate::effect::GRID;
 use crate::glue::{Curve, PluginInfo, Reading};
 use crate::runtime::inspect::Look;
 use crate::runtime::sounds;
+use crate::view::file::Shown;
 use crate::view::bar::{self, Bar, Spot as On, Stand, Want};
 use crate::view::button::Button;
 use crate::view::canvas::{Canvas, Mark, Said, TILE, Tile};
@@ -297,6 +298,19 @@ impl Screen {
             self.meters.iter_mut().for_each(|piece| piece.told(&self.host));
         }
     }
+    /// The file with this number is another one, or something has happened to it
+    pub(crate) fn file(&mut self, which: usize, shown: &Shown) {
+        self.meters.iter_mut().filter(|piece| piece.holds() == Some(which)).for_each(|piece| piece.show_file(shown));
+    }
+    /// Which file something dropped at that place is for. With only one in the window, it may be dropped anywhere
+    pub(crate) fn file_at(&self, p: Point) -> Option<usize> {
+        let seen = |i: usize| self.face.meters[i].page.is_none_or(|own| own == self.page);
+        let all: Vec<_> = (0..self.meters.len()).filter(|&i| seen(i)).filter_map(|i| Some((self.meters[i].holds()?, self.face.meters[i].lens.real(self.face.meters[i].area)))).collect();
+        match all[..] {
+            [(only, _)] => Some(only),
+            _ => all.iter().find(|(_, area)| area.has(p)).map(|found| found.0),
+        }
+    }
     fn show_meters(&mut self) {
         for (i, piece) in self.meters.iter().enumerate() {
             let focus = self.focus == Some(self.stop_of(i));
@@ -342,6 +356,7 @@ impl Screen {
                 Ask::Play(key, force) => acts.push(Act::Play(key, force)),
                 Ask::Side(second) => self.wants.push(Want::Side(second)),
                 Ask::Copy => self.wants.push(Want::Copy),
+                Ask::File(which, wish) => self.wants.push(Want::File(which, wish)),
             }
         }
     }

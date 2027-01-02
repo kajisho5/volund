@@ -55,6 +55,7 @@ first-blade/
 | `stereo` | Sets the width, and where the lows sit |
 | `synth` | A synth played from a keyboard, with chords, pedal and pitch bend |
 | `drums` | Four drums, and each can go to a track of its own in the DAW (5.8) |
+| `sampler` | Plays one WAV from a keyboard. The user drops it on the window or chooses it there (6.6) |
 | `arpeggiator` | Plays the chord you hold one note at a time, in time with the song. Sends notes and has no sound (5.7) |
 
 With `--lang ja`, the comments and help texts in these files are in Japanese. Everything else is the same.
@@ -187,6 +188,9 @@ An unknown item is an error, so that a typo is never missed.
 | `saved.id` | yes | | Same rules as `param.id`. Its name in Rust must not repeat that of a parameter either. Never changes after release |
 | `saved.count` | | `1` | How many numbers. A whole number from 1 to 4096 |
 | `saved.default` | | `0.0` | What each of them is at first. A finite number |
+| `file.id` | yes | | Same rules as `param.id`. A file the user chooses in the window (6.6). Never changes after release |
+| `file.name` | yes | | What the window calls it. Up to 32 characters |
+| `file.max_mb` | | `64` | The largest file that is read, in MB. A whole number from 1 to 512 |
 | `saved.preset` | | `false` | Whether these numbers are part of a sound and go into presets (10.1). All rows with `true` together can have up to 4,096 numbers |
 | `ui.size` | | automatic | Width and height at 100 %, 200 to 4000. The parts are drawn in the middle, as large as they fit. With `[[place]]`, they stay where they were put |
 | `ui.theme` | | `auto` | `light`, `dark`, or `auto`, which follows the setting of the OS (11.5) |
@@ -195,14 +199,15 @@ An unknown item is an error, so that a typo is never missed.
 | `ui.hidden` | | | Ids of parameters that are not in the window on purpose. They can still be moved in the DAW |
 | `place.id` | ○ | | What goes there: the id of a parameter, a `[[readout]]` or an `[[action]]`, or `volund.title`, `volund.sounds`, `volund.pages` (11.2). One of `id`, `own` and `look` is needed |
 | `place.own` | ○ | | A part of your own: a function in the code of the product, such as `parts::pad`. Instead of `id` |
-| `place.look` | ○ | | A curve that moves several parameters: `eq`, `compressor` or `envelope`. Or `keyboard`, or `compare` (11.2). Instead of `id` |
+| `place.look` | ○ | | A curve that moves several parameters: `eq`, `compressor` or `envelope`. Or `keyboard`, `compare` or `file` (11.2). Instead of `id` |
+| `place.file` | | | With `look = "file"`, required: the id of the `[[file]]` |
 | `place.bands` | | | With `look = "eq"`, required: 1 to 8 bands, each `{ shape, hz, gain, q }` |
 | `place.knobs` | | | With `look = "compressor"` or `"envelope"`, required: which parameter does what |
 | `place.params` | | | With `own`: the ids of the parameters it moves. Up to 16 |
-| `place.readout` | | | With `own`: the id of the `[[readout]]` it hears. With `look = "eq"` or `"compressor"`: the sound it shows |
+| `place.readout` | | | With `own`: the id of the `[[readout]]` it hears. With `look = "eq"` or `"compressor"`: the sound it shows. With `look = "file"`: where the sound is now |
 | `place.at` | ○ | | `[left, top]` in pixels at 100 %, 0 to 4000. For a meter, the top left of its name |
 | `place.scale` | | `1.0` | How many times as large. 0.5 to 4 |
-| `place.width` | | what it needs | In pixels before `scale`, 20 to 4000. For names side by side, buttons, wide meters, the rows of the frame, the curves `eq` and `envelope`, and `keyboard`. A wide meter, a curve, a keyboard and `volund.sounds` cannot be narrower than what they draw needs. `volund check` says how much that is |
+| `place.width` | | what it needs | In pixels before `scale`, 20 to 4000. For names side by side, buttons, wide meters, the rows of the frame, the curves `eq` and `envelope`, `keyboard` and `file`. A wide meter, a curve, a keyboard, a place for a file and `volund.sounds` cannot be narrower than what they draw needs. `volund check` says how much that is |
 | `place.page` | | every page | The `name` of a `[[page]]` |
 | `temper.allow` | | none | Relaxes the limit of a check. `check`, `value` and `reason` are required |
 | `ai.connect` | | `true` | `false` removes the connection to the user's AI (17.3) |
@@ -788,7 +793,51 @@ fn control(&mut self, p: &Params, cx: &Context) {
 | The audio thread | Never waits, and never allocates or frees memory |
 | Replay memory | Products with `[[saved]]` do not use it (8.3) |
 
-Files that the user chooses, such as an impulse response, come together with the window for choosing them.
+`[[file]]` is a file that the user chooses in the window: the recording that a sampler plays, or an impulse response. Up to 8 of them. Each needs a `[[place]]` with `look = "file"` (11.2), because there is no other way to choose one.
+
+```toml
+[[file]]
+id     = "sample"
+name   = "Sample"
+max_mb = 64
+
+[[place]]
+look = "file"
+file = "sample"
+at   = [28, 62]
+```
+
+```rust
+fn note(&mut self, p: &Params, cx: &Context, note: &Note) {
+    if let Some(key) = self.keys.play(note) {
+        key.wave = p.sample.now().cloned(); // it points to the recording, and copies nothing
+    }
+}
+```
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="images/figures/files-en-dark.svg">
+  <img src="images/figures/files-en-light.svg" width="760" alt="What a project holds of a file is its place, its length and its SHA-256. A thread behind the sound reads the file and compares. The same contents: the waveform is shown and it plays. Other contents: silent until the user says that it is meant. Not there: silent until the user shows where it is. A note that already sounds keeps the recording it began with">
+</picture>
+
+| Item | Rules |
+| --- | --- |
+| What can be read | WAV with 1 or 2 channels: 16, 24 or 32 bits, or floating point with 32 or 64. Up to `max_mb`. Anything else is refused, and the window says why |
+| Reading | `p.sample.now()` is `Option<&Wave>`. `None` if nothing was chosen, and if it is missing, has changed or cannot be read. While another one is being read, it stays the one before. After opening another project it is `None` until the file has been read. It does not change in the middle of a grid cell. In `prepare()` it is there too |
+| `p.sample.changed()` | Whether it is another one than at the last `control()`. Also `true` the first time after `reset()` |
+| `Wave` | `rate()` is the sample rate of the recording, which may differ from that of the host: VOLUND does not convert it. `len()`, `channels()`, `channel(c)` give the samples, and `at(place)` left and right between two samples. It does not take the highs away when a recording is played much higher than it is |
+| Keeping it | `cloned()` costs nothing and can be done on the audio thread. A voice that keeps one ends with the recording it began with. Let go of it when the note has ended |
+| In the project | Where the file is, its length and its SHA-256. **The sound itself is not in it**: whoever takes the project to another computer takes the file along |
+| The file is not there any more | Silent, and the window says so. Choosing it in its new place puts everything right |
+| Its contents are not those it was saved with | Silent, until the user presses "Use it anyway" or chooses another |
+| When a project is opened | The sound starts after all files have been read, so a bounce has them from its first sample. If the sound is running already, it is silent until then |
+| Telling the host | The project counts as changed when a file was chosen, and again when it has been read if it was saved in between (`mark_dirty` in CLAP, `setDirty` in VST3. AU has nothing for it) |
+| Another `id` in a new version | A file is found by its `id`, and `volund.lock` does not record it. With another one, opened projects have no file there |
+| Presets, A and B, undo | A file is not part of them. Choosing a sound leaves the file as it is |
+| The audio thread | Never waits for a file, and never frees the memory of one |
+| Replay memory | Products with a `[[file]]` do not use it (8.3) |
+| `volund temper`, `volund listen` | They put a recording of their own into every file, 4 seconds of the middle C, so that there is something to hear |
+| Sound written in another language | Not possible yet. `volund check` stops it |
 
 ### 6.7 Math functions
 
@@ -1065,7 +1114,7 @@ The order is: input → the product → Auto gain → Mix → Output → Delta �
 | When it catches up in time | If it catches up within the same grid cell, the computed sound is output as it is, without a crossfade |
 | When the remembered sound is about to end | It catches up before the end and moves to computing without a crossfade |
 | Where it is kept | Up to 256 MB in memory, and up to 4 GB on the SSD for what does not fit (totals for all plugins). The oldest goes first. What works today is up to 256 MB for each plugin file. The management of the total and the SSD are still to come |
-| Products that are not remembered | Those that need less than 0.8 µs per grid cell (there is little to gain), those that cannot catch up within the times above, those with a `memory()` of 30 seconds or more, those that use `write()`, those with a `Job` or `[[saved]]` (6.6), and those with `audio.replay = false` |
+| Products that are not remembered | Those that need less than 0.8 µs per grid cell (there is little to gain), those that cannot catch up within the times above, those with a `memory()` of 30 seconds or more, those that use `write()`, those with a `Job`, `[[saved]]` or `[[file]]` (6.6), and those with `audio.replay = false` |
 | When it is not used | When the program that runs the plugin has turned it off (chapter 13), during an export, while the recording switch is on, while the song is stopped, and when the host does not give the position |
 | Cleaning up | The file can be read only by its owner. It is deleted when the DAW closes. What a crash leaves behind is deleted at the next start |
 
@@ -1125,12 +1174,13 @@ All numbers are little-endian.
 | `VIEW` | The size of the window that the user chose, in 4 bytes (`f32`, 1 is 100 %). Only there once it was resized |
 | `NAME` | The name of the sound (chapter 10): where it is from in 1 byte (0 Default, 1 the product, 2 the user), 1 in the next byte if a knob has moved since, then the name (UTF-8). Only there for a sound other than an unchanged Default |
 | `SAVE` | The numbers of `[[saved]]` (6.6), one row after the other: the `id` (UTF-8, ending in a 0), the count in 4 bytes, and the numbers (`f32`). Only there if the product has any |
+| `FILE` | The files of `[[file]]` (6.6) that were chosen, one after the other: the `id` (UTF-8) and the path (UTF-8, on Linux the bytes as they are), each ending in a 0, the length in 8 bytes, and the SHA-256 in 32 (all 0 if it was never read). Only there if the product has any |
 
 Rules for loading:
 
 - If the length or the CRC does not match, loading fails and nothing changes. Nothing is applied in part.
 - If the product id in `INFO` differs, it is refused. Settings of another product are never read just because the numbers match.
-- Chunks of an unknown kind and unknown numbers are skipped. Missing parameters and missing numbers of `[[saved]]` get their default.
+- Chunks of an unknown kind and unknown numbers are skipped. Missing parameters and missing numbers of `[[saved]]` get their default. A `[[file]]` that is not mentioned becomes empty.
 - A newer version of the format is refused, not guessed at.
 - If the beginning differs, the conversion provided by the product (`legacy()`) is tried once. This is for moving existing products over.
 
@@ -1535,6 +1585,23 @@ at   = [532, 14]
 - Each has the name of its sound, and its own **Back to …**. The other state lives as long as the plugin. It is not saved in the project: what is heard is.
 - A product can have one of each. Neither moves a parameter for U02: each parameter still needs a place of its own.
 
+**A place for a file** is where the user drops or chooses a `[[file]]` (6.6), and where its waveform is:
+
+```toml
+[[place]]
+look    = "file"
+file    = "sample"
+readout = "play"     # where the sound is now, if you want it
+at      = [28, 62]
+```
+
+- It is 728 wide and at least 420 (`width`), and 168 high.
+- "Choose" opens the window of the system for choosing a file. On Linux that is the one of the desktop (`xdg-desktop-portal`). Where there is none, the part says so and a file can still be dropped.
+- A file can be dropped on it. If the product has only one, anywhere in the window will do. Of several files dropped at once, the first is taken.
+- With the keys: Enter chooses, Delete takes the file away, and U uses one whose contents have changed.
+- `readout` is one with `kind = "value"`. From 0 to 1 it is how far the sound is, and a line stands there. Below 0 there is none.
+- Each file has one place. It moves no parameter.
+
 **A part of your own** is a function in the code of the product. It gets the parameters named in `params` and returns a `Piece`: something that draws itself with lines and text. `use volund::draw::*;` brings in all that is needed. A complete example is in 1.1 of [Window parts](window.md).
 
 | What | How |
@@ -1684,6 +1751,7 @@ Every command has `--help`, `--json`, `--quiet`, `--lang en|ja` and `-C <folder>
 | `gather <report>...` | `--expect linux-x86_64` | Puts the reports that `temper` wrote on several systems side by side, one table for each product (chapter 16) |
 | `listen` | `--file a.wav`, `--set drive=12`, `--input a.wav`, `--compare <WAV or earlier build>`, `--out <folder>` | Measures a finished sound, or the sound of the product (chapter 16) |
 | `repeat <folder>` | `--record`, `--input a.wav`, `--side b.wav`, `--events a.toml`, `--set drive=12`, `--plugin <.clap or .vst3>`, `--out <folder>` | Plays a kept sound again from its saved state and compares it, also on another computer (chapter 16) |
+| `assets <file>` | `--in <folder>` | Says which files a saved sound needs, and whether they are here (chapter 16) |
 | `look` | `--set drive=12`, `--theme light\|dark`, `--zoom 2`, `--page 2`, `--out <folder>` | Turns the window into an image (chapter 16) |
 | `explain <code>` | | Shows the cause, the fix and a corrected example |
 | `docs [<word>...]` | | Looks things up in the documents inside the tool (17.1) |
@@ -2294,6 +2362,55 @@ Each word is a report or a folder; in a folder, all the reports in it and in the
 - `runs` has one row for each system, format and sample rate: how many checks passed, which failed, which were skipped and why, and how the songs were. For people, only the rows with songs or with a failure are shown.
 - A report that cannot be read makes every product `undecided`, because nobody knows which one it was about.
 - For this, `report.json` says where it is from and about what: `system` and `cpu`, `formats` (all that this system has to have, also those that were not built), and in `products` the `id`, the `version`, the `engine` and `songs` (one number for all the records in `tests/states/`). `engine` is there only if every format has the same. In the result of S14, `same` is `bits` or `limit`.
+
+### 16.5 assets
+
+A sound with a `[[file]]` (6.6) is the same on another computer only if the recording is there too. `assets` says which files a saved sound needs, and how it is with each. Neither the product nor its project is needed.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="images/figures/needed-en-dark.svg">
+  <img src="images/figures/needed-en-light.svg" width="760" alt="Each file that a saved sound names is looked for, without its product. It is where it was, with the same contents: the same. The same contents are in the folder of --in: moved, and it has to be chosen again. Something else has its place: changed. It is nowhere: missing. The list tells the name, the length and the SHA-256, and never the folders">
+</picture>
+
+```bash
+volund assets kick.vstpreset                 # is everything here?
+volund assets kick.vstpreset --in samples/   # and look for what was moved in this folder and those inside it
+```
+
+`<file>` can be anything that has what a product saved (chapter 9) inside, as it is or in Base64, also with something else around it: a preset or a project of a DAW, or a `repeat.toml`. Everything in it is found, each once. Projects that are compressed cannot be read; save the sound as a preset then.
+
+| `state` | Exit code | Meaning |
+| --- | --- | --- |
+| `same` | 0 | It is where it was, with the contents that were saved |
+| `moved` | 0, with a warning | The same contents are in the folder of `--in`, and `now` says where. The product is silent until it is chosen again |
+| `changed` | 1 | Something else has its name and its place |
+| `missing` | 1 | It is not there |
+| `unreadable` | 1 | It is there but cannot be opened, so nothing was compared |
+| `unknown` | 0, with a warning | It is there, but the sound was saved before it had been read, so there is nothing to compare with |
+
+`--json` has `products`, each with `id`, `version` and `files`. The same list comes from CLAP: `get_extension()` with the name `volund.assets.1` returns this.
+
+```c
+typedef struct volund_assets {
+    void *self;
+    uint32_t (*list)(void *self, char *to, uint32_t room); /* the length, without the 0 */
+} volund_assets;
+```
+
+`list` writes JSON (`{"files":[…]}`) in UTF-8 with a 0 at the end. If it does not fit into `room`, nothing is written; call it again with more room than the length it returned. While a file is being read, the length can change from one call to the next, so use the length that came with the text. Main thread. It works with and without a window, and whether or not the sound is running.
+
+| Of each file | Meaning |
+| --- | --- |
+| `id`, `name` | Which `[[file]]` it is: what it is for. `name` only from CLAP |
+| `source` | `external`: not inside the plugin. What is inside goes with the plugin and is not listed; the record (chapter 13) tells whether two plugins have the same |
+| `file`, `size`, `sha256` | Its name without the folders, its length, and its contents. The last two only if it has been read before |
+| `state` | As above. From CLAP never `moved` or `unknown`; `missing` also stands for a file that cannot be opened, and `unreadable` for one that the product cannot play (`why` says why). There are also `empty` (nothing was chosen) and `reading` (ask again) |
+| `without` | What the product does without it: `silent`. Nothing else is played instead |
+
+- Where a file was is never told, neither in the list nor in a message, because folders often have the name of a person.
+- It only reads. Nothing is copied, fetched or sent, and nothing takes the place of a file that is missing. Who may hand a recording on is for its owner to say.
+- What was saved can come from anyone. So a place that is not a file is not read, and on Windows none on another computer, which would sign in there.
+- VST3 and AU have no such list for the host. `volund assets` reads what they saved.
 
 ## 17. Connecting AI
 

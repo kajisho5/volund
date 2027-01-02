@@ -11,6 +11,8 @@ pub(crate) mod canvas;
 pub mod curve;
 #[cfg(feature = "plugin")]
 pub mod dial;
+#[cfg(feature = "plugin")]
+pub mod file;
 pub(crate) mod font;
 #[cfg(feature = "plugin")]
 pub(crate) mod foot;

@@ -1,6 +1,10 @@
 //! The window on Linux. Talks to the X11 server directly over a socket. No outside parts are used.
 //! The forms of requests and events follow the X Window System Protocol, Version 11
 
+pub(crate) mod drag;
+pub(crate) mod portal;
+
+use super::brought::{Basket, Brought};
 use super::{Beat, Event};
 use crate::view::canvas::{TILE, Tile};
 use crate::view::piece::Key;
@@ -33,6 +37,10 @@ pub(crate) struct Surface {
     swap: bool, // the server orders the bytes of a pixel the other way round from this machine
     keys: Keys,
     before: u32, // where the keyboard focus was before it was taken
+    root: u32,
+    drag: Option<drag::Target>,
+    asking: Option<portal::Asking>, // the window for choosing a file is open
+    basket: Basket,
 }
 
 fn bad(text: &str) -> Error {
@@ -239,13 +247,17 @@ impl Pipe {
 
     /// Waits for the reply to the last request. Events that arrive in the meantime are kept
     pub(crate) fn reply(&mut self) -> Result<Vec<u8>> {
+        self.reply_or_refusal()?
+    }
+    /// The same, for a question about a window of somebody else, which may be gone. That the server refused is then no reason to stop
+    fn reply_or_refusal(&mut self) -> Result<Result<Vec<u8>>> {
         self.send()?;
         loop {
             while let Some(one) = self.next() {
                 let mine = u16_at(&one, 2) == self.sequence;
                 match one[0] {
-                    1 if mine => return Ok(one),
-                    0 if mine => return Err(bad(&format!("the X11 server refused (code {}, request {})", one[1], one[10]))),
+                    1 if mine => return Ok(Ok(one)),
+                    0 if mine => return Ok(Err(bad(&format!("the X11 server refused (code {}, request {})", one[1], one[10])))),
                     0 => self.refused = true,
                     1 => {}
                     _ => self.events.push_back(one[..32].try_into().unwrap_or([0; 32])),
@@ -406,7 +418,7 @@ impl Surface {
         // If the parent is a host that embeds by this protocol, it handles the window by looking at this. [version of the protocol, may be shown]
         pipe.ask(18, 0, &[window, info, info, u32::from_ne_bytes([32, 0, 0, 0]), 2, 0, 1], &[]);
         let keys = Keys::load(&mut pipe, setup.first_key, setup.last_key)?;
-        Ok(Surface { pipe, window, gc, depth: setup.depth, swap: setup.swap, keys, before: 1 })
+        Ok(Surface { pipe, window, gc, depth: setup.depth, swap: setup.swap, keys, before: 1, root: setup.root, drag: None, asking: None, basket: Basket::default() })
     }
 
     /// The scale of the screen the user chose. 1 is 96 dpi
@@ -467,6 +479,24 @@ impl Surface {
         self.pipe.send()
     }
 
+    /// From now on, files can be dropped on it
+    pub(crate) fn welcome_files(&mut self) -> Result<()> {
+        self.drag = Some(drag::Target::new(&mut self.pipe, self.window, self.root, self.basket.clone())?);
+        Ok(())
+    }
+    /// Opens the window of the desktop for choosing a file. Does nothing while one is open
+    pub(crate) fn choose_file(&mut self, who: usize, title: &str) {
+        if self.asking.as_ref().is_none_or(portal::Asking::is_over) {
+            match portal::Asking::new(self.window, who, title, self.basket.clone()) {
+                Ok(asking) => self.asking = Some(asking),
+                Err(_) => self.basket.put(Brought::Failed),
+            }
+        }
+    }
+    pub(crate) fn brought(&mut self) -> Vec<Brought> {
+        self.basket.empty()
+    }
+
     /// Takes out the events that have arrived, in order. Err if the connection is broken
     pub(crate) fn poll(&mut self, mut give: impl FnMut(Event)) -> Result<()> {
         self.pipe.arrive()?;
@@ -501,6 +531,12 @@ impl Surface {
             12 => give(Event::Expose),
             17 => return Err(bad("the host destroyed the window")),
             34 => self.keys = Keys::load(&mut self.pipe, self.keys.first, (self.keys.table.len() / self.keys.wide.max(1) + usize::from(self.keys.first) - 1).min(255) as u8)?,
+            31 | 33 => {
+                if let Some(drag) = &mut self.drag {
+                    drag.hear(&mut self.pipe, e)?;
+                    self.pipe.send()?; // whoever drags it waits for the answer
+                }
+            }
             _ => {}
         }
         Ok(())

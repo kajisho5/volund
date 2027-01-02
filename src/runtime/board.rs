@@ -1,6 +1,6 @@
 //! Where the knob values are kept. Products borrow them with &, and only while they are not lent out does the knob part (knobs.rs) rewrite them
 
-use crate::params::{Held, Knob, Line, Seat};
+use crate::params::{File, Held, Knob, Line, Seat};
 use std::ptr::NonNull;
 
 /// `P` is `Params`, made by `volund::params!()`, and the like
@@ -27,6 +27,20 @@ impl Shelf {
     /// # Safety
     /// The same as [`Socket::knob`]
     pub(crate) unsafe fn held<'a>(self) -> &'a mut Held {
+        // SAFETY: as the caller promised
+        unsafe { &mut *self.0.as_ptr() }
+    }
+}
+
+/// Where the recording of one `[[file]]` is written
+#[derive(Clone, Copy)]
+pub(crate) struct Crate(NonNull<File>);
+// SAFETY: the same as Socket
+unsafe impl Send for Crate {}
+impl Crate {
+    /// # Safety
+    /// The same as [`Socket::knob`]
+    pub(crate) unsafe fn file<'a>(self) -> &'a mut File {
         // SAFETY: as the caller promised
         unsafe { &mut *self.0.as_ptr() }
     }
@@ -63,6 +77,14 @@ impl<P> Board<P> {
         // SAFETY: with &mut self, it is not lent out
         each(unsafe { &mut *root.as_ptr() }, &mut |held| offsets.push(within(root, held)));
         offsets.into_iter().map(|offset| Shelf(part(root, offset))).collect()
+    }
+
+    /// The same for `[[file]]`
+    pub(crate) fn crates(&mut self, each: impl FnOnce(&mut P, &mut dyn FnMut(&mut File))) -> Vec<Crate> {
+        let (root, mut offsets) = (self.root, Vec::new());
+        // SAFETY: with &mut self, it is not lent out
+        each(unsafe { &mut *root.as_ptr() }, &mut |file| offsets.push(within(root, file)));
+        offsets.into_iter().map(|offset| Crate(part(root, offset))).collect()
     }
 
     #[inline]

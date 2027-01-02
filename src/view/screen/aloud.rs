@@ -279,6 +279,9 @@ impl Screen {
             let says = self.meters[i].says();
             if let Shows::Readout(readout) = &meter.shows {
                 items.push(Item { name: self.face.info().readouts[*readout].name.into(), value: says, area, ..blank(Who::Meter(i), Is::Meter) });
+            } else if let Some(which) = self.meters[i].holds() {
+                let help = "Press to choose a file. Delete takes it away. U uses a file that has changed since the project was saved".into();
+                items.push(Item { name: self.face.info().files[which].name.into(), help, value: says, keys: true, area, ..blank(Who::Meter(i), Is::Button) });
             } else if meter.moves().is_empty() && meter.takes_keys() {
                 let help = "Press to hear the other one. C makes the other one the same as this one".into();
                 items.push(Item { name: "A or B".into(), help, value: says, keys: true, area, ..blank(Who::Meter(i), Is::Button) });

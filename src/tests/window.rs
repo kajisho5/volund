@@ -47,7 +47,7 @@ impl Clap<'_> {
         clap.beat();
         clap
     }
-    fn beat(&self) {
+    pub(super) fn beat(&self) {
         Peer::turn_clock(self.rig);
     }
     /// Until the movement ends

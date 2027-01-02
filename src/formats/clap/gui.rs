@@ -90,6 +90,9 @@ impl Plugin {
             None => return, // the host called again while the window was being moved on
         };
         self.act(&acts);
+        // A file that was chosen is not an act. While nothing plays, nobody else would tell the host about it
+        self.serve();
+        self.tell_dirty();
     }
 
     /// Delivers what the user did to the sound and to the host

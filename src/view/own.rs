@@ -2,6 +2,7 @@
 
 use crate::glue::{OwnInfo, ParamInfo, PluginInfo};
 use crate::runtime::instance::shielded;
+use crate::view::file::Shown;
 use crate::view::line::{Area, Point, at};
 use crate::view::piece::{Ask, Change, Host, Key, Piece, Sound, Touch};
 use crate::view::sheet::{ALARM, FAINT, NAME, Sheet, Side, THIN};
@@ -133,6 +134,12 @@ impl Piece for Careful {
     }
     fn told(&mut self, host: &Host) {
         self.with(|piece| piece.told(host));
+    }
+    fn holds(&self) -> Option<usize> {
+        self.piece.as_ref().and_then(|piece| piece.holds())
+    }
+    fn show_file(&mut self, file: &Shown) {
+        self.with(|piece| piece.show_file(file));
     }
     fn ask(&mut self) -> Option<Ask> {
         self.with(|piece| piece.ask())

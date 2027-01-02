@@ -2,12 +2,13 @@
 
 use crate::effect::{Block, Context, Cut, Effect, GRID, MAX_CHANNELS, Note, Pedal, Setup, Touch, Transport};
 use crate::glue::{Knobs as _, ParamInfo, PluginInfo, Reading};
-use crate::runtime::board::{Board, Shelf, Socket};
+use crate::runtime::board::{Board, Crate, Shelf, Socket};
 use crate::runtime::keys::Wheels;
 use crate::runtime::knobs::{Inbox, Knobs};
 use crate::runtime::ports::Ports;
 use crate::runtime::sending::Sender;
 use crate::runtime::vault::Chest;
+use crate::wave::Wave;
 use std::cell::Cell;
 use std::time::Instant;
 
@@ -37,11 +38,13 @@ pub(crate) struct Fresh {
     body: Box<dyn Body>,
     sockets: Vec<Socket>, // the knob values, in the order of the product's knobs
     shelves: Vec<Shelf>,  // the numbers of [[saved]]
+    crates: Vec<Crate>,   // the recordings of [[file]]
 }
 pub(crate) fn make<E: Effect>() -> Fresh {
     let (mut board, sockets) = Board::new(E::Params::new(), |p, visit| p.each(visit));
     let shelves = board.shelves(|p, visit| p.saved(visit));
-    Fresh { body: Box::new(Made { effect: E::default(), board }), sockets, shelves }
+    let crates = board.crates(|p, visit| p.files(visit));
+    Fresh { body: Box::new(Made { effect: E::default(), board }), sockets, shelves, crates }
 }
 
 impl<E: Effect> Body for Made<E> {
@@ -109,12 +112,13 @@ pub(crate) struct Core {
     rolls: bool,       // whether the product takes notes
     drops: Vec<usize>, // of the values given with show(), those that start at 0 in every cell
     shelves: Vec<Shelf>,
+    crates: Vec<(Crate, Option<Option<Wave>>)>, // and what has come for the next cell
     chosen: u32, // which of them are part of a sound with a name, one bit each
     anew: bool, // at the next control(), all numbers of [[saved]] count as changed
 }
 
 impl Core {
-    pub(crate) fn new(Fresh { body, sockets, shelves }: Fresh, info: &PluginInfo) -> Self {
+    pub(crate) fn new(Fresh { body, sockets, shelves, crates }: Fresh, info: &PluginInfo) -> Self {
         let drops = readings(info).filter_map(|r| if let Reading::Drop { slot, .. } = r { Some(slot) } else { None }).collect();
         let count = readings(info).filter(|r| r.slot().is_some()).count();
         let chosen = info.saved.iter().enumerate().map(|(i, one)| u32::from(one.preset) << i).sum();
@@ -122,7 +126,7 @@ impl Core {
         cx.sender = info.sends.then(|| Box::new(Sender::new()));
         Core {
             inbox: Inbox::default(), knobs: Knobs::default(), body, cx, sockets, slots: Vec::new(),
-            channels: 2, latency: 0, background: false, hurried: false, writes: Vec::new(), read: 0, wrote: false, rolls: info.notes, drops, shelves, chosen, anew: false,
+            channels: 2, latency: 0, background: false, hurried: false, writes: Vec::new(), read: 0, wrote: false, rolls: info.notes, drops, shelves, crates: crates.into_iter().map(|one| (one, None)).collect(), chosen, anew: false,
         }
     }
 
@@ -245,10 +249,20 @@ impl Core {
         self.turn_shelves();
         self.renew();
     }
-    /// All numbers of [[saved]] count as changed at the next control()
+    /// Shows the product another recording, or none, from the next cell. What is given back here is never the last one of its kind (see Files)
+    pub(crate) fn bring(&mut self, slot: usize, wave: Option<Wave>) {
+        self.crates[slot].1 = Some(wave);
+        self.cx.lively.set(true);
+    }
+    /// The same, right now. For before prepare()
+    pub(crate) fn bring_now(&mut self) {
+        self.turn_shelves();
+        self.renew();
+    }
+    /// All numbers of [[saved]] and all files count as changed at the next control()
     fn renew(&mut self) {
         self.anew = true;
-        self.cx.lively.set(!self.shelves.is_empty());
+        self.cx.lively.set(!(self.shelves.is_empty() && self.crates.is_empty()));
     }
     /// What the product kept and is not in the vault yet. One bit for each `[[saved]]`
     #[inline]
@@ -278,7 +292,7 @@ impl Core {
         chest.count = chest.count.wrapping_add(differs.into());
         differs
     }
-    /// The start of a cell in which numbers of [[saved]] change, or of the one after it
+    /// The start of a cell in which numbers of [[saved]] or a file change, or of the one after it
     #[cold]
     fn turn_shelves(&mut self) {
         let (arrived, anew, mut changed) = (self.cx.arrived.replace(0), std::mem::take(&mut self.anew), false);
@@ -293,6 +307,20 @@ impl Core {
                 }
             }
             changed |= held.changed;
+        }
+        for (one, arrived) in &mut self.crates {
+            // SAFETY: the same
+            let file = unsafe { one.file() };
+            file.changed = anew;
+            if let Some(wave) = arrived.take() {
+                file.changed |= match (&file.now, &wave) {
+                    (Some(old), Some(new)) => !old.is_same(new),
+                    (None, None) => false,
+                    _ => true,
+                };
+                file.now = wave;
+            }
+            changed |= file.changed;
         }
         self.cx.loading.set(0);
         self.cx.lively.set(changed); // once more, to take it back

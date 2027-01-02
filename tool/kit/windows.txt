@@ -39,7 +39,7 @@ ucrtbase.dll:
 # ここから下は、窓（src/window/win32.rs）と、DAW なしで動くプログラム（src/app/）が使う
 
 user32.dll:
-    AdjustWindowRectExForDpi ClientToScreen CreateWindowExW DefWindowProcW DestroyWindow DispatchMessageW GetClientRect GetDC
+    AdjustWindowRectExForDpi ClientToScreen CreateWindowExW DefWindowProcW DestroyWindow DispatchMessageW GetAncestor GetClientRect GetDC
     GetDpiForWindow GetFocus GetKeyState GetMessageTime GetMessageW GetParent GetWindow GetWindowLongPtrW IsWindow LoadCursorW
     LogicalToPhysicalPointForPerMonitorDPI PhysicalToLogicalPointForPerMonitorDPI PostQuitMessage RegisterClassExW ReleaseCapture
     ReleaseDC ScreenToClient SetCapture SetFocus SetTimer SetWindowLongPtrW SetWindowPos ShowWindow TranslateMessage UnregisterClassW
@@ -52,7 +52,7 @@ advapi32.dll:
     RegGetValueW
 
 shell32.dll:
-    SHGetKnownFolderPath
+    DragAcceptFiles DragFinish DragQueryFileW DragQueryPoint SHGetKnownFolderPath
 
 ole32.dll:
     CoCreateInstance CoInitializeEx CoTaskMemFree CoUninitialize PropVariantClear

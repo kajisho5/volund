@@ -7,6 +7,7 @@ use crate::runtime::atom::{AtomicBool, AtomicU8, AtomicU32, AtomicU64, fence};
 use crate::runtime::core::{Fresh, make};
 use crate::runtime::denormals::NoDenormals;
 use crate::runtime::engine::{Engine, Io, Place, Trouble};
+use crate::runtime::files::{Files, Owner};
 use crate::runtime::fingers::{Fingers, Followed};
 use crate::runtime::keys::Message;
 use crate::runtime::replay::{Plan, Use, WORTH};
@@ -19,6 +20,7 @@ use crate::view::screen::Listen;
 use std::any::Any;
 use std::collections::BTreeMap;
 use std::panic::{AssertUnwindSafe, catch_unwind};
+use std::path::Path;
 use std::sync::atomic::Ordering;
 use std::sync::{Arc, Mutex, MutexGuard, Once, PoisonError};
 
@@ -80,7 +82,7 @@ pub(crate) struct Instance {
     hands: Box<[AtomicU8]>,       // how the knobs are being moved in the window (HELD and TURNED)
     presses: Box<[AtomicU32]>,    // for each button in the window, how many times it was pressed. Only goes up
     fingers: Option<Fingers>,     // the keys pressed in the window. Only for products with a keyboard there
-    handed: AtomicBool,           // something in hands, presses or fingers has changed
+    handed: Arc<AtomicBool>,      // something in hands, presses or fingers has changed
     zoom: AtomicU32,              // the size of the window, as the bits of an f32. 0 if the user never changed it
     loads: AtomicU32,             // twice the number of loads. While it is odd, writing is under way
     asks: AtomicU8,
@@ -100,6 +102,7 @@ pub(crate) struct Instance {
     sounds: Mutex<Now>, // which of the sounds with names it is. The audio thread does not look at it
     wire: Option<Arc<Wire>>, // the wire from the sound to the window. Only for products with values to show in the window
     vault: Option<Arc<Vault>>, // the numbers of [[saved]]. Only for products that have them
+    files: Option<Owner>,      // the files the user chose. Only for products with [[file]]
 }
 
 /// The part the audio thread uses. Only at the start and at the end does the main thread use it
@@ -179,9 +182,11 @@ impl Instance {
         let last = info.params.iter().map(|p| p.n).max().unwrap_or(0);
         let index_of = (0..=last).map(|n| info.params.iter().position(|p| p.n == n).map(|i| i as u16)).collect();
         let main = if info.stereo { 2 } else { 1 };
+        let handed = Arc::new(AtomicBool::new(false));
         let it = Instance {
+            files: Files::of(info.files, &handed),
             product, index_of, values: info.params.iter().map(|p| AtomicF64::new(p.default_host())).collect(),
-            hands: info.params.iter().map(|_| AtomicU8::new(0)).collect(), presses: info.actions.iter().map(|_| AtomicU32::new(0)).collect(), fingers: (info.notes && info.ui.has(OwnInfo::plays)).then(Fingers::new), handed: AtomicBool::new(false), zoom: AtomicU32::new(0),
+            hands: info.params.iter().map(|_| AtomicU8::new(0)).collect(), presses: info.actions.iter().map(|_| AtomicU32::new(0)).collect(), fingers: (info.notes && info.ui.has(OwnInfo::plays)).then(Fingers::new), handed, zoom: AtomicU32::new(0),
             loads: AtomicU32::new(0), asks: AtomicU8::new(0), restarting: AtomicBool::new(false), active: AtomicBool::new(false),
             failed: AtomicBool::new(false), offline: AtomicBool::new(false), remembers: AtomicBool::new(true), main: AtomicU8::new(main), side: AtomicU8::new(if info.sidechain { main } else { 0 }),
             starts: AtomicU32::new(0), faults: AtomicU32::new(0), latency: AtomicU32::new(0), tail: AtomicU32::new(0),
@@ -383,13 +388,20 @@ impl Instance {
             stage.engine.fill(&chest.now);
             (chest.loaded, chest.chosen) = (false, false);
         }
+        if let Some(files) = &self.files {
+            files.settle();
+            if files.take(true, |slot, wave| stage.engine.bring(slot, wave)) == Some(true) {
+                self.ask(ASK_DIRTY);
+            }
+            stage.engine.bring_now();
+        }
         if let (Some(fingers), Some(followed)) = (&self.fingers, &mut stage.followed) {
             fingers.skip(followed);
             self.handed.store(true, Ordering::Release);
         }
         let offline = self.offline.load(Ordering::Relaxed);
         let mut plan = *lock(&self.plan);
-        if !self.info().replay || self.vault.is_some() || !self.remembers.load(Ordering::Relaxed) {
+        if !self.info().replay || self.vault.is_some() || self.files.is_some() || !self.remembers.load(Ordering::Relaxed) {
             plan.usage = Use::Never;
         } else if !offline && plan.usage == Use::WhenHeavy {
             plan.cost = weigh(self.product, rate, self.main_channels(), &stage.values);
@@ -461,6 +473,34 @@ impl Instance {
         self.handed.store(true, Ordering::Release);
     }
 
+    pub(crate) fn files(&self) -> Option<&Arc<Files>> {
+        self.files.as_deref()
+    }
+    /// The user chose a file in the window, or with None took it away
+    pub(crate) fn choose(&self, i: usize, path: Option<&Path>) {
+        if let Some(files) = &self.files {
+            path.map_or_else(|| files.clear(i), |path| files.choose(i, path));
+            self.ask(ASK_DIRTY);
+        }
+    }
+
+    /// For the window, once in a while: frees what nobody plays any more, and has the host told if a file has been read that was saved without its print
+    pub(crate) fn tend_files(&self) {
+        if let Some(files) = &self.files {
+            files.tidy();
+            if files.unsaved() {
+                self.ask(ASK_DIRTY);
+            }
+        }
+    }
+    /// The user wants the file that is there, although it is not the one the project was saved with
+    pub(crate) fn accept(&self, i: usize) {
+        if let Some(files) = &self.files {
+            files.accept(i);
+            self.ask(ASK_DIRTY);
+        }
+    }
+
     /// A key was pressed in the window (how hard, 0 to 1), or released. It reaches the sound in the next block. The host is not told
     pub(crate) fn finger(&self, key: u8, force: Option<f32>) {
         if let Some(fingers) = &self.fingers {
@@ -470,6 +510,7 @@ impl Instance {
     }
 
     pub(crate) fn save(&self) -> Vec<u8> {
+        self.files.iter().for_each(|files| files.tidy()); // the window may be closed
         let now = self.sounds();
         let changed = now.is_changed(self.info(), |i| self.value(i), &self.kept(&now));
         // The default does not need a name. Which knobs have moved can be seen from the values
@@ -480,13 +521,19 @@ impl Instance {
             now.fill.iter().for_each(|fill| lay(self.info().saved, &mut all, fill));
             all
         });
-        save_state(self.info(), |i| self.value(i), &Extra { zoom: self.zoom(), sound, saved })
+        save_state(self.info(), |i| self.value(i), &Extra { zoom: self.zoom(), sound, saved, files: self.files.as_ref().map_or(Vec::new(), |files| files.places()) })
     }
 
     pub(crate) fn load(&self, data: &[u8]) -> bool {
         let Some((values, extra)) = load_state(self.info(), data) else { return false };
         extra.zoom.into_iter().for_each(|zoom| self.keep_zoom(zoom));
         self.sounds().opened(self.info(), extra.sound, &values, extra.saved.as_ref().unwrap_or(&defaults(self.info().saved)));
+        if let Some(files) = &self.files {
+            files.open(extra.files);
+            if self.offline.load(Ordering::Relaxed) {
+                files.settle(); // a bounce must not go on without them
+            }
+        }
         let mut restart = false;
         self.loads.fetch_add(1, Ordering::Relaxed); // while it is odd, writing is under way
         if let Some(vault) = &self.vault {
@@ -609,6 +656,13 @@ impl Stage {
         for (i, (now, seen)) in it.presses.iter().zip(&mut self.pressed).enumerate() {
             let now = now.load(Ordering::Acquire);
             (0..now.wrapping_sub(std::mem::replace(seen, now))).for_each(|_| self.engine.press(i));
+        }
+        if let Some(files) = &it.files {
+            match files.take(false, |slot, wave| self.engine.bring(slot, wave)) {
+                Some(true) => it.ask(ASK_DIRTY),
+                Some(false) => {}
+                None => drop(it.handed.swap(true, Ordering::Relaxed)),
+            }
         }
         if let (Some(fingers), Some(followed)) = (&it.fingers, &mut self.followed)
             && (!plays || fingers.follow(followed, |message| self.engine.note(message)))

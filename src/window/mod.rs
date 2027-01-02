@@ -1,6 +1,7 @@
 //! The plugin window. Opens a window of the OS, passes what was touched to the contents (view/screen.rs), and draws only what changed.
 //! Whichever format's interface it is used from, only the main thread uses it
 
+pub(crate) mod brought;
 #[cfg(target_os = "macos")]
 pub(crate) mod cocoa;
 pub(crate) mod focus;
@@ -16,13 +17,14 @@ use crate::runtime::sounds::{Now, Refusal, Sound, Values, has_rows};
 use crate::runtime::wire::Watch;
 use crate::view::bar::Want;
 use crate::view::line::at;
-use crate::view::piece::{Key, Phase, Touch};
+use crate::view::piece::{Key, Phase, Touch, Wish};
 #[cfg(any(windows, target_os = "macos", test))]
 use crate::view::screen::aloud::{Aloud, Told};
 use crate::view::screen::{Act, Screen};
 use crate::view::sheet::{DARK, LIGHT};
 #[cfg(target_os = "macos")]
 use cocoa::Surface;
+use brought::Brought;
 use focus::{Do, Home, Keys, Turn};
 use std::ffi::{CStr, c_void};
 #[cfg(any(windows, target_os = "macos", test))]
@@ -133,6 +135,8 @@ pub(crate) struct Window {
     taps: u32,
     whole: bool, // draw everything again
     keys: Keys,  // where the keys of the keyboard go
+    files: Option<u32>, // the news about the files that are shown. None: nothing yet
+    no_window: bool,    // the OS could not open its window for choosing a file
     #[cfg(any(windows, target_os = "macos", test))]
     pub aloud: Arc<Aloud>, // what a screen reader finds
 }
@@ -189,7 +193,7 @@ impl Window {
         let own = screen.natural();
         let chosen = it.zoom().unwrap_or(1.0).clamp(ui.zoom.0, ui.zoom.1);
         let size = (screen.width as u32, screen.height as u32);
-        let mut window = Window { _built, screen, own, zoom: 1.0, chosen, size, dots: 1.0, surface: None, values, watch: None, last: None, pace: Pace::default(), pressed: None, taps: 0, whole: true, keys: Keys::Out, #[cfg(any(windows, target_os = "macos", test))] aloud: Arc::default() };
+        let mut window = Window { _built, screen, own, zoom: 1.0, chosen, size, dots: 1.0, surface: None, values, watch: None, last: None, pace: Pace::default(), pressed: None, taps: 0, whole: true, keys: Keys::Out, files: None, no_window: false, #[cfg(any(windows, target_os = "macos", test))] aloud: Arc::default() };
         // Until the host tells it, the scale the user chose in the OS
         if !window.scale(Surface::scale().unwrap_or(1.0)) {
             window.lay_out();
@@ -263,13 +267,16 @@ impl Window {
 
     /// Opens inside the host's window `parent`. Not visible yet
     pub(crate) fn attach(&mut self, parent: usize, beat: Beat) -> Result<(), String> {
-        let surface = Surface::open(parent, self.size.0, self.size.1, beat).map_err(|why| why.to_string())?;
+        let mut surface = Surface::open(parent, self.size.0, self.size.1, beat).map_err(|why| why.to_string())?;
         #[cfg(any(windows, target_os = "macos"))]
         {
             self.aloud = Arc::default();
             self.aloud.tell(self.screen.aloud());
             self.aloud.news();
             surface.lend(self.aloud.clone());
+        }
+        if !self.screen.face.info().files.is_empty() {
+            surface.welcome_files().map_err(|why| why.to_string())?;
         }
         self.surface = Some(surface);
         Ok(())
@@ -366,7 +373,8 @@ impl Window {
                 self.values[*i] = *x;
             }
         }
-        self.sounds(it, &mut acts);
+        self.sounds(it, &mut surface, &mut acts);
+        self.files(it, &mut surface);
         if let Some(watch) = &mut self.watch {
             self.screen.hear(watch.read(seconds));
         } else {
@@ -396,7 +404,7 @@ impl Window {
     // ---- The sounds with names ----
 
     /// Does what was asked about the sounds, and shows which one it is now
-    fn sounds(&mut self, it: &Instance, acts: &mut Vec<Act>) {
+    fn sounds(&mut self, it: &Instance, surface: &mut Surface, acts: &mut Vec<Act>) {
         let info = it.info();
         for want in self.screen.wants() {
             match want {
@@ -436,6 +444,9 @@ impl Window {
                     let whole = (self.values.clone(), it.kept(&now));
                     now.copy(whole);
                 }
+                Want::File(i, Wish::Choose) => surface.choose_file(i, info.files[i].name),
+                Want::File(i, Wish::Accept) => it.accept(i),
+                Want::File(i, Wish::Clear) => it.choose(i, None),
                 Want::Save(name) => {
                     let mut now = it.sounds();
                     let kept = it.kept(&now);
@@ -448,6 +459,29 @@ impl Window {
         let now = it.sounds();
         self.screen.side(now.second);
         self.screen.name(&now.sound.name, now.is_changed(info, |i| self.values[i], &it.kept(&now)));
+    }
+    /// Hands over the files that were dropped or chosen, and shows how it is with them
+    fn files(&mut self, it: &Instance, surface: &mut Surface) {
+        let Some(files) = it.files() else { return };
+        for one in surface.brought() {
+            let (which, path) = match one {
+                Brought::Dropped { x, y, path } => (self.screen.file_at(self.screen.place(x, y)), path),
+                Brought::Chosen(which, path) => (Some(which), path),
+                Brought::Failed => {
+                    (self.no_window, self.files) = (true, None);
+                    continue;
+                }
+            };
+            if let Some(which) = which {
+                it.choose(which, Some(&path));
+            }
+        }
+        it.tend_files();
+        let news = files.news();
+        if self.files.replace(news) == Some(news) {
+            return;
+        }
+        files.show(self.no_window, |i, shown| self.screen.file(i, shown));
     }
     fn load(&mut self, it: &Instance, sound: Sound, acts: &mut Vec<Act>) {
         match Now::read(it.info(), &sound) {

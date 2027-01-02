@@ -3,7 +3,7 @@
 use std::ffi::{c_char, c_int, c_void};
 
 /// Used as the name of an extension in CLAP, and as a 16-byte number in VST3. When its form changes, give it another name, also of 16 characters
-pub const INSPECTOR: &[u8; 16] = b"volund.inspect.9";
+pub const INSPECTOR: &[u8; 16] = b"volund.inspect.A";
 /// The most knobs one part moves: an equalizer of 8 bands has 3 for each
 pub const MOVED: usize = 24;
 
@@ -32,6 +32,8 @@ pub struct Inspector {
     pub press: unsafe extern "C" fn(this: *mut c_void, index: c_int),
     /// The buttons the product has asked about even once since it was made. One bit each
     pub heeded: unsafe extern "C" fn(this: *mut c_void) -> u32,
+    /// Puts these bytes, a WAV, into every `[[file]]`, as if the user had chosen it. With `all` = 0, only into those a project that was loaded has a file for
+    pub lend: unsafe extern "C" fn(this: *mut c_void, data: *const u8, size: usize, all: c_int),
 }
 
 /// The size of the screen (pixels)

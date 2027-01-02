@@ -197,6 +197,7 @@ fn made(curve: &Curve, wide: f32) -> String {
         }
         Curve::Keyboard => format!("{HOME}::keyboard({wide:?})"),
         Curve::Compare => format!("{HOME}::compare()"),
+        Curve::File(i) => format!("volund::glue::file::file({i}, {wide:?})"),
     }
 }
 
@@ -313,6 +314,14 @@ pub fn code(project: &Project, lock: &Lock) -> String {
     let held: String = project.saved.iter().map(|s| format!("            visit(self.{}.held());\n", member(&s.id))).collect();
     let held = if held.is_empty() { held } else { format!("        fn saved(&mut self, visit: &mut dyn FnMut(&mut volund::glue::Held)) {{\n{held}        }}\n") };
 
+    let files: String = project.files.iter().map(|f| format!("                volund::glue::FileInfo {{ id: {:?}, name: {:?}, max_mb: {} }},\n", f.id, f.name, f.max_mb)).collect();
+    let papers = project.files.iter().map(|f| {
+        format!("    /// The file {}, which the user chooses. Read it with `p.{1}.now()`\n    pub {1}: volund::File,\n", f.name, member(&f.id))
+    });
+    let blank = project.files.iter().map(|f| format!("                {}: volund::File::empty(),\n", member(&f.id)));
+    let handed: String = project.files.iter().map(|f| format!("            visit(&mut self.{});\n", member(&f.id))).collect();
+    let handed = if handed.is_empty() { handed } else { format!("        fn files(&mut self, visit: &mut dyn FnMut(&mut volund::File)) {{\n{handed}        }}\n") };
+
     let outs = project.outputs.iter().map(|port| {
         format!("    /// The output {}. Give it sound with `b.add_to(&p.{1}, i, [l, r])`\n    pub {1}: volund::Output,\n", port.name, member(&port.id))
     });
@@ -371,6 +380,8 @@ const _: () = {{
 {actions}            ],
             saved: &[
 {saved}            ],
+            files: &[
+{files}            ],
             pages: &[
 {pages}            ],
             sounds: &[
@@ -397,7 +408,7 @@ const _: () = {{
         }}
         fn each(&mut self, visit: &mut dyn FnMut(Seat<'_>)) {{
 {seats}{unused}        }}
-{held}    }}
+{held}{handed}    }}
 {foreign}}};
 ",
         no_input = *instrument || *silent,
@@ -406,7 +417,7 @@ const _: () = {{
         toml = project::FILE,
         record = lock::FILE,
         enums = choices(&steps),
-        fields = all(&field) + &more.chain(buttons).chain(numbers).chain(outs).chain(keys).collect::<String>(),
+        fields = all(&field) + &more.chain(buttons).chain(numbers).chain(papers).chain(outs).chain(keys).collect::<String>(),
         guard = guard(project),
         indexes = choices(&index),
         au_type = lock.id("au_type"),
@@ -416,7 +427,7 @@ const _: () = {{
         vst3 = vst3.join(", "),
         pages = pages.collect::<String>(),
         auto_pages = project.auto_pages,
-        news = all(&|p| format!("                {}: volund::{}::new({}),\n", member(&p.id), kind(p), slot(p).unwrap_or_default())) + &makes.chain(made).chain(shelves).chain(doors).collect::<String>(),
+        news = all(&|p| format!("                {}: volund::{}::new({}),\n", member(&p.id), kind(p), slot(p).unwrap_or_default())) + &makes.chain(made).chain(shelves).chain(blank).chain(doors).collect::<String>(),
         foreign = foreign(project, &own),
         sidechains = ports(&project.sidechains),
         outputs = ports(&project.outputs),
