@@ -295,6 +295,6 @@ The checks cannot tell that a parameter works the wrong way round or differently
 
 ## 8. What does not work yet
 
-- A window in HTML (`ui.engine` can be written but does nothing), a part that plays samples, 3 or more channels, 64-bit audio, the recording switch (`audio.live`), and short names for control surfaces (`param.short`). A way to load a file from the window and hand it to the audio thread. Write what you need yourself.
+- A window in HTML (`ui.engine` can be written but does nothing), a DSP part that plays samples (the template `sampler` has the code for one in the product), 3 or more channels, 64-bit audio, the recording switch (`audio.live`), and short names for control surfaces (`param.short`). Write what you need yourself.
 - AAX, signing, distribution and license activation (`[sign]`, `[ship]`, `[license]`), and the connection to the user's own AI (`[ai]`). The commands `live`, `mcp`, `seal` and `ship`. The checks S15, P05, R02 to R04, U01, U03, U05, U06, and F04 to F05.
 - The results have not been tried in a DAW on Windows or macOS yet (AU has not been tried in any DAW). Before you give a product to anyone, run `volund temper` on that OS.
