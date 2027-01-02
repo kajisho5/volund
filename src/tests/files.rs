@@ -8,7 +8,7 @@ use crate::runtime::files::{Place, State};
 use crate::runtime::hash::sha256;
 use crate::runtime::core::make;
 use crate::runtime::engine::{Engine, Io};
-use crate::runtime::instance::{ASK_DIRTY, Instance, Product, Stage};
+use crate::runtime::instance::{Instance, Product, Stage};
 use crate::runtime::replay::{Plan, Use};
 use crate::runtime::wire::News;
 use crate::view::bar::Want;
@@ -351,6 +351,7 @@ fn files_while_one_is_read() {
 #[cfg(unix)]
 #[test]
 fn files_saved_too_early() {
+    use crate::runtime::instance::ASK_DIRTY;
     for plays in [true, false] {
         let (folder, mut rig) = (Folder::new(), stand());
         let slow = Slow::new(&folder);
