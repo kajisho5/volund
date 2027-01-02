@@ -49,6 +49,7 @@ impl Desk {
                 }
                 Act::Free(i) => assert_eq!(held.take(), Some(i)),
                 Act::Press(_) => unreachable!("the sample has no buttons"),
+                Act::Play(..) => unreachable!("the sample has no keyboard"),
                 Act::Fill => unreachable!("only the window hands over sounds"),
             }
         }

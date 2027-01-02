@@ -415,6 +415,27 @@ impl Window {
                     let before = it.sounds().back(info);
                     before.into_iter().for_each(|(values, numbers)| self.turn_to(it, &values, numbers, acts));
                 }
+                Want::Side(second) => {
+                    let mut now = it.sounds();
+                    let whole = (self.values.clone(), it.kept(&now));
+                    let other = now.switch(info, second, whole);
+                    drop(now);
+                    let Some((values, numbers)) = other else { continue };
+                    let mut moves = Vec::new();
+                    self.turn_to(it, &values, numbers, &mut moves);
+                    // all of them at once, as if many fingers did it: a host that joins what overlaps has one step to undo
+                    moves.sort_by_key(|act| match act {
+                        Act::Grab(_) => 0,
+                        Act::Free(_) => 2,
+                        _ => 1,
+                    });
+                    acts.extend(moves);
+                }
+                Want::Copy => {
+                    let mut now = it.sounds();
+                    let whole = (self.values.clone(), it.kept(&now));
+                    now.copy(whole);
+                }
                 Want::Save(name) => {
                     let mut now = it.sounds();
                     let kept = it.kept(&now);
@@ -425,6 +446,7 @@ impl Window {
             }
         }
         let now = it.sounds();
+        self.screen.side(now.second);
         self.screen.name(&now.sound.name, now.is_changed(info, |i| self.values[i], &it.kept(&now)));
     }
     fn load(&mut self, it: &Instance, sound: Sound, acts: &mut Vec<Act>) {

@@ -104,10 +104,14 @@ impl Plugin {
                 Act::Turn(i, x) => it.turn(i, x),
                 Act::Free(i) => it.hold(i, false),
                 Act::Press(i) => it.press(i),
+                Act::Play(key, force) => it.finger(key, force),
                 Act::Fill => it.fill(),
             }
         }
         self.serve();
+        if acts.iter().any(|act| matches!(act, Act::Play(..))) {
+            self.wake();
+        }
         // SAFETY: received from the host in init()
         if let Some(flush) = unsafe { self.known().params.as_ref() }.and_then(|x| x.request_flush) {
             // SAFETY: the same

@@ -3,7 +3,7 @@
 use crate::header;
 use crate::lock::{self, Lock};
 use crate::names::{member, step_name, type_name};
-use crate::project::{self, Action, Param, Place, Port, Project, Put, Readout};
+use crate::project::{Band, Curve, Q, SHAPES, self, Action, Param, Place, Port, Project, Put, Readout};
 use volund::glue::fingerprint;
 use volund::glue::gauge::{self, Reads};
 use volund::glue::look::{self, Look};
@@ -176,6 +176,30 @@ fn ports(list: &[Port]) -> String {
     all.join(", ")
 }
 
+/// The code that makes a curve
+fn made(curve: &Curve, wide: f32) -> String {
+    const HOME: &str = "volund::glue::curve";
+    match curve {
+        Curve::Eq(bands) => {
+            let bands = bands.iter().map(|Band { shape, hz, gain, q }| {
+                let bend = SHAPES.iter().find(|known| known.0 == *shape).map_or("Bell", |known| known.1);
+                let q = match q {
+                    Q::Fixed(q) => format!("Fixed({:?})", *q as f32),
+                    Q::Knob(i) => format!("Knob({i})"),
+                };
+                format!("{HOME}::Band {{ bend: {HOME}::Bend::{bend}, hz: {hz}, gain: {gain:?}, q: {HOME}::Width::{q} }}")
+            });
+            format!("{HOME}::eq(knobs, &[{}], {wide:?})", bands.collect::<Vec<_>>().join(", "))
+        }
+        Curve::Compressor { knee } => format!("{HOME}::compressor(knobs, {knee:?})"),
+        Curve::Envelope([attack, decay, sustain, release]) => {
+            format!("{HOME}::envelope(knobs, {HOME}::Stages {{ attack: {attack:?}, decay: {decay:?}, sustain: {sustain:?}, release: {release:?} }}, {wide:?})")
+        }
+        Curve::Keyboard => format!("{HOME}::keyboard({wide:?})"),
+        Curve::Compare => format!("{HOME}::compare()"),
+    }
+}
+
 /// Where one part of the window goes
 fn put(place: &Place, number: &dyn Fn(&str) -> i64) -> String {
     let Place { what, at: (x, y), scale, width, page } = place;
@@ -189,6 +213,11 @@ fn put(place: &Place, number: &dyn Fn(&str) -> i64) -> String {
         Put::Own { path, params, readout } => {
             let params: Vec<_> = params.iter().map(|id| number(id)).collect();
             format!("Own(volund::glue::OwnInfo {{ name: {path:?}, make: crate::{path}, params: &{params:?}, readout: {readout:?} }})")
+        }
+        Put::Curve { curve, params, readout } => {
+            let params: Vec<_> = params.iter().map(|id| number(id)).collect();
+            let wide = curve.widths().map_or(0.0, |widths| width.map_or(widths.0, |width| width as f32));
+            format!("Own(volund::glue::OwnInfo {{ name: \"volund.{}\", make: |{}| {}, params: &{params:?}, readout: {readout:?} }})", curve.name(), if params.is_empty() { "_" } else { "knobs" }, made(curve, wide))
         }
     };
     format!("                volund::glue::PlaceInfo {{ what: volund::glue::What::{what}, at: ({x:?}, {y:?}), scale: {scale:?}, width: {width:?}, page: {page:?} }},\n")

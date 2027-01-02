@@ -2,9 +2,10 @@
 //! While no window is watching, nothing is copied. Peaks and frequencies are all computed on the side of the window
 
 use crate::effect::GRID;
-use crate::glue::{PluginInfo, Reading};
+use crate::glue::{OwnInfo, PluginInfo, Reading};
 use crate::runtime::atom::{AtomicU32, AtomicU64, fence};
 use crate::runtime::core::readings;
+use crate::runtime::keys::Lit;
 use std::sync::atomic::Ordering;
 use std::sync::{Arc, OnceLock};
 
@@ -75,6 +76,8 @@ impl Ring {
 /// The wire of one plugin, from the sound to the window
 pub(crate) struct Wire {
     readings: Vec<Reading>, // the values the product shows, in the order of slot
+    lights: bool,           // whether the window shows the keys that are held
+    lit: [AtomicU32; 4],    // those keys. Each number is right by itself, so they need not arrive together
     hears: [bool; 2],       // whether the sound coming in and the sound going out are used
     eyes: AtomicU32,        // the number of windows watching
     rate: AtomicU32,        // the bits of an f32
@@ -83,15 +86,16 @@ pub(crate) struct Wire {
 }
 
 impl Wire {
-    /// None if there are no values to show in the window
+    /// None if the window shows neither values nor anything that depends on the sample rate
     pub(crate) fn new(info: &PluginInfo) -> Option<Arc<Self>> {
         // slots are numbered in order from 0
         let of = |slot| readings(info).find(|r| r.slot() == Some(slot));
         let count = readings(info).count();
         let readings = (0..count).map_while(of).collect();
         let hears = [Reading::Input, Reading::Output].map(|sound| info.readouts.iter().any(|r| r.reading == sound || r.reading == Reading::Change));
-        (count > 0).then(|| {
-            Arc::new(Wire { readings, hears, eyes: AtomicU32::new(0), rate: AtomicU32::new(48000.0_f32.to_bits()), late: AtomicU32::new(0), rings: OnceLock::new() })
+        let lights = info.notes && info.ui.has(OwnInfo::plays);
+        (count > 0 || lights || info.ui.has(OwnInfo::needs_rate)).then(|| {
+            Arc::new(Wire { readings, hears, lights, lit: Default::default(), eyes: AtomicU32::new(0), rate: AtomicU32::new(48000.0_f32.to_bits()), late: AtomicU32::new(0), rings: OnceLock::new() })
         })
     }
     /// Before the audio thread starts
@@ -114,6 +118,14 @@ impl Wire {
     #[cfg(test)]
     pub(crate) fn reading(&self, slot: usize) -> Reading {
         self.readings[slot]
+    }
+    /// Whether the window shows the keys that are held
+    #[inline]
+    pub(crate) fn lights(&self) -> bool {
+        self.lights
+    }
+    pub(crate) fn light(&self, keys: Lit) {
+        self.lit.iter().zip(keys).for_each(|(to, now)| to.store(now, Ordering::Relaxed));
     }
     /// Carries sound. `which` is 0 for the sound coming in and 1 for the sound going out
     pub(crate) fn hear(&self, which: usize, left: &[f32], right: &[f32]) {
@@ -153,6 +165,8 @@ pub(crate) struct News {
     pub sound: [[Vec<f32>; 2]; 2],
     /// The values the product showed, for each slot, in the order of the cells. NaN means as before
     pub shown: Vec<Vec<f32>>,
+    /// The keys that are held
+    pub lit: Lit,
 }
 
 impl Watch {
@@ -164,6 +178,9 @@ impl Watch {
             [of(wire.hears[0], SOUND), of(wire.hears[1], SOUND), of(count > 0, SOUND / GRID * count)]
         });
         let from = rings.each_ref().map(|ring| ring.done.load(Ordering::Acquire));
+        if !wire.is_watched() {
+            wire.light(Lit::default()); // from an earlier window. What is held now comes with the next block
+        }
         wire.eyes.fetch_add(1, Ordering::Release);
         let news = News { shown: vec![Vec::new(); count], ..News::default() };
         Watch { wire: Arc::clone(wire), from, raw: Vec::new(), more: Vec::new(), news, idle: 0.0 }
@@ -173,6 +190,7 @@ impl Watch {
     pub(crate) fn read(&mut self, seconds: f32) -> &News {
         let Watch { wire, from, raw, more, news, idle } = self;
         news.rate = f32::from_bits(wire.rate.load(Ordering::Relaxed));
+        news.lit = wire.lit.each_ref().map(|keys| keys.load(Ordering::Relaxed));
         news.late = wire.late.load(Ordering::Relaxed) as usize;
         news.shown.iter_mut().chain(news.sound.iter_mut().flatten()).for_each(Vec::clear);
         let Some(rings) = wire.rings.get() else { return news };

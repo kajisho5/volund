@@ -9,6 +9,7 @@ pub(crate) mod denormals;
 pub(crate) mod desk;
 pub(crate) mod engine;
 pub(crate) mod feet;
+pub(crate) mod fingers;
 pub(crate) mod frame;
 pub(crate) mod hint;
 pub(crate) mod inspect;

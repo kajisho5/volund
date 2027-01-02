@@ -24,7 +24,9 @@ mod math;
 mod figure;
 mod foreign;
 mod order;
+mod curve;
 mod place;
+mod played;
 mod plate;
 mod blueprint;
 mod button;
@@ -441,7 +443,8 @@ struct Desk {
     host: abi::Host,
     restarts: AtomicUsize,
     callbacks: AtomicUsize,
-    dirty: AtomicUsize, // how many times it was told that the project has changed
+    dirty: AtomicUsize,
+    wakes: AtomicUsize, // how many times it was told that the project has changed
     log: Mutex<String>,
 }
 impl Desk {
@@ -644,12 +647,16 @@ impl Rig {
             // SAFETY: the same
             unsafe { Desk::of(host) }.callbacks.fetch_add(1, Ordering::Relaxed);
         }
+        unsafe extern "C" fn wake(host: *const abi::Host) {
+            // SAFETY: the same
+            unsafe { Desk::of(host) }.wakes.fetch_add(1, Ordering::Relaxed);
+        }
         let (name, empty, version) = (c"Unit".as_ptr(), c"".as_ptr(), abi::VERSION);
         let host = abi::Host {
             version, data: null_mut(), name, vendor: empty, url: empty, host_version: c"1".as_ptr(), get_extension: Some(extension),
-            request_restart: Some(restart), request_process: None, request_callback: Some(callback),
+            request_restart: Some(restart), request_process: Some(wake), request_callback: Some(callback),
         };
-        let desk = Box::into_raw(Box::new(Desk { host, restarts: AtomicUsize::new(0), callbacks: AtomicUsize::new(0), dirty: AtomicUsize::new(0), log: Mutex::default() }));
+        let desk = Box::into_raw(Box::new(Desk { host, restarts: AtomicUsize::new(0), callbacks: AtomicUsize::new(0), dirty: AtomicUsize::new(0), wakes: AtomicUsize::new(0), log: Mutex::default() }));
         let factory = factory_of(all);
         // SAFETY: factory is always there. desk lives longer than the plugin. The same holds everywhere in this function
         let plugin = unsafe {

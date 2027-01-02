@@ -140,6 +140,7 @@ pub(crate) struct Engine {
     replay: Option<Box<Replay>>, // the replay memory. Light products do not use it
     wire: Option<Arc<Wire>>,     // the wire that carries sound and values to the window
     watched: bool,               // whether the window watches this block
+    lasts: bool,                 // whether this block has any length
     sends: bool,                 // whether the product sends notes
     sent: bool,                  // whether there are any that the host has not been told yet
     silent: bool,                // no sound comes out of the product, only notes. Then `sends` holds too, and with it `careful`
@@ -194,7 +195,7 @@ impl Engine {
             grid_quiet: true, side_on: false, sounded: false, broken: false, cut: false, placed: false, trusted: true,
             bar: 0.0, song: 0, count: -1, transport: Transport::default(), stale: false, tail: 0.0, tail_tempo: 0.0, faults: 0,
             rows: Rows([[0.0; GRID]; MAX_CHANNELS * 2]), spare: Spare([[0.0; GRID]; MAX_CHANNELS]), replay: None,
-            wire: None, watched: false, sends: info.sends, sent: false, silent: info.silent, more, careful: false, drop, presses: vec![0; info.actions.len()].into(), pressing: false, handed: false,
+            wire: None, watched: false, lasts: false, sends: info.sends, sent: false, silent: info.silent, more, careful: false, drop, presses: vec![0; info.actions.len()].into(), pressing: false, handed: false,
             keys: info.notes.then(Keys::new), touches: (info.notes && info.mpe).then(|| Box::new(Touches::new())), feet: (info.notes && info.pedals).then(Default::default), notes: Vec::with_capacity(if info.notes { NOTES + 1 + MOST } else { 0 }), noted: false, sounding: 0,
             #[cfg(test)]
             short: [0; 2],
@@ -396,6 +397,16 @@ impl Engine {
         }
         self.count_sounding();
         self.noted = !self.notes.is_empty();
+        if self.watched {
+            self.light();
+        }
+    }
+    /// Shows the keys that are held in the window
+    #[inline(never)]
+    fn light(&self) {
+        if let (Some(wire), Some(keys)) = (self.wire.as_ref().filter(|wire| wire.lights()), &self.keys) {
+            wire.light(keys.held());
+        }
     }
     fn count_sounding(&mut self) {
         let feet = self.feet.as_ref().filter(|_| self.state == State::Running).map_or(0, |feet| feet.holding());
@@ -433,6 +444,7 @@ impl Engine {
         if let Some(keys) = &mut self.keys {
             keys.all(event, self.state == State::Bypassed);
             self.noted = false;
+            self.light();
         }
         if let Some(sender) = self.core.sender() {
             sender.forget();
@@ -1087,6 +1099,7 @@ impl Engine {
         }
         if phase + frames == GRID {
             wire.show(|i| self.shown(i));
+            self.light(); // for a window that was opened while keys are held
         }
     }
     /// A value the product showed in the window. None if the sound of the product is not coming out
@@ -1156,8 +1169,12 @@ impl Engine {
             self.sent = sender.has_news();
         }
     }
+    pub(crate) fn has_length(&self) -> bool {
+        self.lasts
+    }
     pub(crate) fn begin_block(&mut self, frames: usize) {
         self.sounded = false;
+        self.lasts = frames > 0;
         self.watched = self.wire.as_ref().is_some_and(|wire| wire.is_watched());
         self.careful = self.watched | self.sends | self.more.is_some();
         if self.sends {

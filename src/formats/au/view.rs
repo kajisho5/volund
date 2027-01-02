@@ -61,6 +61,7 @@ impl Au {
                 }
                 Act::Free(i) => self.tell(i, abi::END_GESTURE),
                 Act::Press(i) => self.it().press(i),
+                Act::Play(key, force) => self.it().finger(key, force),
                 Act::Fill => self.it().fill(),
             }
         }

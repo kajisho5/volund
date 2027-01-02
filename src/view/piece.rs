@@ -69,6 +69,24 @@ pub struct Change<'a> {
     pub late: usize,
 }
 
+#[doc(hidden)]
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Host {
+    pub rate: f32,
+    pub lit: [u32; 4],  // the keys that are held
+    pub second: bool,   // B is heard, and not A
+}
+#[doc(hidden)]
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Ask {
+    /// A key, and how hard it is pressed. None: it is released
+    Play(u8, Option<f32>),
+    /// Hear A (false) or B (true)
+    Side(bool),
+    /// Make the other one the same as what is heard
+    Copy,
+}
+
 pub trait Piece: Send {
     /// Width and height at 100 %
     fn size(&self) -> (f32, f32);
@@ -85,6 +103,22 @@ pub trait Piece: Send {
     }
     fn touch(&mut self, touch: &Touch) {
         let _ = touch;
+    }
+    /// For the parts of VOLUND itself: what they know without a readout
+    #[doc(hidden)]
+    fn told(&mut self, host: &Host) {
+        let _ = host;
+    }
+    /// For the parts of VOLUND itself: what they want besides moving knobs. Asked after each touch and key, until there is nothing more
+    #[doc(hidden)]
+    fn ask(&mut self) -> Option<Ask> {
+        None
+    }
+    /// Pressed twice in a row at that place. Without an answer (false), every parameter of the part goes back to its default and `reset()` is called.
+    /// A part that puts back only what is there does so itself and returns true. `values()` is asked afterwards, as after a touch
+    fn twice(&mut self, at: Point) -> bool {
+        let _ = at;
+        false
     }
     /// true if it took the key. For keys it does not use, returns false and leaves them to others
     fn key(&mut self, key: Key, fine: bool) -> bool {

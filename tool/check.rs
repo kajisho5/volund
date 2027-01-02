@@ -111,7 +111,7 @@ fn look_for_forgotten(product: &Project, report: &mut Report) {
         let on_page = product.places.is_empty() && product.pages.iter().any(|page| page.params.contains(id));
         let is_put = product.places.iter().any(|place| match &place.what {
             Put::Param(own) => own == id,
-            Put::Own { params, .. } => params.contains(id),
+            Put::Own { params, .. } | Put::Curve { params, .. } => params.contains(id),
             _ => false,
         });
         on_page || is_put || product.hidden.contains(id) || (id == "volund.bypass" && product.places.is_empty())

@@ -3,11 +3,8 @@
 use crate::glue::{OwnInfo, ParamInfo, PluginInfo};
 use crate::runtime::instance::shielded;
 use crate::view::line::{Area, Point, at};
-use crate::view::piece::{Change, Key, Piece, Sound, Touch};
+use crate::view::piece::{Ask, Change, Host, Key, Piece, Sound, Touch};
 use crate::view::sheet::{ALARM, FAINT, NAME, Sheet, Side, THIN};
-
-/// The most knobs one part can move
-pub const MOST: usize = 16;
 
 /// A parameter that a part of your own moves (`params` of a `[[place]]`). Its values run from 0 to 1, like the way of a knob
 #[derive(Clone, Copy, Debug)]
@@ -117,6 +114,11 @@ impl Piece for Careful {
         self.with(|piece| piece.touch(touch));
         self.keep();
     }
+    fn twice(&mut self, at: Point) -> bool {
+        let used = self.with(|piece| piece.twice(at));
+        self.keep();
+        used
+    }
     fn key(&mut self, key: Key, fine: bool) -> bool {
         let used = self.with(|piece| piece.key(key, fine));
         self.keep();
@@ -128,6 +130,12 @@ impl Piece for Careful {
     }
     fn values(&self) -> &[f32] {
         &self.values
+    }
+    fn told(&mut self, host: &Host) {
+        self.with(|piece| piece.told(host));
+    }
+    fn ask(&mut self) -> Option<Ask> {
+        self.with(|piece| piece.ask())
     }
     fn hear(&mut self, sound: &Sound) {
         self.with(|piece| piece.hear(sound));

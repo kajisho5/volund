@@ -34,14 +34,14 @@
 <g transform="translate(406 92)scale(0.013)" fill="currentColor"><use href="#n24" x="0"/><use href="#n20" x="610"/><use href="#n16" x="1219"/></g>
 <g transform="translate(20 136)scale(0.015)" fill="currentColor"><use href="#b54" x="0"/><use href="#b51" x="676"/><use href="#b52" x="1304"/><use href="#b19" x="1888"/></g>
 <text x="234" y="136" font-size="13" font-weight="400" text-anchor="end" fill="currentColor" fill-opacity="0.6">つまみは止まっている</text>
-<path d="M250 131.5H525.1" stroke="currentColor" stroke-width="6"/>
-<g transform="translate(537 136)scale(0.013)" fill="currentColor"><use href="#n17" x="0"/><use href="#n12" x="610"/><use href="#n22" x="820"/><use href="#n17" x="1430"/><use href="#n16" x="2039"/></g>
+<path d="M250 131.5H526.8" stroke="currentColor" stroke-width="6"/>
+<g transform="translate(539 136)scale(0.013)" fill="currentColor"><use href="#n17" x="0"/><use href="#n12" x="610"/><use href="#n22" x="820"/><use href="#n18" x="1430"/><use href="#n16" x="2039"/></g>
 <text x="234" y="162" font-size="13" font-weight="400" text-anchor="end" fill="currentColor" fill-opacity="0.6">つまみが動いている</text>
-<path d="M250 157.5H625.9" stroke="currentColor" stroke-width="6"/>
-<g transform="translate(638 162)scale(0.013)" fill="currentColor"><use href="#n18" x="0"/><use href="#n12" x="610"/><use href="#n18" x="820"/><use href="#n16" x="1430"/><use href="#n16" x="2039"/></g>
+<path d="M250 157.5H628.5" stroke="currentColor" stroke-width="6"/>
+<g transform="translate(640 162)scale(0.013)" fill="currentColor"><use href="#n18" x="0"/><use href="#n12" x="610"/><use href="#n18" x="820"/><use href="#n17" x="1430"/><use href="#n21" x="2039"/></g>
 <text x="234" y="188" font-size="13" font-weight="400" text-anchor="end" fill="currentColor" fill-opacity="0.6">無音</text>
-<path d="M250 183.5H396.1" stroke="currentColor" stroke-width="1.2"/>
-<g transform="translate(408 188)scale(0.013)" fill="currentColor"><use href="#n24" x="0"/><use href="#n21" x="610"/><use href="#n21" x="1219"/></g>
+<path d="M250 183.5H397.8" stroke="currentColor" stroke-width="1.2"/>
+<g transform="translate(410 188)scale(0.013)" fill="currentColor"><use href="#n24" x="0"/><use href="#n22" x="610"/><use href="#n21" x="1219"/></g>
 <g transform="translate(20 232)scale(0.015)" fill="currentColor"><use href="#b33" x="0"/><use href="#b53" x="693"/></g>
 <text x="234" y="232" font-size="13" font-weight="400" text-anchor="end" fill="currentColor" fill-opacity="0.6">つまみは止まっている</text>
 <path d="M250 227.5H646.4" stroke="currentColor" stroke-width="6"/>

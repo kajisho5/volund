@@ -170,6 +170,14 @@ impl Plugin {
             self.ask();
         }
     }
+    /// The host may have stopped asking for sound, because nothing was to be heard
+    fn wake(&self) {
+        // SAFETY: host lives until the plugin goes away
+        if let Some(request) = unsafe { &*self.host }.request_process {
+            // SAFETY: the same
+            unsafe { request(self.host) };
+        }
+    }
     #[cold]
     fn ask(&self) {
         // SAFETY: host lives until the plugin goes away
@@ -722,7 +730,7 @@ static PARAMS: abi::Params = abi::Params {
                         me.turn(&mut sound.stage, param, value);
                     }
                 }
-                sound.stage.follow(&me.unit.it);
+                sound.stage.follow(&me.unit.it, false);
                 me.send_writes(&mut sound.stage, to, 0);
             }
         }

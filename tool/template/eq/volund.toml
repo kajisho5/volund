@@ -114,3 +114,40 @@ id   = "spectrum"
 name = "Spectrum"
 kind = "output"
 look = "spectrum"
+
+[ui] # {{窓は、下の [[place]] のとおりに並ぶ|the window is laid out by the [[place]] below}}
+size = [784, 442]
+
+[[place]]
+id = "volund.title"
+at = [28, 18]
+width = 236
+
+[[place]]
+id = "volund.sounds"
+at = [280, 14]
+width = 224
+
+[[place]]
+id = "volund.bypass"
+at = [658, 14]
+
+[[place]] # {{指で動かす曲線。点を引くと、周波数と量が同時に動く|a curve to drag: a point moves the frequency and the amount at once}}
+look    = "eq"
+at      = [28, 56]
+readout = "spectrum"
+bands   = [
+  { shape = "low-cut",    hz = "cut" },
+  { shape = "low-shelf",  hz = "low.hz",     gain = "low.gain" },
+  { shape = "bell",       hz = "lowmid.hz",  gain = "lowmid.gain",  q = "lowmid.q" },
+  { shape = "bell",       hz = "highmid.hz", gain = "highmid.gain", q = "highmid.q" },
+  { shape = "high-shelf", hz = "high.hz",    gain = "high.gain" },
+]
+
+[[place]]
+id = "volund.output"
+at = [28, 312]
+
+[[place]]
+id = "volund.autogain"
+at = [172, 356]

@@ -21,7 +21,7 @@ pub use crate::runtime::state::FORMAT as STATE_FORMAT;
 pub use crate::view::font::unexpected as unexpected_letter;
 pub use crate::view::button::Feel;
 pub use crate::view::parts::{SOUNDS_WIDTH, least, takes_width};
-pub use crate::view::{Area, Point, at, beat, gauge, look, sheet};
+pub use crate::view::{Area, Point, at, beat, curve, gauge, look, sheet};
 use crate::Effect;
 use crate::view::gauge::Gauge;
 use crate::view::look::Look;
@@ -283,10 +283,31 @@ pub enum What {
 #[derive(Clone, Copy, Debug)]
 #[allow(missing_docs)]
 pub struct OwnInfo {
-    pub name: &'static str, // the path written in volund.toml
+    pub name: &'static str, // the path written in volund.toml. For a part of VOLUND, "volund." and its `look`: no path has a dot in it
     pub make: fn(&[Knob]) -> Box<dyn Piece>,
-    pub params: &'static [u32], // the knobs it moves. Up to 16
+    pub params: &'static [u32], // the knobs it moves. Up to 16, and up to 24 for a curve of VOLUND itself
     pub readout: Option<usize>, // what it hears
+}
+impl OwnInfo {
+    /// Whether it draws another picture at another sample rate, even if it hears nothing
+    pub(crate) fn needs_rate(&self) -> bool {
+        self.name == "volund.eq"
+    }
+    /// Whether keys are played in it. Then it shows the keys that are held, too
+    pub(crate) fn plays(&self) -> bool {
+        self.name == "volund.keyboard"
+    }
+    /// Whether the keys of the computer reach it although it moves no knob
+    pub(crate) fn takes_keys(&self) -> bool {
+        self.name == "volund.compare"
+    }
+}
+
+impl UiInfo {
+    /// Whether one of the parts in the window does this
+    pub(crate) fn has(&self, does: impl Fn(&OwnInfo) -> bool) -> bool {
+        self.places.iter().any(|place| matches!(&place.what, What::Own(own) if does(own)))
+    }
 }
 
 /// A value to see whether the generated code still comes from an old `volund.toml` (FNV-1a, 64 bits)

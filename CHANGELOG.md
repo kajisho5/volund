@@ -16,6 +16,8 @@ The first release.
 - Use 36 DSP parts: filters, distortion, compressor, reverb, convolution, linear-phase EQ, echo, pitch, measurement, voices for a synth and more. The sound is the same to the last bit on every system.
 - Get a window made from your parameters, with more than 200 parts to choose from. It has presets, undo of a knob by a double press, a light and a dark look, and names in most languages.
 - Put the window together yourself when you want to: `[[place]]` says where each part goes, and a part of your own can be drawn in Rust, in the product. `volund look --places` writes the window as it is now, to start from.
+- Put a curve in the window that is dragged with the mouse: an equalizer, a compressor or the shape of a note (`look` in a `[[place]]`). It moves your parameters, and the DAW records them as if knobs were turned. The templates `eq` and `compressor` have one.
+- Put a keyboard in the window of an instrument to play it with the mouse. It also shows the notes from the DAW (`look = "keyboard"`; the template `synth` has one). And in any product, compare two states of all its parameters with A and B (`look = "compare"`).
 - See what a knob does: its `help` comes up when the mouse rests on it. Screen readers on Windows and macOS find, read and change everything in the window.
 - Let a single note be bent, pressed and slid while it sounds, from an MPE keyboard or from a line drawn for that note in the DAW (`audio.mpe`). The synth template does it.
 - Let an instrument take care of the pedals itself: how deep the sustain, sostenuto and soft pedals are, the moment the finger really leaves the key, and All Sound Off (`audio.pedals`).

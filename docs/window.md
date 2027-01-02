@@ -148,6 +148,7 @@ Implement `Piece` (`src/view/piece.rs`; in a product, `use volund::draw::*;`). O
 | `draw(to)` | Every frame | Lays out lines and text for how it stands |
 | `set(values)`, `values()` | Only for a part that moves parameters (1.1) | Takes over where they stand, and says where they should go |
 | `reset()` | On a double press, for one | Goes back to the start |
+| `twice(at)` | On a double press, before `reset()` | Puts back only what is there and returns `true`. Otherwise everything goes back |
 | `says()` | When the value is needed in words | Puts the value now into a sentence |
 
 Rules:

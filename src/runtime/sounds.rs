@@ -304,14 +304,27 @@ pub(crate) type Whole = (Vec<f64>, Vec<f32>);
 pub(crate) struct Now {
     pub sound: Sound,
     base: Option<Whole>, // what it was as it was loaded. None if that is not known, because something had changed when the project was saved
-    before: Option<(Sound, Option<Whole>, Whole)>, // the sound, what it was as it was loaded, and what it was in the end
+    before: Option<Before>,
     /// The numbers of a sound that was just chosen, until [`Instance::fill`](crate::runtime::instance::Instance::fill) takes them
     pub fill: Option<Vec<f32>>,
+    /// Is B heard, and not A? Lives as long as the plugin, and is not in the project
+    pub second: bool,
+    other: Option<Side>, // the one that is not heard. None until there is a difference to speak of
+}
+/// The sound, what it was as it was loaded, and what it was in the end
+type Before = (Sound, Option<Whole>, Whole);
+/// A or B, while the other one is heard
+#[derive(Debug)]
+struct Side {
+    sound: Sound,
+    base: Option<Whole>,
+    before: Option<Before>,
+    whole: Whole,
 }
 
 impl Now {
     pub(crate) fn new(info: &PluginInfo) -> Self {
-        Now { sound: Sound::start(), base: Some((info.params.iter().map(ParamInfo::default_host).collect(), defaults(info.saved))), before: None, fill: None }
+        Now { sound: Sound::start(), base: Some((info.params.iter().map(ParamInfo::default_host).collect(), defaults(info.saved))), before: None, fill: None, second: false, other: None }
     }
 
     /// Has a knob moved since it was loaded, or a number of it changed? `kept` is only read if the product has such rows
@@ -323,7 +336,7 @@ impl Now {
 
     /// The project was loaded with these values and numbers
     pub(crate) fn opened(&mut self, info: &PluginInfo, sound: Option<(Sound, bool)>, values: &[f64], kept: &[f32]) {
-        *self = Now::new(info);
+        *self = Now { second: self.second, other: self.other.take(), ..Now::new(info) };
         if let Some((sound, changed)) = sound {
             (self.sound, self.base) = (sound, (!changed).then(|| (values.to_vec(), kept.to_vec())));
         }
@@ -412,7 +425,7 @@ impl Now {
     /// What it would go back to: the name, and whether a knob had moved
     pub(crate) fn way_back(&self, info: &'static PluginInfo) -> Option<(&str, bool)> {
         let (sound, base, (values, numbers)) = self.before.as_ref()?;
-        let then = Now { sound: Sound::start(), base: base.clone(), before: None, fill: None };
+        let then = Now { base: base.clone(), ..Now::new(info) };
         Some((&sound.name, then.is_changed(info, |i| values[i], numbers)))
     }
     /// Goes back. Returns the values and the numbers it had
@@ -420,6 +433,27 @@ impl Now {
         let (sound, base, (values, numbers)) = self.before.take()?;
         (self.sound, self.base) = (sound, base);
         Some((info.params.iter().zip(values).map(|(p, x)| counts(p.id).then_some(x)).collect(), numbers))
+    }
+
+    /// Goes over to A or B. `whole` is how it stands now. Returns the values and the numbers of the other one, None if there is nothing to change:
+    /// at first, B is the same as A
+    pub(crate) fn switch(&mut self, info: &PluginInfo, second: bool, whole: Whole) -> Option<(Values, Vec<f32>)> {
+        if self.second == second {
+            return None;
+        }
+        self.second = second;
+        let now = self.side(whole);
+        let other = self.other.replace(now)?;
+        (self.sound, self.base, self.before) = (other.sound, other.base, other.before);
+        let (values, numbers) = other.whole;
+        Some((info.params.iter().zip(values).map(|(p, x)| counts(p.id).then_some(x)).collect(), numbers))
+    }
+    /// Makes the one that is not heard the same as the one that is
+    pub(crate) fn copy(&mut self, whole: Whole) {
+        self.other = Some(self.side(whole));
+    }
+    fn side(&self, whole: Whole) -> Side {
+        Side { sound: self.sound.clone(), base: self.base.clone(), before: self.before.clone(), whole }
     }
 
     /// Saves it under this name. From now on it is that sound
@@ -430,7 +464,7 @@ impl Now {
         let folder = folder(info).ok_or(io::ErrorKind::NotFound)?;
         write(&folder, &format!("{name}.{KIND}"), written(info, |i| values[i], kept).as_bytes())?;
         // What was before it is done with. From the next sound, this one is what to go back to
-        *self = Now { sound: Sound { from: Origin::User, name: name.into() }, base: Some((values.to_vec(), kept.to_vec())), before: None, fill: None };
+        *self = Now { sound: Sound { from: Origin::User, name: name.into() }, base: Some((values.to_vec(), kept.to_vec())), before: None, fill: None, second: self.second, other: self.other.take() };
         Ok(())
     }
 }

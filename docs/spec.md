@@ -193,13 +193,16 @@ An unknown item is an error, so that a typo is never missed.
 | `ui.engine` | | `auto` | `auto` and `light` are the light window, `web` the free window in a WebView (11.4) |
 | `ui.zoom` | | `[75, 300]` | Lowest and highest scale (%). 100 must be between them |
 | `ui.hidden` | | | Ids of parameters that are not in the window on purpose. They can still be moved in the DAW |
-| `place.id` | ○ | | What goes there: the id of a parameter, a `[[readout]]` or an `[[action]]`, or `volund.title`, `volund.sounds`, `volund.pages` (11.2). Not together with `own` |
-| `place.own` | ○ | | A part of your own: a function in the code of the product, such as `parts::pad`. Not together with `id` |
+| `place.id` | ○ | | What goes there: the id of a parameter, a `[[readout]]` or an `[[action]]`, or `volund.title`, `volund.sounds`, `volund.pages` (11.2). One of `id`, `own` and `look` is needed |
+| `place.own` | ○ | | A part of your own: a function in the code of the product, such as `parts::pad`. Instead of `id` |
+| `place.look` | ○ | | A curve that moves several parameters: `eq`, `compressor` or `envelope`. Or `keyboard`, or `compare` (11.2). Instead of `id` |
+| `place.bands` | | | With `look = "eq"`, required: 1 to 8 bands, each `{ shape, hz, gain, q }` |
+| `place.knobs` | | | With `look = "compressor"` or `"envelope"`, required: which parameter does what |
 | `place.params` | | | With `own`: the ids of the parameters it moves. Up to 16 |
-| `place.readout` | | | With `own`: the id of the `[[readout]]` it hears |
+| `place.readout` | | | With `own`: the id of the `[[readout]]` it hears. With `look = "eq"` or `"compressor"`: the sound it shows |
 | `place.at` | ○ | | `[left, top]` in pixels at 100 %, 0 to 4000. For a meter, the top left of its name |
 | `place.scale` | | `1.0` | How many times as large. 0.5 to 4 |
-| `place.width` | | what it needs | In pixels before `scale`, 20 to 4000. For names side by side, buttons, wide meters, and the rows of the frame. A wide meter and `volund.sounds` cannot be narrower than what they draw needs. `volund check` says how much that is |
+| `place.width` | | what it needs | In pixels before `scale`, 20 to 4000. For names side by side, buttons, wide meters, the rows of the frame, the curves `eq` and `envelope`, and `keyboard`. A wide meter, a curve, a keyboard and `volund.sounds` cannot be narrower than what they draw needs. `volund check` says how much that is |
 | `place.page` | | every page | The `name` of a `[[page]]` |
 | `temper.allow` | | none | Relaxes the limit of a check. `check`, `value` and `reason` are required |
 | `ai.connect` | | `true` | `false` removes the connection to the user's AI (17.3) |
@@ -1467,6 +1470,71 @@ at     = [260, 70]
 - A parameter that is neither placed nor in `ui.hidden` is reported by `volund check` (U02). `volund temper` also stops when one is partly outside the window.
 - The same parameter can be in the window more than once. All of them follow.
 
+**A curve to drag** moves several parameters at once. `look` names it, and the parameters say what they do in it:
+
+```toml
+[[place]]
+look    = "eq"
+at      = [28, 56]
+readout = "spectrum"         # the sound behind the line, if you want it
+bands   = [
+  { shape = "low-cut", hz = "cut" },
+  { shape = "bell",    hz = "mid.hz", gain = "mid.gain", q = "mid.q" },
+]
+
+[[place]]
+look  = "envelope"
+at    = [28, 320]
+knobs = { attack = "attack", release = "release" }
+```
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="images/figures/curves-en-dark.svg">
+  <img src="images/figures/curves-en-light.svg" width="760" alt="A finger pulls a point of the curve. The part turns its place into two parameters, the frequency and the amount, and both go to the DAW as if two knobs had been turned. The filters in the sound take the two values, and so does a second set of the same filters in the window, which draws the line">
+</picture>
+
+| `look` | What it moves | How |
+| --- | --- | --- |
+| `eq` | Up to 8 `bands`. `shape` is `low-cut`, `high-cut`, `low-shelf`, `high-shelf` or `bell`. `hz` is a parameter in Hz. `gain` is one in dB; a cut has none. `q` is a parameter or a number, 0.7 if it is not written | Drag a point: sideways the frequency, up and down the amount. The wheel, `[` and `]` change the Q. Enter goes to the next band |
+| `compressor` | `knobs = { threshold, ratio, knee }`. `knee` can be left out. Threshold and knee are in dB | Drag the bend for the threshold and the right end for the ratio. The wheel, `[` and `]` change the knee |
+| `envelope` | `knobs = { attack, decay, sustain, release }`, or only some of them. `sustain` needs `decay`, and between `decay` and `release` it cannot be left out | Drag the corners. Sideways is the time, and the end of the decay also moves the sustain. Enter goes to the next one |
+
+- The DAW records a drag as if each knob had been turned. Only the knobs that really moved are recorded.
+- A double click on a point puts back what that point moves. Beside the points, it puts back everything.
+- The line of `eq` comes from `volund::dsp::Filter`, and that of `compressor` from `volund::dsp::Compressor`. So it is true for a sound made with these, with the same Q and knee: `low-cut` is `high_pass()`, `high-cut` is `low_pass()`. A filter of another kind sounds different from what is drawn.
+- The corners of `envelope` stand where the knobs stand. The picture is not to scale in time.
+- `readout` of `eq` is one with `kind = "input"` or `"output"`, and that of `compressor` one with `kind = "input"`: the small dot is the sound now. It does not follow a side-chain. `envelope` has none.
+- `eq` is 728 wide and at least 360, `envelope` 476 and at least 240 (`width`). `compressor` is always 224.
+- Only what you place has a curve. The window that is made by itself stays as it is.
+
+**A keyboard to play with the mouse**, for a product that receives notes, and **A and B**, for any product:
+
+```toml
+[[place]]
+look = "keyboard"
+at   = [28, 392]
+
+[[place]]
+look = "compare"
+at   = [532, 14]
+```
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="images/figures/played-en-dark.svg">
+  <img src="images/figures/played-en-light.svg" width="760" alt="A finger on the keyboard in the window. Each time a key goes down or up, the window adds one to the count of that key. At the start of the next block the sound reads the counts: an odd count is a key that is down. The note joins those from the DAW, and the instrument plays both. The keys that are held go back to the window, which lights them">
+</picture>
+
+- `keyboard` is 728 wide, which is 4 octaves from C2 (the middle C is C4, number 60). `width` changes how many white keys there are, 26 each: at least 182, one octave. The wheel goes an octave up or down.
+- The closer to its front a key is pressed, the harder: from 0.35 at the top to 1. Sliding on goes to the next key.
+- Notes from the DAW light the keys too, those of all channels.
+- What is played here is heard and not recorded: the DAW is not told. It arrives on channel 1 at the start of a block, so its timing is as coarse as the window and the block. It is for trying a sound.
+- It is like a second keyboard on the same channel: if the DAW holds the same key, it is one key, and whoever lets go first ends it.
+- It is for the mouse. The keys of the computer do not play it, and Tab passes it by.
+- `compare` holds two states of all parameters except Bypass, and of the numbers in `[[saved]]` with `preset = true`. At first B is the same as A. Press A or B to hear it. Left, Right and Enter do the same, and C copies what is heard to the other one. So does Copy.
+- Going from A to B, the DAW sees all the parameters that differ move at once. With automation being written, they are written.
+- Each has the name of its sound, and its own **Back to …**. The other state lives as long as the plugin. It is not saved in the project: what is heard is.
+- A product can have one of each. Neither moves a parameter for U02: each parameter still needs a place of its own.
+
 **A part of your own** is a function in the code of the product. It gets the parameters named in `params` and returns a `Piece`: something that draws itself with lines and text. `use volund::draw::*;` brings in all that is needed. A complete example is in 1.1 of [Window parts](window.md).
 
 | What | How |
@@ -1475,7 +1543,7 @@ at     = [260, 70]
 | From the DAW | `set(values)` is called before the window opens, and whenever a parameter moves elsewhere. Not in the middle of a press on the part. Before the first picture, the part has up to 1 second of `step()` to get there |
 | To the DAW | `values()` is read after every touch and key. What changed goes to the DAW. "Grabbed" and "let go" are sent in pairs by VOLUND, also when the window disappears during a press |
 | Steps | The value sent is the nearest step. On letting go, `set` tells the part where the parameter really is |
-| Back to the default | A double click or Delete sets all of its parameters to their defaults, and `reset()` is called |
+| Back to the default | A double click or Delete sets all of its parameters to their defaults, and `reset()` is called. To put back only what was pressed, do it in `twice(at)` and return `true` |
 | Keys | Tab stops at it if it has `params`. `key()` returns `true` for the keys it uses |
 | Sound | With `readout`, `hear()`, or `weigh()` for `kind = "change"` |
 | A mistake in it | If it panics, its name is shown in red in its place. The rest of the window, the sound and the DAW go on |

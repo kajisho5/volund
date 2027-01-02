@@ -55,8 +55,44 @@ min     = 0.0
 max     = 50.0
 default = 9.0
 
-[[readout]]
-id   = "out"
-name = "Out"
-kind = "output"
-look = "scope"
+[ui] # {{窓は、下の [[place]] のとおりに並ぶ|the window is laid out by the [[place]] below}}
+size = [784, 528]
+
+[[place]]
+id = "volund.title"
+at = [28, 18]
+width = 236
+
+[[place]]
+id = "volund.sounds"
+at = [280, 14]
+width = 224
+
+[[place]]
+id = "volund.bypass"
+at = [658, 14]
+
+[[place]] # {{指で動かす曲線。角を引くと、時間が変わる|a curve to drag: a corner moves the time}}
+look  = "envelope"
+at    = [28, 70]
+knobs = { attack = "attack", release = "release" }
+
+[[place]]
+id = "cutoff"
+at = [532, 64]
+
+[[place]]
+id = "snap"
+at = [658, 64]
+
+[[place]]
+id = "apart"
+at = [532, 222]
+
+[[place]]
+id = "volund.output"
+at = [658, 222]
+
+[[place]] # {{マウスで弾く鍵盤。DAW から来た音でも光る|a keyboard to play with the mouse. The notes from the DAW light it up too}}
+look = "keyboard"
+at   = [28, 392]
