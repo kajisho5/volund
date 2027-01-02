@@ -306,7 +306,27 @@ fn files_lent_by_the_checks() {
     assert_eq!(other.it().save(), saved);
 }
 
-/// What a host hears about the files through CLAP (docs/spec.md 16.5)
+/// Asks as a host has to: the answer can get longer or shorter from one call to the next while files are being read (docs/spec.md 16.5)
+fn read_to_the_end(rig: &super::Rig) -> String {
+    use crate::formats::{ASSETS, Assets};
+    let assets: &Assets = rig.find(&std::ffi::CString::new(ASSETS).unwrap());
+    let mut room: Vec<u8> = Vec::new();
+    loop {
+        // SAFETY: the plugin lives until rig is gone, and the room is as long as it says
+        let size = unsafe { (assets.list)(assets.this, room.as_mut_ptr().cast(), room.len() as u32) } as usize;
+        if size >= room.len() {
+            room.resize(size + 1, 0);
+            continue;
+        }
+        let list = std::str::from_utf8(&room[..size]).unwrap();
+        if !list.contains("\"reading\"") {
+            return list.into();
+        }
+        std::thread::yield_now();
+    }
+}
+
+/// What a host hears about the files through CLAP when nothing is being read any more. Each call says the same
 fn told(rig: &super::Rig) -> String {
     use crate::formats::{ASSETS, Assets};
     let assets: &Assets = rig.find(&std::ffi::CString::new(ASSETS).unwrap());
@@ -336,10 +356,9 @@ fn files_are_listed_for_the_host() {
     let asked = || {
         let rig = super::Rig::new(Product { info: &INFO, create: make::<Reader> }, &[], 48000.0, 2);
         assert!(rig.load(&saved));
-        while told(&rig).contains("\"reading\"") {
-            std::thread::yield_now();
-        }
-        told(&rig)
+        let list = read_to_the_end(&rig);
+        assert_eq!(told(&rig), list);
+        list
     };
     let list = |state: &str| {
         let file = format!(r#""file":"{written}","size":{},"sha256":"{print}""#, data.len());

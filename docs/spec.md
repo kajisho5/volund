@@ -2397,7 +2397,7 @@ typedef struct volund_assets {
 } volund_assets;
 ```
 
-`list` writes JSON (`{"files":[…]}`) in UTF-8 with a 0 at the end. If it does not fit into `room`, nothing is written; call it again with more room than the length it returned. Main thread. It works with and without a window, and whether or not the sound is running.
+`list` writes JSON (`{"files":[…]}`) in UTF-8 with a 0 at the end. If it does not fit into `room`, nothing is written; call it again with more room than the length it returned. While a file is being read, the length can change from one call to the next, so use the length that came with the text. Main thread. It works with and without a window, and whether or not the sound is running.
 
 | Of each file | Meaning |
 | --- | --- |
